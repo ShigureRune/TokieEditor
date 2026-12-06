@@ -96,6 +96,7 @@ body.project-mode .controls{display:none}
 .fontDialog{width:min(640px,calc(100% - 24px));max-height:85dvh;background:#262626;color:#eee;border:1px solid #666;padding:0;box-shadow:0 10px 40px #0009}
 .fontDialog::backdrop{background:#0009}.fontHead,.fontActions{display:flex;align-items:center;gap:7px;padding:9px 12px;flex-wrap:wrap;background:#303030}.fontHead strong{flex:1}.fontContent{padding:12px;overflow:auto}.fontContent p{margin:0 0 10px;color:#bbb;font-size:12px}.fontList{display:grid;gap:6px;max-height:32dvh;overflow:auto}.fontRow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:7px;background:#333;overflow-wrap:anywhere}.fontRow small{color:#aaa}.fontRow .fontGood{color:#9fd9af}.fontRow .fontWarn{color:#f0c57e}.fontFields{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:10px;align-items:end}.fontFields input{width:100%;min-width:0;background:#191919;border:1px solid #555;padding:5px}.fontFields label{font-size:12px;display:grid;gap:3px}.fontSample{margin:10px 0;padding:10px;background:#161616;font-size:23px;overflow-wrap:anywhere}.fontStatus{padding:7px 12px;color:#ddd;font-size:12px;white-space:pre-wrap}.fontDialog [hidden]{display:none!important}
 
+.codeDialog{width:min(900px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:1px solid #555;background:#242424;color:#dedede}.codeDialog::backdrop{background:#000a}.codeHead,.codeActions{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;background:#303030;border-bottom:1px solid #494949}.codeBody{padding:10px;display:grid;gap:8px}.codeBody p{margin:0;color:#bbb}.codeEditor{width:100%;min-height:38dvh;resize:vertical;background:#171717;color:#d7e6fa;border:1px solid #555;padding:10px;font:12px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;tab-size:2}.codeStatus{min-height:1.5em;color:#bbb}.codeStatus.error{color:#ff9a8c}.codeActions{justify-content:flex-end;flex-wrap:wrap;border-top:1px solid #494949;border-bottom:0}
 .tlTab{height:23px;display:flex;align-items:center;gap:8px;background:#252525;border-bottom:1px solid #444;padding:0 5px;color:#d1d1d1;font-size:11px}.tlTab>span:first-child{height:22px;padding:2px 18px 1px 6px;border-right:1px solid #414141;background:#303030}.tlTabMeta{color:#999}
 .tlbar.tlTools{height:31px;min-height:31px;display:flex;flex-wrap:nowrap;gap:0;overflow-x:auto;overflow-y:hidden;padding:1px 4px;scrollbar-width:thin;align-items:center;background:#393939;border-bottom:1px solid #505050}
 .tlGroup{display:flex;align-items:center;gap:1px;flex:none;height:25px;padding:0 5px;border-right:1px solid #5c5c5c}
@@ -108,8 +109,9 @@ body.project-mode .controls{display:none}
 </style>
 </head>
 <body>
-<header class="titlebar"><span class="brand">YMM4 AI Workspace</span><span class="version">EDITOR / v0.4.3</span></header>
-<nav class="menu" aria-label="素材操作"><button id="ymOpen">YMMPを開く</button><input id="ymFile" type="file" accept=".ymmp,.json" hidden><button id="ymLink" disabled>素材を再リンク</button><input id="ymAssets" type="file" accept="video/*,image/*" multiple hidden><select id="ymScene" aria-label="シーン" hidden></select><button id="fontOpen">フォント管理</button><span id="fontSummary" class="version" aria-live="polite"></span><button id="open">素材を開く</button><button id="clear" disabled>閉じる</button><input type="file" id="file" accept="video/*,image/*,.mp4,.webm,.mov,.m4v,.mkv,.avi,.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp" hidden><span class="version">ローカル素材のみ・アップロードなし</span></nav>
+<header class="titlebar"><span class="brand">YMM4 AI Workspace</span><span class="version">EDITOR / v0.5.1</span></header>
+<nav class="menu" aria-label="素材操作"><button id="ymOpen">YMMPを開く</button><input id="ymFile" type="file" accept=".ymmp,.json" hidden><button id="ymSave" disabled>YMMPを別名保存</button><button id="srtSave" title="現在のシーンの字幕をSRT形式で保存" disabled>SRTを書き出す</button><button id="ymLink" disabled>素材を再リンク</button><input id="ymAssets" type="file" accept="video/*,image/*" multiple hidden><select id="ymScene" aria-label="シーン" hidden></select><button id="codeOpen" disabled>コードで一括編集</button><button id="fontOpen">フォント管理</button><span id="fontSummary" class="version" aria-live="polite"></span><button id="open">素材を開く</button><button id="clear" disabled>閉じる</button><input type="file" id="file" accept="video/*,image/*,.mp4,.webm,.mov,.m4v,.mkv,.avi,.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp" hidden><span class="version">ローカル素材のみ・アップロードなし</span></nav>
+<dialog id="codeDialog" class="codeDialog" aria-labelledby="codeTitle"><div class="codeHead"><strong id="codeTitle">コードで一括編集</strong><button id="codeClose" type="button">閉じる</button></div><div class="codeBody"><p>JSONコマンドで現在のシーンのアイテムを一括変更したり、字幕を追加できます。SRT・台本行の取り込み、既存字幕からの書式引継ぎ、文字置換、範囲指定や相対移動に対応。適用前に字幕の重なりを確認でき、直前の一括編集は取り消し・やり直しできます。</p><textarea id="codeEditor" class="codeEditor" spellcheck="false" aria-label="一括編集コマンド"></textarea><div id="codeStatus" class="codeStatus" role="status" aria-live="polite">条件と変更内容をJSONで入力してください。</div></div><div class="codeActions"><button id="codeUndo" type="button" disabled>一括編集を取り消す</button><button id="codeRedo" type="button" disabled>やり直す</button><button id="codeExample" type="button">サンプルを挿入</button><button id="codeApply" type="button">検証して適用</button></div></dialog>
 <dialog id="fontDialog" class="fontDialog" aria-labelledby="fontTitle"><div class="fontHead"><strong id="fontTitle">フォント管理</strong><button id="fontClose">閉じる</button></div><div class="fontContent"><p>現在のシーンが指定するフォントを確認します。未検出の場合はPCのフォントを照合するか、使用権のあるファイルを手動登録してください。ファイルはブラウザ内だけで使用し、送信しません。</p><div id="fontList" class="fontList"></div><div class="fontFields"><label>登録先フォント名<input id="fontTarget" list="fontNames" placeholder="例：けいふぉんと" maxlength="200"></label><label>書体<select id="fontVariant"><option value="400 normal">標準</option><option value="700 normal">太字</option><option value="400 italic">斜体</option><option value="700 italic">太字斜体</option></select></label></div><datalist id="fontNames"></datalist><div id="fontSample" class="fontSample">字幕プレビュー　日本語 ABC 123</div></div><div class="fontActions"><button id="fontDetect">PCのフォントを照合</button><button id="fontImport">フォントファイルを登録</button><input id="fontFile" type="file" accept=".ttf,.otf,.woff,.woff2" hidden><button id="fontRemove">選択した登録書体を解除</button></div><div id="fontStatus" class="fontStatus" role="status" aria-live="polite"></div></dialog><div id="ymReport" class="ymReport" role="status" hidden></div><main class="panel">
 <div class="editorTop"><div class="previewColumn">
 <div class="panelhead"><span>プレビュー</span><span id="sourceInfo" class="version">1920 × 1080</span></div>
@@ -240,7 +242,7 @@ const by=id=>document.getElementById(id), stage=by("tlStage"), scroller=by("tlSc
 const pvideo=by("tlVideo"), pimage=by("tlImage"), caption=by("tlCaption"), overlay=by("tlPreview");
 const clips=[], assets=new Map(), lanes=[], heads=[];
 let id=0, selected=null, layer=0, px=60, position=0, playing=false, raf=0, last=0, activeAsset=null, activeClip=null, projectMode=false, pendingSeek=0, dragging=false, scrub=false;
-const rowH=30, labelW=105, maxTime=14400;let fps=60,layerCount=12,projectWidth=1920,projectHeight=1080,ymDocument=null,sceneIndex=0,sceneCache=new Map();
+const rowH=30, labelW=105, maxTime=14400;let fps=60,layerCount=12,projectWidth=1920,projectHeight=1080,ymDocument=null,sceneIndex=0,sceneCache=new Map(),codeHistory=null;
 const frame=x=>Math.round(x*fps)/fps;
 const bounded=(n,a,b)=>Math.max(a,Math.min(b,n));
 const quant=x=>by("tlSnap").checked?Math.round(x*10)/10:frame(x);
@@ -254,6 +256,8 @@ function leave(){delete screen.dataset.projectWidth;delete screen.dataset.projec
 function seekMedia(t){pendingSeek=t;if(pvideo.readyState>=1&&Number.isFinite(pvideo.duration)){const v=bounded(t,0,pvideo.duration);if(Math.abs(pvideo.currentTime-v)>.035)pvideo.currentTime=v;}}
 
 const ipForm=by("ipForm"), ipFields=[...ipForm.querySelectorAll("[data-prop]")];
+const fadeGroup=document.createElement("details");fadeGroup.className="ipGroup";fadeGroup.open=true;fadeGroup.innerHTML='<summary>アニメーション</summary><div class="ipGrid"><label class="ipField">フェードイン（秒）<input data-prop="fadeIn" type="number" min="0" max="14400" step="0.05"></label><label class="ipField">フェードアウト（秒）<input data-prop="fadeOut" type="number" min="0" max="14400" step="0.05"></label></div>';
+ipForm.querySelector(".ipGroup").after(fadeGroup);ipFields.push(...fadeGroup.querySelectorAll("[data-prop]"));
 const defaults=kind=>({x:0,y:kind==="text"?400:0,scale:100,rotation:0,opacity:100,visible:true,fontSize:64,color:"#ffffff",bold:true,align:"center",basePoint:"CenterCenter",font:"",italic:false,underline:false,strike:false,lineHeight:100,letterSpacing:0,wrap:false,maxWidth:1920,strokeWidth:0,strokeColor:"#000000",volume:100,muted:false});
 function props(c){return c.props||(c.props=defaults(c.kind));}
 
@@ -352,7 +356,7 @@ function refreshInspector(c){
  ipForm.querySelector('[data-prop="layer"]').max=layerCount-1;by("ipText").hidden=c.kind!=="text";by("ipAudio").hidden=c.kind!=="video";by("ipOffsetRow").hidden=c.kind!=="video";
  const a=assets.get(c.asset);
  ipForm.querySelector('[data-prop="offset"]').max=a?Math.max(0,a.duration-c.length):0;
- for(const el of ipFields){const k=el.dataset.prop;el.value=String(k==="name"?(c.name||c.text):k==="text"?c.text:["layer","start","length","offset"].includes(k)?Number(c[k].toFixed(5)):p[k]);}
+ for(const el of ipFields){const k=el.dataset.prop;el.value=String(k==="name"?(c.name||c.text):k==="text"?c.text:["layer","start","length","offset","fadeIn","fadeOut"].includes(k)?Number((c[k]??0).toFixed(5)):p[k]);if(k==="fadeIn"||k==="fadeOut")el.max=String(c.length||maxTime);}
 }
 function changeProp(el){
  const c=find();if(!c)return;
@@ -364,8 +368,9 @@ function changeProp(el){
  else if(k==="text"){if(c.kind==="text"){c.text=el.value;layout=true;}}
  else if(k==="layer"){c.layer=bounded(Math.round(n),0,layerCount-1);layout=true;}
  else if(k==="start"){c.start=bounded(frame(n),0,maxTime-c.length);layout=true;}
- else if(k==="length"){c.length=bounded(frame(n),Math.min(1/fps,limit-c.offset),Math.min(limit-c.offset,maxTime-c.start));layout=true;}
+ else if(k==="length"){c.length=bounded(frame(n),Math.min(1/fps,limit-c.offset),Math.min(limit-c.offset,maxTime-c.start));c.fadeIn=bounded(number(c.fadeIn,0),0,c.length);c.fadeOut=bounded(number(c.fadeOut,0),0,c.length);layout=true;}
  else if(k==="offset"){if(c.kind==="video")c.offset=bounded(frame(n),0,Math.max(0,limit-c.length));}
+ else if(k==="fadeIn"||k==="fadeOut"){c[k]=bounded(n,0,c.length||maxTime);}
  else if(el.type==="number"){p[k]=bounded(n,Number(el.min),Number(el.max));if(c.ymAnim)delete c.ymAnim[k];}
  else if(["visible","bold","muted","italic","underline","strike"].includes(k)){p[k]=el.value==="true";}
  else {p[k]=el.value;}
@@ -390,7 +395,9 @@ function applyLook(el,c){
  el.style.left=(50+evaluated(c,"x")*100/projectWidth)+"%";el.style.top=(50+evaluated(c,"y")*100/projectHeight)+"%";
  el.style.transformOrigin=ax+"% "+ay+"%";
  el.style.transform="translate("+(-ax)+"%,"+(-ay)+"%) rotate("+evaluated(c,"rotation")+"deg) scale("+evaluated(c,"scale")/100+")";
- el.style.opacity=String(bounded(evaluated(c,"opacity"),0,100)/100);
+ const elapsed=bounded(position-c.start,0,c.length),remaining=bounded(c.start+c.length-position,0,c.length),fadeIn=bounded(number(c.fadeIn,0),0,c.length),fadeOut=bounded(number(c.fadeOut,0),0,c.length);
+ const fade=Math.min(fadeIn?bounded(elapsed/fadeIn,0,1):1,fadeOut?bounded(remaining/fadeOut,0,1):1);
+ el.style.opacity=String(bounded(evaluated(c,"opacity"),0,100)/100*fade);
 }
 const textNodes=new Map();
 function drawText(active){
@@ -492,7 +499,7 @@ function startDrag(e,c,el){
  function cancel(ev){finish(ev);}
  el.addEventListener("pointermove",move);el.addEventListener("pointerup",finish);el.addEventListener("pointercancel",cancel);el.addEventListener("lostpointercapture",cancel);
 }
-function add(kind,text,asset,start,len,track){const c={id:++id,kind,text,asset,start:bounded(frame(start),0,maxTime-1/fps),length:Math.min(Math.max(1/fps,len),maxTime-bounded(frame(start),0,maxTime-1/fps)),offset:0,layer:track};clips.push(c);selected=c.id;return c;}
+function add(kind,text,asset,start,len,track){const c={id:++id,kind,text,asset,start:bounded(frame(start),0,maxTime-1/fps),length:Math.min(Math.max(1/fps,len),maxTime-bounded(frame(start),0,maxTime-1/fps)),offset:0,fadeIn:0,fadeOut:0,layer:track};clips.push(c);selected=c.id;return c;}
 function metadata(a){return new Promise((resolve,reject)=>{const el=document.createElement("video");let timer;const done=(err,d)=>{clearTimeout(timer);el.onloadedmetadata=null;el.onerror=null;el.removeAttribute("src");el.load();err?reject(err):resolve(d);};el.preload="metadata";el.onloadedmetadata=()=>Number.isFinite(el.duration)&&el.duration>0?done(null,el.duration):done(new Error("duration"));el.onerror=()=>done(new Error("format"));timer=setTimeout(()=>done(new Error("timeout")),12000);el.src=a.url;});}
 async function addFiles(files,track,start){
  stopClock();enter();let at=start,fail=[];
@@ -533,7 +540,7 @@ by("tlFit").onclick=()=>{const z=bounded(Math.floor((scroller.clientWidth-labelW
 by("tlLayer").onclick=()=>{if(layerCount>=512)return;layerCount++;layer=layerCount-1;selected=null;render();scroller.scrollTop=scroller.scrollHeight;};
 
 by("tlFiles").onchange=e=>{addFiles([...e.target.files],layer,position);e.target.value="";};
-by("tlText").onclick=()=>{const val=prompt("追加するテキスト","字幕");if(val===null||!val.trim())return;stopClock();add("text",val,null,position,5,layer);enter();render();show();};
+by("tlText").onclick=()=>{const val=prompt("追加するテキスト","字幕");if(val===null||!val.trim())return;stopClock();const c=add("text",val,null,position,5,layer);if(ymDocument){c.ymType="TextItem";c.ymNew=true;c.props=defaults("text");}enter();render();show();};
 by("tlDelete").onclick=remove;
 by("tlDuplicate").onclick=()=>{const c=find();if(!c||c.start+c.length>=maxTime)return;stopClock();const d=add(c.kind,c.text,c.asset,c.start+c.length,c.length,c.layer);d.offset=c.offset;d.props={...props(c)};d.ymAnim={...c.ymAnim};d.name=c.name;d.ymType=c.ymType;d.ymPath=c.ymPath;render();show();};
 by("tlPlay").onclick=toggle;by("tlStop").onclick=()=>{stopClock();setPosition(0);};by("tlSource").onclick=leave;
@@ -545,7 +552,7 @@ function parseYmmp(text){
  const raw=JSON.parse(text.replace(/^\uFEFF/,"").trimStart().replace(/^_(?=\s*\{)/,""));
  const scenes=Array.isArray(raw?.Timelines)?raw.Timelines:raw?.Timeline?[raw.Timeline]:[];
  if(!scenes.length||!scenes.every(s=>s&&Array.isArray(s.Items)))throw Error("Timelines / Timeline.Items が見つかりません。YMM4のJSON形式を選んでください。");
- return {raw,scenes};
+ return {raw,scenes,prefix:text.replace(/^\uFEFF/,"").trimStart().startsWith("_")};
 }
 function number(v,fallback){return typeof v==="number"&&Number.isFinite(v)?v:fallback;}
 function anim(v,fallback){return number(v,number(v?.From,number(v?.Values?.[0]?.Value,number(v?.Values?.[0],fallback))));}
@@ -589,7 +596,7 @@ function mapScene(s,characters=[]){
   if(type==="VoiceItem")warnings.add("VoiceItem: 字幕のみ・合成音声なし");
   if(number(item.PlaybackRate,100)!==100)warnings.add("再生速度は未反映");
   if(item.VideoEffects?.length||item.AudioEffects?.length||item.KeyFrames?.length)warnings.add("エフェクト・キーフレームは未反映");
-  out.push({kind,type,path,text,name:String(item.CharacterName?item.CharacterName+": "+text:basename(path)||text||type),start,length:Math.min(length,maxTime-start),layer:l,offset:offsetSeconds(item.ContentOffset),props:p,ymAnim,raw:item});
+  out.push({kind,type,path,text,name:String(item.CharacterName?item.CharacterName+": "+text:basename(path)||text||type),start,length:Math.min(length,maxTime-start),layer:l,offset:offsetSeconds(item.ContentOffset),fadeIn:bounded(number(item.FadeIn,0),0,length),fadeOut:bounded(number(item.FadeOut,0),0,length),props:p,ymAnim,raw:item});
  }
  return {fps:rateSafe,width,height,items:out,warnings:[...warnings],skipped};
 }
@@ -602,14 +609,115 @@ function reportYm(){
 function releaseAll(){
  stopClock();pvideo.pause();pvideo.removeAttribute("src");pvideo.load();pimage.removeAttribute("src");activeAsset=null;activeClip=null;
  for(const a of assets.values())if(a.url)URL.revokeObjectURL(a.url);
+ codeHistory=null;refreshCodeHistoryButtons();by("srtSave").disabled=true;
  assets.clear();clips.length=0;sceneCache.clear();clipClipboard=null;
 }
 function saveScene(){if(!ymDocument)return;const s=sceneCache.get(sceneIndex);if(s){s.clips=clips.slice();s.position=position;}}
+function sameValue(a,b){return JSON.stringify(a)===JSON.stringify(b);}
+function formatOffset(seconds,original){
+ if(typeof original==="number")return seconds;
+ const whole=Math.floor(seconds),days=Math.floor(whole/86400),hours=Math.floor(whole/3600)%24,minutes=Math.floor(whole/60)%60,secs=seconds%60;
+ const tail=secs.toFixed(7).padStart(10,"0").replace(/0+$/ ,"").replace(/\.$/,"");
+ return (days?days+".":"")+String(hours).padStart(2,"0")+":"+String(minutes).padStart(2,"0")+":"+tail;
+}
+function constantAnim(value){return {Values:[{Value:value}],Span:0,AnimationType:"なし"};}
+function writeConstant(raw,field,value){
+ const current=raw[field];if(current&&typeof current==="object"){
+  const type=String(current.AnimationType||"");if(type!=="なし"&&type.toLowerCase()!=="none")throw Error("アニメーション中の「"+field+"」は変更後の書き出しに未対応です。");
+  if(!Array.isArray(current.Values)||current.Values.length!==1||!current.Values[0]||typeof current.Values[0]!=="object")throw Error("「"+field+"」の値形式に未対応です。");
+  const next=structuredClone(current);next.Values[0].Value=value;raw[field]=next;
+ }else raw[field]=value;
+}
+function makeTextRaw(c,template,rate){
+ const raw=template?structuredClone(template):{$type:"YukkuriMovieMaker.Project.Items.TextItem, YukkuriMovieMaker",Decorations:[],Font:"メイリオ",Style:"Normal",StyleColor:"#FF000000",Bold:true,Italic:false,IsTrimEndSpace:false,IsDevidedPerCharacter:false,DisplayInterval:0,WordWrap:"NoWrap",FadeIn:0,FadeOut:0,Blend:"Normal",IsInverted:false,IsClippingWithObjectAbove:false,IsAlwaysOnTop:false,IsZOrderEnabled:false,VideoEffects:[],Group:0,KeyFrames:{Frames:[],Count:0},PlaybackRate:100,ContentOffset:"00:00:00",Remark:"",IsLocked:false,IsHidden:false};
+ const p=props(c);raw.$type=template?.$type||raw.$type;raw.Text=c.text;raw.Font=p.font||"メイリオ";raw.FontColor="#FF"+p.color.slice(1).toUpperCase();raw.Style="Normal";raw.StyleColor="#FF000000";raw.Bold=!!p.bold;raw.Italic=!!p.italic;
+ raw.Underline=!!p.underline;raw.Strikethrough=!!p.strike;raw.Decorations=[];raw.VideoEffects=[];raw.DisplayInterval=0;raw.WordWrap=p.wrap?"Wrap":"NoWrap";raw.BasePoint=p.basePoint&&p.basePoint!=="CenterCenter"?p.basePoint:p.align==="left"?"LeftCenter":p.align==="right"?"RightCenter":"CenterCenter";
+ raw.FadeIn=bounded(number(c.fadeIn,0),0,c.length);raw.FadeOut=bounded(number(c.fadeOut,0),0,c.length);raw.Blend="Normal";raw.IsInverted=false;raw.IsClippingWithObjectAbove=false;raw.IsAlwaysOnTop=false;raw.IsZOrderEnabled=false;raw.Group=0;raw.KeyFrames={Frames:[],Count:0};raw.IsTrimEndSpace=false;raw.IsDevidedPerCharacter=false;
+ raw.Frame=Math.round(c.start*rate);raw.Length=Math.max(1,Math.round(c.length*rate));raw.Layer=c.layer;raw.ContentOffset="00:00:00";raw.IsHidden=p.visible===false;raw.PlaybackRate=100;raw.Remark="";raw.IsLocked=false;
+ for(const [field,value] of Object.entries({FontSize:p.fontSize,LineHeight2:p.lineHeight,LetterSpacing2:p.letterSpacing,MaxWidth:p.maxWidth,X:p.x,Y:p.y,Opacity:p.opacity,Zoom:p.scale,Rotation:p.rotation}))raw[field]=constantAnim(value);
+ raw.Z=constantAnim(0);
+ return raw;
+}
+function writeClipToRaw(c,rate,template){
+ if(c.ymNew)return makeTextRaw(c,template,rate);
+ if(!c.ymRaw)throw Error("新規字幕以外の新規アイテム「"+(c.text||c.name||"")+"」は書き出しに未対応です。");
+ const raw=structuredClone(c.ymRaw),base=c.ymBaseline||{},p=props(c),bp=base.props||{},changed=k=>!sameValue(p[k],bp[k]);
+ if(c.start!==base.start)raw.Frame=Math.round(c.start*rate);
+ if(c.length!==base.length)raw.Length=Math.max(1,Math.round(c.length*rate));
+ if(c.layer!==base.layer)raw.Layer=c.layer;
+ if(c.offset!==base.offset)raw.ContentOffset=formatOffset(c.offset,raw.ContentOffset);
+ if(c.fadeIn!==base.fadeIn)raw.FadeIn=number(c.fadeIn,0);
+ if(c.fadeOut!==base.fadeOut)raw.FadeOut=number(c.fadeOut,0);
+ if(c.text!==base.text){if(c.ymType==="TextItem")raw.Text=c.text;else if(c.ymType==="VoiceItem")raw.Serif=c.text;else throw Error("「"+c.ymType+"」のテキスト変更は書き出しに未対応です。");}
+ if(c.ymType==="VoiceItem"){
+  const keys=["x","y","scale","opacity","rotation","fontSize","color","bold","italic","underline","strike","font","lineHeight","letterSpacing","wrap","maxWidth","align","basePoint","visible"];
+  const edited=keys.filter(changed);if(edited.length)throw Error("VoiceItemの字幕スタイル（"+edited.join("、")+")はキャラクター設定と共有されるため、別途編集が必要です。");
+ }else if(["TextItem","ImageItem","VideoItem"].includes(c.ymType)){
+  const fields={x:"X",y:"Y",scale:"Zoom",opacity:"Opacity",rotation:"Rotation",fontSize:"FontSize"};
+  for(const [key,field] of Object.entries(fields))if(changed(key)){
+   if(base.animated?.includes(key))throw Error("アニメーション中の「"+field+"」は壊さないため、変更後の書き出しに未対応です。");writeConstant(raw,field,p[key]);
+  }
+  if(changed("visible"))raw.IsHidden=!p.visible;
+  if(c.ymType==="TextItem"){
+   const textFields={font:"Font",bold:"Bold",italic:"Italic",underline:"Underline",strike:"Strikethrough",lineHeight:"LineHeight2",letterSpacing:"LetterSpacing2",maxWidth:"MaxWidth"};
+   for(const [key,field] of Object.entries(textFields))if(changed(key)){
+    writeConstant(raw,field,p[key]);
+   }
+   if(changed("color"))raw.FontColor="#FF"+p.color.slice(1).toUpperCase();
+   if(changed("wrap"))raw.WordWrap=p.wrap?"Wrap":"NoWrap";
+   if(changed("align"))raw.BasePoint=p.align==="left"?"LeftCenter":p.align==="right"?"RightCenter":"CenterCenter";
+   if(changed("basePoint"))raw.BasePoint=p.basePoint;
+  }
+  for(const key of ["strokeWidth","strokeColor","muted"])if(changed(key))throw Error("描画設定「"+key+"」のYMMP書き出しは未対応です。");
+ }
+ if(changed("volume")){
+  writeConstant(raw,"Volume",p.volume);
+ }
+ return raw;
+}
+function buildYmmpExport(){
+ if(!ymDocument)throw Error("先にYMMPを読み込んでください。");saveScene();const output=structuredClone(ymDocument.raw);
+ const scenes=Array.isArray(output.Timelines)?output.Timelines:output.Timeline?[output.Timeline]:[];
+ const textTemplate=scenes.flatMap(s=>s.Items||[]).find(item=>String(item?.$type||"").includes("TextItem"));
+ for(let i=0;i<scenes.length;i++){
+  const state=sceneCache.get(i);if(!state)continue;const byRaw=new Map();
+  const additions=[];for(const c of state.clips){if(c.ymNew){if(c.kind!=="text")throw Error("新規の字幕以外のアイテムは書き出しに未対応です。");additions.push(writeClipToRaw(c,state.fps||60,textTemplate));}else if(!c.ymRaw)throw Error("新しいアイテムは書き出しに未対応です。");else byRaw.set(c.ymRaw,c);}
+  const next=[];for(const original of state.originalItems){if(!state.mappedRaw.has(original)){next.push(structuredClone(original));continue;}const c=byRaw.get(original);if(c)next.push(writeClipToRaw(c,state.fps||60));}
+  scenes[i].Items=[...next,...additions];
+ }
+ return (ymDocument.prefix?"_":"")+JSON.stringify(output);
+}
+by("ymSave").onclick=()=>{
+ try{const text=buildYmmpExport(),blob=new Blob([text],{type:"application/json;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");
+  const base=(ymDocument?.name||"project.ymmp").replace(/\.(ymmp|json)$/i,"");a.href=url;a.download=(base||"project")+"-edited.ymmp";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);note("編集済みYMMPを書き出しました。元ファイルは変更していません。");
+ }catch(err){by("ymReport").hidden=false;by("ymReport").textContent="YMMP保存できません: "+err.message;}
+};
+function formatSrtTime(seconds){
+ const ms=Math.round(seconds*1000),hours=Math.floor(ms/3600000),minutes=Math.floor(ms/60000)%60,secs=Math.floor(ms/1000)%60,millis=ms%1000,pad=(n,size=2)=>String(n).padStart(size,"0");
+ return pad(hours)+":"+pad(minutes)+":"+pad(secs)+","+pad(millis,3);
+}
+function buildSrtExport(){
+ if(!ymDocument)throw Error("先にYMMPを読み込んでください。");saveScene();
+ const subtitles=clips.filter(c=>c.kind==="text"&&typeof c.text==="string"&&c.text.trim()&&props(c).visible!==false).sort((a,b)=>a.start-b.start||a.layer-b.layer||a.id-b.id);
+ if(!subtitles.length)throw Error("現在のシーンに書き出せる字幕がありません。");
+ if(subtitles.length>10000)throw Error("SRT書き出しは1シーンにつき10000字幕までです。");
+ return subtitles.map((c,index)=>{
+  if(!Number.isFinite(c.start)||!Number.isFinite(c.length)||c.start<0||c.length<=0||c.start+c.length>maxTime)throw Error((index+1)+"件目の字幕時間が不正です。");
+  const text=c.text.replace(/\r\n?/g,"\n").trim();if(!text)throw Error((index+1)+"件目の字幕が空です。");
+  return (index+1)+"\r\n"+formatSrtTime(c.start)+" --> "+formatSrtTime(c.start+c.length)+"\r\n"+text.replace(/\n/g,"\r\n");
+ }).join("\r\n\r\n")+"\r\n";
+}
+by("srtSave").onclick=()=>{
+ try{
+  const text=buildSrtExport(),blob=new Blob(["\uFEFF",text],{type:"text/plain;charset=utf-8"}),url=URL.createObjectURL(blob),a=document.createElement("a");
+  const base=(ymDocument?.name||"project.ymmp").replace(/\.(ymmp|json)$/i,"").replace(/[\\/:*?"<>|]/g,"_")||"project";a.href=url;a.download=base+"-scene-"+(sceneIndex+1)+".srt";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);note("シーン"+(sceneIndex+1)+"の字幕をSRTで"+clips.filter(c=>c.kind==="text"&&typeof c.text==="string"&&c.text.trim()&&props(c).visible!==false).length+"件書き出しました。");
+ }catch(err){by("ymReport").hidden=false;by("ymReport").textContent="SRTを書き出せません: "+err.message;}
+};
 function openScene(index){
  stopClock();pvideo.pause();activeAsset=null;activeClip=null;sceneIndex=index;
  let s=sceneCache.get(index);
  if(!s){
-  s=mapScene(ymDocument.scenes[index],ymDocument.raw.Characters||[]);s.clips=[];s.position=0;
+  s=mapScene(ymDocument.scenes[index],ymDocument.raw.Characters||[]);s.clips=[];s.position=0;s.originalItems=ymDocument.scenes[index].Items.slice();s.mappedRaw=new Set(s.items.map(it=>it.raw));
   for(const it of s.items){
    let aid=null;
    if(it.kind==="video"||it.kind==="image"){
@@ -617,7 +725,7 @@ function openScene(index){
     if(same){aid=same.id;same.duration=Math.max(same.duration,it.offset+it.length);}
     else{aid=++id;assets.set(aid,{id:aid,kind:it.kind,path:it.path,url:null,duration:Math.max(it.length+it.offset,1/s.fps)});}
    }
-   s.clips.push({id:++id,kind:it.kind,text:it.text,name:it.name,asset:aid,start:it.start,length:it.length,offset:it.offset,layer:it.layer,props:it.props,ymAnim:it.ymAnim,ymType:it.type,ymPath:it.path,ymRaw:it.raw});
+   s.clips.push({id:++id,kind:it.kind,text:it.text,name:it.name,asset:aid,start:it.start,length:it.length,offset:it.offset,fadeIn:it.fadeIn,fadeOut:it.fadeOut,layer:it.layer,props:it.props,ymAnim:it.ymAnim,ymType:it.type,ymPath:it.path,ymRaw:it.raw,ymBaseline:{start:it.start,length:it.length,layer:it.layer,text:it.text,offset:it.offset,fadeIn:it.fadeIn,fadeOut:it.fadeOut,props:{...it.props},animated:Object.keys(it.ymAnim||{})}});
   }
   sceneCache.set(index,s);
  }
@@ -629,7 +737,7 @@ by("ymFile").onchange=async e=>{
  try{
   if(file.size>64*1024*1024)throw Error("64MBを超えるYMMPは現在未対応です。");
   const parsed=parseYmmp(await file.text());if(clips.length&&!confirm("現在のタイムラインを置き換えますか？ 未保存の編集は失われます。"))return;
-  releaseAll();ymDocument={...parsed,name:file.name};const sel=by("ymScene");sel.replaceChildren();
+  releaseAll();ymDocument={...parsed,name:file.name};by("codeOpen").disabled=false;by("ymSave").disabled=false;by("srtSave").disabled=false;const sel=by("ymScene");sel.replaceChildren();
   parsed.scenes.forEach((s,i)=>{const o=document.createElement("option");o.value=String(i);o.textContent=String(s.Name||"シーン "+(i+1));sel.append(o);});sel.hidden=parsed.scenes.length<2;
   const idx=bounded(Math.round(number(parsed.raw.SelectedTimelineIndex,0)),0,parsed.scenes.length-1);openScene(idx);
  }catch(err){by("ymReport").hidden=false;by("ymReport").textContent="YMMP読み込みエラー: "+err.message;}
@@ -650,6 +758,255 @@ by("ymAssets").onchange=async e=>{
  }
  render();show();reportYm();note("再リンク "+count+"件"+(failed?" / 失敗 "+failed+"件":"")+"（同名の素材を選択）");
 };
+
+const codeExample=`[
+  {
+    "addSrt": {
+      "layer": 2,
+      "fadeIn": 0.2,
+      "content": "1\\n00:00:00,000 --> 00:00:02,500\\nテスト成功！\\n\\n2\\n00:00:02,500 --> 00:00:05,000\\n字幕をまとめて追加"
+    }
+  }
+]`;
+const codeSetKeys=new Set(["start","shiftStart","length","shiftLength","layer","shiftLayer","text","name","offset","fadeIn","fadeOut","visible","volume","props","replaceText"]);
+const codePropKeys=new Set(["x","y","scale","opacity","rotation","fontSize","color","bold","italic","underline","strike","font","lineHeight","letterSpacing","wrap","maxWidth","strokeWidth","strokeColor","align","basePoint"]);
+const codeMatchKeys=new Set(["kind","textIncludes","nameIncludes","layer","layerRange","startRange","voiceOnly"]);
+function validateCodeNumber(value,label,min,max,integer=false){if(typeof value!=="number"||!Number.isFinite(value)||value<min||value>max||(integer&&!Number.isInteger(value)))throw Error(label+" は "+min+"〜"+max+(integer?"の整数":"の数値")+"にしてください。");}
+function validateCodeProps(values,label){
+ if(!values||typeof values!=="object"||Array.isArray(values))throw Error(label+" はオブジェクトにしてください。");
+ for(const k of Object.keys(values))if(!codePropKeys.has(k))throw Error("描画設定「"+k+"」には対応していません。");
+ for(const [k,v] of Object.entries(values)){
+  if(["color","strokeColor"].includes(k)){if(typeof v!=="string"||!/^#[0-9a-f]{6}$/i.test(v))throw Error(k+" は #RRGGBB 形式にしてください。");}
+  else if(["bold","italic","underline","strike","wrap"].includes(k)){if(typeof v!=="boolean")throw Error(k+" は true / false にしてください。");}
+  else if(["font","align","basePoint"].includes(k)){if(typeof v!=="string"||v.length>200)throw Error(k+" は200文字以内の文字列にしてください。");}
+  else {const limits={x:[-3840,3840],y:[-2160,2160],scale:[1,1000],opacity:[0,100],rotation:[-360,360],fontSize:[8,400],lineHeight:[10,500],letterSpacing:[-1000,1000],maxWidth:[1,16384],strokeWidth:[0,100]}[k]||[-10000,10000];validateCodeNumber(v,label+"."+k,limits[0],limits[1]);}
+ }
+}
+function hasCodeTextAnimation(clip){
+ const raw=clip.ymRaw;if(!raw||typeof raw!=="object")return false;
+ for(const field of ["X","Y","Zoom","Opacity","Rotation","FontSize","LineHeight2","LetterSpacing2","MaxWidth"]){
+  const value=raw[field];if(!value||typeof value!=="object"||Array.isArray(value))continue;
+  const type=String(value.AnimationType??"").toLowerCase(),values=value.Values;
+  if(type!=="なし"&&type!=="none")return true;
+  if(Array.isArray(values)&&values.length!==1)return true;
+  if(value.Span!==undefined&&Number(value.Span)!==0)return true;
+ }
+ return false;
+}
+function resolveCodeTextStyle(styleFrom,overrides,label){
+ if(!overrides||typeof overrides!=="object"||Array.isArray(overrides))throw Error(label+".props はオブジェクトにしてください。");validateCodeProps(overrides,label+".props");
+ const style={...defaults("text")};
+ if(styleFrom!==undefined){
+  if(!styleFrom||typeof styleFrom!=="object"||Array.isArray(styleFrom))throw Error(label+".styleFrom は検索条件のオブジェクトにしてください。");
+  const allowed=["textEquals","textIncludes","nameIncludes","layer"];for(const k of Object.keys(styleFrom))if(!allowed.includes(k))throw Error(label+".styleFrom の項目「"+k+"」には対応していません。");
+  if(!Object.keys(styleFrom).length)throw Error(label+".styleFrom に検索条件を指定してください。");
+  if(styleFrom.textEquals!==undefined&&(typeof styleFrom.textEquals!=="string"||!styleFrom.textEquals||styleFrom.textEquals.length>5000))throw Error(label+".styleFrom.textEquals は1〜5000文字にしてください。");
+  if(styleFrom.textIncludes!==undefined&&(typeof styleFrom.textIncludes!=="string"||!styleFrom.textIncludes||styleFrom.textIncludes.length>500))throw Error(label+".styleFrom.textIncludes は1〜500文字にしてください。");
+  if(styleFrom.nameIncludes!==undefined&&(typeof styleFrom.nameIncludes!=="string"||!styleFrom.nameIncludes||styleFrom.nameIncludes.length>500))throw Error(label+".styleFrom.nameIncludes は1〜500文字にしてください。");
+  if(styleFrom.layer!==undefined)validateCodeNumber(styleFrom.layer,label+".styleFrom.layer",0,511,true);
+  const matches=clips.filter(c=>c.kind==="text"&&c.ymType==="TextItem"&&(styleFrom.textEquals===undefined||c.text===styleFrom.textEquals)&&(styleFrom.textIncludes===undefined||String(c.text).includes(styleFrom.textIncludes))&&(styleFrom.nameIncludes===undefined||String(c.name||"").includes(styleFrom.nameIncludes))&&(styleFrom.layer===undefined||c.layer===styleFrom.layer));
+  if(matches.length!==1)throw Error(label+".styleFrom は現在のシーンのTextItemを1件だけ選ぶ条件にしてください（該当 "+matches.length+"件）。");
+  const source=matches[0];if((source.ymAnim&&Object.keys(source.ymAnim).length)||hasCodeTextAnimation(source))throw Error(label+".styleFrom にアニメーション付き、または値形式を確認できないTextItemは使えません。");
+  const styleKeys=["x","y","scale","rotation","opacity","fontSize","color","bold","italic","underline","strike","font","lineHeight","letterSpacing","wrap","maxWidth","align","basePoint"],sourceProps=props(source),copied={};
+  for(const k of styleKeys)if(sourceProps[k]!==undefined)copied[k]=sourceProps[k];validateCodeProps(copied,label+".styleFrom");Object.assign(style,copied);
+ }
+ return Object.assign(style,overrides);
+}
+function parseSrt(source){
+ if(typeof source!=="string"||!source.trim())throw Error("SRTのcontentに字幕データを入力してください。");
+ if(source.length>500000)throw Error("SRTは50万文字以内にしてください。");
+ const normalized=source.replace(/^\uFEFF/,"").replace(/\r\n?/g,"\n").trim();
+ const blocks=normalized.split(/\n[ \t]*\n+/);if(blocks.length>1000)throw Error("SRTは1コマンドにつき1000字幕までです。");
+ const parseTime=(value,label)=>{const m=value.match(/^(\d{2,}):([0-5]\d):([0-5]\d)[,.](\d{1,3})$/);if(!m)throw Error(label+" の時刻形式が不正です。");return Number(m[1])*3600+Number(m[2])*60+Number(m[3])+Number(m[4].padEnd(3,"0"))/1000;};
+ return blocks.map((block,index)=>{
+  const lines=block.split("\n");if(lines.length<3||!/^\d+$/.test(lines[0].trim()))throw Error((index+1)+"件目のSRTは番号・時刻・字幕の順にしてください。");
+  const timing=lines[1].trim().match(/^(\d{2,}:[0-5]\d:[0-5]\d[,.]\d{1,3})\s+-->\s+(\d{2,}:[0-5]\d:[0-5]\d[,.]\d{1,3})(?:\s+.*)?$/);if(!timing)throw Error((index+1)+"件目のSRTの時刻行が不正です。");
+  const start=parseTime(timing[1],(index+1)+"件目の開始"),end=parseTime(timing[2],(index+1)+"件目の終了"),text=lines.slice(2).join("\n").trim();
+  if(!text||text.length>5000)throw Error((index+1)+"件目の字幕は1〜5000文字にしてください。");
+  if(start<0||end<=start||end>maxTime)throw Error((index+1)+"件目の字幕時間は0秒以上・"+maxTime+"秒以下の範囲にしてください。");
+  const startFrame=frame(start),endFrame=frame(end);if(endFrame<=startFrame)throw Error((index+1)+"件目の字幕時間がフレーム単位では短すぎます。");
+  return {text,start:startFrame,length:endFrame-startFrame};
+ });
+}
+function planCodeEdits(source){
+ if(typeof source!=="string"||source.length>1000000)throw Error("JSONコマンドは100万文字以内にしてください。");
+ const commands=JSON.parse(source);if(!Array.isArray(commands)||!commands.length)throw Error("1件以上のコマンド配列を入力してください。");
+ const planned=new Map(),additions=[];let touched=0,maxLayer=layerCount-1;
+ for(let i=0;i<commands.length;i++){
+  const cmd=commands[i];if(!cmd||typeof cmd!=="object"||Array.isArray(cmd))throw Error((i+1)+"件目はオブジェクトにしてください。");
+  if(cmd.add!==undefined){
+   if(Object.keys(cmd).some(k=>k!=="add"))throw Error((i+1)+"件目は add 単独のコマンドにしてください。");
+   if(!Array.isArray(cmd.add)||!cmd.add.length)throw Error((i+1)+"件目の add は1件以上の字幕配列にしてください。");
+   if(additions.length+cmd.add.length>2000)throw Error("追加できる字幕は1回の適用につき2000件までです。");
+   for(const item of cmd.add){
+    if(!item||typeof item!=="object"||Array.isArray(item))throw Error("add の各要素は字幕オブジェクトにしてください。");
+    for(const k of Object.keys(item))if(!["text","start","length","layer","fadeIn","fadeOut","props","styleFrom"].includes(k))throw Error("新規字幕の項目「"+k+"」には対応していません。");
+    if(typeof item.text!=="string"||!item.text.trim()||item.text.length>5000)throw Error("新規字幕の text は1〜5000文字にしてください。");
+    validateCodeNumber(item.start,"add.start",0,maxTime);validateCodeNumber(item.length,"add.length",1/fps,maxTime);validateCodeNumber(item.layer,"add.layer",0,511,true);
+    if(item.start+item.length>maxTime)throw Error("新規字幕が最大時間を超えます。");const textProps=resolveCodeTextStyle(item.styleFrom,item.props===undefined?{}:item.props,"add");
+    for(const key of ["fadeIn","fadeOut"])if(item[key]!==undefined)validateCodeNumber(item[key],"add."+key,0,item.length);
+    if((item.props?.strokeWidth||0)!==0||(item.props?.strokeColor&&item.props.strokeColor!=="#000000"))throw Error("新規字幕の縁取り設定はまだ対応していません。");
+    additions.push({text:item.text,start:frame(item.start),length:Math.max(1/fps,frame(item.length)),layer:item.layer,fadeIn:item.fadeIn||0,fadeOut:item.fadeOut||0,props:{...textProps}});maxLayer=Math.max(maxLayer,item.layer);touched++;
+   }
+   continue;
+  }
+  if(cmd.addSrt!==undefined){
+   if(Object.keys(cmd).some(k=>k!=="addSrt"))throw Error((i+1)+"件目は addSrt 単独のコマンドにしてください。");
+   const config=cmd.addSrt;if(!config||typeof config!=="object"||Array.isArray(config))throw Error((i+1)+"件目の addSrt は設定オブジェクトにしてください。");
+   for(const k of Object.keys(config))if(!["content","layer","fadeIn","fadeOut","props","styleFrom"].includes(k))throw Error("addSrtの項目「"+k+"」には対応していません。");
+   const layerValue=config.layer===undefined?2:config.layer;validateCodeNumber(layerValue,"addSrt.layer",0,511,true);
+   const textProps=resolveCodeTextStyle(config.styleFrom,config.props===undefined?{}:config.props,"addSrt");
+   const subtitles=parseSrt(config.content);if(additions.length+subtitles.length>2000)throw Error("追加できる字幕は1回の適用につき2000件までです。");
+   for(const item of subtitles){
+    for(const key of ["fadeIn","fadeOut"])if(config[key]!==undefined)validateCodeNumber(config[key],"addSrt."+key,0,item.length);
+    if((config.props?.strokeWidth||0)!==0||(config.props?.strokeColor&&config.props.strokeColor!=="#000000"))throw Error("新規字幕の縁取り設定はまだ対応していません。");
+    additions.push({...item,layer:layerValue,fadeIn:config.fadeIn||0,fadeOut:config.fadeOut||0,props:{...textProps}});maxLayer=Math.max(maxLayer,layerValue);touched++;
+   }
+   continue;
+  }
+  if(cmd.addLines!==undefined){
+   if(Object.keys(cmd).some(k=>k!=="addLines"))throw Error((i+1)+"件目は addLines 単独のコマンドにしてください。");
+   const config=cmd.addLines;if(!config||typeof config!=="object"||Array.isArray(config))throw Error((i+1)+"件目の addLines は設定オブジェクトにしてください。");
+   const allowed=["content","start","layer","length","secondsPerCharacter","minLength","maxLength","gap","fadeIn","fadeOut","props","styleFrom"];
+   for(const k of Object.keys(config))if(!allowed.includes(k))throw Error("addLinesの項目「"+k+"」には対応していません。");
+   if(typeof config.content!=="string"||config.content.length>500000)throw Error("addLines.content は50万文字以内の文字列にしてください。");
+   validateCodeNumber(config.start,"addLines.start",0,maxTime);
+   const fixed=config.length!==undefined,byCharacters=config.secondsPerCharacter!==undefined;if(fixed===byCharacters)throw Error("addLines には length または secondsPerCharacter のどちらか一方を指定してください。");
+   const layerValue=config.layer===undefined?2:config.layer;validateCodeNumber(layerValue,"addLines.layer",0,511,true);
+   const gap=config.gap===undefined?0:config.gap;validateCodeNumber(gap,"addLines.gap",0,300);
+   let minimum=1,maximum=5;
+   if(fixed){validateCodeNumber(config.length,"addLines.length",1/fps,maxTime);if(config.minLength!==undefined||config.maxLength!==undefined)throw Error("minLength / maxLength は secondsPerCharacter と一緒に指定してください。");}
+   else{
+    validateCodeNumber(config.secondsPerCharacter,"addLines.secondsPerCharacter",0.001,60);
+    minimum=config.minLength===undefined?1:config.minLength;maximum=config.maxLength===undefined?5:config.maxLength;
+    validateCodeNumber(minimum,"addLines.minLength",1/fps,maxTime);validateCodeNumber(maximum,"addLines.maxLength",1/fps,maxTime);if(minimum>maximum)throw Error("minLength は maxLength 以下にしてください。");
+   }
+   const textProps=resolveCodeTextStyle(config.styleFrom,config.props===undefined?{}:config.props,"addLines");
+   const lines=config.content.replace(/\r\n?/g,"\n").split("\n").map(line=>line.trim()).filter(Boolean);
+   if(!lines.length)throw Error("addLines.content に字幕の行を入力してください。");
+   if(lines.length+additions.length>2000)throw Error("追加できる字幕は1回の適用につき2000件までです。");
+   let cursor=frame(config.start);const frameGap=frame(gap);
+   for(let lineIndex=0;lineIndex<lines.length;lineIndex++){
+    const text=lines[lineIndex];if(text.length>5000)throw Error((lineIndex+1)+"行目の字幕は5000文字以内にしてください。");
+    const seconds=fixed?config.length:bounded(Array.from(text).length*config.secondsPerCharacter,minimum,maximum),length=Math.max(1/fps,frame(seconds));
+    if(cursor+length>maxTime)throw Error((lineIndex+1)+"行目の字幕が最大時間を超えます。");
+    for(const key of ["fadeIn","fadeOut"])if(config[key]!==undefined)validateCodeNumber(config[key],"addLines."+key,0,length);
+    if((config.props?.strokeWidth||0)!==0||(config.props?.strokeColor&&config.props.strokeColor!=="#000000"))throw Error("新規字幕の縁取り設定はまだ対応していません。");
+    additions.push({text,start:cursor,length,layer:layerValue,fadeIn:config.fadeIn||0,fadeOut:config.fadeOut||0,props:{...textProps}});maxLayer=Math.max(maxLayer,layerValue);touched++;
+    cursor=frame(cursor+length+frameGap);
+   }
+   continue;
+  }
+  if(Object.keys(cmd).some(k=>!['match','set'].includes(k)))throw Error((i+1)+"件目のコマンド項目には対応していません。");
+  const match=cmd.match??{},set=cmd.set;if(!match||typeof match!=="object"||Array.isArray(match)||!set||typeof set!=="object"||Array.isArray(set))throw Error((i+1)+"件目には match と set が必要です。");
+  if(!Object.keys(set).length)throw Error((i+1)+"件目の set に変更内容がありません。");
+  for(const k of Object.keys(match))if(!codeMatchKeys.has(k))throw Error("検索条件「"+k+"」には対応していません。");
+  for(const k of Object.keys(set))if(!codeSetKeys.has(k))throw Error("変更項目「"+k+"」には対応していません。");
+  if(match.textIncludes!==undefined&&(typeof match.textIncludes!=="string"||match.textIncludes.length>500))throw Error("textIncludes は500文字以内の文字列にしてください。");
+  if(match.nameIncludes!==undefined&&(typeof match.nameIncludes!=="string"||match.nameIncludes.length>500))throw Error("nameIncludes は500文字以内の文字列にしてください。");
+  if(set.replaceText!==undefined){
+   if(Object.keys(set).length!==1)throw Error("replaceText は専用の set コマンドにしてください。");
+   if(match.kind!==undefined&&match.kind!=="text")throw Error("replaceText は text アイテムだけに使えます。");
+   const replacement=set.replaceText;if(!replacement||typeof replacement!=="object"||Array.isArray(replacement))throw Error("replaceText は find と replace を持つオブジェクトにしてください。");
+   for(const k of Object.keys(replacement))if(!["find","replace"].includes(k))throw Error("replaceTextの項目「"+k+"」には対応していません。");
+   if(typeof replacement.find!=="string"||!replacement.find||replacement.find.length>500)throw Error("replaceText.find は1〜500文字にしてください。");
+   if(typeof replacement.replace!=="string"||replacement.replace.length>5000)throw Error("replaceText.replace は5000文字以内にしてください。");
+   if(replacement.find===replacement.replace)throw Error("置換前後には異なる文字列を指定してください。");
+  }
+  if(set.props!==undefined)validateCodeProps(set.props,"set.props");
+  if(match.kind!==undefined&&!['video','image','text','unsupported'].includes(match.kind))throw Error("kind は video / image / text / unsupported のいずれかです。");
+  if(match.layer!==undefined)validateCodeNumber(match.layer,"match.layer",0,511,true);
+  if(match.layerRange!==undefined){if(!Array.isArray(match.layerRange)||match.layerRange.length!==2)throw Error("layerRange は [最小レイヤー, 最大レイヤー] にしてください。");validateCodeNumber(match.layerRange[0],"layerRange[0]",0,511,true);validateCodeNumber(match.layerRange[1],"layerRange[1]",0,511,true);if(match.layerRange[0]>match.layerRange[1])throw Error("layerRange の最小値は最大値以下にしてください。");}
+  if(match.startRange!==undefined){if(!Array.isArray(match.startRange)||match.startRange.length!==2)throw Error("startRange は [開始秒, 終了秒] にしてください。");validateCodeNumber(match.startRange[0],"startRange[0]",0,maxTime);validateCodeNumber(match.startRange[1],"startRange[1]",0,maxTime);if(match.startRange[0]>match.startRange[1])throw Error("startRange の開始秒は終了秒以下にしてください。");}
+  if(match.voiceOnly!==undefined&&typeof match.voiceOnly!=="boolean")throw Error("voiceOnly は true / false にしてください。");
+  if(set.start!==undefined)validateCodeNumber(set.start,"start",0,maxTime);
+  if(set.shiftStart!==undefined)validateCodeNumber(set.shiftStart,"shiftStart",-maxTime,maxTime);
+  if(set.start!==undefined&&set.shiftStart!==undefined)throw Error("start と shiftStart は同時に指定できません。");
+  if(set.length!==undefined)validateCodeNumber(set.length,"length",1/fps,maxTime);
+  if(set.shiftLength!==undefined)validateCodeNumber(set.shiftLength,"shiftLength",-maxTime,maxTime);
+  if(set.length!==undefined&&set.shiftLength!==undefined)throw Error("length と shiftLength は同時に指定できません。");
+  for(const key of ["fadeIn","fadeOut"])if(set[key]!==undefined)validateCodeNumber(set[key],key,0,set.length??maxTime);
+  if(set.layer!==undefined){validateCodeNumber(set.layer,"layer",0,511,true);maxLayer=Math.max(maxLayer,set.layer);}
+  if(set.shiftLayer!==undefined)validateCodeNumber(set.shiftLayer,"shiftLayer",-511,511,true);
+  if(set.layer!==undefined&&set.shiftLayer!==undefined)throw Error("layer と shiftLayer は同時に指定できません。");
+  if(set.text!==undefined&&(typeof set.text!=="string"||set.text.length>5000))throw Error("text は5000文字以内の文字列にしてください。");
+  if(set.name!==undefined&&(typeof set.name!=="string"||set.name.length>200))throw Error("name は200文字以内の文字列にしてください。");
+  if(set.offset!==undefined)validateCodeNumber(set.offset,"offset",0,maxTime);
+  if(set.visible!==undefined&&typeof set.visible!=="boolean")throw Error("visible は true / false にしてください。");
+  if(set.volume!==undefined)validateCodeNumber(set.volume,"volume",0,100);
+  const targets=clips.filter(c=>(match.kind===undefined||c.kind===match.kind)&&(set.replaceText===undefined||c.kind==="text")&&(match.layer===undefined||c.layer===match.layer)&&(match.layerRange===undefined||(c.layer>=match.layerRange[0]&&c.layer<=match.layerRange[1]))&&(match.startRange===undefined||(c.start>=match.startRange[0]&&c.start<=match.startRange[1]))&&(match.voiceOnly===undefined||((c.ymType==="VoiceItem")===match.voiceOnly))&&(match.textIncludes===undefined||String(c.text).includes(match.textIncludes))&&(match.nameIncludes===undefined||String(c.name||"").includes(match.nameIncludes)));
+  if(!targets.length)throw Error((i+1)+"件目の条件に合うアイテムがありません。");
+  let replaced=0;
+  for(const c of targets){
+   const next=planned.get(c)||{...c,props:{...props(c)}};
+   if(set.replaceText!==undefined){const {find,replace}=set.replaceText;if(!String(next.text??"").includes(find))continue;next.text=String(next.text).split(find).join(replace);if(next.text.length>5000)throw Error((i+1)+"件目の置換後テキストが5000文字を超えます。");replaced++;}
+   else {
+    for(const k of ["start","length","layer","text","name","offset","fadeIn","fadeOut"])if(set[k]!==undefined)next[k]=set[k];
+    if(set.shiftStart!==undefined)next.start=frame(next.start+set.shiftStart);
+    if(set.shiftLength!==undefined)next.length=frame(next.length+set.shiftLength);
+    if(set.shiftLayer!==undefined){next.layer+=set.shiftLayer;validateCodeNumber(next.layer,"移動後layer",0,511,true);maxLayer=Math.max(maxLayer,next.layer);}
+    if(set.visible!==undefined)next.props.visible=set.visible;if(set.volume!==undefined)next.props.volume=set.volume;Object.assign(next.props,set.props||{});
+   }
+   if(next.length<1/fps)throw Error((i+1)+"件目の変更後の長さは1フレーム以上にしてください。");if(next.start<0||next.start+next.length>maxTime)throw Error((i+1)+"件目の変更後にアイテムが最大時間を超えるか、0秒より前になります。");if(number(next.fadeIn,0)>next.length||number(next.fadeOut,0)>next.length)throw Error((i+1)+"件目のフェード時間がアイテムの長さを超えています。");planned.set(c,next);touched++;
+  }
+  if(set.replaceText!==undefined&&!replaced)throw Error((i+1)+"件目の条件に置換対象の文字列がありません。");
+ }
+ const projected=clips.map(c=>{const next=planned.get(c)||c;return {kind:c.kind,ymType:c.ymType,start:next.start,length:next.length,layer:next.layer};}).concat(additions.map(c=>({kind:"text",ymType:"TextItem",start:c.start,length:c.length,layer:c.layer})));
+ const overlaps=countSubtitleOverlaps(projected);
+ return {plans:[...planned.entries()],additions,touched,maxLayer,overlaps};
+}
+function countSubtitleOverlaps(items){
+ const tracks=new Map();for(const c of items){if(c.kind!=="text"||c.ymType==="VoiceItem")continue;const list=tracks.get(c.layer)||[];list.push(c);tracks.set(c.layer,list);}
+ let overlaps=0;for(const list of tracks.values()){list.sort((a,b)=>a.start-b.start);let end=-1;for(const c of list){if(c.start<end-0.000001)overlaps++;end=Math.max(end,c.start+c.length);}}
+ return overlaps;
+}
+const codeHistoryFields=["id","kind","text","name","asset","start","length","layer","offset","fadeIn","fadeOut"];
+function snapshotCodeClip(c){const state={};for(const k of codeHistoryFields)state[k]=c[k];state.props=c.props?{...c.props}:c.props;return state;}
+function restoreCodeClip(c,state){for(const k of codeHistoryFields)c[k]=state[k];c.props=state.props?{...state.props}:state.props;}
+function sameCodeClip(c,state){return JSON.stringify(snapshotCodeClip(c))===JSON.stringify(state);}
+function sameCodeClipOrder(ids){return clips.length===ids.length&&clips.every((c,i)=>c.id===ids[i]);}
+function refreshCodeHistoryButtons(){const active=codeHistory?.sceneIndex===sceneIndex;by("codeUndo").disabled=!(active&&codeHistory?.undo);by("codeRedo").disabled=!(active&&codeHistory?.redo);}
+function applyCodeHistory(direction){
+ const history=codeHistory,entry=history?.[direction];if(!history||!entry)return;
+ const undo=direction==="undo",expectedIds=undo?entry.afterIds:entry.beforeIds,expectedLayerCount=undo?entry.afterLayerCount:entry.beforeLayerCount,expectedStates=undo?entry.after:entry.before;
+ try{
+  if(history.sceneIndex!==sceneIndex)throw Error("履歴を作成したシーンを開いてください。");
+  if(layerCount!==expectedLayerCount||!sameCodeClipOrder(expectedIds)||!expectedStates.every(item=>clips.includes(item.clip)&&sameCodeClip(item.clip,item.state)))throw Error("適用後にアイテムやタイムライン構成が変わっています。内容を上書きしないため履歴操作を止めました。");
+  if(undo&&!entry.added.every(item=>clips.includes(item.clip)&&sameCodeClip(item.clip,item.state)))throw Error("追加した字幕が変更されています。内容を上書きしないため履歴操作を止めました。");
+  if(!undo&&entry.added.some(item=>clips.includes(item.clip)))throw Error("追加字幕がすでにタイムラインにあります。履歴操作を止めました。");
+  if(undo){
+   for(const item of entry.before)restoreCodeClip(item.clip,item.state);
+   for(const item of entry.added)clips.splice(clips.indexOf(item.clip),1);
+   layerCount=entry.beforeLayerCount;if(entry.added.some(item=>item.clip.id===selected)){selected=entry.beforeSelected;layer=entry.beforeLayer;}
+   history.undo=null;history.redo=entry;
+  }else{
+   for(const item of entry.after)restoreCodeClip(item.clip,item.state);
+   clips.push(...entry.added.map(item=>item.clip));layerCount=entry.afterLayerCount;
+   if(selected===entry.beforeSelected){selected=entry.afterSelected;layer=entry.afterLayer;}
+   history.undo=entry;history.redo=null;
+  }
+  refreshCodeHistoryButtons();saveScene();render();setPosition(position);select(find());reportYm();
+  by("codeStatus").classList.remove("error");by("codeStatus").textContent=undo?"直前の一括編集を取り消しました。やり直せます。":"一括編集をやり直しました。";note(undo?"一括編集を取り消しました":"一括編集をやり直しました");
+ }catch(err){by("codeStatus").classList.add("error");by("codeStatus").textContent=err.message;}
+}
+by("codeOpen").onclick=()=>{refreshCodeHistoryButtons();by("codeEditor").value=codeExample;by("codeStatus").classList.remove("error");by("codeStatus").textContent="JSONコマンドを編集して「検証して適用」を押してください。";by("codeDialog").showModal();};
+by("codeClose").onclick=()=>by("codeDialog").close();
+by("codeExample").onclick=()=>{by("codeEditor").value=codeExample;by("codeStatus").classList.remove("error");by("codeStatus").textContent="サンプルを挿入しました。適用前に条件と値を確認してください。";};
+by("codeUndo").onclick=()=>applyCodeHistory("undo");
+by("codeRedo").onclick=()=>applyCodeHistory("redo");
+by("codeApply").onclick=()=>{
+ try{
+  const {plans,additions,maxLayer,overlaps}=planCodeEdits(by("codeEditor").value),summary=[];if(plans.length)summary.push(plans.length+"件の既存アイテムを編集");if(additions.length)summary.push(additions.length+"件の字幕を追加");const warning=overlaps?"\n変更後の同一レイヤー内で重なる字幕: "+overlaps+"件":"";if(!confirm(summary.join("、")+"します。"+warning+"\n続けますか？"))return;
+  const beforeIds=clips.map(c=>c.id),before=plans.map(([clip])=>({clip,state:snapshotCodeClip(clip)})),beforeLayerCount=layerCount,beforeSelected=selected,beforeLayer=layer,added=[];
+  stopClock();for(const [old,next] of plans){Object.assign(old,next);}
+  for(const item of additions){const c={id:++id,kind:"text",text:item.text,name:item.text,asset:null,start:item.start,length:item.length,layer:item.layer,offset:0,fadeIn:item.fadeIn,fadeOut:item.fadeOut,props:item.props,ymType:"TextItem",ymNew:true};clips.push(c);added.push(c);selected=c.id;}
+  if(maxLayer>=layerCount)layerCount=maxLayer+1;saveScene();render();setPosition(position);select(find());reportYm();
+  codeHistory={sceneIndex,undo:{before,after:plans.map(([clip])=>({clip,state:snapshotCodeClip(clip)})),added:added.map(clip=>({clip,state:snapshotCodeClip(clip)})),beforeIds,afterIds:clips.map(c=>c.id),beforeLayerCount,afterLayerCount:layerCount,beforeSelected,beforeLayer,afterSelected:selected,afterLayer:layer},redo:null};refreshCodeHistoryButtons();
+  by("codeStatus").classList.remove("error");by("codeStatus").textContent=summary.join("、")+"しました。"+(overlaps?" 同一レイヤー内に字幕の重なりが"+overlaps+"件あります。":"")+" YMMP保存で書き出せます。";note((plans.length+additions.length)+"件の一括編集を適用");
+ }catch(err){by("codeStatus").classList.add("error");by("codeStatus").textContent="適用できません: "+err.message;}
+};
+by("codeDialog").addEventListener("click",e=>{if(e.target===by("codeDialog"))by("codeDialog").close();});
+by("codeOpen").disabled=!ymDocument;
 
 render();
 })();
