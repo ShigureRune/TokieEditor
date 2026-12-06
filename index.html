@@ -68,12 +68,37 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 body.project-mode .controls{display:none}
 .tlbar input[type=range]{width:90px}
 
+
+.editorTop{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,320px);min-width:0}
+.previewColumn{min-width:0}
+.inspector{min-width:0;display:flex;flex-direction:column;border-left:1px solid #494949;background:#272727;height:calc(clamp(180px,43dvh,650px) + 95px);overflow:hidden}
+.ipHead{background:#303030;padding:5px 9px;border-bottom:1px solid #444;display:flex;align-items:center;justify-content:space-between}
+.ipHead button{min-height:22px;font-size:11px;padding:1px 6px}
+.ipBody{padding:7px;overflow:auto;flex:1;min-height:0}
+.ipEmpty{color:#aaa;text-align:center;padding:25px 8px}
+.ipBody [hidden]{display:none!important}
+.ipGroup{border:1px solid #444;margin:0 0 7px;padding:0;background:#242424}
+.ipGroup summary{cursor:pointer;padding:5px 7px;background:#333;font-weight:600}
+.ipGrid{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:7px}
+.ipField{display:flex;flex-direction:column;min-width:0;gap:2px;font-size:11px;color:#c9c9c9}
+.ipField input,.ipField select,.ipField textarea{min-width:0;width:100%;border:1px solid #4a4a4a;background:#1c1c1c;border-radius:2px;padding:4px 6px;font:inherit;color:#eee}
+.ipField input[type=color]{height:30px;padding:2px}
+.ipField textarea{resize:vertical;min-height:50px}
+.ipWide{grid-column:1/-1}
+.ipType{color:#a8c9ff;font-size:11px;padding:0 0 6px;overflow-wrap:anywhere}
+.ipHint{font-size:11px;color:#999;margin:4px 2px}
+.screen{container-type:inline-size}
+.tlpreview video,.tlpreview img{inset:auto;left:50%;top:50%;width:100%;height:100%;transform-origin:center;object-fit:contain}
+.tlcaption{position:absolute;inset:0;pointer-events:none}
+.tlcaptionItem{position:absolute;white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;width:max-content;text-align:center;line-height:1.2;transform-origin:center;text-shadow:0 2px 4px black,1px 1px 2px black}
+@media(max-width:700px){.editorTop{grid-template-columns:minmax(0,1fr)}.inspector{height:260px;border-left:0;border-top:1px solid #494949}}
 </style>
 </head>
 <body>
-<header class="titlebar"><span class="brand">YMM4 AI Workspace</span><span class="version">EDITOR / v0.2.0</span></header>
+<header class="titlebar"><span class="brand">YMM4 AI Workspace</span><span class="version">EDITOR / v0.3.0</span></header>
 <nav class="menu" aria-label="素材操作"><button id="open">ファイルを開く</button><button id="clear" disabled>閉じる</button><input type="file" id="file" accept="video/*,image/*,.mp4,.webm,.mov,.m4v,.mkv,.avi,.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp" hidden><span class="version">ローカル素材のみ・アップロードなし</span></nav>
 <main class="panel">
+<div class="editorTop"><div class="previewColumn">
 <div class="panelhead"><span>プレビュー</span><span id="sourceInfo" class="version">1920 × 1080</span></div>
 <div id="viewport" class="viewport">
 <div id="screen" class="screen" style="width:320px">
@@ -98,6 +123,7 @@ body.project-mode .controls{display:none}
 </div>
 <div class="footer"><span id="status" role="status" aria-live="polite">素材未選択</span><span>1920×1080 / Preview</span></div>
 
+</div><aside class="inspector" aria-label="アイテム設定"><div class="ipHead"><strong>アイテム設定</strong><button id="ipReset" disabled>外観を初期化</button></div><div class="ipBody"><div id="ipEmpty" class="ipEmpty">タイムラインのアイテムを選択してください</div><div id="ipForm" hidden><div id="ipType" class="ipType"></div><details class="ipGroup" open ><summary>基本設定</summary><div class="ipGrid"><label class="ipField ipWide">アイテム名<input data-prop="name" type="text" maxlength="200"></label><label class="ipField">レイヤー<input data-prop="layer" type="number" min="0" max="11" step="1"></label><label class="ipField">開始位置（秒）<input data-prop="start" type="number" min="0" max="14400" step="0.0166666667"></label><label class="ipField">長さ（秒）<input data-prop="length" type="number" min="0.0166666667" max="14400" step="0.0166666667"></label><label id="ipOffsetRow" class="ipField">素材開始位置（秒）<input data-prop="offset" type="number" min="0" step="0.01"></label></div></details><details class="ipGroup" open ><summary>描画</summary><div class="ipGrid"><label class="ipField">X（px）<input data-prop="x" type="number" min="-3840" max="3840" step="1"></label><label class="ipField">Y（px）<input data-prop="y" type="number" min="-2160" max="2160" step="1"></label><label class="ipField">拡大率（%）<input data-prop="scale" type="number" min="1" max="1000" step="1"></label><label class="ipField">回転（°）<input data-prop="rotation" type="number" min="-360" max="360" step="1"></label><label class="ipField">不透明度（%）<input data-prop="opacity" type="number" min="0" max="100" step="1"></label><label class="ipField">表示<select data-prop="visible"><option value="true">表示</option><option value="false">非表示</option></select></label></div></details><details class="ipGroup" open id="ipText"><summary>テキスト</summary><div class="ipGrid"><label class="ipField ipWide">本文<textarea data-prop="text" maxlength="5000"></textarea></label><label class="ipField">文字サイズ（px）<input data-prop="fontSize" type="number" min="8" max="400" step="1"></label><label class="ipField">文字色<input data-prop="color" type="color"></label><label class="ipField">太さ<select data-prop="bold"><option value="true">太字</option><option value="false">標準</option></select></label><label class="ipField">配置<select data-prop="align"><option value="center">中央</option><option value="left">左</option><option value="right">右</option></select></label></div></details><details class="ipGroup" open id="ipAudio"><summary>音声</summary><div class="ipGrid"><label class="ipField">音量（%）<input data-prop="volume" type="number" min="0" max="100" step="1"></label><label class="ipField">ミュート<select data-prop="muted"><option value="false">オフ</option><option value="true">オン</option></select></label></div></details><p class="ipHint">座標は1920×1080の中心が (0,0)。数値は確定時に反映されます。</p></div></div></aside></div>
 <section class="timeline" aria-label="タイムライン">
 <div class="tlbar">
 <strong>メイン</strong><button id="tlMedia">＋ 動画・画像</button><input id="tlFiles" type="file" accept="video/*,image/*" multiple hidden>
@@ -211,16 +237,70 @@ function stopClock(){playing=false;cancelAnimationFrame(raf);pvideo.pause();by("
 function enter(){if(projectMode)return;projectMode=true;video.pause();screen.classList.add("project");document.body.classList.add("project-mode");overlay.hidden=false;}
 function leave(){stopClock();projectMode=false;screen.classList.remove("project");document.body.classList.remove("project-mode");overlay.hidden=true;}
 function seekMedia(t){pendingSeek=t;if(pvideo.readyState>=1&&Number.isFinite(pvideo.duration)){const v=bounded(t,0,pvideo.duration);if(Math.abs(pvideo.currentTime-v)>.035)pvideo.currentTime=v;}}
+
+const ipForm=by("ipForm"), ipFields=[...ipForm.querySelectorAll("[data-prop]")];
+const defaults=kind=>({x:0,y:kind==="text"?400:0,scale:100,rotation:0,opacity:100,visible:true,fontSize:64,color:"#ffffff",bold:true,align:"center",volume:100,muted:false});
+function props(c){return c.props||(c.props=defaults(c.kind));}
+function refreshInspector(c){
+ ipForm.hidden=!c;by("ipEmpty").hidden=!!c;by("ipReset").disabled=!c;
+ if(!c)return;
+ const p=props(c);
+ by("ipType").textContent=({video:"動画",image:"画像",text:"テキスト"}[c.kind])+" / ID "+c.id;
+ by("ipText").hidden=c.kind!=="text";by("ipAudio").hidden=c.kind!=="video";by("ipOffsetRow").hidden=c.kind!=="video";
+ const a=assets.get(c.asset);
+ ipForm.querySelector('[data-prop="offset"]').max=a?Math.max(0,a.duration-c.length):0;
+ for(const el of ipFields){const k=el.dataset.prop;el.value=String(k==="name"?(c.name||c.text):k==="text"?c.text:["layer","start","length","offset"].includes(k)?Number(c[k].toFixed(5)):p[k]);}
+}
+function changeProp(el){
+ const c=find();if(!c)return;
+ const k=el.dataset.prop,p=props(c);
+ if(el.type==="number"&&(el.value.trim()===""||!Number.isFinite(Number(el.value)))){refreshInspector(c);return;}
+ stopClock();let n=Number(el.value),layout=false;
+ const limit=c.kind==="video"?assets.get(c.asset).duration:Infinity;
+ if(k==="name"){c.name=el.value.trim()||c.text;layout=true;}
+ else if(k==="text"){if(c.kind==="text"){c.text=el.value;layout=true;}}
+ else if(k==="layer"){c.layer=bounded(Math.round(n),0,11);layout=true;}
+ else if(k==="start"){c.start=bounded(frame(n),0,maxTime-c.length);layout=true;}
+ else if(k==="length"){c.length=bounded(frame(n),Math.min(1/fps,limit-c.offset),Math.min(limit-c.offset,maxTime-c.start));layout=true;}
+ else if(k==="offset"){if(c.kind==="video")c.offset=bounded(frame(n),0,Math.max(0,limit-c.length));}
+ else if(el.type==="number"){p[k]=bounded(n,Number(el.min),Number(el.max));}
+ else if(["visible","bold","muted"].includes(k)){p[k]=el.value==="true";}
+ else {p[k]=el.value;}
+ if(position<c.start||position>=c.start+c.length)position=c.start;
+ enter();if(layout)render();else{refreshInspector(c);updateHead();}show();
+}
+for(const el of ipFields)el.addEventListener("change",()=>changeProp(el));
+by("ipReset").onclick=()=>{const c=find();if(!c)return;stopClock();c.props=defaults(c.kind);if(position<c.start||position>=c.start+c.length)position=c.start;enter();refreshInspector(c);updateHead();show();};
+function applyLook(el,c){
+ const p=props(c);
+ el.style.left=(50+p.x/19.2)+"%";el.style.top=(50+p.y/10.8)+"%";
+ el.style.transform="translate(-50%,-50%) rotate("+p.rotation+"deg) scale("+p.scale/100+")";
+ el.style.opacity=String(p.opacity/100);
+}
+const textNodes=new Map();
+function drawText(active){
+ const texts=active.filter(c=>c.kind==="text"),ids=new Set(texts.map(c=>c.id));
+ for(const [id,el] of textNodes)if(!ids.has(id)){el.remove();textNodes.delete(id);}
+ for(const c of texts){
+  let el=textNodes.get(c.id);
+  if(!el){el=document.createElement("div");el.className="tlcaptionItem";caption.append(el);textNodes.set(c.id,el);}
+  const p=props(c);
+  if(el.textContent!==c.text)el.textContent=c.text;
+  applyLook(el,c);el.style.fontSize=(p.fontSize/19.2)+"cqw";el.style.color=p.color;
+  el.style.fontWeight=p.bold?"700":"400";el.style.textAlign=p.align;el.style.zIndex=String(c.layer+1);
+ }
+}
+
 function show(){
  if(!projectMode)return;
- const active=clips.filter(c=>position>=c.start&&position<c.start+c.length).sort((a,b)=>a.layer-b.layer||a.id-b.id);
+ const active=clips.filter(c=>position>=c.start&&position<c.start+c.length&&props(c).visible).sort((a,b)=>a.layer-b.layer||a.id-b.id);
  const visual=active.filter(c=>c.kind!=="text").at(-1), asset=visual?assets.get(visual.asset):null;
- caption.textContent=active.filter(c=>c.kind==="text").map(c=>c.text).join("\n");
+ drawText(active);
  if(!asset){pvideo.pause();pvideo.hidden=true;pimage.hidden=true;activeAsset=null;activeClip=null;return;}
- if(asset.kind==="image"){
+ if(asset.kind==="image"){applyLook(pimage,visual);
   pvideo.pause();pvideo.hidden=true;if(activeAsset!==asset){pimage.src=asset.url;activeAsset=asset;}pimage.hidden=false;activeClip=visual;return;
  }
- pimage.hidden=true;pvideo.hidden=false;
+ pimage.hidden=true;pvideo.hidden=false;applyLook(pvideo,visual);pvideo.volume=props(visual).volume/100;pvideo.muted=props(visual).muted;
  const t=visual.offset+position-visual.start;
  if(activeAsset!==asset){pvideo.pause();activeAsset=asset;activeClip=visual;pendingSeek=t;pvideo.src=asset.url;pvideo.load();}
  else if(activeClip!==visual){activeClip=visual;seekMedia(t);}
@@ -235,7 +315,7 @@ function updateHead(){
 }
 function setPosition(t){position=bounded(frame(t),0,maxTime);enter();updateHead();show();}
 function setLayer(n){layer=bounded(n,0,11);for(let i=0;i<lanes.length;i++)lanes[i].parentElement.classList.toggle("active",i===layer);}
-function select(c){selected=c?.id??null;if(c)setLayer(c.layer);for(const e of stage.querySelectorAll(".tlclip"))e.classList.toggle("selected",Number(e.dataset.id)===selected);by("tlDelete").disabled=!c;by("tlDuplicate").disabled=!c;note(c?"レイヤー "+String(c.layer).padStart(2,"0")+" | "+c.text+" | "+fmt(c.start)+" / "+fmt(c.length):"レイヤー "+String(layer).padStart(2,"0")+" | クリップ "+clips.length+"個");}
+function select(c){selected=c?.id??null;if(c)setLayer(c.layer);for(const e of stage.querySelectorAll(".tlclip"))e.classList.toggle("selected",Number(e.dataset.id)===selected);by("tlDelete").disabled=!c;by("tlDuplicate").disabled=!c;refreshInspector(c);note(c?"レイヤー "+String(c.layer).padStart(2,"0")+" | "+c.text+" | "+fmt(c.start)+" / "+fmt(c.length):"レイヤー "+String(layer).padStart(2,"0")+" | クリップ "+clips.length+"個");}
 function makeHead(parent){const h=document.createElement("div");h.className="tlhead";parent.append(h);heads.push(h);}
 function render(){
  const width=Math.ceil(Math.max(60,total()+10,position+10,(scroller.clientWidth-labelW)/px)*px);
@@ -261,8 +341,8 @@ function render(){
   makeHead(lane);
  }
  for(const c of clips){
-  const el=document.createElement("div");el.className="tlclip "+c.kind;el.dataset.id=c.id;el.tabIndex=0;el.title=c.text;
-  el.style.left=c.start*px+"px";el.style.width=Math.max(2,c.length*px)+"px";el.append(document.createTextNode(c.text));
+  const el=document.createElement("div");el.className="tlclip "+c.kind;el.dataset.id=c.id;el.tabIndex=0;el.title=c.name||c.text;
+  el.style.left=c.start*px+"px";el.style.width=Math.max(2,c.length*px)+"px";el.append(document.createTextNode(c.name||c.text));
   for(const side of ["left","right"]){const h=document.createElement("span");h.className="tlhandle "+side;el.append(h);}
   el.addEventListener("focus",()=>select(c));el.addEventListener("pointerdown",e=>startDrag(e,c,el));
   el.addEventListener("dblclick",()=>{if(c.kind!=="text")return;const val=prompt("テキストを編集",c.text);if(val!==null&&val.trim()){c.text=val;render();show();}});
@@ -271,7 +351,7 @@ function render(){
  setLayer(layer);select(find());updateHead();
 }
 function startDrag(e,c,el){
- if(e.button!==0)return;e.preventDefault();e.stopPropagation();stopClock();select(c);enter();show();dragging=true;
+ if(e.button!==0)return;e.preventDefault();e.stopPropagation();stopClock();select(c);enter();if(position<c.start||position>=c.start+c.length){position=c.start;updateHead();}show();dragging=true;
  const x=e.clientX,y=e.clientY,initial={start:c.start,length:c.length,offset:c.offset,layer:c.layer},edge=e.target.classList.contains("left")?"left":e.target.classList.contains("right")?"right":"move";
  const limit=c.kind==="video"?assets.get(c.asset).duration:Infinity;
  const min=1/fps;let next={...initial};
@@ -311,7 +391,7 @@ by("tlMedia").onclick=()=>by("tlFiles").click();
 by("tlFiles").onchange=e=>{addFiles([...e.target.files],layer,position);e.target.value="";};
 by("tlText").onclick=()=>{const val=prompt("追加するテキスト","字幕");if(val===null||!val.trim())return;stopClock();add("text",val,null,position,5,layer);enter();render();show();};
 by("tlDelete").onclick=remove;
-by("tlDuplicate").onclick=()=>{const c=find();if(!c||c.start+c.length>=maxTime)return;stopClock();const d=add(c.kind,c.text,c.asset,c.start+c.length,c.length,c.layer);d.offset=c.offset;render();show();};
+by("tlDuplicate").onclick=()=>{const c=find();if(!c||c.start+c.length>=maxTime)return;stopClock();const d=add(c.kind,c.text,c.asset,c.start+c.length,c.length,c.layer);d.offset=c.offset;d.props={...props(c)};d.name=c.name;render();show();};
 by("tlPlay").onclick=toggle;by("tlStop").onclick=()=>{stopClock();setPosition(0);};by("tlSource").onclick=leave;
 by("tlZoom").oninput=e=>{const center=(scroller.scrollLeft+Math.max(0,scroller.clientWidth-labelW)/2)/px;px=Number(e.target.value);render();scroller.scrollLeft=Math.max(0,center*px-Math.max(0,scroller.clientWidth-labelW)/2);};
 by("open").addEventListener("click",leave,true);by("clear").addEventListener("click",leave,true);viewport.addEventListener("drop",leave,true);
