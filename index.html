@@ -90,12 +90,12 @@ body.project-mode .controls{display:none}
 .screen{container-type:inline-size}
 .tlpreview video,.tlpreview img{inset:auto;left:50%;top:50%;width:100%;height:100%;transform-origin:center;object-fit:contain}
 .tlcaption{position:absolute;inset:0;pointer-events:none}
-.tlcaptionItem{position:absolute;white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;width:max-content;text-align:center;line-height:1.2;transform-origin:center;text-shadow:0 2px 4px black,1px 1px 2px black}
+.tlcaptionItem{position:absolute;white-space:pre;overflow-wrap:normal;max-width:none;width:max-content;text-align:center;line-height:1;transform-origin:center;text-shadow:none;paint-order:stroke fill;}
 @media(max-width:700px){.editorTop{grid-template-columns:minmax(0,1fr)}.inspector{height:260px;border-left:0;border-top:1px solid #494949}}
 .tlclip.unsupported{background:#575757;border-style:dashed}.tlclip.missing{background:#745334;border-style:dashed}.tlclip.voice{background:#85576f}.ymReport{padding:5px 9px;color:#ccc;background:#302d29;border-bottom:1px solid #494949;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px}.ymReport[hidden]{display:none}.menu [hidden]{display:none!important}</style>
 </head>
 <body>
-<header class="titlebar"><span class="brand">YMM4 AI Workspace</span><span class="version">EDITOR / v0.4.0</span></header>
+<header class="titlebar"><span class="brand">YMM4 AI Workspace</span><span class="version">EDITOR / v0.4.1</span></header>
 <nav class="menu" aria-label="素材操作"><button id="ymOpen">YMMPを開く</button><input id="ymFile" type="file" accept=".ymmp,.json" hidden><button id="ymLink" disabled>素材を再リンク</button><input id="ymAssets" type="file" accept="video/*,image/*" multiple hidden><select id="ymScene" aria-label="シーン" hidden></select><button id="open">素材を開く</button><button id="clear" disabled>閉じる</button><input type="file" id="file" accept="video/*,image/*,.mp4,.webm,.mov,.m4v,.mkv,.avi,.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp" hidden><span class="version">ローカル素材のみ・アップロードなし</span></nav>
 <div id="ymReport" class="ymReport" role="status" hidden></div><main class="panel">
 <div class="editorTop"><div class="previewColumn">
@@ -240,7 +240,7 @@ function leave(){delete screen.dataset.projectWidth;delete screen.dataset.projec
 function seekMedia(t){pendingSeek=t;if(pvideo.readyState>=1&&Number.isFinite(pvideo.duration)){const v=bounded(t,0,pvideo.duration);if(Math.abs(pvideo.currentTime-v)>.035)pvideo.currentTime=v;}}
 
 const ipForm=by("ipForm"), ipFields=[...ipForm.querySelectorAll("[data-prop]")];
-const defaults=kind=>({x:0,y:kind==="text"?400:0,scale:100,rotation:0,opacity:100,visible:true,fontSize:64,color:"#ffffff",bold:true,align:"center",volume:100,muted:false});
+const defaults=kind=>({x:0,y:kind==="text"?400:0,scale:100,rotation:0,opacity:100,visible:true,fontSize:64,color:"#ffffff",bold:true,align:"center",basePoint:"CenterCenter",font:"",italic:false,underline:false,strike:false,lineHeight:100,letterSpacing:0,wrap:false,maxWidth:1920,strokeWidth:0,strokeColor:"#000000",volume:100,muted:false});
 function props(c){return c.props||(c.props=defaults(c.kind));}
 function refreshInspector(c){
  ipForm.hidden=!c;by("ipEmpty").hidden=!!c;by("ipReset").disabled=!c;
@@ -264,19 +264,31 @@ function changeProp(el){
  else if(k==="start"){c.start=bounded(frame(n),0,maxTime-c.length);layout=true;}
  else if(k==="length"){c.length=bounded(frame(n),Math.min(1/fps,limit-c.offset),Math.min(limit-c.offset,maxTime-c.start));layout=true;}
  else if(k==="offset"){if(c.kind==="video")c.offset=bounded(frame(n),0,Math.max(0,limit-c.length));}
- else if(el.type==="number"){p[k]=bounded(n,Number(el.min),Number(el.max));}
+ else if(el.type==="number"){p[k]=bounded(n,Number(el.min),Number(el.max));if(c.ymAnim)delete c.ymAnim[k];}
  else if(["visible","bold","muted"].includes(k)){p[k]=el.value==="true";}
  else {p[k]=el.value;}
  if(position<c.start||position>=c.start+c.length)position=c.start;
  enter();if(layout)render();else{refreshInspector(c);updateHead();}show();
 }
 for(const el of ipFields)el.addEventListener("change",()=>changeProp(el));
-by("ipReset").onclick=()=>{const c=find();if(!c)return;stopClock();c.props=defaults(c.kind);if(position<c.start||position>=c.start+c.length)position=c.start;enter();refreshInspector(c);updateHead();show();};
+by("ipReset").onclick=()=>{const c=find();if(!c)return;stopClock();c.props=defaults(c.kind);c.ymAnim={};if(position<c.start||position>=c.start+c.length)position=c.start;enter();refreshInspector(c);updateHead();show();};
+function anchor(base){
+ const s=String(base||"CenterCenter").toLowerCase();
+ return [s.includes("left")?0:s.includes("right")?100:50,s.includes("top")?0:s.includes("bottom")?100:50];
+}
+function evaluated(c,k){
+ const p=props(c),a=c.ymAnim?.[k];if(!a)return p[k];
+ const values=a.Values.map(v=>number(v?.Value,0));
+ if(a.AnimationType!=="直線移動"||values.length<2)return p[k];
+ const progress=bounded((position-c.start)/Math.max(1/fps,c.length-1/fps),0,1)*(values.length-1),i=Math.min(values.length-2,Math.floor(progress));
+ return values[i]+(values[i+1]-values[i])*(progress-i);
+}
 function applyLook(el,c){
- const p=props(c);
- el.style.left=(50+p.x*100/projectWidth)+"%";el.style.top=(50+p.y*100/projectHeight)+"%";
- el.style.transform="translate(-50%,-50%) rotate("+p.rotation+"deg) scale("+p.scale/100+")";
- el.style.opacity=String(p.opacity/100);
+ const p=props(c),[ax,ay]=c.kind==="text"?anchor(p.basePoint):[50,50];
+ el.style.left=(50+evaluated(c,"x")*100/projectWidth)+"%";el.style.top=(50+evaluated(c,"y")*100/projectHeight)+"%";
+ el.style.transformOrigin=ax+"% "+ay+"%";
+ el.style.transform="translate("+(-ax)+"%,"+(-ay)+"%) rotate("+evaluated(c,"rotation")+"deg) scale("+evaluated(c,"scale")/100+")";
+ el.style.opacity=String(bounded(evaluated(c,"opacity"),0,100)/100);
 }
 const textNodes=new Map();
 function drawText(active){
@@ -287,8 +299,14 @@ function drawText(active){
   if(!el){el=document.createElement("div");el.className="tlcaptionItem";caption.append(el);textNodes.set(c.id,el);}
   const p=props(c);
   if(el.textContent!==c.text)el.textContent=c.text;
-  applyLook(el,c);el.style.fontSize=(p.fontSize*100/projectWidth)+"cqw";el.style.color=p.color;
-  el.style.fontWeight=p.bold?"700":"400";el.style.textAlign=p.align;el.style.zIndex=String(c.layer+1);
+  applyLook(el,c);el.style.fontSize=(evaluated(c,"fontSize")*100/projectWidth)+"cqw";el.style.color=p.color;
+  el.style.fontFamily=p.font?JSON.stringify(p.font)+', "Meiryo", sans-serif':"inherit";
+  el.style.fontWeight=p.bold?"700":"400";el.style.fontStyle=p.italic?"italic":"normal";
+  el.style.textDecoration=[p.underline?"underline":"",p.strike?"line-through":""].filter(Boolean).join(" ")||"none";
+  el.style.lineHeight=String(p.lineHeight/100);el.style.letterSpacing=(p.letterSpacing*100/projectWidth)+"cqw";
+  el.style.whiteSpace=p.wrap?"pre-wrap":"pre";el.style.overflowWrap=p.wrap?"anywhere":"normal";el.style.maxWidth=p.wrap?(p.maxWidth*100/projectWidth)+"cqw":"none";
+  el.style.textAlign=p.align;el.style.webkitTextStroke=(p.strokeWidth*100/projectWidth)+"cqw "+p.strokeColor;
+  el.style.zIndex=String(c.layer+1);
  }
 }
 
@@ -392,7 +410,7 @@ by("tlMedia").onclick=()=>by("tlFiles").click();
 by("tlFiles").onchange=e=>{addFiles([...e.target.files],layer,position);e.target.value="";};
 by("tlText").onclick=()=>{const val=prompt("追加するテキスト","字幕");if(val===null||!val.trim())return;stopClock();add("text",val,null,position,5,layer);enter();render();show();};
 by("tlDelete").onclick=remove;
-by("tlDuplicate").onclick=()=>{const c=find();if(!c||c.start+c.length>=maxTime)return;stopClock();const d=add(c.kind,c.text,c.asset,c.start+c.length,c.length,c.layer);d.offset=c.offset;d.props={...props(c)};d.name=c.name;d.ymType=c.ymType;d.ymPath=c.ymPath;render();show();};
+by("tlDuplicate").onclick=()=>{const c=find();if(!c||c.start+c.length>=maxTime)return;stopClock();const d=add(c.kind,c.text,c.asset,c.start+c.length,c.length,c.layer);d.offset=c.offset;d.props={...props(c)};d.ymAnim={...c.ymAnim};d.name=c.name;d.ymType=c.ymType;d.ymPath=c.ymPath;render();show();};
 by("tlPlay").onclick=toggle;by("tlStop").onclick=()=>{stopClock();setPosition(0);};by("tlSource").onclick=leave;
 by("tlZoom").oninput=e=>{const center=(scroller.scrollLeft+Math.max(0,scroller.clientWidth-labelW)/2)/px;px=Number(e.target.value);render();scroller.scrollLeft=Math.max(0,center*px-Math.max(0,scroller.clientWidth-labelW)/2);};
 by("open").addEventListener("click",leave,true);by("clear").addEventListener("click",leave,true);viewport.addEventListener("drop",leave,true);
@@ -409,7 +427,7 @@ function anim(v,fallback){return number(v,number(v?.From,number(v?.Values?.[0]?.
 function offsetSeconds(v){if(typeof v==="number")return Math.max(0,v);if(typeof v!=="string")return 0;const m=v.match(/^(?:(\d+)\.)?(\d+):(\d+):(\d+(?:\.\d+)?)$/);return m?Number(m[1]||0)*86400+Number(m[2])*3600+Number(m[3])*60+Number(m[4]):0;}
 function basename(v){return String(v||"").split(/[\\/]/).pop();}
 function ymColor(v){if(typeof v!=="string")return "#ffffff";if(/^#[0-9a-f]{8}$/i.test(v))return "#"+v.slice(3);if(/^#[0-9a-f]{6}$/i.test(v))return v;return "#ffffff";}
-function mapScene(s){
+function mapScene(s,characters=[]){
  const info=s.VideoInfo||{}, rate=number(info.FPS,number(info.Fps,60)), rateSafe=rate>0&&rate<=240?rate:60;
  const width=bounded(number(info.Width,1920),1,16384),height=bounded(number(info.Height,1080),1,16384);
  const out=[],warnings=new Set();let skipped=0;
@@ -421,12 +439,32 @@ function mapScene(s){
   const kind=type==="ImageItem"?"image":type==="VideoItem"?"video":type==="TextItem"||type==="VoiceItem"?"text":"unsupported";
   const path=typeof item.FilePath==="string"?item.FilePath:"";
   const text=type==="VoiceItem"?String(item.Serif??""):type==="TextItem"?String(item.Text??""):basename(path)||type;
-  const p=defaults(kind);p.x=anim(item.X,p.x);p.y=anim(item.Y,p.y);p.scale=anim(item.Zoom,100);p.opacity=bounded(anim(item.Opacity,100),0,100);p.rotation=anim(item.Rotation,0);p.visible=item.IsHidden!==true;p.volume=bounded(anim(item.Volume,100),0,100);p.fontSize=bounded(anim(item.FontSize,p.fontSize),8,400);p.color=ymColor(item.FontColor??item.Color);p.bold=typeof item.IsBold==="boolean"?item.IsBold:p.bold;
+  const character=type==="VoiceItem"?characters.find(c=>c?.Name===item.CharacterName):null;
+  const custom=type!=="VoiceItem"||item.JimakuVisibility==="Custom";
+  const source=!custom&&character?character:item;
+  const p=defaults(kind), ymAnim={};
+  const fields={x:"X",y:"Y",scale:"Zoom",opacity:"Opacity",rotation:"Rotation",fontSize:"FontSize"};
+  for(const [k,key] of Object.entries(fields)){
+   const a=source[key]??item[key];p[k]=anim(a,p[k]);if(a?.AnimationType==="直線移動"&&a?.Values?.length>1&&!a.Span)ymAnim[k]=a;
+  }
+  p.opacity=bounded(p.opacity,0,100);p.fontSize=bounded(p.fontSize,8,400);
+  p.visible=item.IsHidden!==true&&!(type==="VoiceItem"&&(/^(Hidden|Hide|None|Invisible)$/i.test(String(item.JimakuVisibility))||(!custom&&character?.IsJimakuVisible===false)));
+  p.volume=bounded(anim(item.Volume,100),0,100);
+  p.color=ymColor(source.FontColor??source.Color);p.bold=typeof source.Bold==="boolean"?source.Bold:typeof source.IsBold==="boolean"?source.IsBold:p.bold;
+  if(kind==="text"){
+   p.font=typeof source.Font==="string"?source.Font:"";p.italic=source.Italic===true;p.underline=source.Underline===true;p.strike=source.Strikethrough===true;
+   p.basePoint=typeof source.BasePoint==="string"?source.BasePoint:"CenterCenter";p.align=/left/i.test(p.basePoint)?"left":/right/i.test(p.basePoint)?"right":"center";
+   p.lineHeight=bounded(anim(source.LineHeight2,100),10,500);p.letterSpacing=anim(source.LetterSpacing2,0);p.wrap=!!source.WordWrap&&source.WordWrap!=="NoWrap";p.maxWidth=bounded(anim(source.MaxWidth,width),1,16384);
+   const outline=(source.JimakuVideoEffects||source.VideoEffects||[]).find(e=>e.IsEnabled!==false&&String(e.$type).includes(".OutlineEffect"));
+   if(outline){p.strokeWidth=bounded(anim(outline.StrokeThickness,0),0,100);p.strokeColor=ymColor(outline.StrokeBrush?.Parameter?.Color??source.StyleColor);}
+   else if(source.Style==="Border"){p.strokeWidth=2;p.strokeColor=ymColor(source.StyleColor);}
+   if(type==="VoiceItem"&&!custom&&!character)warnings.add("キャラクター字幕設定が見つかりません");
+  }
   if(kind==="unsupported")warnings.add(type);
   if(type==="VoiceItem")warnings.add("VoiceItem: 字幕のみ・合成音声なし");
   if(number(item.PlaybackRate,100)!==100)warnings.add("再生速度は未反映");
   if(item.VideoEffects?.length||item.AudioEffects?.length||item.KeyFrames?.length)warnings.add("エフェクト・キーフレームは未反映");
-  out.push({kind,type,path,text,name:String(item.CharacterName?item.CharacterName+": "+text:basename(path)||text||type),start,length:Math.min(length,maxTime-start),layer:l,offset:offsetSeconds(item.ContentOffset),props:p,raw:item});
+  out.push({kind,type,path,text,name:String(item.CharacterName?item.CharacterName+": "+text:basename(path)||text||type),start,length:Math.min(length,maxTime-start),layer:l,offset:offsetSeconds(item.ContentOffset),props:p,ymAnim,raw:item});
  }
  return {fps:rateSafe,width,height,items:out,warnings:[...warnings],skipped};
 }
@@ -446,7 +484,7 @@ function openScene(index){
  stopClock();pvideo.pause();activeAsset=null;activeClip=null;sceneIndex=index;
  let s=sceneCache.get(index);
  if(!s){
-  s=mapScene(ymDocument.scenes[index]);s.clips=[];s.position=0;
+  s=mapScene(ymDocument.scenes[index],ymDocument.raw.Characters||[]);s.clips=[];s.position=0;
   for(const it of s.items){
    let aid=null;
    if(it.kind==="video"||it.kind==="image"){
@@ -454,7 +492,7 @@ function openScene(index){
     if(same){aid=same.id;same.duration=Math.max(same.duration,it.offset+it.length);}
     else{aid=++id;assets.set(aid,{id:aid,kind:it.kind,path:it.path,url:null,duration:Math.max(it.length+it.offset,1/s.fps)});}
    }
-   s.clips.push({id:++id,kind:it.kind,text:it.text,name:it.name,asset:aid,start:it.start,length:it.length,offset:it.offset,layer:it.layer,props:it.props,ymType:it.type,ymPath:it.path,ymRaw:it.raw});
+   s.clips.push({id:++id,kind:it.kind,text:it.text,name:it.name,asset:aid,start:it.start,length:it.length,offset:it.offset,layer:it.layer,props:it.props,ymAnim:it.ymAnim,ymType:it.type,ymPath:it.path,ymRaw:it.raw});
   }
   sceneCache.set(index,s);
  }
@@ -468,7 +506,7 @@ by("ymFile").onchange=async e=>{
   const parsed=parseYmmp(await file.text());if(clips.length&&!confirm("現在のタイムラインを置き換えますか？ 未保存の編集は失われます。"))return;
   releaseAll();ymDocument={...parsed,name:file.name};const sel=by("ymScene");sel.replaceChildren();
   parsed.scenes.forEach((s,i)=>{const o=document.createElement("option");o.value=String(i);o.textContent=String(s.Name||"シーン "+(i+1));sel.append(o);});sel.hidden=parsed.scenes.length<2;
-  const idx=bounded(Math.round(number(parsed.raw.SelectedTimelineIndex,1))-1,0,parsed.scenes.length-1);openScene(idx);
+  const idx=bounded(Math.round(number(parsed.raw.SelectedTimelineIndex,0)),0,parsed.scenes.length-1);openScene(idx);
  }catch(err){by("ymReport").hidden=false;by("ymReport").textContent="YMMP読み込みエラー: "+err.message;}
 };
 by("ymScene").onchange=e=>{saveScene();openScene(Number(e.target.value));};
