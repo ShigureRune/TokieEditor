@@ -92,12 +92,15 @@ body.project-mode .controls{display:none}
 .tlcaption{position:absolute;inset:0;pointer-events:none}
 .tlcaptionItem{position:absolute;white-space:pre;overflow-wrap:normal;max-width:none;width:max-content;text-align:center;line-height:1;transform-origin:center;text-shadow:none;paint-order:stroke fill;}
 @media(max-width:700px){.editorTop{grid-template-columns:minmax(0,1fr)}.inspector{height:260px;border-left:0;border-top:1px solid #494949}}
-.tlclip.unsupported{background:#575757;border-style:dashed}.tlclip.missing{background:#745334;border-style:dashed}.tlclip.voice{background:#85576f}.ymReport{padding:5px 9px;color:#ccc;background:#302d29;border-bottom:1px solid #494949;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px}.ymReport[hidden]{display:none}.menu [hidden]{display:none!important}</style>
+.tlclip.unsupported{background:#575757;border-style:dashed}.tlclip.missing{background:#745334;border-style:dashed}.tlclip.voice{background:#85576f}.ymReport{padding:5px 9px;color:#ccc;background:#302d29;border-bottom:1px solid #494949;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px}.ymReport[hidden]{display:none}.menu [hidden]{display:none!important}
+.fontDialog{width:min(640px,calc(100% - 24px));max-height:85dvh;background:#262626;color:#eee;border:1px solid #666;padding:0;box-shadow:0 10px 40px #0009}
+.fontDialog::backdrop{background:#0009}.fontHead,.fontActions{display:flex;align-items:center;gap:7px;padding:9px 12px;flex-wrap:wrap;background:#303030}.fontHead strong{flex:1}.fontContent{padding:12px;overflow:auto}.fontContent p{margin:0 0 10px;color:#bbb;font-size:12px}.fontList{display:grid;gap:6px;max-height:32dvh;overflow:auto}.fontRow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:7px;background:#333;overflow-wrap:anywhere}.fontRow small{color:#aaa}.fontRow .fontGood{color:#9fd9af}.fontRow .fontWarn{color:#f0c57e}.fontFields{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:10px;align-items:end}.fontFields input{width:100%;min-width:0;background:#191919;border:1px solid #555;padding:5px}.fontFields label{font-size:12px;display:grid;gap:3px}.fontSample{margin:10px 0;padding:10px;background:#161616;font-size:23px;overflow-wrap:anywhere}.fontStatus{padding:7px 12px;color:#ddd;font-size:12px;white-space:pre-wrap}.fontDialog [hidden]{display:none!important}
+</style>
 </head>
 <body>
-<header class="titlebar"><span class="brand">YMM4 AI Workspace</span><span class="version">EDITOR / v0.4.1</span></header>
-<nav class="menu" aria-label="素材操作"><button id="ymOpen">YMMPを開く</button><input id="ymFile" type="file" accept=".ymmp,.json" hidden><button id="ymLink" disabled>素材を再リンク</button><input id="ymAssets" type="file" accept="video/*,image/*" multiple hidden><select id="ymScene" aria-label="シーン" hidden></select><button id="open">素材を開く</button><button id="clear" disabled>閉じる</button><input type="file" id="file" accept="video/*,image/*,.mp4,.webm,.mov,.m4v,.mkv,.avi,.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp" hidden><span class="version">ローカル素材のみ・アップロードなし</span></nav>
-<div id="ymReport" class="ymReport" role="status" hidden></div><main class="panel">
+<header class="titlebar"><span class="brand">YMM4 AI Workspace</span><span class="version">EDITOR / v0.4.2</span></header>
+<nav class="menu" aria-label="素材操作"><button id="ymOpen">YMMPを開く</button><input id="ymFile" type="file" accept=".ymmp,.json" hidden><button id="ymLink" disabled>素材を再リンク</button><input id="ymAssets" type="file" accept="video/*,image/*" multiple hidden><select id="ymScene" aria-label="シーン" hidden></select><button id="fontOpen">フォント管理</button><span id="fontSummary" class="version" aria-live="polite"></span><button id="open">素材を開く</button><button id="clear" disabled>閉じる</button><input type="file" id="file" accept="video/*,image/*,.mp4,.webm,.mov,.m4v,.mkv,.avi,.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp" hidden><span class="version">ローカル素材のみ・アップロードなし</span></nav>
+<dialog id="fontDialog" class="fontDialog" aria-labelledby="fontTitle"><div class="fontHead"><strong id="fontTitle">フォント管理</strong><button id="fontClose">閉じる</button></div><div class="fontContent"><p>現在のシーンが指定するフォントを確認します。未検出の場合はPCのフォントを照合するか、使用権のあるファイルを手動登録してください。ファイルはブラウザ内だけで使用し、送信しません。</p><div id="fontList" class="fontList"></div><div class="fontFields"><label>登録先フォント名<input id="fontTarget" list="fontNames" placeholder="例：けいふぉんと" maxlength="200"></label><label>書体<select id="fontVariant"><option value="400 normal">標準</option><option value="700 normal">太字</option><option value="400 italic">斜体</option><option value="700 italic">太字斜体</option></select></label></div><datalist id="fontNames"></datalist><div id="fontSample" class="fontSample">字幕プレビュー　日本語 ABC 123</div></div><div class="fontActions"><button id="fontDetect">PCのフォントを照合</button><button id="fontImport">フォントファイルを登録</button><input id="fontFile" type="file" accept=".ttf,.otf,.woff,.woff2" hidden><button id="fontRemove">選択した登録書体を解除</button></div><div id="fontStatus" class="fontStatus" role="status" aria-live="polite"></div></dialog><div id="ymReport" class="ymReport" role="status" hidden></div><main class="panel">
 <div class="editorTop"><div class="previewColumn">
 <div class="panelhead"><span>プレビュー</span><span id="sourceInfo" class="version">1920 × 1080</span></div>
 <div id="viewport" class="viewport">
@@ -123,7 +126,7 @@ body.project-mode .controls{display:none}
 </div>
 <div class="footer"><span id="status" role="status" aria-live="polite">素材未選択</span><span>1920×1080 / Preview</span></div>
 
-</div><aside class="inspector" aria-label="アイテム設定"><div class="ipHead"><strong>アイテム設定</strong><button id="ipReset" disabled>外観を初期化</button></div><div class="ipBody"><div id="ipEmpty" class="ipEmpty">タイムラインのアイテムを選択してください</div><div id="ipForm" hidden><div id="ipType" class="ipType"></div><details class="ipGroup" open ><summary>基本設定</summary><div class="ipGrid"><label class="ipField ipWide">アイテム名<input data-prop="name" type="text" maxlength="200"></label><label class="ipField">レイヤー<input data-prop="layer" type="number" min="0" max="11" step="1"></label><label class="ipField">開始位置（秒）<input data-prop="start" type="number" min="0" max="14400" step="0.0166666667"></label><label class="ipField">長さ（秒）<input data-prop="length" type="number" min="0.0166666667" max="14400" step="0.0166666667"></label><label id="ipOffsetRow" class="ipField">素材開始位置（秒）<input data-prop="offset" type="number" min="0" step="0.01"></label></div></details><details class="ipGroup" open ><summary>描画</summary><div class="ipGrid"><label class="ipField">X（px）<input data-prop="x" type="number" min="-3840" max="3840" step="1"></label><label class="ipField">Y（px）<input data-prop="y" type="number" min="-2160" max="2160" step="1"></label><label class="ipField">拡大率（%）<input data-prop="scale" type="number" min="1" max="1000" step="1"></label><label class="ipField">回転（°）<input data-prop="rotation" type="number" min="-360" max="360" step="1"></label><label class="ipField">不透明度（%）<input data-prop="opacity" type="number" min="0" max="100" step="1"></label><label class="ipField">表示<select data-prop="visible"><option value="true">表示</option><option value="false">非表示</option></select></label></div></details><details class="ipGroup" open id="ipText"><summary>テキスト</summary><div class="ipGrid"><label class="ipField ipWide">本文<textarea data-prop="text" maxlength="5000"></textarea></label><label class="ipField">文字サイズ（px）<input data-prop="fontSize" type="number" min="8" max="400" step="1"></label><label class="ipField">文字色<input data-prop="color" type="color"></label><label class="ipField">太さ<select data-prop="bold"><option value="true">太字</option><option value="false">標準</option></select></label><label class="ipField">配置<select data-prop="align"><option value="center">中央</option><option value="left">左</option><option value="right">右</option></select></label></div></details><details class="ipGroup" open id="ipAudio"><summary>音声</summary><div class="ipGrid"><label class="ipField">音量（%）<input data-prop="volume" type="number" min="0" max="100" step="1"></label><label class="ipField">ミュート<select data-prop="muted"><option value="false">オフ</option><option value="true">オン</option></select></label></div></details><p class="ipHint">座標は1920×1080の中心が (0,0)。数値は確定時に反映されます。</p></div></div></aside></div>
+</div><aside class="inspector" aria-label="アイテム設定"><div class="ipHead"><strong>アイテム設定</strong><button id="ipReset" disabled>外観を初期化</button></div><div class="ipBody"><div id="ipEmpty" class="ipEmpty">タイムラインのアイテムを選択してください</div><div id="ipForm" hidden><div id="ipType" class="ipType"></div><details class="ipGroup" open ><summary>基本設定</summary><div class="ipGrid"><label class="ipField ipWide">アイテム名<input data-prop="name" type="text" maxlength="200"></label><label class="ipField">レイヤー<input data-prop="layer" type="number" min="0" max="11" step="1"></label><label class="ipField">開始位置（秒）<input data-prop="start" type="number" min="0" max="14400" step="0.0166666667"></label><label class="ipField">長さ（秒）<input data-prop="length" type="number" min="0.0166666667" max="14400" step="0.0166666667"></label><label id="ipOffsetRow" class="ipField">素材開始位置（秒）<input data-prop="offset" type="number" min="0" step="0.01"></label></div></details><details class="ipGroup" open ><summary>描画</summary><div class="ipGrid"><label class="ipField">X（px）<input data-prop="x" type="number" min="-3840" max="3840" step="1"></label><label class="ipField">Y（px）<input data-prop="y" type="number" min="-2160" max="2160" step="1"></label><label class="ipField">拡大率（%）<input data-prop="scale" type="number" min="1" max="1000" step="1"></label><label class="ipField">回転（°）<input data-prop="rotation" type="number" min="-360" max="360" step="1"></label><label class="ipField">不透明度（%）<input data-prop="opacity" type="number" min="0" max="100" step="1"></label><label class="ipField">表示<select data-prop="visible"><option value="true">表示</option><option value="false">非表示</option></select></label></div></details><details class="ipGroup" open id="ipText"><summary>テキスト</summary><div class="ipGrid"><label class="ipField ipWide">本文<textarea data-prop="text" maxlength="5000"></textarea></label><label class="ipField ipWide">フォント<input data-prop="font" type="text" list="fontNames" maxlength="200" placeholder="既定のフォント"></label><div class="ipWide"><button type="button" id="ipFontManage">フォント管理を開く</button><div class="ipHint" id="ipFontStatus"></div></div><label class="ipField">文字サイズ（px）<input data-prop="fontSize" type="number" min="8" max="400" step="1"></label><label class="ipField">文字色<input data-prop="color" type="color"></label><label class="ipField">太さ<select data-prop="bold"><option value="true">太字</option><option value="false">標準</option></select></label><label class="ipField">斜体<select data-prop="italic"><option value="false">オフ</option><option value="true">オン</option></select></label><label class="ipField">下線<select data-prop="underline"><option value="false">オフ</option><option value="true">オン</option></select></label><label class="ipField">取り消し線<select data-prop="strike"><option value="false">オフ</option><option value="true">オン</option></select></label><label class="ipField">行間（%）<input data-prop="lineHeight" type="number" min="10" max="500" step="1"></label><label class="ipField">文字間隔（px）<input data-prop="letterSpacing" type="number" min="-100" max="500" step="1"></label><label class="ipField">縁取り（px）<input data-prop="strokeWidth" type="number" min="0" max="100" step="0.1"></label><label class="ipField">縁取り色<input data-prop="strokeColor" type="color"></label><label class="ipField">配置<select data-prop="align"><option value="center">中央</option><option value="left">左</option><option value="right">右</option></select></label></div></details><details class="ipGroup" open id="ipAudio"><summary>音声</summary><div class="ipGrid"><label class="ipField">音量（%）<input data-prop="volume" type="number" min="0" max="100" step="1"></label><label class="ipField">ミュート<select data-prop="muted"><option value="false">オフ</option><option value="true">オン</option></select></label></div></details><p class="ipHint">座標は1920×1080の中心が (0,0)。数値は確定時に反映されます。</p></div></div></aside></div>
 <section class="timeline" aria-label="タイムライン">
 <div class="tlbar">
 <strong>メイン</strong><button id="tlMedia">＋ 動画・画像</button><input id="tlFiles" type="file" accept="video/*,image/*" multiple hidden>
@@ -242,10 +245,98 @@ function seekMedia(t){pendingSeek=t;if(pvideo.readyState>=1&&Number.isFinite(pvi
 const ipForm=by("ipForm"), ipFields=[...ipForm.querySelectorAll("[data-prop]")];
 const defaults=kind=>({x:0,y:kind==="text"?400:0,scale:100,rotation:0,opacity:100,visible:true,fontSize:64,color:"#ffffff",bold:true,align:"center",basePoint:"CenterCenter",font:"",italic:false,underline:false,strike:false,lineHeight:100,letterSpacing:0,wrap:false,maxWidth:1920,strokeWidth:0,strokeColor:"#000000",volume:100,muted:false});
 function props(c){return c.props||(c.props=defaults(c.kind));}
+
+const fontRegistry=new Map(), fontProbeCache=new Map();
+let localFontIndex=null, fontSerial=0, fontBusy=false;
+const normalizeFont=s=>String(s||"").normalize("NFKC").trim().toLowerCase();
+const cssFont=s=>'"'+String(s).replace(/\\/g,"\\\\").replace(/"/g,'\\"').replace(/[\r\n\f]/g," ")+'"';
+const fontKey=(name,variant)=>normalizeFont(name)+"\u0000"+variant;
+const variantOf=p=>(p.bold?"700":"400")+" "+(p.italic?"italic":"normal");
+const variantLabel=v=>({"400 normal":"標準","700 normal":"太字","400 italic":"斜体","700 italic":"太字斜体"}[v]||v);
+function findFont(p){return fontRegistry.get(fontKey(p.font,variantOf(p)))||fontRegistry.get(fontKey(p.font,"400 normal"));}
+function fontFamily(p){const reg=findFont(p);return reg?cssFont(reg.alias)+', '+cssFont(p.font)+', "Meiryo", sans-serif':p.font?cssFont(p.font)+', "Meiryo", sans-serif':'"Meiryo", sans-serif';}
+const fontProbe=document.createElement("canvas").getContext("2d");
+function probeFont(name){
+ const key=normalizeFont(name);if(fontProbeCache.has(key))return fontProbeCache.get(key);
+ let found=false;
+ if(fontProbe){const sample="日本語字幕 あいうえお MWil09",baselines=["monospace","serif","sans-serif"];for(const base of baselines){
+  fontProbe.font="72px "+base;const before=fontProbe.measureText(sample).width;
+  fontProbe.font="72px "+cssFont(name)+", "+base;const after=fontProbe.measureText(sample).width;
+  if(Math.abs(before-after)>.01){found=true;break;}
+ }}
+ fontProbeCache.set(key,found);return found;
+}
+function fontState(p){
+ if(!p.font)return {label:"既定フォント",good:true};
+ if(fontRegistry.has(fontKey(p.font,variantOf(p))))return {label:"登録済み・指定書体",good:true};
+ if(findFont(p))return {label:"標準書体を代用（太字・斜体は合成）",good:false};
+ if(localFontIndex?.some(f=>[f.family,f.fullName,f.postscriptName].some(n=>normalizeFont(n)===normalizeFont(p.font))))return {label:"PCに存在・ブラウザ描画",good:true};
+ if(probeFont(p.font))return {label:"PCフォント検出（推定）",good:true};
+ return {label:"未検出・代替フォント表示",good:false};
+}
+function requiredFonts(){
+ const all=new Map();for(const c of clips){if(c.kind!=="text")continue;const p=props(c),name=String(p.font||"").trim();if(!name)continue;const key=fontKey(name,variantOf(p));if(!all.has(key))all.set(key,{...p,font:name,count:0});all.get(key).count++;}
+ return [...all.values()];
+}
+function refreshFonts(){
+ const required=requiredFonts(), list=by("fontList"), names=by("fontNames"), warnings=required.filter(p=>!fontState(p).good).length;
+ by("fontSummary").textContent=required.length?"フォント "+(warnings?warnings+"書体 要確認":"確認済み候補 "+required.length):"";
+ list.replaceChildren();names.replaceChildren();
+ const choices=new Set([...required.map(p=>p.font),...Array.from(fontRegistry.values(),r=>r.name),...(localFontIndex||[]).map(f=>f.family),"Meiryo","Yu Gothic","Noto Sans JP"].filter(Boolean));
+ for(const name of choices){const o=document.createElement("option");o.value=name;names.append(o);}
+ for(const p of required){const state=fontState(p), row=document.createElement("div");row.className="fontRow";const col=document.createElement("div"),title=document.createElement("div"),sub=document.createElement("small"),button=document.createElement("button");
+  title.textContent=p.font+" / "+variantLabel(variantOf(p));sub.className=state.good?"fontGood":"fontWarn";sub.textContent=state.label+" · "+p.count+"件";col.append(title,sub);button.textContent="選択";button.onclick=()=>{by("fontTarget").value=p.font;by("fontVariant").value=variantOf(p);updateFontSample();};row.append(col,button);list.append(row);
+ }
+ if(!required.length){const t=document.createElement("p");t.textContent="指定フォントのある字幕がまだありません。任意のフォント名で登録できます。";list.append(t);}
+ if(!by("fontTarget").value&&required.length){by("fontTarget").value=required[0].font;by("fontVariant").value=variantOf(required[0]);}
+ const c=find();if(c?.kind==="text")by("ipFontStatus").textContent=fontState(props(c)).label;
+ updateFontSample();
+}
+function updateFontSample(){
+ const [weight,style]=by("fontVariant").value.split(" "),p={font:by("fontTarget").value.trim(),bold:weight==="700",italic:style==="italic"},s=by("fontSample");
+ s.style.fontFamily=fontFamily(p);s.style.fontWeight=weight;s.style.fontStyle=style;
+ by("fontRemove").disabled=!fontRegistry.has(fontKey(p.font,variantOf(p)));
+}
+async function registerFace(name,variant,buffer,source){
+ const [weight,style]=variant.split(" "),alias="WorkspaceFont_"+(++fontSerial);
+ const face=new FontFace(alias,buffer,{weight,style});await face.load();document.fonts.add(face);
+ const key=fontKey(name,variant),previous=fontRegistry.get(key);if(previous)document.fonts.delete(previous.face);
+ fontRegistry.set(key,{name,variant,alias,face,source});fontProbeCache.clear();
+}
+function styleOfLocal(f){
+ const s=String(f.style||"")+" "+String(f.fullName||"");const bold=/bold|semibold|demi|black|heavy|太字/i.test(s),italic=/italic|oblique|斜体/i.test(s);return (bold?"700":"400")+" "+(italic?"italic":"normal");
+}
+function regularLocal(f){return /^(regular|normal|book|roman|標準|)$/i.test(String(f.style||""));}
+function fontMatch(local,p){const name=normalizeFont(p.font);const candidates=local.filter(f=>[f.family,f.fullName,f.postscriptName].some(n=>normalizeFont(n)===name)&&styleOfLocal(f)===variantOf(p));
+ return candidates.find(f=>normalizeFont(f.family)===name&&regularLocal(f))||candidates.find(f=>normalizeFont(f.fullName)===name)||candidates[0];}
+function openFonts(){refreshFonts();const c=find();if(c?.kind==="text"&&props(c).font){by("fontTarget").value=props(c).font;by("fontVariant").value=variantOf(props(c));updateFontSample();}by("fontDialog").showModal();}
+by("fontOpen").onclick=openFonts;by("ipFontManage").onclick=openFonts;by("fontClose").onclick=()=>by("fontDialog").close();
+by("fontTarget").oninput=updateFontSample;by("fontVariant").onchange=updateFontSample;
+by("fontImport").onclick=()=>{if(!by("fontTarget").value.trim()){by("fontStatus").textContent="登録先フォント名を指定してください。";return;}by("fontFile").click();};
+by("fontFile").onchange=async e=>{
+ const file=e.target.files[0],name=by("fontTarget").value.trim(),variant=by("fontVariant").value;e.target.value="";if(!file||!name||fontBusy)return;
+ fontBusy=true;try{if(file.size>64*1024*1024)throw Error("64MBを超えるフォントは未対応です。");await registerFace(name,variant,await file.arrayBuffer(),file.name);by("fontStatus").textContent=name+" / "+variantLabel(variant)+" を登録しました。ファイルと指定名が一致しているかはプレビューで確認してください。";}
+ catch(err){by("fontStatus").textContent="登録失敗: "+err.message;}finally{fontBusy=false;refreshFonts();show();}
+};
+by("fontDetect").onclick=async()=>{
+ if(fontBusy)return;
+ if(!window.queryLocalFonts){by("fontStatus").textContent="このブラウザはローカルフォント一覧取得に未対応です。フォントファイルを手動登録してください。";refreshFonts();return;}
+ fontBusy=true;by("fontStatus").textContent="許可されたPCフォントを照合中…";
+ try{localFontIndex=await window.queryLocalFonts();let count=0,failed=0;
+  for(const p of requiredFonts()){const variant=variantOf(p);if(fontRegistry.has(fontKey(p.font,variant)))continue;const match=fontMatch(localFontIndex,p);if(!match)continue;
+   try{const blob=await match.blob();if(blob.size>64*1024*1024)throw Error("size");await registerFace(p.font,variant,await blob.arrayBuffer(),"PC");count++;}catch{failed++;}
+  }
+  by("fontStatus").textContent="PCフォント照合完了 / "+count+"書体を登録"+(failed?" / "+failed+"書体は直接登録できませんでした":"")+"。未検出項目は手動登録できます。";
+ }catch(err){by("fontStatus").textContent="フォント一覧を取得できませんでした。手動登録は利用できます。";}
+ finally{fontBusy=false;refreshFonts();show();}
+};
+by("fontRemove").onclick=()=>{const key=fontKey(by("fontTarget").value,by("fontVariant").value),reg=fontRegistry.get(key);if(reg){document.fonts.delete(reg.face);fontRegistry.delete(key);fontProbeCache.clear();refreshFonts();show();by("fontStatus").textContent="登録を解除しました。PCフォントまたは代替フォントに戻ります。";}};
+
 function refreshInspector(c){
  ipForm.hidden=!c;by("ipEmpty").hidden=!!c;by("ipReset").disabled=!c;
  if(!c)return;
  const p=props(c);
+ if(c.kind==="text")by("ipFontStatus").textContent=fontState(p).label;
  by("ipType").textContent=(c.ymType||({video:"動画",image:"画像",text:"テキスト",unsupported:"未対応"}[c.kind]))+" / ID "+c.id;
  ipForm.querySelector('[data-prop="layer"]').max=layerCount-1;by("ipText").hidden=c.kind!=="text";by("ipAudio").hidden=c.kind!=="video";by("ipOffsetRow").hidden=c.kind!=="video";
  const a=assets.get(c.asset);
@@ -265,13 +356,13 @@ function changeProp(el){
  else if(k==="length"){c.length=bounded(frame(n),Math.min(1/fps,limit-c.offset),Math.min(limit-c.offset,maxTime-c.start));layout=true;}
  else if(k==="offset"){if(c.kind==="video")c.offset=bounded(frame(n),0,Math.max(0,limit-c.length));}
  else if(el.type==="number"){p[k]=bounded(n,Number(el.min),Number(el.max));if(c.ymAnim)delete c.ymAnim[k];}
- else if(["visible","bold","muted"].includes(k)){p[k]=el.value==="true";}
+ else if(["visible","bold","muted","italic","underline","strike"].includes(k)){p[k]=el.value==="true";}
  else {p[k]=el.value;}
  if(position<c.start||position>=c.start+c.length)position=c.start;
- enter();if(layout)render();else{refreshInspector(c);updateHead();}show();
+ enter();if(layout)render();else{refreshInspector(c);updateHead();}refreshFonts();show();
 }
 for(const el of ipFields)el.addEventListener("change",()=>changeProp(el));
-by("ipReset").onclick=()=>{const c=find();if(!c)return;stopClock();c.props=defaults(c.kind);c.ymAnim={};if(position<c.start||position>=c.start+c.length)position=c.start;enter();refreshInspector(c);updateHead();show();};
+by("ipReset").onclick=()=>{const c=find();if(!c)return;stopClock();c.props=defaults(c.kind);c.ymAnim={};if(position<c.start||position>=c.start+c.length)position=c.start;enter();refreshInspector(c);updateHead();refreshFonts();show();};
 function anchor(base){
  const s=String(base||"CenterCenter").toLowerCase();
  return [s.includes("left")?0:s.includes("right")?100:50,s.includes("top")?0:s.includes("bottom")?100:50];
@@ -300,7 +391,7 @@ function drawText(active){
   const p=props(c);
   if(el.textContent!==c.text)el.textContent=c.text;
   applyLook(el,c);el.style.fontSize=(evaluated(c,"fontSize")*100/projectWidth)+"cqw";el.style.color=p.color;
-  el.style.fontFamily=p.font?JSON.stringify(p.font)+', "Meiryo", sans-serif':"inherit";
+  el.style.fontFamily=fontFamily(p);
   el.style.fontWeight=p.bold?"700":"400";el.style.fontStyle=p.italic?"italic":"normal";
   el.style.textDecoration=[p.underline?"underline":"",p.strike?"line-through":""].filter(Boolean).join(" ")||"none";
   el.style.lineHeight=String(p.lineHeight/100);el.style.letterSpacing=(p.letterSpacing*100/projectWidth)+"cqw";
@@ -367,7 +458,7 @@ function render(){
   el.addEventListener("dblclick",()=>{if(c.kind!=="text")return;const val=prompt("テキストを編集",c.text);if(val!==null&&val.trim()){c.text=val;render();show();}});
   lanes[c.layer].append(el);
  }
- setLayer(layer);select(find());updateHead();
+ setLayer(layer);select(find());updateHead();refreshFonts();
 }
 function startDrag(e,c,el){
  if(e.button!==0)return;e.preventDefault();e.stopPropagation();stopClock();select(c);enter();if(position<c.start||position>=c.start+c.length){position=c.start;updateHead();}show();dragging=true;
