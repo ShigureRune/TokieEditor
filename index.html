@@ -96,7 +96,7 @@ body.project-mode .controls{display:none}
 .fontDialog{width:min(640px,calc(100% - 24px));max-height:85dvh;background:#262626;color:#eee;border:1px solid #666;padding:0;box-shadow:0 10px 40px #0009}
 .fontDialog::backdrop{background:#0009}.fontHead,.fontActions{display:flex;align-items:center;gap:7px;padding:9px 12px;flex-wrap:wrap;background:#303030}.fontHead strong{flex:1}.fontContent{padding:12px;overflow:auto}.fontContent p{margin:0 0 10px;color:#bbb;font-size:12px}.fontList{display:grid;gap:6px;max-height:32dvh;overflow:auto}.fontRow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center;padding:7px;background:#333;overflow-wrap:anywhere}.fontRow small{color:#aaa}.fontRow .fontGood{color:#9fd9af}.fontRow .fontWarn{color:#f0c57e}.fontFields{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin-top:10px;align-items:end}.fontFields input{width:100%;min-width:0;background:#191919;border:1px solid #555;padding:5px}.fontFields label{font-size:12px;display:grid;gap:3px}.fontSample{margin:10px 0;padding:10px;background:#161616;font-size:23px;overflow-wrap:anywhere}.fontStatus{padding:7px 12px;color:#ddd;font-size:12px;white-space:pre-wrap}.fontDialog [hidden]{display:none!important}
 
-.codeDialog{width:min(900px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:1px solid #555;background:#242424;color:#dedede}.codeDialog::backdrop{background:#000a}.codeHead,.codeActions{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;background:#303030;border-bottom:1px solid #494949}.codeBody{padding:10px;display:grid;gap:8px}.codeBody p{margin:0;color:#bbb}.codeEditor{width:100%;min-height:38dvh;resize:vertical;background:#171717;color:#d7e6fa;border:1px solid #555;padding:10px;font:12px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;tab-size:2}.codeStatus{min-height:1.5em;color:#bbb}.codeStatus.error{color:#ff9a8c}.codeActions{justify-content:flex-end;flex-wrap:wrap;border-top:1px solid #494949;border-bottom:0}
+.codeDialog{width:min(900px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:1px solid #555;background:#242424;color:#dedede}.codeDialog::backdrop{background:#000a}.codeHead,.codeActions{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;background:#303030;border-bottom:1px solid #494949}.codeBody{padding:10px;display:grid;gap:8px}.codeBody p{margin:0;color:#bbb}.codeEditor{width:100%;min-height:38dvh;resize:vertical;background:#171717;color:#d7e6fa;border:1px solid #555;padding:10px;font:12px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace;tab-size:2}.codeStatus{min-height:1.5em;color:#bbb}.codeStatus.error{color:#ff9a8c}.codeDialog [hidden]{display:none!important}.codeActions button[aria-pressed="true"]{background:#526477;border-color:#7d91a8;color:white}.codeActions{justify-content:flex-end;flex-wrap:wrap;border-top:1px solid #494949;border-bottom:0}
 .tlTab{height:23px;display:flex;align-items:center;gap:8px;background:#252525;border-bottom:1px solid #444;padding:0 5px;color:#d1d1d1;font-size:11px}.tlTab>span:first-child{height:22px;padding:2px 18px 1px 6px;border-right:1px solid #414141;background:#303030}.tlTabMeta{color:#999}
 .tlbar.tlTools{height:31px;min-height:31px;display:flex;flex-wrap:nowrap;gap:0;overflow-x:auto;overflow-y:hidden;padding:1px 4px;scrollbar-width:thin;align-items:center;background:#393939;border-bottom:1px solid #505050}
 .tlGroup{display:flex;align-items:center;gap:1px;flex:none;height:25px;padding:0 5px;border-right:1px solid #5c5c5c}
@@ -109,9 +109,18 @@ body.project-mode .controls{display:none}
 </style>
 </head>
 <body>
-<header class="titlebar"><span class="brand">YMM4 AI Workspace</span><span class="version">EDITOR / v0.5.1</span></header>
+<header class="titlebar"><span class="brand">YMM4 AI Workspace</span><span class="version">EDITOR / v0.6.0</span></header>
 <nav class="menu" aria-label="素材操作"><button id="ymOpen">YMMPを開く</button><input id="ymFile" type="file" accept=".ymmp,.json" hidden><button id="ymSave" disabled>YMMPを別名保存</button><button id="srtSave" title="現在のシーンの字幕をSRT形式で保存" disabled>SRTを書き出す</button><button id="ymLink" disabled>素材を再リンク</button><input id="ymAssets" type="file" accept="video/*,image/*" multiple hidden><select id="ymScene" aria-label="シーン" hidden></select><button id="codeOpen" disabled>コードで一括編集</button><button id="fontOpen">フォント管理</button><span id="fontSummary" class="version" aria-live="polite"></span><button id="open">素材を開く</button><button id="clear" disabled>閉じる</button><input type="file" id="file" accept="video/*,image/*,.mp4,.webm,.mov,.m4v,.mkv,.avi,.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp" hidden><span class="version">ローカル素材のみ・アップロードなし</span></nav>
-<dialog id="codeDialog" class="codeDialog" aria-labelledby="codeTitle"><div class="codeHead"><strong id="codeTitle">コードで一括編集</strong><button id="codeClose" type="button">閉じる</button></div><div class="codeBody"><p>JSONコマンドで現在のシーンのアイテムを一括変更したり、字幕を追加できます。SRT・台本行の取り込み、既存字幕からの書式引継ぎ、文字置換、範囲指定や相対移動に対応。適用前に字幕の重なりを確認でき、直前の一括編集は取り消し・やり直しできます。</p><textarea id="codeEditor" class="codeEditor" spellcheck="false" aria-label="一括編集コマンド"></textarea><div id="codeStatus" class="codeStatus" role="status" aria-live="polite">条件と変更内容をJSONで入力してください。</div></div><div class="codeActions"><button id="codeUndo" type="button" disabled>一括編集を取り消す</button><button id="codeRedo" type="button" disabled>やり直す</button><button id="codeExample" type="button">サンプルを挿入</button><button id="codeApply" type="button">検証して適用</button></div></dialog>
+<dialog id="codeDialog" class="codeDialog" aria-labelledby="codeTitle"><div class="codeHead"><strong id="codeTitle">コードで一括編集</strong><button id="codeClose" type="button">閉じる</button></div><div class="codeBody"><p>JSONコマンドで現在のシーンのアイテムを一括変更したり、字幕を追加できます。SRT・台本行の取り込み、既存字幕からの書式引継ぎ、文字置換、範囲指定や相対移動に対応。適用前に字幕の重なりを確認でき、直前の一括編集は取り消し・やり直しできます。</p><div class="codeActions" style="justify-content:flex-start;border:0;padding:0"><button id="modeJson" type="button" aria-pressed="true">JSON</button><button id="modePython" type="button" aria-pressed="false">Python</button></div>
+<textarea id="codeEditor" class="codeEditor" spellcheck="false" aria-label="一括編集コマンド"></textarea>
+<section id="pythonPanel" hidden>
+<p>Pythonで編集コマンドを生成します。初回は外部CDNからPythonランタイムを読み込みます。信頼できるコードだけを実行してください。Workerは画面を直接操作できませんが、ネットワーク等へのアクセスを完全に遮断するサンドボックスではありません。</p>
+<textarea id="pythonEditor" class="codeEditor" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Python編集コード"></textarea>
+<label><input id="pythonScene" type="checkbox"> 現在のシーンの字幕本文・アイテム設定をPythonに渡す（素材ファイル・パスは渡しません）</label>
+<div class="codeActions" style="justify-content:flex-start"><button id="pythonExample" type="button">Pythonサンプル</button><button id="pythonRun" type="button">Pythonを実行</button><button id="pythonStop" type="button" disabled>停止</button><button id="pythonUse" type="button" disabled>結果をJSONへ移す</button></div>
+<pre id="pythonLog" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:18dvh;overflow:auto;margin:5px 0"></pre>
+<textarea id="pythonResult" class="codeEditor" style="min-height:14dvh" readonly spellcheck="false" aria-label="生成されたJSON"></textarea>
+</section><div id="codeStatus" class="codeStatus" role="status" aria-live="polite">条件と変更内容をJSONで入力してください。</div></div><div class="codeActions"><button id="codeUndo" type="button" disabled>一括編集を取り消す</button><button id="codeRedo" type="button" disabled>やり直す</button><button id="codeExample" type="button">サンプルを挿入</button><button id="codeApply" type="button">検証して適用</button></div></dialog>
 <dialog id="fontDialog" class="fontDialog" aria-labelledby="fontTitle"><div class="fontHead"><strong id="fontTitle">フォント管理</strong><button id="fontClose">閉じる</button></div><div class="fontContent"><p>現在のシーンが指定するフォントを確認します。未検出の場合はPCのフォントを照合するか、使用権のあるファイルを手動登録してください。ファイルはブラウザ内だけで使用し、送信しません。</p><div id="fontList" class="fontList"></div><div class="fontFields"><label>登録先フォント名<input id="fontTarget" list="fontNames" placeholder="例：けいふぉんと" maxlength="200"></label><label>書体<select id="fontVariant"><option value="400 normal">標準</option><option value="700 normal">太字</option><option value="400 italic">斜体</option><option value="700 italic">太字斜体</option></select></label></div><datalist id="fontNames"></datalist><div id="fontSample" class="fontSample">字幕プレビュー　日本語 ABC 123</div></div><div class="fontActions"><button id="fontDetect">PCのフォントを照合</button><button id="fontImport">フォントファイルを登録</button><input id="fontFile" type="file" accept=".ttf,.otf,.woff,.woff2" hidden><button id="fontRemove">選択した登録書体を解除</button></div><div id="fontStatus" class="fontStatus" role="status" aria-live="polite"></div></dialog><div id="ymReport" class="ymReport" role="status" hidden></div><main class="panel">
 <div class="editorTop"><div class="previewColumn">
 <div class="panelhead"><span>プレビュー</span><span id="sourceInfo" class="version">1920 × 1080</span></div>
@@ -1007,6 +1016,90 @@ by("codeApply").onclick=()=>{
 };
 by("codeDialog").addEventListener("click",e=>{if(e.target===by("codeDialog"))by("codeDialog").close();});
 by("codeOpen").disabled=!ymDocument;
+
+const pyExample = [
+  "# commands に既存の一括編集コマンドを設定する",
+  "# scene は現在のシーン情報（items は許可した場合のみ）",
+  "commands = [",
+  '    {"match": {"kind": "text"}, "set": {"props": {"fontSize": 56}}}',
+  "]",
+  'print("字幕サイズを56pxに変更する命令を生成しました")'
+].join("\n");
+const pyWorkerSource = "import { loadPyodide } from \"https://cdn.jsdelivr.net/pyodide/v0.29.4/full/pyodide.mjs\";\nself.onmessage = async ({data}) => {\n  let log = \"\", truncated = false;\n  const collect = line => {\n    if (log.length >= 16000) { truncated = true; return; }\n    log += String(line).slice(0,16000-log.length) + \"\\n\";\n  };\n  try {\n    const py = await loadPyodide({indexURL:\"https://cdn.jsdelivr.net/pyodide/v0.29.4/full/\",stdout:collect,stderr:collect});\n    self.postMessage({type:\"ready\"});\n    py.globals.set(\"scene_json\", data.scene);\n    py.runPython(\"import json\\nscene = json.loads(scene_json)\\ncommands = []\");\n    const value = await py.runPythonAsync(data.code);\n    if (value && typeof value.destroy === \"function\") value.destroy();\n    const result = py.runPython(\"__import__('json').dumps(commands, ensure_ascii=False, allow_nan=False, indent=2)\");\n    if (typeof result !== \"string\" || result.length > 1000000) throw Error(\"生成JSONが大きすぎます（最大100万文字）\");\n    self.postMessage({type:\"result\",result,log:log+(truncated?\"\\n[出力省略]\":\"\")});\n  } catch(e) {\n    self.postMessage({type:\"error\",error:String(e).slice(0,16000),log});\n  }\n};";
+let pythonWorker=null,pythonURL=null,pythonTimer=null,pythonOutput=null;
+function pythonStatus(message,error=false){
+  by("pythonLog").textContent=message;by("pythonLog").style.color=error?"#ff9a8c":"#bbb";
+}
+function finishPython(){
+  if(pythonWorker)pythonWorker.terminate();
+  if(pythonURL)URL.revokeObjectURL(pythonURL);
+  clearTimeout(pythonTimer);pythonWorker=null;pythonURL=null;pythonTimer=null;
+  by("pythonRun").disabled=false;by("pythonStop").disabled=true;
+}
+function resetPythonResult(){
+  pythonOutput=null;by("pythonResult").value="";by("pythonUse").disabled=true;
+}
+function setCodeMode(mode){
+  const python=mode==="python";
+  by("pythonPanel").hidden=!python;by("codeEditor").hidden=python;
+  by("codeApply").hidden=python;by("codeExample").hidden=python;
+  by("modeJson").setAttribute("aria-pressed",String(!python));by("modePython").setAttribute("aria-pressed",String(python));
+}
+by("pythonEditor").value=pyExample;
+by("modeJson").onclick=()=>setCodeMode("json");
+by("modePython").onclick=()=>setCodeMode("python");
+by("pythonExample").onclick=()=>{by("pythonEditor").value=pyExample;resetPythonResult();};
+by("pythonEditor").addEventListener("input",resetPythonResult);
+by("pythonScene").addEventListener("change",resetPythonResult);
+by("pythonStop").onclick=()=>{finishPython();resetPythonResult();pythonStatus("実行を停止しました。編集は適用されていません。");};
+by("pythonRun").onclick=()=>{
+  if(pythonWorker||!ymDocument)return;
+  resetPythonResult();
+  const code=by("pythonEditor").value;
+  if(!code.trim()||code.length>100000){pythonStatus("コードは1〜100000文字で入力してください。",true);return;}
+  try{
+    const snapshot={sceneIndex,fps,width:projectWidth,height:projectHeight,layerCount,position,duration:total(),items:[]};
+    if(by("pythonScene").checked){
+      snapshot.items=clips.map(c=>({id:c.id,kind:c.kind,type:c.ymType,text:c.kind==="text"?c.text:undefined,start:c.start,length:c.length,layer:c.layer,offset:c.offset,fadeIn:c.fadeIn,fadeOut:c.fadeOut,props:{...props(c)}}));
+    }
+    const data=JSON.stringify(snapshot);
+    if(data.length>4000000)throw Error("シーン情報が大きすぎます。チェックを外して再実行してください。");
+    pythonURL=URL.createObjectURL(new Blob([pyWorkerSource],{type:"text/javascript"}));
+    const worker=new Worker(pythonURL,{type:"module"});pythonWorker=worker;
+    by("pythonRun").disabled=true;by("pythonStop").disabled=false;
+    pythonStatus("Pythonを読み込み中…（初回は通信が必要です）");
+    const timeout=()=>{if(pythonWorker!==worker)return;finishPython();resetPythonResult();pythonStatus("時間制限に達したため停止しました。",true);};
+    pythonTimer=setTimeout(timeout,120000);
+    worker.onmessage=({data:m})=>{
+      if(pythonWorker!==worker||!m||typeof m!=="object")return;
+      if(m.type==="ready"){clearTimeout(pythonTimer);pythonTimer=setTimeout(timeout,30000);pythonStatus("Python実行中…");return;}
+      if(m.type==="error"){finishPython();pythonStatus(String(m.log||"")+"\n"+String(m.error||"実行エラー"),true);return;}
+      if(m.type!=="result")return;
+      finishPython();
+      try{
+        if(typeof m.result!=="string"||m.result.length>1000000)throw Error("JSONの形式またはサイズが不正です。");
+        const commands=JSON.parse(m.result);
+        if(!Array.isArray(commands)||!commands.length)throw Error("commands に1件以上の編集コマンドを設定してください。");
+        pythonOutput=JSON.stringify(commands,null,2);by("pythonResult").value=pythonOutput;by("pythonUse").disabled=false;
+        pythonStatus(String(m.log||"").slice(0,18000)+"\nJSON生成完了。まだ編集は適用されていません。");
+      }catch(err){resetPythonResult();pythonStatus(err.message,true);}
+    };
+    worker.onerror=e=>{if(pythonWorker!==worker)return;finishPython();pythonStatus("Python起動/実行エラー: "+(e.message||"通信またはブラウザの対応状況を確認してください。"),true);};
+    worker.onmessageerror=()=>{if(pythonWorker!==worker)return;finishPython();pythonStatus("Python結果を受信できませんでした。",true);};
+    worker.postMessage({code,scene:data});
+  }catch(err){finishPython();pythonStatus(err.message,true);}
+};
+by("pythonUse").onclick=()=>{
+  if(!pythonOutput)return;
+  try{
+    const {plans,additions,overlaps}=planCodeEdits(pythonOutput);
+    by("codeEditor").value=pythonOutput;setCodeMode("json");
+    by("codeStatus").classList.remove("error");
+    by("codeStatus").textContent="Python生成JSON: 既存編集 "+plans.length+"件 / 追加 "+additions.length+"件 / 字幕重複 "+overlaps+"件。内容を確認してから適用してください。";
+  }catch(err){pythonStatus("検証エラー: "+err.message,true);}
+};
+by("codeDialog").addEventListener("close",()=>{if(pythonWorker)finishPython();resetPythonResult();by("pythonScene").checked=false;pythonStatus("");setCodeMode("json");});
+setCodeMode("json");
 
 render();
 })();
