@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YMM4 AI Workspace | Preview</title>
+<style>
+:root{color-scheme:dark;font:13px/1.5 "Segoe UI",Meiryo,sans-serif;background:#202020;color:#dedede}
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;display:flex;flex-direction:column}
+button,select,input{font:inherit;color:inherit;accent-color:#8a9cb4}
+button,select{background:#333;border:1px solid #484848;border-radius:2px;padding:4px 8px;min-height:28px}
+button:hover:not(:disabled),select:hover:not(:disabled){background:#484848}
+button:disabled,select:disabled,input:disabled{opacity:.45}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid #a8c9ff;outline-offset:2px}
+.titlebar{display:flex;justify-content:space-between;align-items:center;padding:6px 12px;background:#171717;border-bottom:1px solid #363636}
+.brand{font-weight:600}.version{color:#aaa;font-size:11px}
+.menu,.controls{display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:5px 8px;background:#292929}
+.menu{border-bottom:1px solid #454545}
+.panel{display:flex;flex-direction:column;flex:1;min-height:0;margin:4px;border:1px solid #363636}
+.panelhead{padding:3px 8px;background:#252525;display:flex;justify-content:space-between}
+.viewport{height:clamp(220px,58dvh,720px);min-width:0;display:grid;place-items:center;overflow:hidden;background:#202020;position:relative}
+.viewport.drag{outline:2px dashed #b7c8e1;outline-offset:-5px}
+.screen{position:relative;overflow:hidden;background:#000;aspect-ratio:16/9;display:grid;place-items:center;flex:none;box-shadow:0 0 0 1px #333}
+.screen video,.screen img{width:100%;height:100%;object-fit:contain;display:block}
+.screen [hidden]{display:none!important}
+.controls{border-top:1px solid #454545}
+.seek{flex:1;min-width:100px;margin:0 6px}
+.volume{width:85px}
+.time{font-variant-numeric:tabular-nums;white-space:nowrap;color:#ccc}
+.footer{display:flex;justify-content:space-between;gap:12px;padding:6px 10px;color:#aaa;background:#252525;font-size:12px;flex-wrap:wrap}
+#status{overflow-wrap:anywhere}
+.empty{color:#aaa;text-align:center;padding:16px;position:absolute;inset:auto 0}
+.empty[hidden]{display:none}
+.placeholder{flex:1;padding:14px 12px;color:#777;border-top:1px solid #363636;background:#242424;min-height:45px}
+@media(max-width:650px){.viewport{height:45dvh}.controls{gap:6px}.seek{order:3;flex-basis:65%}.time{order:4}.volume{width:65px}.version{display:none}}
+</style>
+</head>
+<body>
+<header class="titlebar"><span class="brand">YMM4 AI Workspace</span><span class="version">PREVIEW / v0.1.0</span></header>
+<nav class="menu" aria-label="素材操作"><button id="open">ファイルを開く</button><button id="clear" disabled>閉じる</button><input type="file" id="file" accept="video/*,image/*,.mp4,.webm,.mov,.m4v,.mkv,.avi,.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp" hidden><span class="version">ローカル素材のみ・アップロードなし</span></nav>
+<main class="panel">
+<div class="panelhead"><span>プレビュー</span><span id="sourceInfo" class="version">1920 × 1080</span></div>
+<div id="viewport" class="viewport">
+<div id="screen" class="screen" style="width:320px">
+<video id="video" preload="metadata" playsinline hidden></video>
+<img id="image" alt="読み込んだ画像" hidden>
+<div id="empty" class="empty">動画・画像をここにドロップ<br>または「ファイルを開く」</div>
+</div>
+</div>
+<div class="controls" aria-label="再生操作">
+<button id="play" aria-label="再生" disabled>▶</button>
+<button id="stop" aria-label="停止" disabled>■</button>
+<button id="start" aria-label="先頭へ" disabled>⏮</button>
+<button id="end" aria-label="末尾へ" disabled>⏭</button>
+<label>速度 <select id="speed" aria-label="再生速度" disabled><option value=".25">0.25×</option><option value=".5">0.5×</option><option value="1" selected>1.0×</option><option value="1.5">1.5×</option><option value="2">2.0×</option></select></label>
+<label>倍率 <select id="zoom" aria-label="表示倍率"><option value="fit">全体表示</option><option value=".125">12.5%</option><option value=".25">25%</option><option value=".5">50%</option><option value="1">100%</option><option value="2">200%</option></select></label>
+<input id="seek" class="seek" type="range" min="0" max="1" step=".01" value="0" aria-label="再生位置" disabled>
+<span id="time" class="time">00:00:00.00 / 00:00:00.00</span>
+<button id="mute" aria-label="ミュート" disabled>音</button>
+<input id="volume" class="volume" type="range" min="0" max="1" step=".01" value="1" aria-label="音量">
+<span id="volText" class="time">100%</span>
+</div>
+<div class="footer"><span id="status" role="status" aria-live="polite">素材未選択</span><span>1920×1080 / Preview</span></div>
+<div class="placeholder">タイムライン・アイテム設定は次段階で実装</div>
+</main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const video=$("video"),img=$("image"),screen=$("screen"),viewport=$("viewport");
+const seek=$("seek"),play=$("play"),volume=$("volume");
+let url=null,mode="empty",generation=0,dragDepth=0;
+const temporal=["play","stop","start","end","speed","seek","mute"];
+function setTemporal(on){for(const id of temporal)$(id).disabled=!on;}
+function stamp(t){
+  const n=Math.floor(Math.max(0,Number.isFinite(t)?t:0)*100);
+  const pad=x=>String(x).padStart(2,"0");
+  return pad(Math.floor(n/360000))+":"+pad(Math.floor(n/6000)%60)+":"+pad(Math.floor(n/100)%60)+"."+pad(n%100);
+}
+function duration(){return Number.isFinite(video.duration)?video.duration:0;}
+function sync(){
+  if(mode!=="video")return;
+  const d=duration();seek.max=d||1;seek.value=video.currentTime||0;
+  $("time").textContent=stamp(video.currentTime)+" / "+stamp(d);
+  play.textContent=video.paused?"▶":"Ⅱ";
+  play.setAttribute("aria-label",video.paused?"再生":"一時停止");
+  $("mute").textContent=video.muted?"消音":"音";
+  $("mute").setAttribute("aria-label",video.muted?"ミュート解除":"ミュート");
+}
+function resize(){
+  const z=$("zoom").value;
+  const fit=Math.max(1,Math.min(viewport.clientWidth-20,(viewport.clientHeight-20)*16/9));
+  screen.style.width=(z==="fit"?fit:1920*Number(z))+"px";
+  screen.style.height=(parseFloat(screen.style.width)*9/16)+"px";
+}
+function reset(){
+  generation++;mode="empty";video.pause();video.removeAttribute("src");video.load();
+  img.removeAttribute("src");video.hidden=true;img.hidden=true;
+  if(url){URL.revokeObjectURL(url);url=null;}
+  $("empty").hidden=false;$("clear").disabled=true;setTemporal(false);
+  seek.value=0;seek.max=1;play.textContent="▶";play.setAttribute("aria-label","再生");
+  $("time").textContent=stamp(0)+" / "+stamp(0);
+  $("sourceInfo").textContent="1920 × 1080";$("status").textContent="素材未選択";
+}
+function load(file){
+  if(!file)return;
+  const isVideo=file.type.startsWith("video/")||/\.(mp4|webm|mov|m4v|mkv|avi|ogv)$/i.test(file.name);
+  const isImage=file.type.startsWith("image/")||/\.(png|jpe?g|webp|gif|avif|bmp|svg)$/i.test(file.name);
+  if(!isVideo&&!isImage){$("status").textContent="対応する動画・画像を選択してください";return;}
+  reset();const token=generation;url=URL.createObjectURL(file);mode=isVideo?"video":"image";
+  $("empty").hidden=true;$("clear").disabled=false;$("status").textContent="読み込み中: "+file.name;
+  if(isVideo){
+    video.onloadedmetadata=()=>{if(token!==generation)return;video.playbackRate=Number($("speed").value);setTemporal(true);$("seek").disabled=!duration();$("end").disabled=!duration();$("sourceInfo").textContent=video.videoWidth+" × "+video.videoHeight;$("status").textContent=file.name;sync();};
+    video.onerror=()=>{if(token!==generation)return;reset();$("status").textContent="再生できない動画形式です: "+file.name;};
+    video.src=url;video.hidden=false;
+  }else{
+    img.onload=()=>{if(token!==generation)return;$("sourceInfo").textContent=img.naturalWidth+" × "+img.naturalHeight;$("status").textContent=file.name;};
+    img.onerror=()=>{if(token!==generation)return;reset();$("status").textContent="画像の読み込みに失敗: "+file.name;};
+    img.src=url;img.hidden=false;
+  }
+}
+async function toggle(){
+  if(mode!=="video"||play.disabled)return;
+  if(video.paused){try{await video.play();}catch{$("status").textContent="再生を開始できませんでした";}}
+  else video.pause();
+  sync();
+}
+$("open").onclick=()=>$("file").click();
+$("file").onchange=e=>{load(e.target.files[0]);e.target.value="";};
+$("clear").onclick=reset;play.onclick=toggle;
+$("stop").onclick=()=>{video.pause();if(duration())video.currentTime=0;sync();};
+$("start").onclick=()=>{if(duration())video.currentTime=0;sync();};
+$("end").onclick=()=>{if(duration()){video.pause();video.currentTime=duration();sync();}};
+$("speed").onchange=e=>{video.playbackRate=Number(e.target.value);};
+$("zoom").onchange=resize;
+seek.oninput=()=>{if(mode==="video"&&duration()){video.currentTime=Number(seek.value);sync();}};
+volume.oninput=()=>{video.volume=Number(volume.value);video.muted=false;$("volText").textContent=Math.round(video.volume*100)+"%";sync();};
+$("mute").onclick=()=>{video.muted=!video.muted;sync();};
+for(const event of ["timeupdate","durationchange","play","pause","ended","seeked","volumechange"])video.addEventListener(event,sync);
+viewport.addEventListener("dragenter",e=>{e.preventDefault();dragDepth++;viewport.classList.add("drag");});
+viewport.addEventListener("dragover",e=>{e.preventDefault();});
+viewport.addEventListener("dragleave",e=>{e.preventDefault();if(--dragDepth<=0){dragDepth=0;viewport.classList.remove("drag");}});
+viewport.addEventListener("drop",e=>{e.preventDefault();dragDepth=0;viewport.classList.remove("drag");load(e.dataTransfer.files[0]);});
+document.addEventListener("keydown",e=>{if(e.code==="Space"&&!e.repeat&&!e.target.closest("input,select,button,textarea,[contenteditable]")&&mode==="video"&&!play.disabled){e.preventDefault();toggle();}});
+new ResizeObserver(resize).observe(viewport);resize();
+</script>
+</body>
+</html>
