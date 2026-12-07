@@ -15,6 +15,7 @@ const names={snow:"雪",rain:"雨",dust:"埃",leaves:"落ち葉",mist:"霧",smok
 
 const effectDefs={
  explosion:["爆発",120,24,100,"#ff9a32",360,1.2],
+ fireworks:["花火",160,5,95,"#ffd978",350,2.4],
  flame:["炎",110,64,90,"#ff7020",150,1.1],
  vignette:["暗闇（ビネット）",1,65,80,"#000000",80,1],
  focusLines:["集中線",72,8,85,"#171717",72,1],
@@ -42,7 +43,7 @@ const effectDefs={
 const isEffect=t=>Object.hasOwn(effectDefs,t);
 for(const [type,[name,count,size,opacity,color,spread,lifetime]] of Object.entries(effectDefs)){
  names[type]=name;
- presets[type]={count,size,opacity,color,spread,lifetime,sourceX:50,sourceY:type==="flame"||type==="lightPillar"?85:50,seed:1,loop:["explosion","shockwave","glass","crack"].includes(type)?0:1};
+ presets[type]={count,size,opacity,color,spread,lifetime,sourceX:50,sourceY:type==="flame"||type==="lightPillar"?85:50,seed:1,loop:["explosion","shockwave","glass","crack","fireworks"].includes(type)?0:1};
 }
 function effectLimits(type){return {count:[1,type==="vignette"?1:400,1],size:[.5,600,.5],opacity:[0,100,1],spread:[0,1500,1],lifetime:[.1,30,.1],sourceX:[0,100,1],sourceY:[0,100,1],seed:[0,4294967295,1],loop:[0,1,1]};}
 function drawEffect(ctx,p,t,w,h,count){
@@ -66,6 +67,17 @@ function drawEffect(ctx,p,t,w,h,count){
   ctx.save();ctx.fillStyle=p.color;ctx.strokeStyle=p.color;ctx.globalAlpha=A;ctx.lineWidth=Math.max(.5,s*.25);
   switch(p.type){
    case "explosion":{const k=1-Math.pow(1-q,2),px=x+Math.cos(a)*d*k,py=y+Math.sin(a)*d*k+R*q*q*.18;ctx.globalAlpha=A*(1-q);softDisc(ctx,px,py,s*(1+q),i%4===0?"#fff2b0":p.color,90);break;}
+   case "fireworks":{
+    // Stylized screen-space animation; a shared phase keeps the luminous sphere coherent.
+    const z=u,angle=i*T/count+(r(i,1)-.5)*.12, radius=R*(.75+.25*r(i,2)), ease=v=>1-(1-v)**2.4;
+    const point=v=>[x+Math.cos(angle)*radius*ease(v),y+Math.sin(angle)*radius*ease(v)+R*.35*v*v];
+    const [px,py]=point(z),[tx,ty]=point(Math.max(0,z-.09));
+    const alpha=A*Math.min(1,(1-z)*3)*(.7+.3*Math.sin(r(i,4)*T+z*22)**2);
+    ctx.globalAlpha=alpha*.7;ctx.lineWidth=Math.max(.35,s*.5);line(tx,ty,px,py);
+    ctx.globalAlpha=alpha*.5;softDisc(ctx,px,py,s*3,p.color,100);
+    ctx.globalAlpha=alpha;ctx.fillStyle=i%5===0?"#fff8e5":p.color;circle(px,py,s*.48);
+    break;
+   }
    case "flame":{const px=x+(r(i,2)-.5)*R*(1-q*.6)+Math.sin(q*8+a)*R*.12,py=y-q*R*1.8;ctx.globalAlpha=A*fade;softDisc(ctx,px,py,s*(1-q*.7),i%3===0?"#ffdd72":p.color,85);break;}
    case "focusLines":case "speedLines":{const far=Math.hypot(w,h),angle=(i+r(i,1)*.75)*T/count;ctx.lineWidth=Math.max(.5,s);if(p.type==="focusLines"){const inner=Math.min(far*.95,R+(Math.min(w,h)*.18)*(r(i,2)));line(x+Math.cos(angle)*inner,y+Math.sin(angle)*inner,x+Math.cos(angle)*far,y+Math.sin(angle)*far);}else{const py=r(i,2)*h,px=wrap(r(i,3)*w-t*w*.8,w+R);line(px,py,px-R*(.3+r(i,4)),py);}break;}
    case "lightning":{ctx.globalAlpha=A*fade;ctx.lineWidth=Math.max(.6,s*.7);ctx.beginPath();ctx.moveTo(x+(r(i,2)-.5)*R,y-R*.65);for(let j=1;j<=7;j++)ctx.lineTo(x+(r(i,j+7)-.5)*R*.7,y-R*.65+j*R*.2);ctx.stroke();break;}
@@ -99,7 +111,7 @@ const extras={
 };
 function limitsFor(type){return isEffect(type)?effectLimits(type):{...limits,...(Object.hasOwn(extras,type)?extras[type]:{})};}
 const allLimits={...limits,...extras.mist,...extras.smoke,...extras.petals,...extras.fireflies,size:[.5,600,.5],loop:[0,1,1]};
-function cost(type){if(isEffect(type))return ["explosion","flame","aura","vignette","lightPillar"].includes(type)?12:4;return type==="mist"||type==="smoke"?12:type==="fireflies"?4:1;}
+function cost(type){if(isEffect(type))return ["explosion","flame","aura","vignette","lightPillar","fireworks"].includes(type)?12:4;return type==="mist"||type==="smoke"?12:type==="fireflies"?4:1;}
 function normalize(input={},base){
  if(!input||typeof input!=="object"||Array.isArray(input))throw Error("particle は設定オブジェクトです。");
  const type=input.type===undefined?(base?.type??"snow"):input.type;if(typeof type!=="string"||!Object.hasOwn(presets,type))throw Error("粒子の種類が不正です。");
