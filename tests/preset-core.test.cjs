@@ -12,3 +12,7 @@ test("reject overflow and invalid relative paths",()=>{
  assert.throws(()=>pc.insertPlan(state,[],{mode:"cursor",position:14399,layerCount:12,nextId:2,fps:60,maxTime:14400}));
  const m=pc.manifest("x","test","test",{assets:[{id:1,name:"bgm.wav"}],items:[item]});assert.equal(m.files["1"],"assets/1_bgm.wav");pc.validate(m,()=>state);m.files["1"]="../bad";assert.throws(()=>pc.validate(m,()=>state));
 });
+test("legacy nested project in a preset migrates without mutating stored data",()=>{
+ const project={schema:"ai-workspace-project/1",assets:[],items:[]},m=pc.manifest("x","test","test",project);
+ pc.validate(m,p=>{assert.equal(p.schema,"tokie-project/1");return {assets:[],items:[]};});assert.equal(m.project.schema,"ai-workspace-project/1");
+});

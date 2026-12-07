@@ -17,7 +17,7 @@ function paths(doc,base){
  }
  return [...result];
 }
-function freshUrl(url,token){return token===undefined?url:url+(url.includes("?")?"&":"?")+"aiw-check="+encodeURIComponent(token);}
+function freshUrl(url,token){return token===undefined?url:url+(url.includes("?")?"&":"?")+"tokie-check="+encodeURIComponent(token);}
 async function readSnapshot(urls,fetcher,signal,token){
  const pairs=await Promise.all(urls.map(async url=>{
   const response=await fetcher(freshUrl(url,token),{cache:"no-store",credentials:"same-origin",signal});
@@ -38,7 +38,7 @@ function setup(){
  header.append(button);
  const menu=document.createElement("button");menu.type="button";menu.id="wsUpdateCheck";menu.textContent="更新・最新版を読み直す…";about.after(menu);
  const dialog=document.createElement("dialog");dialog.id="wsUpdateDialog";dialog.className="codeDialog wsClassicHelp";dialog.setAttribute("aria-labelledby","wsUpdateTitle");
- dialog.innerHTML='<div class="codeHead"><strong id="wsUpdateTitle">アップデート</strong><button type="button" id="wsUpdateClose">閉じる</button></div><div class="codeBody"><p id="wsUpdateStatus" role="status" aria-live="polite">更新を確認しています。</p><p>自動確認：起動時・アプリ復帰時・通信復帰時・5分ごと。編集中のページは自動で再読み込みしません。更新が検出されない場合でも「最新版を読み直す」を利用できます。</p><p>更新前に必要なプロジェクトを保存してください。AIWファイルには素材本体が含まれないため、元の素材も保持してください。</p><div class="codeActions"><button type="button" id="wsUpdateRetry">再確認</button><button type="button" id="wsUpdateNewTab" disabled>新版を別タブで開く</button><button type="button" id="wsUpdateReload">最新版を読み直す</button></div></div>';
+ dialog.innerHTML='<div class="codeHead"><strong id="wsUpdateTitle">アップデート</strong><button type="button" id="wsUpdateClose">閉じる</button></div><div class="codeBody"><p id="wsUpdateStatus" role="status" aria-live="polite">更新を確認しています。</p><p>自動確認：起動時・アプリ復帰時・通信復帰時・5分ごと。編集中のページは自動で再読み込みしません。更新が検出されない場合でも「最新版を読み直す」を利用できます。</p><p>更新前に必要なプロジェクトを保存してください。時描の .tkie ファイルには素材本体が含まれないため、元の素材も保持してください。</p><div class="codeActions"><button type="button" id="wsUpdateRetry">再確認</button><button type="button" id="wsUpdateNewTab" disabled>新版を別タブで開く</button><button type="button" id="wsUpdateReload">最新版を読み直す</button></div></div>';
  document.body.append(dialog);
  const by=id=>document.getElementById(id),status=by("wsUpdateStatus"),retry=by("wsUpdateRetry"),newTab=by("wsUpdateNewTab"),reload=by("wsUpdateReload");
  const supported=/^https?:$/.test(location.protocol),base=new URL(".",location.href),urls=supported?paths(document,base):[],loadedSignature=signature(document);
@@ -64,7 +64,7 @@ function setup(){
    status.textContent=available?"更新を検出済みです。今回の再確認には失敗しました。":"更新確認に失敗しました。通信状態を確認して再試行してください。";
   }finally{clearTimeout(timeout);busy=false;retry.disabled=false;}
  }
- function target(){const url=new URL(location.href);url.searchParams.set("aiw-update",String(Date.now()));return url.href;}
+ function target(){const url=new URL(location.href);url.searchParams.set("tokie-update",String(Date.now()));return url.href;}
  function open(){if(!dialog.open)dialog.showModal();check(true);}
  menu.onclick=open;button.onclick=open;retry.onclick=()=>check(true);
  by("wsUpdateClose").onclick=()=>dialog.close();

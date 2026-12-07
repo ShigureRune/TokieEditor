@@ -23,7 +23,7 @@ test("refresh bypasses cache using unique request URL but retains stable snapsho
  const urls=["https://example.test/index.html","https://example.test/ui/mobile.css?rev=8"];
  const seen=[];
  const result=await api.readSnapshot(urls,async(url,opts)=>{seen.push(url);assert.equal(opts.cache,"no-store");return {ok:true,text:async()=>url};},undefined,"test 1");
- assert.deepEqual(seen,[urls[0]+"?aiw-check=test%201",urls[1]+"&aiw-check=test%201"]);
+ assert.deepEqual(seen,[urls[0]+"?tokie-check=test%201",urls[1]+"&tokie-check=test%201"]);
  assert.deepEqual(Object.keys(result),urls);
 });
 test("service worker only refreshes this app shell",()=>{
