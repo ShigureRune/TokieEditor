@@ -8,7 +8,9 @@ function manifest(id,name,category,project,target="timeline"){
 }
 function validate(m,validateProject){
  if(!m||typeof m!=="object"||m.schema!==schema||typeof m.id!=="string"||!/^[a-zA-Z0-9_-]{1,80}$/.test(m.id)||typeof m.name!=="string"||!m.name.trim()||m.name.length>200||typeof m.category!=="string"||m.category.length>80||!["timeline","selection"].includes(m.target)||Object.keys(m).some(k=>!["schema","id","name","category","project","files","target"].includes(k)))throw Error("プリセット形式が不正です。");
- const state=validateProject(m.project),seen=new Set();
+ // Preserve existing preset records; standalone legacy project files are not accepted.
+ const project=m.project?.schema==="ai-workspace-project/1"?{...m.project,schema:"tokie-project/1"}:m.project;
+ const state=validateProject(project),seen=new Set();
  if(!m.files||typeof m.files!=="object"||Array.isArray(m.files)||Object.keys(m.files).length!==state.assets.length)throw Error("素材一覧が不正です。");
  for(const a of state.assets){const p=m.files[String(a.id)];if(typeof p!=="string"||!/^assets\/[0-9]+_[^/\\:\x00-\x1f]+$/.test(p)||p.length>300||seen.has(p))throw Error("素材相対パスが不正です。");seen.add(p);}
  return state;
