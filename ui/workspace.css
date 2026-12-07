@@ -198,3 +198,7 @@ button,input,select,textarea{font-family:var(--ws-ui-font);font-weight:400}
 .wsShortcutList dd{margin:0}
 .wsClassicHelp a{color:#a7c9f6}
 .wsClassicHelp{width:min(600px,90vw)}
+
+/* App version is independent of the generic .version metadata class. */
+.wsClassicTitle .brand{flex:0 0 auto;min-width:0}
+.wsClassicTitle .wsAppVersion{display:inline-block;flex:none;white-space:nowrap;font-size:11px;font-weight:500;line-height:1.2;color:#515d6c;font-variant-numeric:tabular-nums}
