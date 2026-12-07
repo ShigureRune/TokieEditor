@@ -196,6 +196,15 @@ body.project-mode .controls{display:none}
 <button id="assistEventRun" type="button">条件で検索</button>
 <div id="assistEvents"></div>
 </details>
+<details id="assistHighlightTools"><summary>ハイライトの新規プロジェクト</summary>
+<label>区間 <select id="assistHighlightMode"><option value="scores">情報量候補</option><option value="events">条件検索のイベント</option><option value="patterns">一致場面</option></select></label>
+<label>順序 <select id="assistHighlightOrder"><option value="time">素材・時間順</option><option value="score">スコア順</option></select></label>
+<label><input id="assistHighlightMerge" type="checkbox" checked> 重複区間を結合</label>
+<p>候補再生の前後秒数を使用します。出力したAIWを開いたら元素材を再リンクしてください。</p>
+<button id="assistHighlightPlan" type="button">区間を確認</button>
+<button id="assistHighlightSave" type="button" disabled>新規AIWを保存</button>
+<div id="assistHighlights"></div>
+</details>
 <div id="assistResults"></div>
 </div>
 </dialog>
@@ -295,6 +304,7 @@ body.project-mode .controls{display:none}
 <script src="engine/assist/transcript.js"></script>
 <script src="engine/assist/patterns.js"></script>
 <script src="engine/assist/events.js"></script>
+<script src="engine/assist/highlights.js"></script>
 <script src="engine/assist/panel.js"></script>
 <script>
 "use strict";
@@ -1529,6 +1539,27 @@ mountAssist({
   const clip=validateAssistClip(source);
   stopClock();setPosition(time);select(clip);
   scroller.scrollLeft=Math.max(0,time*px-scroller.clientWidth/2);
+ },
+ highlightProject(spans){
+  const doc={schema:nativeSchema,name:"Assist Highlights",fps,width:projectWidth,height:projectHeight,layerCount,position:0,assets:[],items:[]};
+  const sources=new Map(), names=new Set();let frames=0, nextId=0;
+  for(const span of spans){
+   const lengthFrames=Math.floor((span.end-span.start)*fps+1e-8);
+   if(lengthFrames<1)continue;
+   let asset=sources.get(span.result);
+   if(!asset){
+    const name=basename(span.result.name), normalized=name.toLocaleLowerCase();
+    if(names.has(normalized))throw Error("同名の素材が複数あります。別々にハイライトを生成してください。");
+    names.add(normalized);
+    asset={id:++nextId,kind:"video",name,duration:span.result.duration??span.result.range.sourceEnd};
+    sources.set(span.result,asset);doc.assets.push(asset);
+   }
+   doc.items.push({id:++nextId,kind:"video",name:asset.name,text:asset.name,asset:asset.id,start:frames/fps,
+    length:lengthFrames/fps,offset:span.start,fadeIn:0,fadeOut:0,layer:0,props:{},animation:{},effects:{}});
+   frames+=lengthFrames;
+  }
+  if(!doc.items.length)throw Error("1フレーム以上のハイライト区間がありません。");
+  nativeValidate(doc);return doc;
  },
  parseSrt,
  openSubtitles(source, content){

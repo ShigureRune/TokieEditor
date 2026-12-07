@@ -113,7 +113,7 @@ globalThis.AssistModel = (() => {
         }
         return { time: time(range, source), end: value(row.end, source, range.sourceEnd), ...metrics };
       });
-      return { name: result.name, range, step: result.step, rows, tracks: AssistOCR.importTracks(result.tracks ?? [], range),
+      return { name: result.name, range, duration: value(result.duration ?? range.sourceEnd, range.sourceEnd, 1e7), step: result.step, rows, tracks: AssistOCR.importTracks(result.tracks ?? [], range),
         transcript: AssistTranscript.validate(result.transcript ?? [], range),
         warnings: Array.isArray(result.warnings) ? result.warnings.filter(item => typeof item === "string").slice(0, 12) : [] };
     });

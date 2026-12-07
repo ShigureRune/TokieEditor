@@ -116,7 +116,7 @@ globalThis.AssistAnalyzer = (() => {
         }
       }
       if (!rows.some(row => row.visual || row.audio)) throw new Error(warnings.join(" ") || "解析できるトラックがありません。");
-      return { range, step, rows, tracks, warnings };
+      return { range, duration: media.duration, step, rows, tracks, warnings };
     } finally {
       worker.terminate();
       audioContext = null;

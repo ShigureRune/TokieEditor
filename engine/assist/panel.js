@@ -1,6 +1,6 @@
 "use strict";
 
-globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, jump, zipBytes, parseSrt, openSubtitles }) {
+globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, jump, zipBytes, parseSrt, openSubtitles, highlightProject }) {
   const el = id => document.getElementById("assist" + id);
   const model = globalThis.AssistModel;
   const dialog = el("Dialog");
@@ -187,6 +187,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
     list.replaceChildren();
     el("Patterns").replaceChildren();
     patternMatches = [];
+    resetHighlights();
     for (const entry of referenceSamples) {
       const row = document.createElement("div");
       row.append(entry.name + " " + entry.time.toFixed(2) + "秒 ", button("参照を解除", () => {
@@ -217,6 +218,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
       const minimum = model.number(el("PatternMinimum").valueAsNumber, 0, 100, "最低一致率");
       const options = { ...scoreSettings().candidates, minimum };
       el("Patterns").replaceChildren();
+      resetHighlights();
       patternMatches = results.map(result => {
         const matches = referenceSamples.map(reference => {
           const scores = result.rows.map(row => patterns.similarity(reference, row, weights));
@@ -305,6 +307,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
   function applyRule(rule) {
     activeRule = rule;
     eventResults = [];
+    resetHighlights();
     el("Events").replaceChildren();
     conditionControls.length = 0;
     el("Conditions").replaceChildren();
@@ -323,6 +326,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
       const groups = results.map(result => events.evaluate(result, rule, options));
       activeRule = rule;
       eventResults = groups;
+      resetHighlights();
       el("Events").replaceChildren();
       for (const [index, result] of results.entries()) {
         const hits = groups[index], group = document.createElement("details"), summary = document.createElement("summary");
@@ -338,6 +342,43 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
         el("Events").append(group);
       }
     } catch (error) { status(error.message); }
+  };
+
+  let highlightPlan = null;
+  function resetHighlights() {
+    highlightPlan = null;
+    el("Highlights").replaceChildren();
+    el("HighlightSave").disabled = true;
+  }
+
+  for (const key of ["HighlightMode", "HighlightOrder", "HighlightMerge", "Before", "After"]) el(key).addEventListener("input", resetHighlights);
+  el("HighlightPlan").onclick = () => {
+    resetHighlights();
+    try {
+      const mode = el("HighlightMode").value;
+      const before = model.number(el("Before").valueAsNumber, 0, 60, "候補前の秒数");
+      const after = model.number(el("After").valueAsNumber, 0, 60, "候補後の秒数");
+      const options = scoreSettings();
+      const groups = mode === "events" ? eventResults : mode === "patterns" ? patternMatches :
+        results.map(result => scoring.evaluate(result, options).candidates);
+      if (!results.length || groups.length !== results.length) throw new Error("先に対象の解析または検索を実行してください。");
+      const spans = AssistHighlights.plan(results, groups, { before, after, order: el("HighlightOrder").value, merge: el("HighlightMerge").checked });
+      if (!spans.length) throw new Error("映像付きの候補区間がありません。");
+      if (spans.length > 2000) throw new Error("ハイライト区間を2,000件以下に絞ってください。");
+      const doc = highlightProject(spans);
+      const list = document.createElement("ol");
+      for (const item of doc.items.slice(0, 100)) {
+        const entry = document.createElement("li");
+        entry.textContent = item.name + " " + item.offset.toFixed(2) + "秒から " + item.length.toFixed(2) + "秒";
+        list.append(entry);
+      }
+      el("Highlights").append(doc.items.length + "区間", list);
+      highlightPlan = doc;
+      el("HighlightSave").disabled = false;
+    } catch (error) { status(error.message); }
+  };
+  el("HighlightSave").onclick = () => {
+    if (highlightPlan) download(JSON.stringify(highlightPlan, null, 2), "assist-highlights.aiw");
   };
 
   function renderTranscript(result) {
@@ -551,6 +592,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
     if (job) return;
     let config;
     try { config = scoreSettings(); } catch { return; }
+    resetHighlights();
     el("Export").disabled = !results.length;
     el("Zip").disabled = !results.length;
     for (const url of frameURLs) URL.revokeObjectURL(url);
