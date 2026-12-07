@@ -2,7 +2,7 @@ const test=require("node:test"),assert=require("node:assert/strict"),fs=require(
 const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8"),css=fs.readFileSync(path.join(__dirname,"../ui/mobile.css"),"utf8");
 test("portrait layout keeps shared editing commands and touch controls",()=>{
  assert.ok(html.includes('width=device-width, initial-scale=1, viewport-fit=cover'));
- assert.ok(css.includes("(max-width:700px) and (orientation:portrait)"));
+ assert.ok(css.includes("html.wsPortraitRoot"));assert.ok(html.includes("window.aiwPortraitMatches"));
  assert.ok(css.includes("height:100dvh"));assert.ok(css.includes("env(safe-area-inset-bottom)"));
  for(const id of ["mobAdd","mobAssets","mobSettings","mobMulti","mobMove"])assert.ok(html.includes('id="'+id+'"'));
  for(const id of ["tlVideoAdd","tlImageAdd","tlAudioAdd","tlText","tlEffects","tlLayer","presetOpen"])assert.ok(html.includes('["'+id+'",'));
@@ -19,4 +19,15 @@ test("tap recognizer ignores drag, cancel and non-primary pointers",()=>{
  handlers.pointerdown(e());handlers.pointercancel(e());handlers.pointerup(e());assert.equal(hits,1);
  handlers.pointerdown(e(0,0,1,false));handlers.pointerup(e());assert.equal(hits,1);
  mobileQuery.matches=false;handlers.pointerdown(e());handlers.pointerup(e());assert.equal(hits,1);
+});
+
+test("phone with wide desktop viewport still selects portrait layout, manual choice wins",()=>{
+ const src=html.slice(html.indexOf("function portraitLayout("),html.indexOf("\n(function(){",html.indexOf("function portraitLayout(")));
+ const match=new Function(src+";return portraitLayout;")();
+ assert.equal(match(390,844,390,844,true,"auto"),true);
+ assert.equal(match(1280,2770,390,844,true,"auto"),true);
+ assert.equal(match(1280,800,1440,900,false,"auto"),false);
+ assert.equal(match(844,390,844,390,true,"auto"),false);
+ assert.equal(match(1280,800,1440,900,false,"mobile"),true);
+ assert.equal(match(390,844,390,844,true,"desktop"),false);
 });
