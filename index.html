@@ -305,22 +305,58 @@ const ipForm=by("ipForm"), ipFields=[...ipForm.querySelectorAll("[data-prop]")];
 const fadeGroup=document.createElement("details");fadeGroup.className="ipGroup";fadeGroup.open=true;fadeGroup.innerHTML='<summary>アニメーション</summary><div class="ipGrid"><label class="ipField">フェードイン（秒）<input data-prop="fadeIn" type="number" min="0" max="14400" step="0.05"></label><label class="ipField">フェードアウト（秒）<input data-prop="fadeOut" type="number" min="0" max="14400" step="0.05"></label></div>';
 ipForm.querySelector(".ipGroup").after(fadeGroup);ipFields.push(...fadeGroup.querySelectorAll("[data-prop]"));
 const effectGroup=document.createElement("details");effectGroup.className="ipGroup";effectGroup.open=true;
-effectGroup.innerHTML='<summary>エフェクト</summary><div class="ipGrid"><button id="effectEdit" class="ipWide" type="button">エフェクト一覧を開く</button><div class="ipHint ipWide" id="effectInfo"></div></div><div id="attachedBurnControls" class="ipGrid" hidden><label class="ipField ipWide"><span>炎を素材の輪郭でクリッピング</span><input type="checkbox" id="burnClipping"></label><label class="ipField">クリッピング拡張 px<input id="burnExpansion" type="number" min="0" max="200" step="1"></label><label class="ipField">クリッピングフェザー px<input id="burnFeather" type="number" min="0" max="200" step="1"></label><button id="burnApplyClip" class="ipWide" type="button">燃焼クリッピング設定を適用</button><div id="burnClipStatus" class="ipHint ipWide">灰・火の粉はクリッピングしません。</div></div>';fadeGroup.after(effectGroup);
+effectGroup.innerHTML='<summary>エフェクト</summary><div class="ipGrid"><button id="effectEdit" class="ipWide" type="button">エフェクト一覧を開く</button><div class="ipHint ipWide" id="effectInfo"></div></div><div id="attachedBurnControls" class="ipGrid" hidden><label class="ipField ipWide">対象エフェクト<select id="attachedClipType"></select></label><label class="ipField ipWide">クリッピング方式<select id="attachedClipMode"><option value="auto">自動（推奨）</option><option value="all">全体をクリッピング</option><option value="none">クリッピングなし</option><option value="custom">構成要素ごと</option></select></label><div class="ipWide" id="attachedClipParts" style="display:grid;gap:4px"></div><label class="ipField">クリッピング拡張 px<input id="burnExpansion" type="number" min="0" max="200" step="1"></label><label class="ipField">クリッピングフェザー px<input id="burnFeather" type="number" min="0" max="200" step="1"></label><button id="burnApplyClip" class="ipWide" type="button">クリッピング設定を適用</button><button id="attachedClipRemove" class="ipWide" type="button">このエフェクトを解除</button><div id="burnClipStatus" class="ipHint ipWide"></div></div>';fadeGroup.after(effectGroup);
 
+
+const clipPartNames={effect:"エフェクト全体",flame:"炎",ashOnly:"灰",embers:"火の粉",cracks:"ヒビ",fragments:"破片・飛散粒子",surface:"表面電撃",arcs:"外側電撃"};
 function attachedBurnSettings(v){return {clipping:true,expansion:0,feather:0,...v};}
-function refreshAttachedBurnControls(c){
- const el=by("attachedBurnControls"),b=c.workspaceEffects?.burn;
- el.hidden=!b||!["image","video","psd","text"].includes(c.kind);
- el.style.display=el.hidden?"none":"";
- if(el.hidden)return;
- const p=attachedBurnSettings(b);by("burnClipping").checked=p.clipping;by("burnExpansion").value=p.expansion;by("burnFeather").value=p.feather;
- by("burnClipStatus").textContent="灰・火の粉はクリッピングしません。拡張・フェザーは1080p基準の素材ローカルpx。";
+function burnClipConfig(v){
+ const b=attachedBurnSettings(v);
+ return EnvironmentParticles.normalizeClip("dissolveBurn",{mode:b.mode??(b.clipping?"auto":"none"),expansion:b.expansion,feather:b.feather,parts:b.parts??{}});
 }
+function attachedTarget(c){return !!c&&["image","video","psd","text"].includes(c.kind)&&c.ymType!=="VoiceItem";}
+function attachedEntries(c){
+ if(!attachedTarget(c))return [];
+ const entries=Object.entries(c.workspaceEffects?.attached||{}).map(([type,v])=>({key:type,type,particle:v.particle,clip:EnvironmentParticles.normalizeClip(type,v.clip)}));
+ if(c.workspaceEffects?.burn){const b=attachedBurnSettings(c.workspaceEffects.burn);entries.unshift({key:"@burn",type:"dissolveBurn",particle:{type:"dissolveBurn",applyBelow:0,seed:b.seed,lifetime:b.duration,stagger:b.stagger},clip:burnClipConfig(b)});}
+ return entries;
+}
+function refreshAttachedBurnControls(c){
+ const el=by("attachedBurnControls"),entries=attachedEntries(c),sel=by("attachedClipType"),prev=sel.value;
+ el.hidden=!entries.length;el.style.display=el.hidden?"none":"";
+ if(el.hidden)return;
+ sel.replaceChildren();
+ for(const e of entries){const o=document.createElement("option");o.value=e.key;o.textContent=e.key==="@burn"?"燃焼・灰化（素材消失）":EnvironmentParticles.names[e.type];sel.append(o);}
+ if(entries.some(e=>e.key===prev))sel.value=prev;
+ refreshClipFields(c);
+}
+function refreshClipFields(c){
+ const e=attachedEntries(c).find(x=>x.key===by("attachedClipType").value);if(!e)return;
+ by("attachedClipMode").value=e.clip.mode;by("burnExpansion").value=e.clip.expansion;by("burnFeather").value=e.clip.feather;
+ const panel=by("attachedClipParts");panel.replaceChildren();
+ for(const [part,value] of Object.entries(e.clip.parts)){
+  const l=document.createElement("label"),input=document.createElement("input");input.type="checkbox";input.dataset.part=part;input.checked=value;l.append(input,document.createTextNode(" "+(clipPartNames[part]||part)));panel.append(l);
+ }
+ updateClipMode();by("burnClipStatus").textContent="拡張・フェザーは素材ローカルpx。自動はエフェクト別の推奨設定。";
+}
+function updateClipMode(){
+ const mode=by("attachedClipMode").value;by("attachedClipParts").style.display=mode==="custom"?"grid":"none";by("burnExpansion").disabled=by("burnFeather").disabled=mode==="none";
+}
+by("attachedClipType").onchange=()=>refreshClipFields(find());by("attachedClipMode").onchange=updateClipMode;
 by("burnApplyClip").onclick=()=>{
- const c=find();if(!c?.workspaceEffects?.burn)return;
+ const c=find(),e=attachedEntries(c).find(x=>x.key===by("attachedClipType").value);if(!e)return;
  const read=id=>by(id).value.trim()===""?NaN:Number(by(id).value);
- const b={...attachedBurnSettings(c.workspaceEffects.burn),clipping:by("burnClipping").checked,expansion:read("burnExpansion"),feather:read("burnFeather")};
- try{validateWorkspaceEffects({burn:b});if(applyCodeText(JSON.stringify([{match:{id:c.id},set:{effects:{burn:b}}}]),false))by("burnClipStatus").textContent="適用しました。灰・火の粉は輪郭の外へ飛散します。";else by("burnClipStatus").textContent=by("codeStatus").textContent;}catch(e){by("burnClipStatus").textContent=e.message;}
+ try{
+  const clip=EnvironmentParticles.normalizeClip(e.type,{mode:by("attachedClipMode").value,expansion:read("burnExpansion"),feather:read("burnFeather"),parts:Object.fromEntries([...by("attachedClipParts").querySelectorAll("input")].map(x=>[x.dataset.part,x.checked]))});
+  const effects=e.key==="@burn"?{burn:{...c.workspaceEffects.burn,clipping:clip.mode!=="none",mode:clip.mode,expansion:clip.expansion,feather:clip.feather,parts:clip.parts}}:{attached:{...c.workspaceEffects.attached,[e.key]:{particle:e.particle,clip}}};
+  if(applyCodeText(JSON.stringify([{match:{id:c.id},set:{effects}}]),false))by("burnClipStatus").textContent="適用しました。";else by("burnClipStatus").textContent=by("codeStatus").textContent;
+ }catch(e){by("burnClipStatus").textContent=e.message;}
+};
+by("attachedClipRemove").onclick=()=>{
+ const c=find(),key=by("attachedClipType").value;if(!c)return;
+ const map={...c.workspaceEffects?.attached};delete map[key];
+ const effects=key==="@burn"?{burn:null}:{attached:Object.keys(map).length?map:null};
+ applyCodeText(JSON.stringify([{match:{id:c.id},set:{effects}}]),false);
 };
 
 const spatialGroup=document.createElement("details");spatialGroup.className="ipGroup";spatialGroup.open=true;spatialGroup.innerHTML='<summary>3D Engine / 空間座標</summary><div class="ipGrid"><label class="ipField">Z（手前 +）<input type="number" data-prop="z" min="-4000" max="1000" step="10"></label><label class="ipField">X軸回転（度）<input type="number" data-prop="rotationX" min="-360" max="360" step="1"></label><label class="ipField">Y軸回転（度）<input type="number" data-prop="rotationY" min="-360" max="360" step="1"></label><button id="spatialReset" type="button" class="ipWide">追加3D設定を解除</button><div class="ipHint ipWide" id="spatialInfo">X/Y位置とZ軸回転は従来の描画設定を利用。3Dはプレビュー専用。</div></div>';effectGroup.after(spatialGroup);ipFields.push(...spatialGroup.querySelectorAll("[data-prop]"));
@@ -672,47 +708,59 @@ function paintAttachedMask(ctx,el,rect,c){
  lines.forEach((line,i)=>{const y=rect.y+(i+.5)*lh;if(ctx.lineWidth>0)ctx.strokeText(line,x,y);ctx.fillText(line,x,y);});
  return true;
 }
+
 function drawAttachedBurn(el,c){
- if(!["image","video","psd","text"].includes(c.kind)||!c.workspaceEffects?.burn)return null;
- const b=attachedBurnSettings(c.workspaceEffects.burn),t=Math.max(0,position-c.start);
- if(t>=b.duration)return null;
+ const entries=attachedEntries(c),t=Math.max(0,position-c.start);
+ if(!entries.length)return null;
  const w=el.offsetWidth,h=el.offsetHeight,previewWidth=overlay.clientWidth;
  if(!w||!h||!previewWidth)return null;
  let node=attachedBurnNodes.get(c.id);
  if(!node){
-  const plane=document.createElement("div"),canvas=document.createElement("canvas"),mask=document.createElement("canvas");
+  const plane=document.createElement("div"),canvas=document.createElement("canvas"),mask=document.createElement("canvas"),pass=document.createElement("canvas");
   plane.className="attachedBurnPlane";plane.append(canvas);overlay.append(plane);
-  node={plane,canvas,mask};attachedBurnNodes.set(c.id,node);
+  node={plane,canvas,mask,pass};attachedBurnNodes.set(c.id,node);
  }
  const scale=previewWidth/projectWidth,rect=attachedSourceRect(el,w,h);
- const pad=Math.ceil(Math.max(24,(b.expansion+b.feather)*scale+8,Math.min(420*scale,Math.max(w,h)*.6)));
+ const pad=Math.ceil(Math.max(24,...entries.map(e=>(e.clip.expansion+e.clip.feather)*scale+8),Math.min(420*scale,Math.max(w,h)*.6)));
  const cw=w+pad*2,ch=h+pad*2,ratio=Math.min(1,960/Math.max(cw,ch));
  const pw=Math.max(1,Math.round(cw*ratio)),ph=Math.max(1,Math.round(ch*ratio));
- for(const canvas of [node.canvas,node.mask])if(canvas.width!==pw||canvas.height!==ph){canvas.width=pw;canvas.height=ph;}
- const ctx=node.canvas.getContext("2d"),mc=node.mask.getContext("2d",{willReadFrequently:true});
- if(!ctx||!mc)return null;
+ for(const canvas of [node.canvas,node.mask,node.pass])if(canvas.width!==pw||canvas.height!==ph){canvas.width=pw;canvas.height=ph;}
+ const ctx=node.canvas.getContext("2d"),mc=node.mask.getContext("2d",{willReadFrequently:true}),pc=node.pass.getContext("2d");
+ if(!ctx||!mc||!pc)return null;
+ ctx.clearRect(0,0,pw,ph);
  const r={x:(rect.x+pad)*ratio,y:(rect.y+pad)*ratio,w:rect.w*ratio,h:rect.h*ratio},unit=ph/1080,px=scale*ratio;
- const p={...EnvironmentParticles.normalize({type:"dissolveBurn",applyBelow:0,seed:b.seed,lifetime:b.duration,stagger:b.stagger}),sourceX:(r.x+r.w/2)/pw*100,sourceY:(r.y+r.h/2)/ph*100,sourceWidth:r.w/unit,sourceHeight:r.h/unit,flameHeight:85*px/unit,wind:65*px/unit,gravity:-55*px/unit,spread:260*px/unit,turbulence:45*px/unit,size:5*px/unit,depth:0};
  mc.setTransform(1,0,0,1,0,0);mc.clearRect(0,0,pw,ph);
  let original;
  try{
-  // Text rendering operates in CSS pixels, image sources in physical canvas pixels.
   if(c.kind==="text"){mc.setTransform(ratio,0,0,ratio,0,0);if(!paintAttachedMask(mc,el,{x:rect.x+pad,y:rect.y+pad,w:rect.w,h:rect.h},c))return null;mc.setTransform(1,0,0,1,0,0);}
   else if(!paintAttachedMask(mc,el,r,c))return null;
   original=mc.getImageData(0,0,pw,ph);
  }catch{return null;}
  const accept=(nx,ny)=>{const x=Math.max(0,Math.min(pw-1,Math.floor(r.x+nx*r.w))),y=Math.max(0,Math.min(ph-1,Math.floor(r.y+ny*r.h)));return original.data[(y*pw+x)*4+3]>8;};
- // Preserve original alpha for ash emission, but do not clip the moving ash.
- const flameMask=mc.createImageData(pw,ph);flameMask.data.set(original.data);
- if(b.clipping){EnvironmentParticles.expandAlphaMask(flameMask.data,pw,ph,b.expansion*px,b.feather*px);mc.putImageData(flameMask,0,0);}
- EnvironmentParticles.drawBurn(ctx,p,t,pw,ph,120,"flame");
- if(b.clipping){ctx.save();ctx.globalCompositeOperation="destination-in";ctx.drawImage(node.mask,0,0);ctx.restore();}
- // drawBurn clears its destination, so ash is rendered in a separate reusable buffer.
- if(!node.ash)node.ash=document.createElement("canvas");
- if(node.ash.width!==pw||node.ash.height!==ph){node.ash.width=pw;node.ash.height=ph;}
- const ac=node.ash.getContext("2d");EnvironmentParticles.drawBurn(ac,p,t,pw,ph,120,"ash",accept);ctx.drawImage(node.ash,0,0);
- const plane=node.plane;
- plane.style.width=w+"px";plane.style.height=h+"px";
+ let budget=1200;
+ for(const e of entries){
+  const base=EnvironmentParticles.normalize(e.particle);
+  if(e.key==="@burn"&&t>=base.lifetime)continue;
+  const config={...e.clip,defaults:EnvironmentParticles.clipParts(e.type)};
+  const p={...base};
+  // Convert 1080p effect sizes to the preview-local drawing scale.
+  for(const key of ["size","spread","speed","wind","gravity","depth","turbulence","roam","flameHeight"])if(typeof p[key]==="number")p[key]*=px/unit;
+  if("sourceX" in p){p.sourceX=(r.x+r.w*(base.sourceX/100))/pw*100;p.sourceY=(r.y+r.h*(base.sourceY/100))/ph*100;}
+  if("sourceWidth" in p){p.sourceWidth=r.w/unit;p.sourceHeight=r.h/unit;}
+  if(e.type==="dissolveBurn"){p.sourceX=(r.x+r.w/2)/pw*100;p.sourceY=(r.y+r.h/2)/ph*100;p.depth=0;}
+  const parts=Object.keys(config.defaults),cost=EnvironmentParticles.cost(e.type)*parts.length;
+  const count=Math.min(p.count,Math.floor(budget/cost));if(count<1)continue;budget-=count*cost;
+  if(parts.some(part=>EnvironmentParticles.clipEnabled(config,part))){
+   const mask=mc.createImageData(pw,ph);mask.data.set(original.data);
+   EnvironmentParticles.expandAlphaMask(mask.data,pw,ph,config.expansion*px,config.feather*px);mc.putImageData(mask,0,0);
+  }
+  for(const part of parts){
+   EnvironmentParticles.drawAttachedPass(pc,p,t,pw,ph,count,part,accept);
+   if(EnvironmentParticles.clipEnabled(config,part)){pc.save();pc.globalCompositeOperation="destination-in";pc.drawImage(node.mask,0,0);pc.restore();}
+   ctx.drawImage(node.pass,0,0);
+  }
+ }
+ const plane=node.plane;plane.style.width=w+"px";plane.style.height=h+"px";
  for(const key of ["left","top","transform","transformOrigin","opacity","zIndex"])plane.style[key]=el.style[key];
  node.canvas.style.left=-pad+"px";node.canvas.style.top=-pad+"px";node.canvas.style.width=cw+"px";node.canvas.style.height=ch+"px";
  return plane;
@@ -772,7 +820,7 @@ function show(){
  const scopes=lowerBurnScopes(active,position,particleSettings);
  const depthMode=active.some(c=>supportedSpatial(c)&&workspace3D(c));
  // Center-depth sorting for planar objects, not a per-pixel Z buffer.
- const groups=active.some(c=>c.kind==="psd"&&assets.get(c.asset)?.psd),stackMode=depthMode||groups||media.length>1||active.some(c=>c.kind==="particle"||c.workspaceEffects?.burn);
+ const groups=active.some(c=>c.kind==="psd"&&assets.get(c.asset)?.psd),stackMode=depthMode||groups||media.length>1||active.some(c=>c.kind==="particle"||c.workspaceEffects?.burn||c.workspaceEffects?.attached);
  const visible=active.filter(c=>c.kind==="text"||c.kind==="psd"||c.kind==="particle"||media.includes(c));
  const depthOrder=stackMode?new Map(visible.sort((a,b)=>(depthMode&&!active.some(c=>c.kind==="particle")?bounded(evaluated(a,"z"),-4000,1000)-bounded(evaluated(b,"z"),-4000,1000):0)||a.layer-b.layer||a.id-b.id).map((c,i)=>[c.id,i+1])):null;
  caption.style.display=stackMode?"contents":"";pvideo.style.zIndex=stackMode&&visual?String(depthOrder.get(visual.id)||0):"";pimage.style.zIndex=pvideo.style.zIndex;
@@ -997,7 +1045,7 @@ function nativeValidate(doc){
   if(c.kind==="psd")psdValidateSettings(c.psdLayers||{},a.psdMeta);else if(c.psdLayers!==undefined)throw Error("psdLayers はPSD専用です。");if(c.kind==="particle")EnvironmentParticles.normalize(c.particle);else if(c.particle!==undefined)throw Error("particle はパーティクル専用です。");const d=defaults(c.kind);nativeObject(c.props,Object.keys(d),"props");
   const filtered={};for(const [k,v] of Object.entries(c.props)){if(k==="visible"||k==="muted"){if(typeof v!=="boolean")throw Error(k+" が不正です。");}else if(k==="volume")validateCodeNumber(v,k,0,100);else filtered[k]=v;}
   validateCodeProps(filtered,"props");const p={...d,...c.props};
-  if(!c.animation||!c.effects)throw Error("animation / effects が必要です。");validateWorkspaceAnimation(c.animation);validateWorkspaceEffects(c.effects);
+  if(!c.animation||!c.effects)throw Error("animation / effects が必要です。");validateWorkspaceAnimation(c.animation);validateWorkspaceEffects(c.effects);if(c.effects.attached&&!attachedTarget(c))throw Error("素材エフェクトの対象が不正です。");
   if(Object.values(c.animation).some(v=>v===null)||Object.values(c.effects).some(v=>v===null))throw Error("保存済み設定にnullは使用できません。");
   if(c.kind!=="text"&&c.animation.fontSize)throw Error("fontSizeはテキスト専用です。");
   return {id:c.id,kind:c.kind,text:c.text,name:c.name,asset:c.asset,start:c.start,length:c.length,offset:c.offset,fadeIn:c.fadeIn,fadeOut:c.fadeOut,layer:c.layer,props:p,workspaceAnimation:effectCopy(c.animation),workspaceEffects:effectCopy(c.effects),...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{}),ymType:({text:"TextItem",image:"ImageItem",video:"VideoItem"})[c.kind],ymNew:false,ymAnim:{}};
@@ -2309,9 +2357,10 @@ function validateWorkspaceAnimation(value){
 function validateWorkspaceEffects(value){
  if(value===null)return;if(!value||typeof value!=="object"||Array.isArray(value))throw Error("effects はオブジェクトまたは null にしてください。");
  for(const [k,v] of Object.entries(value)){
-  if(!["shake","blur","blink","burn"].includes(k))throw Error("未対応エフェクト: "+k);if(v===null)continue;
+  if(!["shake","blur","blink","burn","attached"].includes(k))throw Error("未対応エフェクト: "+k);if(v===null)continue;
   if(k==="blur"){validateCodeNumber(v,"blur",0,50);continue;}
-  if(k==="burn"){if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).some(x=>!["duration","seed","stagger","clipping","expansion","feather"].includes(x)))throw Error("burn の設定が不正です。");validateCodeNumber(v.duration,"burn.duration",.1,30);validateCodeNumber(v.seed,"burn.seed",0,4294967295);validateCodeNumber(v.stagger,"burn.stagger",0,90);if(!Number.isInteger(v.seed))throw Error("burn.seed は整数です。");if(v.clipping!==undefined&&typeof v.clipping!=="boolean")throw Error("burn.clipping は真偽値です。");for(const key of ["expansion","feather"])if(v[key]!==undefined)validateCodeNumber(v[key],"burn."+key,0,200);continue;}
+  if(k==="attached"){if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).length>8)throw Error("素材エフェクトは最大8種類です。");for(const [type,entry] of Object.entries(v)){if(!Object.hasOwn(EnvironmentParticles.names,type)||type==="dissolveBurn"||!entry||typeof entry!=="object"||Array.isArray(entry)||Object.keys(entry).some(x=>!["particle","clip"].includes(x))||entry.particle?.type!==type)throw Error("素材エフェクト設定が不正です。");EnvironmentParticles.normalize(entry.particle);EnvironmentParticles.normalizeClip(type,entry.clip);}continue;}
+  if(k==="burn"){if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).some(x=>!["duration","seed","stagger","clipping","expansion","feather","mode","parts"].includes(x)))throw Error("burn の設定が不正です。");validateCodeNumber(v.duration,"burn.duration",.1,30);validateCodeNumber(v.seed,"burn.seed",0,4294967295);validateCodeNumber(v.stagger,"burn.stagger",0,90);if(!Number.isInteger(v.seed))throw Error("burn.seed は整数です。");if(v.clipping!==undefined&&typeof v.clipping!=="boolean")throw Error("burn.clipping は真偽値です。");for(const key of ["expansion","feather"])if(v[key]!==undefined)validateCodeNumber(v[key],"burn."+key,0,200);if(v.mode!==undefined||v.parts!==undefined)EnvironmentParticles.normalizeClip("dissolveBurn",{mode:v.mode,parts:v.parts,expansion:v.expansion,feather:v.feather});continue;}
   const keys=k==="shake"?["amplitude","frequency"]:["minimum","frequency"];
   if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).length!==2||Object.keys(v).some(x=>!keys.includes(x)))throw Error(k+" の設定が不正です。");
   validateCodeNumber(v.frequency,k+".frequency",.1,k==="shake"?12:1);
@@ -2326,6 +2375,7 @@ function mergeWorkspaceSettings(c,set){
   if(key==="fontSize"&&c.kind!=="text")throw Error("fontSize はテキスト専用です。");
   if(track===null)delete c.workspaceAnimation[key];else if(advancedNames.has(track.easing))c.workspaceAnimation[key]=effectCopy(track);else c.workspaceAnimation[key]={values:[...track.values],easing:track.easing||"linear",...(track.easing==="bezier"?{control:[...track.control]}:{})};
  }
+ if(set.effects?.attached&&!attachedTarget(c))throw Error("素材エフェクトは動画・画像・PSD・字幕専用です。");
  if(set.effects===null)c.workspaceEffects={};
  else if(set.effects!==undefined)for(const [key,value] of Object.entries(set.effects)){
   if(value===null||value===0)delete c.workspaceEffects[key];else c.workspaceEffects[key]=effectCopy(value);
@@ -2376,11 +2426,11 @@ function libraryModes(entry,c,isYm){
  if(!entry)return [];
  if(entry.kind==="source")return effectTargetAllowed(c)?["source"]:[];
  if(isYm)return [];
- return c?.kind==="particle"?["new","replace"]:["new"];
+ return c?.kind==="particle"?["new","replace"]:c&&["image","video","psd","text"].includes(c.kind)&&c.ymType!=="VoiceItem"?["new","source"]:["new"];
 }
 function libraryCommand(entry,mode,c,t,track,limit,rate,isYm){
  if(!libraryModes(entry,c,isYm).includes(mode))throw Error("このエフェクトを適用できるアイテムまたはプロジェクトを選択してください。");
- if(mode==="source")return effectPresetCommand(c,entry.id);
+ if(mode==="source"){if(entry.kind==="source"||entry.id==="dissolveBurn")return effectPresetCommand(c,entry.id==="dissolveBurn"?"burn":entry.id);const existing=c.workspaceEffects?.attached||{};return [{match:{id:c.id},set:{effects:{attached:{...existing,[entry.id]:{particle:EnvironmentParticles.normalize({type:entry.id}),clip:EnvironmentParticles.normalizeClip(entry.id)}}}}}];}
  if(mode==="replace")return [{match:{id:c.id},set:{particle:{type:entry.id}}}];
  const start=Math.min(limit-1/rate,Math.max(0,Math.round(t*rate)/rate));
  return [{addParticles:[{name:entry.name,start,length:Math.min(5,limit-start),layer:track,particle:{type:entry.id}}]}];
@@ -2411,7 +2461,7 @@ function refreshEffectsTarget(){
  mode.disabled=modes.length<2;
  by("effectsApply").disabled=by("effectsCode").disabled=!modes.length;
  by("effectsTarget").textContent=mode.value==="source"||mode.value==="replace"?"対象: "+(c.name||c.text)+" / ID "+c.id:"追加位置: "+fmt(position)+" / レイヤー "+layer;
- by("effectsStatus").textContent=!e?"一致するエフェクトがありません。":!modes.length?(ymDocument&&e.kind==="particle"?"独立エフェクトはAIWプロジェクト専用です。":"適用する素材をタイムラインで選択してください。"):(e.kind==="source"?"素材の追加エフェクトとして適用します。":"独立エフェクトの設定は選択後にインスペクターで編集できます。");
+ by("effectsStatus").textContent=!e?"一致するエフェクトがありません。":!modes.length?(ymDocument&&e.kind==="particle"?"独立エフェクトはAIWプロジェクト専用です。":"適用する素材をタイムラインで選択してください。"):(mode.value==="source"?"素材に直接適用します。クリッピングは素材の設定から変更できます。":"独立エフェクトの設定は選択後にインスペクターで編集できます。");
 }
 function openEffectsLibrary(fromInspector){
  stopClock();effectsPreferredMode=fromInspector?(find()?.kind==="particle"?"replace":"source"):"new";

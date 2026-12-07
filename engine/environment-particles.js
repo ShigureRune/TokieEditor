@@ -188,7 +188,7 @@ function shardPose(p,i,c,t,w,h){
  const rz=(r(8)*2-1)*angular;
  return {x,y,z,rx,ry,rz,size,alpha,light,age,overall};
 }
-function drawShatter(ctx,p,t,w,h,count){
+function drawShatter(ctx,p,t,w,h,count,pass="both"){
  ctx.clearRect(0,0,w,h);
  if(count<1||p.opacity===0||(!p.loop&&t>=p.lifetime&&p.type!=="shatterRebuild"))return;
  const unit=h/1080,cx=w*p.sourceX/100,cy=h*p.sourceY/100;
@@ -206,6 +206,7 @@ function drawShatter(ctx,p,t,w,h,count){
    const zz=Math.min(focal*.72,z+q.z),perspective=focal/(focal-zz);
    return [cx+(ox+x+q.x)*perspective,cy+(oy+y+q.y)*perspective];
   };
+  if(pass==="cracks"&&q.age>0||pass==="fragments"&&q.age<=0)continue;
   const center=project(c.center),alpha=p.opacity/100*q.alpha;
   if(alpha<=0)continue;
   if(q.light>.6||p.type==="shatterAsh"&&q.age>.55){
@@ -217,7 +218,7 @@ function drawShatter(ctx,p,t,w,h,count){
   const points=c.poly.map(project);
   ctx.beginPath();points.forEach(([x,y],j)=>j?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();
   const shade=.68+.32*Math.abs(Math.cos(q.rx)*Math.cos(q.ry));
-  ctx.globalAlpha=alpha*shade;ctx.fillStyle=p.color;ctx.fill();
+  if(pass!=="cracks"){ctx.globalAlpha=alpha*shade;ctx.fillStyle=p.color;ctx.fill();}
   // Crack network appears before separation, with seeded propagation order.
   const reveal=q.age>0?1:smooth((crack-random(p.seed,i,41)*.7)*3);
   ctx.globalAlpha=alpha*reveal*.8;ctx.lineWidth=Math.max(.45,unit*1.4);ctx.strokeStyle="#24293a";ctx.stroke();
@@ -315,7 +316,7 @@ function drawBurn(ctx,p,t,w,h,count,pass="both",acceptOrigin=null){
  const a=p.opacity/100,flameCount=Math.min(48,Math.max(1,Math.floor(count/4)));
  ctx.save();
  // Flame follows the advancing edge. Ash has a separate lifetime and continues after the edge ends.
- if(pass!=="ash"&&progress<1&&p.flameIntensity>0){
+ if((pass==="both"||pass==="flame")&&progress<1&&p.flameIntensity>0){
   const strength=p.flameIntensity/100;
   for(let j=0;j<flameCount;j++){
    const nx=(j+.5)/flameCount,r=k=>random(p.seed,j,k);
@@ -336,7 +337,7 @@ function drawBurn(ctx,p,t,w,h,count,pass="both",acceptOrigin=null){
  }
  if(pass!=="flame")for(let j=0;j<count;j++){
   const i=Math.floor(j*p.count/count);if(acceptOrigin&&!acceptOrigin(random(p.seed,i,11),random(p.seed,i,12)))continue;
-  const q=burnPose(p,i,t,w,h);if(q.alpha<=0)continue;
+  const q=burnPose(p,i,t,w,h);if(q.alpha<=0||pass==="ashOnly"&&q.ember||pass==="embers"&&!q.ember)continue;
   ctx.save();ctx.translate(q.x,q.y);ctx.rotate(q.angle);
   if(q.ember){ctx.globalAlpha=q.alpha*.6;softDisc(ctx,0,0,q.size*2.8,p.flameColor,100);}
   ctx.globalAlpha=q.alpha;ctx.fillStyle=q.ember?"#ffd493":p.color;
@@ -367,6 +368,34 @@ function expandAlphaMask(rgba,w,h,expand,feather){
   rgba[i*4+3]=Math.max(rgba[i*4+3],a);
  }
  return rgba;
+}
+
+
+// Direct-item clipping defaults, separate from independent timeline effect rendering.
+const clipOn=new Set(["flame","glitch","noise","gloom","vignette","crack"]);
+function clipParts(type){
+ if(type==="dissolveBurn")return {flame:true,ashOnly:false,embers:false};
+ if(isShatter(type))return {cracks:true,fragments:false};
+ if(type==="lightning")return {surface:true,arcs:false};
+ return {effect:clipOn.has(type)};
+}
+function normalizeClip(type,input={}){
+ if(!input||typeof input!=="object"||Array.isArray(input)||Object.keys(input).some(k=>!["mode","expansion","feather","parts"].includes(k)))throw Error("クリッピング設定が不正です。");
+ const defaults=clipParts(type),mode=input.mode??"auto",expansion=input.expansion??0,feather=input.feather??0,parts=input.parts??{};
+ if(!["auto","all","none","custom"].includes(mode)||![expansion,feather].every(v=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=200))throw Error("クリッピング範囲が不正です。");
+ if(!parts||typeof parts!=="object"||Array.isArray(parts)||Object.keys(parts).some(k=>!Object.hasOwn(defaults,k)||typeof parts[k]!=="boolean"))throw Error("構成要素設定が不正です。");
+ return {mode,expansion,feather,parts:{...defaults,...parts}};
+}
+function clipEnabled(config,part){return config.mode==="all"||config.mode==="auto"&&!!config.defaults[part]||config.mode==="custom"&&!!config.parts[part];}
+function drawAttachedPass(ctx,p,t,w,h,count,part,accept){
+ if(p.type==="dissolveBurn")return drawBurn(ctx,p,t,w,h,count,part,accept);
+ if(isShatter(p.type))return drawShatter(ctx,p,t,w,h,count,part);
+ if(p.type==="lightning"){
+  // Surface and longer arcs are independent deterministic draws.
+  const q={...p,seed:part==="surface"?p.seed:(p.seed^0x6a09e667)>>>0,spread:p.spread*(part==="surface"?.65:1.2),count:Math.max(1,Math.ceil(p.count/2))};
+  return draw(ctx,q,t,w,h,Math.min(count,q.count));
+ }
+ return draw(ctx,p,t,w,h,count);
 }
 
 const limits={count:[1,800,1],speed:[-2000,2000,1],wind:[-2000,2000,1],size:[0.5,80,0.5],opacity:[0,100,1],turbulence:[0,300,1],seed:[0,4294967295,1]};
@@ -428,5 +457,5 @@ function draw(ctx,p,t,w,h,count=p.count){
  }
  ctx.restore();
 }
-return Object.freeze({names:Object.freeze(names),limits:Object.freeze(limits),allLimits:Object.freeze(allLimits),limitsFor,cost,normalize,sample,draw,isEffect,isShatter,isDissolve,particleCategory,shardMesh,shardPose,dissolvePose,burnProgress,burnEdge,burnClip,burnPose,drawBurn,expandAlphaMask});
+return Object.freeze({names:Object.freeze(names),limits:Object.freeze(limits),allLimits:Object.freeze(allLimits),limitsFor,cost,normalize,sample,draw,isEffect,isShatter,isDissolve,particleCategory,shardMesh,shardPose,dissolvePose,burnProgress,burnEdge,burnClip,burnPose,drawBurn,expandAlphaMask,clipParts,normalizeClip,clipEnabled,drawAttachedPass});
 })();
