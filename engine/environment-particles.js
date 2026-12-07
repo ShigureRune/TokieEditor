@@ -307,7 +307,7 @@ function burnPose(p,i,t,w,h){
  const z=(r(18)-.5)*p.depth*unit*q,focal=Math.max(w,h)*1.6,scale=focal/(focal-Math.min(focal*.72,z));
  return {x:cx+(x-cx)*scale,y:cy+(y-cy)*scale,alpha,size:Math.max(.3,p.size*unit*(.45+r(19))*(1-.7*q)*scale),ember,angle:r(20)*6.28+age*(r(21)-.5)*5,progress};
 }
-function drawBurn(ctx,p,t,w,h,count){
+function drawBurn(ctx,p,t,w,h,count,pass="both",acceptOrigin=null){
  ctx.clearRect(0,0,w,h);
  if(count<1||p.opacity===0||(!p.loop&&t>=p.lifetime))return;
  const elapsed=p.loop?wrap(Math.max(0,t),p.lifetime):Math.max(0,t),progress=burnProgress(elapsed,p.lifetime,p.stagger);
@@ -315,7 +315,7 @@ function drawBurn(ctx,p,t,w,h,count){
  const a=p.opacity/100,flameCount=Math.min(48,Math.max(1,Math.floor(count/4)));
  ctx.save();
  // Flame follows the advancing edge. Ash has a separate lifetime and continues after the edge ends.
- if(progress<1&&p.flameIntensity>0){
+ if(pass!=="ash"&&progress<1&&p.flameIntensity>0){
   const strength=p.flameIntensity/100;
   for(let j=0;j<flameCount;j++){
    const nx=(j+.5)/flameCount,r=k=>random(p.seed,j,k);
@@ -334,14 +334,39 @@ function drawBurn(ctx,p,t,w,h,count){
    ctx.quadraticCurveTo(x+base*.8+lean,y-rise*.45,x+base,y);ctx.closePath();ctx.fill();
   }
  }
- for(let j=0;j<count;j++){
-  const q=burnPose(p,Math.floor(j*p.count/count),t,w,h);if(q.alpha<=0)continue;
+ if(pass!=="flame")for(let j=0;j<count;j++){
+  const i=Math.floor(j*p.count/count);if(acceptOrigin&&!acceptOrigin(random(p.seed,i,11),random(p.seed,i,12)))continue;
+  const q=burnPose(p,i,t,w,h);if(q.alpha<=0)continue;
   ctx.save();ctx.translate(q.x,q.y);ctx.rotate(q.angle);
   if(q.ember){ctx.globalAlpha=q.alpha*.6;softDisc(ctx,0,0,q.size*2.8,p.flameColor,100);}
   ctx.globalAlpha=q.alpha;ctx.fillStyle=q.ember?"#ffd493":p.color;
   ctx.fillRect(-q.size*.5,-q.size*.32,q.size,q.size*.64);ctx.restore();
  }
  ctx.restore();
+}
+
+
+// Exterior alpha feather, measured in mask pixels. Chamfer distance approximates circular dilation.
+function expandAlphaMask(rgba,w,h,expand,feather){
+ if(expand<=0&&feather<=0)return rgba;
+ const n=w*h,dist=new Float32Array(n),far=w+h+1,diag=Math.SQRT2;
+ for(let i=0;i<n;i++)dist[i]=rgba[i*4+3]>8?0:far;
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const i=y*w+x;let v=dist[i];
+  if(x)v=Math.min(v,dist[i-1]+1);
+  if(y){v=Math.min(v,dist[i-w]+1);if(x)v=Math.min(v,dist[i-w-1]+diag);if(x+1<w)v=Math.min(v,dist[i-w+1]+diag);}
+  dist[i]=v;
+ }
+ for(let y=h-1;y>=0;y--)for(let x=w-1;x>=0;x--){
+  const i=y*w+x;let v=dist[i];
+  if(x+1<w)v=Math.min(v,dist[i+1]+1);
+  if(y+1<h){v=Math.min(v,dist[i+w]+1);if(x)v=Math.min(v,dist[i+w-1]+diag);if(x+1<w)v=Math.min(v,dist[i+w+1]+diag);}
+  dist[i]=v;
+  if(v===0)continue;
+  const a=v<=expand?255:feather>0?Math.round(255*clamp01(1-(v-expand)/feather)):0;
+  rgba[i*4+3]=Math.max(rgba[i*4+3],a);
+ }
+ return rgba;
 }
 
 const limits={count:[1,800,1],speed:[-2000,2000,1],wind:[-2000,2000,1],size:[0.5,80,0.5],opacity:[0,100,1],turbulence:[0,300,1],seed:[0,4294967295,1]};
@@ -403,5 +428,5 @@ function draw(ctx,p,t,w,h,count=p.count){
  }
  ctx.restore();
 }
-return Object.freeze({names:Object.freeze(names),limits:Object.freeze(limits),allLimits:Object.freeze(allLimits),limitsFor,cost,normalize,sample,draw,isEffect,isShatter,isDissolve,particleCategory,shardMesh,shardPose,dissolvePose,burnProgress,burnEdge,burnClip,burnPose});
+return Object.freeze({names:Object.freeze(names),limits:Object.freeze(limits),allLimits:Object.freeze(allLimits),limitsFor,cost,normalize,sample,draw,isEffect,isShatter,isDissolve,particleCategory,shardMesh,shardPose,dissolvePose,burnProgress,burnEdge,burnClip,burnPose,drawBurn,expandAlphaMask});
 })();
