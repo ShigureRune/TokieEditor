@@ -4,6 +4,8 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
   const el = id => document.getElementById("assist" + id);
   const model = globalThis.AssistModel;
   const dialog = el("Dialog");
+  el("OcrSupport").textContent = typeof globalThis.TextDetector === "function" ? "" :
+    "このブラウザではローカル画面内文字認識を利用できません。";
   const form = el("Form");
   const regionKeys = ["X", "Y", "Width", "Height"];
   const scoring = globalThis.AssistScoring;
@@ -177,6 +179,54 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
     return control;
   }
 
+  function renderOCR(result) {
+    const section = document.createElement("details"), summary = document.createElement("summary");
+    const search = document.createElement("input"), list = document.createElement("ol");
+    const source = runtime.get(result)?.source;
+    search.type = "search";
+    search.placeholder = "認識文字列を検索";
+    search.setAttribute("aria-label", "認識文字列を検索");
+    summary.textContent = "画面内文字 " + result.tracks.length + "区間";
+    section.append(summary, search, list);
+    const draw = () => {
+      list.replaceChildren();
+      const matches = result.tracks.filter(track => track.text.toLocaleLowerCase().includes(search.value.toLocaleLowerCase()));
+      for (const track of matches.slice(0, 100)) {
+        const row = document.createElement("li"), input = document.createElement("input");
+        input.value = track.text;
+        input.maxLength = 500;
+        input.setAttribute("aria-label", "認識文字列を修正");
+        input.onchange = () => { track.text = input.value; };
+        row.append(track.start.toFixed(2) + "–" + track.end.toFixed(2) + "秒 ", input);
+        if (source) {
+          row.append(button("枠を表示", () => withFrameJob(async signal => {
+            const canvas = await frameAt(source, track.start, signal, 640);
+            const ctx = canvas.getContext("2d");
+            ctx.strokeStyle = "#ffe160";
+            ctx.lineWidth = 2;
+            ctx.strokeRect(track.x * canvas.width, track.y * canvas.height, track.width * canvas.width, track.height * canvas.height);
+            comparison = null;
+            showFrame(canvas);
+          })), button("文字領域PNG", () => withFrameJob(async signal => {
+            const canvas = await frameAt(source, track.start, signal);
+            const crop = document.createElement("canvas");
+            crop.width = Math.max(1, Math.round(track.width * canvas.width));
+            crop.height = Math.max(1, Math.round(track.height * canvas.height));
+            crop.getContext("2d").drawImage(canvas, -track.x * canvas.width, -track.y * canvas.height);
+            const image = await frames.blob(crop);
+            signal.throwIfAborted();
+            download(image, "ocr-region.png");
+          })));
+        }
+        list.append(row);
+      }
+      if (matches.length > 100) list.append("最初の100件を表示しています。文字列で絞り込めます。");
+    };
+    section.addEventListener("toggle", () => { if (section.open) draw(); });
+    search.oninput = draw;
+    return section;
+  }
+
   function renderFrames(result) {
     const media = runtime.get(result);
     if (!media?.frames.length) return null;
@@ -302,6 +352,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
       section.append(title, info, graph, list);
       const gallery = renderFrames(result);
       if (gallery) section.append(gallery);
+      if (result.tracks.length) section.append(renderOCR(result));
       el("Results").append(section);
     }
   }
@@ -332,7 +383,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
 
   function readSettings() {
     return model.settings({
-      screenshotInterval: el("ScreenshotInterval").valueAsNumber,
+      ocr: el("Ocr").checked, screenshotInterval: el("ScreenshotInterval").valueAsNumber,
       scope: el("Scope").value,
       start: el("Start").valueAsNumber,
       end: el("End").value === "" ? null : el("End").valueAsNumber,
@@ -352,6 +403,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
     el("Start").value = config.start;
     el("End").value = config.end ?? "";
     el("Interval").value = config.interval;
+    el("Ocr").checked = config.ocr;
     el("ScreenshotInterval").value = config.screenshotInterval;
     el("Comparison").value = config.comparison;
     el("Resolution").value = config.resolution;
@@ -402,6 +454,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
       json("candidates.json", evaluation.map(result => result.candidates)),
       json("analysis/visual.json", results.map(result => result.rows.map(row => ({ time: row.time, visual: row.visual })))),
       json("analysis/audio.json", results.map(result => result.rows.map(row => ({ time: row.time, audio: row.audio })))),
+      json("analysis/ocr.json", results.map(({ tracks }) => tracks)),
       json("analysis/scores.json", evaluation.map(({ weights, scores }) => ({ weights, scores }))),
       json("analysis/session.json", { manifest, settings: lastConfig, scoring: config, features: results }),
       [prefix + "README.md", "# 統合アシスト解析\n\nanalysis/session.jsonを読み込むと特徴量と設定を復元できます。frames/には定点撮影のサムネイルを格納しています。\n"],

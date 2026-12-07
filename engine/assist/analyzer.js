@@ -54,7 +54,13 @@ globalThis.AssistAnalyzer = (() => {
         return { time: AssistModel.time(range, sourceTime),
           end: Math.min(range.sourceEnd, sourceTime + step), visual: null, audio: null, ocr: null };
       });
+      let tracks = [];
       if (media.videoWidth && media.videoHeight) {
+        let provider;
+        const observations = [];
+        if (config.ocr) {
+          try { provider = AssistOCR.detector(); } catch (error) { warnings.push(error.message); }
+        }
         const canvas = document.createElement("canvas");
         canvas.width = config.resolution;
         canvas.height = Math.max(2, Math.round(canvas.width * 9 / 16));
@@ -77,8 +83,13 @@ globalThis.AssistAnalyzer = (() => {
           const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
           history[i % maxHistory] = pixels.slice();
           row.visual = await rpc(worker, signal, { kind: "visual", pixels, width: canvas.width, reference }, [pixels.buffer]);
+          if (provider) {
+            try { observations[i] = await AssistOCR.observe(provider, media, config.region); }
+            catch { provider = null; warnings.push("画面内文字認識を継続できませんでした。"); }
+          }
           progress(0.8 * (i + 1) / rows.length);
         }
+        if (observations.length) tracks = AssistOCR.aggregate(rows, observations, range);
         const rarity = await rpc(worker, signal, { kind: "rarity", frames: rows.map(row => row.visual.colors) });
         rows.forEach((row, i) => { row.visual.colorRarity = rarity[i]; });
       }
@@ -105,7 +116,7 @@ globalThis.AssistAnalyzer = (() => {
         }
       }
       if (!rows.some(row => row.visual || row.audio)) throw new Error(warnings.join(" ") || "解析できるトラックがありません。");
-      return { range, step, rows, warnings };
+      return { range, step, rows, tracks, warnings };
     } finally {
       worker.terminate();
       audioContext = null;

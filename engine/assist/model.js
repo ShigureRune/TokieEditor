@@ -27,7 +27,7 @@ globalThis.AssistModel = (() => {
     if (![32, 64, 128].includes(resolution)) throw new Error("解析解像度を確認してください。");
     const comparison = number(input.comparison ?? 0, 0, 3600, "比較間隔");
     const screenshotInterval = number(input.screenshotInterval ?? 10, 0.1, 3600, "定点撮影間隔");
-    return { scope: input.scope, start, end, interval, resolution, comparison, screenshotInterval, region: { x, y, width, height } };
+    return { scope: input.scope, start, end, interval, resolution, comparison, screenshotInterval, ocr: input.ocr === true, region: { x, y, width, height } };
   }
 
   function range(config, duration, clip) {
@@ -89,13 +89,14 @@ globalThis.AssistModel = (() => {
         if (source <= previous || row.end <= source) throw new Error("解析時刻の順序が不正です。");
         previous = source;
         const metrics = { visual: null, audio: null, ocr: null };
-        for (const category of ["visual", "audio"]) {
+        for (const category of ["visual", "audio", "ocr"]) {
           if (row[category] === null) continue;
           metrics[category] = {};
           for (const key of Object.keys(AssistScoring.labels[category])) {
             const n = row[category][key];
             metrics[category][key] = n === null ? null : value(n, 0, 1);
           }
+          if (category === "ocr") continue;
           for (const [key, length] of category === "visual" ? [["colors", 64], ["hue", 12]] : [["spectrum", 7]]) {
             const values = row[category][key];
             if (values === null && category === "audio") metrics[category][key] = null;
@@ -108,7 +109,7 @@ globalThis.AssistModel = (() => {
         }
         return { time: time(range, source), end: value(row.end, source, range.sourceEnd), ...metrics };
       });
-      return { name: result.name, range, step: result.step, rows,
+      return { name: result.name, range, step: result.step, rows, tracks: AssistOCR.importTracks(result.tracks ?? [], range),
         warnings: Array.isArray(result.warnings) ? result.warnings.filter(item => typeof item === "string").slice(0, 12) : [] };
     });
   }
