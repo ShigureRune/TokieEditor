@@ -1,0 +1,43 @@
+"use strict";
+const assert = require("node:assert/strict");
+require("../engine/assist/ocr.js");
+require("../engine/assist/scoring.js");
+require("../engine/assist/model.js");
+require("../engine/assist/transcript.js");
+const result=(()=>{
+const range=(n)=>({sourceStart:0,sourceEnd:n,timelineStart:null,timelineEnd:null});
+const box=(text="座標 0",x=.02,y=.02,width=.2,height=.03)=>({text,x,y,width,height});
+const toast=box("新しいエリアを発見しました！",.3,.2,.4,.12);
+function analyze(n,observations){
+ const rows=Array.from({length:n},(_,i)=>({time:{source:i,timeline:null},end:i+1,visual:null,audio:null,ocr:null}));
+ const tracks=AssistOCR.aggregate(rows,observations,range(n));
+ return {name:"test",range:range(n),duration:n,step:1,rows,tracks,transcript:[],ocrRegion:{x:0,y:0,width:1,height:1}};
+}
+const opts=AssistModel.scoring({weights:{visual:0,audio:0,ocr:100}});
+const scores=r=>AssistScoring.evaluate(r,opts).scores;
+let passed=0;const check=(a,b)=>{assert.deepEqual(a,b);passed++;};const ok=x=>{assert.ok(x);passed++;};
+const hud=analyze(15,Array.from({length:15},(_,i)=>[box("座標 "+i)]));
+check(scores(hud),Array(15).fill(0));check(hud.tracks.length,1);
+const obs=Array.from({length:15},(_,i)=>i>=5&&i<8?[box("座標 "+i),toast]:[box("座標 "+i)]);
+const mixed=analyze(15,obs), transient=analyze(15,obs.map(a=>a.filter(b=>b===toast)));
+check(scores(mixed),scores(transient));check(mixed.rows[0].ocr.novelty,0);
+ok(mixed.rows[5].ocr.novelty>0);check(mixed.rows[6].ocr.novelty,0);
+ok(scores(mixed)[5]>.25);check(scores(mixed)[14],0);
+check(AssistScoring.evaluate(hud,opts).candidates.length,0);
+const missing=analyze(4,[[box()],undefined,[box()],[box()]]);
+check(scores(missing),[0,null,0,0]);
+const repeated=analyze(10,Array.from({length:10},(_,i)=>i===4?[]:[box("座標 "+i)]));
+ok(Math.max(...scores(repeated))<.1);
+const long=analyze(300,Array.from({length:300},(_,i)=>i<100?[box()]:[]));
+ok(scores(long)[0]<.25);
+const empty=analyze(4,[[],[],[],[]]);check(scores(empty),[0,0,0,0]);
+const none=analyze(4,[]);check(scores(none),[null,null,null,null]);
+const saved=JSON.parse(JSON.stringify(hud));saved.rows.forEach(r=>{r.ocr.novelty=1;r.ocr.rarity=1;});
+const restored=AssistModel.importResults([saved])[0];check(scores(restored),Array(15).fill(0));check(restored.ocrScoringVersion,2);ok(restored.warnings[0].includes("再計算"));
+const newSaved=JSON.parse(JSON.stringify({...mixed,ocrScoringVersion:2}));newSaved.tracks[1].text="修正済み";
+check(scores(AssistModel.importResults([newSaved])[0]),scores(mixed));
+const oldMixed=JSON.parse(JSON.stringify(mixed));delete oldMixed.ocrScoringVersion;check(scores(AssistModel.importResults([oldMixed])[0]),scores(mixed));
+check(AssistModel.scoring({}).weights,{visual:70,audio:20,ocr:10});
+return {passed,hud:scores(hud)[0],toastFirst:scores(transient)[5],toastContinued:scores(transient)[6],long:scores(long)[0],repeated:Math.max(...scores(repeated))};
+})();
+console.log(result);

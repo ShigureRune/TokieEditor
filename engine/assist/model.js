@@ -133,10 +133,16 @@ globalThis.AssistModel = (() => {
         lastModified: source.lastModified == null ? null : value(source.lastModified, 0, Number.MAX_SAFE_INTEGER),
         sha256: typeof source.sha256 === "string" && /^[a-f0-9]{64}$/.test(source.sha256) ? source.sha256 : null,
       } : null;
-      return { name: result.name, range, identity, ocrRegion: rows.some(row => row.ocr != null) ?
-        importOcrRegion(Object.hasOwn(result, "ocrRegion") ? result.ocrRegion : legacyRegion) : null, duration: value(result.duration ?? range.sourceEnd, range.sourceEnd, 1e7), step: result.step, rows, tracks: AssistOCR.importTracks(result.tracks ?? [], range),
-        transcript: AssistTranscript.validate(result.transcript ?? [], range),
-        warnings: Array.isArray(result.warnings) ? result.warnings.filter(item => typeof item === "string").slice(0, 12) : [] };
+      const tracks = AssistOCR.importTracks(result.tracks ?? [], range);
+      const warnings = Array.isArray(result.warnings) ? result.warnings.filter(item => typeof item === "string").slice(0, 12) : [];
+      if (result.ocrScoringVersion !== AssistOCR.scoringVersion && rows.some(row => row.ocr != null)) {
+        if (result.ocrScoringVersion != null && result.ocrScoringVersion !== 1) throw new Error("未対応のOCRスコア形式です。");
+        AssistOCR.scoreTracks(rows, tracks, range);
+        warnings.unshift("旧OCRスコアを保存済み文字区間から再計算しました。修正済み文字列も使用します。");
+      }
+      return { name: result.name, range, identity, ocrScoringVersion: AssistOCR.scoringVersion, ocrRegion: rows.some(row => row.ocr != null) ?
+        importOcrRegion(Object.hasOwn(result, "ocrRegion") ? result.ocrRegion : legacyRegion) : null, duration: value(result.duration ?? range.sourceEnd, range.sourceEnd, 1e7), step: result.step, rows, tracks,
+        transcript: AssistTranscript.validate(result.transcript ?? [], range), warnings: warnings.slice(0, 12) };
     });
   }
 

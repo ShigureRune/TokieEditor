@@ -121,7 +121,8 @@ globalThis.AssistAnalyzer = (() => {
       }
       if (!rows.some(row => row.visual || row.audio)) throw new Error(warnings.join(" ") || "解析できるトラックがありません。");
       return { range, duration: media.duration, step, rows, tracks, warnings,
-        ocrRegion: rows.some(row => row.ocr != null) ? { ...config.region } : null };
+        ocrRegion: rows.some(row => row.ocr != null) ? { ...config.region } : null,
+        ocrScoringVersion: AssistOCR.scoringVersion };
     } finally {
       worker.terminate();
       audioContext = null;

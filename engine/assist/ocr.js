@@ -33,11 +33,79 @@ globalThis.AssistOCR = (() => {
     });
   }
 
+  const scoringVersion = 2;
+  const keyFor = text => text.normalize("NFKC").toLocaleLowerCase().replace(/\p{N}+/gu, "#").replace(/\s+/g, "");
+  const emptyMetrics = () => Object.fromEntries(Object.keys(metrics).map(key => [key, 0]));
+
+  // Missing OCR samples are unknown, not evidence that a persistent label disappeared.
+  function scoreTracks(rows, tracks, range) {
+    const known = rows.map(row => row.ocr != null);
+    const observed = rows.reduce((sum, row, i) => sum + (known[i] ? row.end - row.time.source : 0), 0);
+    rows.forEach((row, i) => { if (known[i]) row.ocr = emptyMetrics(); });
+    if (!(observed > 0) || !(range.sourceEnd > range.sourceStart)) return;
+
+    // Group equal normalized text at similar positions; union interrupted intervals.
+    const groupsByKey = new Map(), groups = [], trackGroups = new Map(), counts = new Map();
+    for (const track of tracks) {
+      const key = keyFor(track.text);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+      let candidates = groupsByKey.get(key);
+      if (!candidates) groupsByKey.set(key, candidates = []);
+      let group = candidates.find(g => Math.abs(g.x - track.x) <= 0.045 && Math.abs(g.y - track.y) <= 0.035);
+      if (!group) {
+        group = { x: track.x, y: track.y, intervals: [], factor: 0 };
+        candidates.push(group); groups.push(group);
+      }
+      group.intervals.push([track.start, track.end]);
+      trackGroups.set(track, group);
+    }
+    function firstRow(start) {
+      let lo = 0, hi = rows.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (rows[mid].time.source < start) lo = mid + 1; else hi = mid;
+      }
+      return lo > 0 && rows[lo - 1].end > start ? lo - 1 : lo;
+    }
+    function visit(start, end, callback) {
+      for (let i = firstRow(start); i < rows.length && rows[i].time.source < end; i++) {
+        if (!known[i]) continue;
+        const overlap = Math.min(end, rows[i].end) - Math.max(start, rows[i].time.source);
+        if (overlap > 0) callback(i, overlap);
+      }
+    }
+    for (const group of groups) {
+      const merged = [];
+      for (const interval of group.intervals.sort((a, b) => a[0] - b[0])) {
+        const previous = merged.at(-1);
+        if (previous && interval[0] <= previous[1]) previous[1] = Math.max(previous[1], interval[1]);
+        else merged.push(interval.slice());
+      }
+      let covered = 0;
+      for (const [start, end] of merged) visit(start, end, (_, overlap) => { covered += overlap; });
+      // The 30-second scale is a heuristic for long-running text, not confidence.
+      group.factor = Math.max(0, 1 - Math.min(1, covered / observed)) * Math.min(1, 30 / Math.max(covered, 1e-9));
+    }
+    for (const track of tracks) {
+      const key = keyFor(track.text), factor = trackGroups.get(track).factor;
+      const length = track.end - track.start, centerX = track.x + track.width / 2, centerY = track.y + track.height / 2;
+      const features = { rarity: 1 / counts.get(key), size: Math.min(1, track.height * 5),
+        center: Math.max(0, Math.min(1, 1 - Math.hypot(centerX - 0.5, centerY - 0.5) / Math.SQRT1_2)),
+        duration: Math.min(1, length / 5), emphasis: /[!！?？]/u.test(track.text) ? 1 : 0 };
+      let first = true;
+      visit(track.start, track.end, index => {
+        const score = rows[index].ocr;
+        score.hud = Math.max(score.hud, factor);
+        if (first && track.occurrence === 1) score.novelty = Math.max(score.novelty, factor);
+        first = false;
+        for (const [key, value] of Object.entries(features)) score[key] = Math.max(score[key], value * factor);
+      });
+    }
+  }
+
   function aggregate(rows, observations, range) {
     const tracks = [], history = new Map();
     let active = [];
-    const span = range.sourceEnd - range.sourceStart;
-    const keyFor = text => text.normalize("NFKC").toLocaleLowerCase().replace(/\p{N}+/gu, "#").replace(/\s+/g, "");
     for (const [index, boxes] of observations.entries()) {
       if (!boxes) { active = []; continue; }
       const row = rows[index], next = [];
@@ -59,21 +127,11 @@ globalThis.AssistOCR = (() => {
         tracks.push(track);
         next.push(track);
       }
-      row.ocr = { novelty: 0, rarity: 0, size: 0, center: 0, duration: 0, emphasis: 0, hud: 0 };
+      row.ocr = emptyMetrics();
       active = next;
     }
 
-    for (const track of tracks) {
-      const length = track.end - track.start, centerX = track.x + track.width / 2, centerY = track.y + track.height / 2;
-      const features = { novelty: track.occurrence === 1 ? 1 : 0, rarity: 1 / history.get(track.key),
-        size: Math.min(1, track.height * 5), center: 1 - Math.hypot(centerX - 0.5, centerY - 0.5) / Math.SQRT1_2,
-        duration: Math.min(1, length / 5), emphasis: /[!！?？]/u.test(track.text) ? 1 : 0,
-        hud: 1 - Math.min(1, length / span) };
-      for (let index = track.lastIndex; index < track.lastIndex + track.samples; index++) {
-        const score = rows[index].ocr;
-        for (const key of Object.keys(features)) score[key] = Math.max(score[key], features[key]);
-      }
-    }
+    scoreTracks(rows, tracks, range);
     return tracks.map(({ key, lastIndex, ...track }) => track);
   }
 
@@ -93,5 +151,5 @@ globalThis.AssistOCR = (() => {
     });
   }
 
-  return { metrics, detector, observe, aggregate, importTracks };
+  return { metrics, scoringVersion, detector, observe, aggregate, importTracks, scoreTracks };
 })();
