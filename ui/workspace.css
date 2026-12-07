@@ -202,3 +202,7 @@ button,input,select,textarea{font-family:var(--ws-ui-font);font-weight:400}
 /* App version is independent of the generic .version metadata class. */
 .wsClassicTitle .brand{flex:0 0 auto;min-width:0}
 .wsClassicTitle .wsAppVersion{display:inline-block;flex:none;white-space:nowrap;font-size:11px;font-weight:500;line-height:1.2;color:#515d6c;font-variant-numeric:tabular-nums}
+
+/* Tokie identity: keep the common titlebar icon visible at every size. */
+.wsClassicTitle img.wsLogo{display:block;width:20px;height:20px;flex:none;object-fit:contain;border-radius:4px;background:transparent}
+.tokieAboutLogo{display:block;width:min(100%,360px);height:auto;border-radius:10px;margin:0 0 14px}

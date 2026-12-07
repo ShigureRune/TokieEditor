@@ -28,7 +28,7 @@ test("refresh bypasses cache using unique request URL but retains stable snapsho
 });
 test("service worker only refreshes this app shell",()=>{
  const {shouldRefresh}=require("../sw.js"),scope="/app/";
- for(const path of ["/app/","/app/index.html","/app/sw.js","/app/engine/update-check.js","/app/ui/mobile.css"])assert.equal(shouldRefresh(path,scope,"GET",true),true);
+ for(const path of ["/app/","/app/index.html","/app/sw.js","/app/engine/update-check.js","/app/ui/mobile.css","/app/manifest.webmanifest","/app/icon.svg","/app/assets/logo.svg","/app/assets/tokie-180.png","/app/assets/tokie-192.png","/app/assets/tokie-512.png"])assert.equal(shouldRefresh(path,scope,"GET",true),true);
  for(const path of ["/app/assets/photo.png","/app/presets/standard/laugh/preset.json","/other/index.html","/app/engine/sub/a.js","/app/ui/a.png"])assert.equal(shouldRefresh(path,scope,"GET",true),false);
  assert.equal(shouldRefresh("/app/index.html",scope,"POST",true),false);
  assert.equal(shouldRefresh("/app/index.html",scope,"GET",false),false);
