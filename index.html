@@ -51,7 +51,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 .tlruler .tllane{cursor:crosshair;background-color:#303030}
 .tltick{position:absolute;top:4px;font-size:10px;white-space:nowrap;color:#c2c2c2;pointer-events:none;padding-left:3px}
 .tlclip{position:absolute;top:3px;height:23px;border:1px solid #ffffff30;border-radius:3px;padding:2px 10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#fff;font-size:11px;cursor:grab;user-select:none;touch-action:none;min-width:2px;z-index:1}
-.tlclip.video{background:#3c6385}.tlclip.image{background:#507c61}.tlclip.particle{background:#306e75;border-left:3px solid #8cdee0}.particlePlane{position:absolute;pointer-events:none;transform-origin:center}.tlclip.psd{background:#5368a8;border-left:3px solid #97aaff}.psdPlane{position:absolute;pointer-events:none;transform-origin:center}.tlclip.text{background:#76639b}
+.tlclip.video{background:#3c6385}.tlclip.audio{background:#407d78;border-left:3px solid #9bd8cc}.tlclip.image{background:#507c61}.tlclip.particle{background:#306e75;border-left:3px solid #8cdee0}.particlePlane{position:absolute;pointer-events:none;transform-origin:center}.tlclip.psd{background:#5368a8;border-left:3px solid #97aaff}.psdPlane{position:absolute;pointer-events:none;transform-origin:center}.tlclip.text{background:#76639b}
 .tlclip.selected{outline:2px solid #f4df9b;outline-offset:-2px;z-index:2}
 .tlclip.dragging{z-index:3;cursor:grabbing}
 .tlhandle{position:absolute;top:0;bottom:0;width:7px;cursor:ew-resize;background:#ffffff18}
@@ -111,7 +111,7 @@ body.project-mode .controls{display:none}
 </head>
 <body>
 <header class="titlebar"><span class="brand">AI Workspace</span><span class="version">EDITOR / v0.11.1</span></header>
-<nav class="menu" aria-label="素材操作"><button id="nativeNew">新規プロジェクト</button><button id="nativeOpen">プロジェクトを開く</button><input id="nativeFile" type="file" accept=".aiw,.json" hidden><button id="nativeSave">プロジェクトを保存</button><button id="ymOpen">YMMP互換読み込み</button><input id="ymFile" type="file" accept=".ymmp,.json" hidden><button id="ymSave" disabled>互換YMMP書き出し</button><button id="srtSave" title="現在のシーンの字幕をSRT形式で保存" disabled>SRTを書き出す</button><button id="ymLink" disabled>素材を再リンク</button><input id="ymAssets" type="file" accept="video/*,image/*,.psd" multiple hidden><select id="ymScene" aria-label="シーン" hidden></select><button id="codeOpen" disabled>コードで一括編集</button><button id="analysisOpen">AI分析・引き継ぎ</button><button id="benchOpen">環境ベンチマーク</button><button id="fontOpen">フォント管理</button><span id="fontSummary" class="version" aria-live="polite"></span><button id="open">素材を開く</button><button id="clear" disabled>閉じる</button><input type="file" id="file" accept="video/*,image/*,.mp4,.webm,.mov,.m4v,.mkv,.avi,.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp" hidden><span class="version">ローカル素材のみ・アップロードなし</span></nav>
+<nav class="menu" aria-label="素材操作"><button id="nativeNew">新規プロジェクト</button><button id="nativeOpen">プロジェクトを開く</button><input id="nativeFile" type="file" accept=".aiw,.json" hidden><button id="nativeSave">プロジェクトを保存</button><button id="presetOpen">プリセット</button><span id="presetModeBar" hidden><strong id="presetModeName"></strong> <button id="presetSaveEdit">保存して本編へ</button><button id="presetCancelEdit">破棄して本編へ</button></span><button id="ymOpen">YMMP互換読み込み</button><input id="ymFile" type="file" accept=".ymmp,.json" hidden><button id="ymSave" disabled>互換YMMP書き出し</button><button id="srtSave" title="現在のシーンの字幕をSRT形式で保存" disabled>SRTを書き出す</button><button id="ymLink" disabled>素材を再リンク</button><input id="ymAssets" type="file" accept="video/*,image/*,.psd" multiple hidden><select id="ymScene" aria-label="シーン" hidden></select><button id="codeOpen" disabled>コードで一括編集</button><button id="analysisOpen">AI分析・引き継ぎ</button><button id="benchOpen">環境ベンチマーク</button><button id="fontOpen">フォント管理</button><span id="fontSummary" class="version" aria-live="polite"></span><button id="open">素材を開く</button><button id="clear" disabled>閉じる</button><input type="file" id="file" accept="video/*,image/*,.mp4,.webm,.mov,.m4v,.mkv,.avi,.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp" hidden><span class="version">ローカル素材のみ・アップロードなし</span></nav>
 <dialog id="benchDialog" class="codeDialog" aria-labelledby="benchTitle" style="overflow:auto">
 <div class="codeHead"><strong id="benchTitle">Environment Benchmark / v0.8.0</strong><button id="benchClose">閉じる</button></div>
 <div class="codeBody">
@@ -188,7 +188,7 @@ body.project-mode .controls{display:none}
 <div class="tlTab"><span>メイン</span><span class="tlTabMeta">タイムライン</span></div>
 <div class="tlbar tlTools" role="toolbar" aria-label="タイムラインツール">
 <div class="tlGroup"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><circle cx="10" cy="10" r="6"/><path d="m14.5 14.5 5 5M7 10h6"/></svg><span id="tlZoomValue" class="tlZoomValue">100%</span><input id="tlZoom" type="range" min="12" max="240" step="12" value="60" aria-label="タイムライン倍率" title="タイムライン倍率"><button type="button" class="tlIcon" id="tlFit" title="全体表示" aria-label="全体表示"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4M8 12h8m-8 0 2-2m-2 2 2 2m6-2-2-2m2 2-2 2"/></svg></button></div>
-<div class="tlGroup"><button type="button" class="tlIcon" id="tlText" title="テキストを追加" aria-label="テキストを追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 5h16M12 5v14M8 19h8"/></svg></button><button type="button" class="tlIcon" id="tlVideoAdd" title="動画を追加" aria-label="動画を追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="5" width="12" height="14" rx="1"/><path d="m15 10 6-4v12l-6-4"/></svg></button><button type="button" class="tlIcon" id="tlImageAdd" title="画像を追加" aria-label="画像を追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="1"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 6-6 4 4 3-3 5 5"/></svg></button><button type="button" class="tlIcon" id="tlMedia" title="動画・画像を追加" aria-label="動画・画像を追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6h7l2 2h9v12H3zM3 6V4h7l2 2"/></svg></button><input id="tlFiles" type="file" accept="video/*,image/*,.psd" multiple hidden><button type="button" class="tlIcon" id="tlEffects" title="エフェクトを追加" aria-label="エフェクトを追加">✦</button><button type="button" class="tlIcon" id="tlLayer" title="レイヤーを追加" aria-label="レイヤーを追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="m12 3 9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/><path d="M20 2v6m-3-3h6"/></svg></button></div>
+<div class="tlGroup"><button type="button" class="tlIcon" id="tlText" title="テキストを追加" aria-label="テキストを追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 5h16M12 5v14M8 19h8"/></svg></button><button type="button" class="tlIcon" id="tlVideoAdd" title="動画を追加" aria-label="動画を追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="5" width="12" height="14" rx="1"/><path d="m15 10 6-4v12l-6-4"/></svg></button><button type="button" class="tlIcon" id="tlImageAdd" title="画像を追加" aria-label="画像を追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="1"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 6-6 4 4 3-3 5 5"/></svg></button><button type="button" class="tlIcon" id="tlMedia" title="動画・画像を追加" aria-label="動画・画像を追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6h7l2 2h9v12H3zM3 6V4h7l2 2"/></svg></button><button id="tlAudioAdd" type="button" class="tlIcon" title="BGM・音声を追加">♫</button><input id="tlFiles" type="file" accept="video/*,image/*,audio/*,.psd" multiple hidden><button type="button" class="tlIcon" id="tlEffects" title="エフェクトを追加" aria-label="エフェクトを追加">✦</button><button type="button" class="tlIcon" id="tlLayer" title="レイヤーを追加" aria-label="レイヤーを追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="m12 3 9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/><path d="M20 2v6m-3-3h6"/></svg></button></div>
 <div class="tlGroup"><button type="button" class="tlIcon" id="tlCopy" title="コピー (Ctrl+C)" aria-label="コピー (Ctrl+C)" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 8V4H4v12h4"/></svg></button><button type="button" class="tlIcon" id="tlPaste" title="貼り付け (Ctrl+V)" aria-label="貼り付け (Ctrl+V)" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="5" y="5" width="14" height="16" rx="1"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6m-6 4h6"/></svg></button><button type="button" class="tlIcon" id="tlDuplicate" title="複製 (Ctrl+D)" aria-label="複製 (Ctrl+D)" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="7" y="7" width="14" height="14" rx="1"/><path d="M17 7V3H3v14h4m7-6v6m-3-3h6"/></svg></button><button type="button" class="tlIcon" id="tlSplit" title="再生位置で分割（静的アイテム）" aria-label="再生位置で分割（静的アイテム）" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="m8 8 12 12M8 16 20 4"/></svg></button><button type="button" class="tlIcon" id="tlDelete" title="削除 (Delete)" aria-label="削除 (Delete)" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg></button></div>
 <div class="tlGroup"><label class="tlToggle" title="スナップ"><input id="tlSnap" type="checkbox" checked aria-label="スナップ"><span><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 4v10a8 8 0 0 0 16 0V4h-5v10a3 3 0 0 1-6 0V4zM4 8h5m6 0h5"/></svg></span></label><button type="button" class="tlIcon" id="tlPrev" title="前の編集点" aria-label="前の編集点"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5v14m13-14-11 7 11 7z"/></svg></button><button type="button" class="tlIcon" id="tlNext" title="次の編集点" aria-label="次の編集点"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M19 5v14M6 5l11 7-11 7z"/></svg></button></div>
 <div class="tlGroup"><button type="button" class="tlIcon" id="tlPlay" title="再生 / 一時停止 (Space)" aria-label="再生 / 一時停止 (Space)"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="m7 4 13 8-13 8z" fill="currentColor" stroke="none"/></svg></button><button type="button" class="tlIcon" id="tlStop" title="停止" aria-label="停止"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="5" y="5" width="14" height="14" fill="currentColor" stroke="none"/></svg></button><button type="button" class="tlIcon" id="tlSource" title="素材プレビューに戻る" aria-label="素材プレビューに戻る"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="4" width="18" height="14" rx="1"/><path d="M8 21h8m-4-3v3M7 11h10m-10 0 3-3m-3 3 3 3"/></svg></button></div>
@@ -200,6 +200,8 @@ body.project-mode .controls{display:none}
 </main>
 <script src="engine/environment-particles.js"></script>
 <script src="engine/subtitle-effects.js"></script>
+<script src="engine/preset-core.js"></script>
+<script id="presetStandardData" type="application/json">[{"schema":"ai-workspace-preset/1","id":"normal","name":"通常","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"通常","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"still"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"laugh","name":"笑い","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"笑い","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"laugh"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"big_laugh","name":"爆笑","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"爆笑","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"big_laugh"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"surprise","name":"驚き","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"驚き","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"surprise"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"anger","name":"怒り","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"怒り","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"tsukkomi"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"sad","name":"悲しみ","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"悲しみ","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"sink"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"fear","name":"恐怖","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"恐怖","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"fear"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"despair","name":"絶望","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"絶望","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"mono"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"void","name":"虚無","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"虚無","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"void"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"confusion","name":"困惑","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"困惑","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"confusion"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"explain","name":"説明","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"説明","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"softIn"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"happy","name":"喜び","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"喜び","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"happy"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"whisper","name":"小声","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"小声","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"whisper"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"fed_up","name":"呆れ","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"呆れ","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"drain"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"panic","name":"焦り","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"焦り","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"rattle"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"confidence","name":"自信","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"自信","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"flip"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"ending","name":"エンディング","category":"エンディング","target":"timeline","project":{"schema":"ai-workspace-project/1","name":"エンディング","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"ご視聴ありがとうございました！","name":"ご視聴ありがとうございました！","asset":null,"start":0,"length":20,"offset":0,"fadeIn":0,"fadeOut":0,"layer":2,"props":{"y":-400,"fontSize":72},"animation":{},"effects":{}},{"id":2,"kind":"text","text":"おすすめ動画　　　　　関連動画","name":"おすすめ動画　　　　　関連動画","asset":null,"start":0,"length":20,"offset":0,"fadeIn":0,"fadeOut":0,"layer":2,"props":{"y":100,"fontSize":52},"animation":{},"effects":{}},{"id":3,"kind":"text","text":"チャンネル登録もよろしくお願いします！","name":"チャンネル登録もよろしくお願いします！","asset":null,"start":0,"length":20,"offset":0,"fadeIn":0,"fadeOut":0,"layer":3,"props":{"y":420,"fontSize":54},"animation":{},"effects":{}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"opening","name":"オープニング","category":"オープニング","target":"timeline","project":{"schema":"ai-workspace-project/1","name":"オープニング","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"実況スタート！","name":"実況スタート！","asset":null,"start":0,"length":3,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{"y":0},"animation":{},"effects":{"subtitle":{"preset":"impact"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"transition","name":"場面転換","category":"場面転換","target":"timeline","project":{"schema":"ai-workspace-project/1","name":"場面転換","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"次の場面へ","name":"次の場面へ","asset":null,"start":0,"length":1.5,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{"y":0},"animation":{},"effects":{"subtitle":{"preset":"softIn"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"intro","name":"登場","category":"素材演出","target":"selection","project":{"schema":"ai-workspace-project/1","name":"登場","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"登場！","name":"登場！","asset":null,"start":0,"length":2,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{"y":0},"animation":{},"effects":{"subtitle":{"preset":"bounce"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"outro","name":"退場","category":"素材演出","target":"selection","project":{"schema":"ai-workspace-project/1","name":"退場","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"またね！","name":"またね！","asset":null,"start":0,"length":2,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{"y":0},"animation":{},"effects":{"subtitle":{"preset":"drain"}}}]},"files":{}}]</script>
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
@@ -287,7 +289,7 @@ new ResizeObserver(resize).observe(viewport);resize();
 "use strict";
 const by=id=>document.getElementById(id), stage=by("tlStage"), scroller=by("tlScroll");
 const pvideo=by("tlVideo"), pimage=by("tlImage"), caption=by("tlCaption"), overlay=by("tlPreview");
-const clips=[], assets=new Map(), lanes=[], heads=[],extraMediaNodes=new Map(),scopeWrappers=new Map(),attachedBurnNodes=new Map();
+const clips=[], assets=new Map(), lanes=[], heads=[],audioNodes=new Map(),extraMediaNodes=new Map(),scopeWrappers=new Map(),attachedBurnNodes=new Map();
 let id=0, selected=null, layer=0, px=60, position=0, playing=false, raf=0, last=0, activeAsset=null, activeClip=null, projectMode=false, pendingSeek=0, dragging=false, scrub=false;
 const rowH=30, labelW=105, maxTime=14400;let fps=60,layerCount=12,projectWidth=1920,projectHeight=1080,ymDocument=null,sceneIndex=0,sceneCache=new Map(),codeHistory=null,nativeName="Untitled",nativeBusy=false;
 const frame=x=>Math.round(x*fps)/fps;
@@ -297,7 +299,7 @@ const total=()=>clips.reduce((m,c)=>Math.max(m,c.start+c.length),0);
 const find=()=>clips.find(c=>c.id===selected);
 const fmt=t=>{const n=Math.floor(Math.max(0,t)*100+0.0001),p=x=>String(x).padStart(2,"0");return p(Math.floor(n/360000))+":"+p(Math.floor(n/6000)%60)+":"+p(Math.floor(n/100)%60)+"."+p(n%100);};
 function note(msg){by("tlStatus").textContent=msg;}
-function stopClock(){playing=false;cancelAnimationFrame(raf);pvideo.pause();for(const node of extraMediaNodes.values())if(node.el.tagName==="VIDEO")node.el.pause();setPlayIcon(false);}
+function stopClock(){playing=false;cancelAnimationFrame(raf);pvideo.pause();for(const node of audioNodes.values())node.el.pause();for(const node of extraMediaNodes.values())if(node.el.tagName==="VIDEO")node.el.pause();setPlayIcon(false);}
 function enter(){screen.dataset.projectWidth=projectWidth;screen.dataset.projectHeight=projectHeight;resize();if(projectMode)return;projectMode=true;video.pause();screen.classList.add("project");document.body.classList.add("project-mode");overlay.hidden=false;}
 function leave(){delete screen.dataset.projectWidth;delete screen.dataset.projectHeight;resize();stopClock();projectMode=false;screen.classList.remove("project");document.body.classList.remove("project-mode");overlay.hidden=true;}
 function seekMedia(t){pendingSeek=t;if(pvideo.readyState>=1&&Number.isFinite(pvideo.duration)){const v=bounded(t,0,pvideo.duration);if(Math.abs(pvideo.currentTime-v)>.035)pvideo.currentTime=v;}}
@@ -497,10 +499,10 @@ function refreshInspector(c){
  if(!c)return;
  const p=props(c);psdRefresh(c);particleRefresh(c);refreshAttachedBurnControls(c);refreshSubtitleControls(c);
  if(c.kind==="text")by("ipFontStatus").textContent=fontState(p).label;
- effectGroup.hidden=c.kind==="unsupported"||c.ymType==="VoiceItem";spatialGroup.hidden=effectGroup.hidden;motionGroup.hidden=effectGroup.hidden;by("spatialReset").disabled=effectGroup.hidden;by("spatialInfo").textContent=(workspace3D(c)?"3D有効（YMMP保存非対応）":"2D表示 / Z・X軸・Y軸回転で3Dを有効化")+"。X/Y位置とZ軸回転は従来の描画設定を使用。";by("motionApply").disabled=false;by("motionClear").disabled=false;motionRefresh(c);by("effectEdit").disabled=effectGroup.hidden;
+ effectGroup.hidden=["audio","unsupported"].includes(c.kind)||c.ymType==="VoiceItem";spatialGroup.hidden=effectGroup.hidden;motionGroup.hidden=effectGroup.hidden;by("spatialReset").disabled=effectGroup.hidden;by("spatialInfo").textContent=(workspace3D(c)?"3D有効（YMMP保存非対応）":"2D表示 / Z・X軸・Y軸回転で3Dを有効化")+"。X/Y位置とZ軸回転は従来の描画設定を使用。";by("motionApply").disabled=false;by("motionClear").disabled=false;motionRefresh(c);by("effectEdit").disabled=effectGroup.hidden;
  by("effectInfo").textContent=Object.keys(c.workspaceAnimation||{}).length+" アニメーション / "+Object.keys(c.workspaceEffects||{}).length+" エフェクト"+(workspacePreviewOnly(c)?"（YMMP保存非対応）":"");
- by("ipType").textContent=(c.ymType||({video:"動画",image:"画像",psd:"PSDグループ",particle:"独立エフェクト",text:"テキスト",unsupported:"未対応"}[c.kind]))+" / ID "+c.id;
- ipForm.querySelector('[data-prop="layer"]').max=layerCount-1;by("ipText").hidden=c.kind!=="text";by("ipAudio").hidden=c.kind!=="video";by("ipOffsetRow").hidden=c.kind!=="video";
+ by("ipType").textContent=(c.ymType||({video:"動画",audio:"音声・BGM",image:"画像",psd:"PSDグループ",particle:"独立エフェクト",text:"テキスト",unsupported:"未対応"}[c.kind]))+" / ID "+c.id;
+ ipForm.querySelector('[data-prop="layer"]').max=layerCount-1;by("ipText").hidden=c.kind!=="text";by("ipAudio").hidden=!["video","audio"].includes(c.kind);by("ipOffsetRow").hidden=!["video","audio"].includes(c.kind);
  const a=assets.get(c.asset);
  ipForm.querySelector('[data-prop="offset"]').max=a?Math.max(0,a.duration-c.length):0;
  for(const el of ipFields){const k=el.dataset.prop;el.value=String(k==="name"?(c.name||c.text):k==="text"?c.text:["layer","start","length","offset","fadeIn","fadeOut"].includes(k)?Number((c[k]??0).toFixed(5)):(spatialField(k)?p[k]??0:p[k]));if(k==="fadeIn"||k==="fadeOut")el.max=String(c.length||maxTime);}
@@ -510,13 +512,13 @@ function changeProp(el){
  const k=el.dataset.prop,p=props(c);
  if(el.type==="number"&&(el.value.trim()===""||!Number.isFinite(Number(el.value)))){refreshInspector(c);return;}
  stopClock();let n=Number(el.value),layout=false;
- const limit=c.kind==="video"?assets.get(c.asset).duration:Infinity;
+ const limit=["video","audio"].includes(c.kind)?assets.get(c.asset).duration:Infinity;
  if(k==="name"){c.name=el.value.trim()||c.text;layout=true;}
  else if(k==="text"){if(c.kind==="text"){c.text=el.value;layout=true;}}
  else if(k==="layer"){c.layer=bounded(Math.round(n),0,layerCount-1);layout=true;}
  else if(k==="start"){c.start=bounded(frame(n),0,maxTime-c.length);layout=true;}
  else if(k==="length"){c.length=bounded(frame(n),Math.min(1/fps,limit-c.offset),Math.min(limit-c.offset,maxTime-c.start));c.fadeIn=bounded(number(c.fadeIn,0),0,c.length);c.fadeOut=bounded(number(c.fadeOut,0),0,c.length);layout=true;}
- else if(k==="offset"){if(c.kind==="video")c.offset=bounded(frame(n),0,Math.max(0,limit-c.length));}
+ else if(k==="offset"){if(["video","audio"].includes(c.kind))c.offset=bounded(frame(n),0,Math.max(0,limit-c.length));}
  else if(k==="fadeIn"||k==="fadeOut"){c[k]=bounded(n,0,c.length||maxTime);}
  else if(el.type==="number"){if(c.workspaceAnimation?.[k]){note("アニメーションは編集コードで変更または解除してください。");refreshInspector(c);return;}p[k]=bounded(n,Number(el.min),Number(el.max));if(spatialField(k))motionClipId=null;if(c.ymAnim)delete c.ymAnim[k];}
  else if(["visible","bold","muted","italic","underline","strike"].includes(k)){p[k]=el.value==="true";}
@@ -880,9 +882,25 @@ function drawText(active,depthOrder=null){
  }
 }
 
+
+function resetAudio(){for(const {el} of audioNodes.values()){el.pause();el.removeAttribute("src");el.load();}audioNodes.clear();}
+function drawAudio(active){
+ const list=active.filter(c=>c.kind==="audio"&&assets.get(c.asset)?.url),keep=new Set(list.map(c=>c.id));
+ for(const [key,n] of audioNodes)if(!keep.has(key)){n.el.pause();n.el.removeAttribute("src");n.el.load();audioNodes.delete(key);}
+ for(const c of list){
+  const a=assets.get(c.asset);let n=audioNodes.get(c.id);
+  if(!n){const el=document.createElement("audio");el.preload="metadata";n={el,url:null,t:0};audioNodes.set(c.id,n);el.onloadedmetadata=()=>{if(Number.isFinite(el.duration))el.currentTime=bounded(n.t,0,el.duration);if(playing)el.play().catch(()=>{});};}
+  const el=n.el,p=props(c),elapsed=position-c.start,fade=Math.min(c.fadeIn?bounded(elapsed/c.fadeIn,0,1):1,c.fadeOut?bounded((c.length-elapsed)/c.fadeOut,0,1):1);
+  n.t=c.offset+elapsed;el.volume=bounded(p.volume/100*fade,0,1);el.muted=p.muted;
+  if(n.url!==a.url){n.url=a.url;el.src=a.url;el.load();}
+  if(el.readyState>=1&&Number.isFinite(el.duration)&&Math.abs(el.currentTime-n.t)>(playing?.22:.035))el.currentTime=bounded(n.t,0,el.duration);
+  if(playing&&el.paused&&el.readyState>=2)el.play().catch(()=>{});else if(!playing)el.pause();
+ }
+}
 function show(){
  if(!projectMode)return;
  const active=clips.filter(c=>position>=c.start&&position<c.start+c.length&&props(c).visible).sort((a,b)=>a.layer-b.layer||a.id-b.id);
+ drawAudio(active);
  const media=active.filter(c=>["image","video"].includes(c.kind)&&assets.get(c.asset)?.url),visual=media.at(-1), asset=visual?assets.get(visual.asset):null;
  const scopes=lowerBurnScopes(active,position,particleSettings);
  const depthMode=active.some(c=>supportedSpatial(c)&&workspace3D(c));
@@ -950,7 +968,7 @@ function render(){
 function startDrag(e,c,el){
  if(e.button!==0)return;e.preventDefault();e.stopPropagation();stopClock();select(c);enter();if(position<c.start||position>=c.start+c.length){position=c.start;updateHead();}show();dragging=true;
  const x=e.clientX,y=e.clientY,initial={start:c.start,length:c.length,offset:c.offset,layer:c.layer},edge=e.target.classList.contains("left")?"left":e.target.classList.contains("right")?"right":"move";
- const limit=c.kind==="video"?assets.get(c.asset).duration:Infinity;
+ const limit=["video","audio"].includes(c.kind)?assets.get(c.asset).duration:Infinity;
  const min=1/fps;let next={...initial};
  el.classList.add("dragging");el.setPointerCapture(e.pointerId);
  function move(ev){
@@ -958,9 +976,9 @@ function startDrag(e,c,el){
   if(edge==="move"){next.start=bounded(quant(initial.start+delta),0,maxTime-initial.length);next.layer=bounded(initial.layer+Math.round((ev.clientY-y)/rowH),0,layerCount-1);}
   else if(edge==="right"){next.length=bounded(quant(initial.length+delta),min,Math.min(limit-initial.offset,maxTime-initial.start));}
   else{
-   const low=Math.max(0,c.kind==="video"?initial.start-initial.offset:0);
+   const low=Math.max(0,["video","audio"].includes(c.kind)?initial.start-initial.offset:0);
    next.start=bounded(quant(initial.start+delta),low,initial.start+initial.length-min);
-   next.length=initial.start+initial.length-next.start;if(c.kind==="video")next.offset=initial.offset+next.start-initial.start;
+   next.length=initial.start+initial.length-next.start;if(["video","audio"].includes(c.kind))next.offset=initial.offset+next.start-initial.start;
   }
   el.style.left=next.start*px+"px";el.style.width=Math.max(2,next.length*px)+"px";el.style.transform="translateY("+((next.layer-initial.layer)*rowH)+"px)";
  }
@@ -974,11 +992,11 @@ async function addFiles(files,track,start){
  stopClock();enter();let at=start,fail=[];const token=psdGeneration;
  for(const file of files){
   if(token!==psdGeneration)return;
-  if(/\.psd$/i.test(file.name)){if(ymDocument){fail.push(file.name+"（独自プロジェクト専用）");continue;}if(at>=maxTime)continue;try{note("PSD解析中: "+file.name);const psd=await decodePsd(file);if(token!==psdGeneration)return;const sum=[...assets.values()].reduce((n,a)=>n+(a.psd?.pixels||0),0);if(sum+psd.pixels>48000000)throw Error("PSD総画素数上限4800万");const a={id:++id,kind:"psd",path:file.name,duration:5,psdMeta:psd.meta,psd,url:URL.createObjectURL(file)};assets.set(a.id,a);const c=add("psd",file.name,a.id,at,5,track);c.psdLayers={};at+=c.length;}catch(e){fail.push(file.name+"（"+e.message+"）");}continue;}
-  const kind=file.type.startsWith("video/")||/\.(mp4|webm|mov|m4v|mkv|avi|ogv)$/i.test(file.name)?"video":file.type.startsWith("image/")||/\.(png|jpe?g|webp|gif|avif|bmp|svg)$/i.test(file.name)?"image":null;
-  if(!kind||at>=maxTime){fail.push(file.name);continue;}
+  if(/\.psd$/i.test(file.name)){if(ymDocument){fail.push(file.name+"（独自プロジェクト専用）");continue;}if(at>=maxTime)continue;try{note("PSD解析中: "+file.name);const psd=await decodePsd(file);if(token!==psdGeneration)return;const sum=[...assets.values()].reduce((n,a)=>n+(a.psd?.pixels||0),0);if(sum+psd.pixels>48000000)throw Error("PSD総画素数上限4800万");const a={id:++id,kind:"psd",path:file.name,duration:5,psdMeta:psd.meta,psd,file,url:URL.createObjectURL(file)};assets.set(a.id,a);const c=add("psd",file.name,a.id,at,5,track);c.psdLayers={};at+=c.length;}catch(e){fail.push(file.name+"（"+e.message+"）");}continue;}
+  const kind=file.type.startsWith("audio/")||/\.(mp3|wav|ogg|m4a|aac|flac|opus)$/i.test(file.name)?"audio":file.type.startsWith("video/")||/\.(mp4|webm|mov|m4v|mkv|avi|ogv)$/i.test(file.name)?"video":file.type.startsWith("image/")||/\.(png|jpe?g|webp|gif|avif|bmp|svg)$/i.test(file.name)?"image":null;
+  if(!kind||at>=maxTime||kind==="audio"&&ymDocument){fail.push(file.name);continue;}
   const a={id:++id,kind,path:file.name,url:URL.createObjectURL(file),duration:5};
-  try{if(kind==="video")a.duration=await metadata(a);assets.set(a.id,a);const c=add(kind,file.name,a.id,at,a.duration,track);at+=c.length;}
+  try{if(kind==="video"||kind==="audio")a.duration=await metadata(a);if(token!==psdGeneration){URL.revokeObjectURL(a.url);return;}a.file=file;assets.set(a.id,a);const c=add(kind,file.name,a.id,at,a.duration,track);at+=c.length;}
   catch{URL.revokeObjectURL(a.url);fail.push(file.name);}
  }
  render();setPosition(start);reportYm();if(fail.length)note("読み込めなかった素材: "+fail.join("、"));
@@ -990,11 +1008,12 @@ let clipClipboard=null;
 const playIcons={play:"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"m7 4 13 8-13 8z\" fill=\"currentColor\" stroke=\"none\"/></svg>",pause:"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"M8 4v16m8-16v16\" stroke-width=\"4\"/></svg>"};
 function setPlayIcon(on){const el=by("tlPlay");el.innerHTML=on?playIcons.pause:playIcons.play;el.title=on?"一時停止 (Space)":"再生 (Space)";el.setAttribute("aria-label",el.title);}
 function pickMedia(accept){by("tlFiles").accept=accept;by("tlFiles").click();}
-by("tlMedia").onclick=()=>pickMedia("video/*,image/*,.psd");
+by("tlMedia").onclick=()=>pickMedia("video/*,image/*,audio/*,.psd");
+by("tlAudioAdd").onclick=()=>pickMedia("audio/*,.wav,.mp3,.ogg,.m4a,.flac");
 by("tlVideoAdd").onclick=()=>pickMedia("video/*,.mp4,.webm,.mov,.mkv");
 by("tlImageAdd").onclick=()=>pickMedia("image/*,.png,.jpg,.webp,.gif,.psd");
 function updateTools(){
- const c=find(),splitAt=frame(position);by("tlEffects").disabled=!!ymDocument&&!effectTargetAllowed(c);
+ const c=find(),splitAt=frame(position);by("tlEffects").disabled=!!ymDocument&&!effectTargetAllowed(c);by("tlAudioAdd").disabled=!!ymDocument;
  by("tlCopy").disabled=!c;by("tlPaste").disabled=!clipClipboard||position>=maxTime-1/fps;
  by("tlSplit").disabled=!c||c.kind==="unsupported"||Object.keys(c.ymAnim||{}).length>0||Object.keys(c.workspaceAnimation||{}).length>0||Object.keys(c.workspaceEffects||{}).length>0||splitAt<=c.start+1/fps/2||splitAt>=c.start+c.length-1/fps/2;
  by("srtSave").disabled=!clips.some(c=>c.kind==="text");by("ymLink").disabled=!clips.some(c=>c.asset&&!assets.get(c.asset)?.url);by("tlLayer").disabled=layerCount>=512;
@@ -1003,7 +1022,7 @@ function updateTools(){
 function cloneItem(c){return {...c,...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{}),props:{...props(c)},ymAnim:{...c.ymAnim},workspaceAnimation:effectCopy(c.workspaceAnimation||{}),workspaceEffects:effectCopy(c.workspaceEffects||{})};}
 function copyClip(){const c=find();if(!c)return;const previous=clipClipboard?.asset;clipClipboard=cloneItem(c);if(previous&&!ymDocument&&previous!==c.asset&&!clips.some(x=>x.asset===previous)){const a=assets.get(previous);if(a?.url)URL.revokeObjectURL(a.url);assets.delete(previous);}updateTools();note("コピー: "+(c.name||c.text));}
 function pasteClip(){if(!clipClipboard||position>=maxTime-1/fps)return;const c=clipClipboard;if(c.asset&&!assets.has(c.asset)){note("コピー元の素材は利用できません");return;}stopClock();const d=cloneItem(c);d.id=++id;d.start=bounded(frame(position),0,maxTime-1/fps);d.length=Math.min(c.length,maxTime-d.start);d.layer=layer;clips.push(d);selected=d.id;enter();render();show();}
-function splitClip(){const c=find();if(!c||by("tlSplit").disabled)return;stopClock();const at=frame(position),left=at-c.start,right=c.length-left,d=cloneItem(c);d.id=++id;d.start=at;d.length=right;if(d.kind==="video"||d.kind==="particle")d.offset+=left;c.length=left;clips.push(d);selected=d.id;render();show();}
+function splitClip(){const c=find();if(!c||by("tlSplit").disabled)return;stopClock();const at=frame(position),left=at-c.start,right=c.length-left,d=cloneItem(c);d.id=++id;d.start=at;d.length=right;if(["video","audio","particle"].includes(d.kind))d.offset+=left;c.length=left;clips.push(d);selected=d.id;render();show();}
 function editPoint(dir){stopClock();const points=[0,total(),...clips.flatMap(c=>[c.start,c.start+c.length])].sort((a,b)=>a-b),eps=.5/fps;const t=dir<0?points.filter(x=>x<position-eps).at(-1):points.find(x=>x>position+eps);setPosition(t??(dir<0?0:total()));const left=position*px;if(left<scroller.scrollLeft||left>scroller.scrollLeft+scroller.clientWidth-labelW)scroller.scrollLeft=Math.max(0,left-(scroller.clientWidth-labelW)/2);}
 by("tlCopy").onclick=copyClip;by("tlPaste").onclick=pasteClip;by("tlSplit").onclick=splitClip;
 by("tlPrev").onclick=()=>editPoint(-1);by("tlNext").onclick=()=>editPoint(1);
@@ -1079,7 +1098,7 @@ function reportYm(){
  by("ymLink").disabled=!missing;by("analysisYmmp").disabled=!ymDocument;by("ymInfo").textContent=fps+"fps・"+projectWidth+"×"+projectHeight+"・"+layerCount+"レイヤー";
 }
 function releaseAll(){
- resetExtraMedia();for(const node of attachedBurnNodes.values())node.plane.remove();attachedBurnNodes.clear();for(const node of particleNodes.values())node.canvas.remove();particleNodes.clear();psdGeneration++;for(const node of psdNodes.values())node.canvas.remove();psdNodes.clear();psdSelection=null;stopClock();pvideo.pause();pvideo.removeAttribute("src");pvideo.load();pimage.removeAttribute("src");activeAsset=null;activeClip=null;
+ resetAudio();resetExtraMedia();for(const node of attachedBurnNodes.values())node.plane.remove();attachedBurnNodes.clear();for(const node of particleNodes.values())node.canvas.remove();particleNodes.clear();psdGeneration++;for(const node of psdNodes.values())node.canvas.remove();psdNodes.clear();psdSelection=null;stopClock();pvideo.pause();pvideo.removeAttribute("src");pvideo.load();pimage.removeAttribute("src");activeAsset=null;activeClip=null;
  for(const a of assets.values())if(a.url)URL.revokeObjectURL(a.url);
  codeHistory=null;refreshCodeHistoryButtons();by("srtSave").disabled=true;
  assets.clear();clips.length=0;sceneCache.clear();clipClipboard=null;
@@ -1099,16 +1118,16 @@ function nativeValidate(doc){
  const ids=new Set(),byAsset=new Map();
  function unique(v){validateCodeNumber(v,"id",1,Number.MAX_SAFE_INTEGER-100000,true);if(ids.has(v))throw Error("IDが重複しています。");ids.add(v);}
  const nativeAssets=doc.assets.map(a=>{
-  nativeObject(a,["id","kind","name","duration","psdMeta"],"asset");unique(a.id);if(!["image","video","psd"].includes(a.kind))throw Error("未対応素材です。");if(a.kind==="psd")psdValidateMeta(a.psdMeta);else if(a.psdMeta!==undefined)throw Error("PSDメタ情報はPSD専用です。");
+  nativeObject(a,["id","kind","name","duration","psdMeta"],"asset");unique(a.id);if(!["image","video","psd","audio"].includes(a.kind))throw Error("未対応素材です。");if(a.kind==="psd")psdValidateMeta(a.psdMeta);else if(a.psdMeta!==undefined)throw Error("PSDメタ情報はPSD専用です。");
   nativeString(a.name,1024,"asset.name");if(!a.name||/[\/\\]/.test(a.name))throw Error("素材はファイル名のみ指定してください。");validateCodeNumber(a.duration,"duration",1/240,1e7);
   const out={id:a.id,kind:a.kind,path:a.name,duration:a.duration,url:null,...(a.kind==="psd"?{psdMeta:effectCopy(a.psdMeta)}:{})};byAsset.set(a.id,out);return out;
  });
  const nativeItems=doc.items.map(c=>{
   nativeObject(c,["id","kind","text","name","asset","start","length","offset","fadeIn","fadeOut","layer","props","animation","effects","psdLayers","particle"],"item");unique(c.id);
-  if(!["text","image","video","psd","particle"].includes(c.kind))throw Error("未対応アイテムは独自形式に変換できません。");
+  if(!["text","image","video","psd","particle","audio"].includes(c.kind))throw Error("未対応アイテムは独自形式に変換できません。");
   nativeString(c.text,5000,"text");nativeString(c.name,1024,"name");validateCodeNumber(c.start,"start",0,maxTime);validateCodeNumber(c.length,"length",1/doc.fps-1e-9,maxTime);if(c.start+c.length>maxTime+1e-8)throw Error("アイテムが最大時間を超えています。");
   validateCodeNumber(c.layer,"layer",0,doc.layerCount-1,true);validateCodeNumber(c.offset,"offset",0,1e7);for(const k of ["fadeIn","fadeOut"])validateCodeNumber(c[k],k,0,c.length);
-  const a=byAsset.get(c.asset);if(["text","particle"].includes(c.kind)?c.asset!==null:!a||a.kind!==c.kind)throw Error("素材参照が不正です。");if(c.kind==="video"&&c.offset+c.length>a.duration+.05)throw Error("素材の長さを超えています。");
+  const a=byAsset.get(c.asset);if(["text","particle"].includes(c.kind)?c.asset!==null:!a||a.kind!==c.kind)throw Error("素材参照が不正です。");if(["video","audio"].includes(c.kind)&&c.offset+c.length>a.duration+.05)throw Error("素材の長さを超えています。");
   if(c.kind==="psd")psdValidateSettings(c.psdLayers||{},a.psdMeta);else if(c.psdLayers!==undefined)throw Error("psdLayers はPSD専用です。");if(c.kind==="particle")EnvironmentParticles.normalize(c.particle);else if(c.particle!==undefined)throw Error("particle はパーティクル専用です。");const d=defaults(c.kind);nativeObject(c.props,Object.keys(d),"props");
   const filtered={};for(const [k,v] of Object.entries(c.props)){if(k==="visible"||k==="muted"){if(typeof v!=="boolean")throw Error(k+" が不正です。");}else if(k==="volume")validateCodeNumber(v,k,0,100);else filtered[k]=v;}
   validateCodeProps(filtered,"props");const p={...d,...c.props};
@@ -1298,9 +1317,9 @@ by("ymAssets").onchange=async e=>{
   if([...assets.values()].filter(b=>b!==a&&b.path&&basename(b.path).toLowerCase()===basename(a.path).toLowerCase()&&b.path!==a.path).length)continue;
   const token=psdGeneration;const u=URL.createObjectURL(matches[0]);try{
    if(a.kind==="psd"){const psd=await decodePsd(matches[0]);if(token!==psdGeneration){URL.revokeObjectURL(u);return;}if(psd.meta.hash!==a.psdMeta.hash||JSON.stringify(psd.meta)!==JSON.stringify(a.psdMeta))throw Error("元のPSDと一致しません。");if([...assets.values()].reduce((n,b)=>n+(b.psd?.pixels||0),0)+psd.pixels>48000000)throw Error("PSD総画素数上限");a.psd=psd;}
-   else if(a.kind==="video"){const d=await metadata({url:u});if(d+.05<a.duration)throw Error("素材が短い");a.duration=d;}
+   else if(["video","audio"].includes(a.kind)){const d=await metadata({url:u});if(d+.05<a.duration)throw Error("素材が短い");a.duration=d;}
    else await new Promise((resolve,reject)=>{const img=new Image();img.onload=resolve;img.onerror=reject;img.src=u;});
-   a.url=u;count++;
+   if(token!==psdGeneration){URL.revokeObjectURL(u);return;}a.url=u;a.file=matches[0];count++;
   }catch{URL.revokeObjectURL(u);failed++;}
  }
  render();const current=find();if(current?.kind==="psd")psdRefresh(current,true);show();reportYm();note("再リンク "+count+"件"+(failed?" / 失敗 "+failed+"件":"")+"（同名の素材を選択）");
@@ -2437,7 +2456,7 @@ function validateWorkspaceEffects(value){
 }
 function workspacePreviewOnly(c){return c.kind==="particle"||workspace3D(c)||Object.values(c.workspaceAnimation||{}).some(t=>t.easing!=="linear")||Object.keys(c.workspaceEffects||{}).length>0;}
 function mergeWorkspaceSettings(c,set){
- if(c.kind==="unsupported"||c.ymType==="VoiceItem")throw Error("VoiceItem・未対応アイテムの追加エフェクトは未対応です。");
+ if(["audio","unsupported"].includes(c.kind)||c.ymType==="VoiceItem")throw Error("VoiceItem・未対応アイテムの追加エフェクトは未対応です。");
  if(set.animation===null)c.workspaceAnimation={};
  else if(set.animation!==undefined)for(const [key,track] of Object.entries(set.animation)){
   if(key==="fontSize"&&c.kind!=="text")throw Error("fontSize はテキスト専用です。");
@@ -2492,7 +2511,7 @@ const effectCatalog=[
  ...Object.entries(EnvironmentParticles.names).map(([id,name])=>({key:"particle:"+id,id,name,category:EnvironmentParticles.particleCategory(id),kind:"particle"})),
  {key:"source:clear",id:"clear",name:"追加演出を解除",category:"management",kind:"source"}
 ];
-function effectTargetAllowed(c){return !!c&&c.kind!=="unsupported"&&c.ymType!=="VoiceItem";}
+function effectTargetAllowed(c){return !!c&&!["audio","unsupported"].includes(c.kind)&&c.ymType!=="VoiceItem";}
 function libraryModes(entry,c,isYm){
  if(!entry)return [];
  if(entry.kind==="subtitle")return c?.kind==="text"&&c.ymType!=="VoiceItem"?["source"]:[];
@@ -2559,6 +2578,114 @@ by("effectEdit").onclick=()=>openEffectsLibrary(true);
 
 render();
 })();
+
+
+
+/* Preset library: immutable bundled JSON plus separate IndexedDB overrides and custom records. */
+const presetDefaults=new Map(JSON.parse(by("presetStandardData").textContent).map(m=>[m.id,m]));
+const presetRecords=new Map();let presetEdit=null,presetBusy=false,presetDb=null;
+const pd=document.createElement("dialog");pd.id="presetDialog";pd.style.cssText="width:min(760px,94vw);max-height:85vh;overflow:auto;background:#252525;color:#eee;border:1px solid #555";
+pd.innerHTML='<h2>タイムラインプリセット</h2><div style="display:flex;gap:6px;flex-wrap:wrap"><select id="presetTab"><option value="standard">標準プリセット</option><option value="custom">自作プリセット</option></select><button id="presetNew">新規作成</button><button id="presetImport">JSON・素材読込</button><input id="presetImportFile" type="file" multiple hidden><button id="presetImportFolder">フォルダ読込</button><input id="presetFolderFile" type="file" webkitdirectory multiple hidden></div><select id="presetList" size="9" style="width:100%;margin:8px 0"></select><div id="presetDetail"></div><div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0"><button id="presetEditBtn">編集</button><button id="presetDuplicate">複製</button><button id="presetReset">標準に初期化</button><button id="presetDelete">削除</button><button id="presetExport">JSON保存</button><button id="presetExportFolder">フォルダ保存</button></div><div style="display:flex;gap:6px;flex-wrap:wrap"><select id="presetInsertMode"><option value="end">本編末尾に追加</option><option value="start">先頭に挿入</option><option value="cursor">再生位置へ配置</option><option value="selection">選択字幕に適用</option></select><button id="presetInsert">適用</button><button id="presetClose">閉じる</button></div><p id="presetStatus" role="status"></p>';
+document.body.append(pd);
+function presetStatus(s){by("presetStatus").textContent=s;note(s);}
+function dbOpen(){if(presetDb)return Promise.resolve(presetDb);return new Promise((resolve,reject)=>{const req=indexedDB.open("ai-workspace-presets",1);req.onupgradeneeded=()=>req.result.createObjectStore("records",{keyPath:"id"});req.onsuccess=()=>{presetDb=req.result;resolve(presetDb);};req.onerror=()=>reject(req.error);});}
+async function dbAction(mode,op){const db=await dbOpen();return new Promise((resolve,reject)=>{const tx=db.transaction("records",mode);let req;try{req=op(tx.objectStore("records"));}catch(e){tx.abort();reject(e);return;}tx.oncomplete=()=>resolve(req.result);tx.onerror=()=>reject(tx.error||req.error);tx.onabort=()=>reject(tx.error||Error("保存が中断されました。"));});}
+async function loadPresets(){const rows=await dbAction("readonly",s=>s.getAll());presetRecords.clear();for(const r of rows){try{PresetCore.validate(r.manifest,nativeValidate);presetRecords.set(r.id,r);}catch{}}}
+function chosenPreset(){const id=by("presetList").value;return presetRecords.get(id)||(presetDefaults.has(id)?{id,manifest:presetDefaults.get(id),blobs:{}}:null);}
+function refreshPresetList(preferred){
+ const list=by("presetList"),standard=by("presetTab").value==="standard",old=preferred||list.value;list.replaceChildren();
+ const ids=standard?[...presetDefaults.keys()]:[...presetRecords.keys()].filter(k=>!presetDefaults.has(k));
+ for(const id of ids){const m=presetRecords.get(id)?.manifest||presetDefaults.get(id),o=document.createElement("option");o.value=id;o.textContent="["+m.category+"] "+m.name+(standard&&presetRecords.has(id)?"（編集済）":"");list.append(o);}
+ if(ids.includes(old))list.value=old;refreshPresetDetail();
+}
+function refreshPresetDetail(){
+ const r=chosenPreset(),standard=!!r&&presetDefaults.has(r.id);
+ by("presetDetail").textContent=r?fmt(PresetCore.duration(r.manifest.project))+" / "+r.manifest.project.items.length+"アイテム / 素材 "+r.manifest.project.assets.length+"件":"プリセットなし";
+ for(const id of ["presetEditBtn","presetDuplicate","presetExport","presetExportFolder","presetInsert"])by(id).disabled=!r;
+ by("presetReset").disabled=!standard||!presetRecords.has(r?.id);by("presetDelete").disabled=!r||standard;
+ by("presetInsertMode").value=r?.manifest.target==="selection"?"selection":r?.manifest.category==="オープニング"?"start":"end";
+}
+function newPresetId(){return "custom_"+Date.now().toString(36)+"_"+Math.random().toString(36).slice(2);}
+async function putPreset(r){PresetCore.validate(r.manifest,nativeValidate);await dbAction("readwrite",s=>s.put(r));presetRecords.set(r.id,r);}
+function presetDownload(blob,name){const u=URL.createObjectURL(blob),a=document.createElement("a");a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),30000);}
+function safePresetName(s){return s.replace(/[\\/:*?"<>|\x00-\x1f]/g,"_").slice(0,100)||"preset";}
+async function presetTask(fn){if(presetBusy||nativeBusy)return;presetBusy=true;try{await fn();}catch(e){presetStatus("プリセット: "+e.message);}finally{presetBusy=false;}}
+by("presetOpen").onclick=()=>presetTask(async()=>{if(presetEdit||ymDocument)throw Error("AIW本編で利用できます。");try{await loadPresets();}catch(e){presetStatus("保存領域に接続できません: "+e.message);}refreshPresetList();pd.showModal();});
+by("presetClose").onclick=()=>pd.close();by("presetTab").onchange=()=>refreshPresetList();by("presetList").onchange=refreshPresetDetail;
+pd.addEventListener("cancel",e=>{if(presetBusy)e.preventDefault();});
+async function hydratePreset(r){
+ const state=PresetCore.validate(r.manifest,nativeValidate),created=[];
+ try{for(const a of state.assets){
+  const file=r.blobs[r.manifest.files[String(a.id)]];if(!(file instanceof Blob))throw Error("素材がありません: "+a.path);
+  a.url=URL.createObjectURL(file);created.push(a.url);a.file=file;
+  if(a.kind==="psd"){a.psd=await decodePsd(file);if(a.psd.meta.hash!==a.psdMeta.hash||JSON.stringify(a.psd.meta)!==JSON.stringify(a.psdMeta))throw Error("PSD素材が一致しません。");}
+  else if(["audio","video"].includes(a.kind)){const len=await metadata(a);if(len+.05<a.duration)throw Error("素材の長さが不足しています。");}
+  else await new Promise((resolve,reject)=>{const img=new Image();img.onload=resolve;img.onerror=()=>reject(Error("画像を読み込めません。"));img.src=a.url;});
+ }return state;}catch(e){for(const u of created)URL.revokeObjectURL(u);throw e;}
+}
+function snapshotMain(){return {name:nativeName,fps,width:projectWidth,height:projectHeight,layerCount,position,assets:[...assets.values()],items:[...clips],maxId:id,selected,layer,codeHistory,clipClipboard,px,scroll:scroller.scrollLeft};}
+function setPresetMode(on){by("presetModeBar").hidden=!on;by("presetOpen").disabled=on;for(const key of ["nativeNew","nativeOpen","nativeSave","ymOpen"])by(key).disabled=on;}
+async function beginPresetEdit(r){
+ if(ymDocument||presetEdit)throw Error("本編AIWで開いてください。");
+ const state=await hydratePreset(r),main=snapshotMain();
+ stopClock();assets.clear();presetEdit={record:r,main};pd.close();nativeInstall(state);setPresetMode(true);
+ by("presetModeName").textContent="プリセット編集中: "+r.manifest.name;scroller.scrollLeft=0;note("専用タイムラインで編集中");
+}
+function returnMain(){
+ if(!presetEdit)return;const main=presetEdit.main;presetEdit=null;nativeInstall(main);selected=main.selected;layer=main.layer;codeHistory=main.codeHistory;clipClipboard=main.clipClipboard;px=main.px;render();setPosition(main.position);scroller.scrollLeft=main.scroll;refreshCodeHistoryButtons();setPresetMode(false);note("本編に戻りました。");
+}
+by("presetEditBtn").onclick=()=>presetTask(async()=>{const r=chosenPreset();if(r)await beginPresetEdit(r);});
+by("presetNew").onclick=()=>presetTask(async()=>{
+ const name=prompt("プリセット名","新しいプリセット");if(!name?.trim())return;
+ const category=prompt("カテゴリ","エンディング");if(category===null)return;
+ const id=newPresetId(),project={schema:nativeSchema,name:name.trim(),fps,width:projectWidth,height:projectHeight,layerCount:6,position:0,assets:[],items:[]};
+ await beginPresetEdit({id,manifest:PresetCore.manifest(id,name.trim(),category,project),blobs:{}});
+});
+by("presetSaveEdit").onclick=()=>presetTask(async()=>{
+ if(!presetEdit)return;const old=presetEdit.record,project=nativeSnapshot(),name=prompt("プリセット名",old.manifest.name);if(!name?.trim())return;
+ const category=prompt("カテゴリ",old.manifest.category);if(category===null)return;
+ const manifest=PresetCore.manifest(old.id,name.trim(),category,project,old.manifest.target),blobs={};
+ for(const a of project.assets){const live=assets.get(a.id);if(!live?.url)throw Error("素材を再リンクしてください: "+a.name);blobs[manifest.files[String(a.id)]]=live.file||await(await fetch(live.url)).blob();}
+ await putPreset({id:old.id,manifest,blobs});returnMain();presetStatus("プリセットを保存しました: "+name);
+});
+by("presetCancelEdit").onclick=()=>{if(!presetBusy&&confirm("未保存の変更を破棄しますか？"))returnMain();};
+by("presetDuplicate").onclick=()=>presetTask(async()=>{const r=chosenPreset();if(!r)return;const name=prompt("複製名",r.manifest.name+" コピー");if(!name?.trim())return;const id=newPresetId(),manifest={...PresetCore.copy(r.manifest),id,name:name.trim()};await putPreset({id,manifest,blobs:r.blobs});by("presetTab").value="custom";refreshPresetList(id);});
+async function removePreset(reset){const r=chosenPreset();if(!r||presetDefaults.has(r.id)!==reset||!confirm(reset?"同梱初期値に戻しますか？":"自作プリセットを削除しますか？"))return;await dbAction("readwrite",s=>s.delete(r.id));presetRecords.delete(r.id);refreshPresetList(r.id);}
+by("presetReset").onclick=()=>presetTask(()=>removePreset(true));by("presetDelete").onclick=()=>presetTask(()=>removePreset(false));
+by("presetExport").onclick=()=>presetTask(async()=>{const r=chosenPreset();if(r){presetDownload(new Blob([JSON.stringify(r.manifest,null,2)],{type:"application/json"}),safePresetName(r.manifest.name)+".json");presetStatus("JSON保存完了（素材は別途フォルダ保存）");}});
+by("presetExportFolder").onclick=()=>presetTask(async()=>{
+ const r=chosenPreset();if(!r)return;if(!window.showDirectoryPicker)throw Error("このブラウザはフォルダ書き出し非対応です。");
+ const root=await window.showDirectoryPicker({mode:"readwrite"}),dir=await root.getDirectoryHandle(safePresetName(r.manifest.name)+"_"+r.id+"_"+Date.now(),{create:true});
+ const write=async(parent,name,blob)=>{const f=await parent.getFileHandle(name,{create:true}),w=await f.createWritable();await w.write(blob);await w.close();};
+ const sub=await dir.getDirectoryHandle("assets",{create:true});
+ for(const path of Object.values(r.manifest.files)){if(!r.blobs[path])throw Error("素材がありません: "+path);await write(sub,path.slice(7),r.blobs[path]);}
+ await write(dir,"preset.json",new Blob([JSON.stringify(r.manifest,null,2)],{type:"application/json"}));presetStatus("フォルダ保存完了");
+});
+async function importPreset(files){
+ const json=files.filter(f=>f.name==="preset.json"),other=files.filter(f=>f.name.endsWith(".json")),f=json.length===1?json[0]:other.length===1?other[0]:null;
+ if(!f||f.size>32*1024*1024)throw Error("preset.jsonを1つ選択してください。");
+ const manifest=JSON.parse(await f.text());PresetCore.validate(manifest,nativeValidate);
+ const blobs={};for(const path of Object.values(manifest.files)){const match=files.filter(x=>x.webkitRelativePath?x.webkitRelativePath.endsWith("/"+path):x.name===path.slice(7));if(match.length!==1)throw Error("素材を一緒に選択してください: "+path);blobs[path]=match[0];}
+ const id=newPresetId();manifest.id=id;await putPreset({id,manifest,blobs});by("presetTab").value="custom";refreshPresetList(id);presetStatus("自作プリセットとして読み込みました。");
+}
+by("presetImport").onclick=()=>by("presetImportFile").click();by("presetImportFolder").onclick=()=>by("presetFolderFile").click();
+for(const key of ["presetImportFile","presetFolderFile"])by(key).onchange=e=>{const files=[...e.target.files];e.target.value="";if(files.length)presetTask(()=>importPreset(files));};
+by("presetInsert").onclick=()=>presetTask(async()=>{
+ const r=chosenPreset(),mode=by("presetInsertMode").value;if(!r||ymDocument||presetEdit)return;
+ if(mode==="selection"){
+  const c=find(),template=r.manifest.project.items.find(x=>x.kind==="text"&&Object.keys(x.effects||{}).length);
+  if(c?.kind!=="text"||!template)throw Error("対象字幕と字幕効果を持つプリセットを選択してください。");
+  if(!applyCodeText(JSON.stringify([{match:{id:c.id},set:{effects:template.effects,animation:template.animation}}]),false))throw Error(by("codeStatus").textContent);
+  pd.close();presetStatus("選択字幕へ適用しました。");return;
+ }
+ const state=await hydratePreset(r);let plan;
+ try{plan=PresetCore.insertPlan(state,clips,{mode,position,layerCount,nextId:id,fps,maxTime});}catch(e){for(const a of state.assets)URL.revokeObjectURL(a.url);throw e;}
+ const beforeIds=clips.map(c=>c.id),before=plan.shift?clips.map(clip=>({clip,state:snapshotCodeClip(clip)})):[],beforeLayerCount=layerCount,beforeSelected=selected,beforeLayer=layer;
+ stopClock();for(const a of plan.assets)assets.set(a.id,a);for(const c of clips)c.start+=plan.shift;
+ clips.push(...plan.items);id=plan.maxId;layerCount=plan.layerCount;selected=plan.items[0]?.id??selected;
+ codeHistory={sceneIndex,undo:{before,after:before.map(({clip})=>({clip,state:snapshotCodeClip(clip)})),added:plan.items.map(clip=>({clip,state:snapshotCodeClip(clip)})),beforeIds,afterIds:clips.map(c=>c.id),beforeLayerCount,afterLayerCount:layerCount,beforeSelected,beforeLayer,afterSelected:selected,afterLayer:layer},redo:null};
+ enter();render();setPosition(plan.at);refreshCodeHistoryButtons();reportYm();pd.close();presetStatus("挿入完了: "+r.manifest.name);
+});
 
 </script>
 </body>
