@@ -2696,20 +2696,20 @@ by("presetInsert").onclick=()=>presetTask(async()=>{
 
 
 /* Review-first pause editing. No uploads: Web Audio decodes the selected local source. */
-let pauseResult=null,pauseManual=[],pauseBusy=false;
+let pauseResult=null,pauseManual=[],pauseBusy=false,pauseCancelled=false;
 const pauseDialog=document.createElement("dialog");
 pauseDialog.id="pauseDialog";pauseDialog.style.cssText="width:min(950px,95vw);max-height:88vh;overflow:auto;background:#252525;color:#eee;border:1px solid #555";
-pauseDialog.innerHTML='<h2>間・無音解析</h2><p id="pauseSource"></p><div style="display:flex;gap:8px;flex-wrap:wrap"><label>閾値 dBFS <input id="pauseThreshold" type="number" min="-80" max="-10" value="-42" style="width:70px"></label><label>最短無音 秒 <input id="pauseMinimum" type="number" min=".2" max="10" step=".1" value="1.5" style="width:70px"></label><label>余白 秒 <input id="pauseMargin" type="number" min="0" max="2" step=".1" value=".4" style="width:70px"></label><label>余韻 秒 <input id="pauseTail" type="number" min="0" max="5" step=".1" value="2" style="width:70px"></label><label>溜め 秒 <input id="pauseLead" type="number" min="0" max="3" step=".05" value=".45" style="width:70px"></label></div><p><label><input id="pauseEmotion" type="checkbox" checked>感情・演出を保護</label> <label><input id="pauseText" type="checkbox" checked>字幕を保護</label> <label><input id="pauseEdits" type="checkbox" checked>映像アイテムの編集点を保護</label></p><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="pauseAnalyze">選択音源を解析</button><button id="pauseReclassify">再分類</button><label>保護開始秒 <input id="pauseProtectStart" type="number" step=".01" min="0" style="width:80px"></label><label>終了秒 <input id="pauseProtectEnd" type="number" step=".01" min="0" style="width:80px"></label><button id="pauseProtect">保護区間追加</button><button id="pauseClearProtect">手動保護を解除</button></div><p id="pauseStatus" role="status"></p><canvas id="pauseWave" width="900" height="135" style="width:100%;background:#17191e;cursor:pointer"></canvas><p style="font-size:12px">赤：無音候補　緑：余白　紫：余韻　黄：溜め　青：保護　灰：要確認。選択音源のみを解析します。内容や映像内の動きは認識しません。</p><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="pauseSelect">無音候補を選択</button><button id="pauseDeselect">全解除</button><span id="pauseSummary"></span></div><div id="pauseRows" style="max-height:36vh;overflow:auto"></div><div style="display:flex;gap:8px;margin-top:12px"><button id="pauseApply">選択した区間を全レイヤーからリップルカット</button><button id="pauseUndo">取り消し</button><button id="pauseRedo">やり直し</button><button id="pauseClose">閉じる</button></div>';
+pauseDialog.innerHTML='<h2>間・無音解析</h2><p id="pauseSource"></p><div style="display:flex;gap:8px;flex-wrap:wrap"><label>閾値 dBFS <input id="pauseThreshold" type="number" min="-80" max="-10" value="-42" style="width:70px"></label><label>最短無音 秒 <input id="pauseMinimum" type="number" min=".2" max="10" step=".1" value="1.5" style="width:70px"></label><label>会話の間 秒 <input id="pauseMargin" type="number" min="0" max="2" step=".1" value=".4" style="width:70px"></label><label>強調字幕後の保護 秒 <input id="pauseTail" type="number" min="0" max="5" step=".1" value="2" style="width:70px"></label><label>溜め 秒 <input id="pauseLead" type="number" min="0" max="3" step=".05" value=".45" style="width:70px"></label></div><p><label><input id="pauseEmotion" type="checkbox" checked>感情・演出を保護</label> <label><input id="pauseText" type="checkbox" checked>字幕を保護</label> <label><input id="pauseEdits" type="checkbox" checked>映像アイテムの編集点を保護</label></p><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="pauseAnalyze">音声・映像を解析</button><button id="pauseCancel" disabled>解析中止</button><button id="pauseReclassify">再分類</button><label>保護開始秒 <input id="pauseProtectStart" type="number" step=".01" min="0" style="width:80px"></label><label>終了秒 <input id="pauseProtectEnd" type="number" step=".01" min="0" style="width:80px"></label><select id="pauseProtectKind"><option value="margin">余白・鑑賞</option><option value="tail">余韻</option><option value="intent">演出保護</option><option value="lead">溜め</option></select><button id="pauseProtect">保護区間追加</button><button id="pauseClearProtect">手動保護を解除</button></div><p id="pauseStatus" role="status"></p><canvas id="pauseWave" width="900" height="135" style="width:100%;background:#17191e;cursor:pointer"></canvas><p style="font-size:12px">上段：音響波形／下段：演出判定。赤：低音量候補　緑：余白　紫：余韻　黄：溜め　青：保護　灰：要確認。音の有無と鑑賞・余韻は別判定。映像特徴は推定であり、感動の意味そのものは理解しません。</p><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="pauseSelect">低音量候補のみ選択</button><button id="pauseDeselect">全解除</button><span id="pauseSummary"></span></div><div id="pauseRows" style="max-height:36vh;overflow:auto"></div><div style="display:flex;gap:8px;margin-top:12px"><button id="pauseApply">選択した区間を全レイヤーからリップルカット</button><button id="pauseUndo">取り消し</button><button id="pauseRedo">やり直し</button><button id="pauseClose">閉じる</button></div>';
 document.body.append(pauseDialog);
-const pauseColors={silence:"#c9686a",margin:"#67ad91",tail:"#9f82d4",lead:"#d2ae59",intent:"#629ed4",review:"#9b9ba5"};
+const pauseColors={silence:"#c9686a",margin:"#67ad91",tail:"#9f82d4",lead:"#d2ae59",intent:"#629ed4",review:"#9b9ba5",rest:"#8aa9a0",unused:"#b36a67"};
 function pauseStatus(s){by("pauseStatus").textContent=s;note(s);}
 function pauseSource(){const c=find();return c&&["audio","video"].includes(c.kind)&&assets.get(c.asset)?.url?c:null;}
 function pauseSettings(){const num=id=>by(id).value.trim()===""?NaN:Number(by(id).value);return PauseAnalysis.settings({threshold:num("pauseThreshold"),minSilence:num("pauseMinimum"),margin:num("pauseMargin"),tail:num("pauseTail"),lead:num("pauseLead"),protectEmotion:by("pauseEmotion").checked,protectText:by("pauseText").checked,protectEdits:by("pauseEdits").checked});}
 function pauseSignature(){return JSON.stringify({fps,sceneIndex,items:clips.map(c=>[snapshotCodeClip(c),c.ymAnim||{},c.asset?assets.get(c.asset)?.url:null])});}
 function pauseFresh(){return !!pauseResult&&pauseResult.signature===pauseSignature();}
 function pauseControls(){
- const valid=pauseFresh(),checked=valid?pauseResult.rows.filter(r=>r.checked):[];
- by("pauseSource").textContent=pauseResult?"解析音源: "+pauseResult.name+" / "+fmt(pauseResult.source.start)+" – "+fmt(pauseResult.source.start+pauseResult.source.length):"タイムラインで動画または音声アイテムを選択してください。";
+ const valid=pauseFresh(),checked=valid?pauseResult.rows.filter(r=>r.checked&&PauseAnalysis.canCut(r)):[];by("pauseCancel").disabled=!pauseBusy;
+ by("pauseSource").textContent=pauseResult?"解析対象: "+pauseResult.name+" / "+fmt(pauseResult.source.start)+" – "+fmt(pauseResult.source.start+pauseResult.source.length):"タイムラインで動画または音声アイテムを選択してください。";
  for(const k of ["pauseReclassify","pauseProtect","pauseSelect","pauseDeselect"])by(k).disabled=!valid||pauseBusy;
  by("pauseClearProtect").disabled=!valid||pauseBusy||!pauseManual.length;
  by("pauseAnalyze").disabled=!pauseSource()||pauseBusy;
@@ -2721,9 +2721,9 @@ function drawPauseWave(){
  const canvas=by("pauseWave"),ctx=canvas.getContext("2d"),w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);
  if(!pauseResult)return;
  const {source,frames,rows}=pauseResult,dur=source.length;
- for(const r of rows){ctx.fillStyle=pauseColors[r.type];ctx.globalAlpha=r.checked?.55:.25;ctx.fillRect((r.start-source.start)/dur*w,0,(r.end-r.start)/dur*w,h);ctx.globalAlpha=1;}
+ for(const r of rows){ctx.fillStyle=pauseColors[r.type];ctx.globalAlpha=r.checked?.55:.25;ctx.fillRect((r.start-source.start)/dur*w,h*.70,(r.end-r.start)/dur*w,h*.30);ctx.globalAlpha=1;}
  ctx.strokeStyle="#c3d7e5";ctx.beginPath();
- for(let x=0;x<w;x++){const a=Math.floor(x/w*frames.length),b=Math.max(a+1,Math.ceil((x+1)/w*frames.length));let peak=-120;for(let i=a;i<Math.min(b,frames.length);i++)peak=Math.max(peak,frames[i].peak);const amp=Math.max(1,Math.pow(10,peak/20)*(h/2-5));ctx.moveTo(x,h/2-amp);ctx.lineTo(x,h/2+amp);}
+ for(let x=0;x<w;x++){const a=Math.floor(x/w*frames.length),b=Math.max(a+1,Math.ceil((x+1)/w*frames.length));let peak=-120;for(let i=a;i<Math.min(b,frames.length);i++)peak=Math.max(peak,frames[i].peak);const amp=Math.max(1,Math.pow(10,peak/20)*(h*.32-5));if(frames.length){ctx.moveTo(x,h*.34-amp);ctx.lineTo(x,h*.34+amp);}}
  ctx.stroke();
 }
 function renderPauseRows(){
@@ -2731,55 +2731,91 @@ function renderPauseRows(){
  const rows=pauseResult.rows;
  for(const r of rows){
   const line=document.createElement("div");line.style.cssText="display:flex;align-items:center;gap:8px;padding:5px;border-bottom:1px solid #555;flex-wrap:wrap";
-  const cb=document.createElement("input");cb.type="checkbox";cb.checked=!!r.checked;cb.disabled=r.type!=="silence"&&r.type!=="margin"&&r.type!=="review";
+  const cb=document.createElement("input");cb.type="checkbox";cb.checked=!!r.checked;cb.disabled=pauseBusy||!PauseAnalysis.canCut(r);
   cb.onchange=()=>{r.checked=cb.checked;drawPauseWave();pauseControls();};line.append(cb);
   const seek=document.createElement("button");seek.textContent=fmt(r.start)+" – "+fmt(r.end);seek.onclick=()=>{stopClock();setPosition(r.start);};line.append(seek);
-  const tag=document.createElement("select");for(const [k,n] of Object.entries(PauseAnalysis.names)){const o=document.createElement("option");o.value=k;o.textContent=n;tag.append(o);}tag.value=r.type;tag.disabled=r.reason==="手動保護";
-  tag.onchange=()=>{r.type=tag.value;r.reason="手動分類";r.checked=false;renderPauseRows();};line.append(tag);
-  const reason=document.createElement("span");reason.textContent=r.reason+" / "+(r.end-r.start).toFixed(2)+"秒";reason.style.fontSize="12px";line.append(reason);list.append(line);
+  const tag=document.createElement("select");for(const [k,n] of Object.entries(PauseAnalysis.names)){const o=document.createElement("option");o.value=k;o.textContent=n;tag.append(o);}tag.value=r.type;tag.disabled=pauseBusy||r.reason==="手動保護";
+  tag.onchange=()=>{if(tag.value==="silence"&&r.type!=="silence"){tag.value=r.type;return;}if(tag.value==="unused"&&!confirm("映像・音声を確認し、この区間を不要な間として扱いますか？")){tag.value=r.type;return;}r.type=tag.value;r.reason="手動分類";r.checked=false;renderPauseRows();};line.append(tag);
+  const reason=document.createElement("span");reason.textContent=({quiet:"低音量",audible:"音あり",unknown:"音響未解析"})[r.sound]+" | "+r.reason+" / "+(r.end-r.start).toFixed(2)+"秒";reason.style.fontSize="12px";line.append(reason);list.append(line);
  }
  drawPauseWave();pauseControls();
 }
 function reclassifyPause(){
  if(!pauseFresh())throw Error("タイムラインが変わったため再解析してください。");
  const p=pauseSettings(),r=pauseResult;
- r.rows=PauseAnalysis.classify(r.frames,r.source,p,PauseAnalysis.context(clips,r.source,p,pauseManual)).map(x=>({...x,checked:false}));
+ r.rows=PauseAnalysis.assess(r.frames,r.source,p,PauseAnalysis.editorial(clips,r.source,p,pauseManual,r.visual||[])).map(x=>({...x,checked:false}));
  // All clips that cannot safely be split remain protected, even when semantic guard is off.
  for(const row of r.rows){
-  if(row.type!=="silence"&&row.type!=="margin"&&row.type!=="review")continue;
+  if(!PauseAnalysis.canCut(row))continue;
   const hit=clips.find(c=>c.start<row.end-1e-8&&c.start+c.length>row.start+1e-8&&(c.kind==="text"||c.kind==="particle"||c.fadeIn||c.fadeOut||Object.keys(c.workspaceEffects||{}).length||Object.keys(c.workspaceAnimation||{}).length||Object.keys(c.ymAnim||{}).length));
   if(hit){row.type="intent";row.reason="安全保護: "+(hit.name||hit.text||hit.id);}
  }
  if(r.rows.length>4000)throw Error("候補が多すぎます。短い音源を選択してください。");
- renderPauseRows();pauseStatus(r.rows.length+"区間を分類しました。チェックは初期状態で全解除。");
+ renderPauseRows();pauseStatus(r.rows.length+"区間を分類しました。"+(r.info||"")+" チェックは初期状態で全解除。");
 }
+
+function pauseWait(el,event,action,timeout=6000){
+ return new Promise((resolve,reject)=>{let timer;const done=err=>{clearTimeout(timer);el.removeEventListener(event,ok);el.removeEventListener("error",bad);err?reject(err):resolve();};const ok=()=>done(),bad=()=>done(Error("映像デコード失敗"));el.addEventListener(event,ok,{once:true});el.addEventListener("error",bad,{once:true});timer=setTimeout(()=>done(Error("映像読み込みタイムアウト")),timeout);try{action();}catch(e){done(e);}});
+}
+async function samplePauseVideo(c,source){
+ const a=assets.get(c.asset);if(!a?.url)return [];
+ const start=Math.max(c.start,source.start),end=Math.min(c.start+c.length,source.start+source.length);if(end<=start)return [];
+ const v=document.createElement("video");v.muted=true;v.preload="auto";v.playsInline=true;
+ const cv=document.createElement("canvas");cv.width=64;cv.height=36;const cx=cv.getContext("2d",{willReadFrequently:true});
+ const samples=[],step=Math.max(.8,(end-start)/240);let previous=null;
+ try{
+  await pauseWait(v,"loadeddata",()=>{v.src=a.url;v.load();});
+  if(!Number.isFinite(v.duration)||v.duration<=0)throw Error("映像の長さ不明");
+  for(let t=start;t<end-1e-8;t+=step){
+   if(pauseCancelled)throw Error("解析を中止しました。");
+   const b=Math.min(end,t+step),at=Math.max(0,Math.min(v.duration-.001,(c.offset||0)+(t+b)/2-c.start));
+   if(Math.abs(v.currentTime-at)>.005||v.readyState<2)await pauseWait(v,"seeked",()=>{v.currentTime=at;});
+   cx.drawImage(v,0,0,64,36);const f=PauseAnalysis.visualFeature(cx.getImageData(0,0,64,36).data,64,36,previous);previous=f.rgb;delete f.rgb;
+   samples.push({...f,start:t-source.start,end:b-source.start});
+   if(samples.length%12===0){pauseStatus("映像特徴を解析中: "+Math.round((b-start)/(end-start)*100)+"%");await new Promise(resolve=>setTimeout(resolve,0));}
+  }
+  return PauseAnalysis.visualGuards(samples,source.start);
+ }finally{v.pause();v.removeAttribute("src");v.load();}
+}
+
 async function analyzePause(){
  if(pauseBusy||nativeBusy||presetBusy||mediaLoading)return;
  const c=pauseSource();if(!c)throw Error("動画または音声を選択してください。");
  if(c.length>3600)throw Error("選択区間は1時間以内にしてください。");
  const source={id:c.id,start:c.start,length:c.length,offset:c.offset||0},a=assets.get(c.asset),signature=pauseSignature();
- pauseBusy=true;stopClock();pauseControls();let ctx;
+ pauseBusy=true;pauseCancelled=false;stopClock();pauseControls();let ctx;
  try{
+  let frames=[],visual=[],messages=[];
   pauseStatus("選択音源の波形を解析中…");
-  const blob=a.file||await(await fetch(a.url)).blob();if(blob.size>256*1024*1024)throw Error("素材は256MiB以内です。長い録画は音声だけ抽出してください。");
-  const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)throw Error("Web Audio非対応");
-  ctx=new Audio({sampleRate:16000});const buffer=await ctx.decodeAudioData(await blob.arrayBuffer());
-  if(buffer.duration+0.05<source.offset+source.length)throw Error("音源の範囲が不足しています。");
-  const channels=Array.from({length:buffer.numberOfChannels},(_,i)=>buffer.getChannelData(i));
-  const frames=PauseAnalysis.features(channels,buffer.sampleRate,source.offset,source.length);
+  try{
+   const blob=a.file||await(await fetch(a.url)).blob();if(blob.size>256*1024*1024)throw Error("素材は256MiB以内です。");
+   const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)throw Error("Web Audio非対応");
+   ctx=new Audio({sampleRate:16000});const buffer=await ctx.decodeAudioData(await blob.arrayBuffer());
+   if(buffer.duration+0.05<source.offset+source.length)throw Error("音源範囲が不足しています。");
+   const channels=Array.from({length:buffer.numberOfChannels},(_,i)=>buffer.getChannelData(i));
+   frames=PauseAnalysis.features(channels,buffer.sampleRate,source.offset,source.length);
+  }catch(e){messages.push("音響未解析: "+e.message);}
+  finally{if(ctx){await ctx.close().catch(()=>{});ctx=null;}}
+  if(pauseCancelled)throw Error("解析を中止しました。");
+  const videos=clips.filter(v=>v.kind==="video"&&v.props?.visible!==false&&assets.get(v.asset)?.url&&v.start<source.start+source.length&&v.start+v.length>source.start);
+  const overlap=v=>Math.min(v.start+v.length,source.start+source.length)-Math.max(v.start,source.start);
+  const video=videos.find(v=>v.id===source.id)||videos.sort((a,b)=>overlap(b)-overlap(a)||b.layer-a.layer)[0];
+  if(video){try{pauseStatus("映像の色彩・構図・変化を解析中…");visual=await samplePauseVideo(video,source);messages.push("映像候補 "+visual.length+"件（代表1映像のサンプリング）");}catch(e){messages.push("映像未解析: "+e.message);}}
+  if(pauseCancelled)throw Error("解析を中止しました。");
   if(signature!==pauseSignature())throw Error("編集中にタイムラインが変更されました。再解析してください。");
   if(!pauseResult||pauseResult.signature!==signature||pauseResult.source.id!==source.id)pauseManual=[];
-  pauseResult={signature,source,frames,rows:[],name:c.name||c.text};reclassifyPause();
- }finally{if(ctx)await ctx.close().catch(()=>{});pauseBusy=false;pauseControls();}
+  pauseResult={signature,source,frames,visual,rows:[],name:c.name||c.text,info:messages.join(" / ")};
+  reclassifyPause();
+ }finally{if(ctx)await ctx.close().catch(()=>{});pauseBusy=false;renderPauseRows();}
 }
 function pauseAction(fn){return async()=>{try{await fn();}catch(e){pauseStatus("解析: "+e.message);pauseControls();}};}
 by("pauseOpen").onclick=()=>{if(ymDocument||presetEdit||presetBusy||nativeBusy||mediaLoading){note("AIW本編で利用できます。");return;}stopClock();if(!pauseFresh()){pauseResult=null;pauseManual=[];}renderPauseRows();pauseDialog.showModal();};
 by("pauseClose").onclick=()=>{if(!pauseBusy)pauseDialog.close();};pauseDialog.addEventListener("cancel",e=>{if(pauseBusy)e.preventDefault();});
-by("pauseAnalyze").onclick=pauseAction(analyzePause);by("pauseReclassify").onclick=pauseAction(reclassifyPause);
-by("pauseProtect").onclick=pauseAction(()=>{if(!pauseFresh())throw Error("再解析してください。");const a=Number(by("pauseProtectStart").value),b=Number(by("pauseProtectEnd").value);if(!by("pauseProtectStart").value||!by("pauseProtectEnd").value||!Number.isFinite(a)||!Number.isFinite(b)||a<0||b<=a||b>total())throw Error("保護範囲が不正です。");pauseManual.push({start:a,end:b});reclassifyPause();});
+by("pauseCancel").onclick=()=>{pauseCancelled=true;pauseStatus("中止処理中…");};by("pauseAnalyze").onclick=pauseAction(analyzePause);by("pauseReclassify").onclick=pauseAction(reclassifyPause);
+by("pauseProtect").onclick=pauseAction(()=>{if(!pauseFresh())throw Error("再解析してください。");const a=Number(by("pauseProtectStart").value),b=Number(by("pauseProtectEnd").value);if(!by("pauseProtectStart").value||!by("pauseProtectEnd").value||!Number.isFinite(a)||!Number.isFinite(b)||a<0||b<=a||b>total())throw Error("保護範囲が不正です。");pauseManual.push({start:a,end:b,type:by("pauseProtectKind").value});reclassifyPause();});
 by("pauseClearProtect").onclick=pauseAction(()=>{pauseManual=[];reclassifyPause();});
 by("pauseWave").onclick=e=>{if(!pauseResult)return;const r=e.currentTarget.getBoundingClientRect();stopClock();setPosition(pauseResult.source.start+bounded((e.clientX-r.left)/r.width,0,1)*pauseResult.source.length);};
-by("pauseSelect").onclick=()=>{if(!pauseFresh())return;for(const r of pauseResult.rows)r.checked=r.type==="silence";renderPauseRows();};
+by("pauseSelect").onclick=()=>{if(!pauseFresh())return;for(const r of pauseResult.rows)r.checked=r.type==="silence"&&PauseAnalysis.canCut(r);renderPauseRows();};
 by("pauseDeselect").onclick=()=>{if(!pauseFresh())return;for(const r of pauseResult.rows)r.checked=false;renderPauseRows();};
 function pauseSnapshot(){return {items:clips.map(c=>({clip:c,state:snapshotCodeClip(c)})),position,selected,layer};}
 function pauseMatches(s){return clips.length===s.items.length&&s.items.every((x,i)=>clips[i]===x.clip&&sameCodeClip(x.clip,x.state)&&(!x.clip.asset||assets.has(x.clip.asset)));}
@@ -2787,10 +2823,10 @@ function installPauseSnapshot(s){stopClock();for(const x of s.items)restoreCodeC
 function applyPauseHistory(direction,entry){
  try{const undo=direction==="undo",current=undo?entry.after:entry.before;if(!pauseMatches(current))throw Error("編集後の状態が変わったため履歴操作を中止しました。");const target=undo?entry.before:entry.after;if(target.items.some(x=>x.clip.asset&&!assets.has(x.clip.asset)))throw Error("素材が失われています。");installPauseSnapshot(target);codeHistory.undo=undo?null:entry;codeHistory.redo=undo?entry:null;pauseResult=null;pauseManual=[];refreshCodeHistoryButtons();renderPauseRows();pauseStatus(undo?"カットを取り消しました。":"カットをやり直しました。");}catch(e){pauseStatus(e.message);}
 }
-by("pauseUndo").onclick=()=>applyCodeHistory("undo");by("pauseRedo").onclick=()=>applyCodeHistory("redo");
+by("pauseUndo").onclick=()=>{if(!pauseBusy)applyCodeHistory("undo");};by("pauseRedo").onclick=()=>{if(!pauseBusy)applyCodeHistory("redo");};
 by("pauseApply").onclick=pauseAction(()=>{
- if(!pauseFresh()||ymDocument||presetEdit)throw Error("タイムラインが変わったため再解析してください。");
- const rows=pauseResult.rows.filter(r=>r.checked&&["silence","margin","review"].includes(r.type));
+ if(pauseBusy||!pauseFresh()||ymDocument||presetEdit)throw Error("タイムラインが変わったため再解析してください。");
+ const rows=pauseResult.rows.filter(r=>r.checked&&PauseAnalysis.canCut(r));
  if(rows.some(r=>pauseManual.some(g=>r.start<g.end&&r.end>g.start)))throw Error("手動保護範囲と重なっています。");
  const plan=PauseAnalysis.plan(clips,rows,{fps,nextId:id,maxTime});
  if(!confirm(plan.cuts.length+"区間、合計"+plan.removed.toFixed(2)+"秒を全レイヤーから削除して詰めます。元ファイルは変更しません。続けますか？"))return;
