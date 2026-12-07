@@ -91,7 +91,7 @@ body.project-mode .controls{display:none}
 .screen{container-type:inline-size}
 .tlpreview video,.tlpreview img{inset:auto;left:50%;top:50%;width:100%;height:100%;transform-origin:center;object-fit:contain}
 .tlcaption{position:absolute;inset:0;pointer-events:none}
-.tlcaptionItem{position:absolute;white-space:pre;overflow-wrap:normal;max-width:none;width:max-content;text-align:center;line-height:1;transform-origin:center;text-shadow:none;paint-order:stroke fill;}
+.subtitleEffectUnit{display:inline-block;transform-origin:center;white-space:pre}.subtitleEffectDecor{position:absolute;inset:0;pointer-events:none;overflow:visible}.subtitleEffectDecor span{position:absolute;left:50%;top:50%;width:.13em;height:.22em;border-radius:.025em;pointer-events:none}.tlcaptionItem{position:absolute;white-space:pre;overflow-wrap:normal;max-width:none;width:max-content;text-align:center;line-height:1;transform-origin:center;text-shadow:none;paint-order:stroke fill;}
 @media(max-width:700px){.editorTop{grid-template-columns:minmax(0,1fr)}.inspector{height:260px;border-left:0;border-top:1px solid #494949}}
 .tlclip.unsupported{background:#575757;border-style:dashed}.tlclip.missing{background:#745334;border-style:dashed}.tlclip.voice{background:#85576f}.ymReport{padding:5px 9px;color:#ccc;background:#302d29;border-bottom:1px solid #494949;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px}.ymReport[hidden]{display:none}.menu [hidden]{display:none!important}
 .fontDialog{width:min(640px,calc(100% - 24px));max-height:85dvh;background:#262626;color:#eee;border:1px solid #666;padding:0;box-shadow:0 10px 40px #0009}
@@ -199,6 +199,7 @@ body.project-mode .controls{display:none}
 </section>
 </main>
 <script src="engine/environment-particles.js"></script>
+<script src="engine/subtitle-effects.js"></script>
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
@@ -306,6 +307,34 @@ const fadeGroup=document.createElement("details");fadeGroup.className="ipGroup";
 ipForm.querySelector(".ipGroup").after(fadeGroup);ipFields.push(...fadeGroup.querySelectorAll("[data-prop]"));
 const effectGroup=document.createElement("details");effectGroup.className="ipGroup";effectGroup.open=true;
 effectGroup.innerHTML='<summary>エフェクト</summary><div class="ipGrid"><button id="effectEdit" class="ipWide" type="button">エフェクト一覧を開く</button><div class="ipHint ipWide" id="effectInfo"></div></div><div id="attachedBurnControls" class="ipGrid" hidden><label class="ipField ipWide">対象エフェクト<select id="attachedClipType"></select></label><label class="ipField ipWide">クリッピング方式<select id="attachedClipMode"><option value="auto">自動（推奨）</option><option value="all">全体をクリッピング</option><option value="none">クリッピングなし</option><option value="custom">構成要素ごと</option></select></label><label class="ipField ipWide">クリッピング方向<select id="attachedClipDirection"><option value="normal">通常（輪郭の内側）</option><option value="inverse">逆（輪郭の外側・内側を保護）</option></select></label><div class="ipWide" id="attachedClipParts" style="display:grid;gap:4px"></div><label class="ipField">クリッピング拡張 px<input id="burnExpansion" type="number" min="0" max="200" step="1"></label><label class="ipField">クリッピングフェザー px<input id="burnFeather" type="number" min="0" max="200" step="1"></label><button id="burnApplyClip" class="ipWide" type="button">クリッピング設定を適用</button><button id="attachedClipRemove" class="ipWide" type="button">このエフェクトを解除</button><div id="burnClipStatus" class="ipHint ipWide"></div></div>';fadeGroup.after(effectGroup);
+const subtitleGroup=document.createElement("details");subtitleGroup.className="ipGroup";subtitleGroup.open=true;subtitleGroup.hidden=true;subtitleGroup.innerHTML='<summary>実況字幕・感情演出</summary><div class="ipGrid"><label class="ipField ipWide">プリセット・感情タグ<select id="subtitlePreset"></select></label><label class="ipField">強さ %<input id="subtitleStrength" type="number" min="0" max="200" step="5"></label><label class="ipField">速度 倍<input id="subtitleSpeed" type="number" min="0.1" max="4" step="0.1"></label><label class="ipField">動作単位<select id="subtitleUnit"><option value="character">文字単位</option><option value="line">行単位</option></select></label><label class="ipField">シード<input id="subtitleSeed" type="number" min="0" max="4294967295" step="1"></label><button id="subtitleApply" type="button" class="ipWide">字幕エフェクトを適用</button><button id="subtitleClear" type="button" class="ipWide">字幕エフェクトを解除</button><div id="subtitleStatus" class="ipHint ipWide"></div></div>';effectGroup.append(subtitleGroup);
+
+const subtitleSelect=by("subtitlePreset");
+for(const [label,items] of [["感情タグ（複合）",Object.entries(SubtitleEffects.tags)],...SubtitleEffects.groups]){
+ const g=document.createElement("optgroup");g.label=label;
+ for(const [id,name] of items){const o=document.createElement("option");o.value=id;o.textContent=name;g.append(o);}
+ subtitleSelect.append(g);
+}
+function subtitleFields(p){
+ subtitleSelect.value=p.preset;by("subtitleStrength").value=p.strength;by("subtitleSpeed").value=p.speed;by("subtitleUnit").value=p.unit;by("subtitleSeed").value=p.seed;
+}
+function refreshSubtitleControls(c){
+ subtitleGroup.hidden=c.kind!=="text"||c.ymType==="VoiceItem";subtitleGroup.style.display=subtitleGroup.hidden?"none":"";
+ if(subtitleGroup.hidden)return;
+ subtitleFields(SubtitleEffects.normalize(c.workspaceEffects?.subtitle||{preset:"tremble"}));
+ by("subtitleStatus").textContent=c.workspaceEffects?.subtitle?"適用中":"未適用・字幕専用";
+}
+subtitleSelect.onchange=()=>subtitleFields(SubtitleEffects.defaults(subtitleSelect.value));
+by("subtitleApply").onclick=()=>{
+ const c=find();if(c?.kind!=="text"||c.ymType==="VoiceItem")return;
+ const read=id=>by(id).value.trim()===""?NaN:Number(by(id).value);
+ try{
+  const subtitle=SubtitleEffects.normalize({preset:subtitleSelect.value,strength:read("subtitleStrength"),speed:read("subtitleSpeed"),unit:by("subtitleUnit").value,seed:read("subtitleSeed")});
+  if(!applyCodeText(JSON.stringify([{match:{id:c.id},set:{effects:{subtitle}}}]),false))by("subtitleStatus").textContent=by("codeStatus").textContent;
+ }catch(e){by("subtitleStatus").textContent=e.message;}
+};
+by("subtitleClear").onclick=()=>{const c=find();if(c?.kind==="text"&&c.workspaceEffects?.subtitle)applyCodeText(JSON.stringify([{match:{id:c.id},set:{effects:{subtitle:null}}}]),false);};
+
 
 
 const clipPartNames={effect:"エフェクト全体",flame:"炎",ashOnly:"灰",embers:"火の粉",cracks:"ヒビ",fragments:"破片・飛散粒子",surface:"表面電撃",arcs:"外側電撃"};
@@ -466,7 +495,7 @@ by("fontRemove").onclick=()=>{const key=fontKey(by("fontTarget").value,by("fontV
 function refreshInspector(c){
  ipForm.hidden=!c;by("ipEmpty").hidden=!!c;by("ipReset").disabled=!c;
  if(!c)return;
- const p=props(c);psdRefresh(c);particleRefresh(c);refreshAttachedBurnControls(c);
+ const p=props(c);psdRefresh(c);particleRefresh(c);refreshAttachedBurnControls(c);refreshSubtitleControls(c);
  if(c.kind==="text")by("ipFontStatus").textContent=fontState(p).label;
  effectGroup.hidden=c.kind==="unsupported"||c.ymType==="VoiceItem";spatialGroup.hidden=effectGroup.hidden;motionGroup.hidden=effectGroup.hidden;by("spatialReset").disabled=effectGroup.hidden;by("spatialInfo").textContent=(workspace3D(c)?"3D有効（YMMP保存非対応）":"2D表示 / Z・X軸・Y軸回転で3Dを有効化")+"。X/Y位置とZ軸回転は従来の描画設定を使用。";by("motionApply").disabled=false;by("motionClear").disabled=false;motionRefresh(c);by("effectEdit").disabled=effectGroup.hidden;
  by("effectInfo").textContent=Object.keys(c.workspaceAnimation||{}).length+" アニメーション / "+Object.keys(c.workspaceEffects||{}).length+" エフェクト"+(workspacePreviewOnly(c)?"（YMMP保存非対応）":"");
@@ -795,6 +824,43 @@ function drawParticles(active,order){
  }
 }
 const textNodes=new Map();
+
+const subtitleRenderCache=new WeakMap();
+function renderSubtitleEffect(el,c){
+ const raw=c.workspaceEffects?.subtitle;
+ if(!raw){
+  if(subtitleRenderCache.has(el)||el.textContent!==c.text){el.textContent=c.text;subtitleRenderCache.delete(el);}
+  return;
+ }
+ const p=SubtitleEffects.normalize(raw),text=String(c.text),t=Math.max(0,position-c.start),duration=c.length;
+ const key=JSON.stringify([text,p.preset,p.unit]);
+ let state=subtitleRenderCache.get(el);
+ if(!state||state.key!==key){
+  el.replaceChildren();const chars=SubtitleEffects.activeParts(p,text)&&SubtitleEffects.split(text).length<=600;
+  const lines=text.split("\n"),units=[];
+  for(let i=0;i<lines.length;i++){
+   if(i)el.append(document.createElement("br"));
+   const line=document.createElement("span");line.style.display=chars?"inline":"inline-block";el.append(line);
+   const pieces=chars?SubtitleEffects.split(lines[i]):[lines[i]];
+   for(const value of pieces){const span=document.createElement("span");span.className="subtitleEffectUnit";span.textContent=value;line.append(span);units.push({span,value,line:i});}
+  }
+  const decor=document.createElement("span");decor.className="subtitleEffectDecor";decor.setAttribute("aria-hidden","true");el.append(decor);
+  const dots=Array.from({length:16},()=>{const x=document.createElement("span");decor.append(x);return x;});
+  state={key,units,dots,chars};subtitleRenderCache.set(el,state);
+ }
+ const motionUnit=p.unit==="line"&&state.chars;
+ for(let i=0;i<state.units.length;i++){
+  const {span,value,line}=state.units[i],v=SubtitleEffects.sample(p,t,duration,motionUnit?line:i,state.units.length,value,text);
+  // Reveal is evaluated per character even when movement is grouped by line.
+  if(motionUnit){const reveal=SubtitleEffects.sample(p,t,duration,i,state.units.length,value,text);v.opacity=reveal.opacity;}
+  span.style.transform="translate("+v.x+"em,"+v.y+"em) rotate("+v.rotation+"deg) perspective(6em) rotateY("+v.ry+"deg) skewX("+v.skew+"deg) scale("+v.sx+","+v.sy+")";
+  span.style.opacity=String(v.opacity);span.style.filter="blur("+v.blur+"em) grayscale("+v.gray+")";
+  span.style.marginInlineEnd=v.space+"em";span.style.textShadow=v.shadow;span.style.color=v.hue===null?"":"hsl("+v.hue+" 85% 68%)";span.style.fontWeight=v.bold?"900":"";span.style.clipPath=v.clip;
+ }
+ const dots=SubtitleEffects.confetti(p,t);
+ state.dots.forEach((el,i)=>{const v=dots[i];el.style.display=v?"block":"none";if(v){el.style.transform="translate("+v.x+"em,"+v.y+"em) rotate("+v.rotation+"deg)";el.style.opacity=String(v.opacity);el.style.background=v.color;}});
+}
+
 function drawText(active,depthOrder=null){
  const texts=active.filter(c=>c.kind==="text"),ids=new Set(texts.map(c=>c.id));
  for(const [id,el] of textNodes)if(!ids.has(id)){el.remove();textNodes.delete(id);}
@@ -802,7 +868,7 @@ function drawText(active,depthOrder=null){
   let el=textNodes.get(c.id);
   if(!el){el=document.createElement("div");el.className="tlcaptionItem";caption.append(el);textNodes.set(c.id,el);}
   const p=props(c);
-  if(el.textContent!==c.text)el.textContent=c.text;
+  renderSubtitleEffect(el,c);
   applyLook(el,c);el.style.fontSize=(evaluated(c,"fontSize")*100/projectWidth)+"cqw";el.style.color=p.color;
   el.style.fontFamily=fontFamily(p);
   el.style.fontWeight=p.bold?"700":"400";el.style.fontStyle=p.italic?"italic":"normal";
@@ -1046,7 +1112,7 @@ function nativeValidate(doc){
   if(c.kind==="psd")psdValidateSettings(c.psdLayers||{},a.psdMeta);else if(c.psdLayers!==undefined)throw Error("psdLayers はPSD専用です。");if(c.kind==="particle")EnvironmentParticles.normalize(c.particle);else if(c.particle!==undefined)throw Error("particle はパーティクル専用です。");const d=defaults(c.kind);nativeObject(c.props,Object.keys(d),"props");
   const filtered={};for(const [k,v] of Object.entries(c.props)){if(k==="visible"||k==="muted"){if(typeof v!=="boolean")throw Error(k+" が不正です。");}else if(k==="volume")validateCodeNumber(v,k,0,100);else filtered[k]=v;}
   validateCodeProps(filtered,"props");const p={...d,...c.props};
-  if(!c.animation||!c.effects)throw Error("animation / effects が必要です。");validateWorkspaceAnimation(c.animation);validateWorkspaceEffects(c.effects);if(c.effects.attached&&!attachedTarget(c))throw Error("素材エフェクトの対象が不正です。");
+  if(!c.animation||!c.effects)throw Error("animation / effects が必要です。");validateWorkspaceAnimation(c.animation);validateWorkspaceEffects(c.effects);if(c.effects.subtitle&&c.kind!=="text")throw Error("実況字幕はテキスト専用です。");if(c.effects.attached&&!attachedTarget(c))throw Error("素材エフェクトの対象が不正です。");
   if(Object.values(c.animation).some(v=>v===null)||Object.values(c.effects).some(v=>v===null))throw Error("保存済み設定にnullは使用できません。");
   if(c.kind!=="text"&&c.animation.fontSize)throw Error("fontSizeはテキスト専用です。");
   return {id:c.id,kind:c.kind,text:c.text,name:c.name,asset:c.asset,start:c.start,length:c.length,offset:c.offset,fadeIn:c.fadeIn,fadeOut:c.fadeOut,layer:c.layer,props:p,workspaceAnimation:effectCopy(c.animation),workspaceEffects:effectCopy(c.effects),...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{}),ymType:({text:"TextItem",image:"ImageItem",video:"VideoItem"})[c.kind],ymNew:false,ymAnim:{}};
@@ -2358,7 +2424,8 @@ function validateWorkspaceAnimation(value){
 function validateWorkspaceEffects(value){
  if(value===null)return;if(!value||typeof value!=="object"||Array.isArray(value))throw Error("effects はオブジェクトまたは null にしてください。");
  for(const [k,v] of Object.entries(value)){
-  if(!["shake","blur","blink","burn","attached"].includes(k))throw Error("未対応エフェクト: "+k);if(v===null)continue;
+  if(!["shake","blur","blink","burn","attached","subtitle"].includes(k))throw Error("未対応エフェクト: "+k);if(v===null)continue;
+  if(k==="subtitle"){SubtitleEffects.normalize(v);continue;}
   if(k==="blur"){validateCodeNumber(v,"blur",0,50);continue;}
   if(k==="attached"){if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).length>8)throw Error("素材エフェクトは最大8種類です。");for(const [type,entry] of Object.entries(v)){if(!Object.hasOwn(EnvironmentParticles.names,type)||type==="dissolveBurn"||!entry||typeof entry!=="object"||Array.isArray(entry)||Object.keys(entry).some(x=>!["particle","clip"].includes(x))||entry.particle?.type!==type)throw Error("素材エフェクト設定が不正です。");EnvironmentParticles.normalize(entry.particle);EnvironmentParticles.normalizeClip(type,entry.clip);}continue;}
   if(k==="burn"){if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).some(x=>!["duration","seed","stagger","clipping","expansion","feather","mode","parts","inverse"].includes(x)))throw Error("burn の設定が不正です。");validateCodeNumber(v.duration,"burn.duration",.1,30);validateCodeNumber(v.seed,"burn.seed",0,4294967295);validateCodeNumber(v.stagger,"burn.stagger",0,90);if(!Number.isInteger(v.seed))throw Error("burn.seed は整数です。");if(v.clipping!==undefined&&typeof v.clipping!=="boolean")throw Error("burn.clipping は真偽値です。");for(const key of ["expansion","feather"])if(v[key]!==undefined)validateCodeNumber(v[key],"burn."+key,0,200);if(v.mode!==undefined||v.parts!==undefined||v.inverse!==undefined)EnvironmentParticles.normalizeClip("dissolveBurn",{mode:v.mode,parts:v.parts,expansion:v.expansion,feather:v.feather,inverse:v.inverse});continue;}
@@ -2376,6 +2443,7 @@ function mergeWorkspaceSettings(c,set){
   if(key==="fontSize"&&c.kind!=="text")throw Error("fontSize はテキスト専用です。");
   if(track===null)delete c.workspaceAnimation[key];else if(advancedNames.has(track.easing))c.workspaceAnimation[key]=effectCopy(track);else c.workspaceAnimation[key]={values:[...track.values],easing:track.easing||"linear",...(track.easing==="bezier"?{control:[...track.control]}:{})};
  }
+ if(set.effects?.subtitle&&c.kind!=="text")throw Error("実況字幕はテキスト専用です。");
  if(set.effects?.attached&&!attachedTarget(c))throw Error("素材エフェクトは動画・画像・PSD・字幕専用です。");
  if(set.effects===null)c.workspaceEffects={};
  else if(set.effects!==undefined)for(const [key,value] of Object.entries(set.effects)){
@@ -2416,22 +2484,25 @@ const sourceEffectCatalog=[
  ["motion","zoom","ズーム（直線）"],["motion","slide","横移動（直線）"],["motion","rotate","回転（直線）"],["motion","opacity","透明度（直線）"],["motion","ease","滑らかなズーム"],
  ["source","shake","振動"],["source","blur","ぼかし"],["source","blink","ゆっくり点滅"],["source","burn","燃焼・灰化（素材に直接適用）"]
 ];
-const effectCategoryLabels={motion:"動き・変形",source:"素材加工",environment:"環境",effect:"演出",shatter:"砕け散り",dissolve:"粒子化",legacy:"旧互換",management:"管理"};
+const effectCategoryLabels={motion:"動き・変形",source:"素材加工",subtitle:"実況字幕",emotion:"感情タグ",environment:"環境",effect:"演出",shatter:"砕け散り",dissolve:"粒子化",legacy:"旧互換",management:"管理"};
 const effectCatalog=[
  ...sourceEffectCatalog.map(([category,id,name])=>({key:"source:"+id,id,name,category,kind:"source"})),
+ ...Object.entries(SubtitleEffects.names).map(([id,name])=>({key:"subtitle:"+id,id,name,category:"subtitle",kind:"subtitle"})),
+ ...Object.entries(SubtitleEffects.tags).map(([id,name])=>({key:"subtitle:"+id,id,name,category:"emotion",kind:"subtitle"})),
  ...Object.entries(EnvironmentParticles.names).map(([id,name])=>({key:"particle:"+id,id,name,category:EnvironmentParticles.particleCategory(id),kind:"particle"})),
  {key:"source:clear",id:"clear",name:"追加演出を解除",category:"management",kind:"source"}
 ];
 function effectTargetAllowed(c){return !!c&&c.kind!=="unsupported"&&c.ymType!=="VoiceItem";}
 function libraryModes(entry,c,isYm){
  if(!entry)return [];
+ if(entry.kind==="subtitle")return c?.kind==="text"&&c.ymType!=="VoiceItem"?["source"]:[];
  if(entry.kind==="source")return effectTargetAllowed(c)?["source"]:[];
  if(isYm)return [];
  return c?.kind==="particle"?["new","replace"]:c&&["image","video","psd","text"].includes(c.kind)&&c.ymType!=="VoiceItem"?["new","source"]:["new"];
 }
 function libraryCommand(entry,mode,c,t,track,limit,rate,isYm){
  if(!libraryModes(entry,c,isYm).includes(mode))throw Error("このエフェクトを適用できるアイテムまたはプロジェクトを選択してください。");
- if(mode==="source"){if(entry.kind==="source"||entry.id==="dissolveBurn")return effectPresetCommand(c,entry.id==="dissolveBurn"?"burn":entry.id);const existing=c.workspaceEffects?.attached||{};return [{match:{id:c.id},set:{effects:{attached:{...existing,[entry.id]:{particle:EnvironmentParticles.normalize({type:entry.id}),clip:EnvironmentParticles.normalizeClip(entry.id)}}}}}];}
+ if(mode==="source"){if(entry.kind==="subtitle")return [{match:{id:c.id},set:{effects:{subtitle:SubtitleEffects.defaults(entry.id)}}}];if(entry.kind==="source"||entry.id==="dissolveBurn")return effectPresetCommand(c,entry.id==="dissolveBurn"?"burn":entry.id);const existing=c.workspaceEffects?.attached||{};return [{match:{id:c.id},set:{effects:{attached:{...existing,[entry.id]:{particle:EnvironmentParticles.normalize({type:entry.id}),clip:EnvironmentParticles.normalizeClip(entry.id)}}}}}];}
  if(mode==="replace")return [{match:{id:c.id},set:{particle:{type:entry.id}}}];
  const start=Math.min(limit-1/rate,Math.max(0,Math.round(t*rate)/rate));
  return [{addParticles:[{name:entry.name,start,length:Math.min(5,limit-start),layer:track,particle:{type:entry.id}}]}];
