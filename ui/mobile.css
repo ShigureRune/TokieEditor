@@ -58,3 +58,10 @@
 .wsPortrait .tlfooter{flex-wrap:nowrap;overflow:hidden}.wsPortrait #tlStatus{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .wsPortrait .screen{max-width:100%;max-height:100%}
 .wsPortrait #wsMobileBar{flex-shrink:0}.wsPortrait .ymReport{max-height:28px}
+
+/* Keep the version visible even when generic metadata is hidden on phones. */
+.wsPortrait .wsClassicTitle .brand{gap:4px}
+.wsPortrait .wsClassicTitle .wsAppVersion{display:inline-block;flex:none;font-size:11px;color:#a9bcd2}
+.wsPortrait .wsClassicTitle .wsProjectTitle{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wsPortrait .wsClassicTitle #wsUpdateIndicator{flex:none;max-width:76px;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:350px){.wsPortrait .wsClassicTitle .brand{font-size:12px}.wsPortrait .wsClassicTitle .wsAppVersion{font-size:10px}}
