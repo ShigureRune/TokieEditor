@@ -90,6 +90,7 @@ globalThis.AssistAnalyzer = (() => {
           progress(0.8 * (i + 1) / rows.length);
         }
         if (observations.length) tracks = AssistOCR.aggregate(rows, observations, range);
+        if (rows.some(row => row.ocrIncomplete)) warnings.push("OCRの4,000区間上限に達しました。既存文字の追跡は継続しますが、一部の新規文字は未記録です。");
         const historyMetrics = await rpc(worker, signal, { kind: "rarity", frames: rows.map(row => row.visual.colors) });
         rows.forEach((row, i) => {
           row.visual.colorRarity = historyMetrics[i].rarity;

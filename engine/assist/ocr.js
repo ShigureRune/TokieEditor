@@ -109,9 +109,9 @@ globalThis.AssistOCR = (() => {
     for (const [index, boxes] of observations.entries()) {
       if (!boxes) { active = []; continue; }
       const row = rows[index], next = [];
+      row.ocrIncomplete = false;
       for (const box of boxes) {
         const key = keyFor(box.text);
-        if (tracks.length >= 4000) break;
         const match = active.find(track => !next.includes(track) && track.key === key &&
           Math.abs(track.x - box.x) <= 0.045 && Math.abs(track.y - box.y) <= 0.035);
         if (match) {
@@ -121,6 +121,10 @@ globalThis.AssistOCR = (() => {
           match.end = row.end;
           match.samples++;
           next.push(match);
+          continue;
+        }
+        if (tracks.length >= 4000) {
+          row.ocrIncomplete = true;
           continue;
         }
         const seen = history.get(key) ?? 0;

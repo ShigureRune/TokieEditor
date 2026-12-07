@@ -124,7 +124,9 @@ globalThis.AssistModel = (() => {
           }
           if (category === "audio") metrics.audio.silence = value(row.audio.silence, 0, 1);
         }
-        return { time: time(range, source), end: value(row.end, source, range.sourceEnd), ...metrics };
+        if (row.ocrIncomplete !== undefined && typeof row.ocrIncomplete !== "boolean") throw new Error("OCR欠損フラグが不正です。");
+        return { time: time(range, source), end: value(row.end, source, range.sourceEnd), ...metrics,
+          ...(row.ocrIncomplete !== undefined ? { ocrIncomplete: row.ocrIncomplete } : {}) };
       });
       const source = result.identity;
       const identity = source ? {
@@ -134,6 +136,11 @@ globalThis.AssistModel = (() => {
         sha256: typeof source.sha256 === "string" && /^[a-f0-9]{64}$/.test(source.sha256) ? source.sha256 : null,
       } : null;
       const tracks = AssistOCR.importTracks(result.tracks ?? [], range);
+      // Legacy aggregation stopped matching after reaching its cap; those rows cannot prove absence.
+      if (tracks.length === 4000) {
+        const capTime = tracks.at(-1).start;
+        for (const row of rows) if (row.ocr != null && row.ocrIncomplete === undefined && row.end > capTime) row.ocrIncomplete = true;
+      }
       const warnings = Array.isArray(result.warnings) ? result.warnings.filter(item => typeof item === "string").slice(0, 12) : [];
       if (result.ocrScoringVersion !== AssistOCR.scoringVersion && rows.some(row => row.ocr != null)) {
         if (result.ocrScoringVersion != null && result.ocrScoringVersion !== 1) throw new Error("未対応のOCRスコア形式です。");

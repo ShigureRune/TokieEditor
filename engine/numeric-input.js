@@ -1,7 +1,7 @@
 /* Normalize Japanese full-width numeric input without changing native number controls. */
 (() => {
   "use strict";
-  const composing = new WeakSet(), emptyAtStart = new WeakSet(), inserting = new WeakSet();
+  const composing = new WeakMap(), inserting = new WeakSet(), pendingChange = new WeakMap();
   function normalize(value, list = false) {
     return value.replace(/[０-９]/g, c => String(c.charCodeAt(0) - 0xff10))
       .replace(/．/g, ".").replace(/[－−]/g, "-").replace(/＋/g, "+")
@@ -39,26 +39,44 @@
   document.addEventListener("compositionstart", event => {
     const el = event.target;
     if (!target(el)) return;
-    composing.add(el);
-    if (el.value === "") emptyAtStart.add(el);
+    composing.set(el, { value: el.value, selected: event.data || "" });
   }, true);
   document.addEventListener("compositionend", event => {
     const el = event.target;
-    if (!target(el)) return;
+    const state = composing.get(el);
     composing.delete(el);
-    const wasEmpty = emptyAtStart.delete(el);
+    if (!target(el)) return;
     let changed = false;
     if (el.matches('[data-numeric-list]')) changed = normalizeList(el);
-    else if (wasEmpty && el.value === "" && typeof event.data === "string") {
-      // Some engines reject the committed full-width text. Only recover an originally empty field;
-      // never overwrite existing digits or duplicate a successful native IME commit.
+    else if (state && el.value === "" && typeof event.data === "string" && event.data) {
       const next = normalize(event.data);
-      if (next !== event.data && /^-?(?:\d+|\d*\.\d+)(?:[eE][+-]?\d+)?$/.test(next)) {
-        el.value = next;
+      if (next !== event.data) {
+        // Native number controls do not expose the caret. Only reconstruct a
+        // replacement when its original location can be established unambiguously.
+        let candidate = null;
+        if (state.value === "" || state.selected === state.value) candidate = next;
+        else if (state.selected && state.value.indexOf(state.selected) === state.value.lastIndexOf(state.selected)) {
+          const at = state.value.indexOf(state.selected);
+          if (at >= 0) candidate = state.value.slice(0, at) + next + state.value.slice(at + state.selected.length);
+        }
+        if (candidate !== null) candidate = candidate.replace(/^\+/, "");
+        const valid = candidate !== null && /^-?(?:\d+|\d*\.\d+)(?:[eE][+-]?\d+)?$/.test(candidate) && Number.isFinite(Number(candidate));
+        el.value = valid ? candidate : state.value;
         changed = el.value !== "";
+        if (changed && el.value !== state.value && !pendingChange.has(el)) pendingChange.set(el, state.value);
       }
     }
     if (changed) el.dispatchEvent(new Event("input", { bubbles: true }));
+  }, true);
+  document.addEventListener("change", event => pendingChange.delete(event.target), true);
+  document.addEventListener("focusout", event => {
+    const el = event.target;
+    queueMicrotask(() => {
+      if (!pendingChange.has(el)) return;
+      const before = pendingChange.get(el);
+      pendingChange.delete(el);
+      if (target(el) && el.value !== before) el.dispatchEvent(new Event("change", { bubbles: true }));
+    });
   }, true);
   document.addEventListener("input", event => {
     const el = event.target;

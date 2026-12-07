@@ -34,6 +34,35 @@ const { chromium } = require("playwright");
     await cdp.send("Input.imeSetComposition", { text: "－５０．２５", selectionStart: 6, selectionEnd: 6 });
     await cdp.send("Input.insertText", { text: "－５０．２５" });
     assert.equal(await n.inputValue(), "-50.25");
+    for (const [mode, initial, committed, expected] of [
+      ["all", "123", "－５０．２５", "-50.25"],
+      ["middle", "123", "４５", "14523"],
+      ["empty", "", "４５", "45"],
+      ["middle", "123", "－５０．２５", "123"],
+    ]) {
+      await n.fill(initial);
+      await n.focus();
+      if (mode === "all") await n.press("Control+a");
+      else { await n.press("Home"); await n.press("ArrowRight"); }
+      await cdp.send("Input.imeSetComposition", { text: committed, selectionStart: committed.length, selectionEnd: committed.length });
+      await cdp.send("Input.insertText", { text: committed });
+      assert.equal(await n.inputValue(), expected);
+    }
+    // Simulate a browser rejecting the committed string before compositionend.
+    for (const [initial, selected, committed, expected] of [
+      ["123", "123", "－２５", "-25"], ["123", "2", "４", "143"],
+      ["121", "1", "９", "121"], ["123", "", "９", "123"], ["", "", "＋２５", "25"],
+    ]) {
+      await n.fill(initial);
+      await n.focus();
+      const value = await n.evaluate((el, args) => {
+        el.dispatchEvent(new CompositionEvent("compositionstart", { data: args[0], bubbles: true }));
+        el.value = "";
+        el.dispatchEvent(new CompositionEvent("compositionend", { data: args[1], bubbles: true }));
+        return el.value;
+      }, [selected, committed]);
+      assert.equal(value, expected);
+    }
     await page.locator("#list").focus();
     await page.keyboard.insertText("１，－２．５，３");
     assert.equal(await page.locator("#list").inputValue(), "1,-2.5,3");

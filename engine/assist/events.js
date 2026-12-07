@@ -58,6 +58,7 @@ globalThis.AssistEvents = (() => {
         const coverage = ocrCoverage(result, condition.region);
         if (coverage === "none") warnings.push(labels[condition.region] + "：OCR未解析または認識データなし");
         if (coverage === "partial") warnings.push(labels[condition.region] + "：一部のみOCR解析済み（NOT判定不可）");
+        if (result.rows.some(row => row.ocrIncomplete)) warnings.push("OCR区間上限で一部の文字が未記録です。該当時刻のNOT判定は行いません");
         if (/\p{N}/u.test(AssistOCR.normalizeSearch(condition.query)) &&
             result.tracks.some(AssistOCR.legacyNumeric)) warnings.push("旧OCRデータには変動数字の履歴がありません。正確な数字検索には再解析が必要です");
         return warnings;
@@ -116,7 +117,7 @@ globalThis.AssistEvents = (() => {
     return result.rows.map(row => {
       const known = category === "ocr" ? row.ocr != null : tracks.length > 0;
       const match = matches(row), missing = uncertain(row);
-      return known && (condition.not ? !match && !missing : match);
+      return known && (condition.not ? !match && !missing && !(category === "ocr" && row.ocrIncomplete) : match);
     });
   }
 
