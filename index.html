@@ -155,6 +155,7 @@ body.project-mode .controls{display:none}
 <pre id="pythonLog" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:18dvh;overflow:auto;margin:5px 0"></pre>
 <textarea id="pythonResult" class="codeEditor" style="min-height:14dvh" readonly spellcheck="false" aria-label="生成されたJSON"></textarea>
 </section><div id="codeStatus" class="codeStatus" role="status" aria-live="polite">条件と変更内容をJSONで入力してください。</div></div><div class="codeActions"><button id="codeUndo" type="button" disabled>一括編集を取り消す</button><button id="codeRedo" type="button" disabled>やり直す</button><button id="codeExample" type="button">サンプルを挿入</button><button id="codeApply" type="button">検証して適用</button></div></dialog>
+<dialog id="effectsDialog" class="codeDialog" aria-labelledby="effectsTitle" style="max-width:min(540px,94vw);overflow:auto"><div class="codeHead"><strong id="effectsTitle">エフェクトを追加</strong><button id="effectsClose" type="button">閉じる</button></div><div class="codeBody"><div class="ipGrid"><label class="ipField ipWide">検索<input id="effectsSearch" type="search" placeholder="名前・種類で検索"></label><label class="ipField ipWide">エフェクト<select id="effectsChoice" size="10" style="width:100%;min-height:180px"></select></label><label class="ipField ipWide">適用方法<select id="effectsMode"><option value="new">独立エフェクトとして追加</option><option value="source">選択アイテムに適用</option><option value="replace">選択エフェクトの種類を変更</option></select></label><div class="ipHint ipWide" id="effectsTarget"></div><div class="codeStatus ipWide" id="effectsStatus" role="status" aria-live="polite"></div></div></div><div class="codeActions"><button id="effectsCode" type="button">JSONを確認</button><button id="effectsApply" type="button">追加・適用</button></div></dialog>
 <dialog id="fontDialog" class="fontDialog" aria-labelledby="fontTitle"><div class="fontHead"><strong id="fontTitle">フォント管理</strong><button id="fontClose">閉じる</button></div><div class="fontContent"><p>現在のシーンが指定するフォントを確認します。未検出の場合はPCのフォントを照合するか、使用権のあるファイルを手動登録してください。ファイルはブラウザ内だけで使用し、送信しません。</p><div id="fontList" class="fontList"></div><div class="fontFields"><label>登録先フォント名<input id="fontTarget" list="fontNames" placeholder="例：けいふぉんと" maxlength="200"></label><label>書体<select id="fontVariant"><option value="400 normal">標準</option><option value="700 normal">太字</option><option value="400 italic">斜体</option><option value="700 italic">太字斜体</option></select></label></div><datalist id="fontNames"></datalist><div id="fontSample" class="fontSample">字幕プレビュー　日本語 ABC 123</div></div><div class="fontActions"><button id="fontDetect">PCのフォントを照合</button><button id="fontImport">フォントファイルを登録</button><input id="fontFile" type="file" accept=".ttf,.otf,.woff,.woff2" hidden><button id="fontRemove">選択した登録書体を解除</button></div><div id="fontStatus" class="fontStatus" role="status" aria-live="polite"></div></dialog><div id="ymReport" class="ymReport" role="status" hidden></div><main class="panel">
 <div class="editorTop"><div class="previewColumn">
 <div class="panelhead"><span>プレビュー</span><span id="sourceInfo" class="version">1920 × 1080</span></div>
@@ -186,7 +187,7 @@ body.project-mode .controls{display:none}
 <div class="tlTab"><span>メイン</span><span class="tlTabMeta">タイムライン</span></div>
 <div class="tlbar tlTools" role="toolbar" aria-label="タイムラインツール">
 <div class="tlGroup"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><circle cx="10" cy="10" r="6"/><path d="m14.5 14.5 5 5M7 10h6"/></svg><span id="tlZoomValue" class="tlZoomValue">100%</span><input id="tlZoom" type="range" min="12" max="240" step="12" value="60" aria-label="タイムライン倍率" title="タイムライン倍率"><button type="button" class="tlIcon" id="tlFit" title="全体表示" aria-label="全体表示"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4M8 12h8m-8 0 2-2m-2 2 2 2m6-2-2-2m2 2-2 2"/></svg></button></div>
-<div class="tlGroup"><button type="button" class="tlIcon" id="tlText" title="テキストを追加" aria-label="テキストを追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 5h16M12 5v14M8 19h8"/></svg></button><button type="button" class="tlIcon" id="tlVideoAdd" title="動画を追加" aria-label="動画を追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="5" width="12" height="14" rx="1"/><path d="m15 10 6-4v12l-6-4"/></svg></button><button type="button" class="tlIcon" id="tlImageAdd" title="画像を追加" aria-label="画像を追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="1"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 6-6 4 4 3-3 5 5"/></svg></button><button type="button" class="tlIcon" id="tlMedia" title="動画・画像を追加" aria-label="動画・画像を追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6h7l2 2h9v12H3zM3 6V4h7l2 2"/></svg></button><input id="tlFiles" type="file" accept="video/*,image/*,.psd" multiple hidden><button type="button" class="tlIcon" id="tlParticle" title="環境パーティクルを追加" aria-label="環境パーティクルを追加">✳</button><button type="button" class="tlIcon" id="tlEffectParticle" title="演出パーティクルを追加" aria-label="演出パーティクルを追加">✦</button><button type="button" class="tlIcon" id="tlLayer" title="レイヤーを追加" aria-label="レイヤーを追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="m12 3 9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/><path d="M20 2v6m-3-3h6"/></svg></button></div>
+<div class="tlGroup"><button type="button" class="tlIcon" id="tlText" title="テキストを追加" aria-label="テキストを追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 5h16M12 5v14M8 19h8"/></svg></button><button type="button" class="tlIcon" id="tlVideoAdd" title="動画を追加" aria-label="動画を追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="5" width="12" height="14" rx="1"/><path d="m15 10 6-4v12l-6-4"/></svg></button><button type="button" class="tlIcon" id="tlImageAdd" title="画像を追加" aria-label="画像を追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="1"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 6-6 4 4 3-3 5 5"/></svg></button><button type="button" class="tlIcon" id="tlMedia" title="動画・画像を追加" aria-label="動画・画像を追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6h7l2 2h9v12H3zM3 6V4h7l2 2"/></svg></button><input id="tlFiles" type="file" accept="video/*,image/*,.psd" multiple hidden><button type="button" class="tlIcon" id="tlEffects" title="エフェクトを追加" aria-label="エフェクトを追加">✦</button><button type="button" class="tlIcon" id="tlLayer" title="レイヤーを追加" aria-label="レイヤーを追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="m12 3 9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/><path d="M20 2v6m-3-3h6"/></svg></button></div>
 <div class="tlGroup"><button type="button" class="tlIcon" id="tlCopy" title="コピー (Ctrl+C)" aria-label="コピー (Ctrl+C)" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 8V4H4v12h4"/></svg></button><button type="button" class="tlIcon" id="tlPaste" title="貼り付け (Ctrl+V)" aria-label="貼り付け (Ctrl+V)" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="5" y="5" width="14" height="16" rx="1"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6m-6 4h6"/></svg></button><button type="button" class="tlIcon" id="tlDuplicate" title="複製 (Ctrl+D)" aria-label="複製 (Ctrl+D)" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="7" y="7" width="14" height="14" rx="1"/><path d="M17 7V3H3v14h4m7-6v6m-3-3h6"/></svg></button><button type="button" class="tlIcon" id="tlSplit" title="再生位置で分割（静的アイテム）" aria-label="再生位置で分割（静的アイテム）" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="m8 8 12 12M8 16 20 4"/></svg></button><button type="button" class="tlIcon" id="tlDelete" title="削除 (Delete)" aria-label="削除 (Delete)" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg></button></div>
 <div class="tlGroup"><label class="tlToggle" title="スナップ"><input id="tlSnap" type="checkbox" checked aria-label="スナップ"><span><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 4v10a8 8 0 0 0 16 0V4h-5v10a3 3 0 0 1-6 0V4zM4 8h5m6 0h5"/></svg></span></label><button type="button" class="tlIcon" id="tlPrev" title="前の編集点" aria-label="前の編集点"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5v14m13-14-11 7 11 7z"/></svg></button><button type="button" class="tlIcon" id="tlNext" title="次の編集点" aria-label="次の編集点"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M19 5v14M6 5l11 7-11 7z"/></svg></button></div>
 <div class="tlGroup"><button type="button" class="tlIcon" id="tlPlay" title="再生 / 一時停止 (Space)" aria-label="再生 / 一時停止 (Space)"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="m7 4 13 8-13 8z" fill="currentColor" stroke="none"/></svg></button><button type="button" class="tlIcon" id="tlStop" title="停止" aria-label="停止"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="5" y="5" width="14" height="14" fill="currentColor" stroke="none"/></svg></button><button type="button" class="tlIcon" id="tlSource" title="素材プレビューに戻る" aria-label="素材プレビューに戻る"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="4" width="18" height="14" rx="1"/><path d="M8 21h8m-4-3v3M7 11h10m-10 0 3-3m-3 3 3 3"/></svg></button></div>
@@ -303,12 +304,12 @@ const ipForm=by("ipForm"), ipFields=[...ipForm.querySelectorAll("[data-prop]")];
 const fadeGroup=document.createElement("details");fadeGroup.className="ipGroup";fadeGroup.open=true;fadeGroup.innerHTML='<summary>アニメーション</summary><div class="ipGrid"><label class="ipField">フェードイン（秒）<input data-prop="fadeIn" type="number" min="0" max="14400" step="0.05"></label><label class="ipField">フェードアウト（秒）<input data-prop="fadeOut" type="number" min="0" max="14400" step="0.05"></label></div>';
 ipForm.querySelector(".ipGroup").after(fadeGroup);ipFields.push(...fadeGroup.querySelectorAll("[data-prop]"));
 const effectGroup=document.createElement("details");effectGroup.className="ipGroup";effectGroup.open=true;
-effectGroup.innerHTML='<summary>Effect Engine</summary><div class="ipGrid"><label class="ipField ipWide">プリセット<select id="effectPreset"><option value="zoom">ズーム（直線）</option><option value="slide">横移動（直線）</option><option value="rotate">回転（直線）</option><option value="opacity">透明度（直線）</option><option value="ease">滑らかなズーム（プレビュー専用）</option><option value="shake">振動（プレビュー専用）</option><option value="blur">ぼかし（プレビュー専用）</option><option value="blink">ゆっくり点滅（プレビュー専用）</option><option value="burn">燃焼消失・下から（素材マスク）</option><option value="clear">追加演出を解除</option></select></label><button id="effectEdit" class="ipWide" type="button">選択アイテムの編集コードを生成</button><div class="ipHint ipWide" id="effectInfo"></div></div>';fadeGroup.after(effectGroup);
+effectGroup.innerHTML='<summary>エフェクト</summary><div class="ipGrid"><button id="effectEdit" class="ipWide" type="button">エフェクト一覧を開く</button><div class="ipHint ipWide" id="effectInfo"></div></div>';fadeGroup.after(effectGroup);
 const spatialGroup=document.createElement("details");spatialGroup.className="ipGroup";spatialGroup.open=true;spatialGroup.innerHTML='<summary>3D Engine / 空間座標</summary><div class="ipGrid"><label class="ipField">Z（手前 +）<input type="number" data-prop="z" min="-4000" max="1000" step="10"></label><label class="ipField">X軸回転（度）<input type="number" data-prop="rotationX" min="-360" max="360" step="1"></label><label class="ipField">Y軸回転（度）<input type="number" data-prop="rotationY" min="-360" max="360" step="1"></label><button id="spatialReset" type="button" class="ipWide">追加3D設定を解除</button><div class="ipHint ipWide" id="spatialInfo">X/Y位置とZ軸回転は従来の描画設定を利用。3Dはプレビュー専用。</div></div>';effectGroup.after(spatialGroup);ipFields.push(...spatialGroup.querySelectorAll("[data-prop]"));
 const psdGroup=document.createElement("details");psdGroup.className="ipGroup";psdGroup.open=true;psdGroup.hidden=true;psdGroup.innerHTML="<summary>PSD / レイヤーグループ</summary><div class=\"ipGrid\"><div class=\"ipHint ipWide\" id=\"psdInfo\"></div><label class=\"ipField ipWide\">内部レイヤー<select id=\"psdLayer\"></select></label><label class=\"ipField ipWide\">表示<select id=\"psd_visible\"><option value=\"original\">PSD初期状態</option><option value=\"true\">表示</option><option value=\"false\">非表示</option></select></label><label class=\"ipField \">不透明度 %<input id=\"psd_opacity\" type=\"number\" min=\"0\" max=\"100\" step=\"1\"></label><label class=\"ipField \">X移動 px<input id=\"psd_x\" type=\"number\" min=\"-2000\" max=\"2000\" step=\"1\"></label><label class=\"ipField \">Y移動 px<input id=\"psd_y\" type=\"number\" min=\"-2000\" max=\"2000\" step=\"1\"></label><label class=\"ipField \">揺れ幅 px<input id=\"psd_shake\" type=\"number\" min=\"0\" max=\"150\" step=\"1\"></label><label class=\"ipField \">揺れ Hz<input id=\"psd_hz\" type=\"number\" min=\"0.1\" max=\"12\" step=\"0.1\"></label><label class=\"ipField \">ゆらゆら回転 °<input id=\"psd_sway\" type=\"number\" min=\"0\" max=\"45\" step=\"0.5\"></label><label class=\"ipField \">回転 Hz<input id=\"psd_swayHz\" type=\"number\" min=\"0.1\" max=\"5\" step=\"0.1\"></label><label class=\"ipField ipWide\">瞬き<select id=\"psd_blink\"><option value=\"off\">なし</option><option value=\"hide\">開き目：瞬き中に非表示</option><option value=\"show\">閉じ目：瞬き中のみ表示</option></select></label><label class=\"ipField \">周期 秒<input id=\"psd_period\" type=\"number\" min=\"0.3\" max=\"60\" step=\"0.1\"></label><label class=\"ipField \">閉じる時間 秒<input id=\"psd_closed\" type=\"number\" min=\"0.03\" max=\"2\" step=\"0.01\"></label><label class=\"ipField \">位相 秒<input id=\"psd_phase\" type=\"number\" min=\"-60\" max=\"60\" step=\"0.1\"></label><button id=\"psdApply\" type=\"button\" class=\"ipWide\">このレイヤーに適用</button><button id=\"psdReset\" type=\"button\" class=\"ipWide\">このレイヤーを初期化</button><div class=\"ipHint ipWide\" id=\"psdStatus\"></div></div>";spatialGroup.after(psdGroup);
 const particleGroup=document.createElement("details");particleGroup.className="ipGroup";particleGroup.open=true;particleGroup.hidden=true;
 const particleLabels={count:"粒子数",speed:"落下速度 px/s（負で上昇）",wind:"風 px/s",size:"サイズ px",opacity:"粒子の不透明度 %",turbulence:"揺らぎ px",seed:"乱数シード",density:"霧の濃さ %",softness:"柔らかさ %",spread:"拡散幅 px",sourceX:"発生源 X %",sourceY:"発生源 Y %",lifetime:"寿命 秒",spin:"回転速度 °/s",flutter:"ひらひら %",glow:"発光 %",blinkHz:"点滅 Hz",roam:"移動範囲 px",loop:"ループ（0=単発 / 1=連続）",gravity:"重力 px/s²（負で上昇）",depth:"Z方向の飛散 px",crackTime:"ヒビ先行時間 %",shape:"破片形状（0=不規則 / 1=直角）",sourceWidth:"粒子化範囲の幅 px",sourceHeight:"粒子化範囲の高さ px",direction:"進行方向（0=上から / 1=下から / 2=左から / 3=右から / 4=ランダム）",stagger:"発生時間差 %",flameHeight:"炎の高さ px",flameIntensity:"炎の強さ %",emberAmount:"火の粉の割合 %"};
-particleGroup.innerHTML='<summary>パーティクル・演出</summary><div class="ipGrid"><label class="ipField ipWide">種類<select id="particleType">'+[["環境","environment"],["演出","effect"],["砕け散り","shatter"],["粒子化","dissolve"],["旧互換","legacy"]].map(([label,category])=>'<optgroup label="'+label+'">'+Object.entries(EnvironmentParticles.names).filter(([k])=>EnvironmentParticles.particleCategory(k)===category).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join("")+'</optgroup>').join("")+'</select></label>'+Object.entries(EnvironmentParticles.allLimits).map(([k,[lo,hi,step]])=>'<label class="ipField">'+particleLabels[k]+'<input type="number" id="particle_'+k+'" min="'+lo+'" max="'+hi+'" step="'+step+'"></label>').join("")+'<label class="ipField">色<input type="color" id="particleColor"></label><label class="ipField" id="particleFlameRow">炎の色<input type="color" id="particleFlameColor"></label><button type="button" id="particleApply" class="ipWide">粒子設定を適用</button><button type="button" id="particleReset" class="ipWide">プリセットに戻す</button><div id="particleStatus" class="ipHint ipWide"></div></div>';psdGroup.after(particleGroup);
+particleGroup.innerHTML='<summary>独立エフェクト設定</summary><div class="ipGrid"><label class="ipField ipWide">種類<select id="particleType">'+[["環境","environment"],["演出","effect"],["砕け散り","shatter"],["粒子化","dissolve"],["旧互換","legacy"]].map(([label,category])=>'<optgroup label="'+label+'">'+Object.entries(EnvironmentParticles.names).filter(([k])=>EnvironmentParticles.particleCategory(k)===category).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join("")+'</optgroup>').join("")+'</select></label>'+Object.entries(EnvironmentParticles.allLimits).map(([k,[lo,hi,step]])=>'<label class="ipField">'+particleLabels[k]+'<input type="number" id="particle_'+k+'" min="'+lo+'" max="'+hi+'" step="'+step+'"></label>').join("")+'<label class="ipField">色<input type="color" id="particleColor"></label><label class="ipField" id="particleFlameRow">炎の色<input type="color" id="particleFlameColor"></label><button type="button" id="particleApply" class="ipWide">エフェクト設定を適用</button><button type="button" id="particleReset" class="ipWide">プリセットに戻す</button><div id="particleStatus" class="ipHint ipWide"></div></div>';effectGroup.append(particleGroup);
 function particleSettings(c){return EnvironmentParticles.normalize(c.particle||{});}
 function particleControls(p){by("particleType").value=p.type;const spec=EnvironmentParticles.limitsFor(p.type);for(const k of Object.keys(EnvironmentParticles.allLimits)){const el=by("particle_"+k),enabled=Object.hasOwn(spec,k);el.parentElement.style.display=enabled?"":"none";el.disabled=!enabled;if(enabled){const [lo,hi,step]=spec[k];el.min=String(lo);el.max=String(hi);el.step=String(step);el.value=String(p[k]);}}by("particleColor").value=p.color;by("particleFlameRow").style.display=p.type==="dissolveBurn"?"":"none";by("particleFlameColor").value=p.flameColor||"#ff7824";}
 function particleRefresh(c){particleGroup.hidden=c.kind!=="particle";if(c.kind!=="particle")return;particleControls(particleSettings(c));by("particleStatus").textContent="1080p基準 / 最大6アイテム・描画予算2400（種類別 1〜12 / 粒子） / 3D破砕は奥行き投影・最大200片";}
@@ -415,7 +416,7 @@ function refreshInspector(c){
  if(c.kind==="text")by("ipFontStatus").textContent=fontState(p).label;
  effectGroup.hidden=c.kind==="unsupported"||c.ymType==="VoiceItem";spatialGroup.hidden=effectGroup.hidden;motionGroup.hidden=effectGroup.hidden;by("spatialReset").disabled=effectGroup.hidden;by("spatialInfo").textContent=(workspace3D(c)?"3D有効（YMMP保存非対応）":"2D表示 / Z・X軸・Y軸回転で3Dを有効化")+"。X/Y位置とZ軸回転は従来の描画設定を使用。";by("motionApply").disabled=false;by("motionClear").disabled=false;motionRefresh(c);by("effectEdit").disabled=effectGroup.hidden;
  by("effectInfo").textContent=Object.keys(c.workspaceAnimation||{}).length+" アニメーション / "+Object.keys(c.workspaceEffects||{}).length+" エフェクト"+(workspacePreviewOnly(c)?"（YMMP保存非対応）":"");
- by("ipType").textContent=(c.ymType||({video:"動画",image:"画像",psd:"PSDグループ",particle:"パーティクル",text:"テキスト",unsupported:"未対応"}[c.kind]))+" / ID "+c.id;
+ by("ipType").textContent=(c.ymType||({video:"動画",image:"画像",psd:"PSDグループ",particle:"独立エフェクト",text:"テキスト",unsupported:"未対応"}[c.kind]))+" / ID "+c.id;
  ipForm.querySelector('[data-prop="layer"]').max=layerCount-1;by("ipText").hidden=c.kind!=="text";by("ipAudio").hidden=c.kind!=="video";by("ipOffsetRow").hidden=c.kind!=="video";
  const a=assets.get(c.asset);
  ipForm.querySelector('[data-prop="offset"]').max=a?Math.max(0,a.duration-c.length):0;
@@ -714,7 +715,7 @@ by("tlMedia").onclick=()=>pickMedia("video/*,image/*,.psd");
 by("tlVideoAdd").onclick=()=>pickMedia("video/*,.mp4,.webm,.mov,.mkv");
 by("tlImageAdd").onclick=()=>pickMedia("image/*,.png,.jpg,.webp,.gif,.psd");
 function updateTools(){
- const c=find(),splitAt=frame(position);by("tlParticle").disabled=by("tlEffectParticle").disabled=!!ymDocument;
+ const c=find(),splitAt=frame(position);by("tlEffects").disabled=!!ymDocument&&!effectTargetAllowed(c);
  by("tlCopy").disabled=!c;by("tlPaste").disabled=!clipClipboard||position>=maxTime-1/fps;
  by("tlSplit").disabled=!c||c.kind==="unsupported"||Object.keys(c.ymAnim||{}).length>0||Object.keys(c.workspaceAnimation||{}).length>0||Object.keys(c.workspaceEffects||{}).length>0||splitAt<=c.start+1/fps/2||splitAt>=c.start+c.length-1/fps/2;
  by("srtSave").disabled=!clips.some(c=>c.kind==="text");by("ymLink").disabled=!clips.some(c=>c.asset&&!assets.get(c.asset)?.url);by("tlLayer").disabled=layerCount>=512;
@@ -731,8 +732,7 @@ by("tlFit").onclick=()=>{const z=bounded(Math.floor((scroller.clientWidth-labelW
 by("tlLayer").onclick=()=>{if(layerCount>=512)return;layerCount++;layer=layerCount-1;selected=null;render();scroller.scrollTop=scroller.scrollHeight;};
 
 by("tlFiles").onchange=e=>{addFiles([...e.target.files],layer,position);e.target.value="";};
-by("tlParticle").onclick=()=>{if(ymDocument){note("パーティクルは独自プロジェクト専用です。");return;}stopClock();const c=add("particle","雪",null,position,5,layer);c.particle=EnvironmentParticles.normalize({type:"snow"});c.props=defaults("particle");enter();render();setPosition(c.start);};
-by("tlEffectParticle").onclick=()=>{if(ymDocument){note("パーティクルは独自プロジェクト専用です。");return;}stopClock();const c=add("particle","爆発",null,position,5,layer);c.particle=EnvironmentParticles.normalize({type:"explosion"});c.props=defaults("particle");enter();render();setPosition(c.start);};
+by("tlEffects").onclick=()=>openEffectsLibrary(false);
 by("tlText").onclick=()=>{const val=prompt("追加するテキスト","字幕");if(val===null||!val.trim())return;stopClock();const c=add("text",val,null,position,5,layer);c.ymType="TextItem";c.ymNew=!!ymDocument;c.props=defaults("text");enter();render();show();};
 by("tlDelete").onclick=remove;
 by("tlDuplicate").onclick=()=>{const c=find();if(!c||c.start+c.length>=maxTime)return;stopClock();const d=add(c.kind,c.text,c.asset,c.start+c.length,c.length,c.layer);d.offset=c.offset;d.props={...props(c)};d.ymAnim={...c.ymAnim};d.workspaceAnimation=effectCopy(c.workspaceAnimation||{});d.workspaceEffects=effectCopy(c.workspaceEffects||{});if(c.kind==="psd")d.psdLayers=effectCopy(c.psdLayers||{});if(c.kind==="particle")d.particle=particleSettings(c);d.name=c.name;d.ymType=c.ymType;d.ymPath=c.ymPath;render();show();};
@@ -1279,17 +1279,18 @@ by("codeClose").onclick=()=>by("codeDialog").close();
 by("codeExample").onclick=()=>{by("codeEditor").value=codeExample;by("codeStatus").classList.remove("error");by("codeStatus").textContent="サンプルを挿入しました。適用前に条件と値を確認してください。";};
 by("codeUndo").onclick=()=>applyCodeHistory("undo");
 by("codeRedo").onclick=()=>applyCodeHistory("redo");
-by("codeApply").onclick=()=>{
+function applyCodeText(source,ask=true){
  try{
-  const {plans,additions,maxLayer,overlaps}=planCodeEdits(by("codeEditor").value),summary=[];if(plans.length)summary.push(plans.length+"件の既存アイテムを編集");if(additions.length)summary.push(additions.length+"件のアイテムを追加");const warning=(overlaps?"\n変更後の同一レイヤー内で重なる字幕: "+overlaps+"件":"")+(ymDocument&&plans.some(([,c])=>workspacePreviewOnly(c))?"\nプレビュー専用の3D設定・アニメーション・エフェクトは解除するまでYMMP保存できません。":"");if(!confirm(summary.join("、")+"します。"+warning+"\n続けますか？"))return;
+  const {plans,additions,maxLayer,overlaps}=planCodeEdits(source),summary=[];if(plans.length)summary.push(plans.length+"件の既存アイテムを編集");if(additions.length)summary.push(additions.length+"件のアイテムを追加");const warning=(overlaps?"\n変更後の同一レイヤー内で重なる字幕: "+overlaps+"件":"")+(ymDocument&&plans.some(([,c])=>workspacePreviewOnly(c))?"\nプレビュー専用の3D設定・アニメーション・エフェクトは解除するまでYMMP保存できません。":"");if(ask&&!confirm(summary.join("、")+"します。"+warning+"\n続けますか？"))return false;
   const beforeIds=clips.map(c=>c.id),before=plans.map(([clip])=>({clip,state:snapshotCodeClip(clip)})),beforeLayerCount=layerCount,beforeSelected=selected,beforeLayer=layer,added=[];
   stopClock();for(const [old,next] of plans){Object.assign(old,next);}motionClipId=null;psdSelection=null;
   for(const item of additions){const c={id:++id,kind:item.kind||"text",...(item.kind==="particle"?{particle:EnvironmentParticles.normalize(item.particle)}:{}),text:item.text,name:item.text,asset:null,start:item.start,length:item.length,layer:item.layer,offset:0,fadeIn:item.fadeIn,fadeOut:item.fadeOut,props:item.props,ymType:item.kind==="particle"?undefined:"TextItem",ymNew:!!ymDocument};clips.push(c);added.push(c);selected=c.id;}
   if(maxLayer>=layerCount)layerCount=maxLayer+1;saveScene();render();setPosition(position);select(find());reportYm();
   codeHistory={sceneIndex,undo:{before,after:plans.map(([clip])=>({clip,state:snapshotCodeClip(clip)})),added:added.map(clip=>({clip,state:snapshotCodeClip(clip)})),beforeIds,afterIds:clips.map(c=>c.id),beforeLayerCount,afterLayerCount:layerCount,beforeSelected,beforeLayer,afterSelected:selected,afterLayer:layer},redo:null};refreshCodeHistoryButtons();
-  by("codeStatus").classList.remove("error");by("codeStatus").textContent=summary.join("、")+"しました。"+(overlaps?" 同一レイヤー内に字幕の重なりが"+overlaps+"件あります。":"")+(ymDocument?" 互換YMMPまたは独自プロジェクトで保存してください。":" 独自プロジェクトで保存できます。");note((plans.length+additions.length)+"件の一括編集を適用");
- }catch(err){by("codeStatus").classList.add("error");by("codeStatus").textContent="適用できません: "+err.message;}
-};
+  by("codeStatus").classList.remove("error");by("codeStatus").textContent=summary.join("、")+"しました。"+(overlaps?" 同一レイヤー内に字幕の重なりが"+overlaps+"件あります。":"")+(ymDocument?" 互換YMMPまたは独自プロジェクトで保存してください。":" 独自プロジェクトで保存できます。");note((plans.length+additions.length)+"件の一括編集を適用");return true;
+ }catch(err){by("codeStatus").classList.add("error");by("codeStatus").textContent="適用できません: "+err.message;return false;}
+}
+by("codeApply").onclick=()=>applyCodeText(by("codeEditor").value);
 by("codeDialog").addEventListener("click",e=>{if(e.target===by("codeDialog"))by("codeDialog").close();});
 by("codeOpen").disabled=false;by("analysisYmmp").disabled=true;
 
@@ -2194,10 +2195,81 @@ function effectPresetCommand(c,preset){
  }
  return [{match:{id:c.id},set}];
 }
-by("effectEdit").onclick=()=>{
- const c=find();if(!c)return;by("codeOpen").click();setCodeMode("json");by("codeEditor").value=JSON.stringify(effectPresetCommand(c,by("effectPreset").value),null,2);
- by("codeStatus").textContent="選択アイテム ID "+c.id+" の編集コードを生成しました。確認して適用してください。";
-};
+
+// Unified effect library. Rendering and saved AIW/JSON schemas remain separate internally.
+const sourceEffectCatalog=[
+ ["motion","zoom","ズーム（直線）"],["motion","slide","横移動（直線）"],["motion","rotate","回転（直線）"],["motion","opacity","透明度（直線）"],["motion","ease","滑らかなズーム"],
+ ["source","shake","振動"],["source","blur","ぼかし"],["source","blink","ゆっくり点滅"],["source","burn","燃焼消失・下から（素材マスク）"]
+];
+const effectCategoryLabels={motion:"動き・変形",source:"素材加工",environment:"環境",effect:"演出",shatter:"砕け散り",dissolve:"粒子化",legacy:"旧互換",management:"管理"};
+const effectCatalog=[
+ ...sourceEffectCatalog.map(([category,id,name])=>({key:"source:"+id,id,name,category,kind:"source"})),
+ ...Object.entries(EnvironmentParticles.names).map(([id,name])=>({key:"particle:"+id,id,name,category:EnvironmentParticles.particleCategory(id),kind:"particle"})),
+ {key:"source:clear",id:"clear",name:"追加演出を解除",category:"management",kind:"source"}
+];
+function effectTargetAllowed(c){return !!c&&c.kind!=="unsupported"&&c.ymType!=="VoiceItem";}
+function libraryModes(entry,c,isYm){
+ if(!entry)return [];
+ if(entry.kind==="source")return effectTargetAllowed(c)?["source"]:[];
+ if(isYm)return [];
+ return c?.kind==="particle"?["new","replace"]:["new"];
+}
+function libraryCommand(entry,mode,c,t,track,limit,rate,isYm){
+ if(!libraryModes(entry,c,isYm).includes(mode))throw Error("このエフェクトを適用できるアイテムまたはプロジェクトを選択してください。");
+ if(mode==="source")return effectPresetCommand(c,entry.id);
+ if(mode==="replace")return [{match:{id:c.id},set:{particle:{type:entry.id}}}];
+ const start=Math.min(limit-1/rate,Math.max(0,Math.round(t*rate)/rate));
+ return [{addParticles:[{name:entry.name,start,length:Math.min(5,limit-start),layer:track,particle:{type:entry.id}}]}];
+}
+let effectsPreferredMode="new";
+function libraryEntry(){return effectCatalog.find(e=>e.key===by("effectsChoice").value);}
+function refreshEffectsChoice(){
+ const select=by("effectsChoice"),previous=select.value,query=by("effectsSearch").value.trim().toLowerCase();
+ select.replaceChildren();
+ for(const [category,label] of Object.entries(effectCategoryLabels)){
+  const items=effectCatalog.filter(e=>e.category===category&&(!query||(e.name+" "+e.id+" "+label).toLowerCase().includes(query)));
+  if(!items.length)continue;
+  const group=document.createElement("optgroup");group.label=label;
+  for(const entry of items){const o=document.createElement("option");o.value=entry.key;o.textContent=entry.name;group.append(o);}
+  select.append(group);
+ }
+ if(Array.from(select.options).some(o=>o.value===previous))select.value=previous;
+ else{
+  const preferred=effectCatalog.find(e=>libraryModes(e,find(),!!ymDocument).includes(effectsPreferredMode)&&Array.from(select.options).some(o=>o.value===e.key));
+  if(preferred)select.value=preferred.key;else if(select.options.length)select.selectedIndex=0;
+ }
+ refreshEffectsTarget();
+}
+function refreshEffectsTarget(){
+ const e=libraryEntry(),c=find(),mode=by("effectsMode"),modes=libraryModes(e,c,!!ymDocument);
+ for(const o of mode.options)o.disabled=!modes.includes(o.value);
+ if(!modes.includes(mode.value))mode.value=modes.includes(effectsPreferredMode)?effectsPreferredMode:(modes[0]||"");
+ mode.disabled=modes.length<2;
+ by("effectsApply").disabled=by("effectsCode").disabled=!modes.length;
+ by("effectsTarget").textContent=mode.value==="source"||mode.value==="replace"?"対象: "+(c.name||c.text)+" / ID "+c.id:"追加位置: "+fmt(position)+" / レイヤー "+layer;
+ by("effectsStatus").textContent=!e?"一致するエフェクトがありません。":!modes.length?(ymDocument&&e.kind==="particle"?"独立エフェクトはAIWプロジェクト専用です。":"適用する素材をタイムラインで選択してください。"):(e.kind==="source"?"素材の追加エフェクトとして適用します。":"独立エフェクトの設定は選択後にインスペクターで編集できます。");
+}
+function openEffectsLibrary(fromInspector){
+ stopClock();effectsPreferredMode=fromInspector?(find()?.kind==="particle"?"replace":"source"):"new";
+ by("effectsSearch").value="";by("effectsChoice").replaceChildren();refreshEffectsChoice();
+ by("effectsMode").value=effectsPreferredMode;refreshEffectsTarget();by("effectsDialog").showModal();
+}
+by("effectsClose").onclick=()=>by("effectsDialog").close();
+by("effectsSearch").oninput=refreshEffectsChoice;
+by("effectsChoice").onchange=refreshEffectsTarget;
+by("effectsMode").onchange=()=>{effectsPreferredMode=by("effectsMode").value;refreshEffectsTarget();};
+function submitLibrary(asCode){
+ try{
+  const entry=libraryEntry(),mode=by("effectsMode").value;
+  const raw=JSON.stringify(libraryCommand(entry,mode,find(),position,layer,maxTime,fps,!!ymDocument),null,2);
+  if(asCode){by("effectsDialog").close();by("codeOpen").click();setCodeMode("json");by("codeEditor").value=raw;by("codeStatus").textContent="エフェクトの編集コードを生成しました。";return;}
+  if(applyCodeText(raw,false)){by("effectsDialog").close();enter();show();}
+  else by("effectsStatus").textContent=by("codeStatus").textContent;
+ }catch(e){by("effectsStatus").textContent=e.message;}
+}
+by("effectsApply").onclick=()=>submitLibrary(false);
+by("effectsCode").onclick=()=>submitLibrary(true);
+by("effectEdit").onclick=()=>openEffectsLibrary(true);
 
 render();
 })();
