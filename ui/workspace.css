@@ -140,3 +140,62 @@ button,input,select,textarea{font-family:var(--ws-ui-font);font-weight:400}
 .wsTransportTop{flex-wrap:nowrap}
 .wsPreviewZoom{font-size:10px}
 .wsInspectorTabs{overflow:auto}
+
+/* Windows-style native application chrome. Reference-inspired, not a copy of another application's identity. */
+:root{
+ --ws-ui-font:"Segoe UI","Meiryo","Yu Gothic UI","Hiragino Kaku Gothic ProN","Hiragino Sans","Noto Sans JP",system-ui,sans-serif;
+ font-family:var(--ws-ui-font);
+ font-size:12px;
+ font-weight:400;
+}
+.titlebar.wsClassicTitle{
+ height:29px;min-height:29px;max-height:29px;flex:none;display:flex;align-items:center;
+ justify-content:flex-start;gap:7px;padding:0 9px;background:#f1f1f1;color:#202020;
+ border-bottom:1px solid #b8b8b8;font-size:13px;line-height:1;
+}
+.wsClassicTitle .brand{display:inline-flex;align-items:center;gap:6px;letter-spacing:0;font-size:13px;font-weight:400;white-space:nowrap}
+.wsClassicTitle .wsLogo{width:17px;height:17px;border-radius:3px;background:#303c4b;color:#fff;font-size:9px;font-weight:600;line-height:1}
+.wsClassicTitle .wsTitleDash{color:#737373}
+.wsClassicTitle .wsProjectTitle{text-align:left;flex:1;color:#303030;font-size:13px;font-weight:400;line-height:1.3}
+.wsClassicTitle .version{color:#656565;font-size:11px;font-weight:400;white-space:nowrap}
+.wsMenubar.wsClassicMenu{
+ min-height:26px;height:26px;flex:none;gap:0;padding:0 5px;
+ background:#414141;border-bottom:1px solid #262626;overflow:visible;
+}
+.wsClassicMenu .wsMenu{height:25px}
+.wsClassicMenu .wsMenu>summary{
+ height:25px;display:flex;align-items:center;gap:0;
+ padding:0 10px;border:1px solid transparent;border-radius:0;
+ font-family:var(--ws-ui-font);font-size:13px;font-weight:400;
+ line-height:1;color:#f0f0f0;
+}
+.wsClassicMenu .wsMenu>summary::after{content:none}
+.wsClassicMenu .wsMenu[open]>summary,.wsClassicMenu .wsMenu>summary:hover{background:#565656;border-color:#6b6b6b}
+.wsClassicMenu .wsMnemonic{font-weight:400;color:inherit}
+.wsClassicMenu .wsMenuItems{
+ top:100%;left:0;min-width:245px;gap:0;padding:3px 0;border:1px solid #676767;
+ border-radius:0;background:#303030;box-shadow:3px 5px 12px #0006;
+}
+.wsClassicMenu .wsMenuItems button{
+ display:flex;align-items:center;justify-content:space-between;gap:20px;width:100%;
+ min-height:26px;padding:4px 16px 4px 12px;border:1px solid transparent;border-radius:0;
+ font:400 12px/1.4 var(--ws-ui-font);color:#ededed;background:transparent;text-align:left;white-space:nowrap;
+}
+.wsClassicMenu .wsMenuItems button:hover:not(:disabled),.wsClassicMenu .wsMenuItems button:focus-visible{background:#395d83;border-color:#567ea8;outline:none}
+.wsClassicMenu .wsMenuItems button:disabled{color:#a5a5a5;opacity:.55}
+.wsClassicMenu .wsMenuItems button kbd{font:11px var(--ws-ui-font);color:#b8bcc1;white-space:nowrap}
+.wsClassicMenu .wsMenuRule{height:1px;background:#565656;margin:3px 7px}
+.wsClassicMenu #fontSummary{font-size:10px;padding:3px 12px;color:#b7b7b7}
+.wsClassicMenu #fontSummary:empty{display:none}
+.wsClassicMenu .wsLocal{font-size:11px;color:#d0d0d0;padding:0 8px}
+.wsClassicMenu #ymScene{height:22px;min-height:22px;font-size:11px;border-radius:1px;padding:0 5px}
+.wsClassicMenu [hidden]{display:none!important}
+.panelhead,.ipHead,.wsDockHead{height:32px;min-height:32px}
+.panelhead strong,.ipHead strong,.wsDockHead strong,.wsAssetInfo strong,.ipGroup summary,.tlTab>span:first-child{font-weight:500}
+.ipField,.wsAssetInfo strong,.tlclip{font-family:var(--ws-ui-font)}
+.ipField input,.ipField select,.ipField textarea,.ipGroup,.tlclip,.wsAssetRow,.tlIcon,.wsDockTools input,.wsBadge{border-radius:2px}
+.wsShortcutList{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:8px 20px}
+.wsShortcutList dt{font-family:var(--ws-ui-mono);color:#c7d9f4}
+.wsShortcutList dd{margin:0}
+.wsClassicHelp a{color:#a7c9f6}
+.wsClassicHelp{width:min(600px,90vw)}
