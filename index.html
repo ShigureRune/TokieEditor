@@ -1427,9 +1427,9 @@ const effectCopy=v=>JSON.parse(JSON.stringify(v));
 const workspaceFields={x:"X",y:"Y",scale:"Zoom",rotation:"Rotation",opacity:"Opacity",fontSize:"FontSize"};
 const workspaceLimits={x:[-3840,3840],y:[-2160,2160],scale:[1,1000],rotation:[-360,360],opacity:[0,100],fontSize:[8,400]};
 
-const motionFamilies=[["linear","直線移動"],["Sine","緩急1 / Sine"],["Quad","緩急2 / Quad"],["Cubic","緩急3 / Cubic"],["Quart","緩急4 / Quart"],["Quint","緩急5 / Quint"],["Expo","緩急6 / Expo"],["Circ","円弧 / Circ"],["Elastic","バネ / Elastic"],["Back","戻る / Back"],["Bounce","バウンド / Bounce"],["step","瞬間移動（近似）"],["hold","アニメーションなし（先頭値）"]];
+const motionFamilies=[["linear","直線移動"],["Sine","緩急1 / Sine"],["Quad","緩急2 / Quad"],["Cubic","緩急3 / Cubic"],["Quart","緩急4 / Quart"],["Quint","緩急5 / Quint"],["Expo","緩急6 / Expo"],["Circ","円弧 / Circ"],["Elastic","バネ / Elastic"],["Back","戻る / Back"],["Bounce","バウンド / Bounce"],["step","瞬間移動（近似）"],["hold","アニメーションなし（先頭値）"],["easeInOut","旧版の滑らかな加減速"]];
 const motionModes=["In","Out","InOut","OutIn"];
-const motionNames=new Set(["linear","step","hold","easeIn","easeOut","easeInOut",...motionFamilies.filter(([f])=>!["linear","step","hold"].includes(f)).flatMap(([f])=>motionModes.map(m=>"ease"+m+f))]);
+const motionNames=new Set(["linear","step","hold","easeIn","easeOut","easeInOut",...motionFamilies.filter(([f])=>!["linear","step","hold","easeInOut"].includes(f)).flatMap(([f])=>motionModes.map(m=>"ease"+m+f))]);
 function motionBounceOut(t){
  const n=7.5625,d=2.75;
  if(t<1/d)return n*t*t;
@@ -1476,11 +1476,11 @@ function workspaceValue(track,t){
  return v[i]+(v[i+1]-v[i])*motionEase(track.easing||"linear",x-i);
 }
 function motionChoice(){
- const family=by("motionFamily").value;return ["linear","step","hold"].includes(family)?family:"ease"+by("motionMode").value+family;
+ const family=by("motionFamily").value;return ["linear","step","hold","easeInOut"].includes(family)?family:"ease"+by("motionMode").value+family;
 }
 function motionGraph(){
  const name=motionChoice(),c=by("motionGraph"),ctx=c.getContext("2d"),w=c.width,h=c.height;
- by("motionMode").disabled=["linear","step","hold"].includes(by("motionFamily").value);
+ by("motionMode").disabled=["linear","step","hold","easeInOut"].includes(by("motionFamily").value);
  by("motionHint").textContent=name==="linear"?"直線移動：既知のYMMP形式のみ書き出し可能。":name==="hold"?"先頭値を維持。プレビュー専用。":"一般的なイージング式による近似。YMMP書き出しは未対応。";
  if(!ctx)return;
  const pts=Array.from({length:241},(_,i)=>motionEase(name,i/240)),min=Math.min(0,...pts),max=Math.max(1,...pts),pad=14;
@@ -1496,8 +1496,8 @@ function motionRefresh(c,force=false){
  if(c.kind!=="text"&&field.value==="fontSize")field.value="x";
  const k=field.value,track=c.workspaceAnimation?.[k],v=props(c)[k],limits=workspaceLimits[k];
  by("motionValues").value=(track?.values||[bounded(v, ...limits),bounded(v+(k==="scale"?30:k==="rotation"?15:k==="opacity"?-30:50),...limits)]).join(", ");
- let easing=track?.easing||"linear";const aliases={easeIn:"easeInQuad",easeOut:"easeOutQuad",easeInOut:"easeInOutCubic"};easing=aliases[easing]||easing;
- const m=/^ease(InOut|OutIn|In|Out)(.+)$/.exec(easing);
+ let easing=track?.easing||"linear";const aliases={easeIn:"easeInQuad",easeOut:"easeOutQuad"};easing=aliases[easing]||easing;
+ const m=/^ease(InOut|OutIn|In|Out)(Sine|Quad|Cubic|Quart|Quint|Expo|Circ|Elastic|Back|Bounce)$/.exec(easing);
  by("motionFamily").value=m?m[2]:easing;if(m)by("motionMode").value=m[1];motionGraph();
 }
 function motionGenerate(clear=false){
