@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=1280">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>AI Workspace | Timeline</title>
 <style>
 :root{color-scheme:dark;font:13px/1.5 "Segoe UI",Meiryo,sans-serif;background:#202020;color:#dedede}
@@ -109,6 +109,7 @@ body.project-mode .controls{display:none}
 .tlTools #tlTime{margin-left:auto;padding:0 7px;font-size:11px;flex:none}
 </style>
 <link rel="stylesheet" href="ui/workspace.css">
+<link rel="stylesheet" href="ui/mobile.css">
 </head>
 <body>
 <header class="titlebar wsClassicTitle"><span class="brand"><span class="wsLogo" aria-hidden="true">AI</span><span>AI Workspace</span></span><span class="wsTitleDash" aria-hidden="true">–</span><span id="wsProjectTitle" class="wsProjectTitle">Untitled</span><span class="version">開発版</span></header>
@@ -302,7 +303,9 @@ const pvideo=by("tlVideo"), pimage=by("tlImage"), caption=by("tlCaption"), overl
 const clips=[], assets=new Map(), lanes=[], heads=[],groupSelection=new Set();let groupFocus=null,groupClipboard=null;
 const audioNodes=new Map(),extraMediaNodes=new Map(),scopeWrappers=new Map(),attachedBurnNodes=new Map();
 let id=0, selected=null, layer=0, px=60, position=0, playing=false, raf=0, last=0, activeAsset=null, activeClip=null, projectMode=false, pendingSeek=0, dragging=false, scrub=false;
-const rowH=34, labelW=132, maxTime=14400;let fps=60,layerCount=12,projectWidth=1920,projectHeight=1080,ymDocument=null,sceneIndex=0,sceneCache=new Map(),codeHistory=null,nativeName="Untitled",nativeBusy=false;
+const mobileQuery=matchMedia("(max-width: 700px) and (orientation: portrait)");
+let rowH=mobileQuery.matches?48:34,labelW=mobileQuery.matches?58:132,mobileMode="scroll",mobilePanel="";
+const maxTime=14400;let fps=60,layerCount=12,projectWidth=1920,projectHeight=1080,ymDocument=null,sceneIndex=0,sceneCache=new Map(),codeHistory=null,nativeName="Untitled",nativeBusy=false;
 const frame=x=>Math.round(x*fps)/fps;
 const bounded=(n,a,b)=>Math.max(a,Math.min(b,n));
 const quant=x=>by("tlSnap").checked?Math.round(x*10)/10:frame(x);
@@ -966,7 +969,9 @@ function render(){
   const lab=document.createElement("div");lab.className="tllabel";const trackName=document.createElement("span"),trackNo=document.createElement("small"),trackCount=document.createElement("span");trackNo.className="wsTrackNo";trackNo.textContent=String(n).padStart(2,"0");trackName.textContent="レイヤー";trackCount.className="wsTrackCount";trackCount.textContent=String(trackCounts.get(n)||0);lab.append(trackNo,trackName,trackCount);
   const lane=document.createElement("div");lane.className="tllane";row.append(lab,lane);stage.append(row);lanes.push(lane);
   lab.onclick=()=>{setLayer(n);select(null);};
-  lane.addEventListener("pointerdown",e=>{if(e.target!==lane||e.button!==0)return;stopClock();setLayer(n);select(null);setPosition((e.clientX-lane.getBoundingClientRect().left)/px);});
+  const seekLane=e=>{if(e.target!==lane)return;stopClock();setLayer(n);select(null);setPosition((e.clientX-lane.getBoundingClientRect().left)/px);};
+  lane.addEventListener("pointerdown",e=>{if(!mobileQuery.matches&&e.target===lane&&e.button===0)seekLane(e);});
+  bindMobileTap(lane,e=>{if(e.target===lane)seekLane(e);});
   lane.addEventListener("dragover",e=>e.preventDefault());
   lane.addEventListener("drop",e=>{e.preventDefault();const start=quant((e.clientX-lane.getBoundingClientRect().left)/px);addFiles([...e.dataTransfer.files],n,bounded(start,0,maxTime-1));});
   makeHead(lane);
@@ -976,7 +981,10 @@ function render(){
   const el=document.createElement("div");el.className="tlclip "+c.kind+(c.kind==="text"&&c.ymType==="VoiceItem"?" voice":"")+(c.asset&&!assets.get(c.asset)?.url?" missing":"");el.dataset.id=c.id;const gp=GroupCore.path(c).at(-1);if(gp){el.classList.add("grouped");el.style.setProperty("--group-color",gp.color);if(GroupCore.locked(c))el.classList.add("groupLocked");}el.tabIndex=0;el.title=(c.name||c.text)+(c.ymPath?"\n"+c.ymPath:"");
   el.style.left=c.start*px+"px";el.style.width=Math.max(2,c.length*px)+"px";decorateClip(el,c);
   for(const side of ["left","right"]){const h=document.createElement("span");h.className="tlhandle "+side;el.append(h);}
-  el.addEventListener("focus",()=>select(c));el.addEventListener("pointerdown",e=>startDrag(e,c,el));
+  el.addEventListener("focus",()=>{if(!mobileQuery.matches)select(c);});
+   el.addEventListener("pointerdown",e=>{if(!mobileQuery.matches||mobileMode==="edit")startDrag(e,c,el);});
+   bindMobileTap(el,()=>{if(mobileMode!=="edit")mobileSelectClip(c);});
+   el.addEventListener("keydown",e=>{if(mobileQuery.matches&&(e.key==="Enter"||e.key===" ")){e.preventDefault();mobileSelectClip(c);}});
   el.addEventListener("dblclick",()=>{const g=visibleGroup(c);if(g&&!GroupCore.locked(c)){enterGroup(g.id);return;}if(c.kind!=="text"||GroupCore.locked(c))return;const val=prompt("テキストを編集",c.text);if(val!==null&&val.trim()){c.text=val;render();show();}});
   lanes[c.layer].append(el);
  }
@@ -2897,7 +2905,7 @@ function groupTimelineItems(){
 }
 function drawGroupProxy(c){
  const el=document.createElement("div");el.className="tlclip groupNest";el.dataset.id=c.id;el.tabIndex=0;el.style.setProperty("--group-color",c.group.color);el.style.left=c.start*px+"px";el.style.width=Math.max(2,c.length*px)+"px";el.textContent="▣ "+c.group.name+" ("+c.members.length+")";el.title="ダブルクリックで内部編集";
- el.addEventListener("focus",()=>select(c.members[0]));el.addEventListener("pointerdown",e=>{if(e.button!==0)return;e.preventDefault();e.stopPropagation();if(e.ctrlKey||e.metaKey||e.shiftKey){toggleGroupSelection(c.members[0]);return;}select(c.members[0]);if(c.members.some(GroupCore.locked)){note("ロック中");return;}startGroupDrag(e,c.members[0],el);});
+ el.addEventListener("focus",()=>{if(!mobileQuery.matches)select(c.members[0]);});bindMobileTap(el,()=>{if(mobileMode!=="edit")mobileSelectClip(c.members[0]);});el.addEventListener("keydown",e=>{if(mobileQuery.matches&&(e.key==="Enter"||e.key===" ")){e.preventDefault();mobileSelectClip(c.members[0]);}});el.addEventListener("pointerdown",e=>{if(e.button!==0||(mobileQuery.matches&&mobileMode!=="edit"))return;e.preventDefault();e.stopPropagation();if(e.ctrlKey||e.metaKey||e.shiftKey){toggleGroupSelection(c.members[0]);return;}select(c.members[0]);if(c.members.some(GroupCore.locked)){note("ロック中");return;}startGroupDrag(e,c.members[0],el);});
  el.addEventListener("dblclick",()=>enterGroup(c.group.id));lanes[c.layer].append(el);
 }
 function enterGroup(gid){const list=GroupCore.members(clips,gid);if(!list.length)return;groupFocus=gid;groupSelection.clear();selected=null;render();note("グループ内部編集（本編時間軸）: "+GroupCore.path(list[0]).find(g=>g.id===gid).name);}
@@ -3068,6 +3076,53 @@ function setupProfessionalWorkspace(){
  layout();refreshMediaDock(true);refreshTransport();
 }
 
+/* Portrait touch workspace: share model and existing command handlers with desktop. */
+function bindMobileTap(el,action){
+ let down=null;
+ el.addEventListener("pointerdown",e=>{if(mobileQuery.matches&&e.isPrimary&&e.button===0)down={id:e.pointerId,x:e.clientX,y:e.clientY};});
+ el.addEventListener("pointercancel",()=>{down=null;});
+ el.addEventListener("pointermove",e=>{if(down&&e.pointerId===down.id&&Math.hypot(e.clientX-down.x,e.clientY-down.y)>10)down=null;});
+ el.addEventListener("pointerup",e=>{const d=down;down=null;if(mobileQuery.matches&&d&&e.pointerId===d.id&&Math.hypot(e.clientX-d.x,e.clientY-d.y)<=10)action(e);});
+}
+function mobileSelectClip(c){
+ if(mobileMode==="multi"){toggleGroupSelection(c);return;}
+ stopClock();select(c);if(position<c.start||position>=c.start+c.length)setPosition(c.start);
+}
+function setupMobileWorkspace(){
+ const bar=document.createElement("nav");bar.id="wsMobileBar";bar.className="wsMobileOnly";bar.setAttribute("aria-label","スマホ編集操作");
+ bar.innerHTML='<button type="button" id="mobAdd"><strong>＋</strong><span>追加</span></button><button type="button" id="mobAssets" aria-pressed="false"><strong>▤</strong><span>素材</span></button><button type="button" id="mobSettings" aria-pressed="false"><strong>⚙</strong><span>設定</span></button><button type="button" id="mobMulti" aria-pressed="false"><strong>☑</strong><span>複数選択</span></button><button type="button" id="mobMove" aria-pressed="false"><strong>✥</strong><span>移動・伸縮</span></button>';
+ document.body.append(bar);
+ const shade=document.createElement("button");shade.id="wsMobileShade";shade.type="button";shade.className="wsMobileOnly";shade.setAttribute("aria-label","パネルを閉じる");shade.hidden=true;document.body.append(shade);
+ const inspector=document.querySelector(".inspector"),dock=by("wsMediaDock"),closeButtons=[];
+ for(const [panel,head] of [[inspector,inspector.querySelector(".ipHead")],[dock,dock.querySelector(".wsDockHead")]]){
+  const close=document.createElement("button");close.type="button";close.className="wsMobileOnly wsMobileClose";close.textContent="閉じる";close.setAttribute("aria-label","パネルを閉じる");head.append(close);closeButtons.push(close);
+ }
+ const addDialog=document.createElement("dialog");addDialog.id="wsMobileAddDialog";addDialog.className="codeDialog";addDialog.setAttribute("aria-labelledby","mobAddTitle");
+ addDialog.innerHTML='<div class="codeHead"><strong id="mobAddTitle">アイテムを追加</strong><button type="button" id="mobAddClose">閉じる</button></div><div class="codeBody wsMobileAddGrid"></div>';document.body.append(addDialog);
+ const commands=[["tlVideoAdd","動画"],["tlImageAdd","画像・PSD"],["tlAudioAdd","音声・BGM"],["tlText","テキスト"],["tlEffects","エフェクトアイテム"],["tlLayer","レイヤー"],["presetOpen","プリセット"],["nativeNew","新規プロジェクト"]];
+ const addGrid=addDialog.querySelector(".wsMobileAddGrid");
+ const choices=commands.map(([id,label])=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.onclick=()=>{if(by(id).disabled)return;addDialog.close();const prev=selected;by(id).click();if((id==="tlEffects"||id==="tlText")&&selected!==prev&&find())openPanel("settings");};addGrid.append(b);return [id,b];});
+ function openPanel(name){
+  mobilePanel=mobileQuery.matches?name:"";document.body.dataset.mobilePanel=mobilePanel;
+  shade.hidden=!mobilePanel;by("mobAssets").setAttribute("aria-pressed",String(mobilePanel==="assets"));by("mobSettings").setAttribute("aria-pressed",String(mobilePanel==="settings"));
+  if(mobileQuery.matches){dock.inert=mobilePanel!=="assets";inspector.inert=mobilePanel!=="settings";}
+  else{dock.inert=false;inspector.inert=false;}
+ }
+ function mode(next){mobileMode=next;document.body.dataset.mobileMode=next;by("mobMulti").setAttribute("aria-pressed",String(next==="multi"));by("mobMove").setAttribute("aria-pressed",String(next==="edit"));by("mobMove").querySelector("span").textContent=next==="edit"?"移動中":"移動・伸縮";by("mobMulti").querySelector("span").textContent=next==="multi"?"選択中":"複数選択";if(mobileQuery.matches)note(next==="edit"?"移動モード：アイテムや端をドラッグ":next==="multi"?"複数選択：アイテムをタップ":"スクロール：スワイプ・タップで選択");}
+ by("mobAdd").onclick=()=>{openPanel("");for(const [id,b] of choices)b.disabled=by(id).disabled;addDialog.showModal();};
+ by("mobAddClose").onclick=()=>addDialog.close();
+ by("mobAssets").onclick=()=>openPanel(mobilePanel==="assets"?"":"assets");
+ by("mobSettings").onclick=()=>openPanel(mobilePanel==="settings"?"":"settings");
+ by("mobMulti").onclick=()=>{openPanel("");mode(mobileMode==="multi"?"scroll":"multi");};
+ by("mobMove").onclick=()=>{openPanel("");mode(mobileMode==="edit"?"scroll":"edit");};
+ shade.onclick=()=>openPanel("");for(const b of closeButtons)b.onclick=()=>openPanel("");
+ document.addEventListener("keydown",e=>{if(e.key==="Escape"&&mobileQuery.matches&&mobilePanel&&!document.querySelector("dialog[open]"))openPanel("");});
+ function layout(){
+  rowH=mobileQuery.matches?48:34;labelW=mobileQuery.matches?58:132;document.body.classList.toggle("wsPortrait",mobileQuery.matches);
+  openPanel("");mode("scroll");if(!mobileQuery.matches&&addDialog.open)addDialog.close();render();
+ }
+ mobileQuery.addEventListener("change",layout);layout();
+}
 function setupClassicMenus(){
  const nav=document.querySelector(".wsClassicMenu"),menus=[...nav.querySelectorAll(".wsMenu")],commands=[...nav.querySelectorAll("[data-ws-command]")];
  const sync=()=>{for(const b of commands)b.disabled=by(b.dataset.wsCommand).disabled;};
@@ -3091,7 +3146,7 @@ function setupClassicMenus(){
 setupWorkspaceChrome();
 setupProfessionalWorkspace();
 setupClassicMenus();
-render();
+setupMobileWorkspace();
 })();
 
 </script>

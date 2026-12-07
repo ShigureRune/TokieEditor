@@ -1,0 +1,22 @@
+const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8"),css=fs.readFileSync(path.join(__dirname,"../ui/mobile.css"),"utf8");
+test("portrait layout keeps shared editing commands and touch controls",()=>{
+ assert.ok(html.includes('width=device-width, initial-scale=1, viewport-fit=cover'));
+ assert.ok(css.includes("(max-width:700px) and (orientation:portrait)"));
+ assert.ok(css.includes("height:100dvh"));assert.ok(css.includes("env(safe-area-inset-bottom)"));
+ for(const id of ["mobAdd","mobAssets","mobSettings","mobMulti","mobMove"])assert.ok(html.includes('id="'+id+'"'));
+ for(const id of ["tlVideoAdd","tlImageAdd","tlAudioAdd","tlText","tlEffects","tlLayer","presetOpen"])assert.ok(html.includes('["'+id+'",'));
+ assert.ok(css.includes(".wsMobileOnly{display:none!important}"));
+ assert.ok(css.includes("touch-action:pan-x pan-y"));assert.ok(css.includes('data-mobile-mode="edit"'));
+});
+test("tap recognizer ignores drag, cancel and non-primary pointers",()=>{
+ const source=html.slice(html.indexOf("function bindMobileTap("),html.indexOf("function mobileSelectClip("));
+ const mobileQuery={matches:true};const bind=new Function("mobileQuery",source+";return bindMobileTap;")(mobileQuery);
+ const handlers={},el={addEventListener:(k,fn)=>handlers[k]=fn};let hits=0;bind(el,()=>hits++);
+ const e=(x=0,y=0,id=1,isPrimary=true)=>({pointerId:id,clientX:x,clientY:y,button:0,isPrimary});
+ handlers.pointerdown(e());handlers.pointerup(e(3,4));assert.equal(hits,1);
+ handlers.pointerdown(e());handlers.pointermove(e(30,0));handlers.pointerup(e());assert.equal(hits,1);
+ handlers.pointerdown(e());handlers.pointercancel(e());handlers.pointerup(e());assert.equal(hits,1);
+ handlers.pointerdown(e(0,0,1,false));handlers.pointerup(e());assert.equal(hits,1);
+ mobileQuery.matches=false;handlers.pointerdown(e());handlers.pointerup(e());assert.equal(hits,1);
+});

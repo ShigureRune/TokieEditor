@@ -82,8 +82,7 @@ dialog.workspaceDialog,dialog.codeDialog,dialog.fontDialog{border-radius:7px!imp
 .wsAssetInfo{flex:1}.wsDockFoot button{white-space:nowrap}.project-mode #wsStartTimeline{display:none}.tlTools #wsStartTimeline{flex:none;background:#35475f;color:#e1e9f5}
 
 
-/* Desktop workspace on every device. Mobile browsers use the desktop layout viewport;
-   native pinch zoom stays enabled. Never substitute a stacked phone interface. */
+/* Desktop workspace defaults. Phone portrait overrides live in ui/mobile.css. */
 :root{
  --ws-ui-font:"Segoe UI Variable Text","Segoe UI","Yu Gothic UI","Hiragino Sans","Noto Sans JP","Meiryo",system-ui,sans-serif;
  --ws-ui-mono:"Cascadia Mono","Consolas","SFMono-Regular",ui-monospace,monospace;
