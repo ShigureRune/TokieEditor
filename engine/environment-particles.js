@@ -53,24 +53,28 @@ const effectDefs={
  dissolveSand:["砂化",320,3,95,"#d7b37a",240,3],
  dissolveSmoke:["煙化",100,18,70,"#aab1bb",300,3],
  dissolveDigital:["デジタル粒子化",240,5,95,"#75e8ff",300,2],
- dissolveRebuild:["粒子の再集合",260,4,95,"#c0eeff",420,3]
+ dissolveRebuild:["粒子の再集合",260,4,95,"#c0eeff",420,3],
+ dissolveBurn:["燃焼・灰化（下から）",240,5,95,"#99918a",260,4]
 };
 const isEffect=t=>Object.hasOwn(effectDefs,t);
 const isShatter=t=>typeof t==="string"&&t.startsWith("shatter")&&isEffect(t);
 const isDissolve=t=>typeof t==="string"&&t.startsWith("dissolve")&&isEffect(t);
 const particleCategory=t=>["shatterLight","shatterAsh"].includes(t)?"legacy":isDissolve(t)?"dissolve":isShatter(t)||["glass","crack"].includes(t)?"shatter":isEffect(t)?"effect":"environment";
 const dissolveDefaults={gravity:-100,wind:45,depth:300,glow:75,turbulence:45,sourceWidth:450,sourceHeight:300,direction:0,stagger:55};
-const dissolveOverrides={dissolveAsh:{gravity:60,wind:100,glow:0,turbulence:70},dissolveSand:{gravity:460,wind:60,glow:0,turbulence:20,direction:1},dissolveSmoke:{gravity:-100,wind:55,glow:0,turbulence:85},dissolveDigital:{gravity:0,wind:120,glow:65,turbulence:0,direction:2},dissolveRebuild:{gravity:0,wind:0,glow:50,direction:4,stagger:0}};
+const dissolveOverrides={dissolveBurn:{gravity:-55,wind:65,glow:0,turbulence:45,direction:1,stagger:72},dissolveAsh:{gravity:60,wind:100,glow:0,turbulence:70},dissolveSand:{gravity:460,wind:60,glow:0,turbulence:20,direction:1},dissolveSmoke:{gravity:-100,wind:55,glow:0,turbulence:85},dissolveDigital:{gravity:0,wind:120,glow:65,turbulence:0,direction:2},dissolveRebuild:{gravity:0,wind:0,glow:50,direction:4,stagger:0}};
+const burnDefaults={flameHeight:85,flameIntensity:80,emberAmount:35,flameColor:"#ff7824"};
+const burnLimits={flameHeight:[5,500,1],flameIntensity:[0,100,1],emberAmount:[0,100,1]};
 const dissolveLimits={gravity:[-1500,1500,5],wind:[-2000,2000,5],depth:[0,1500,5],glow:[0,100,1],turbulence:[0,300,1],sourceWidth:[1,3840,1],sourceHeight:[1,2160,1],direction:[0,4,1],stagger:[0,90,1]};
 const shatterDefaults={gravity:300,wind:0,depth:450,spin:240,flutter:0,crackTime:20,glow:25,shape:0};
 const shatterOverrides={shatterFlutter:{gravity:75,spin:100,flutter:85,wind:45},shatterWind:{gravity:85,wind:430,spin:190,flutter:45},shatterCrumble:{gravity:450,crackTime:30,spin:140},shatterLight:{gravity:-120,wind:80,glow:95,crackTime:12,depth:250},shatterVortex:{gravity:0,spin:260,glow:60},shatterRebuild:{gravity:0,crackTime:15},shatterAsh:{gravity:65,wind:100,flutter:55,glow:0},shatterPeel:{gravity:160,spin:95,crackTime:25,shape:1},shatterBounce:{gravity:750,spin:210}};
 const shatterLimits={gravity:[-1500,1500,5],wind:[-2000,2000,5],depth:[0,1500,5],spin:[0,720,5],flutter:[0,100,1],crackTime:[0,80,1],glow:[0,100,1],shape:[0,1,1]};
 for(const [type,[name,count,size,opacity,color,spread,lifetime]] of Object.entries(effectDefs)){
  names[type]=name;
- presets[type]={count,size,opacity,color,spread,lifetime,sourceX:50,sourceY:type==="flame"||type==="lightPillar"?85:50,seed:1,loop:isDissolve(type)||isShatter(type)||["explosion","shockwave","glass","crack"].includes(type)?0:1,...(isShatter(type)?{...shatterDefaults,...shatterOverrides[type]}:{}),...(isDissolve(type)?{...dissolveDefaults,...dissolveOverrides[type]}:{})};
+ presets[type]={count,size,opacity,color,spread,lifetime,sourceX:50,sourceY:type==="flame"||type==="lightPillar"?85:50,seed:1,loop:isDissolve(type)||isShatter(type)||["explosion","shockwave","glass","crack"].includes(type)?0:1,...(isShatter(type)?{...shatterDefaults,...shatterOverrides[type]}:{}),...(isDissolve(type)?{...dissolveDefaults,...dissolveOverrides[type]}:{}),...(type==="dissolveBurn"?burnDefaults:{})};
 }
-function effectLimits(type){return {count:[1,type==="vignette"?1:400,1],size:[.5,600,.5],opacity:[0,100,1],spread:[0,1500,1],lifetime:[.1,30,.1],sourceX:[0,100,1],sourceY:[0,100,1],seed:[0,4294967295,1],loop:[0,1,1],...(isShatter(type)?shatterLimits:{}),...(isDissolve(type)?dissolveLimits:{})};}
+function effectLimits(type){return {count:[1,type==="vignette"?1:400,1],size:[.5,600,.5],opacity:[0,100,1],spread:[0,1500,1],lifetime:[.1,30,.1],sourceX:[0,100,1],sourceY:[0,100,1],seed:[0,4294967295,1],loop:[0,1,1],...(isShatter(type)?shatterLimits:{}),...(isDissolve(type)?dissolveLimits:{}),...(type==="dissolveBurn"?burnLimits:{})};}
 function drawEffect(ctx,p,t,w,h,count){
+ if(p.type==="dissolveBurn")return drawBurn(ctx,p,t,w,h,count);
  if(isDissolve(p.type))return drawDissolve(ctx,p,t,w,h,count);
  if(isShatter(p.type))return drawShatter(ctx,p,t,w,h,count);
  ctx.clearRect(0,0,w,h);
@@ -267,6 +271,79 @@ function drawDissolve(ctx,p,t,w,h,count){
  ctx.restore();
 }
 
+
+/* A moving burn front and independent seeded ash/embers in 2D. */
+function burnProgress(t,duration,stagger=72){
+ return clamp01(t/(duration*Math.max(.05,stagger/100)));
+}
+function burnEdge(seed,nx,progress){
+ // Zero distortion at the beginning/end keeps the mask exactly closed/open.
+ return 1-progress+Math.sin(Math.PI*progress)*(.025*Math.sin(nx*24+random(seed,0,61)*6.28)+.014*Math.sin(nx*57+random(seed,1,61)*6.28));
+}
+function burnClip(t,duration,seed,stagger=72){
+ const u=burnProgress(t,duration,stagger);
+ if(u<=0)return "none";
+ if(u>=1)return "inset(0 0 100% 0)";
+ const points=["0% 0%","100% 0%"];
+ for(let j=32;j>=0;j--){const x=j/32;points.push((x*100).toFixed(3)+"% "+(clamp01(burnEdge(seed,x,u))*100).toFixed(3)+"%");}
+ return "polygon("+points.join(",")+")";
+}
+function burnPose(p,i,t,w,h){
+ const r=k=>random(p.seed,i,k),unit=h/1080;
+ const u=p.loop?wrap(Math.max(0,t),p.lifetime):Math.max(0,t);
+ const progress=burnProgress(u,p.lifetime,p.stagger);
+ const width=p.sourceWidth*unit,height=p.sourceHeight*unit;
+ const cx=w*p.sourceX/100,cy=h*p.sourceY/100;
+ const nx=r(11),ny=r(12),dir=p.direction;
+ const along=[ny,1-ny,nx,1-nx,r(13)][dir];
+ const release=along*p.lifetime*Math.max(.05,p.stagger/100);
+ const age=Math.max(0,u-release),life=Math.max(.05,p.lifetime-release),q=clamp01(age/life);
+ const ember=r(14)<p.emberAmount/100;
+ let x=cx+(nx-.5)*width+p.wind*unit*age+(r(15)-.5)*p.spread*unit*q*.7;
+ let y=cy+(ny-.5)*height+(.5*p.gravity*age*age-(ember?95:30)*age)*unit;
+ x+=Math.sin(age*5+r(16)*6.28)*p.turbulence*unit*q;
+ y+=Math.cos(age*3+r(17)*6.28)*p.turbulence*unit*q*.3;
+ const alpha=u<release?0:p.opacity/100*Math.min(1,q*15)*(1-smooth((q-.55)/.45));
+ const z=(r(18)-.5)*p.depth*unit*q,focal=Math.max(w,h)*1.6,scale=focal/(focal-Math.min(focal*.72,z));
+ return {x:cx+(x-cx)*scale,y:cy+(y-cy)*scale,alpha,size:Math.max(.3,p.size*unit*(.45+r(19))*(1-.7*q)*scale),ember,angle:r(20)*6.28+age*(r(21)-.5)*5,progress};
+}
+function drawBurn(ctx,p,t,w,h,count){
+ ctx.clearRect(0,0,w,h);
+ if(count<1||p.opacity===0||(!p.loop&&t>=p.lifetime))return;
+ const elapsed=p.loop?wrap(Math.max(0,t),p.lifetime):Math.max(0,t),progress=burnProgress(elapsed,p.lifetime,p.stagger);
+ const unit=h/1080,width=p.sourceWidth*unit,height=p.sourceHeight*unit,cx=w*p.sourceX/100,cy=h*p.sourceY/100;
+ const a=p.opacity/100,flameCount=Math.min(48,Math.max(1,Math.floor(count/4)));
+ ctx.save();
+ // Flame follows the advancing edge. Ash has a separate lifetime and continues after the edge ends.
+ if(progress<1&&p.flameIntensity>0){
+  const strength=p.flameIntensity/100;
+  for(let j=0;j<flameCount;j++){
+   const nx=(j+.5)/flameCount,r=k=>random(p.seed,j,k);
+   let x=cx+(nx-.5)*width,y=cy+(burnEdge(p.seed,nx,progress)-.5)*height;
+   if(p.direction===0)y=cy-(burnEdge(p.seed,nx,progress)-.5)*height;
+   if(p.direction===2||p.direction===3){x=cx+(burnEdge(p.seed,nx,progress)-.5)*width*(p.direction===2?-1:1);y=cy+(nx-.5)*height;}
+   // Direction 4 uses the same bottom-up front; the ash release is scattered.
+   const pulse=.72+.28*Math.sin(elapsed*(4+r(25)*5)+r(26)*6.28);
+   const rise=p.flameHeight*unit*(.35+.65*r(27))*pulse;
+   const base=Math.max(1,width/flameCount*(.6+r(28)*.5));
+   const lean=p.wind*unit*.08+Math.sin(elapsed*4+r(29)*6.28)*rise*.16;
+   const grad=ctx.createLinearGradient(x,y-rise,x,y+base*.3);
+   grad.addColorStop(0,p.flameColor+"00");grad.addColorStop(.38,p.flameColor);grad.addColorStop(.85,"#ffe3a0");grad.addColorStop(1,p.flameColor+"00");
+   ctx.globalAlpha=a*strength*(.65+.35*pulse);ctx.fillStyle=grad;
+   ctx.beginPath();ctx.moveTo(x-base,y);ctx.quadraticCurveTo(x-base*.7+lean,y-rise*.55,x+lean,y-rise);
+   ctx.quadraticCurveTo(x+base*.8+lean,y-rise*.45,x+base,y);ctx.closePath();ctx.fill();
+  }
+ }
+ for(let j=0;j<count;j++){
+  const q=burnPose(p,Math.floor(j*p.count/count),t,w,h);if(q.alpha<=0)continue;
+  ctx.save();ctx.translate(q.x,q.y);ctx.rotate(q.angle);
+  if(q.ember){ctx.globalAlpha=q.alpha*.6;softDisc(ctx,0,0,q.size*2.8,p.flameColor,100);}
+  ctx.globalAlpha=q.alpha;ctx.fillStyle=q.ember?"#ffd493":p.color;
+  ctx.fillRect(-q.size*.5,-q.size*.32,q.size,q.size*.64);ctx.restore();
+ }
+ ctx.restore();
+}
+
 const limits={count:[1,800,1],speed:[-2000,2000,1],wind:[-2000,2000,1],size:[0.5,80,0.5],opacity:[0,100,1],turbulence:[0,300,1],seed:[0,4294967295,1]};
 const extras={
  mist:{size:[1,600,1],density:[0,100,1],softness:[0,100,1]},
@@ -275,16 +352,17 @@ const extras={
  fireflies:{glow:[0,100,1],blinkHz:[0,8,.05],roam:[0,500,1]}
 };
 function limitsFor(type){return isEffect(type)?effectLimits(type):{...limits,...(Object.hasOwn(extras,type)?extras[type]:{})};}
-const allLimits={...limits,...extras.mist,...extras.smoke,...extras.petals,...extras.fireflies,...shatterLimits,...dissolveLimits,size:[.5,600,.5],loop:[0,1,1]};
-function cost(type){if(isDissolve(type))return ["dissolveSmoke","dissolveLight","dissolveRebuild"].includes(type)?8:4;if(isShatter(type))return 12;if(isEffect(type))return ["explosion","flame","aura","vignette","lightPillar"].includes(type)?12:4;return type==="mist"||type==="smoke"?12:type==="fireflies"?4:1;}
+const allLimits={...limits,...extras.mist,...extras.smoke,...extras.petals,...extras.fireflies,...shatterLimits,...dissolveLimits,...burnLimits,size:[.5,600,.5],loop:[0,1,1]};
+function cost(type){if(type==="dissolveBurn")return 12;if(isDissolve(type))return ["dissolveSmoke","dissolveLight","dissolveRebuild"].includes(type)?8:4;if(isShatter(type))return 12;if(isEffect(type))return ["explosion","flame","aura","vignette","lightPillar"].includes(type)?12:4;return type==="mist"||type==="smoke"?12:type==="fireflies"?4:1;}
 function normalize(input={},base){
  if(!input||typeof input!=="object"||Array.isArray(input))throw Error("particle は設定オブジェクトです。");
  const type=input.type===undefined?(base?.type??"snow"):input.type;if(typeof type!=="string"||!Object.hasOwn(presets,type))throw Error("粒子の種類が不正です。");
  const spec=limitsFor(type);
- for(const k of Object.keys(input))if(k!=="type"&&k!=="color"&&!Object.hasOwn(spec,k))throw Error("この種類では使えない粒子設定: "+k);
+ for(const k of Object.keys(input))if(k!=="type"&&k!=="color"&&!(type==="dissolveBurn"&&k==="flameColor")&&!Object.hasOwn(spec,k))throw Error("この種類では使えない粒子設定: "+k);
  const p={type,...presets[type],...(base?.type===type?base:{}),...input};
  for(const [k,[lo,hi]] of Object.entries(spec))if(typeof p[k]!=="number"||!Number.isFinite(p[k])||p[k]<lo||p[k]>hi||(["count","seed","loop","shape","direction"].includes(k)&&!Number.isInteger(p[k])))throw Error(k+" は "+lo+"〜"+hi+" の範囲で指定してください。");
  if(typeof p.color!=="string"||!/^#[0-9a-f]{6}$/i.test(p.color))throw Error("color は #RRGGBB 形式です。");
+ if(type==="dissolveBurn"&&(typeof p.flameColor!=="string"||!/^#[0-9a-f]{6}$/i.test(p.flameColor)))throw Error("flameColor は #RRGGBB 形式です。");
  return p;
 }
 function random(seed,index,channel){let h=(seed^Math.imul(index+1,0x9e3779b1)^Math.imul(channel+1,0x85ebca6b))>>>0;h=Math.imul(h^(h>>>16),0x7feb352d);h=Math.imul(h^(h>>>15),0x846ca68b);return ((h^(h>>>16))>>>0)/4294967296;}
@@ -325,5 +403,5 @@ function draw(ctx,p,t,w,h,count=p.count){
  }
  ctx.restore();
 }
-return Object.freeze({names:Object.freeze(names),limits:Object.freeze(limits),allLimits:Object.freeze(allLimits),limitsFor,cost,normalize,sample,draw,isEffect,isShatter,isDissolve,particleCategory,shardMesh,shardPose,dissolvePose});
+return Object.freeze({names:Object.freeze(names),limits:Object.freeze(limits),allLimits:Object.freeze(allLimits),limitsFor,cost,normalize,sample,draw,isEffect,isShatter,isDissolve,particleCategory,shardMesh,shardPose,dissolvePose,burnProgress,burnEdge,burnClip,burnPose});
 })();
