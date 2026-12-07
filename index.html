@@ -110,7 +110,34 @@ body.project-mode .controls{display:none}
 </head>
 <body>
 <header class="titlebar"><span class="brand">AI Workspace</span><span class="version">EDITOR / v0.11.1</span></header>
-<nav class="menu" aria-label="素材操作"><button id="nativeNew">新規プロジェクト</button><button id="nativeOpen">プロジェクトを開く</button><input id="nativeFile" type="file" accept=".aiw,.json" hidden><button id="nativeSave">プロジェクトを保存</button><button id="ymOpen">YMMP互換読み込み</button><input id="ymFile" type="file" accept=".ymmp,.json" hidden><button id="ymSave" disabled>互換YMMP書き出し</button><button id="srtSave" title="現在のシーンの字幕をSRT形式で保存" disabled>SRTを書き出す</button><button id="ymLink" disabled>素材を再リンク</button><input id="ymAssets" type="file" accept="video/*,image/*,.psd" multiple hidden><select id="ymScene" aria-label="シーン" hidden></select><button id="codeOpen" disabled>コードで一括編集</button><button id="analysisOpen">AI分析・引き継ぎ</button><button id="benchOpen">環境ベンチマーク</button><button id="fontOpen">フォント管理</button><span id="fontSummary" class="version" aria-live="polite"></span><button id="open">素材を開く</button><button id="clear" disabled>閉じる</button><input type="file" id="file" accept="video/*,image/*,.mp4,.webm,.mov,.m4v,.mkv,.avi,.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp" hidden><span class="version">ローカル素材のみ・アップロードなし</span></nav>
+<nav class="menu" aria-label="素材操作"><button id="nativeNew">新規プロジェクト</button><button id="nativeOpen">プロジェクトを開く</button><input id="nativeFile" type="file" accept=".aiw,.json" hidden><button id="nativeSave">プロジェクトを保存</button><button id="ymOpen">YMMP互換読み込み</button><input id="ymFile" type="file" accept=".ymmp,.json" hidden><button id="ymSave" disabled>互換YMMP書き出し</button><button id="srtSave" title="現在のシーンの字幕をSRT形式で保存" disabled>SRTを書き出す</button><button id="ymLink" disabled>素材を再リンク</button><input id="ymAssets" type="file" accept="video/*,image/*,.psd" multiple hidden><select id="ymScene" aria-label="シーン" hidden></select><button id="codeOpen" disabled>コードで一括編集</button><button id="assistOpen">アシスト</button><button id="analysisOpen">AI分析・引き継ぎ</button><button id="benchOpen">環境ベンチマーク</button><button id="fontOpen">フォント管理</button><span id="fontSummary" class="version" aria-live="polite"></span><button id="open">素材を開く</button><button id="clear" disabled>閉じる</button><input type="file" id="file" accept="video/*,image/*,.mp4,.webm,.mov,.m4v,.mkv,.avi,.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp" hidden><span class="version">ローカル素材のみ・アップロードなし</span></nav>
+<dialog id="assistDialog" class="codeDialog" aria-labelledby="assistTitle" style="overflow:auto">
+<div class="codeHead"><strong id="assistTitle">アシスト</strong><button id="assistClose">閉じる</button></div>
+<div class="codeBody">
+<form id="assistForm">
+<fieldset>
+<legend>解析対象</legend>
+<label>対象 <select id="assistScope"><option value="files">元素材（複数可）</option><option value="clip">選択中の動画アイテム（元素材）</option></select></label>
+<label id="assistFilesLabel">素材 <input id="assistFiles" type="file" accept="video/*,audio/*" multiple></label>
+<label>開始（秒） <input id="assistStart" type="number" min="0" max="86400" step="any" value="0" required></label>
+<label>終了（秒） <input id="assistEnd" type="number" min="0" max="86400" step="any" placeholder="素材・アイテムの末尾"></label>
+<label>取得間隔（秒） <input id="assistInterval" type="number" min="0.1" max="3600" step="any" value="1" required></label>
+<details><summary>解析領域（左上原点、0〜1）</summary>
+<label>X <input id="assistX" type="number" min="0" max="1" step="any" value="0" required></label>
+<label>Y <input id="assistY" type="number" min="0" max="1" step="any" value="0" required></label>
+<label>幅 <input id="assistWidth" type="number" min="0.01" max="1" step="any" value="1" required></label>
+<label>高さ <input id="assistHeight" type="number" min="0.01" max="1" step="any" value="1" required></label>
+</details>
+</fieldset>
+<button id="assistRun">対象を確認</button><button id="assistStop" type="button" disabled>停止</button>
+<button id="assistSettingsSave" type="button">設定JSON保存</button>
+<label>設定JSON読込 <input id="assistImport" type="file" accept=".json,application/json"></label>
+</form>
+<progress id="assistProgress" max="1" value="0" style="width:100%" aria-label="解析進捗"></progress>
+<p id="assistStatus" role="status">元素材またはタイムラインの動画アイテムを選んでください。</p>
+<ul id="assistResults"></ul>
+</div>
+</dialog>
 <dialog id="benchDialog" class="codeDialog" aria-labelledby="benchTitle" style="overflow:auto">
 <div class="codeHead"><strong id="benchTitle">Environment Benchmark / v0.8.0</strong><button id="benchClose">閉じる</button></div>
 <div class="codeBody">
@@ -197,6 +224,8 @@ body.project-mode .controls{display:none}
 </section>
 </main>
 <script src="engine/environment-particles.js"></script>
+<script src="engine/assist/model.js"></script>
+<script src="engine/assist/panel.js"></script>
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
@@ -1426,6 +1455,14 @@ function analysisWait(el,event,signal,action,ready){
   try{if(action)action();if(ready?.())ok();}catch(e){cleanup();reject(e);}
  });
 }
+mountAssist({
+ selectedSource(){
+  const clip=find(),asset=clip?.kind==="video"&&assets.get(clip.asset);
+  if(!asset?.url)throw Error("素材がリンクされた動画アイテムを選択してください。");
+  return {name:asset.path,url:asset.url,clip:{id:clip.id,start:clip.start,offset:clip.offset,length:clip.length}};
+ },
+ waitForMedia:analysisWait,
+});
 function clearAnalysis(){
  analysisResult=null;for(const u of analysisURLs)URL.revokeObjectURL(u);analysisURLs=[];by("analysisThumbs").replaceChildren();by("analysisProgress").value=0;
  const c=by("analysisWave");c.getContext("2d").clearRect(0,0,c.width,c.height);

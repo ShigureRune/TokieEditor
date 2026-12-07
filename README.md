@@ -7,6 +7,10 @@
 - 現行開発: `main`
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/YMM4-AI-Workspace/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/YMM4-AI-Workspace/)
+## 統合アシスト
+
+メニューの「アシスト」から開きます。実装済みの機能と検証状況は [統合アシスト実装状況](engine/assist/README.md) を参照してください。
+
 
 ## v0.11.1: Environment Particle Expansion
 
