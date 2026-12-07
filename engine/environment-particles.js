@@ -12,6 +12,84 @@ const presets={
  fireflies:{count:65,speed:-8,wind:10,size:5,opacity:90,turbulence:22,color:"#e3ff88",seed:1,glow:75,blinkHz:.65,roam:90}
 };
 const names={snow:"雪",rain:"雨",dust:"埃",leaves:"落ち葉",mist:"霧",smoke:"煙",petals:"花びら",fireflies:"蛍"};
+
+const effectDefs={
+ explosion:["爆発",120,24,100,"#ff9a32",360,1.2],
+ flame:["炎",110,64,90,"#ff7020",150,1.1],
+ vignette:["暗闇（ビネット）",1,65,80,"#000000",80,1],
+ focusLines:["集中線",72,8,85,"#171717",72,1],
+ lightning:["雷・電撃",8,5,90,"#c0e6ff",350,.6],
+ shockwave:["衝撃波",3,9,85,"#ffffff",550,.8],
+ sparkle:["キラキラ",50,12,90,"#fff4ad",360,2],
+ stars:["星",32,24,90,"#ffe36b",300,2],
+ hearts:["ハート",30,24,90,"#ff80a8",260,2],
+ sweat:["汗",8,24,90,"#8cdfff",130,1.2],
+ tears:["涙",18,17,90,"#91dfff",90,1.1],
+ anger:["怒りマーク",4,45,100,"#f44252",90,1],
+ gloom:["青ざめ線",20,5,75,"#4773ba",250,1],
+ worry:["モヤモヤ",12,35,65,"#a6a0b7",160,2],
+ aura:["オーラ",65,30,75,"#a5a0ff",240,1.4],
+ speedLines:["スピード線",60,5,85,"#ffffff",450,.7],
+ confetti:["紙吹雪",110,15,95,"#ffd065",460,3],
+ crack:["ひび割れ",12,4,90,"#e7efff",650,1],
+ glass:["ガラス破砕",55,32,80,"#b9e8ff",450,1.2],
+ glitch:["グリッチ",35,12,70,"#5fe5ff",650,.35],
+ magicCircle:["魔法陣",12,4,90,"#ad8aff",240,3],
+ lightPillar:["光の柱",12,45,70,"#fff4bc",180,1.5],
+ blackHole:["ブラックホール",65,8,85,"#8b75d9",270,2],
+ noise:["ノイズ",260,3,45,"#ffffff",500,.2]
+};
+const isEffect=t=>Object.hasOwn(effectDefs,t);
+for(const [type,[name,count,size,opacity,color,spread,lifetime]] of Object.entries(effectDefs)){
+ names[type]=name;
+ presets[type]={count,size,opacity,color,spread,lifetime,sourceX:50,sourceY:type==="flame"||type==="lightPillar"?85:50,seed:1,loop:["explosion","shockwave","glass","crack"].includes(type)?0:1};
+}
+function effectLimits(type){return {count:[1,type==="vignette"?1:400,1],size:[.5,600,.5],opacity:[0,100,1],spread:[0,1500,1],lifetime:[.1,30,.1],sourceX:[0,100,1],sourceY:[0,100,1],seed:[0,4294967295,1],loop:[0,1,1]};}
+function drawEffect(ctx,p,t,w,h,count){
+ ctx.clearRect(0,0,w,h);
+ if(count<1||p.opacity===0||(!p.loop&&t>=p.lifetime&&p.type!=="crack"))return;
+ const u=p.loop?wrap(t,p.lifetime)/p.lifetime:Math.min(1,t/p.lifetime),unit=h/1080,x=w*p.sourceX/100,y=h*p.sourceY/100,R=p.spread*unit,S=p.size*unit,A=p.opacity/100,T=Math.PI*2;
+ const r=(i,k)=>random(p.seed,i,k),phase=(i)=>p.loop?wrap(t/p.lifetime+r(i,0),1):u;
+ const line=(x1,y1,x2,y2)=>{ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();};
+ const circle=(xx,yy,rr,fill=true)=>{ctx.beginPath();ctx.arc(xx,yy,Math.max(.1,rr),0,T);fill?ctx.fill():ctx.stroke();};
+ const polygon=(n,rr,inner=1)=>{ctx.beginPath();for(let j=0;j<n;j++){const a=j*T/n-Math.PI/2,k=j%2?inner:1;const xx=Math.cos(a)*rr*k,yy=Math.sin(a)*rr*k;j?ctx.lineTo(xx,yy):ctx.moveTo(xx,yy);}ctx.closePath();ctx.fill();};
+ ctx.save();ctx.fillStyle=p.color;ctx.strokeStyle=p.color;ctx.lineCap="round";ctx.globalAlpha=A;
+ if(p.type==="vignette"){
+  const far=Math.max(Math.hypot(x,y),Math.hypot(w-x,y),Math.hypot(x,h-y),Math.hypot(w-x,h-y)),inner=far*Math.min(.95,p.size/100);
+  const g=ctx.createRadialGradient(x,y,inner,x,y,Math.max(inner+.1,far));g.addColorStop(0,p.color+"00");g.addColorStop(1,p.color);ctx.fillStyle=g;ctx.fillRect(0,0,w,h);
+ }else if(p.type==="blackHole"){
+  ctx.fillStyle="#05040a";circle(x,y,R*.28);ctx.strokeStyle=p.color;ctx.lineWidth=Math.max(1,S*.55);ctx.globalAlpha=A*.65;circle(x,y,R*.32,false);
+ }
+ if(p.type==="vignette"){ctx.restore();return;}
+ for(let i=0;i<count;i++){
+  const a=r(i,1)*T, q=phase(i), fade=Math.max(0,Math.min(1,q*8,(1-q)*4)),d=R*Math.sqrt(r(i,2)),s=Math.max(.3,S*(.45+r(i,3))),xx=x+Math.cos(a)*d,yy=y+Math.sin(a)*d;
+  ctx.save();ctx.fillStyle=p.color;ctx.strokeStyle=p.color;ctx.globalAlpha=A;ctx.lineWidth=Math.max(.5,s*.25);
+  switch(p.type){
+   case "explosion":{const k=1-Math.pow(1-q,2),px=x+Math.cos(a)*d*k,py=y+Math.sin(a)*d*k+R*q*q*.18;ctx.globalAlpha=A*(1-q);softDisc(ctx,px,py,s*(1+q),i%4===0?"#fff2b0":p.color,90);break;}
+   case "flame":{const px=x+(r(i,2)-.5)*R*(1-q*.6)+Math.sin(q*8+a)*R*.12,py=y-q*R*1.8;ctx.globalAlpha=A*fade;softDisc(ctx,px,py,s*(1-q*.7),i%3===0?"#ffdd72":p.color,85);break;}
+   case "focusLines":case "speedLines":{const far=Math.hypot(w,h),angle=(i+r(i,1)*.75)*T/count;ctx.lineWidth=Math.max(.5,s);if(p.type==="focusLines"){const inner=Math.min(far*.95,R+(Math.min(w,h)*.18)*(r(i,2)));line(x+Math.cos(angle)*inner,y+Math.sin(angle)*inner,x+Math.cos(angle)*far,y+Math.sin(angle)*far);}else{const py=r(i,2)*h,px=wrap(r(i,3)*w-t*w*.8,w+R);line(px,py,px-R*(.3+r(i,4)),py);}break;}
+   case "lightning":{ctx.globalAlpha=A*fade;ctx.lineWidth=Math.max(.6,s*.7);ctx.beginPath();ctx.moveTo(x+(r(i,2)-.5)*R,y-R*.65);for(let j=1;j<=7;j++)ctx.lineTo(x+(r(i,j+7)-.5)*R*.7,y-R*.65+j*R*.2);ctx.stroke();break;}
+   case "shockwave":{const z=p.loop?wrap(q+i/count,1):Math.max(0,u-i*.08);ctx.globalAlpha=A*(1-z);ctx.lineWidth=Math.max(.5,s*(1-z));if(z>0)circle(x,y,Math.max(.1,R*z),false);break;}
+   case "sparkle":case "stars":case "hearts":{ctx.translate(xx,yy-q*R*.15);ctx.globalAlpha=A*fade;ctx.rotate((r(i,4)-.5)*.6);if(p.type==="hearts"){ctx.beginPath();ctx.moveTo(0,s*.8);ctx.bezierCurveTo(-s*2,-s*.4,-s*.6,-s*1.4,0,-s*.35);ctx.bezierCurveTo(s*.6,-s*1.4,s*2,-s*.4,0,s*.8);ctx.fill();}else polygon(p.type==="stars"?10:8,s*(.6+fade*.6),p.type==="stars"?.45:.22);break;}
+   case "sweat":case "tears":{ctx.translate(x+(r(i,2)-.5)*R,y+q*R);ctx.globalAlpha=A*fade;ctx.beginPath();ctx.moveTo(0,-s);ctx.bezierCurveTo(-s*.8,0,-s*.8,s,0,s);ctx.bezierCurveTo(s*.8,s,s*.8,0,0,-s);ctx.fill();break;}
+   case "anger":{ctx.translate(xx,yy);ctx.scale(s,s);ctx.lineWidth=.13;for(let j=0;j<4;j++){ctx.save();ctx.rotate(j*Math.PI/2);ctx.beginPath();ctx.moveTo(-.85,-.16);ctx.quadraticCurveTo(-.2,-.2,-.16,-.85);ctx.stroke();ctx.restore();}break;}
+   case "gloom":{ctx.globalAlpha=A*(.5+.5*r(i,4));const px=x+(r(i,2)-.5)*R;line(px,y-R*.5,px,y+R*r(i,4)*.35);break;}
+   case "worry":{ctx.translate(xx,yy);ctx.globalAlpha=A*fade;ctx.beginPath();for(let j=0;j<=42;j++){const b=j/42*T*2,rr=s*j/42;const px=Math.cos(b)*rr,py=Math.sin(b)*rr;j?ctx.lineTo(px,py):ctx.moveTo(px,py);}ctx.stroke();break;}
+   case "aura":{const px=x+Math.cos(a)*R*(.65+r(i,2)*.35),py=y+Math.sin(a)*R*(.65+r(i,2)*.35)-q*R*.45;ctx.globalAlpha=A*fade*.6;softDisc(ctx,px,py,s*(1+q),p.color,95);break;}
+   case "confetti":{ctx.translate(x+(r(i,2)-.5)*R*2+Math.sin(q*8+a)*R*.1,y-R*.7+q*R*1.7);ctx.rotate(a+q*T);ctx.globalAlpha=A*fade;ctx.fillStyle=[p.color,"#ef7193","#75d6ff","#a9df75"][i%4];ctx.fillRect(-s*.5,-s*.25,s,Math.max(.5,s*.5*Math.abs(Math.cos(q*T+a))));break;}
+   case "crack":{ctx.lineWidth=Math.max(.5,s*.5);ctx.beginPath();ctx.moveTo(x,y);for(let j=1;j<=5;j++){const k=j/5*R*Math.min(1,u*5),b=a+(r(i,j+7)-.5)*.32;ctx.lineTo(x+Math.cos(b)*k,y+Math.sin(b)*k);}ctx.stroke();break;}
+   case "glass":{ctx.translate(x+Math.cos(a)*d*q,y+Math.sin(a)*d*q+R*q*q*.5);ctx.rotate(a+q*5);ctx.globalAlpha=A*(1-q);polygon(3,s);break;}
+   case "glitch":{ctx.globalAlpha=A*(.25+r(i,4)*.75);ctx.fillStyle=i%3===0?"#ff5499":p.color;ctx.fillRect(r(i,1)*w,r(i,2)*h,Math.max(1,r(i,3)*R),Math.max(.5,s*.5));break;}
+   case "magicCircle":{ctx.translate(x,y);ctx.rotate(t*.5);ctx.lineWidth=Math.max(.5,S);if(i===0){circle(0,0,R,false);circle(0,0,R*.82,false);}const b=i*T/count;ctx.beginPath();ctx.moveTo(Math.cos(b)*R*.82,Math.sin(b)*R*.82);ctx.lineTo(Math.cos(b+T/3)*R*.82,Math.sin(b+T/3)*R*.82);ctx.stroke();break;}
+   case "lightPillar":{const px=x+(r(i,2)-.5)*R;const g=ctx.createLinearGradient(px,y-R*2,px,y);g.addColorStop(0,p.color+"00");g.addColorStop(1,p.color);ctx.fillStyle=g;ctx.globalAlpha=A*(.2+.6*fade);ctx.fillRect(px-s*.5,y-R*2,s,R*2);break;}
+   case "blackHole":{const rad=R*(.3+.7*(1-q)),b=a+q*T*1.5;ctx.globalAlpha=A*fade;circle(x+Math.cos(b)*rad,y+Math.sin(b)*rad,s*.4);break;}
+   case "noise":{const tick=Math.floor(t*12);ctx.globalAlpha=A*(.2+.8*r(i,4));ctx.fillRect(random(p.seed,i,tick*2+8)*w,random(p.seed,i,tick*2+9)*h,s,s);break;}
+  }
+  ctx.restore();
+ }
+ ctx.restore();
+}
+
 const limits={count:[1,800,1],speed:[-2000,2000,1],wind:[-2000,2000,1],size:[0.5,80,0.5],opacity:[0,100,1],turbulence:[0,300,1],seed:[0,4294967295,1]};
 const extras={
  mist:{size:[1,600,1],density:[0,100,1],softness:[0,100,1]},
@@ -19,16 +97,16 @@ const extras={
  petals:{spin:[-720,720,5],flutter:[0,100,1]},
  fireflies:{glow:[0,100,1],blinkHz:[0,8,.05],roam:[0,500,1]}
 };
-function limitsFor(type){return {...limits,...(Object.hasOwn(extras,type)?extras[type]:{})};}
-const allLimits={...limits,...extras.mist,...extras.smoke,...extras.petals,...extras.fireflies,size:[.5,600,.5]};
-function cost(type){return type==="mist"||type==="smoke"?12:type==="fireflies"?4:1;}
+function limitsFor(type){return isEffect(type)?effectLimits(type):{...limits,...(Object.hasOwn(extras,type)?extras[type]:{})};}
+const allLimits={...limits,...extras.mist,...extras.smoke,...extras.petals,...extras.fireflies,size:[.5,600,.5],loop:[0,1,1]};
+function cost(type){if(isEffect(type))return ["explosion","flame","aura","vignette","lightPillar"].includes(type)?12:4;return type==="mist"||type==="smoke"?12:type==="fireflies"?4:1;}
 function normalize(input={},base){
  if(!input||typeof input!=="object"||Array.isArray(input))throw Error("particle は設定オブジェクトです。");
  const type=input.type===undefined?(base?.type??"snow"):input.type;if(typeof type!=="string"||!Object.hasOwn(presets,type))throw Error("粒子の種類が不正です。");
  const spec=limitsFor(type);
  for(const k of Object.keys(input))if(k!=="type"&&k!=="color"&&!Object.hasOwn(spec,k))throw Error("この種類では使えない粒子設定: "+k);
  const p={type,...presets[type],...(base?.type===type?base:{}),...input};
- for(const [k,[lo,hi]] of Object.entries(spec))if(typeof p[k]!=="number"||!Number.isFinite(p[k])||p[k]<lo||p[k]>hi||(["count","seed"].includes(k)&&!Number.isInteger(p[k])))throw Error(k+" は "+lo+"〜"+hi+" の範囲で指定してください。");
+ for(const [k,[lo,hi]] of Object.entries(spec))if(typeof p[k]!=="number"||!Number.isFinite(p[k])||p[k]<lo||p[k]>hi||(["count","seed","loop"].includes(k)&&!Number.isInteger(p[k])))throw Error(k+" は "+lo+"〜"+hi+" の範囲で指定してください。");
  if(typeof p.color!=="string"||!/^#[0-9a-f]{6}$/i.test(p.color))throw Error("color は #RRGGBB 形式です。");
  return p;
 }
@@ -57,6 +135,7 @@ function softDisc(ctx,x,y,r,color,softness){
  gradient.addColorStop(1,color+"00");ctx.fillStyle=gradient;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();
 }
 function draw(ctx,p,t,w,h,count=p.count){
+ if(isEffect(p.type))return drawEffect(ctx,p,t,w,h,Math.min(count,p.count));
  ctx.clearRect(0,0,w,h);ctx.save();ctx.fillStyle=p.color;ctx.strokeStyle=p.color;ctx.lineCap="round";
  for(let i=0;i<Math.min(count,p.count);i++){const q=sample(p,i,t,w,h);ctx.globalAlpha=q.alpha;
   if(p.type==="rain"){ctx.lineWidth=Math.max(.6,q.size);ctx.beginPath();ctx.moveTo(q.x,q.y);ctx.lineTo(q.x-q.dx*.045,q.y-q.dy*.045);ctx.stroke();}
@@ -69,5 +148,5 @@ function draw(ctx,p,t,w,h,count=p.count){
  }
  ctx.restore();
 }
-return Object.freeze({names:Object.freeze(names),limits:Object.freeze(limits),allLimits:Object.freeze(allLimits),limitsFor,cost,normalize,sample,draw});
+return Object.freeze({names:Object.freeze(names),limits:Object.freeze(limits),allLimits:Object.freeze(allLimits),limitsFor,cost,normalize,sample,draw,isEffect});
 })();
