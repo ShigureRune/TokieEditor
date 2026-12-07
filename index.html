@@ -1015,7 +1015,7 @@ async function addFiles(files,track,start){
   catch{URL.revokeObjectURL(a.url);fail.push(file.name);}
  }
  render();setPosition(start);reportYm();if(fail.length)note("読み込めなかった素材: "+fail.join("、"));
- }finally{mediaLoading--;}
+ }finally{mediaLoading--;wsAssetButtons();}
 }
 function remove(){const c=find();if(!c)return;if(groupSelection.size>1||GroupCore.locked(c)){removeGroupSelection();return;}stopClock();clips.splice(clips.indexOf(c),1);if(c.asset&&!ymDocument&&clipClipboard?.asset!==c.asset&&!groupClipboard?.some(x=>x.asset===c.asset)&&!clips.some(x=>x.asset===c.asset)){const a=assets.get(c.asset);if(a){if(activeAsset===a){pvideo.pause();pvideo.removeAttribute("src");pvideo.load();pimage.removeAttribute("src");activeAsset=null;activeClip=null;}if(a.url)URL.revokeObjectURL(a.url);assets.delete(c.asset);}}selected=null;render();show();}
 function tick(now){if(!playing)return;position+=Math.max(0,(now-last)/1000);last=now;if(position>=total()){position=total();stopClock();}updateHead();show();if(playing)raf=requestAnimationFrame(tick);}
@@ -1114,7 +1114,7 @@ function reportYm(){
  by("ymLink").disabled=!missing;by("analysisYmmp").disabled=!ymDocument;by("ymInfo").textContent=fps+"fps・"+projectWidth+"×"+projectHeight+"・"+layerCount+"レイヤー";by("wsProjectTitle").textContent=ymDocument?ymDocument.name:nativeName;refreshMediaDock();
 }
 function releaseAll(){
- pauseResult=null;pauseManual=[];groupSelection.clear();groupFocus=null;groupClipboard=null;resetAudio();resetExtraMedia();for(const el of textNodes.values())el.remove();textNodes.clear();for(const node of attachedBurnNodes.values())node.plane.remove();attachedBurnNodes.clear();for(const node of particleNodes.values())node.canvas.remove();particleNodes.clear();psdGeneration++;for(const node of psdNodes.values())node.canvas.remove();psdNodes.clear();psdSelection=null;stopClock();pvideo.pause();pvideo.removeAttribute("src");pvideo.load();pimage.removeAttribute("src");activeAsset=null;activeClip=null;
+ wsAssetSelected=null;wsAssetPage=0;wsAssetCache="";pauseResult=null;pauseManual=[];groupSelection.clear();groupFocus=null;groupClipboard=null;resetAudio();resetExtraMedia();for(const el of textNodes.values())el.remove();textNodes.clear();for(const node of attachedBurnNodes.values())node.plane.remove();attachedBurnNodes.clear();for(const node of particleNodes.values())node.canvas.remove();particleNodes.clear();psdGeneration++;for(const node of psdNodes.values())node.canvas.remove();psdNodes.clear();psdSelection=null;stopClock();pvideo.pause();pvideo.removeAttribute("src");pvideo.load();pimage.removeAttribute("src");activeAsset=null;activeClip=null;
  for(const a of assets.values())if(a.url)URL.revokeObjectURL(a.url);
  codeHistory=null;refreshCodeHistoryButtons();by("srtSave").disabled=true;
  assets.clear();clips.length=0;sceneCache.clear();clipClipboard=null;
@@ -3010,7 +3010,7 @@ let wsAssetSelected=null,wsAssetPage=0,wsAssetCache="",wsDockVisible=true,wsFocu
 function decorateClip(el,c){const label=document.createElement("span"),name=document.createElement("span");label.className="wsClipLabel";name.className="wsClipName";name.textContent=c.name||c.text||wsMediaKinds[c.kind]||"素材";label.append(wsIcon(c.kind),name);if(c.length*px>=155){const duration=document.createElement("small");duration.textContent=fmt(c.length).replace(/^00:/,"");label.append(duration);}el.append(label);}
 function refreshTransport(){const seek=by("wsTimelineSeek"),duration=total();seek.max=String(Math.max(duration,1/fps));seek.value=String(Math.min(duration,position));seek.disabled=duration<=0;by("wsTimecode").textContent=fmt(position);by("wsDuration").textContent=fmt(duration);by("wsPreviewZoom").value=by("zoom").value;seek.style.setProperty("--ws-played",Math.min(100,duration?position/duration*100:0)+"%");}
 function wsSelectedAsset(){return assets.get(wsAssetSelected);}
-function wsAssetButtons(){const a=wsSelectedAsset();by("wsAssetInsert").disabled=!a?.url||!!ymDocument||focusLocked()||position>=maxTime-1/fps||clips.length>=10000;by("wsAssetLocate").disabled=!a||!clips.some(c=>c.asset===a.id&&(!groupFocus||GroupCore.path(c).some(g=>g.id===groupFocus)));by("wsImportMedia").disabled=focusLocked();}
+function wsAssetButtons(){const a=wsSelectedAsset();by("wsAssetInsert").disabled=!a?.url||!!ymDocument||focusLocked()||nativeBusy||presetBusy||mediaLoading>0||position>=maxTime-1/fps||clips.length>=10000;by("wsAssetLocate").disabled=!a||!clips.some(c=>c.asset===a.id&&(!groupFocus||GroupCore.path(c).some(g=>g.id===groupFocus)));by("wsImportMedia").disabled=focusLocked()||nativeBusy||presetBusy||mediaLoading>0;}
 function refreshMediaDock(force=false){
  const list=by("wsAssetList"),q=by("wsAssetSearch").value.trim().toLowerCase(),kind=by("wsAssetKind").value,all=[...assets.values()],matches=all.filter(a=>(kind==="all"||a.kind===kind)&&String(a.path||a.name||"素材").toLowerCase().includes(q));
  if(!assets.has(wsAssetSelected))wsAssetSelected=null;
@@ -3044,7 +3044,7 @@ function setupProfessionalWorkspace(){
  by("wsAssetLocate").onclick=()=>{const a=wsSelectedAsset(),c=a&&clips.find(c=>c.asset===a.id&&(!groupFocus||GroupCore.path(c).some(g=>g.id===groupFocus)));if(!c)return;stopClock();select(c);setPosition(c.start);scroller.scrollLeft=Math.max(0,c.start*px-scroller.clientWidth*.35);scroller.scrollTop=Math.max(0,c.layer*rowH-rowH*2);};
  // Move the existing playback buttons, not clones, so their original handlers survive.
  for(const id of ["tlPrev","tlPlay","tlStop","tlNext","tlSource"])by("wsTransportButtons").append(by(id));
- by("tlTime").classList.add("wsTimelineTime");by("wsPreviewZoom").onchange=()=>{by("zoom").value=by("wsPreviewZoom").value;by("zoom").dispatchEvent(new Event("change"));};
+ const backToTimeline=document.createElement("button");backToTimeline.id="wsStartTimeline";backToTimeline.type="button";backToTimeline.className="tlIcon";backToTimeline.title="タイムラインを再生";backToTimeline.setAttribute("aria-label",backToTimeline.title);backToTimeline.innerHTML=playIcons.play;backToTimeline.onclick=()=>{enter();toggle();};by("tlTime").before(backToTimeline);by("tlTime").classList.add("wsTimelineTime");by("wsPreviewZoom").onchange=()=>{by("zoom").value=by("wsPreviewZoom").value;by("zoom").dispatchEvent(new Event("change"));};
  by("wsTimelineSeek").oninput=()=>{stopClock();setPosition(Number(by("wsTimelineSeek").value));};
  for(const [id,kind] of [["nativeSave","save"],["presetOpen","folder"],["pauseOpen","pause"],["tlAudioAdd","audio"],["tlEffects","particle"],["tlGroupMake","group"]]){const b=by(id);if(b.classList.contains("tlIcon"))b.replaceChildren(wsIcon(kind));else b.prepend(wsIcon(kind));}
  by("wsFocusToggle").title="プレビューの左右パネルを一時的に隠します";
