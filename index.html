@@ -111,7 +111,7 @@ body.project-mode .controls{display:none}
 </head>
 <body>
 <header class="titlebar"><span class="brand">AI Workspace</span><span class="version">EDITOR / v0.11.1</span></header>
-<nav class="menu" aria-label="素材操作"><button id="nativeNew">新規プロジェクト</button><button id="nativeOpen">プロジェクトを開く</button><input id="nativeFile" type="file" accept=".aiw,.json" hidden><button id="nativeSave">プロジェクトを保存</button><button id="presetOpen">プリセット</button><span id="presetModeBar" hidden><strong id="presetModeName"></strong> <button id="presetSaveEdit">保存して本編へ</button><button id="presetCancelEdit">破棄して本編へ</button></span><button id="ymOpen">YMMP互換読み込み</button><input id="ymFile" type="file" accept=".ymmp,.json" hidden><button id="ymSave" disabled>互換YMMP書き出し</button><button id="srtSave" title="現在のシーンの字幕をSRT形式で保存" disabled>SRTを書き出す</button><button id="ymLink" disabled>素材を再リンク</button><input id="ymAssets" type="file" accept="video/*,image/*,.psd" multiple hidden><select id="ymScene" aria-label="シーン" hidden></select><button id="codeOpen" disabled>コードで一括編集</button><button id="analysisOpen">AI分析・引き継ぎ</button><button id="benchOpen">環境ベンチマーク</button><button id="fontOpen">フォント管理</button><span id="fontSummary" class="version" aria-live="polite"></span><button id="open">素材を開く</button><button id="clear" disabled>閉じる</button><input type="file" id="file" accept="video/*,image/*,.mp4,.webm,.mov,.m4v,.mkv,.avi,.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp" hidden><span class="version">ローカル素材のみ・アップロードなし</span></nav>
+<nav class="menu" aria-label="素材操作"><button id="nativeNew">新規プロジェクト</button><button id="nativeOpen">プロジェクトを開く</button><input id="nativeFile" type="file" accept=".aiw,.json" hidden><button id="nativeSave">プロジェクトを保存</button><button id="presetOpen">プリセット</button><button id="pauseOpen">間・無音解析</button><span id="presetModeBar" hidden><strong id="presetModeName"></strong> <button id="presetSaveEdit">保存して本編へ</button><button id="presetCancelEdit">破棄して本編へ</button></span><button id="ymOpen">YMMP互換読み込み</button><input id="ymFile" type="file" accept=".ymmp,.json" hidden><button id="ymSave" disabled>互換YMMP書き出し</button><button id="srtSave" title="現在のシーンの字幕をSRT形式で保存" disabled>SRTを書き出す</button><button id="ymLink" disabled>素材を再リンク</button><input id="ymAssets" type="file" accept="video/*,image/*,.psd" multiple hidden><select id="ymScene" aria-label="シーン" hidden></select><button id="codeOpen" disabled>コードで一括編集</button><button id="analysisOpen">AI分析・引き継ぎ</button><button id="benchOpen">環境ベンチマーク</button><button id="fontOpen">フォント管理</button><span id="fontSummary" class="version" aria-live="polite"></span><button id="open">素材を開く</button><button id="clear" disabled>閉じる</button><input type="file" id="file" accept="video/*,image/*,.mp4,.webm,.mov,.m4v,.mkv,.avi,.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp" hidden><span class="version">ローカル素材のみ・アップロードなし</span></nav>
 <dialog id="benchDialog" class="codeDialog" aria-labelledby="benchTitle" style="overflow:auto">
 <div class="codeHead"><strong id="benchTitle">Environment Benchmark / v0.8.0</strong><button id="benchClose">閉じる</button></div>
 <div class="codeBody">
@@ -201,6 +201,7 @@ body.project-mode .controls{display:none}
 <script src="engine/environment-particles.js"></script>
 <script src="engine/subtitle-effects.js"></script>
 <script src="engine/preset-core.js"></script>
+<script src="engine/pause-analysis.js"></script>
 <script id="presetStandardData" type="application/json">[{"schema":"ai-workspace-preset/1","id":"normal","name":"通常","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"通常","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"still"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"laugh","name":"笑い","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"笑い","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"laugh"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"big_laugh","name":"爆笑","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"爆笑","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"big_laugh"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"surprise","name":"驚き","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"驚き","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"surprise"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"anger","name":"怒り","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"怒り","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"tsukkomi"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"sad","name":"悲しみ","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"悲しみ","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"sink"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"fear","name":"恐怖","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"恐怖","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"fear"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"despair","name":"絶望","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"絶望","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"mono"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"void","name":"虚無","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"虚無","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"void"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"confusion","name":"困惑","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"困惑","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"confusion"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"explain","name":"説明","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"説明","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"softIn"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"happy","name":"喜び","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"喜び","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"happy"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"whisper","name":"小声","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"小声","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"whisper"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"fed_up","name":"呆れ","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"呆れ","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"drain"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"panic","name":"焦り","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"焦り","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"rattle"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"confidence","name":"自信","category":"感情","target":"selection","project":{"schema":"ai-workspace-project/1","name":"自信","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"サンプル字幕","name":"サンプル字幕","asset":null,"start":0,"length":4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{},"animation":{},"effects":{"subtitle":{"preset":"flip"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"ending","name":"エンディング","category":"エンディング","target":"timeline","project":{"schema":"ai-workspace-project/1","name":"エンディング","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"ご視聴ありがとうございました！","name":"ご視聴ありがとうございました！","asset":null,"start":0,"length":20,"offset":0,"fadeIn":0,"fadeOut":0,"layer":2,"props":{"y":-400,"fontSize":72},"animation":{},"effects":{}},{"id":2,"kind":"text","text":"おすすめ動画　　　　　関連動画","name":"おすすめ動画　　　　　関連動画","asset":null,"start":0,"length":20,"offset":0,"fadeIn":0,"fadeOut":0,"layer":2,"props":{"y":100,"fontSize":52},"animation":{},"effects":{}},{"id":3,"kind":"text","text":"チャンネル登録もよろしくお願いします！","name":"チャンネル登録もよろしくお願いします！","asset":null,"start":0,"length":20,"offset":0,"fadeIn":0,"fadeOut":0,"layer":3,"props":{"y":420,"fontSize":54},"animation":{},"effects":{}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"opening","name":"オープニング","category":"オープニング","target":"timeline","project":{"schema":"ai-workspace-project/1","name":"オープニング","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"実況スタート！","name":"実況スタート！","asset":null,"start":0,"length":3,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{"y":0},"animation":{},"effects":{"subtitle":{"preset":"impact"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"transition","name":"場面転換","category":"場面転換","target":"timeline","project":{"schema":"ai-workspace-project/1","name":"場面転換","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"次の場面へ","name":"次の場面へ","asset":null,"start":0,"length":1.5,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{"y":0},"animation":{},"effects":{"subtitle":{"preset":"softIn"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"intro","name":"登場","category":"素材演出","target":"selection","project":{"schema":"ai-workspace-project/1","name":"登場","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"登場！","name":"登場！","asset":null,"start":0,"length":2,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{"y":0},"animation":{},"effects":{"subtitle":{"preset":"bounce"}}}]},"files":{}},{"schema":"ai-workspace-preset/1","id":"outro","name":"退場","category":"素材演出","target":"selection","project":{"schema":"ai-workspace-project/1","name":"退場","fps":60,"width":1920,"height":1080,"layerCount":6,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"またね！","name":"またね！","asset":null,"start":0,"length":2,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{"y":0},"animation":{},"effects":{"subtitle":{"preset":"drain"}}}]},"files":{}}]</script>
 <script>
 "use strict";
@@ -1101,7 +1102,7 @@ function reportYm(){
  by("ymLink").disabled=!missing;by("analysisYmmp").disabled=!ymDocument;by("ymInfo").textContent=fps+"fps・"+projectWidth+"×"+projectHeight+"・"+layerCount+"レイヤー";
 }
 function releaseAll(){
- resetAudio();resetExtraMedia();for(const el of textNodes.values())el.remove();textNodes.clear();for(const node of attachedBurnNodes.values())node.plane.remove();attachedBurnNodes.clear();for(const node of particleNodes.values())node.canvas.remove();particleNodes.clear();psdGeneration++;for(const node of psdNodes.values())node.canvas.remove();psdNodes.clear();psdSelection=null;stopClock();pvideo.pause();pvideo.removeAttribute("src");pvideo.load();pimage.removeAttribute("src");activeAsset=null;activeClip=null;
+ pauseResult=null;pauseManual=[];resetAudio();resetExtraMedia();for(const el of textNodes.values())el.remove();textNodes.clear();for(const node of attachedBurnNodes.values())node.plane.remove();attachedBurnNodes.clear();for(const node of particleNodes.values())node.canvas.remove();particleNodes.clear();psdGeneration++;for(const node of psdNodes.values())node.canvas.remove();psdNodes.clear();psdSelection=null;stopClock();pvideo.pause();pvideo.removeAttribute("src");pvideo.load();pimage.removeAttribute("src");activeAsset=null;activeClip=null;
  for(const a of assets.values())if(a.url)URL.revokeObjectURL(a.url);
  codeHistory=null;refreshCodeHistoryButtons();by("srtSave").disabled=true;
  assets.clear();clips.length=0;sceneCache.clear();clipClipboard=null;
@@ -1555,6 +1556,7 @@ function sameCodeClipOrder(ids){return clips.length===ids.length&&clips.every((c
 function refreshCodeHistoryButtons(){const active=codeHistory?.sceneIndex===sceneIndex;by("codeUndo").disabled=!(active&&codeHistory?.undo);by("codeRedo").disabled=!(active&&codeHistory?.redo);}
 function applyCodeHistory(direction){motionClipId=null;
  const history=codeHistory,entry=history?.[direction];if(!history||!entry)return;
+ if(entry.pauseCut){applyPauseHistory(direction,entry);return;}
  const undo=direction==="undo",expectedIds=undo?entry.afterIds:entry.beforeIds,expectedLayerCount=undo?entry.afterLayerCount:entry.beforeLayerCount,expectedStates=undo?entry.after:entry.before;
  try{
   if(history.sceneIndex!==sceneIndex)throw Error("履歴を作成したシーンを開いてください。");
@@ -2689,6 +2691,114 @@ by("presetInsert").onclick=()=>presetTask(async()=>{
  clips.push(...plan.items);id=plan.maxId;layerCount=plan.layerCount;selected=plan.items[0]?.id??selected;
  codeHistory={sceneIndex,undo:{before,after:before.map(({clip})=>({clip,state:snapshotCodeClip(clip)})),added:plan.items.map(clip=>({clip,state:snapshotCodeClip(clip)})),beforeIds,afterIds:clips.map(c=>c.id),beforeLayerCount,afterLayerCount:layerCount,beforeSelected,beforeLayer,afterSelected:selected,afterLayer:layer},redo:null};
  enter();render();setPosition(plan.at);refreshCodeHistoryButtons();reportYm();pd.close();presetStatus("挿入完了: "+r.manifest.name);
+});
+
+
+
+/* Review-first pause editing. No uploads: Web Audio decodes the selected local source. */
+let pauseResult=null,pauseManual=[],pauseBusy=false;
+const pauseDialog=document.createElement("dialog");
+pauseDialog.id="pauseDialog";pauseDialog.style.cssText="width:min(950px,95vw);max-height:88vh;overflow:auto;background:#252525;color:#eee;border:1px solid #555";
+pauseDialog.innerHTML='<h2>間・無音解析</h2><p id="pauseSource"></p><div style="display:flex;gap:8px;flex-wrap:wrap"><label>閾値 dBFS <input id="pauseThreshold" type="number" min="-80" max="-10" value="-42" style="width:70px"></label><label>最短無音 秒 <input id="pauseMinimum" type="number" min=".2" max="10" step=".1" value="1.5" style="width:70px"></label><label>余白 秒 <input id="pauseMargin" type="number" min="0" max="2" step=".1" value=".4" style="width:70px"></label><label>余韻 秒 <input id="pauseTail" type="number" min="0" max="5" step=".1" value="2" style="width:70px"></label><label>溜め 秒 <input id="pauseLead" type="number" min="0" max="3" step=".05" value=".45" style="width:70px"></label></div><p><label><input id="pauseEmotion" type="checkbox" checked>感情・演出を保護</label> <label><input id="pauseText" type="checkbox" checked>字幕を保護</label> <label><input id="pauseEdits" type="checkbox" checked>映像アイテムの編集点を保護</label></p><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="pauseAnalyze">選択音源を解析</button><button id="pauseReclassify">再分類</button><label>保護開始秒 <input id="pauseProtectStart" type="number" step=".01" min="0" style="width:80px"></label><label>終了秒 <input id="pauseProtectEnd" type="number" step=".01" min="0" style="width:80px"></label><button id="pauseProtect">保護区間追加</button><button id="pauseClearProtect">手動保護を解除</button></div><p id="pauseStatus" role="status"></p><canvas id="pauseWave" width="900" height="135" style="width:100%;background:#17191e;cursor:pointer"></canvas><p style="font-size:12px">赤：無音候補　緑：余白　紫：余韻　黄：溜め　青：保護　灰：要確認。選択音源のみを解析します。内容や映像内の動きは認識しません。</p><div style="display:flex;gap:6px;flex-wrap:wrap"><button id="pauseSelect">無音候補を選択</button><button id="pauseDeselect">全解除</button><span id="pauseSummary"></span></div><div id="pauseRows" style="max-height:36vh;overflow:auto"></div><div style="display:flex;gap:8px;margin-top:12px"><button id="pauseApply">選択した区間を全レイヤーからリップルカット</button><button id="pauseUndo">取り消し</button><button id="pauseRedo">やり直し</button><button id="pauseClose">閉じる</button></div>';
+document.body.append(pauseDialog);
+const pauseColors={silence:"#c9686a",margin:"#67ad91",tail:"#9f82d4",lead:"#d2ae59",intent:"#629ed4",review:"#9b9ba5"};
+function pauseStatus(s){by("pauseStatus").textContent=s;note(s);}
+function pauseSource(){const c=find();return c&&["audio","video"].includes(c.kind)&&assets.get(c.asset)?.url?c:null;}
+function pauseSettings(){const num=id=>by(id).value.trim()===""?NaN:Number(by(id).value);return PauseAnalysis.settings({threshold:num("pauseThreshold"),minSilence:num("pauseMinimum"),margin:num("pauseMargin"),tail:num("pauseTail"),lead:num("pauseLead"),protectEmotion:by("pauseEmotion").checked,protectText:by("pauseText").checked,protectEdits:by("pauseEdits").checked});}
+function pauseSignature(){return JSON.stringify({fps,sceneIndex,items:clips.map(c=>[snapshotCodeClip(c),c.ymAnim||{},c.asset?assets.get(c.asset)?.url:null])});}
+function pauseFresh(){return !!pauseResult&&pauseResult.signature===pauseSignature();}
+function pauseControls(){
+ const valid=pauseFresh(),checked=valid?pauseResult.rows.filter(r=>r.checked):[];
+ by("pauseSource").textContent=pauseResult?"解析音源: "+pauseResult.name+" / "+fmt(pauseResult.source.start)+" – "+fmt(pauseResult.source.start+pauseResult.source.length):"タイムラインで動画または音声アイテムを選択してください。";
+ for(const k of ["pauseReclassify","pauseProtect","pauseSelect","pauseDeselect"])by(k).disabled=!valid||pauseBusy;
+ by("pauseClearProtect").disabled=!valid||pauseBusy||!pauseManual.length;
+ by("pauseAnalyze").disabled=!pauseSource()||pauseBusy;
+ by("pauseApply").disabled=!valid||!checked.length||pauseBusy;
+ by("pauseUndo").disabled=!codeHistory?.undo?.pauseCut||pauseBusy;by("pauseRedo").disabled=!codeHistory?.redo?.pauseCut||pauseBusy;
+ by("pauseSummary").textContent="選択 "+checked.length+"区間 / "+PauseAnalysis.ranges(checked,fps).reduce((n,r)=>n+r.end-r.start,0).toFixed(2)+"秒";
+}
+function drawPauseWave(){
+ const canvas=by("pauseWave"),ctx=canvas.getContext("2d"),w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);
+ if(!pauseResult)return;
+ const {source,frames,rows}=pauseResult,dur=source.length;
+ for(const r of rows){ctx.fillStyle=pauseColors[r.type];ctx.globalAlpha=r.checked?.55:.25;ctx.fillRect((r.start-source.start)/dur*w,0,(r.end-r.start)/dur*w,h);ctx.globalAlpha=1;}
+ ctx.strokeStyle="#c3d7e5";ctx.beginPath();
+ for(let x=0;x<w;x++){const a=Math.floor(x/w*frames.length),b=Math.max(a+1,Math.ceil((x+1)/w*frames.length));let peak=-120;for(let i=a;i<Math.min(b,frames.length);i++)peak=Math.max(peak,frames[i].peak);const amp=Math.max(1,Math.pow(10,peak/20)*(h/2-5));ctx.moveTo(x,h/2-amp);ctx.lineTo(x,h/2+amp);}
+ ctx.stroke();
+}
+function renderPauseRows(){
+ const list=by("pauseRows");list.replaceChildren();if(!pauseResult){drawPauseWave();pauseControls();return;}
+ const rows=pauseResult.rows;
+ for(const r of rows){
+  const line=document.createElement("div");line.style.cssText="display:flex;align-items:center;gap:8px;padding:5px;border-bottom:1px solid #555;flex-wrap:wrap";
+  const cb=document.createElement("input");cb.type="checkbox";cb.checked=!!r.checked;cb.disabled=r.type!=="silence"&&r.type!=="margin"&&r.type!=="review";
+  cb.onchange=()=>{r.checked=cb.checked;drawPauseWave();pauseControls();};line.append(cb);
+  const seek=document.createElement("button");seek.textContent=fmt(r.start)+" – "+fmt(r.end);seek.onclick=()=>{stopClock();setPosition(r.start);};line.append(seek);
+  const tag=document.createElement("select");for(const [k,n] of Object.entries(PauseAnalysis.names)){const o=document.createElement("option");o.value=k;o.textContent=n;tag.append(o);}tag.value=r.type;tag.disabled=r.reason==="手動保護";
+  tag.onchange=()=>{r.type=tag.value;r.reason="手動分類";r.checked=false;renderPauseRows();};line.append(tag);
+  const reason=document.createElement("span");reason.textContent=r.reason+" / "+(r.end-r.start).toFixed(2)+"秒";reason.style.fontSize="12px";line.append(reason);list.append(line);
+ }
+ drawPauseWave();pauseControls();
+}
+function reclassifyPause(){
+ if(!pauseFresh())throw Error("タイムラインが変わったため再解析してください。");
+ const p=pauseSettings(),r=pauseResult;
+ r.rows=PauseAnalysis.classify(r.frames,r.source,p,PauseAnalysis.context(clips,r.source,p,pauseManual)).map(x=>({...x,checked:false}));
+ // All clips that cannot safely be split remain protected, even when semantic guard is off.
+ for(const row of r.rows){
+  if(row.type!=="silence"&&row.type!=="margin"&&row.type!=="review")continue;
+  const hit=clips.find(c=>c.start<row.end-1e-8&&c.start+c.length>row.start+1e-8&&(c.kind==="text"||c.kind==="particle"||c.fadeIn||c.fadeOut||Object.keys(c.workspaceEffects||{}).length||Object.keys(c.workspaceAnimation||{}).length||Object.keys(c.ymAnim||{}).length));
+  if(hit){row.type="intent";row.reason="安全保護: "+(hit.name||hit.text||hit.id);}
+ }
+ if(r.rows.length>4000)throw Error("候補が多すぎます。短い音源を選択してください。");
+ renderPauseRows();pauseStatus(r.rows.length+"区間を分類しました。チェックは初期状態で全解除。");
+}
+async function analyzePause(){
+ if(pauseBusy||nativeBusy||presetBusy||mediaLoading)return;
+ const c=pauseSource();if(!c)throw Error("動画または音声を選択してください。");
+ if(c.length>3600)throw Error("選択区間は1時間以内にしてください。");
+ const source={id:c.id,start:c.start,length:c.length,offset:c.offset||0},a=assets.get(c.asset),signature=pauseSignature();
+ pauseBusy=true;stopClock();pauseControls();let ctx;
+ try{
+  pauseStatus("選択音源の波形を解析中…");
+  const blob=a.file||await(await fetch(a.url)).blob();if(blob.size>256*1024*1024)throw Error("素材は256MiB以内です。長い録画は音声だけ抽出してください。");
+  const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)throw Error("Web Audio非対応");
+  ctx=new Audio({sampleRate:16000});const buffer=await ctx.decodeAudioData(await blob.arrayBuffer());
+  if(buffer.duration+0.05<source.offset+source.length)throw Error("音源の範囲が不足しています。");
+  const channels=Array.from({length:buffer.numberOfChannels},(_,i)=>buffer.getChannelData(i));
+  const frames=PauseAnalysis.features(channels,buffer.sampleRate,source.offset,source.length);
+  if(signature!==pauseSignature())throw Error("編集中にタイムラインが変更されました。再解析してください。");
+  if(!pauseResult||pauseResult.signature!==signature||pauseResult.source.id!==source.id)pauseManual=[];
+  pauseResult={signature,source,frames,rows:[],name:c.name||c.text};reclassifyPause();
+ }finally{if(ctx)await ctx.close().catch(()=>{});pauseBusy=false;pauseControls();}
+}
+function pauseAction(fn){return async()=>{try{await fn();}catch(e){pauseStatus("解析: "+e.message);pauseControls();}};}
+by("pauseOpen").onclick=()=>{if(ymDocument||presetEdit||presetBusy||nativeBusy||mediaLoading){note("AIW本編で利用できます。");return;}stopClock();if(!pauseFresh()){pauseResult=null;pauseManual=[];}renderPauseRows();pauseDialog.showModal();};
+by("pauseClose").onclick=()=>{if(!pauseBusy)pauseDialog.close();};pauseDialog.addEventListener("cancel",e=>{if(pauseBusy)e.preventDefault();});
+by("pauseAnalyze").onclick=pauseAction(analyzePause);by("pauseReclassify").onclick=pauseAction(reclassifyPause);
+by("pauseProtect").onclick=pauseAction(()=>{if(!pauseFresh())throw Error("再解析してください。");const a=Number(by("pauseProtectStart").value),b=Number(by("pauseProtectEnd").value);if(!by("pauseProtectStart").value||!by("pauseProtectEnd").value||!Number.isFinite(a)||!Number.isFinite(b)||a<0||b<=a||b>total())throw Error("保護範囲が不正です。");pauseManual.push({start:a,end:b});reclassifyPause();});
+by("pauseClearProtect").onclick=pauseAction(()=>{pauseManual=[];reclassifyPause();});
+by("pauseWave").onclick=e=>{if(!pauseResult)return;const r=e.currentTarget.getBoundingClientRect();stopClock();setPosition(pauseResult.source.start+bounded((e.clientX-r.left)/r.width,0,1)*pauseResult.source.length);};
+by("pauseSelect").onclick=()=>{if(!pauseFresh())return;for(const r of pauseResult.rows)r.checked=r.type==="silence";renderPauseRows();};
+by("pauseDeselect").onclick=()=>{if(!pauseFresh())return;for(const r of pauseResult.rows)r.checked=false;renderPauseRows();};
+function pauseSnapshot(){return {items:clips.map(c=>({clip:c,state:snapshotCodeClip(c)})),position,selected,layer};}
+function pauseMatches(s){return clips.length===s.items.length&&s.items.every((x,i)=>clips[i]===x.clip&&sameCodeClip(x.clip,x.state)&&(!x.clip.asset||assets.has(x.clip.asset)));}
+function installPauseSnapshot(s){stopClock();for(const x of s.items)restoreCodeClip(x.clip,x.state);clips.splice(0,clips.length,...s.items.map(x=>x.clip));selected=s.selected;layer=s.layer;activeClip=null;motionClipId=null;render();setPosition(Math.min(s.position,total()));select(find());reportYm();}
+function applyPauseHistory(direction,entry){
+ try{const undo=direction==="undo",current=undo?entry.after:entry.before;if(!pauseMatches(current))throw Error("編集後の状態が変わったため履歴操作を中止しました。");const target=undo?entry.before:entry.after;if(target.items.some(x=>x.clip.asset&&!assets.has(x.clip.asset)))throw Error("素材が失われています。");installPauseSnapshot(target);codeHistory.undo=undo?null:entry;codeHistory.redo=undo?entry:null;pauseResult=null;pauseManual=[];refreshCodeHistoryButtons();renderPauseRows();pauseStatus(undo?"カットを取り消しました。":"カットをやり直しました。");}catch(e){pauseStatus(e.message);}
+}
+by("pauseUndo").onclick=()=>applyCodeHistory("undo");by("pauseRedo").onclick=()=>applyCodeHistory("redo");
+by("pauseApply").onclick=pauseAction(()=>{
+ if(!pauseFresh()||ymDocument||presetEdit)throw Error("タイムラインが変わったため再解析してください。");
+ const rows=pauseResult.rows.filter(r=>r.checked&&["silence","margin","review"].includes(r.type));
+ if(rows.some(r=>pauseManual.some(g=>r.start<g.end&&r.end>g.start)))throw Error("手動保護範囲と重なっています。");
+ const plan=PauseAnalysis.plan(clips,rows,{fps,nextId:id,maxTime});
+ if(!confirm(plan.cuts.length+"区間、合計"+plan.removed.toFixed(2)+"秒を全レイヤーから削除して詰めます。元ファイルは変更しません。続けますか？"))return;
+ const before=pauseSnapshot();stopClock();
+ // Build independent clip objects; original objects and assets stay available for undo.
+ const next=plan.items.map(c=>cloneItem(c));clips.splice(0,clips.length,...next);id=plan.maxId;selected=next.find(c=>c.id===selected)?.id??null;activeClip=null;motionClipId=null;position=Math.min(position,total());
+ const after=pauseSnapshot(),entry={pauseCut:true,before,after};codeHistory={sceneIndex,undo:entry,redo:null};
+ pauseResult=null;pauseManual=[];render();setPosition(position);select(find());reportYm();refreshCodeHistoryButtons();renderPauseRows();pauseStatus(plan.removed.toFixed(2)+"秒をカットしました。取り消し可能です。");
 });
 
 </script>
