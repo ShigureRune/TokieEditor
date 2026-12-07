@@ -243,6 +243,103 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
     } catch (error) { status(error.message); }
   };
 
+  const events = globalThis.AssistEvents;
+  let activeRule = null, eventResults = [];
+  const conditionControls = [];
+
+  function setRegionOptions(select) {
+    for (const [key, label] of Object.entries(events.labels)) select.append(new Option(label, key));
+  }
+  setRegionOptions(el("RegionPreset"));
+  el("RegionPreset").onchange = () => {
+    const values = events.regions[el("RegionPreset").value];
+    regionKeys.forEach((key, i) => { el(key).value = values[i]; });
+  };
+
+  function addCondition(condition = { field: "visual.change", threshold: 40, not: false }) {
+    if (conditionControls.length >= 8) { status("検索条件は8件まで追加できます。"); return; }
+    const group = document.createElement("fieldset"), field = document.createElement("select");
+    const threshold = document.createElement("input"), query = document.createElement("input");
+    const region = document.createElement("select"), invert = document.createElement("input");
+    const not = document.createElement("label");
+    for (const [key, label] of Object.entries(events.fields)) field.append(new Option(label, key));
+    setRegionOptions(region);
+    field.value = condition.field;
+    field.setAttribute("aria-label", "条件の特徴量");
+    threshold.type = "number";
+    threshold.min = 0;
+    threshold.max = 100;
+    threshold.value = condition.threshold ?? 40;
+    threshold.setAttribute("aria-label", "以上のしきい値 (%)");
+    query.value = condition.query ?? "";
+    query.placeholder = "含まれる文字列";
+    query.setAttribute("aria-label", "条件の検索語");
+    region.value = condition.region ?? "entire";
+    region.setAttribute("aria-label", "文字領域");
+    invert.type = "checkbox";
+    invert.checked = condition.not;
+    not.append(invert, "NOT");
+    const controls = { field, threshold, query, region, invert };
+    group.append(field, threshold, query, region, not, button("条件を削除", () => {
+      const index = conditionControls.indexOf(controls);
+      conditionControls.splice(index, 1);
+      group.remove();
+    }));
+    conditionControls.push(controls);
+    el("Conditions").append(group);
+    field.onchange = () => {
+      const text = field.value.endsWith(".text");
+      threshold.hidden = text;
+      query.hidden = !text;
+      region.hidden = field.value !== "ocr.text";
+    };
+    field.onchange();
+  }
+
+  function readRule() {
+    return events.validate({ mode: el("EventMode").value, window: el("EventWindow").valueAsNumber,
+      conditions: conditionControls.map(control => ({ field: control.field.value, threshold: control.threshold.valueAsNumber,
+        query: control.query.value, region: control.region.value, not: control.invert.checked })) });
+  }
+
+  function applyRule(rule) {
+    activeRule = rule;
+    eventResults = [];
+    el("Events").replaceChildren();
+    conditionControls.length = 0;
+    el("Conditions").replaceChildren();
+    el("EventMode").value = rule?.mode ?? "all";
+    el("EventWindow").value = rule?.window ?? 3;
+    if (rule) rule.conditions.forEach(addCondition);
+    else addCondition();
+  }
+
+  addCondition();
+  el("ConditionAdd").onclick = () => addCondition();
+  el("EventRun").onclick = () => {
+    try {
+      if (!results.length) throw new Error("条件検索には解析結果が必要です。");
+      const rule = readRule(), options = scoreSettings().candidates;
+      const groups = results.map(result => events.evaluate(result, rule, options));
+      activeRule = rule;
+      eventResults = groups;
+      el("Events").replaceChildren();
+      for (const [index, result] of results.entries()) {
+        const hits = groups[index], group = document.createElement("details"), summary = document.createElement("summary");
+        summary.textContent = result.name + " " + hits.length + "件";
+        const list = document.createElement("ol");
+        for (const hit of hits) {
+          const row = document.createElement("li");
+          row.append(hit.start.toFixed(2) + "–" + hit.end.toFixed(2) + "秒");
+          if (runtime.has(result)) row.append(button("確認", () => selectCandidate(result, hit)));
+          list.append(row);
+        }
+        group.append(summary, list);
+        el("Events").append(group);
+      }
+    } catch (error) { status(error.message); }
+  };
+
   function renderTranscript(result) {
     const transcript = globalThis.AssistTranscript;
     const source = runtime.get(result)?.source;
@@ -583,14 +680,14 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
   el("SettingsSave").onclick = () => {
     if (!form.reportValidity()) return;
     try {
-      download(JSON.stringify({ manifest: model.manifest(), settings: readSettings(), scoring: scoreSettings() }, null, 2), "assist-settings.json");
+      download(JSON.stringify({ manifest: model.manifest(), settings: readSettings(), scoring: scoreSettings(), eventRule: activeRule }, null, 2), "assist-settings.json");
     } catch (error) { status(error.message); }
   };
   el("Export").onclick = () => {
     try {
       const config = scoreSettings();
       const data = { manifest: model.manifest(), settings: lastConfig, scoring: config,
-        features: results, references: referenceSamples, patterns: patternMatches, evaluation: results.map(result => scoring.evaluate(result, config)) };
+        features: results, references: referenceSamples, patterns: patternMatches, eventRule: activeRule, events: eventResults, evaluation: results.map(result => scoring.evaluate(result, config)) };
       download(JSON.stringify(data), "assist-analysis.json");
     } catch (error) { status(error.message); }
   };
@@ -601,17 +698,18 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
     const json = (path, value) => [prefix + path, JSON.stringify(value)];
     const entries = [
       json("manifest.json", manifest),
-      json("settings.json", { manifest, settings: lastConfig, scoring: config }),
+      json("settings.json", { manifest, settings: lastConfig, scoring: config, eventRule: activeRule }),
       json("summary.json", results.map(({ rows, tracks, transcript, ...metadata }) => ({ ...metadata, sampleCount: rows.length }))),
       json("candidates.json", evaluation.map(result => result.candidates)),
       json("analysis/visual.json", results.map(result => result.rows.map(row => ({ time: row.time, visual: row.visual })))),
       json("references/samples.json", referenceSamples),
       json("analysis/patterns.json", patternMatches),
+      json("analysis/events.json", { rule: activeRule, events: eventResults }),
       json("analysis/audio.json", results.map(result => result.rows.map(row => ({ time: row.time, audio: row.audio })))),
       json("analysis/transcript.json", results.map(({ transcript }) => transcript)),
       json("analysis/ocr.json", results.map(({ tracks }) => tracks)),
       json("analysis/scores.json", evaluation.map(({ weights, scores }) => ({ weights, scores }))),
-      json("analysis/session.json", { manifest, settings: lastConfig, scoring: config, features: results, references: referenceSamples }),
+      json("analysis/session.json", { manifest, settings: lastConfig, scoring: config, features: results, references: referenceSamples, eventRule: activeRule }),
       [prefix + "README.md", "# 統合アシスト解析\n\nanalysis/session.jsonを読み込むと特徴量と設定を復元できます。frames/には定点撮影のサムネイルを格納しています。\n"],
     ];
     const frameIndex = [];
@@ -638,6 +736,8 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
       const config = model.settings(data.settings), options = model.scoring(data.scoring);
       const features = data.features === undefined ? null : model.importResults(data.features);
       const references = patterns.load(data.references ?? []);
+      const rule = data.eventRule == null ? null : events.validate(data.eventRule);
+      applyRule(rule);
       applySettings(config);
       applyScoring(options);
       if (features) {
@@ -729,6 +829,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
       clearFrameView();
       picks = [];
       runtime = nextRuntime;
+      applyRule(activeRule);
       refreshReferences();
       results = next;
       lastConfig = config;

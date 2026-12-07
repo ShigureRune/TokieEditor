@@ -123,6 +123,7 @@ body.project-mode .controls{display:none}
 <label>終了（秒） <input id="assistEnd" type="number" min="0" max="86400" step="any" placeholder="素材・アイテムの末尾"></label>
 <label>取得間隔（秒） <input id="assistInterval" type="number" min="0.1" max="3600" step="any" value="1" required></label>
 <details><summary>解析領域（左上原点、0〜1）</summary>
+<label>Minecraft領域例 <select id="assistRegionPreset" aria-label="Minecraft領域例"></select></label>
 <label>X <input id="assistX" type="number" min="0" max="1" step="any" value="0" required></label>
 <label>Y <input id="assistY" type="number" min="0" max="1" step="any" value="0" required></label>
 <label>幅 <input id="assistWidth" type="number" min="0.01" max="1" step="any" value="1" required></label>
@@ -186,6 +187,14 @@ body.project-mode .controls{display:none}
 <label>最低一致率 (%) <input id="assistPatternMinimum" type="number" min="0" max="100" value="85"></label>
 <button id="assistPatternRun" type="button">登録サンプルで検索</button>
 <div id="assistPatterns"></div>
+</details>
+<details id="assistEventTools"><summary>条件検索・複合イベント</summary>
+<label>条件の結合方式 <select id="assistEventMode"><option value="all">AND / 同じ時間窓</option><option value="any">OR</option><option value="sequence">上から発生順</option></select></label>
+<label>最初から最後までの上限（秒） <input id="assistEventWindow" type="number" min="0" max="3600" step="any" value="3"></label>
+<div id="assistConditions"></div>
+<button id="assistConditionAdd" type="button">条件を追加</button>
+<button id="assistEventRun" type="button">条件で検索</button>
+<div id="assistEvents"></div>
 </details>
 <div id="assistResults"></div>
 </div>
@@ -285,6 +294,7 @@ body.project-mode .controls{display:none}
 <script src="engine/assist/segments.js"></script>
 <script src="engine/assist/transcript.js"></script>
 <script src="engine/assist/patterns.js"></script>
+<script src="engine/assist/events.js"></script>
 <script src="engine/assist/panel.js"></script>
 <script>
 "use strict";
