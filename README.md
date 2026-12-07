@@ -8,7 +8,22 @@
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/YMM4-AI-Workspace/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/YMM4-AI-Workspace/)
 
-## 3D破砕・演出プリセット（開発版）
+## 砕け散り / 粒子化の分離（開発版）
+
+種類選択を「環境」「演出」「砕け散り」「粒子化」「旧互換」に分けました。砕け散りは8種類の3D破砕と従来のひび割れ・ガラス破砕、粒子化は独立した点・煙・四角形の6種類です。両方を別のタイムラインアイテムとして重ねられます。
+
+| 粒子化 | JSON type |
+| --- | --- |
+| 光 | dissolveLight |
+| 灰 | dissolveAsh |
+| 砂 | dissolveSand |
+| 煙 | dissolveSmoke |
+| デジタル | dissolveDigital |
+| 再集合 | dissolveRebuild |
+
+粒子化専用設定: sourceWidth/sourceHeight（1080p基準の発生範囲px）、direction（0=上から、1=下から、2=左から、3=右から、4=ランダム）、stagger（発生時間差%）、風・重力・奥行き・揺らぎ・発光。ヒビ時間・破片形状・回転は破砕専用です。旧 shatterLight / shatterAsh は「旧互換」に残し、保存済み設定と挙動を維持します。粒子化は独立した発生範囲から描画され、素材画像の色・輪郭をサンプリングする処理は未実装です。
+
+## 3D破砕・演出プリセット（開発版・旧互換を含む）
 
 タイムラインの演出パーティクルを追加し、種類を「3D破砕」から選択して適用します。従来のガラス破砕・ひび割れは変更しません。
 
