@@ -1,6 +1,6 @@
 "use strict";
 
-globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, jump, zipBytes }) {
+globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, jump, zipBytes, parseSrt, openSubtitles }) {
   const el = id => document.getElementById("assist" + id);
   const model = globalThis.AssistModel;
   const dialog = el("Dialog");
@@ -179,6 +179,85 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
     return control;
   }
 
+  function renderTranscript(result) {
+    const transcript = globalThis.AssistTranscript;
+    const source = runtime.get(result)?.source;
+    const panel = document.createElement("details"), title = document.createElement("summary");
+    title.textContent = "音声文字起こしの取り込み";
+    const help = document.createElement("p");
+    help.textContent = "収録素材と同じ秒数を使うSRTまたは文字起こしJSONを読み込みます。自動認識は未接続です。";
+    const input = document.createElement("input"), list = document.createElement("ol");
+    input.type = "file";
+    input.accept = ".srt,.json";
+    input.setAttribute("aria-label", "音声文字起こしファイル");
+    const query = document.createElement("input");
+    query.type = "search";
+    query.setAttribute("aria-label", "発話内容を検索");
+    query.placeholder = "発話内容を検索";
+    const format = document.createElement("select");
+    format.setAttribute("aria-label", "字幕出力形式");
+    for (const kind of ["txt", "srt", "vtt", "csv", "json"]) format.append(new Option(kind.toUpperCase(), kind));
+    const save = button("字幕ファイルを保存", () => {
+      const kind = format.value;
+      download(transcript.format(result.transcript, kind), "transcript." + kind, kind === "json" ? "application/json" : "text/plain");
+    });
+    const add = button("字幕の追加を確認", () => {
+      try {
+        const offset = result.range.timelineStart - result.range.sourceStart;
+        openSubtitles(source, transcript.format(result.transcript, "srt", offset));
+      } catch (error) { status(error.message); }
+    });
+    const draw = () => {
+      list.replaceChildren();
+      save.disabled = !result.transcript.length;
+      add.disabled = !result.transcript.length || !source?.clip;
+      const matches = result.transcript.filter(segment => segment.text.toLocaleLowerCase().includes(query.value.toLocaleLowerCase()));
+      for (const segment of matches.slice(0, 100)) {
+        const item = document.createElement("li"), text = document.createElement("textarea");
+        text.maxLength = 5000;
+        text.value = segment.text;
+        text.setAttribute("aria-label", "発話内容を修正");
+        text.onchange = () => {
+          if (text.value.trim()) segment.text = text.value;
+          else text.value = segment.text;
+        };
+        const metadata = [segment.speaker, segment.language,
+          segment.confidence === null ? null : "信頼度 " + (segment.confidence * 100).toFixed(1) + "%"].filter(Boolean);
+        item.append(segment.start.toFixed(2) + "–" + segment.end.toFixed(2) + "秒 " + metadata.join(" / "), text);
+        if (source) item.append(button("発話を再生", () => {
+          selectCandidate(result, { start: segment.start, end: segment.end, time: model.time(result.range, segment.start) });
+          el("Play").click();
+        }));
+        list.append(item);
+      }
+      if (matches.length > 100) list.append("最初の100件を表示しています。発話内容で絞り込めます。");
+    };
+    input.onchange = async () => {
+      const file = input.files[0];
+      input.value = "";
+      if (!file || job) return;
+      try {
+        if (file.size > 4 * 1024 * 1024) throw new Error("字幕は4 MiB以下にしてください。");
+        const text = await file.text();
+        if (job || !results.includes(result)) return;
+        let segments;
+        if (/\.srt$/i.test(file.name)) {
+          segments = parseSrt(text);
+        } else {
+          const data = JSON.parse(text);
+          if (data.schema !== transcript.schema || data.timeBase !== "source-seconds") throw new Error("未対応の文字起こしJSONです。");
+          segments = data.segments;
+        }
+        result.transcript = transcript.validate(segments, result.range);
+        draw();
+      } catch (error) { status(error.message); }
+    };
+    query.oninput = draw;
+    panel.append(title, help, input, query, format, save, add, list);
+    panel.addEventListener("toggle", () => { if (panel.open) draw(); });
+    return panel;
+  }
+
   function renderOCR(result) {
     const section = document.createElement("details"), summary = document.createElement("summary");
     const search = document.createElement("input"), list = document.createElement("ol");
@@ -353,6 +432,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
       const gallery = renderFrames(result);
       if (gallery) section.append(gallery);
       if (result.tracks.length) section.append(renderOCR(result));
+      section.append(renderTranscript(result));
       el("Results").append(section);
     }
   }
@@ -450,10 +530,11 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
     const entries = [
       json("manifest.json", manifest),
       json("settings.json", { manifest, settings: lastConfig, scoring: config }),
-      json("summary.json", results.map(({ rows, ...metadata }) => ({ ...metadata, sampleCount: rows.length }))),
+      json("summary.json", results.map(({ rows, tracks, transcript, ...metadata }) => ({ ...metadata, sampleCount: rows.length }))),
       json("candidates.json", evaluation.map(result => result.candidates)),
       json("analysis/visual.json", results.map(result => result.rows.map(row => ({ time: row.time, visual: row.visual })))),
       json("analysis/audio.json", results.map(result => result.rows.map(row => ({ time: row.time, audio: row.audio })))),
+      json("analysis/transcript.json", results.map(({ transcript }) => transcript)),
       json("analysis/ocr.json", results.map(({ tracks }) => tracks)),
       json("analysis/scores.json", evaluation.map(({ weights, scores }) => ({ weights, scores }))),
       json("analysis/session.json", { manifest, settings: lastConfig, scoring: config, features: results }),
@@ -558,7 +639,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
             }
             return { analysis, thumbnails };
           });
-          const entry = { name: source.name, ...result.analysis };
+          const entry = { name: source.name, transcript: [], ...result.analysis };
           next.push(entry);
           nextRuntime.set(entry, { source, frames: result.thumbnails });
         } catch (error) {

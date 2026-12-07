@@ -273,6 +273,7 @@ body.project-mode .controls{display:none}
 <script src="engine/assist/analyzer.js"></script>
 <script src="engine/assist/frames.js"></script>
 <script src="engine/assist/segments.js"></script>
+<script src="engine/assist/transcript.js"></script>
 <script src="engine/assist/panel.js"></script>
 <script>
 "use strict";
@@ -1488,6 +1489,12 @@ function analysisWait(el,event,signal,action,ready){
   try{if(action)action();if(ready?.())ok();}catch(e){cleanup();reject(e);}
  });
 }
+function validateAssistClip(source){
+ const clip=source.ref;
+ if(!clips.includes(clip)||assets.get(clip.asset)?.url!==source.url||
+    ["start","length","offset"].some(key=>clip[key]!==source.clip[key]))throw Error("タイムラインが変更されました。再解析してください。");
+ return clip;
+}
 mountAssist({
  selectedSource(){
   const clip=find(),asset=clip?.kind==="video"&&assets.get(clip.asset);
@@ -1496,11 +1503,19 @@ mountAssist({
    clip:{id:clip.id,start:clip.start,offset:clip.offset,length:clip.length}};
  },
  jump(source,time){
-  const clip=source.ref;
-  if(!clips.includes(clip)||assets.get(clip.asset)?.url!==source.url||
-     ["start","length","offset"].some(key=>clip[key]!==source.clip[key]))throw Error("タイムラインが変更されました。再解析してください。");
+  const clip=validateAssistClip(source);
   stopClock();setPosition(time);select(clip);
   scroller.scrollLeft=Math.max(0,time*px-scroller.clientWidth/2);
+ },
+ parseSrt,
+ openSubtitles(source, content){
+  validateAssistClip(source);
+  refreshCodeHistoryButtons();
+  by("codeEditor").value=JSON.stringify([{addSrt:{content,layer:Math.min(2,layerCount-1)}}],null,2);
+  by("codeStatus").classList.remove("error");
+  by("codeStatus").textContent="字幕の時刻・レイヤーを確認し、「検証して適用」を押してください。";
+  by("assistDialog").close();
+  by("codeDialog").showModal();
  },
  waitForMedia:analysisWait,
  zipBytes:analysisZipBytes,
