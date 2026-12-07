@@ -27,6 +27,40 @@ YMM4で開いて確認・編集
 動画出力
 ```
 
+## Effect Engine（v0.9.0）
+
+YMMPを開いてTextItem・ImageItem・VideoItemを選択し、アイテム設定の「Effect Engine」からプリセットを選びます。「選択アイテムの編集コードを生成」から既存のJSON編集ダイアログを開き、検証して適用します。Pythonでも同じ命令を `commands` に設定できます。
+
+```json
+[
+  {
+    "match": {"id": 12},
+    "set": {
+      "animation": {
+        "scale": {"values": [100, 130, 110], "easing": "linear"},
+        "rotation": {"values": [0, 10, 0], "easing": "linear"}
+      }
+    }
+  }
+]
+```
+
+- `match.id` は現在のシーンで表示されるアイテムIDです。他の検索条件も併用できます。
+- `animation` は `x`、`y`、`scale`（%）、`rotation`（度）、`opacity`（%）、`fontSize`（テキストのみ）に対応します。valuesは2〜64点で、アイテム全体に等間隔で配置されます。任意時刻のキーフレーム編集ではありません。
+- easingは `linear`（既定）、`easeIn`、`easeOut`、`easeInOut`。後者3種はプレビュー専用です。
+- 対応する元YMMPの値構造が確認できる直線アニメーションのみ、`直線移動` 形式に書き出します。既存の未知の形式、キーフレーム、値数に対して短すぎるアイテムなどは書き出しを停止します。YMM4本体での再現確認は未実施です。
+- `effects` の `shake`（amplitude: px、frequency: Hz）、`blur`（px）、`blink`（minimum: 0.3〜1、frequency: 0.1〜1Hz）はブラウザプレビュー専用です。これらを残したYMMPの書き出しはできません。
+- `set: {"animation": null, "effects": null}` でWorkspaceが追加した演出を解除できます。特定の項目のみnullにして解除することも可能です。元のYMMPアニメーションは解除対象に含みません。
+- 直前のコード編集のUndo/Redo、Pythonのシーン情報、AI引き継ぎZIPのtimeline.jsonに追加演出が反映されます。VoiceItem・未対応アイテムへの新規演出、直接の新規アイテム生成コマンド内での演出指定は未対応です。字幕を追加してから別の編集命令で演出を設定してください。
+
+```json
+[
+  {"match": {"id": 12}, "set": {"effects": {"shake": {"amplitude": 12, "frequency": 3}, "blur": 5}}}
+]
+```
+
+元のYMMPは変更せず、互換性のない設定を黙って消して保存しない設計です。
+
 ## Environment Benchmark（v0.8.0）
 
 上部の「環境ベンチマーク」を開き、測定開始を押します。実行中のブラウザ自身を測定する機能です。スマートフォン・クラウド・PCの判別は自動では行いません。
@@ -51,7 +85,7 @@ YMM4で開いて確認・編集
 ### AI引き継ぎZIP
 
 ```text
-AI-Workspace-v0.8.0.zip
+AI-Workspace-v0.9.0.zip
 ├── manifest.json
 ├── timeline.json
 ├── subtitles.srt          # 字幕がある場合
