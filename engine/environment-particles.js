@@ -37,15 +37,30 @@ const effectDefs={
  magicCircle:["魔法陣",12,4,90,"#ad8aff",240,3],
  lightPillar:["光の柱",12,45,70,"#fff4bc",180,1.5],
  blackHole:["ブラックホール",65,8,85,"#8b75d9",270,2],
- noise:["ノイズ",260,3,45,"#ffffff",500,.2]
+ noise:["ノイズ",260,3,45,"#ffffff",500,.2],
+ shatter3d:["3D破砕・爆散",96,34,90,"#b9e8ff",470,2],
+ shatterFlutter:["3D破砕・落ち葉",80,37,90,"#e3c99f",340,4],
+ shatterWind:["3D破砕・風に流される",100,30,90,"#d7edff",480,3],
+ shatterCrumble:["3D破砕・下から崩壊",120,31,95,"#c5c1b8",360,3],
+ shatterLight:["3D破砕・上から光粒子化",120,27,95,"#b6eaff",380,3],
+ shatterVortex:["3D破砕・渦に吸い込まれる",90,33,90,"#c9afff",440,3],
+ shatterRebuild:["3D破砕・再集合",96,34,95,"#b9e8ff",430,4],
+ shatterAsh:["3D破砕・灰化",130,25,85,"#a9a5a4",350,3],
+ shatterPeel:["3D破砕・層状剥離",75,42,90,"#d4e8ff",400,3],
+ shatterBounce:["3D破砕・跳ね返り",90,34,95,"#e5e9ed",400,3]
 };
 const isEffect=t=>Object.hasOwn(effectDefs,t);
+const isShatter=t=>typeof t==="string"&&t.startsWith("shatter")&&isEffect(t);
+const shatterDefaults={gravity:300,wind:0,depth:450,spin:240,flutter:0,crackTime:20,glow:25,shape:0};
+const shatterOverrides={shatterFlutter:{gravity:75,spin:100,flutter:85,wind:45},shatterWind:{gravity:85,wind:430,spin:190,flutter:45},shatterCrumble:{gravity:450,crackTime:30,spin:140},shatterLight:{gravity:-120,wind:80,glow:95,crackTime:12,depth:250},shatterVortex:{gravity:0,spin:260,glow:60},shatterRebuild:{gravity:0,crackTime:15},shatterAsh:{gravity:65,wind:100,flutter:55,glow:0},shatterPeel:{gravity:160,spin:95,crackTime:25,shape:1},shatterBounce:{gravity:750,spin:210}};
+const shatterLimits={gravity:[-1500,1500,5],wind:[-2000,2000,5],depth:[0,1500,5],spin:[0,720,5],flutter:[0,100,1],crackTime:[0,80,1],glow:[0,100,1],shape:[0,1,1]};
 for(const [type,[name,count,size,opacity,color,spread,lifetime]] of Object.entries(effectDefs)){
  names[type]=name;
- presets[type]={count,size,opacity,color,spread,lifetime,sourceX:50,sourceY:type==="flame"||type==="lightPillar"?85:50,seed:1,loop:["explosion","shockwave","glass","crack"].includes(type)?0:1};
+ presets[type]={count,size,opacity,color,spread,lifetime,sourceX:50,sourceY:type==="flame"||type==="lightPillar"?85:50,seed:1,loop:isShatter(type)||["explosion","shockwave","glass","crack"].includes(type)?0:1,...(isShatter(type)?{...shatterDefaults,...shatterOverrides[type]}:{})};
 }
-function effectLimits(type){return {count:[1,type==="vignette"?1:400,1],size:[.5,600,.5],opacity:[0,100,1],spread:[0,1500,1],lifetime:[.1,30,.1],sourceX:[0,100,1],sourceY:[0,100,1],seed:[0,4294967295,1],loop:[0,1,1]};}
+function effectLimits(type){return {count:[1,type==="vignette"?1:400,1],size:[.5,600,.5],opacity:[0,100,1],spread:[0,1500,1],lifetime:[.1,30,.1],sourceX:[0,100,1],sourceY:[0,100,1],seed:[0,4294967295,1],loop:[0,1,1],...(isShatter(type)?shatterLimits:{})};}
 function drawEffect(ctx,p,t,w,h,count){
+ if(isShatter(p.type))return drawShatter(ctx,p,t,w,h,count);
  ctx.clearRect(0,0,w,h);
  if(count<1||p.opacity===0||(!p.loop&&t>=p.lifetime&&p.type!=="crack"))return;
  const u=p.loop?wrap(t,p.lifetime)/p.lifetime:Math.min(1,t/p.lifetime),unit=h/1080,x=w*p.sourceX/100,y=h*p.sourceY/100,R=p.spread*unit,S=p.size*unit,A=p.opacity/100,T=Math.PI*2;
@@ -90,6 +105,113 @@ function drawEffect(ctx,p,t,w,h,count){
  ctx.restore();
 }
 
+
+/* Deterministic cinematic 3D shards. Local XYZ geometry, painter-sorted projection.
+ * No simulation state: time scrubbing, loops and split offsets remain reproducible. */
+const clamp01=x=>Math.max(0,Math.min(1,x));
+const smooth=x=>{x=clamp01(x);return x*x*(3-2*x);};
+const shardCache=new Map();
+function shardMesh(seed,count,shape){
+ const key=[seed,count,shape].join(":");
+ if(shardCache.has(key))return shardCache.get(key);
+ const result=[];
+ // Recursively clip convex polygons against a seeded line; the children share their cut.
+ function split(poly,n,id){
+  if(n===1){const center=poly.reduce((a,v)=>[a[0]+v[0]/poly.length,a[1]+v[1]/poly.length],[0,0]);result.push({poly,center});return;}
+  const xs=poly.map(v=>v[0]),ys=poly.map(v=>v[1]),dx=Math.max(...xs)-Math.min(...xs),dy=Math.max(...ys)-Math.min(...ys);
+  const tilt=shape?0:(random(seed,id,31)-.5)*.95;
+  const nx=dx>=dy?1:tilt,ny=dx>=dy?tilt:1;
+  const dots=poly.map(v=>v[0]*nx+v[1]*ny),lo=Math.min(...dots),hi=Math.max(...dots);
+  const left=Math.floor(n/2),fraction=left/n+(random(seed,id,32)-.5)*.12,cut=lo+(hi-lo)*fraction;
+  const a=[],b=[];
+  for(let i=0;i<poly.length;i++){
+   const v=poly[i],next=poly[(i+1)%poly.length],d=dots[i]-cut,e=dots[(i+1)%poly.length]-cut;
+   if(d<=0)a.push(v);if(d>=0)b.push(v);
+   if(d*e<0){const f=d/(d-e),m=[v[0]+(next[0]-v[0])*f,v[1]+(next[1]-v[1])*f];a.push(m);b.push(m);}
+  }
+  split(a,left,id*2);split(b,n-left,id*2+1);
+ }
+ split([[-.5,-.5],[.5,-.5],[.5,.5],[-.5,.5]],count,1);
+ if(shardCache.size>=12)shardCache.delete(shardCache.keys().next().value);
+ shardCache.set(key,result);return result;
+}
+function shardPose(p,i,c,t,w,h){
+ const r=k=>random(p.seed,i,k),unit=h/1080,R=p.spread*unit;
+ const hold=p.crackTime/100,u=p.loop?wrap(Math.max(0,t),p.lifetime)/p.lifetime:clamp01(t/p.lifetime);
+ const overall=clamp01((u-hold)/(1-hold));
+ const [cx,cy]=c.center;
+ let delay=0;
+ switch(p.type){
+ case "shatterCrumble":delay=(.5-cy)*.58;break;
+ case "shatterLight":delay=(cy+.5)*.58;break;
+ case "shatterPeel":delay=(cx+.5)*.58;break;
+ case "shatterAsh":delay=(cy+.5)*.35;break;
+ }
+ const age=clamp01((overall-delay)/(1-delay)),rebuild=p.type==="shatterRebuild";
+ const q=rebuild?Math.sin(Math.PI*age):age;
+ const secs=q*p.lifetime*(1-hold)*(1-delay);
+ const direction=Math.atan2(cy,cx)+(r(1)-.5)*.8;
+ const impulse=(.3+.7*r(2))*(1-Math.exp(-3*q))/(1-Math.exp(-3));
+ let x=Math.cos(direction)*R*impulse,y=Math.sin(direction)*R*impulse,z=(r(3)*2-1)*p.depth*unit*impulse;
+ let size=1,alpha=rebuild?1:1-smooth((age-.7)/.3),light=0;
+ const wind=p.wind*unit*secs,fall=.5*p.gravity*unit*secs*secs,flutter=p.flutter/100;
+ switch(p.type){
+ case "shatterFlutter":case "shatterWind":
+  x*=.24;y*=.14;x+=Math.sin(secs*3+r(4)*6)*R*.14*flutter*q;break;
+ case "shatterCrumble":x*=.23;y=Math.abs(y)*.18;break;
+ case "shatterLight":x*=.32;y=-R*(.3+.7*r(5))*q;size=1-.88*smooth(age/.65);light=smooth(age/.35);break;
+ case "shatterVortex":{const a=direction+q*Math.PI*3,rad=R*Math.sin(Math.PI*q)*(.35+.65*r(2));x=Math.cos(a)*rad;y=Math.sin(a)*rad-q*R*.5;z*=1-q;size=1-.75*q;break;}
+ case "shatterAsh":x*=.3;y*=.22;size=1-.9*smooth(age/.7);break;
+ case "shatterPeel":x*=.5;y*=.18;z=Math.abs(z);break;
+ case "shatterBounce":{const floor=R*.8+Math.abs(cy)*R*.2;const g=p.gravity*unit;const hit=g>0?Math.sqrt(2*floor/g):Infinity;y=secs<hit?.5*g*secs*secs:floor-Math.abs(Math.sin((secs-hit)*5))*floor*.35*Math.exp(-(secs-hit)*2);break;}
+ }
+ x+=wind;if(p.type!=="shatterBounce")y+=fall;
+ const angular=p.spin*Math.PI/180*secs;
+ const rx=(r(6)*2-1)*angular+flutter*Math.sin(secs*5+r(4)*6)*q;
+ const ry=(r(7)*2-1)*angular+flutter*Math.sin(secs*4+r(5)*6)*q;
+ const rz=(r(8)*2-1)*angular;
+ return {x,y,z,rx,ry,rz,size,alpha,light,age,overall};
+}
+function drawShatter(ctx,p,t,w,h,count){
+ ctx.clearRect(0,0,w,h);
+ if(count<1||p.opacity===0||(!p.loop&&t>=p.lifetime&&p.type!=="shatterRebuild"))return;
+ const unit=h/1080,cx=w*p.sourceX/100,cy=h*p.sourceY/100;
+ const width=Math.min(w*1.5,p.size*unit*Math.sqrt(count)*1.65),height=width*.64,focal=Math.max(w,h)*1.6;
+ const mesh=shardMesh(p.seed,count,p.shape),poses=mesh.map((c,i)=>({c,i,q:shardPose(p,i,c,t,w,h)})).sort((a,b)=>a.q.z-b.q.z||a.i-b.i);
+ const u=p.loop?wrap(Math.max(0,t),p.lifetime)/p.lifetime:clamp01(t/p.lifetime),crack=p.crackTime?clamp01(u/(p.crackTime/100)):1;
+ ctx.save();ctx.lineJoin="round";
+ for(const {c,i,q} of poses){
+  const ox=c.center[0]*width,oy=c.center[1]*height;
+  const project=v=>{
+   let x=(v[0]*width-ox)*q.size,y=(v[1]*height-oy)*q.size,z=0;
+   [y,z]=[y*Math.cos(q.rx),y*Math.sin(q.rx)];
+   [x,z]=[x*Math.cos(q.ry)+z*Math.sin(q.ry),-x*Math.sin(q.ry)+z*Math.cos(q.ry)];
+   [x,y]=[x*Math.cos(q.rz)-y*Math.sin(q.rz),x*Math.sin(q.rz)+y*Math.cos(q.rz)];
+   const zz=Math.min(focal*.72,z+q.z),perspective=focal/(focal-zz);
+   return [cx+(ox+x+q.x)*perspective,cy+(oy+y+q.y)*perspective];
+  };
+  const center=project(c.center),alpha=p.opacity/100*q.alpha;
+  if(alpha<=0)continue;
+  if(q.light>.6||p.type==="shatterAsh"&&q.age>.55){
+   const radius=Math.max(.45,p.size*unit*(q.light>.6?.15:.08)*q.size*2);
+   ctx.globalAlpha=alpha;
+   if(q.light>.6&&p.glow)softDisc(ctx,center[0],center[1],radius*(2+p.glow/20),p.color,100);
+   ctx.fillStyle=q.light>.6?"#ffffff":p.color;ctx.beginPath();ctx.arc(center[0],center[1],radius,0,Math.PI*2);ctx.fill();continue;
+  }
+  const points=c.poly.map(project);
+  ctx.beginPath();points.forEach(([x,y],j)=>j?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();
+  const shade=.68+.32*Math.abs(Math.cos(q.rx)*Math.cos(q.ry));
+  ctx.globalAlpha=alpha*shade;ctx.fillStyle=p.color;ctx.fill();
+  // Crack network appears before separation, with seeded propagation order.
+  const reveal=q.age>0?1:smooth((crack-random(p.seed,i,41)*.7)*3);
+  ctx.globalAlpha=alpha*reveal*.8;ctx.lineWidth=Math.max(.45,unit*1.4);ctx.strokeStyle="#24293a";ctx.stroke();
+  if(p.glow&&reveal>0){
+   ctx.globalAlpha=alpha*reveal*p.glow/100*.7;ctx.lineWidth=Math.max(.5,unit*.8);ctx.strokeStyle="#ffffff";ctx.stroke();
+  }
+ }
+ ctx.restore();
+}
+
 const limits={count:[1,800,1],speed:[-2000,2000,1],wind:[-2000,2000,1],size:[0.5,80,0.5],opacity:[0,100,1],turbulence:[0,300,1],seed:[0,4294967295,1]};
 const extras={
  mist:{size:[1,600,1],density:[0,100,1],softness:[0,100,1]},
@@ -98,15 +220,15 @@ const extras={
  fireflies:{glow:[0,100,1],blinkHz:[0,8,.05],roam:[0,500,1]}
 };
 function limitsFor(type){return isEffect(type)?effectLimits(type):{...limits,...(Object.hasOwn(extras,type)?extras[type]:{})};}
-const allLimits={...limits,...extras.mist,...extras.smoke,...extras.petals,...extras.fireflies,size:[.5,600,.5],loop:[0,1,1]};
-function cost(type){if(isEffect(type))return ["explosion","flame","aura","vignette","lightPillar"].includes(type)?12:4;return type==="mist"||type==="smoke"?12:type==="fireflies"?4:1;}
+const allLimits={...limits,...extras.mist,...extras.smoke,...extras.petals,...extras.fireflies,...shatterLimits,size:[.5,600,.5],loop:[0,1,1]};
+function cost(type){if(isShatter(type))return 12;if(isEffect(type))return ["explosion","flame","aura","vignette","lightPillar"].includes(type)?12:4;return type==="mist"||type==="smoke"?12:type==="fireflies"?4:1;}
 function normalize(input={},base){
  if(!input||typeof input!=="object"||Array.isArray(input))throw Error("particle は設定オブジェクトです。");
  const type=input.type===undefined?(base?.type??"snow"):input.type;if(typeof type!=="string"||!Object.hasOwn(presets,type))throw Error("粒子の種類が不正です。");
  const spec=limitsFor(type);
  for(const k of Object.keys(input))if(k!=="type"&&k!=="color"&&!Object.hasOwn(spec,k))throw Error("この種類では使えない粒子設定: "+k);
  const p={type,...presets[type],...(base?.type===type?base:{}),...input};
- for(const [k,[lo,hi]] of Object.entries(spec))if(typeof p[k]!=="number"||!Number.isFinite(p[k])||p[k]<lo||p[k]>hi||(["count","seed","loop"].includes(k)&&!Number.isInteger(p[k])))throw Error(k+" は "+lo+"〜"+hi+" の範囲で指定してください。");
+ for(const [k,[lo,hi]] of Object.entries(spec))if(typeof p[k]!=="number"||!Number.isFinite(p[k])||p[k]<lo||p[k]>hi||(["count","seed","loop","shape"].includes(k)&&!Number.isInteger(p[k])))throw Error(k+" は "+lo+"〜"+hi+" の範囲で指定してください。");
  if(typeof p.color!=="string"||!/^#[0-9a-f]{6}$/i.test(p.color))throw Error("color は #RRGGBB 形式です。");
  return p;
 }
@@ -148,5 +270,5 @@ function draw(ctx,p,t,w,h,count=p.count){
  }
  ctx.restore();
 }
-return Object.freeze({names:Object.freeze(names),limits:Object.freeze(limits),allLimits:Object.freeze(allLimits),limitsFor,cost,normalize,sample,draw,isEffect});
+return Object.freeze({names:Object.freeze(names),limits:Object.freeze(limits),allLimits:Object.freeze(allLimits),limitsFor,cost,normalize,sample,draw,isEffect,isShatter,shardMesh,shardPose});
 })();

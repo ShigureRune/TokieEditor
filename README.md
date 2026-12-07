@@ -8,6 +8,29 @@
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/YMM4-AI-Workspace/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/YMM4-AI-Workspace/)
 
+## 3D破砕・演出プリセット（開発版）
+
+タイムラインの演出パーティクルを追加し、種類を「3D破砕」から選択して適用します。従来のガラス破砕・ひび割れは変更しません。
+
+| 種類 | JSON type |
+| --- | --- |
+| 爆散 | shatter3d |
+| 落ち葉 | shatterFlutter |
+| 風に流される | shatterWind |
+| 下から崩壊 | shatterCrumble |
+| 上から光粒子化 | shatterLight |
+| 渦に吸い込まれる | shatterVortex |
+| 再集合 | shatterRebuild |
+| 灰化 | shatterAsh |
+| 層状剥離 | shatterPeel |
+| 跳ね返り | shatterBounce |
+
+共通設定: 粒子数、サイズ、拡散幅、寿命、発生源X/Y、色、不透明度、ループ、シードに加え、重力・風・Z方向の飛散・XYZ回転速度・ひらひら・ヒビ先行時間・発光・破片形状（0=不規則、1=直角）を変更できます。
+
+例: `[{"addParticles":[{"name":"光に還る","start":0,"length":4,"layer":3,"particle":{"type":"shatterLight","count":120,"glow":100,"wind":80,"seed":42}}]}]`
+
+固定シードの凸多角形分割、各破片のXYZ回転、遠近投影と中心ZソートをCanvas 2Dで計算します。既存のAIW保存・JSON/Python操作・分割時の時間オフセットを利用します。描画予算は1片12単位、単独最大200片。独立した色付き破砕パーティクルであり、画像・動画・テキスト自体を切断する機能、厚みのあるメッシュ、GPU描画、厳密な衝突やZバッファは未実装です。跳ね返りは演出用の近似です。実ブラウザでの見た目と速度は未確認です。
+
 ## v0.11.1: Environment Particle Expansion
 
 既存の雪・雨・埃・落ち葉に加え、4種類を追加し合計8種類になりました。「✳」で作成したパーティクルを選択し、種類を切り替えて適用してください。種類専用の設定欄が表示されます。
