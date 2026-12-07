@@ -1,6 +1,6 @@
 "use strict";
 
-globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, jump, zipBytes, parseSrt, openSubtitles, highlightProject }) {
+globalThis.mountAssist = function mountAssist({ selectedSource, timelineSources, waitForMedia, jump, zipBytes, parseSrt, openSubtitles, highlightProject }) {
   const el = id => document.getElementById("assist" + id);
   const model = globalThis.AssistModel;
   const dialog = el("Dialog");
@@ -30,7 +30,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
     if (!reset) return;
     currentCandidate = null;
     el("PreviewInfo").textContent = "";
-    for (const key of ["Play", "Jump", "CandidatePNG", "Wav", "Webm"]) el(key).disabled = true;
+    for (const key of ["Play", "Jump", "CandidateFrame", "CandidatePNG", "Wav", "Webm"]) el(key).disabled = true;
   }
 
   function selectCandidate(result, candidate) {
@@ -42,7 +42,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
     el("PreviewInfo").textContent = result.name + "　元素材 " + candidate.start.toFixed(2) + "–" + candidate.end.toFixed(2) + "秒";
     el("Play").disabled = !source;
     el("Jump").disabled = !source?.clip;
-    el("CandidatePNG").disabled = !source || !video;
+    el("CandidateFrame").disabled = el("CandidatePNG").disabled = !source || !video;
     el("Wav").disabled = !source || !audio;
     el("Webm").disabled = !source || !video;
     el("PreviewTools").open = true;
@@ -99,6 +99,12 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
     }
   };
 
+  el("CandidateFrame").onclick = () => withFrameJob(async signal => {
+    const { source, candidate } = currentCandidate;
+    const canvas = await frameAt(source, candidate.time.source, signal);
+    comparison = null;
+    showFrame(canvas);
+  });
   el("CandidatePNG").onclick = () => withFrameJob(async signal => {
     const { source, candidate } = currentCandidate;
     const image = await frames.blob(await frameAt(source, candidate.time.source, signal));
@@ -367,7 +373,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
       const spans = AssistHighlights.plan(results, groups, { before, after, order: el("HighlightOrder").value, merge: el("HighlightMerge").checked });
       if (!spans.length) throw new Error("映像付きの候補区間がありません。");
       if (spans.length > 2000) throw new Error("ハイライト区間を2,000件以下に絞ってください。");
-      const doc = highlightProject(spans);
+      const doc = highlightProject(spans.map(span => ({ ...span, source: runtime.get(span.result)?.source })));
       const list = document.createElement("ol");
       for (const item of doc.items.slice(0, 100)) {
         const entry = document.createElement("li");
@@ -565,6 +571,50 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
     return section;
   }
 
+  function renderAudio(result) {
+    const panel = document.createElement("details"), summary = document.createElement("summary");
+    summary.textContent = "音量・周波数比と音響類似度";
+    panel.append(summary);
+    panel.addEventListener("toggle", () => {
+      if (!panel.open || panel.children.length > 1) return;
+      const rows = result.rows;
+      const canvas = (label, height) => {
+        const title = document.createElement("p"), image = document.createElement("canvas");
+        title.textContent = label;
+        image.setAttribute("role", "img");
+        image.setAttribute("aria-label", label);
+        image.width = 640;
+        image.height = height;
+        image.style.cssText = "background:#181818;width:100%;display:block";
+        panel.append(title, image);
+        return image.getContext("2d");
+      };
+      const plot = (label, metric, bipolar) => {
+        const ctx = canvas(label, 80);
+        if (!ctx) return;
+        const width = ctx.canvas.width / rows.length;
+        ctx.fillStyle = "#83c8fb";
+        rows.forEach((row, index) => {
+          const value = metric(row);
+          if (!Number.isFinite(value)) return;
+          const height = Math.max(1, value * (bipolar ? 40 : 80));
+          ctx.fillRect(index * width, bipolar ? 40 - height : 80 - height, Math.max(1, width), bipolar ? 2 * height : height);
+        });
+      };
+      plot("RMS音量の包絡", row => row.audio?.rms, true);
+      const heat = canvas("周波数比の推移（上から7,000 / 4,000 / 2,000 / 1,000 / 500 / 250 / 125 Hz）", 70);
+      if (heat) {
+        const width = heat.canvas.width / rows.length;
+        rows.forEach((row, i) => row.audio?.spectrum?.forEach((power, band) => {
+          heat.fillStyle = "rgba(240,164,72," + Math.sqrt(power) + ")";
+          heat.fillRect(i * width, (6 - band) * 10, Math.max(1, width), 10);
+        }));
+      }
+      plot("解析範囲の平均周波数比との類似度", row => Number.isFinite(row.audio?.rarity) ? 1 - row.audio.rarity : null, false);
+    });
+    return panel;
+  }
+
   function renderFrames(result) {
     const media = runtime.get(result);
     if (!media?.frames.length) return null;
@@ -650,7 +700,12 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
     let config;
     try { config = scoreSettings(); } catch { return; }
     resetHighlights();
+    const normalized = scoring.normalize(config.weights);
+    el("WeightSummary").textContent = Object.values(normalized).some(Boolean) ?
+      Object.entries(normalized).map(([key, weight]) => categoryNames[key] + " " + (weight * 100).toFixed(1) + "%").join(" / ") :
+      "重みがすべて0のため、情報量の計算を停止しています。";
     el("Export").disabled = !results.length;
+    el("SummarySave").disabled = !results.length;
     el("Zip").disabled = !results.length;
     for (const url of frameURLs) URL.revokeObjectURL(url);
     frameURLs = [];
@@ -699,6 +754,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
       }));
       const gallery = renderFrames(result);
       if (gallery) section.append(gallery);
+      if (result.rows.some(row => row.audio)) section.append(renderAudio(result));
       if (result.tracks.length) section.append(renderOCR(result));
       section.append(renderTranscript(result));
       el("Results").append(section);
@@ -745,6 +801,8 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
   function updateScope() {
     el("Files").disabled = el("Scope").value !== "files";
     el("FilesLabel").hidden = el("Files").disabled;
+    el("ClipsLabel").hidden = el("Scope").value !== "clips";
+    el("Clips").disabled = el("ClipsLabel").hidden;
   }
 
   function applySettings(config) {
@@ -771,7 +829,14 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
   }
 
   const status = message => { el("Status").textContent = message; };
-  el("Open").onclick = () => dialog.showModal();
+  el("Open").onclick = () => {
+    const checked = new Set([...el("Clips").selectedOptions].map(option => option.value));
+    el("Clips").replaceChildren(...timelineSources().map(source => new Option(
+      source.name + " / TL " + source.clip.start.toFixed(2) + "秒",
+      String(source.clip.id), false, checked.has(String(source.clip.id)))));
+    render();
+    dialog.showModal();
+  };
   el("Close").onclick = () => dialog.close();
   function stop() { job?.abort(); frameJob?.abort(); clearPreview(); unpause(); }
   el("Stop").onclick = stop;
@@ -783,12 +848,24 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
       download(JSON.stringify({ manifest: model.manifest(), settings: readSettings(), scoring: scoreSettings(), eventRule: activeRule }, null, 2), "assist-settings.json");
     } catch (error) { status(error.message); }
   };
+  el("SummarySave").onclick = () => {
+    try {
+      const config = scoreSettings();
+      const data = { manifest: model.manifest(), settings: lastConfig, scoring: config,
+        summary: results.map(result => ({ name: result.name, range: result.range, identity: result.identity,
+          warnings: result.warnings, candidates: scoring.evaluate(result, config).candidates })),
+        statistics: summarize(config) };
+      download(JSON.stringify(data, null, 2), "assist-summary.json");
+    } catch (error) { status(error.message); }
+  };
   el("Export").onclick = () => {
     try {
       const config = scoreSettings();
       const data = { manifest: model.manifest(), settings: lastConfig, scoring: config,
         features: results, references: referenceSamples, patterns: patternMatches, eventRule: activeRule, events: eventResults, statistics: summarize(config), evaluation: results.map(result => scoring.evaluate(result, config)) };
-      download(JSON.stringify(data), "assist-analysis.json");
+      const serialized = new Blob([JSON.stringify(data)], { type: "application/json" });
+      if (serialized.size > 16 * 1024 * 1024) throw new Error("詳細JSONが16 MiBを超えています。解析範囲・素材数を絞ってください。");
+      download(serialized, "assist-analysis.json");
     } catch (error) { status(error.message); }
   };
   el("Zip").onclick = () => withFrameJob(async signal => {
@@ -813,6 +890,11 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
       json("analysis/session.json", { manifest, settings: lastConfig, scoring: config, features: results, references: referenceSamples, eventRule: activeRule }),
       [prefix + "README.md", "# 統合アシスト解析\n\nanalysis/session.jsonを読み込むと特徴量と設定を復元できます。frames/には定点撮影のサムネイルを格納しています。\n"],
     ];
+    for (const [index, result] of results.entries()) {
+      if (!result.transcript.length) continue;
+      const name = results.length === 1 ? "subtitles.srt" : "subtitles/" + index + ".srt";
+      entries.push([prefix + name, AssistTranscript.format(result.transcript, "srt")]);
+    }
     const frameIndex = [];
     for (const [index, result] of results.entries()) {
       for (const [i, frame] of (runtime.get(result)?.frames ?? []).entries()) {
@@ -832,7 +914,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
     try {
       if (file.size > 16 * 1024 * 1024) throw new Error("JSONは16 MiB以下にしてください。");
       const data = JSON.parse(await file.text());
-      if (job) return;
+      if (job || frameJob) return;
       if (data?.manifest?.schema !== model.schema) throw new Error("未対応のアシストJSONです。");
       const config = model.settings(data.settings), options = model.scoring(data.scoring);
       const features = data.features === undefined ? null : model.importResults(data.features);
@@ -858,6 +940,12 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
 
   function sources(config) {
     if (config.scope === "clip") return [selectedSource()];
+    if (config.scope === "clips" || config.scope === "timeline") {
+      const selected = new Set([...el("Clips").selectedOptions].map(option => Number(option.value)));
+      const clips = timelineSources().filter(source => config.scope === "timeline" || selected.has(source.clip.id));
+      if (!clips.length || clips.length > 32) throw new Error("素材がリンクされた動画アイテムを1〜32件指定してください。");
+      return clips;
+    }
     const files = [...el("Files").files];
     if (!files.length || files.length > 32) throw new Error("素材を1〜32件選択してください。");
     return files.map(file => ({ file, name: file.name }));
@@ -888,6 +976,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
     el("Stop").disabled = false;
     el("Pause").disabled = false;
     el("Export").disabled = true;
+    el("SummarySave").disabled = true;
     el("Zip").disabled = true;
     clearPreview();
     el("Progress").value = 0;

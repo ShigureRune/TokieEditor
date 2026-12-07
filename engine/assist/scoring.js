@@ -3,10 +3,13 @@
 globalThis.AssistScoring = (() => {
   const labels = {
     visual: { colorVariety: "色数", colorComplexity: "色の複雑さ", saturation: "彩度", brightness: "明度",
-      contrast: "コントラスト", edgeDensity: "輪郭密度", sharpness: "鮮明度", change: "比較フレームとの差", colorRarity: "色の希少性" },
-    audio: { rms: "RMS", peak: "ピーク", frequencyComplexity: "周波数の複雑さ", spectrumChange: "スペクトル変化", rarity: "音の希少性" },
+      contrast: "コントラスト", edgeDensity: "輪郭密度", sharpness: "鮮明度", change: "比較フレームとの差", colorRarity: "色の希少性",
+      colorChange: "隣接サンプルの色分布差", brightnessChange: "隣接サンプルの明度差" },
+    audio: { rms: "RMS", peak: "ピーク", frequencyComplexity: "周波数の複雑さ", spectrumChange: "スペクトル変化", rarity: "音の希少性",
+      volumeChange: "隣接サンプルのRMS差", stereoDifference: "左右チャンネル差" },
     ocr: AssistOCR.metrics,
   };
+  const extraMetrics = new Set(["colorChange", "brightnessChange", "volumeChange", "stereoDifference"]);
   const defaults = { visual: 70, audio: 20, ocr: 10 };
 
   function normalize(weights) {
@@ -55,5 +58,5 @@ globalThis.AssistScoring = (() => {
     return candidates;
   }
 
-  return { labels, defaults, evaluate, extract };
+  return { labels, defaults, extraMetrics, normalize, evaluate, extract };
 })();

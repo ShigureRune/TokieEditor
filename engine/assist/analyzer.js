@@ -90,8 +90,12 @@ globalThis.AssistAnalyzer = (() => {
           progress(0.8 * (i + 1) / rows.length);
         }
         if (observations.length) tracks = AssistOCR.aggregate(rows, observations, range);
-        const rarity = await rpc(worker, signal, { kind: "rarity", frames: rows.map(row => row.visual.colors) });
-        rows.forEach((row, i) => { row.visual.colorRarity = rarity[i]; });
+        const historyMetrics = await rpc(worker, signal, { kind: "rarity", frames: rows.map(row => row.visual.colors) });
+        rows.forEach((row, i) => {
+          row.visual.colorRarity = historyMetrics[i].rarity;
+          row.visual.colorChange = historyMetrics[i].change;
+          if (i) row.visual.brightnessChange = Math.abs(row.visual.brightness - rows[i - 1].visual.brightness);
+        });
       }
       await checkpoint();
       const Audio = globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext;

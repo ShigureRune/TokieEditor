@@ -2,7 +2,7 @@
 
 globalThis.AssistCache = (() => {
   const keyLimit = 8;
-  const version = "assist-features/1";
+  const version = "assist-features/2";
 
   function open() {
     return new Promise((resolve, reject) => {

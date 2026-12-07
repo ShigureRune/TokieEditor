@@ -106,6 +106,17 @@ body.project-mode .controls{display:none}
 .tlZoomValue{min-width:38px;font-size:11px;text-align:center;font-variant-numeric:tabular-nums}.tlTools input[type=range]{width:72px;margin:0 3px}.tlTools input[hidden]{display:none!important}
 .tlToggle{position:relative;display:grid!important;place-items:center;width:26px;height:25px;cursor:pointer;flex:none}.tlToggle input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}.tlToggle span{display:grid;place-items:center;width:24px;height:23px;border:1px solid transparent;border-radius:2px;pointer-events:none}.tlToggle input:checked+span{background:#526477;border-color:#7d91a8;color:white}
 .tlTools #tlTime{margin-left:auto;padding:0 7px;font-size:11px;flex:none}
+#assistDialog fieldset{min-width:0;border:1px solid #555;margin:8px 0;padding:8px 10px}
+#assistDialog input[type=number]{width:7em;max-width:100%}
+#assistDialog input[type=file],#assistDialog select,#assistDialog textarea{max-width:100%}
+#assistDialog details{border:1px solid #484848;padding:6px 8px;margin:8px 0}
+#assistDialog summary{cursor:pointer}
+#assistDialog [hidden]{display:none}
+#assistDialog #assistStatus{overflow-wrap:anywhere}
+#assistDialog #assistStatistics{overflow-x:auto}
+#assistDialog #assistStatistics :is(th,td){padding:4px 7px;text-align:left}
+#assistDialog #assistResults section{border-top:1px solid #555;margin-top:14px}
+#assistDialog li button{margin-inline-start:6px}
 </style>
 </head>
 <body>
@@ -117,8 +128,9 @@ body.project-mode .controls{display:none}
 <form id="assistForm">
 <fieldset>
 <legend>解析対象</legend>
-<label>対象 <select id="assistScope"><option value="files">元素材（複数可）</option><option value="clip">選択中の動画アイテム（元素材）</option></select></label>
+<label>対象 <select id="assistScope"><option value="files">元素材（複数可）</option><option value="clip">選択中の動画アイテム（元素材）</option><option value="clips">タイムラインから複数選択（元素材）</option><option value="timeline">タイムライン上のリンク済み全動画（素材別）</option></select></label>
 <label id="assistFilesLabel">素材 <input id="assistFiles" type="file" accept="video/*,audio/*" multiple></label>
+<label id="assistClipsLabel" hidden>動画アイテム <select id="assistClips" multiple size="4"></select></label>
 <label>開始（秒） <input id="assistStart" type="number" min="0" max="86400" step="any" value="0" required></label>
 <label>終了（秒） <input id="assistEnd" type="number" min="0" max="86400" step="any" placeholder="素材・アイテムの末尾"></label>
 <label>取得間隔（秒） <input id="assistInterval" type="number" min="0.1" max="3600" step="any" value="1" required></label>
@@ -143,6 +155,7 @@ body.project-mode .controls{display:none}
 </form>
 <details><summary>情報量の重みと候補抽出</summary>
 <div id="assistWeights"></div>
+<p id="assistWeightSummary"></p>
 <p>取得済みの特徴量で再計算します。ローカルOCRを利用できない場合、画面内文字は欠損です。</p>
 <label>最低スコア (%) <input id="assistMinimum" type="number" min="0" max="100" step="any" value="25"></label>
 <label>最大候補数（素材ごと） <input id="assistLimit" type="number" min="1" max="200" value="30"></label>
@@ -152,7 +165,7 @@ body.project-mode .controls{display:none}
 </details>
 <progress id="assistProgress" max="1" value="0" style="width:100%" aria-label="解析進捗"></progress>
 <p id="assistStatus" role="status">元素材またはタイムラインの動画アイテムを選んでください。</p>
-<button id="assistExport" type="button" disabled>詳細JSON保存</button>
+<button id="assistExport" type="button" disabled>詳細JSON保存</button><button id="assistSummarySave" type="button" disabled>簡易JSON保存</button>
 <label>候補順 <select id="assistSort"><option value="score">スコア順</option><option value="time">時間順</option></select></label>
 <label>素材名で絞り込み <input id="assistSearch" type="search"></label>
 <details id="assistFrameTools"><summary>定点スクリーンショットの比較</summary>
@@ -172,7 +185,7 @@ body.project-mode .controls{display:none}
 <div class="codeActions" style="justify-content:flex-start">
 <button id="assistPlay" type="button" disabled>区間を再生</button>
 <button id="assistJump" type="button" disabled>タイムラインへ移動</button>
-<button id="assistCandidatePNG" type="button" disabled>PNG</button>
+<button id="assistCandidateFrame" type="button" disabled>候補フレームを表示</button><button id="assistCandidatePNG" type="button" disabled>PNG</button>
 <button id="assistWav" type="button" disabled>WAV</button>
 <button id="assistWebm" type="button" disabled>WebM</button>
 <button id="assistCancelMedia" type="button" disabled>出力を中止</button>
@@ -1531,6 +1544,12 @@ function analysisWait(el,event,signal,action,ready){
   try{if(action)action();if(ready?.())ok();}catch(e){cleanup();reject(e);}
  });
 }
+function assistSource(clip){
+ const asset=clip?.kind==="video"&&assets.get(clip.asset);
+ if(!asset?.url)return null;
+ return {name:basename(asset.path),url:asset.url,file:asset.file,ref:clip,
+  clip:{id:clip.id,start:clip.start,offset:clip.offset,length:clip.length}};
+}
 function validateAssistClip(source){
  const clip=source.ref;
  if(!clips.includes(clip)||assets.get(clip.asset)?.url!==source.url||
@@ -1539,11 +1558,11 @@ function validateAssistClip(source){
 }
 mountAssist({
  selectedSource(){
-  const clip=find(),asset=clip?.kind==="video"&&assets.get(clip.asset);
-  if(!asset?.url)throw Error("素材がリンクされた動画アイテムを選択してください。");
-  return {name:asset.path,url:asset.url,file:asset.file,ref:clip,
-   clip:{id:clip.id,start:clip.start,offset:clip.offset,length:clip.length}};
+  const source=assistSource(find());
+  if(!source)throw Error("素材がリンクされた動画アイテムを選択してください。");
+  return source;
  },
+ timelineSources:()=>[...clips].sort((a,b)=>a.start-b.start||a.layer-b.layer||a.id-b.id).map(assistSource).filter(Boolean),
  jump(source,time){
   const clip=validateAssistClip(source);
   stopClock();setPosition(time);select(clip);
@@ -1555,13 +1574,14 @@ mountAssist({
   for(const span of spans){
    const lengthFrames=Math.floor((span.end-span.start)*fps+1e-8);
    if(lengthFrames<1)continue;
-   let asset=sources.get(span.result);
+   const key=span.result.identity?.sha256||span.source?.url||span.source?.file||span.result;
+   let asset=sources.get(key);
    if(!asset){
     const name=basename(span.result.name), normalized=name.toLocaleLowerCase();
     if(names.has(normalized))throw Error("同名の素材が複数あります。別々にハイライトを生成してください。");
     names.add(normalized);
     asset={id:++nextId,kind:"video",name,duration:span.result.duration??span.result.range.sourceEnd};
-    sources.set(span.result,asset);doc.assets.push(asset);
+    sources.set(key,asset);doc.assets.push(asset);
    }
    doc.items.push({id:++nextId,kind:"video",name:asset.name,text:asset.name,asset:asset.id,start:frames/fps,
     length:lengthFrames/fps,offset:span.start,fadeIn:0,fadeOut:0,layer:0,props:{},animation:{},effects:{}});

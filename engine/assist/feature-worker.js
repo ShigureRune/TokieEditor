@@ -44,6 +44,8 @@ function visual(pixels, width, reference) {
     edgeDensity: edges / pairs,
     sharpness: gradients / pairs,
     change: reference ? analysisDifference(reference, pixels) : null,
+    colorChange: null,
+    brightnessChange: null,
     colorRarity: null,
     colors,
     layout: cells.map((sum, i) => sum / cellCount[i]),
@@ -80,7 +82,7 @@ function audio(channels, rate, times, ends) {
   });
   const spectra = spectrum.filter(Boolean);
   const mean = frequencies.map((_, j) => spectra.reduce((sum, row) => sum + row[j], 0) / spectra.length);
-  return times.map((time, i) => {
+  const features = times.map((time, i) => {
     let sum = 0, peak = 0, length = 0;
     for (let j = Math.floor(time / base.windowSeconds); j < bins.length && bins[j].start < ends[i]; j++) {
       const bin = bins[j], overlap = Math.min(bin.end, ends[i]) - Math.max(time, bin.start);
@@ -92,11 +94,22 @@ function audio(channels, rate, times, ends) {
     if (!length) return null;
     const rms = clamp(Math.sqrt(sum / length)), bands = spectrum[i];
     const previous = spectrum[i - 1];
+    let stereoDifference = null;
+    const start = Math.floor(time * rate), stop = Math.min(channels[0].length, Math.ceil(ends[i] * rate));
+    if (channels.length > 1 && stop > start) {
+      let energy = 0;
+      for (let j = start; j < stop; j++) energy += ((channels[0][j] - channels[1][j]) / 2) ** 2;
+      stereoDifference = clamp(Math.sqrt(energy / (stop - start)));
+    }
     return { rms, peak: clamp(peak), silence: rms < 0.01 ? 1 : 0,
       spectrum: bands, frequencyComplexity: bands ? entropy(bands) : null,
       spectrumChange: bands && previous ? distance(bands, previous) : null,
-      rarity: bands ? distance(bands, mean) : null };
+      rarity: bands ? distance(bands, mean) : null, stereoDifference, volumeChange: null };
   });
+  features.forEach((row, i) => {
+    if (row && features[i - 1]) row.volumeChange = Math.abs(row.rms - features[i - 1].rms);
+  });
+  return features;
 }
 
 self.onmessage = ({ data }) => {
@@ -106,7 +119,7 @@ self.onmessage = ({ data }) => {
     if (kind === "audio") self.postMessage({ value: audio(channels, rate, times, ends) });
     if (kind === "rarity") {
       const mean = frames[0].map((_, i) => frames.reduce((sum, frame) => sum + frame[i], 0) / frames.length);
-      self.postMessage({ value: frames.map(frame => distance(frame, mean)) });
+      self.postMessage({ value: frames.map((frame, i) => ({ rarity: distance(frame, mean), change: i ? distance(frame, frames[i - 1]) : null })) });
     }
   } catch (error) {
     self.postMessage({ error: error.message });

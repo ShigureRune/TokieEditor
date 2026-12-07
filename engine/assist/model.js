@@ -22,7 +22,7 @@ globalThis.AssistModel = (() => {
     number(width, 0.01, 1, "領域幅");
     number(height, 0.01, 1, "領域高さ");
     if (x + width > 1 || y + height > 1) throw new Error("領域を画面内に収めてください。");
-    if (!["files", "clip"].includes(input.scope)) throw new Error("解析対象を確認してください。");
+    if (!["files", "clip", "clips", "timeline"].includes(input.scope)) throw new Error("解析対象を確認してください。");
     const resolution = input.resolution ?? 64;
     if (![32, 64, 128].includes(resolution)) throw new Error("解析解像度を確認してください。");
     const comparison = number(input.comparison ?? 0, 0, 3600, "比較間隔");
@@ -53,7 +53,7 @@ globalThis.AssistModel = (() => {
     for (const [key, metrics] of Object.entries(AssistScoring.labels)) {
       weights[key] = number(input.weights?.[key] ?? AssistScoring.defaults[key], 0, 100, "重み");
       details[key] = Object.fromEntries(Object.keys(metrics).map(metric =>
-        [metric, number(input.details?.[key]?.[metric] ?? 1, 0, 100, "詳細重み")]));
+        [metric, number(input.details?.[key]?.[metric] ?? (input.details && AssistScoring.extraMetrics.has(metric) ? 0 : 1), 0, 100, "詳細重み")]));
     }
     const c = input.candidates ?? {};
     const limit = number(c.limit ?? 30, 1, 200, "最大候補数");
@@ -74,9 +74,13 @@ globalThis.AssistModel = (() => {
       const value = (n, lo, hi) => number(n, lo, hi, "解析結果");
       value(range.sourceStart, 0, 86400);
       value(range.sourceEnd, range.sourceStart, 86400);
+      if (range.sourceEnd <= range.sourceStart) throw new Error("解析範囲が空です。");
       if (range.timelineStart !== null) {
         value(range.timelineStart, 0, 86400);
         value(range.timelineEnd, range.timelineStart, 86400);
+        if (Math.abs((range.timelineEnd - range.timelineStart) - (range.sourceEnd - range.sourceStart)) > 1e-6) {
+          throw new Error("元素材とタイムラインの範囲長が一致しません。");
+        }
       } else if (range.timelineEnd !== null) throw new Error("時刻の形式が不正です。");
       value(result.step, 0.1, 86400);
       if (typeof result.name !== "string" || result.name.length > 4096 || !Array.isArray(result.rows) ||
@@ -93,7 +97,7 @@ globalThis.AssistModel = (() => {
           if (row[category] === null) continue;
           metrics[category] = {};
           for (const key of Object.keys(AssistScoring.labels[category])) {
-            const n = row[category][key];
+            const n = row[category][key] === undefined && AssistScoring.extraMetrics.has(key) ? null : row[category][key];
             metrics[category][key] = n === null ? null : value(n, 0, 1);
           }
           if (category === "ocr") continue;
