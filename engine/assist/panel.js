@@ -191,9 +191,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, timelineSources,
   function refreshReferences() {
     const list = el("References");
     list.replaceChildren();
-    el("Patterns").replaceChildren();
-    patternMatches = [];
-    resetHighlights();
+    invalidateSearch("patterns");
     for (const entry of referenceSamples) {
       const row = document.createElement("div");
       row.append(entry.name + " " + entry.time.toFixed(2) + "秒 ", button("参照を解除", () => {
@@ -216,6 +214,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, timelineSources,
   }
 
   el("PatternRun").onclick = () => {
+    invalidateSearch("patterns");
     try {
       if (!referenceSamples.length || !results.length) throw new Error("解析済み素材と参照サンプルを用意してください。");
       const keys = ["Colors", "Layout", "Spectrum"];
@@ -253,7 +252,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, timelineSources,
   };
 
   const events = globalThis.AssistEvents;
-  let activeRule = null, eventResults = [];
+  let eventResults = [];
   const conditionControls = [];
 
   function setRegionOptions(select) {
@@ -293,6 +292,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, timelineSources,
       const index = conditionControls.indexOf(controls);
       conditionControls.splice(index, 1);
       group.remove();
+      invalidateSearch("events", "検索条件が変更されました。再検索してください。");
     }));
     conditionControls.push(controls);
     el("Conditions").append(group);
@@ -303,6 +303,9 @@ globalThis.mountAssist = function mountAssist({ selectedSource, timelineSources,
       region.hidden = field.value !== "ocr.text";
     };
     field.onchange();
+    const changed = () => invalidateSearch("events", "検索条件が変更されました。再検索してください。");
+    group.addEventListener("input", changed);
+    group.addEventListener("change", changed);
   }
 
   function readRule() {
@@ -311,11 +314,13 @@ globalThis.mountAssist = function mountAssist({ selectedSource, timelineSources,
         query: control.query.value, region: control.region.value, not: control.invert.checked })) });
   }
 
+  // Export the current valid draft, never the previous executed rule.
+  function currentRule() {
+    try { return readRule(); } catch { return null; }
+  }
+
   function applyRule(rule) {
-    activeRule = rule;
-    eventResults = [];
-    resetHighlights();
-    el("Events").replaceChildren();
+    invalidateSearch("events");
     conditionControls.length = 0;
     el("Conditions").replaceChildren();
     el("EventMode").value = rule?.mode ?? "all";
@@ -325,13 +330,22 @@ globalThis.mountAssist = function mountAssist({ selectedSource, timelineSources,
   }
 
   addCondition();
-  el("ConditionAdd").onclick = () => addCondition();
+  el("ConditionAdd").onclick = () => {
+    const count = conditionControls.length;
+    addCondition();
+    if (conditionControls.length !== count) invalidateSearch("events", "検索条件が変更されました。再検索してください。");
+  };
+  for (const key of ["EventMode", "EventWindow"]) {
+    const changed = () => invalidateSearch("events", "検索条件が変更されました。再検索してください。");
+    el(key).addEventListener("input", changed);
+    el(key).addEventListener("change", changed);
+  }
   el("EventRun").onclick = () => {
+    invalidateSearch("events");
     try {
       if (!results.length) throw new Error("条件検索には解析結果が必要です。");
       const rule = readRule(), options = scoreSettings().candidates;
       const groups = results.map(result => events.evaluate(result, rule, options));
-      activeRule = rule;
       eventResults = groups;
       resetHighlights();
       el("Events").replaceChildren();
@@ -364,6 +378,30 @@ globalThis.mountAssist = function mountAssist({ selectedSource, timelineSources,
     highlightPlan = null;
     el("Highlights").replaceChildren();
     el("HighlightSave").disabled = true;
+  }
+
+  // Search results are snapshots of text, rules and candidate settings.
+  // Invalidate every dependent view before allowing any further export.
+  function invalidateSearch(kind, message = "") {
+    const stale = kind === "events" ? eventResults : patternMatches;
+    if (currentCandidate && stale.some(group => group.includes(currentCandidate.candidate))) {
+      clearPreview();
+    }
+    if (kind === "events") eventResults = [];
+    else patternMatches = [];
+    // Cancel a ZIP or candidate export already in progress; it may contain the old results.
+    frameJob?.abort();
+    const area = el(kind === "events" ? "Events" : "Patterns");
+    area.replaceChildren();
+    if (message && results.length) area.textContent = message;
+    resetHighlights();
+    renderStatistics();
+  }
+
+  for (const key of ["PatternColors", "PatternLayout", "PatternSpectrum", "PatternMinimum"]) {
+    const changed = () => invalidateSearch("patterns", "比較条件が変更されました。再検索してください。");
+    el(key).addEventListener("input", changed);
+    el(key).addEventListener("change", changed);
   }
 
   for (const key of ["HighlightMode", "HighlightOrder", "HighlightMerge", "Before", "After"]) el(key).addEventListener("input", resetHighlights);
@@ -490,8 +528,11 @@ globalThis.mountAssist = function mountAssist({ selectedSource, timelineSources,
         text.value = segment.text;
         text.setAttribute("aria-label", "発話内容を修正");
         text.onchange = () => {
-          if (text.value.trim()) segment.text = text.value;
-          else text.value = segment.text;
+          if (!results.includes(result)) return;
+          if (!text.value.trim()) { text.value = segment.text; return; }
+          if (segment.text === text.value) return;
+          segment.text = text.value;
+          invalidateSearch("events", "発話内容が変更されました。再検索してください。");
         };
         const metadata = [segment.speaker, segment.language,
           segment.confidence === null ? null : "信頼度 " + (segment.confidence * 100).toFixed(1) + "%"].filter(Boolean);
@@ -504,14 +545,16 @@ globalThis.mountAssist = function mountAssist({ selectedSource, timelineSources,
       }
       if (matches.length > 100) list.append("最初の100件を表示しています。発話内容で絞り込めます。");
     };
+    let transcriptImportRevision = 0;
     input.onchange = async () => {
+      const revision = ++transcriptImportRevision;
       const file = input.files[0];
       input.value = "";
       if (!file || job) return;
       try {
         if (file.size > 4 * 1024 * 1024) throw new Error("字幕は4 MiB以下にしてください。");
         const text = await file.text();
-        if (job || !results.includes(result)) return;
+        if (job || !results.includes(result) || revision !== transcriptImportRevision) return;
         let segments;
         if (/\.srt$/i.test(file.name)) {
           segments = parseSrt(text, false);
@@ -521,6 +564,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, timelineSources,
           segments = data.segments;
         }
         result.transcript = transcript.validate(segments, result.range);
+        invalidateSearch("events", "文字起こしが更新されました。再検索してください。");
         draw();
       } catch (error) { status(error.message); }
     };
@@ -555,7 +599,11 @@ globalThis.mountAssist = function mountAssist({ selectedSource, timelineSources,
         input.value = span.text;
         input.maxLength = 500;
         input.setAttribute("aria-label", "認識文字列を修正");
-        input.onchange = () => AssistOCR.editText(track, span, input.value);
+        input.onchange = () => {
+          if (!results.includes(result) || span.text === input.value) return;
+          AssistOCR.editText(track, span, input.value);
+          invalidateSearch("events", "認識文字列が変更されました。再検索してください。");
+        };
         row.append(span.start.toFixed(2) + "–" + span.end.toFixed(2) + "秒 ", input);
         if (source) {
           row.append(button("枠を表示", () => withFrameJob(async signal => {
@@ -777,7 +825,12 @@ globalThis.mountAssist = function mountAssist({ selectedSource, timelineSources,
     renderStatistics();
   }
 
-  for (const key of [...optionKeys, "Search", "Sort"]) el(key).oninput = render;
+  for (const key of optionKeys) el(key).oninput = () => {
+    invalidateSearch("events", "候補抽出条件が変更されました。再検索してください。");
+    invalidateSearch("patterns", "候補抽出条件が変更されました。再検索してください。");
+    render();
+  };
+  for (const key of ["Search", "Sort"]) el(key).oninput = render;
 
   async function checkpoint() {
     if (paused && !job.signal.aborted) await new Promise(resolve => { resume = resolve; });
@@ -860,7 +913,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, timelineSources,
   el("SettingsSave").onclick = () => {
     if (!form.reportValidity()) return;
     try {
-      download(JSON.stringify({ manifest: model.manifest(), settings: readSettings(), scoring: scoreSettings(), eventRule: activeRule }, null, 2), "assist-settings.json");
+      download(JSON.stringify({ manifest: model.manifest(), settings: readSettings(), scoring: scoreSettings(), eventRule: currentRule() }, null, 2), "assist-settings.json");
     } catch (error) { status(error.message); }
   };
   el("SummarySave").onclick = () => {
@@ -877,7 +930,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, timelineSources,
     try {
       const config = scoreSettings();
       const data = { manifest: model.manifest(), settings: lastConfig, scoring: config,
-        features: results, references: referenceSamples, patterns: patternMatches, eventRule: activeRule, events: eventResults, statistics: summarize(config), evaluation: results.map(result => scoring.evaluate(result, config)) };
+        features: results, references: referenceSamples, patterns: patternMatches, eventRule: currentRule(), events: eventResults, statistics: summarize(config), evaluation: results.map(result => scoring.evaluate(result, config)) };
       const serialized = new Blob([JSON.stringify(data)], { type: "application/json" });
       if (serialized.size > 16 * 1024 * 1024) throw new Error("詳細JSONが16 MiBを超えています。解析範囲・素材数を絞ってください。");
       download(serialized, "assist-analysis.json");
@@ -890,19 +943,19 @@ globalThis.mountAssist = function mountAssist({ selectedSource, timelineSources,
     const json = (path, value) => [prefix + path, JSON.stringify(value)];
     const entries = [
       json("manifest.json", manifest),
-      json("settings.json", { manifest, settings: lastConfig, scoring: config, eventRule: activeRule }),
+      json("settings.json", { manifest, settings: lastConfig, scoring: config, eventRule: currentRule() }),
       json("summary.json", results.map(({ rows, tracks, transcript, ...metadata }) => ({ ...metadata, sampleCount: rows.length }))),
       json("candidates.json", evaluation.map(result => result.candidates)),
       json("analysis/visual.json", results.map(result => result.rows.map(row => ({ time: row.time, visual: row.visual })))),
       json("references/samples.json", referenceSamples),
       json("analysis/patterns.json", patternMatches),
-      json("analysis/events.json", { rule: activeRule, events: eventResults }),
+      json("analysis/events.json", { rule: currentRule(), events: eventResults }),
       json("analysis/statistics.json", summarize(config)),
       json("analysis/audio.json", results.map(result => result.rows.map(row => ({ time: row.time, audio: row.audio })))),
       json("analysis/transcript.json", results.map(({ transcript }) => transcript)),
       json("analysis/ocr.json", results.map(({ tracks }) => tracks)),
       json("analysis/scores.json", evaluation.map(({ weights, scores }) => ({ weights, scores }))),
-      json("analysis/session.json", { manifest, settings: lastConfig, scoring: config, features: results, references: referenceSamples, eventRule: activeRule }),
+      json("analysis/session.json", { manifest, settings: lastConfig, scoring: config, features: results, references: referenceSamples, eventRule: currentRule() }),
       [prefix + "README.md", "# 統合アシスト解析\n\nanalysis/session.jsonを読み込むと特徴量と設定を復元できます。frames/には定点撮影のサムネイルを格納しています。\n"],
     ];
     for (const [index, result] of results.entries()) {
@@ -938,6 +991,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, timelineSources,
       applyRule(rule);
       applySettings(config);
       applyScoring(options);
+      invalidateSearch("patterns");
       if (features) {
         referenceSamples = references;
         refreshReferences();
@@ -1049,7 +1103,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, timelineSources,
       clearFrameView();
       picks = [];
       runtime = nextRuntime;
-      applyRule(activeRule);
+      invalidateSearch("events", "解析結果が更新されました。再検索してください。");
       refreshReferences();
       results = next;
       lastConfig = config;
