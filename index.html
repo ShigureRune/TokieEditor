@@ -62,6 +62,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 .tlfooter{padding:4px 8px;background:#292929;color:#aaa;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
 .tlpreview{position:absolute;inset:0;background:#000;display:grid;place-items:center}
 .tlpreview[hidden]{display:none}
+.effectScopePlane{position:absolute;inset:0;pointer-events:none;overflow:visible}
 .tlpreview video,.tlpreview img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 .tlcaption{position:absolute;bottom:8%;left:5%;right:5%;text-align:center;white-space:pre-wrap;overflow-wrap:anywhere;color:#fff;font-size:clamp(12px,2.5vw,34px);font-weight:bold;text-shadow:0 2px 4px black,1px 1px 2px black;pointer-events:none}
 .screen.project>video,.screen.project>img,.screen.project>.empty{display:none}
@@ -285,7 +286,7 @@ new ResizeObserver(resize).observe(viewport);resize();
 "use strict";
 const by=id=>document.getElementById(id), stage=by("tlStage"), scroller=by("tlScroll");
 const pvideo=by("tlVideo"), pimage=by("tlImage"), caption=by("tlCaption"), overlay=by("tlPreview");
-const clips=[], assets=new Map(), lanes=[], heads=[];
+const clips=[], assets=new Map(), lanes=[], heads=[],extraMediaNodes=new Map(),scopeWrappers=new Map();
 let id=0, selected=null, layer=0, px=60, position=0, playing=false, raf=0, last=0, activeAsset=null, activeClip=null, projectMode=false, pendingSeek=0, dragging=false, scrub=false;
 const rowH=30, labelW=105, maxTime=14400;let fps=60,layerCount=12,projectWidth=1920,projectHeight=1080,ymDocument=null,sceneIndex=0,sceneCache=new Map(),codeHistory=null,nativeName="Untitled",nativeBusy=false;
 const frame=x=>Math.round(x*fps)/fps;
@@ -295,7 +296,7 @@ const total=()=>clips.reduce((m,c)=>Math.max(m,c.start+c.length),0);
 const find=()=>clips.find(c=>c.id===selected);
 const fmt=t=>{const n=Math.floor(Math.max(0,t)*100+0.0001),p=x=>String(x).padStart(2,"0");return p(Math.floor(n/360000))+":"+p(Math.floor(n/6000)%60)+":"+p(Math.floor(n/100)%60)+"."+p(n%100);};
 function note(msg){by("tlStatus").textContent=msg;}
-function stopClock(){playing=false;cancelAnimationFrame(raf);pvideo.pause();setPlayIcon(false);}
+function stopClock(){playing=false;cancelAnimationFrame(raf);pvideo.pause();for(const node of extraMediaNodes.values())if(node.el.tagName==="VIDEO")node.el.pause();setPlayIcon(false);}
 function enter(){screen.dataset.projectWidth=projectWidth;screen.dataset.projectHeight=projectHeight;resize();if(projectMode)return;projectMode=true;video.pause();screen.classList.add("project");document.body.classList.add("project-mode");overlay.hidden=false;}
 function leave(){delete screen.dataset.projectWidth;delete screen.dataset.projectHeight;resize();stopClock();projectMode=false;screen.classList.remove("project");document.body.classList.remove("project-mode");overlay.hidden=true;}
 function seekMedia(t){pendingSeek=t;if(pvideo.readyState>=1&&Number.isFinite(pvideo.duration)){const v=bounded(t,0,pvideo.duration);if(Math.abs(pvideo.currentTime-v)>.035)pvideo.currentTime=v;}}
@@ -308,7 +309,7 @@ effectGroup.innerHTML='<summary>エフェクト</summary><div class="ipGrid"><bu
 const spatialGroup=document.createElement("details");spatialGroup.className="ipGroup";spatialGroup.open=true;spatialGroup.innerHTML='<summary>3D Engine / 空間座標</summary><div class="ipGrid"><label class="ipField">Z（手前 +）<input type="number" data-prop="z" min="-4000" max="1000" step="10"></label><label class="ipField">X軸回転（度）<input type="number" data-prop="rotationX" min="-360" max="360" step="1"></label><label class="ipField">Y軸回転（度）<input type="number" data-prop="rotationY" min="-360" max="360" step="1"></label><button id="spatialReset" type="button" class="ipWide">追加3D設定を解除</button><div class="ipHint ipWide" id="spatialInfo">X/Y位置とZ軸回転は従来の描画設定を利用。3Dはプレビュー専用。</div></div>';effectGroup.after(spatialGroup);ipFields.push(...spatialGroup.querySelectorAll("[data-prop]"));
 const psdGroup=document.createElement("details");psdGroup.className="ipGroup";psdGroup.open=true;psdGroup.hidden=true;psdGroup.innerHTML="<summary>PSD / レイヤーグループ</summary><div class=\"ipGrid\"><div class=\"ipHint ipWide\" id=\"psdInfo\"></div><label class=\"ipField ipWide\">内部レイヤー<select id=\"psdLayer\"></select></label><label class=\"ipField ipWide\">表示<select id=\"psd_visible\"><option value=\"original\">PSD初期状態</option><option value=\"true\">表示</option><option value=\"false\">非表示</option></select></label><label class=\"ipField \">不透明度 %<input id=\"psd_opacity\" type=\"number\" min=\"0\" max=\"100\" step=\"1\"></label><label class=\"ipField \">X移動 px<input id=\"psd_x\" type=\"number\" min=\"-2000\" max=\"2000\" step=\"1\"></label><label class=\"ipField \">Y移動 px<input id=\"psd_y\" type=\"number\" min=\"-2000\" max=\"2000\" step=\"1\"></label><label class=\"ipField \">揺れ幅 px<input id=\"psd_shake\" type=\"number\" min=\"0\" max=\"150\" step=\"1\"></label><label class=\"ipField \">揺れ Hz<input id=\"psd_hz\" type=\"number\" min=\"0.1\" max=\"12\" step=\"0.1\"></label><label class=\"ipField \">ゆらゆら回転 °<input id=\"psd_sway\" type=\"number\" min=\"0\" max=\"45\" step=\"0.5\"></label><label class=\"ipField \">回転 Hz<input id=\"psd_swayHz\" type=\"number\" min=\"0.1\" max=\"5\" step=\"0.1\"></label><label class=\"ipField ipWide\">瞬き<select id=\"psd_blink\"><option value=\"off\">なし</option><option value=\"hide\">開き目：瞬き中に非表示</option><option value=\"show\">閉じ目：瞬き中のみ表示</option></select></label><label class=\"ipField \">周期 秒<input id=\"psd_period\" type=\"number\" min=\"0.3\" max=\"60\" step=\"0.1\"></label><label class=\"ipField \">閉じる時間 秒<input id=\"psd_closed\" type=\"number\" min=\"0.03\" max=\"2\" step=\"0.01\"></label><label class=\"ipField \">位相 秒<input id=\"psd_phase\" type=\"number\" min=\"-60\" max=\"60\" step=\"0.1\"></label><button id=\"psdApply\" type=\"button\" class=\"ipWide\">このレイヤーに適用</button><button id=\"psdReset\" type=\"button\" class=\"ipWide\">このレイヤーを初期化</button><div class=\"ipHint ipWide\" id=\"psdStatus\"></div></div>";spatialGroup.after(psdGroup);
 const particleGroup=document.createElement("details");particleGroup.className="ipGroup";particleGroup.open=true;particleGroup.hidden=true;
-const particleLabels={count:"粒子数",speed:"落下速度 px/s（負で上昇）",wind:"風 px/s",size:"サイズ px",opacity:"粒子の不透明度 %",turbulence:"揺らぎ px",seed:"乱数シード",density:"霧の濃さ %",softness:"柔らかさ %",spread:"拡散幅 px",sourceX:"発生源 X %",sourceY:"発生源 Y %",lifetime:"寿命 秒",spin:"回転速度 °/s",flutter:"ひらひら %",glow:"発光 %",blinkHz:"点滅 Hz",roam:"移動範囲 px",loop:"ループ（0=単発 / 1=連続）",gravity:"重力 px/s²（負で上昇）",depth:"Z方向の飛散 px",crackTime:"ヒビ先行時間 %",shape:"破片形状（0=不規則 / 1=直角）",sourceWidth:"粒子化範囲の幅 px",sourceHeight:"粒子化範囲の高さ px",direction:"進行方向（0=上から / 1=下から / 2=左から / 3=右から / 4=ランダム）",stagger:"発生時間差 %",flameHeight:"炎の高さ px",flameIntensity:"炎の強さ %",emberAmount:"火の粉の割合 %"};
+const particleLabels={count:"粒子数",speed:"落下速度 px/s（負で上昇）",wind:"風 px/s",size:"サイズ px",opacity:"粒子の不透明度 %",turbulence:"揺らぎ px",seed:"乱数シード",density:"霧の濃さ %",softness:"柔らかさ %",spread:"拡散幅 px",sourceX:"発生源 X %",sourceY:"発生源 Y %",lifetime:"寿命 秒",spin:"回転速度 °/s",flutter:"ひらひら %",glow:"発光 %",blinkHz:"点滅 Hz",roam:"移動範囲 px",loop:"ループ（0=単発 / 1=連続）",gravity:"重力 px/s²（負で上昇）",depth:"Z方向の飛散 px",crackTime:"ヒビ先行時間 %",shape:"破片形状（0=不規則 / 1=直角）",sourceWidth:"粒子化範囲の幅 px",sourceHeight:"粒子化範囲の高さ px",direction:"進行方向（0=上から / 1=下から / 2=左から / 3=右から / 4=ランダム）",stagger:"発生時間差 %",flameHeight:"炎の高さ px",flameIntensity:"炎の強さ %",emberAmount:"火の粉の割合 %",applyBelow:"適用範囲（1=下位全体 / 0=演出のみ）"};
 particleGroup.innerHTML='<summary>独立エフェクト設定</summary><div class="ipGrid"><label class="ipField ipWide">種類<select id="particleType">'+[["環境","environment"],["演出","effect"],["砕け散り","shatter"],["粒子化","dissolve"],["旧互換","legacy"]].map(([label,category])=>'<optgroup label="'+label+'">'+Object.entries(EnvironmentParticles.names).filter(([k])=>EnvironmentParticles.particleCategory(k)===category).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join("")+'</optgroup>').join("")+'</select></label>'+Object.entries(EnvironmentParticles.allLimits).map(([k,[lo,hi,step]])=>'<label class="ipField">'+particleLabels[k]+'<input type="number" id="particle_'+k+'" min="'+lo+'" max="'+hi+'" step="'+step+'"></label>').join("")+'<label class="ipField">色<input type="color" id="particleColor"></label><label class="ipField" id="particleFlameRow">炎の色<input type="color" id="particleFlameColor"></label><button type="button" id="particleApply" class="ipWide">エフェクト設定を適用</button><button type="button" id="particleReset" class="ipWide">プリセットに戻す</button><div id="particleStatus" class="ipHint ipWide"></div></div>';effectGroup.append(particleGroup);
 function particleSettings(c){return EnvironmentParticles.normalize(c.particle||{});}
 function particleControls(p){by("particleType").value=p.type;const spec=EnvironmentParticles.limitsFor(p.type);for(const k of Object.keys(EnvironmentParticles.allLimits)){const el=by("particle_"+k),enabled=Object.hasOwn(spec,k);el.parentElement.style.display=enabled?"":"none";el.disabled=!enabled;if(enabled){const [lo,hi,step]=spec[k];el.min=String(lo);el.max=String(hi);el.step=String(step);el.value=String(p[k]);}}by("particleColor").value=p.color;by("particleFlameRow").style.display=p.type==="dissolveBurn"?"":"none";by("particleFlameColor").value=p.flameColor||"#ff7824";}
@@ -569,6 +570,75 @@ by("psdLayer").onchange=()=>{const c=find();if(c?.kind==="psd")psdReadControls(c
 by("psdApply").onclick=()=>{const c=find(),key=by("psdLayer").value;if(c?.kind!=="psd"||!key)return;try{const v={};for(const k of Object.keys(psdDefaults)){const raw=by("psd_"+k).value;v[k]=k==="visible"||k==="blink"?raw:raw.trim()===""?NaN:Number(raw);}psdValidateSettings({[key]:v},assets.get(c.asset)?.psdMeta);stopClock();c.psdLayers={...c.psdLayers,[key]:v};show();by("psdStatus").textContent="適用しました。";}catch(e){by("psdStatus").textContent=e.message;}};
 by("psdReset").onclick=()=>{const c=find(),key=by("psdLayer").value;if(c?.kind!=="psd"||!key)return;stopClock();if(c.psdLayers)delete c.psdLayers[key];psdReadControls(c);show();};
 
+
+// Lower-layer adjustment effect: a screen-space mask, not an individual local crop.
+function lowerBurnScopes(active,time,settings){
+ return active.filter(c=>c.kind==="particle").map(c=>({clip:c,p:settings(c)}))
+ .filter(({clip,p})=>p.type==="dissolveBurn"&&p.applyBelow===1&&p.opacity>0&&clip.props?.opacity!==0)
+ .map(({clip,p})=>{const raw=Math.max(0,time-clip.start)+(clip.offset||0);const t=p.loop?((raw%p.lifetime)+p.lifetime)%p.lifetime:raw;return {layer:clip.layer,id:clip.id,p,progress:EnvironmentParticles.burnProgress(t,p.lifetime,p.stagger)};});
+}
+function lowerLayerClip(scopes,layer){
+ const targets=scopes.filter(x=>x.layer>layer&&x.progress>0);
+ if(!targets.length)return "none";
+ if(targets.some(x=>x.progress>=1))return "inset(0 0 100% 0)";
+ const points=["0% 0%","100% 0%"];
+ for(let j=32;j>=0;j--){const nx=j/32,y=Math.min(...targets.map(x=>Math.max(0,Math.min(1,EnvironmentParticles.burnEdge(x.p.seed,nx,x.progress)))));points.push((nx*100).toFixed(3)+"% "+(y*100).toFixed(3)+"%");}
+ return "polygon("+points.join(",")+")";
+}
+function scopedBurnSettings(p,width,height){
+ return p.type==="dissolveBurn"&&p.applyBelow===1?{...p,sourceX:50,sourceY:50,sourceWidth:width/height*1080,sourceHeight:1080,direction:1}:p;
+}
+function setScopePlane(el,c,scopes,parent){
+ const clip=c?lowerLayerClip(scopes,c.layer):"none";
+ let node=scopeWrappers.get(el);
+ if(clip==="none"){
+  if(node){parent.append(el);node.remove();scopeWrappers.delete(el);}
+  return;
+ }
+ if(!node){node=document.createElement("div");node.className="effectScopePlane";overlay.append(node);node.append(el);scopeWrappers.set(el,node);}
+ node.style.zIndex=el.style.zIndex||"1";node.style.clipPath=clip;
+}
+function pruneScopePlanes(keep){
+ for(const [el,node] of scopeWrappers)if(!keep.has(el)){
+  if(el===pvideo||el===pimage)overlay.append(el);
+  node.remove();scopeWrappers.delete(el);
+ }
+}
+function resetExtraMedia(){
+ for(const {el} of extraMediaNodes.values()){if(el.tagName==="VIDEO"){el.pause();el.removeAttribute("src");el.load();}el.remove();}
+ extraMediaNodes.clear();pruneScopePlanes(new Set());
+}
+function drawExtraMedia(media,primary,order){
+ const extra=media.filter(c=>c!==primary),ids=new Set(extra.map(c=>c.id));
+ for(const [id,node] of extraMediaNodes)if(!ids.has(id)){
+  if(node.el.tagName==="VIDEO"){node.el.pause();node.el.removeAttribute("src");node.el.load();}node.el.remove();extraMediaNodes.delete(id);
+ }
+ for(const c of extra){
+  const asset=assets.get(c.asset);let node=extraMediaNodes.get(c.id);
+  if(!node){const el=document.createElement(asset.kind==="video"?"video":"img");if(asset.kind==="video"){el.playsInline=true;el.preload="metadata";el.muted=true;el.addEventListener("loadedmetadata",()=>{if(Number.isFinite(el.duration))el.currentTime=Math.max(0,Math.min(el.duration,node.time||0));if(playing)el.play().catch(()=>{});});}else el.alt="";overlay.append(el);node={el,asset:null,time:0};extraMediaNodes.set(c.id,node);}
+  const el=node.el,t=c.offset+position-c.start;
+  node.time=t;
+  if(node.asset!==asset){node.asset=asset;el.src=asset.url;if(asset.kind==="video")el.load();}
+  if(asset.kind==="video"){
+   // Preserve the previous audio policy: only the top media clip supplies audio.
+   el.muted=true;
+   if(el.readyState>=1&&Number.isFinite(el.duration)&&Math.abs(el.currentTime-t)>(playing?.22:.035))el.currentTime=Math.max(0,Math.min(el.duration,t));
+   if(playing&&el.paused&&el.readyState>=2)el.play().catch(()=>{});else if(!playing)el.pause();
+  }
+  el.style.zIndex=String(order.get(c.id)||1);applyLook(el,c);
+ }
+}
+function applyLowerLayerScopes(active,scopes,visual){
+ const byId=new Map(active.map(c=>[c.id,c])),keep=new Set();
+ function attach(el,c,parent){if(!c)return;keep.add(el);setScopePlane(el,c,scopes,parent);}
+ for(const [id,el] of textNodes)attach(el,byId.get(id),caption);
+ for(const [id,node] of psdNodes)attach(node.canvas,byId.get(id),overlay);
+ for(const [id,node] of particleNodes)attach(node.canvas,byId.get(id),overlay);
+ for(const [id,node] of extraMediaNodes)attach(node.el,byId.get(id),overlay);
+ if(visual)attach(visual.kind==="video"?pvideo:pimage,visual,overlay);
+ pruneScopePlanes(keep);
+}
+
 const particleNodes=new Map();
 function drawParticles(active,order){
  const groups=active.filter(c=>c.kind==="particle").slice().reverse().slice(0,6),keep=new Set(groups.map(c=>c.id));
@@ -576,11 +646,12 @@ function drawParticles(active,order){
  let budget=2400;
  for(const c of groups){
   let node=particleNodes.get(c.id);if(!node){const canvas=document.createElement("canvas");canvas.className="particlePlane";overlay.append(canvas);node={canvas};particleNodes.set(c.id,node);}
-  const canvas=node.canvas,ratio=Math.min(1,960/Math.max(projectWidth,projectHeight)),w=Math.max(1,Math.round(projectWidth*ratio)),h=Math.max(1,Math.round(projectHeight*ratio)),p=particleSettings(c),cost=EnvironmentParticles.cost(p.type),n=Math.min(p.count,Math.floor(budget/cost));budget-=n*cost;
+  const canvas=node.canvas,ratio=Math.min(1,960/Math.max(projectWidth,projectHeight)),w=Math.max(1,Math.round(projectWidth*ratio)),h=Math.max(1,Math.round(projectHeight*ratio)),p=scopedBurnSettings(particleSettings(c),projectWidth,projectHeight),cost=EnvironmentParticles.cost(p.type),n=Math.min(p.count,Math.floor(budget/cost));budget-=n*cost;
   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;node.key=null;}
   const t=Math.max(0,position-c.start)+(c.offset||0),key=JSON.stringify([t,n,p]);
   if(node.key!==key){const ctx=canvas.getContext("2d");if(ctx)EnvironmentParticles.draw(ctx,p,t,w,h,n);node.key=key;}
   canvas.style.width="100%";canvas.style.height="100%";canvas.style.zIndex=String(order.get(c.id)||1);applyLook(canvas,c);
+  if(p.type==="dissolveBurn"&&p.applyBelow===1){canvas.style.left="50%";canvas.style.top="50%";canvas.style.transform="translate(-50%,-50%)";canvas.style.transformOrigin="center";canvas.style.filter="none";}
  }
 }
 const textNodes=new Map();
@@ -606,17 +677,18 @@ function drawText(active,depthOrder=null){
 function show(){
  if(!projectMode)return;
  const active=clips.filter(c=>position>=c.start&&position<c.start+c.length&&props(c).visible).sort((a,b)=>a.layer-b.layer||a.id-b.id);
- const visual=active.filter(c=>["image","video"].includes(c.kind)&&assets.get(c.asset)?.url).at(-1), asset=visual?assets.get(visual.asset):null;
+ const media=active.filter(c=>["image","video"].includes(c.kind)&&assets.get(c.asset)?.url),visual=media.at(-1), asset=visual?assets.get(visual.asset):null;
+ const scopes=lowerBurnScopes(active,position,particleSettings);
  const depthMode=active.some(c=>supportedSpatial(c)&&workspace3D(c));
  // Center-depth sorting for planar objects, not a per-pixel Z buffer.
- const groups=active.some(c=>c.kind==="psd"&&assets.get(c.asset)?.psd),stackMode=depthMode||groups||active.some(c=>c.kind==="particle");
- const visible=active.filter(c=>c.kind==="text"||c.kind==="psd"||c.kind==="particle"||c===visual);
+ const groups=active.some(c=>c.kind==="psd"&&assets.get(c.asset)?.psd),stackMode=depthMode||groups||media.length>1||active.some(c=>c.kind==="particle");
+ const visible=active.filter(c=>c.kind==="text"||c.kind==="psd"||c.kind==="particle"||media.includes(c));
  const depthOrder=stackMode?new Map(visible.sort((a,b)=>(depthMode&&!active.some(c=>c.kind==="particle")?bounded(evaluated(a,"z"),-4000,1000)-bounded(evaluated(b,"z"),-4000,1000):0)||a.layer-b.layer||a.id-b.id).map((c,i)=>[c.id,i+1])):null;
  caption.style.display=stackMode?"contents":"";pvideo.style.zIndex=stackMode&&visual?String(depthOrder.get(visual.id)||0):"";pimage.style.zIndex=pvideo.style.zIndex;
- drawText(active,depthOrder);drawPsd(active,depthOrder||new Map());drawParticles(active,depthOrder||new Map());
- if(!asset){pvideo.pause();pvideo.hidden=true;pimage.hidden=true;activeAsset=null;activeClip=null;return;}
+ drawText(active,depthOrder);drawPsd(active,depthOrder||new Map());drawParticles(active,depthOrder||new Map());drawExtraMedia(media,visual,depthOrder||new Map());
+ if(!asset){pvideo.pause();pvideo.hidden=true;pimage.hidden=true;activeAsset=null;activeClip=null;applyLowerLayerScopes(active,scopes,null);return;}
  if(asset.kind==="image"){applyLook(pimage,visual);
-  pvideo.pause();pvideo.hidden=true;if(activeAsset!==asset){pimage.src=asset.url;activeAsset=asset;}pimage.hidden=false;activeClip=visual;return;
+  pvideo.pause();pvideo.hidden=true;if(activeAsset!==asset){pimage.src=asset.url;activeAsset=asset;}pimage.hidden=false;activeClip=visual;applyLowerLayerScopes(active,scopes,visual);return;
  }
  pimage.hidden=true;pvideo.hidden=false;applyLook(pvideo,visual);pvideo.volume=props(visual).volume/100;pvideo.muted=props(visual).muted;
  const t=visual.offset+position-visual.start;
@@ -624,7 +696,7 @@ function show(){
  else if(activeClip!==visual){activeClip=visual;seekMedia(t);}
  else if(!playing||Math.abs(pvideo.currentTime-t)>.22)seekMedia(t);
  if(playing&&pvideo.paused&&pvideo.readyState>=2)pvideo.play().catch(()=>{});
- if(!playing)pvideo.pause();
+ if(!playing)pvideo.pause();applyLowerLayerScopes(active,scopes,visual);
 }
 pvideo.addEventListener("loadedmetadata",()=>{if(activeAsset?.kind==="video"){seekMedia(pendingSeek);if(playing)pvideo.play().catch(()=>{});}});
 function updateHead(){
@@ -800,7 +872,7 @@ function reportYm(){
  by("ymLink").disabled=!missing;by("analysisYmmp").disabled=!ymDocument;by("ymInfo").textContent=fps+"fps・"+projectWidth+"×"+projectHeight+"・"+layerCount+"レイヤー";
 }
 function releaseAll(){
- for(const node of particleNodes.values())node.canvas.remove();particleNodes.clear();psdGeneration++;for(const node of psdNodes.values())node.canvas.remove();psdNodes.clear();psdSelection=null;stopClock();pvideo.pause();pvideo.removeAttribute("src");pvideo.load();pimage.removeAttribute("src");activeAsset=null;activeClip=null;
+ resetExtraMedia();for(const node of particleNodes.values())node.canvas.remove();particleNodes.clear();psdGeneration++;for(const node of psdNodes.values())node.canvas.remove();psdNodes.clear();psdSelection=null;stopClock();pvideo.pause();pvideo.removeAttribute("src");pvideo.load();pimage.removeAttribute("src");activeAsset=null;activeClip=null;
  for(const a of assets.values())if(a.url)URL.revokeObjectURL(a.url);
  codeHistory=null;refreshCodeHistoryButtons();by("srtSave").disabled=true;
  assets.clear();clips.length=0;sceneCache.clear();clipClipboard=null;
