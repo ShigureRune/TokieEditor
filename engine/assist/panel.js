@@ -242,6 +242,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
         el("Patterns").append(group);
         return unique;
       });
+      renderStatistics();
     } catch (error) { status(error.message); }
   };
 
@@ -341,6 +342,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
         group.append(summary, list);
         el("Events").append(group);
       }
+      renderStatistics();
     } catch (error) { status(error.message); }
   };
 
@@ -380,6 +382,61 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
   el("HighlightSave").onclick = () => {
     if (highlightPlan) download(JSON.stringify(highlightPlan, null, 2), "assist-highlights.aiw");
   };
+
+  const cache = globalThis.AssistCache;
+
+  el("CacheClear").onclick = async () => {
+    if (job) return;
+    try {
+      await cache.clear();
+      status("解析キャッシュを消去しました。");
+    } catch (error) { status(error.message); }
+  };
+
+  function summarize(config, mode = el("StatisticsMode").value) {
+    const groups = mode === "events" ? eventResults : mode === "patterns" ? patternMatches :
+      results.map(result => scoring.evaluate(result, config).candidates);
+    if (groups.length !== results.length) return [];
+    return results.map((result, index) => AssistStatistics.summarize(result, groups[index]));
+  }
+
+  function renderStatistics() {
+    const area = el("Statistics");
+    area.replaceChildren();
+    if (!results.length) return;
+    let summaries;
+    try { summaries = summarize(scoreSettings()); } catch { return; }
+    if (!summaries.length) {
+      area.textContent = "先に対象の検索を実行してください。";
+      return;
+    }
+    const table = document.createElement("table");
+    const heading = table.createTHead().insertRow(), body = table.createTBody();
+    for (const column of ["素材", "件数", "件/分", "平均長（秒）", "平均間隔（秒）", "映像・音", "映像・OCR", "音・OCR", "時系列頻度"]) {
+      const cell = document.createElement("th");
+      cell.scope = "col";
+      cell.textContent = column;
+      heading.append(cell);
+    }
+    const format = value => value === null ? "—" : value.toFixed(2);
+    for (const item of summaries) {
+      const row = body.insertRow();
+      for (const value of [item.source, item.count, format(item.perMinute), format(item.meanLength), format(item.meanGap),
+        format(item.visualAudio.r), format(item.visualText.r), format(item.audioText.r)]) row.insertCell().textContent = value;
+      const heat = row.insertCell(), max = Math.max(1, ...item.bins);
+      heat.style.whiteSpace = "nowrap";
+      heat.setAttribute("aria-label", item.bins.join(", "));
+      for (const count of item.bins) {
+        const tile = document.createElement("span");
+        tile.style.cssText = "display:inline-block;width:0.55em;height:1em;margin-right:1px;background:rgb(80 172 255 / " + (0.12 + 0.88 * count / max) + ")";
+        tile.title = count + "件";
+        heat.append(tile);
+      }
+    }
+    area.append(table);
+  }
+
+  el("StatisticsMode").oninput = renderStatistics;
 
   function renderTranscript(result) {
     const transcript = globalThis.AssistTranscript;
@@ -646,6 +703,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
       section.append(renderTranscript(result));
       el("Results").append(section);
     }
+    renderStatistics();
   }
 
   for (const key of [...optionKeys, "Search", "Sort"]) el(key).oninput = render;
@@ -729,7 +787,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
     try {
       const config = scoreSettings();
       const data = { manifest: model.manifest(), settings: lastConfig, scoring: config,
-        features: results, references: referenceSamples, patterns: patternMatches, eventRule: activeRule, events: eventResults, evaluation: results.map(result => scoring.evaluate(result, config)) };
+        features: results, references: referenceSamples, patterns: patternMatches, eventRule: activeRule, events: eventResults, statistics: summarize(config), evaluation: results.map(result => scoring.evaluate(result, config)) };
       download(JSON.stringify(data), "assist-analysis.json");
     } catch (error) { status(error.message); }
   };
@@ -747,6 +805,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
       json("references/samples.json", referenceSamples),
       json("analysis/patterns.json", patternMatches),
       json("analysis/events.json", { rule: activeRule, events: eventResults }),
+      json("analysis/statistics.json", summarize(config)),
       json("analysis/audio.json", results.map(result => result.rows.map(row => ({ time: row.time, audio: row.audio })))),
       json("analysis/transcript.json", results.map(({ transcript }) => transcript)),
       json("analysis/ocr.json", results.map(({ tracks }) => tracks)),
@@ -836,18 +895,33 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
       const config = readSettings();
       scoreSettings();
       const targets = sources(config);
+      const cacheEnabled = el("Cache").checked;
       const next = [], failures = [], nextRuntime = new Map();
       for (const [index, source] of targets.entries()) {
         await checkpoint();
         status("解析中 " + (index + 1) + " / " + targets.length + "　" + source.name);
         try {
+          const identity = await cache.identity(source.file, cacheEnabled, signal);
           const result = await withMedia(source, signal, async media => {
             const range = model.range(config, media.duration, source.clip);
-            const analysis = await AssistAnalyzer.analyze(media, source, config, range, {
-              signal, wait: waitForMedia, checkpoint,
-              sampleLimit: Math.floor(model.maxSamples / targets.length),
-              progress: fraction => { el("Progress").value = (index + fraction * 0.9) / targets.length; },
-            });
+            const sampleLimit = Math.floor(model.maxSamples / targets.length);
+            const key = config.ocr ? null : cache.cacheKey(identity, config, range, sampleLimit);
+            let analysis;
+            if (key) {
+              try { analysis = await cache.get(key); } catch { /* Analysis remains available without storage. */ }
+            }
+            await checkpoint();
+            if (!analysis) {
+              analysis = await AssistAnalyzer.analyze(media, source, config, range, {
+                signal, wait: waitForMedia, checkpoint, sampleLimit,
+                progress: fraction => { el("Progress").value = (index + fraction * 0.9) / targets.length; },
+              });
+              if (key) {
+                try { await cache.put(key, analysis); } catch { /* Browser storage can be unavailable or full. */ }
+              }
+            } else {
+              analysis.warnings = [...analysis.warnings, "解析キャッシュから特徴量を復元しました。"];
+            }
             let thumbnails = [];
             try {
               thumbnails = await frames.capture(media, range, config.screenshotInterval,
@@ -858,7 +932,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
             }
             return { analysis, thumbnails };
           });
-          const entry = { name: source.name, transcript: [], ...result.analysis };
+          const entry = { name: source.name, identity, transcript: [], ...result.analysis };
           next.push(entry);
           nextRuntime.set(entry, { source, frames: result.thumbnails });
         } catch (error) {

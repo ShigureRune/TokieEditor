@@ -113,7 +113,14 @@ globalThis.AssistModel = (() => {
         }
         return { time: time(range, source), end: value(row.end, source, range.sourceEnd), ...metrics };
       });
-      return { name: result.name, range, duration: value(result.duration ?? range.sourceEnd, range.sourceEnd, 1e7), step: result.step, rows, tracks: AssistOCR.importTracks(result.tracks ?? [], range),
+      const source = result.identity;
+      const identity = source ? {
+        version: typeof source.version === "string" ? source.version.slice(0, 100) : null,
+        size: source.size == null ? null : value(source.size, 0, Number.MAX_SAFE_INTEGER),
+        lastModified: source.lastModified == null ? null : value(source.lastModified, 0, Number.MAX_SAFE_INTEGER),
+        sha256: typeof source.sha256 === "string" && /^[a-f0-9]{64}$/.test(source.sha256) ? source.sha256 : null,
+      } : null;
+      return { name: result.name, range, identity, duration: value(result.duration ?? range.sourceEnd, range.sourceEnd, 1e7), step: result.step, rows, tracks: AssistOCR.importTracks(result.tracks ?? [], range),
         transcript: AssistTranscript.validate(result.transcript ?? [], range),
         warnings: Array.isArray(result.warnings) ? result.warnings.filter(item => typeof item === "string").slice(0, 12) : [] };
     });
