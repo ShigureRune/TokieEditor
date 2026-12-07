@@ -12,7 +12,7 @@ const limits={count:[1,800,1],speed:[-2000,2000,1],wind:[-2000,2000,1],size:[0.5
 function normalize(input={},base){
  if(!input||typeof input!=="object"||Array.isArray(input))throw Error("particle は設定オブジェクトです。");
  for(const k of Object.keys(input))if(k!=="type"&&k!=="color"&&!Object.hasOwn(limits,k))throw Error("未知の粒子設定: "+k);
- const type=input.type??base?.type??"snow";if(!Object.hasOwn(presets,type))throw Error("粒子の種類が不正です。");
+ const type=input.type===undefined?(base?.type??"snow"):input.type;if(typeof type!=="string"||!Object.hasOwn(presets,type))throw Error("粒子の種類が不正です。");
  const p={type,...presets[type],...(base?.type===type?base:{}),...input};
  for(const [k,[lo,hi]] of Object.entries(limits))if(typeof p[k]!=="number"||!Number.isFinite(p[k])||p[k]<lo||p[k]>hi||(["count","seed"].includes(k)&&!Number.isInteger(p[k])))throw Error(k+" は "+lo+"〜"+hi+" の範囲で指定してください。");
  if(typeof p.color!=="string"||!/^#[0-9a-f]{6}$/i.test(p.color))throw Error("color は #RRGGBB 形式です。");
