@@ -21,7 +21,7 @@ function insertPlan(state,existing,{mode,position,layerCount,nextId,fps,maxTime}
  const overlaps=mode==="cursor"?existing.filter(c=>c.start<at+span&&c.start+c.length>at):[],base=overlaps.length?Math.max(...overlaps.map(c=>c.layer))+1:0;
  const count=Math.max(layerCount,base+state.layerCount);if(count>512)throw Error("レイヤー上限");
  let id=nextId;const map=new Map(),assets=state.assets.map(a=>{map.set(a.id,++id);return {...a,id};});
- const items=state.items.map(c=>{const start=frame(at+c.start),length=Math.max(1/fps,frame(at+c.start+c.length)-start);if(start+length>maxTime+1e-8)throw Error("時間超過");return {...copy(c),id:++id,asset:c.asset==null?null:map.get(c.asset),start,length,fadeIn:Math.min(length,c.fadeIn||0),fadeOut:Math.min(length,c.fadeOut||0),layer:base+c.layer};});
+ const groupIds=new Map();const items=state.items.map(c=>{const start=frame(at+c.start),length=Math.max(1/fps,frame(at+c.start+c.length)-start);if(start+length>maxTime+1e-8)throw Error("時間超過");const x=copy(c);if(x.groupPath?.length)x.groupPath=x.groupPath.map(g=>{if(!groupIds.has(g.id))groupIds.set(g.id,"g_insert_"+(++id));return {...g,id:groupIds.get(g.id)};});return {...x,id:++id,asset:c.asset==null?null:map.get(c.asset),start,length,fadeIn:Math.min(length,c.fadeIn||0),fadeOut:Math.min(length,c.fadeOut||0),layer:base+c.layer};});
  if(id>Number.MAX_SAFE_INTEGER-100000)throw Error("ID上限");
  return {assets,items,shift,at,layerCount:count,maxId:id};
 }
