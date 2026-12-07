@@ -1,0 +1,75 @@
+/* Check deployed files on the current origin, not unpublished commits. */
+const WorkspaceUpdates=(()=>{
+"use strict";
+const interval=300000;
+function changed(before,after){
+ if(!before||!after)return false;
+ return Object.keys(before).length!==Object.keys(after).length||Object.keys(before).some(k=>!Object.hasOwn(after,k)||before[k]!==after[k]);
+}
+function signature(doc){
+ return JSON.stringify([...doc.querySelectorAll("script:not([src]),style")].map(el=>[el.tagName,el.getAttribute("type")||"",el.textContent.replace(/\r\n/g,"\n")]));
+}
+function paths(doc,base){
+ const index=new URL("index.html",base),result=new Set([index.href]);
+ for(const el of doc.querySelectorAll("script[src],link[rel=stylesheet][href]")){
+  const url=new URL(el.getAttribute(el.tagName==="SCRIPT"?"src":"href"),base);
+  if(url.origin===index.origin&&/^https?:$/.test(url.protocol)){url.hash="";result.add(url.href);}
+ }
+ return [...result];
+}
+async function readSnapshot(urls,fetcher,signal){
+ const pairs=await Promise.all(urls.map(async url=>{
+  const response=await fetcher(url,{cache:"no-cache",credentials:"same-origin",signal});
+  if(!response.ok)throw Error("HTTP "+response.status);
+  return [url,await response.text()];
+ }));
+ return Object.fromEntries(pairs);
+}
+function setup(){
+ const header=document.querySelector(".wsClassicTitle"),about=document.getElementById("wsAboutOpen");
+ if(!header||!about)return;
+ const button=document.createElement("button");button.type="button";button.id="wsUpdateIndicator";button.hidden=true;button.textContent="● 更新あり";button.title="新しい更新があります";
+ button.style.cssText="min-height:20px;height:22px;padding:0 8px;font-size:11px;color:#143d61;background:#e0efff;border:1px solid #a3b9d1;white-space:nowrap";
+ header.append(button);
+ const menu=document.createElement("button");menu.type="button";menu.id="wsUpdateCheck";menu.textContent="更新を確認…";about.after(menu);
+ const dialog=document.createElement("dialog");dialog.id="wsUpdateDialog";dialog.className="codeDialog wsClassicHelp";dialog.setAttribute("aria-labelledby","wsUpdateTitle");
+ dialog.innerHTML='<div class="codeHead"><strong id="wsUpdateTitle">アップデート</strong><button type="button" id="wsUpdateClose">閉じる</button></div><div class="codeBody"><p id="wsUpdateStatus" role="status" aria-live="polite">更新を確認しています。</p><p>自動確認：起動時・画面復帰時・5分ごと。編集中のページは自動で再読み込みしません。</p><p>更新前に必要なプロジェクトを保存してください。AIWファイルには素材本体が含まれないため、元の素材も保持してください。</p><div class="codeActions"><button type="button" id="wsUpdateRetry">再確認</button><button type="button" id="wsUpdateNewTab" disabled>新版を別タブで開く</button><button type="button" id="wsUpdateReload" disabled>このタブを更新</button></div></div>';
+ document.body.append(dialog);
+ const by=id=>document.getElementById(id),status=by("wsUpdateStatus"),retry=by("wsUpdateRetry"),newTab=by("wsUpdateNewTab"),reload=by("wsUpdateReload");
+ const supported=/^https?:$/.test(location.protocol),base=new URL(".",location.href),urls=supported?paths(document,base):[],loadedSignature=signature(document);
+ let baseline=null,available=false,busy=false,lastAttempt=0;
+ function showAvailable(){available=true;button.hidden=false;newTab.disabled=reload.disabled=false;status.textContent="新しい公開版を検出しました。保存してから更新するか、現在の編集を残して新版を別タブで開けます。";}
+ async function check(manual=false){
+  if(!supported){status.textContent="ローカルファイル版は自動更新確認に対応していません。公開版を開いて確認してください。";retry.disabled=true;return;}
+  if(busy||(!manual&&(document.hidden||Date.now()-lastAttempt<60000)))return;
+  busy=true;lastAttempt=Date.now();retry.disabled=true;
+  if(!available)status.textContent="公開版を確認しています…";
+  const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),12000);
+  try{
+   const next=await readSnapshot(urls,fetch.bind(globalThis),controller.signal);
+   if(!baseline){
+    const remote=new DOMParser().parseFromString(next[urls[0]],"text/html");
+    if(signature(remote)!==loadedSignature||JSON.stringify(paths(remote,base))!==JSON.stringify(urls))showAvailable();
+    baseline=next;
+   }else if(changed(baseline,next))showAvailable();
+   if(!available)status.textContent="新しい公開版は検出されていません。最終確認: "+new Date().toLocaleTimeString("ja-JP");
+  }catch(err){
+   status.textContent=available?"更新を検出済みです。今回の再確認には失敗しました。":"更新確認に失敗しました。通信状態を確認して再試行してください。";
+  }finally{clearTimeout(timeout);busy=false;retry.disabled=false;}
+ }
+ function target(){const url=new URL(location.href);url.searchParams.set("aiw-update",String(Date.now()));return url.href;}
+ function open(){if(!dialog.open)dialog.showModal();check(true);}
+ menu.onclick=open;button.onclick=open;retry.onclick=()=>check(true);
+ by("wsUpdateClose").onclick=()=>dialog.close();
+ newTab.onclick=()=>{if(available)window.open(target(),"_blank","noopener,noreferrer");};
+ reload.onclick=()=>{if(available&&confirm("現在の編集内容は失われる可能性があります。プロジェクトとプリセットを保存し、素材の再リンクが必要になることを確認しましたか？"))location.replace(target());};
+ if(supported){
+  check(true);setInterval(()=>check(),interval);
+  window.addEventListener("focus",()=>check());
+  document.addEventListener("visibilitychange",()=>{if(!document.hidden)check();});
+ }else{status.textContent="ローカルファイル版は自動更新確認に対応していません。";retry.disabled=true;}
+}
+return Object.freeze({changed,signature,paths,readSnapshot,setup,interval});
+})();
+if(typeof module!=="undefined"&&module.exports)module.exports=WorkspaceUpdates;
+if(typeof document!=="undefined")WorkspaceUpdates.setup();
