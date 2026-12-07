@@ -26,7 +26,8 @@ globalThis.AssistModel = (() => {
     const resolution = input.resolution ?? 64;
     if (![32, 64, 128].includes(resolution)) throw new Error("解析解像度を確認してください。");
     const comparison = number(input.comparison ?? 0, 0, 3600, "比較間隔");
-    return { scope: input.scope, start, end, interval, resolution, comparison, region: { x, y, width, height } };
+    const screenshotInterval = number(input.screenshotInterval ?? 10, 0.1, 3600, "定点撮影間隔");
+    return { scope: input.scope, start, end, interval, resolution, comparison, screenshotInterval, region: { x, y, width, height } };
   }
 
   function range(config, duration, clip) {

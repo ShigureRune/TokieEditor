@@ -130,6 +130,7 @@ body.project-mode .controls{display:none}
 </details>
 <label>フレーム比較間隔（秒） <input id="assistComparison" type="number" min="0" max="3600" step="any" value="0" required></label>
 <label>解析解像度 <select id="assistResolution"><option>32</option><option selected>64</option><option>128</option></select> px幅</label>
+<label>定点撮影間隔（秒） <input id="assistScreenshotInterval" type="number" min="0.1" max="3600" step="any" value="10" required></label>
 </fieldset>
 <button id="assistRun">解析開始</button><button id="assistPause" type="button" disabled>一時停止</button><button id="assistStop" type="button" disabled>停止</button>
 <button id="assistSettingsSave" type="button">設定JSON保存</button>
@@ -149,6 +150,15 @@ body.project-mode .controls{display:none}
 <button id="assistExport" type="button" disabled>詳細JSON保存</button>
 <label>候補順 <select id="assistSort"><option value="score">スコア順</option><option value="time">時間順</option></select></label>
 <label>素材名で絞り込み <input id="assistSearch" type="search"></label>
+<details id="assistFrameTools"><summary>定点スクリーンショットの比較</summary>
+<label>表示 <select id="assistFrameMode"><option value="side">並列</option><option value="overlay">重ね合わせ</option><option value="wipe">比較スライダー</option><option value="heat">差分ヒートマップ</option></select></label>
+<label>割合 <input id="assistFrameAmount" type="range" min="0" max="1" step="0.01" value="0.5"></label>
+<label>位置補正X <input id="assistFrameDX" type="number" min="-640" max="640" value="0"></label>
+<label>位置補正Y <input id="assistFrameDY" type="number" min="-640" max="640" value="0"></label>
+<button id="assistFrameCompare" type="button">選んだ2枚を比較</button>
+<button id="assistFrameClear" type="button">比較を解除</button>
+<div id="assistComparisonView"></div>
+</details>
 <div id="assistResults"></div>
 </div>
 </dialog>
@@ -242,6 +252,7 @@ body.project-mode .controls{display:none}
 <script src="engine/assist/model.js"></script>
 <script src="engine/assist/scoring.js"></script>
 <script src="engine/assist/analyzer.js"></script>
+<script src="engine/assist/frames.js"></script>
 <script src="engine/assist/panel.js"></script>
 <script>
 "use strict";

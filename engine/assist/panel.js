@@ -10,6 +10,113 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia }) 
   const optionKeys = ["Minimum", "Limit", "Spacing", "Duration", "Merge"];
   let job = null, paused = false, resume, results = [], lastConfig = null;
   const fields = {}, detailFields = {};
+  let runtime = new Map(), frameURLs = [], picks = [], comparison = null, frameJob = null;
+  const frames = globalThis.AssistFrames;
+
+  function clearFrameView() {
+    frameJob?.abort();
+    comparison = null;
+    el("ComparisonView").replaceChildren();
+  }
+
+  function showFrame(canvas) {
+    canvas.style.cssText = "display:block;max-width:100%;height:auto";
+    el("ComparisonView").replaceChildren(canvas);
+    el("FrameTools").open = true;
+    el("FrameTools").scrollIntoView({ block: "nearest" });
+  }
+
+  function compareFrames() {
+    if (!comparison) return;
+    const dx = Math.max(-640, Math.min(640, el("FrameDX").valueAsNumber || 0));
+    const dy = Math.max(-640, Math.min(640, el("FrameDY").valueAsNumber || 0));
+    showFrame(frames.compare(...comparison, el("FrameMode").value, el("FrameAmount").valueAsNumber, dx, dy));
+  }
+
+  for (const key of ["FrameMode", "FrameAmount", "FrameDX", "FrameDY"]) el(key).oninput = compareFrames;
+  el("FrameClear").onclick = () => {
+    picks = [];
+    clearFrameView();
+    for (const input of el("Results").querySelectorAll(".assist-frame-pick")) input.checked = false;
+  };
+
+  async function withFrameJob(action) {
+    if (job || frameJob) return;
+    const controller = new AbortController();
+    frameJob = controller;
+    try { await action(controller.signal); }
+    catch (error) { if (!controller.signal.aborted) status(error.message); }
+    finally { frameJob = null; }
+  }
+
+  function frameAt(source, time, signal, maxWidth) {
+    return withMedia(source, signal, async media => {
+      await AssistAnalyzer.seek(media, time, waitForMedia, signal);
+      return frames.draw(media, maxWidth);
+    });
+  }
+
+  el("FrameCompare").onclick = () => withFrameJob(async signal => {
+    if (picks.length !== 2) throw new Error("サムネイルを2枚選択してください。");
+    const pair = await Promise.all(picks.map(({ source, time }) => frameAt(source, time, signal, 640)));
+    signal.throwIfAborted();
+    comparison = pair;
+    compareFrames();
+  });
+
+  function button(text, action) {
+    const control = document.createElement("button");
+    control.type = "button";
+    control.textContent = text;
+    control.onclick = action;
+    return control;
+  }
+
+  function renderFrames(result) {
+    const media = runtime.get(result);
+    if (!media?.frames.length) return null;
+    const section = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "定点スクリーンショット " + media.frames.length + "枚";
+    section.append(summary);
+    section.addEventListener("toggle", () => {
+      if (!section.open || section.children.length > 1) return;
+      const grid = document.createElement("div");
+      grid.style.cssText = "display:grid;grid-template-columns:repeat(auto-fill,minmax(155px,1fr));gap:8px";
+      for (const frame of media.frames) {
+        const time = frame.time.toFixed(2) + "秒";
+        const tile = document.createElement("div"), image = document.createElement("img");
+        const label = document.createElement("label"), pick = document.createElement("input");
+        const url = URL.createObjectURL(frame.thumbnail);
+        frameURLs.push(url);
+        image.src = url;
+        image.loading = "lazy";
+        image.width = 144;
+        image.alt = result.name + " " + time;
+        pick.type = "checkbox";
+        pick.className = "assist-frame-pick";
+        pick.checked = picks.some(entry => entry.frame === frame);
+        pick.onchange = () => {
+          if (!pick.checked) picks = picks.filter(entry => entry.frame !== frame);
+          else if (picks.length < 2) picks.push({ frame, source: media.source, time: frame.time });
+          else { pick.checked = false; status("比較用に選べる画像は2枚です。"); }
+        };
+        label.append(pick, time);
+        tile.append(image, label, button("原寸", () => withFrameJob(async signal => {
+          comparison = null;
+          showFrame(await frameAt(media.source, frame.time, signal));
+        })), button("PNG", () => withFrameJob(async signal => {
+          const image = await frames.blob(await frameAt(media.source, frame.time, signal));
+          signal.throwIfAborted();
+          download(image, "frame-" + frame.time.toFixed(3) + ".png");
+        })));
+        grid.append(tile);
+      }
+      section.append(grid);
+    });
+    return section;
+  }
+
   const categoryNames = { visual: "映像", audio: "音声", ocr: "画面内文字" };
   const weightField = (container, name, value) => {
     const label = document.createElement("label"), field = document.createElement("input");
@@ -50,6 +157,8 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia }) 
     let config;
     try { config = scoreSettings(); } catch { return; }
     el("Export").disabled = !results.length;
+    for (const url of frameURLs) URL.revokeObjectURL(url);
+    frameURLs = [];
     el("Results").replaceChildren();
     const search = el("Search").value.trim().toLocaleLowerCase();
     for (const result of results) {
@@ -83,6 +192,8 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia }) 
         list.append(item);
       }
       section.append(title, info, graph, list);
+      const gallery = renderFrames(result);
+      if (gallery) section.append(gallery);
       el("Results").append(section);
     }
   }
@@ -113,6 +224,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia }) 
 
   function readSettings() {
     return model.settings({
+      screenshotInterval: el("ScreenshotInterval").valueAsNumber,
       scope: el("Scope").value,
       start: el("Start").valueAsNumber,
       end: el("End").value === "" ? null : el("End").valueAsNumber,
@@ -132,6 +244,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia }) 
     el("Start").value = config.start;
     el("End").value = config.end ?? "";
     el("Interval").value = config.interval;
+    el("ScreenshotInterval").value = config.screenshotInterval;
     el("Comparison").value = config.comparison;
     el("Resolution").value = config.resolution;
     for (const key of regionKeys) el(key).value = config.region[key.toLowerCase()];
@@ -151,7 +264,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia }) 
   const status = message => { el("Status").textContent = message; };
   el("Open").onclick = () => dialog.showModal();
   el("Close").onclick = () => dialog.close();
-  function stop() { job?.abort(); unpause(); }
+  function stop() { job?.abort(); frameJob?.abort(); unpause(); }
   el("Stop").onclick = stop;
   dialog.addEventListener("close", stop);
   el("Scope").onchange = updateScope;
@@ -183,6 +296,9 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia }) 
       applySettings(config);
       applyScoring(options);
       if (features) {
+        clearFrameView();
+        picks = [];
+        runtime.clear();
         results = features;
         lastConfig = config;
       }
@@ -215,7 +331,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia }) 
 
   form.onsubmit = async event => {
     event.preventDefault();
-    if (job) return;
+    if (job || frameJob) return;
     const controller = new AbortController();
     job = controller;
     const signal = controller.signal;
@@ -228,20 +344,31 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia }) 
       const config = readSettings();
       scoreSettings();
       const targets = sources(config);
-      const next = [], failures = [];
+      const next = [], failures = [], nextRuntime = new Map();
       for (const [index, source] of targets.entries()) {
         await checkpoint();
         status("解析中 " + (index + 1) + " / " + targets.length + "　" + source.name);
         try {
           const result = await withMedia(source, signal, async media => {
             const range = model.range(config, media.duration, source.clip);
-            return AssistAnalyzer.analyze(media, source, config, range, {
+            const analysis = await AssistAnalyzer.analyze(media, source, config, range, {
               signal, wait: waitForMedia, checkpoint,
               sampleLimit: Math.floor(model.maxSamples / targets.length),
-              progress: fraction => { el("Progress").value = (index + fraction) / targets.length; },
+              progress: fraction => { el("Progress").value = (index + fraction * 0.9) / targets.length; },
             });
+            let thumbnails = [];
+            try {
+              thumbnails = await frames.capture(media, range, config.screenshotInterval,
+                Math.floor(120 / targets.length), waitForMedia, signal, checkpoint);
+            } catch (error) {
+              signal.throwIfAborted();
+              analysis.warnings.push("定点撮影を省略しました。 " + error.message);
+            }
+            return { analysis, thumbnails };
           });
-          next.push({ name: source.name, ...result });
+          const entry = { name: source.name, ...result.analysis };
+          next.push(entry);
+          nextRuntime.set(entry, { source, frames: result.thumbnails });
         } catch (error) {
           signal.throwIfAborted();
           failures.push(source.name + " — " + error.message);
@@ -249,6 +376,9 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia }) 
         el("Progress").value = (index + 1) / targets.length;
       }
       if (!next.length) throw new Error(failures.join(" / "));
+      clearFrameView();
+      picks = [];
+      runtime = nextRuntime;
       results = next;
       lastConfig = config;
       status("解析完了 " + next.length + " / " + targets.length + "件。 " + failures.join(" / "));
