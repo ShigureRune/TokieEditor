@@ -159,6 +159,22 @@ body.project-mode .controls{display:none}
 <button id="assistFrameClear" type="button">比較を解除</button>
 <div id="assistComparisonView"></div>
 </details>
+<details id="assistPreviewTools"><summary>候補区間の確認・出力</summary>
+<p id="assistPreviewInfo"></p>
+<label>前（秒） <input id="assistBefore" type="number" min="0" max="60" step="any" value="2"></label>
+<label>後（秒） <input id="assistAfter" type="number" min="0" max="60" step="any" value="2"></label>
+<label><input id="assistLoop" type="checkbox"> ループ</label>
+<div class="codeActions" style="justify-content:flex-start">
+<button id="assistPlay" type="button" disabled>区間を再生</button>
+<button id="assistJump" type="button" disabled>タイムラインへ移動</button>
+<button id="assistCandidatePNG" type="button" disabled>PNG</button>
+<button id="assistWav" type="button" disabled>WAV</button>
+<button id="assistWebm" type="button" disabled>WebM</button>
+<button id="assistCancelMedia" type="button" disabled>出力を中止</button>
+</div>
+<div id="assistPreview"></div>
+</details>
+<button id="assistZip" type="button" disabled>解析ZIP保存</button>
 <div id="assistResults"></div>
 </div>
 </dialog>
@@ -253,6 +269,7 @@ body.project-mode .controls{display:none}
 <script src="engine/assist/scoring.js"></script>
 <script src="engine/assist/analyzer.js"></script>
 <script src="engine/assist/frames.js"></script>
+<script src="engine/assist/segments.js"></script>
 <script src="engine/assist/panel.js"></script>
 <script>
 "use strict";
@@ -1472,9 +1489,18 @@ mountAssist({
  selectedSource(){
   const clip=find(),asset=clip?.kind==="video"&&assets.get(clip.asset);
   if(!asset?.url)throw Error("素材がリンクされた動画アイテムを選択してください。");
-  return {name:asset.path,url:asset.url,file:asset.file,clip:{id:clip.id,start:clip.start,offset:clip.offset,length:clip.length}};
+  return {name:asset.path,url:asset.url,file:asset.file,ref:clip,
+   clip:{id:clip.id,start:clip.start,offset:clip.offset,length:clip.length}};
+ },
+ jump(source,time){
+  const clip=source.ref;
+  if(!clips.includes(clip)||assets.get(clip.asset)?.url!==source.url||
+     ["start","length","offset"].some(key=>clip[key]!==source.clip[key]))throw Error("タイムラインが変更されました。再解析してください。");
+  stopClock();setPosition(time);select(clip);
+  scroller.scrollLeft=Math.max(0,time*px-scroller.clientWidth/2);
  },
  waitForMedia:analysisWait,
+ zipBytes:analysisZipBytes,
 });
 function clearAnalysis(){
  analysisResult=null;for(const u of analysisURLs)URL.revokeObjectURL(u);analysisURLs=[];by("analysisThumbs").replaceChildren();by("analysisProgress").value=0;

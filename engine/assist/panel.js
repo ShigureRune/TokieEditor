@@ -1,6 +1,6 @@
 "use strict";
 
-globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia }) {
+globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, jump, zipBytes }) {
   const el = id => document.getElementById("assist" + id);
   const model = globalThis.AssistModel;
   const dialog = el("Dialog");
@@ -12,6 +12,110 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia }) 
   const fields = {}, detailFields = {};
   let runtime = new Map(), frameURLs = [], picks = [], comparison = null, frameJob = null;
   const frames = globalThis.AssistFrames;
+  let currentCandidate = null, preview = null, previewController = null;
+
+  function clearPreview(reset = true) {
+    previewController?.abort();
+    if (preview) {
+      preview.media.pause();
+      preview.media.removeAttribute("src");
+      preview.media.load();
+      if (preview.url) URL.revokeObjectURL(preview.url);
+      clearInterval(preview.timer);
+      preview = null;
+    }
+    el("Preview").replaceChildren();
+    if (!reset) return;
+    currentCandidate = null;
+    el("PreviewInfo").textContent = "";
+    for (const key of ["Play", "Jump", "CandidatePNG", "Wav", "Webm"]) el(key).disabled = true;
+  }
+
+  function selectCandidate(result, candidate) {
+    clearPreview();
+    const source = runtime.get(result)?.source;
+    currentCandidate = { result, candidate, source };
+    const video = result.rows.some(row => row.visual);
+    const audio = result.rows.some(row => row.audio);
+    el("PreviewInfo").textContent = result.name + "　元素材 " + candidate.start.toFixed(2) + "–" + candidate.end.toFixed(2) + "秒";
+    el("Play").disabled = !source;
+    el("Jump").disabled = !source?.clip;
+    el("CandidatePNG").disabled = !source || !video;
+    el("Wav").disabled = !source || !audio;
+    el("Webm").disabled = !source || !video;
+    el("PreviewTools").open = true;
+    el("PreviewTools").scrollIntoView({ block: "nearest" });
+  }
+
+  function selectedRange(maxLength = Infinity) {
+    if (!currentCandidate?.source) throw new Error("候補の素材を再解析してください。");
+    const { source, result, candidate } = currentCandidate;
+    const before = model.number(el("Before").valueAsNumber, 0, 60, "候補前の秒数");
+    const after = model.number(el("After").valueAsNumber, 0, 60, "候補後の秒数");
+    const start = Math.max(result.range.sourceStart, candidate.start - before);
+    const end = Math.min(result.range.sourceEnd, candidate.end + after);
+    if (end - start > maxLength) throw new Error("出力する区間を" + maxLength + "秒以下にしてください。");
+    return { source, start, end };
+  }
+
+  el("Jump").onclick = () => {
+    try {
+      jump(currentCandidate.source, currentCandidate.candidate.time.timeline);
+      dialog.close();
+    } catch (error) { status(error.message); }
+  };
+
+  el("Play").onclick = async () => {
+    clearPreview(false);
+    const controller = new AbortController();
+    previewController = controller;
+    const signal = controller.signal;
+    try {
+      const { source, start, end } = selectedRange();
+      const media = document.createElement("video");
+      const url = source.file ? URL.createObjectURL(source.file) : null;
+      media.controls = true;
+      media.style.cssText = "width:100%;max-height:45dvh";
+      preview = { media, url, timer: 0 };
+      el("Preview").append(media);
+      await waitForMedia(media, "loadedmetadata", signal, () => { media.src = url ?? source.url; media.load(); }, () => media.readyState >= 1);
+      await AssistAnalyzer.seek(media, start, waitForMedia, signal);
+      preview.timer = setInterval(() => {
+        if (media.currentTime < start || media.currentTime >= end || media.ended) {
+          if (el("Loop").checked && (!media.paused || media.ended)) {
+            media.currentTime = start;
+            if (media.paused) media.play().catch(error => status(error.message));
+          } else if (!media.paused) media.pause();
+        }
+      }, 30);
+      await media.play();
+    } catch (error) {
+      if (!signal.aborted) {
+        clearPreview(false);
+        status(error.message);
+      }
+    }
+  };
+
+  el("CandidatePNG").onclick = () => withFrameJob(async signal => {
+    const { source, candidate } = currentCandidate;
+    const image = await frames.blob(await frameAt(source, candidate.time.source, signal));
+    signal.throwIfAborted();
+    download(image, "candidate.png");
+  });
+  el("Wav").onclick = () => withFrameJob(async signal => {
+    const { source, start, end } = selectedRange(120);
+    download(await AssistSegments.wav(source, start, end, signal), "candidate.wav");
+  });
+  el("Webm").onclick = () => withFrameJob(async signal => {
+    const { source, start, end } = selectedRange(120);
+    clearPreview(false);
+    const blob = await withMedia(source, signal, media => AssistSegments.video(media, start, end, signal, waitForMedia));
+    signal.throwIfAborted();
+    download(blob, "candidate.webm");
+  });
+  el("CancelMedia").onclick = () => frameJob?.abort();
+
 
   function clearFrameView() {
     frameJob?.abort();
@@ -44,9 +148,10 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia }) 
     if (job || frameJob) return;
     const controller = new AbortController();
     frameJob = controller;
+    el("CancelMedia").disabled = false;
     try { await action(controller.signal); }
     catch (error) { if (!controller.signal.aborted) status(error.message); }
-    finally { frameJob = null; }
+    finally { frameJob = null; el("CancelMedia").disabled = true; }
   }
 
   function frameAt(source, time, signal, maxWidth) {
@@ -157,6 +262,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia }) 
     let config;
     try { config = scoreSettings(); } catch { return; }
     el("Export").disabled = !results.length;
+    el("Zip").disabled = !results.length;
     for (const url of frameURLs) URL.revokeObjectURL(url);
     frameURLs = [];
     el("Results").replaceChildren();
@@ -189,6 +295,8 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia }) 
       for (const candidate of ordered) {
         const item = document.createElement("li");
         item.textContent = candidate.start.toFixed(2) + "–" + candidate.end.toFixed(2) + "秒 / " + (candidate.score * 100).toFixed(1) + "%";
+        if (candidate.time.timeline !== null) item.append(" / TL " + candidate.time.timeline.toFixed(2) + "秒");
+        if (runtime.has(result)) item.append(button("確認", () => selectCandidate(result, candidate)));
         list.append(item);
       }
       section.append(title, info, graph, list);
@@ -264,7 +372,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia }) 
   const status = message => { el("Status").textContent = message; };
   el("Open").onclick = () => dialog.showModal();
   el("Close").onclick = () => dialog.close();
-  function stop() { job?.abort(); frameJob?.abort(); unpause(); }
+  function stop() { job?.abort(); frameJob?.abort(); clearPreview(); unpause(); }
   el("Stop").onclick = stop;
   dialog.addEventListener("close", stop);
   el("Scope").onchange = updateScope;
@@ -282,10 +390,38 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia }) 
       download(JSON.stringify(data), "assist-analysis.json");
     } catch (error) { status(error.message); }
   };
+  el("Zip").onclick = () => withFrameJob(async signal => {
+    const config = scoreSettings();
+    const manifest = model.manifest(), evaluation = results.map(result => scoring.evaluate(result, config));
+    const prefix = "Assist_Analysis/";
+    const json = (path, value) => [prefix + path, JSON.stringify(value)];
+    const entries = [
+      json("manifest.json", manifest),
+      json("settings.json", { manifest, settings: lastConfig, scoring: config }),
+      json("summary.json", results.map(({ rows, ...metadata }) => ({ ...metadata, sampleCount: rows.length }))),
+      json("candidates.json", evaluation.map(result => result.candidates)),
+      json("analysis/visual.json", results.map(result => result.rows.map(row => ({ time: row.time, visual: row.visual })))),
+      json("analysis/audio.json", results.map(result => result.rows.map(row => ({ time: row.time, audio: row.audio })))),
+      json("analysis/scores.json", evaluation.map(({ weights, scores }) => ({ weights, scores }))),
+      json("analysis/session.json", { manifest, settings: lastConfig, scoring: config, features: results }),
+      [prefix + "README.md", "# 統合アシスト解析\n\nanalysis/session.jsonを読み込むと特徴量と設定を復元できます。frames/には定点撮影のサムネイルを格納しています。\n"],
+    ];
+    const frameIndex = [];
+    for (const [index, result] of results.entries()) {
+      for (const [i, frame] of (runtime.get(result)?.frames ?? []).entries()) {
+        const path = "frames/" + index + "/" + i + ".jpg";
+        entries.push([prefix + path, new Uint8Array(await frame.thumbnail.arrayBuffer())]);
+        signal.throwIfAborted();
+        frameIndex.push({ sourceIndex: index, time: model.time(result.range, frame.time), path });
+      }
+    }
+    entries.push(json("frames/index.json", frameIndex));
+    download(new Blob(zipBytes(entries), { type: "application/zip" }), "assist-analysis.zip");
+  });
   el("Import").onchange = async event => {
     const file = event.target.files[0];
     event.target.value = "";
-    if (!file || job) return;
+    if (!file || job || frameJob) return;
     try {
       if (file.size > 16 * 1024 * 1024) throw new Error("JSONは16 MiB以下にしてください。");
       const data = JSON.parse(await file.text());
@@ -297,6 +433,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia }) 
       applyScoring(options);
       if (features) {
         clearFrameView();
+        clearPreview();
         picks = [];
         runtime.clear();
         results = features;
@@ -339,6 +476,8 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia }) 
     el("Stop").disabled = false;
     el("Pause").disabled = false;
     el("Export").disabled = true;
+    el("Zip").disabled = true;
+    clearPreview();
     el("Progress").value = 0;
     try {
       const config = readSettings();
