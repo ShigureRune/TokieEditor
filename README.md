@@ -27,6 +27,22 @@ YMM4で開いて確認・編集
 動画出力
 ```
 
+## Animation Engine（v0.9.1）
+
+アイテム設定の「アニメーション詳細設定」で、X・Y・拡大率・回転・透明度・文字サイズ（テキストのみ）、緩急、加減速方向、2〜64個の等間隔の値を設定し、曲線を確認してJSON編集コードを生成できます。
+
+緩急1〜6（Sine / Quad / Cubic / Quart / Quint / Expo）、円弧（Circ）、バネ（Elastic）、戻る（Back）、バウンド（Bounce）の各4方向（In / Out / InOut / OutIn）と直線移動の計41方式を、一般的なイージング式で近似します。瞬間移動の近似（step）、先頭値保持（hold）も利用できます。旧版のeaseIn、easeOut、easeInOutも互換維持します。
+
+```json
+[
+  {"match":{"id":12},"set":{"animation":{"scale":{"values":[100,130,100],"easing":"easeInOutSine"}}}}
+]
+```
+
+Pythonでも同じコマンドを生成できます。新しいイージングはブラウザプレビュー専用であり、YMM4固有の演算式・シリアライズ形式・任意時刻の中間点を完全再現するものではありません。YMMP書き出しは従来どおり確認済み構造のlinearのみです。非直線アニメーションは解除するまで保存を停止します。反復・移動量指定・ランダム・ベジェ時間制御、既存の非直線YMMPの読み込み再現は今後の課題です。
+
+参照: [YMM4イージング早見表](https://ymm4-info.net/doc/easings)
+
 ## Effect Engine（v0.9.0）
 
 YMMPを開いてTextItem・ImageItem・VideoItemを選択し、アイテム設定の「Effect Engine」からプリセットを選びます。「選択アイテムの編集コードを生成」から既存のJSON編集ダイアログを開き、検証して適用します。Pythonでも同じ命令を `commands` に設定できます。
@@ -85,7 +101,7 @@ YMMPを開いてTextItem・ImageItem・VideoItemを選択し、アイテム設�
 ### AI引き継ぎZIP
 
 ```text
-AI-Workspace-v0.9.0.zip
+AI-Workspace-v0.9.1.zip
 ├── manifest.json
 ├── timeline.json
 ├── subtitles.srt          # 字幕がある場合
