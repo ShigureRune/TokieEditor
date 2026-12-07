@@ -115,6 +115,9 @@ globalThis.AssistOCR = (() => {
         const match = active.find(track => !next.includes(track) && track.key === key &&
           Math.abs(track.x - box.x) <= 0.045 && Math.abs(track.y - box.y) <= 0.035);
         if (match) {
+          const previous = match.textRuns.at(-1);
+          if (previous.text === box.text) previous.end = row.end;
+          else match.textRuns.push({ text: box.text, start: row.time.source, end: row.end });
           match.end = row.end;
           match.samples++;
           next.push(match);
@@ -123,7 +126,8 @@ globalThis.AssistOCR = (() => {
         const seen = history.get(key) ?? 0;
         history.set(key, seen + 1);
         const track = { ...box, key, start: row.time.source, end: row.end, samples: 1,
-          occurrence: seen + 1, lastIndex: index, confidence: null };
+          occurrence: seen + 1, lastIndex: index, confidence: null,
+          textRuns: [{ text: box.text, start: row.time.source, end: row.end }] };
         tracks.push(track);
         next.push(track);
       }
@@ -135,21 +139,47 @@ globalThis.AssistOCR = (() => {
     return tracks.map(({ key, lastIndex, ...track }) => track);
   }
 
+  const normalizeSearch = text => text.normalize("NFKC").toLocaleLowerCase();
+  const textSpans = track => track.textRuns ?? [track];
+  const legacyNumeric = track => !track.textRuns && track.samples > 1 && /\p{N}/u.test(normalizeSearch(track.text));
+  function editText(track, span, text) {
+    if (typeof text !== "string" || text.length > 500) throw new Error("OCR文字列が不正です。");
+    span.text = text;
+    if (span === track || span === track.textRuns?.[0]) track.text = text;
+  }
+
   function importTracks(input, range) {
     if (!Array.isArray(input) || input.length > 4000) throw new Error("OCR表示区間の形式が不正です。");
     const field = (value, min, max) => AssistModel.number(value, min, max, "OCR表示区間");
+    let totalRuns = 0;
     return input.map(track => {
       const { text, confidence } = track;
       if (typeof text !== "string" || text.length > 500) throw new Error("OCR文字列が不正です。");
       const x = field(track.x, 0, 1), y = field(track.y, 0, 1);
       const start = field(track.start, range.sourceStart, range.sourceEnd);
+      const end = field(track.end, start, range.sourceEnd);
+      const samples = field(track.samples, 1, AssistModel.maxSamples);
+      let textRuns;
+      if (Object.hasOwn(track, "textRuns")) {
+        if (!Array.isArray(track.textRuns) || !track.textRuns.length || track.textRuns.length > samples ||
+            (totalRuns += track.textRuns.length) > AssistModel.maxSamples * 40) throw new Error("OCR文字履歴の件数が不正です。");
+        let previousEnd = start;
+        textRuns = track.textRuns.map(run => {
+          if (typeof run.text !== "string" || run.text.length > 500) throw new Error("OCR文字履歴が不正です。");
+          const from = field(run.start, start, end), to = field(run.end, from, end);
+          if (to <= from || Math.abs(from - previousEnd) > 1e-8) throw new Error("OCR文字履歴の時刻が不正です。");
+          previousEnd = to;
+          return { text: run.text, start: from, end: to };
+        });
+        if (Math.abs(previousEnd - end) > 1e-8 || textRuns[0].text !== text) throw new Error("OCR文字履歴と表示区間が一致しません。");
+      }
       return { text, x, y, width: field(track.width, 0, 1 - x + 1e-9),
         height: field(track.height, 0, 1 - y + 1e-9),
-        start, end: field(track.end, start, range.sourceEnd),
-        occurrence: field(track.occurrence, 1, 4000), samples: field(track.samples, 1, AssistModel.maxSamples),
+        start, end, occurrence: field(track.occurrence, 1, 4000), samples,
+        ...(textRuns ? { textRuns } : {}),
         confidence: confidence === null ? null : field(confidence, 0, 1) };
     });
   }
 
-  return { metrics, scoringVersion, detector, observe, aggregate, importTracks, scoreTracks };
+  return { metrics, scoringVersion, detector, observe, aggregate, importTracks, scoreTracks, normalizeSearch, textSpans, legacyNumeric, editText };
 })();

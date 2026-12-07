@@ -34,7 +34,7 @@ const empty=analyze(4,[[],[],[],[]]);check(scores(empty),[0,0,0,0]);
 const none=analyze(4,[]);check(scores(none),[null,null,null,null]);
 const saved=JSON.parse(JSON.stringify(hud));saved.rows.forEach(r=>{r.ocr.novelty=1;r.ocr.rarity=1;});
 const restored=AssistModel.importResults([saved])[0];check(scores(restored),Array(15).fill(0));check(restored.ocrScoringVersion,2);ok(restored.warnings[0].includes("再計算"));
-const newSaved=JSON.parse(JSON.stringify({...mixed,ocrScoringVersion:2}));newSaved.tracks[1].text="修正済み";
+const newSaved=JSON.parse(JSON.stringify({...mixed,ocrScoringVersion:2}));newSaved.tracks[1].text="修正済み";newSaved.tracks[1].textRuns[0].text="修正済み";
 check(scores(AssistModel.importResults([newSaved])[0]),scores(mixed));
 const oldMixed=JSON.parse(JSON.stringify(mixed));delete oldMixed.ocrScoringVersion;check(scores(AssistModel.importResults([oldMixed])[0]),scores(mixed));
 check(AssistModel.scoring({}).weights,{visual:70,audio:20,ocr:10});

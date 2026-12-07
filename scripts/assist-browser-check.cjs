@@ -201,11 +201,16 @@ async function browserCapabilities(browser, dir) {
     await id(page, "assistOcr").check();
     await analyze(page);
     await page.getByText("画面内文字 1区間", { exact: true }).click();
+    await page.getByLabel("認識文字列を検索").fill("FPS 2");
+    assert.equal(await page.getByLabel("認識文字列を修正").inputValue(), "FPS 2");
+    await page.getByLabel("認識文字列を検索").fill("FPS 1");
     await page.getByLabel("認識文字列を修正").fill("FPS 補正");
     await page.getByRole("button", { name: "枠を表示" }).click();
     await id(page, "assistComparisonView").locator("canvas").waitFor();
     const data = JSON.parse(await download(page, id(page, "assistExport")));
     assert.equal(data.features[0].tracks[0].text, "FPS 補正");
+    assert.equal(data.features[0].tracks[0].textRuns[0].text, "FPS 補正");
+    assert.equal(data.features[0].tracks[0].textRuns[1].text, "FPS 2");
     assert(data.features[0].rows.every(row => row.ocr));
     await page.evaluate(() => { window.Worker = undefined; });
     await id(page, "assistRun").click();

@@ -539,19 +539,27 @@ globalThis.mountAssist = function mountAssist({ selectedSource, timelineSources,
     search.setAttribute("aria-label", "認識文字列を検索");
     summary.textContent = "画面内文字 " + result.tracks.length + "区間";
     section.append(summary, search, list);
+    if (result.tracks.some(AssistOCR.legacyNumeric)) {
+      const warning = document.createElement("p");
+      warning.textContent = "旧解析：変動した数字の履歴は保存されていません。正確な時刻を調べるには再解析してください。";
+      section.insertBefore(warning, list);
+    }
     const draw = () => {
       list.replaceChildren();
-      const matches = result.tracks.filter(track => track.text.toLocaleLowerCase().includes(search.value.toLocaleLowerCase()));
-      for (const track of matches.slice(0, 100)) {
+      const query = AssistOCR.normalizeSearch(search.value);
+      let count = 0;
+      for (const track of result.tracks) for (const span of AssistOCR.textSpans(track)) {
+        if (!AssistOCR.normalizeSearch(span.text).includes(query)) continue;
+        if (++count > 100) continue;
         const row = document.createElement("li"), input = document.createElement("input");
-        input.value = track.text;
+        input.value = span.text;
         input.maxLength = 500;
         input.setAttribute("aria-label", "認識文字列を修正");
-        input.onchange = () => { track.text = input.value; };
-        row.append(track.start.toFixed(2) + "–" + track.end.toFixed(2) + "秒 ", input);
+        input.onchange = () => AssistOCR.editText(track, span, input.value);
+        row.append(span.start.toFixed(2) + "–" + span.end.toFixed(2) + "秒 ", input);
         if (source) {
           row.append(button("枠を表示", () => withFrameJob(async signal => {
-            const canvas = await frameAt(source, track.start, signal, 640);
+            const canvas = await frameAt(source, span.start, signal, 640);
             const ctx = canvas.getContext("2d");
             ctx.strokeStyle = "#ffe160";
             ctx.lineWidth = 2;
@@ -559,7 +567,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, timelineSources,
             comparison = null;
             showFrame(canvas);
           })), button("文字領域PNG", () => withFrameJob(async signal => {
-            const canvas = await frameAt(source, track.start, signal);
+            const canvas = await frameAt(source, span.start, signal);
             const crop = document.createElement("canvas");
             crop.width = Math.max(1, Math.round(track.width * canvas.width));
             crop.height = Math.max(1, Math.round(track.height * canvas.height));
@@ -571,7 +579,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, timelineSources,
         }
         list.append(row);
       }
-      if (matches.length > 100) list.append("最初の100件を表示しています。文字列で絞り込めます。");
+      if (count > 100) list.append("最初の100件を表示しています。文字列で絞り込めます。");
     };
     section.addEventListener("toggle", () => { if (section.open) draw(); });
     search.oninput = draw;

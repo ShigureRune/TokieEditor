@@ -52,13 +52,17 @@ globalThis.AssistEvents = (() => {
   }
 
   function coverageWarnings(result, rule) {
-    return [...new Set(rule.conditions.filter(condition => condition.field === "ocr.text")
-      .map(condition => {
+    const warnings = rule.conditions.filter(condition => condition.field === "ocr.text")
+      .flatMap(condition => {
+        const warnings = [];
         const coverage = ocrCoverage(result, condition.region);
-        if (coverage === "none") return labels[condition.region] + "：OCR未解析または認識データなし";
-        if (coverage === "partial") return labels[condition.region] + "：一部のみOCR解析済み（NOT判定不可）";
-        return null;
-      }).filter(Boolean))];
+        if (coverage === "none") warnings.push(labels[condition.region] + "：OCR未解析または認識データなし");
+        if (coverage === "partial") warnings.push(labels[condition.region] + "：一部のみOCR解析済み（NOT判定不可）");
+        if (/\p{N}/u.test(AssistOCR.normalizeSearch(condition.query)) &&
+            result.tracks.some(AssistOCR.legacyNumeric)) warnings.push("旧OCRデータには変動数字の履歴がありません。正確な数字検索には再解析が必要です");
+        return warnings;
+      });
+    return [...new Set(warnings)];
   }
 
   function conditionMatches(result, condition) {
@@ -76,23 +80,43 @@ globalThis.AssistEvents = (() => {
     const tracks = category === "ocr" ? result.tracks : result.transcript;
     const query = condition.query.normalize("NFKC").toLocaleLowerCase();
     const [x, y, width, height] = regions[condition.region];
-    const textMatches = tracks.filter(track => {
-      if (!track.text.normalize("NFKC").toLocaleLowerCase().includes(query)) return false;
-      if (category !== "ocr") return true;
-      const cx = track.x + track.width / 2, cy = track.y + track.height / 2;
-      const area = result.ocrRegion;
-      return cx >= x && cy >= y && cx <= x + width && cy <= y + height &&
-        cx >= area.x && cy >= area.y && cx <= area.x + area.width && cy <= area.y + area.height;
-    });
-    const timeOrder = [...textMatches].sort((a, b) => a.start - b.start);
-    let index = 0, activeEnd = -Infinity;
+    const textMatches = [], unknown = [];
+    const numericQuery = /\p{N}/u.test(query);
+    const rowEnds = new Map(result.rows.map(row => [row.time.source, row.end]));
+    for (const track of tracks) {
+      if (category === "ocr") {
+        const cx = track.x + track.width / 2, cy = track.y + track.height / 2, area = result.ocrRegion;
+        if (!(cx >= x && cy >= y && cx <= x + width && cy <= y + height &&
+          cx >= area.x && cy >= area.y && cx <= area.x + area.width && cy <= area.y + area.height)) continue;
+      }
+      if (category === "ocr" && numericQuery && AssistOCR.legacyNumeric(track)) {
+        // Old files retained only the first recognized string, not later changing digits.
+        const firstEnd = Math.min(track.end, rowEnds.get(track.start) ?? track.start);
+        if (firstEnd > track.start && AssistOCR.normalizeSearch(track.text).includes(query)) {
+          textMatches.push({ start: track.start, end: firstEnd });
+        }
+        if (firstEnd < track.end) unknown.push({ start: firstEnd, end: track.end });
+        continue;
+      }
+      const spans = category === "ocr" ? AssistOCR.textSpans(track) : [track];
+      for (const span of spans) if (AssistOCR.normalizeSearch(span.text).includes(query)) textMatches.push(span);
+    }
+    const cursor = intervals => {
+      const ordered = intervals.sort((a, b) => a.start - b.start);
+      let index = 0, activeEnd = -Infinity;
+      return row => {
+        while (index < ordered.length && ordered[index].start < row.end) {
+          activeEnd = Math.max(activeEnd, ordered[index].end);
+          index++;
+        }
+        return row.time.source < activeEnd;
+      };
+    };
+    const matches = cursor(textMatches), uncertain = cursor(unknown);
     return result.rows.map(row => {
       const known = category === "ocr" ? row.ocr != null : tracks.length > 0;
-      while (index < timeOrder.length && timeOrder[index].start < row.end) {
-        activeEnd = Math.max(activeEnd, timeOrder[index].end);
-        index++;
-      }
-      return known && ((row.time.source < activeEnd) !== condition.not);
+      const match = matches(row), missing = uncertain(row);
+      return known && (condition.not ? !match && !missing : match);
     });
   }
 
