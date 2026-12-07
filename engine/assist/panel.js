@@ -338,6 +338,12 @@ globalThis.mountAssist = function mountAssist({ selectedSource, timelineSources,
       for (const [index, result] of results.entries()) {
         const hits = groups[index], group = document.createElement("details"), summary = document.createElement("summary");
         summary.textContent = result.name + " " + hits.length + "件";
+        const coverageWarnings = events.coverageWarnings(result, rule);
+        if (coverageWarnings.length) {
+          const warning = document.createElement("p");
+          warning.textContent = coverageWarnings.join(" / ") + "。未解析部分は不明として扱います。必要なら領域を広げて再解析してください。";
+          group.append(summary, warning);
+        }
         const list = document.createElement("ol");
         for (const hit of hits) {
           const row = document.createElement("li");
@@ -345,7 +351,8 @@ globalThis.mountAssist = function mountAssist({ selectedSource, timelineSources,
           if (runtime.has(result)) row.append(button("確認", () => selectCandidate(result, hit)));
           list.append(row);
         }
-        group.append(summary, list);
+        if (!coverageWarnings.length) group.append(summary);
+        group.append(list);
         el("Events").append(group);
       }
       renderStatistics();
@@ -917,7 +924,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, timelineSources,
       if (job || frameJob) return;
       if (data?.manifest?.schema !== model.schema) throw new Error("未対応のアシストJSONです。");
       const config = model.settings(data.settings), options = model.scoring(data.scoring);
-      const features = data.features === undefined ? null : model.importResults(data.features);
+      const features = data.features === undefined ? null : model.importResults(data.features, config.ocr ? config.region : null);
       const references = patterns.load(data.references ?? []);
       const rule = data.eventRule == null ? null : events.validate(data.eventRule);
       applyRule(rule);

@@ -38,6 +38,29 @@ globalThis.AssistEvents = (() => {
     };
   }
 
+  // Coverage is independent of whether OCR detected any text.
+  function ocrCoverage(result, region) {
+    const area = result.ocrRegion;
+    if (!area || !result.rows.some(row => row.ocr != null)) return "none";
+    const [x, y, width, height] = regions[region];
+    const epsilon = 1e-9;
+    if (area.x + area.width <= x + epsilon || x + width <= area.x + epsilon ||
+        area.y + area.height <= y + epsilon || y + height <= area.y + epsilon) return "none";
+    return area.x <= x + epsilon && area.y <= y + epsilon &&
+      area.x + area.width >= x + width - epsilon &&
+      area.y + area.height >= y + height - epsilon ? "full" : "partial";
+  }
+
+  function coverageWarnings(result, rule) {
+    return [...new Set(rule.conditions.filter(condition => condition.field === "ocr.text")
+      .map(condition => {
+        const coverage = ocrCoverage(result, condition.region);
+        if (coverage === "none") return labels[condition.region] + "：OCR未解析または認識データなし";
+        if (coverage === "partial") return labels[condition.region] + "：一部のみOCR解析済み（NOT判定不可）";
+        return null;
+      }).filter(Boolean))];
+  }
+
   function conditionMatches(result, condition) {
     const [category, metric] = condition.field.split(".");
     if (metric !== "text") {
@@ -46,6 +69,10 @@ globalThis.AssistEvents = (() => {
         return Number.isFinite(value) && ((value * 100 >= condition.threshold) !== condition.not);
       });
     }
+    const coverage = category === "ocr" ? ocrCoverage(result, condition.region) : null;
+    if (category === "ocr" && (coverage === "none" || (condition.not && coverage !== "full"))) {
+      return result.rows.map(() => false);
+    }
     const tracks = category === "ocr" ? result.tracks : result.transcript;
     const query = condition.query.normalize("NFKC").toLocaleLowerCase();
     const [x, y, width, height] = regions[condition.region];
@@ -53,12 +80,14 @@ globalThis.AssistEvents = (() => {
       if (!track.text.normalize("NFKC").toLocaleLowerCase().includes(query)) return false;
       if (category !== "ocr") return true;
       const cx = track.x + track.width / 2, cy = track.y + track.height / 2;
-      return cx >= x && cy >= y && cx <= x + width && cy <= y + height;
+      const area = result.ocrRegion;
+      return cx >= x && cy >= y && cx <= x + width && cy <= y + height &&
+        cx >= area.x && cy >= area.y && cx <= area.x + area.width && cy <= area.y + area.height;
     });
     const timeOrder = [...textMatches].sort((a, b) => a.start - b.start);
     let index = 0, activeEnd = -Infinity;
     return result.rows.map(row => {
-      const known = category === "ocr" ? row.ocr !== null : tracks.length > 0;
+      const known = category === "ocr" ? row.ocr != null : tracks.length > 0;
       while (index < timeOrder.length && timeOrder[index].start < row.end) {
         activeEnd = Math.max(activeEnd, timeOrder[index].end);
         index++;
@@ -97,5 +126,5 @@ globalThis.AssistEvents = (() => {
     return hits;
   }
 
-  return { fields, regions, labels, validate, evaluate };
+  return { fields, regions, labels, validate, evaluate, coverageWarnings };
 })();

@@ -66,7 +66,16 @@ globalThis.AssistModel = (() => {
     } };
   }
 
-  function importResults(data) {
+  function importOcrRegion(region) {
+    if (region == null) return null;
+    const { x, y, width, height } = region;
+    number(x, 0, 1, "OCR領域X"); number(y, 0, 1, "OCR領域Y");
+    number(width, 0.01, 1, "OCR領域幅"); number(height, 0.01, 1, "OCR領域高さ");
+    if (x + width > 1 + 1e-9 || y + height > 1 + 1e-9) throw new Error("OCR領域が画面外です。");
+    return { x, y, width, height };
+  }
+
+  function importResults(data, legacyRegion = null) {
     if (!Array.isArray(data) || data.length > 32) throw new Error("解析結果の形式が不正です。");
     let count = 0;
     return data.map(result => {
@@ -124,7 +133,8 @@ globalThis.AssistModel = (() => {
         lastModified: source.lastModified == null ? null : value(source.lastModified, 0, Number.MAX_SAFE_INTEGER),
         sha256: typeof source.sha256 === "string" && /^[a-f0-9]{64}$/.test(source.sha256) ? source.sha256 : null,
       } : null;
-      return { name: result.name, range, identity, duration: value(result.duration ?? range.sourceEnd, range.sourceEnd, 1e7), step: result.step, rows, tracks: AssistOCR.importTracks(result.tracks ?? [], range),
+      return { name: result.name, range, identity, ocrRegion: rows.some(row => row.ocr != null) ?
+        importOcrRegion(Object.hasOwn(result, "ocrRegion") ? result.ocrRegion : legacyRegion) : null, duration: value(result.duration ?? range.sourceEnd, range.sourceEnd, 1e7), step: result.step, rows, tracks: AssistOCR.importTracks(result.tracks ?? [], range),
         transcript: AssistTranscript.validate(result.transcript ?? [], range),
         warnings: Array.isArray(result.warnings) ? result.warnings.filter(item => typeof item === "string").slice(0, 12) : [] };
     });
