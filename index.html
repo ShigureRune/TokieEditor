@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=1280">
 <title>AI Workspace | Timeline</title>
 <style>
 :root{color-scheme:dark;font:13px/1.5 "Segoe UI",Meiryo,sans-serif;background:#202020;color:#dedede}
@@ -2986,12 +2986,12 @@ function setupWorkspaceChrome(){
  function grip(key,cssVar,vertical,initial,min,max){
   const el=by(key),root=document.documentElement;let value=initial;
   try{const saved=Number(localStorage.getItem("aiw.ui."+key));if(saved>=min&&saved<=max)value=saved;}catch{}
-  const limit=()=>Math.max(min,Math.min(max,vertical?innerWidth*.5:innerHeight*.6));
+  const limit=()=>Math.max(min,Math.min(max,vertical?document.body.clientWidth*.5:document.body.clientHeight*.6));
   function set(v,save=false){value=Math.round(Math.max(min,Math.min(limit(),v)));root.style.setProperty(cssVar,value+"px");el.setAttribute("aria-valuemax",String(Math.round(limit())));el.setAttribute("aria-valuenow",String(value));if(save)try{localStorage.setItem("aiw.ui."+key,String(value));}catch{}}
   set(value);window.addEventListener("resize",()=>set(value));el.addEventListener("pointerdown",ev=>{if(ev.button!==0)return;ev.preventDefault();const origin=vertical?ev.clientX:ev.clientY,start=value;el.setPointerCapture(ev.pointerId);const move=e=>set(start+origin-(vertical?e.clientX:e.clientY));const done=()=>{el.removeEventListener("pointermove",move);for(const type of ["pointerup","pointercancel","lostpointercapture"])el.removeEventListener(type,done);set(value,true);};el.addEventListener("pointermove",move);for(const type of ["pointerup","pointercancel","lostpointercapture"])el.addEventListener(type,done);});
   el.addEventListener("keydown",e=>{const less=vertical?"ArrowRight":"ArrowDown",more=vertical?"ArrowLeft":"ArrowUp";if(![less,more,"Home","End"].includes(e.key))return;e.preventDefault();set(e.key==="Home"?min:e.key==="End"?limit():value+(e.key===more?16:-16),true);});el.addEventListener("dblclick",()=>set(initial,true));
  }
- grip("wsInspectorGrip","--ws-inspector",true,340,260,620);grip("wsTimelineGrip","--ws-timeline",false,Math.max(180,Math.round(innerHeight*.38)),180,800);
+ grip("wsInspectorGrip","--ws-inspector",true,340,260,620);grip("wsTimelineGrip","--ws-timeline",false,Math.max(180,Math.round(document.body.clientHeight*.38)),180,800);
  function decorate(dialog,closeId){
   dialog.classList.add("workspaceDialog");const heading=dialog.querySelector("h2"),close=by(closeId),actions=close.parentElement,head=document.createElement("div");head.className="wsDialogHead";
   if(heading){heading.id=dialog.id+"Title";dialog.setAttribute("aria-labelledby",heading.id);head.append(heading);}head.append(close);
