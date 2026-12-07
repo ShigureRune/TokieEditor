@@ -315,6 +315,7 @@ body.project-mode .controls{display:none}
 </main>
 <script src="engine/numeric-input.js"></script>
 <script src="engine/audio-spectrum.js"></script>
+<script src="engine/shatter-effect.js"></script>
 <script src="engine/environment-particles.js"></script>
 <script src="engine/assist/media-metrics.js"></script>
 <script src="engine/assist/model.js"></script>
@@ -429,14 +430,16 @@ const fmt=t=>{const n=Math.floor(Math.max(0,t)*100+0.0001),p=x=>String(x).padSta
 function note(msg){by("tlStatus").textContent=msg;}
 function stopClock(){playing=false;cancelAnimationFrame(raf);pvideo.pause();setPlayIcon(false);}
 function enter(){screen.dataset.projectWidth=projectWidth;screen.dataset.projectHeight=projectHeight;resize();if(projectMode)return;projectMode=true;video.pause();screen.classList.add("project");document.body.classList.add("project-mode");overlay.hidden=false;}
-function leave(){delete screen.dataset.projectWidth;delete screen.dataset.projectHeight;resize();stopClock();projectMode=false;screen.classList.remove("project");document.body.classList.remove("project-mode");overlay.hidden=true;}
+function leave(){clearShatters();delete screen.dataset.projectWidth;delete screen.dataset.projectHeight;resize();stopClock();projectMode=false;screen.classList.remove("project");document.body.classList.remove("project-mode");overlay.hidden=true;}
 function seekMedia(t){pendingSeek=t;if(pvideo.readyState>=1&&Number.isFinite(pvideo.duration)){const v=bounded(t,0,pvideo.duration);if(Math.abs(pvideo.currentTime-v)>.035)pvideo.currentTime=v;}}
 
 const ipForm=by("ipForm"), ipFields=[...ipForm.querySelectorAll("[data-prop]")];
 const fadeGroup=document.createElement("details");fadeGroup.className="ipGroup";fadeGroup.open=true;fadeGroup.innerHTML='<summary>アニメーション</summary><div class="ipGrid"><label class="ipField">フェードイン（秒）<input data-prop="fadeIn" type="number" min="0" max="14400" step="0.05"></label><label class="ipField">フェードアウト（秒）<input data-prop="fadeOut" type="number" min="0" max="14400" step="0.05"></label></div>';
 ipForm.querySelector(".ipGroup").after(fadeGroup);ipFields.push(...fadeGroup.querySelectorAll("[data-prop]"));
 const effectGroup=document.createElement("details");effectGroup.className="ipGroup";effectGroup.open=true;
-effectGroup.innerHTML='<summary>Effect Engine</summary><div class="ipGrid"><label class="ipField ipWide">プリセット<select id="effectPreset"><option value="zoom">ズーム（直線）</option><option value="slide">横移動（直線）</option><option value="rotate">回転（直線）</option><option value="opacity">透明度（直線）</option><option value="ease">滑らかなズーム（プレビュー専用）</option><option value="shake">振動（プレビュー専用）</option><option value="blur">ぼかし（プレビュー専用）</option><option value="blink">ゆっくり点滅（プレビュー専用）</option><option value="clear">追加演出を解除</option></select></label><button id="effectEdit" class="ipWide" type="button">選択アイテムの編集コードを生成</button><div class="ipHint ipWide" id="effectInfo"></div></div>';fadeGroup.after(effectGroup);
+effectGroup.innerHTML='<summary>Effect Engine</summary><div class="ipGrid"><label class="ipField ipWide">プリセット<select id="effectPreset"><option value="zoom">ズーム（直線）</option><option value="slide">横移動（直線）</option><option value="rotate">回転（直線）</option><option value="opacity">透明度（直線）</option><option value="ease">滑らかなズーム（プレビュー専用）</option><option value="shake">振動（プレビュー専用）</option><option value="blur">ぼかし（プレビュー専用）</option><option value="blink">ゆっくり点滅（プレビュー専用）</option><option value="shatter">砕け散る（プレビュー専用）</option><option value="clear">追加演出を解除</option></select></label><div id="shatterFields" class="ipWide" hidden><div class="ipGrid">'+Object.entries(WorkspaceShatter.limits).map(([k,[lo,hi]])=>'<label class="ipField">'+({duration:"演出秒数",columns:"横分割",rows:"縦分割",spread:"広がり px",fall:"落下 px",spin:"回転 °",seed:"シード"}[k])+'<input type="number" id="shatter_'+k+'" min="'+lo+'" max="'+hi+'" step="'+(k==="duration"?".05":"1")+'"></label>').join("")+'</div><div class="ipHint">クリップの終端で元画像・字幕・映像を分割します。</div></div><button id="effectEdit" class="ipWide" type="button">選択アイテムの編集コードを生成</button><div class="ipHint ipWide" id="effectInfo"></div></div>';fadeGroup.after(effectGroup);
+ const shatterControls=p=>{for(const k of Object.keys(WorkspaceShatter.limits))by("shatter_"+k).value=String(p[k]);};shatterControls(WorkspaceShatter.defaults);
+ by("effectPreset").onchange=()=>{by("shatterFields").hidden=by("effectPreset").value!=="shatter";};
 const spatialGroup=document.createElement("details");spatialGroup.className="ipGroup";spatialGroup.open=true;spatialGroup.innerHTML='<summary>3D Engine / 空間座標</summary><div class="ipGrid"><label class="ipField">Z（手前 +）<input type="number" data-prop="z" min="-4000" max="1000" step="10"></label><label class="ipField">X軸回転（度）<input type="number" data-prop="rotationX" min="-360" max="360" step="1"></label><label class="ipField">Y軸回転（度）<input type="number" data-prop="rotationY" min="-360" max="360" step="1"></label><button id="spatialReset" type="button" class="ipWide">追加3D設定を解除</button><div class="ipHint ipWide" id="spatialInfo">X/Y位置とZ軸回転は従来の描画設定を利用。3Dはプレビュー専用。</div></div>';effectGroup.after(spatialGroup);ipFields.push(...spatialGroup.querySelectorAll("[data-prop]"));
 const psdGroup=document.createElement("details");psdGroup.className="ipGroup";psdGroup.open=true;psdGroup.hidden=true;psdGroup.innerHTML="<summary>PSD / レイヤーグループ</summary><div class=\"ipGrid\"><div class=\"ipHint ipWide\" id=\"psdInfo\"></div><label class=\"ipField ipWide\">内部レイヤー<select id=\"psdLayer\"></select></label><label class=\"ipField ipWide\">表示<select id=\"psd_visible\"><option value=\"original\">PSD初期状態</option><option value=\"true\">表示</option><option value=\"false\">非表示</option></select></label><label class=\"ipField \">不透明度 %<input id=\"psd_opacity\" type=\"number\" min=\"0\" max=\"100\" step=\"1\"></label><label class=\"ipField \">X移動 px<input id=\"psd_x\" type=\"number\" min=\"-2000\" max=\"2000\" step=\"1\"></label><label class=\"ipField \">Y移動 px<input id=\"psd_y\" type=\"number\" min=\"-2000\" max=\"2000\" step=\"1\"></label><label class=\"ipField \">揺れ幅 px<input id=\"psd_shake\" type=\"number\" min=\"0\" max=\"150\" step=\"1\"></label><label class=\"ipField \">揺れ Hz<input id=\"psd_hz\" type=\"number\" min=\"0.1\" max=\"12\" step=\"0.1\"></label><label class=\"ipField \">ゆらゆら回転 °<input id=\"psd_sway\" type=\"number\" min=\"0\" max=\"45\" step=\"0.5\"></label><label class=\"ipField \">回転 Hz<input id=\"psd_swayHz\" type=\"number\" min=\"0.1\" max=\"5\" step=\"0.1\"></label><label class=\"ipField ipWide\">瞬き<select id=\"psd_blink\"><option value=\"off\">なし</option><option value=\"hide\">開き目：瞬き中に非表示</option><option value=\"show\">閉じ目：瞬き中のみ表示</option></select></label><label class=\"ipField \">周期 秒<input id=\"psd_period\" type=\"number\" min=\"0.3\" max=\"60\" step=\"0.1\"></label><label class=\"ipField \">閉じる時間 秒<input id=\"psd_closed\" type=\"number\" min=\"0.03\" max=\"2\" step=\"0.01\"></label><label class=\"ipField \">位相 秒<input id=\"psd_phase\" type=\"number\" min=\"-60\" max=\"60\" step=\"0.1\"></label><button id=\"psdApply\" type=\"button\" class=\"ipWide\">このレイヤーに適用</button><button id=\"psdReset\" type=\"button\" class=\"ipWide\">このレイヤーを初期化</button><div class=\"ipHint ipWide\" id=\"psdStatus\"></div></div>";spatialGroup.after(psdGroup);
 const particleGroup=document.createElement("details");particleGroup.className="ipGroup";particleGroup.open=true;particleGroup.hidden=true;
@@ -565,7 +568,7 @@ by("fontRemove").onclick=()=>{const key=fontKey(by("fontTarget").value,by("fontV
 function refreshInspector(c){
  ipForm.hidden=!c;by("ipEmpty").hidden=!!c;by("ipReset").disabled=!c;
  if(!c)return;
- const p=props(c);psdRefresh(c);particleRefresh(c);spectrumRefresh(c);
+ const p=props(c);psdRefresh(c);particleRefresh(c);spectrumRefresh(c);shatterControls(WorkspaceShatter.normalize(c.workspaceEffects?.shatter));
  if(c.kind==="text")by("ipFontStatus").textContent=fontState(p).label;
  effectGroup.hidden=c.kind==="unsupported"||c.ymType==="VoiceItem";spatialGroup.hidden=effectGroup.hidden;motionGroup.hidden=effectGroup.hidden;by("spatialReset").disabled=effectGroup.hidden;by("spatialInfo").textContent=(workspace3D(c)?"3D有効（YMMP保存非対応）":"2D表示 / Z・X軸・Y軸回転で3Dを有効化")+"。X/Y位置とZ軸回転は従来の描画設定を使用。";by("motionApply").disabled=false;by("motionClear").disabled=false;motionRefresh(c);by("effectEdit").disabled=effectGroup.hidden;
  by("effectInfo").textContent=Object.keys(c.workspaceAnimation||{}).length+" アニメーション / "+Object.keys(c.workspaceEffects||{}).length+" エフェクト"+(workspacePreviewOnly(c)?"（YMMP保存非対応）":"");
@@ -810,20 +813,66 @@ function drawText(active,depthOrder=null){
  }
 }
 
+
+ // Reuse the original DOM text styles or sample the actual visible media frame.
+ const shatterNodes=new Map();
+ function removeShatter(node){node.source.style.visibility="";for(const el of node.elements)el.remove();}
+ function clearShatters(){for(const node of shatterNodes.values())removeShatter(node);shatterNodes.clear();}
+ function drawShatters(active,visual=null){
+  const candidates=active.filter(c=>c.workspaceEffects?.shatter&&(c.kind==="text"||c===visual)).map(c=>({c,p:WorkspaceShatter.normalize(c.workspaceEffects.shatter)})).filter(({c,p})=>WorkspaceShatter.progress(p,position-c.start,c.length)>0).slice(-4);
+  const keep=new Set(candidates.map(({c})=>c.id));
+  for(const [key,node] of shatterNodes)if(!keep.has(key)){removeShatter(node);shatterNodes.delete(key);}
+  for(const {c,p} of candidates){
+   const source=c.kind==="text"?textNodes.get(c.id):c.kind==="image"?pimage:pvideo;
+   if(!source)continue;
+   const sw=c.kind==="image"?source.naturalWidth:source.videoWidth,sh=c.kind==="image"?source.naturalHeight:source.videoHeight;
+   const ready=c.kind==="text"||(c.kind==="image"?source.complete&&source.src===assets.get(c.asset)?.url:source.readyState>=2&&!source.seeking&&source.src===assets.get(c.asset)?.url)&&sw>0&&sh>0;
+   let node=shatterNodes.get(c.id);
+   if(!ready){if(node){removeShatter(node);shatterNodes.delete(c.id);}continue;}
+   const signature=JSON.stringify(p);
+   if(node&&(node.signature!==signature||node.source!==source)){removeShatter(node);shatterNodes.delete(c.id);node=null;}
+   if(!node){
+    node={source,signature,parts:WorkspaceShatter.shards(p),elements:[]};shatterNodes.set(c.id,node);
+    if(c.kind==="text"){for(const part of node.parts){const el=source.cloneNode(true);el.removeAttribute("id");el.setAttribute("aria-hidden","true");source.parentNode.append(el);node.elements.push(el);}}
+    else{const el=document.createElement("canvas");el.className="particlePlane";el.setAttribute("aria-hidden","true");source.parentNode.append(el);node.elements.push(el);node.frame=document.createElement("canvas");}
+   }
+   const u=WorkspaceShatter.progress(p,position-c.start,c.length);
+   if(c.kind==="text"){
+    const [ax,ay]=anchor(props(c).basePoint),opacity=Number(source.style.opacity||1);
+    node.parts.forEach((part,i)=>{
+     const el=node.elements[i],v=WorkspaceShatter.pose(part,p,u),px=part.cx*100-ax,py=part.cy*100-ay;
+     el.style.cssText=source.style.cssText;if(el.textContent!==source.textContent)el.textContent=source.textContent;
+     el.style.visibility="visible";el.style.pointerEvents="none";el.style.clipPath="polygon("+part.points.map(([x,y])=>(x*100)+"% "+(y*100)+"%").join(",")+")";
+     el.style.transform=source.style.transform+" translate("+(v.dx*100/projectWidth)+"cqw,"+(v.dy*100/projectWidth)+"cqw) translate("+px+"%,"+py+"%) rotate("+v.rotation+"deg) translate("+(-px)+"%,"+(-py)+"%)";
+     el.style.opacity=String(opacity*v.alpha);
+    });
+   }else{
+    const el=node.elements[0],ratio=Math.min(1,960/Math.max(projectWidth,projectHeight)),w=Math.max(1,Math.round(projectWidth*ratio)),h=Math.max(1,Math.round(projectHeight*ratio));
+    if(el.width!==w||el.height!==h){el.width=w;el.height=h;node.frame.width=w;node.frame.height=h;}
+    const ctx=el.getContext("2d"),f=node.frame.getContext("2d"),rect=WorkspaceShatter.fit(w,h,sw,sh);
+    if(!ctx||!f){removeShatter(node);shatterNodes.delete(c.id);continue;}
+    try{f.clearRect(0,0,w,h);f.drawImage(source,rect.x,rect.y,rect.w,rect.h);WorkspaceShatter.draw(ctx,node.frame,rect,node.parts,p,u,w/projectWidth,w,h);}
+    catch{removeShatter(node);shatterNodes.delete(c.id);continue;}
+    el.style.cssText=source.style.cssText;el.style.visibility="visible";el.style.pointerEvents="none";
+   }
+   source.style.visibility="hidden";
+  }
+ }
+
 function show(){
  if(!projectMode)return;
  const active=clips.filter(c=>position>=c.start&&position<c.start+c.length&&props(c).visible).sort((a,b)=>a.layer-b.layer||a.id-b.id);
  const visual=active.filter(c=>["image","video"].includes(c.kind)&&assets.get(c.asset)?.url).at(-1), asset=visual?assets.get(visual.asset):null;
  const depthMode=active.some(c=>supportedSpatial(c)&&workspace3D(c));
  // Center-depth sorting for planar objects, not a per-pixel Z buffer.
- const groups=active.some(c=>c.kind==="psd"&&assets.get(c.asset)?.psd),stackMode=depthMode||groups||active.some(c=>c.kind==="particle"||c.kind==="spectrum");
+ const groups=active.some(c=>c.kind==="psd"&&assets.get(c.asset)?.psd),stackMode=depthMode||groups||active.some(c=>c.kind==="particle"||c.kind==="spectrum"||c.workspaceEffects?.shatter);
  const visible=active.filter(c=>c.kind==="text"||c.kind==="psd"||c.kind==="particle"||c.kind==="spectrum"||c===visual);
  const depthOrder=stackMode?new Map(visible.sort((a,b)=>(depthMode&&!active.some(c=>c.kind==="particle")?bounded(evaluated(a,"z"),-4000,1000)-bounded(evaluated(b,"z"),-4000,1000):0)||a.layer-b.layer||a.id-b.id).map((c,i)=>[c.id,i+1])):null;
  caption.style.display=stackMode?"contents":"";pvideo.style.zIndex=stackMode&&visual?String(depthOrder.get(visual.id)||0):"";pimage.style.zIndex=pvideo.style.zIndex;
  drawText(active,depthOrder);drawPsd(active,depthOrder||new Map());drawParticles(active,depthOrder||new Map());drawSpectra(active,depthOrder||new Map());
- if(!asset){pvideo.pause();pvideo.hidden=true;pimage.hidden=true;activeAsset=null;activeClip=null;return;}
+ if(!asset){pvideo.pause();pvideo.hidden=true;pimage.hidden=true;activeAsset=null;activeClip=null;drawShatters(active);return;}
  if(asset.kind==="image"){applyLook(pimage,visual);
-  pvideo.pause();pvideo.hidden=true;if(activeAsset!==asset){pimage.src=asset.url;activeAsset=asset;}pimage.hidden=false;activeClip=visual;return;
+  pvideo.pause();pvideo.hidden=true;if(activeAsset!==asset){pimage.src=asset.url;activeAsset=asset;}pimage.hidden=false;activeClip=visual;drawShatters(active,visual);return;
  }
  pimage.hidden=true;pvideo.hidden=false;applyLook(pvideo,visual);pvideo.volume=props(visual).volume/100;pvideo.muted=props(visual).muted;
  const t=visual.offset+position-visual.start;
@@ -832,7 +881,9 @@ function show(){
  else if(!playing||Math.abs(pvideo.currentTime-t)>.22)seekMedia(t);
  if(playing&&pvideo.paused&&pvideo.readyState>=2)pvideo.play().catch(()=>{});
  if(!playing)pvideo.pause();
+ drawShatters(active,visual);
 }
+for(const [el,event] of [[pimage,"load"],[pvideo,"seeked"],[pvideo,"loadeddata"]])el.addEventListener(event,()=>{if(projectMode&&!playing&&activeClip?.workspaceEffects?.shatter)show();});
 pvideo.addEventListener("loadedmetadata",()=>{if(activeAsset?.kind==="video"){seekMedia(pendingSeek);if(playing)pvideo.play().catch(()=>{});}});
 function updateHead(){
  for(const h of heads)h.style.left=position*px+"px";
@@ -1009,7 +1060,7 @@ function reportYm(){
  by("ymLink").disabled=!missing;by("analysisYmmp").disabled=!ymDocument;by("ymInfo").textContent=fps+"fps・"+projectWidth+"×"+projectHeight+"・"+layerCount+"レイヤー";
 }
 function releaseAll(){
- clearSpectra(); for(const node of particleNodes.values())node.canvas.remove();particleNodes.clear();psdGeneration++;for(const node of psdNodes.values())node.canvas.remove();psdNodes.clear();psdSelection=null;stopClock();pvideo.pause();pvideo.removeAttribute("src");pvideo.load();pimage.removeAttribute("src");activeAsset=null;activeClip=null;
+ clearShatters();clearSpectra(); for(const node of particleNodes.values())node.canvas.remove();particleNodes.clear();psdGeneration++;for(const node of psdNodes.values())node.canvas.remove();psdNodes.clear();psdSelection=null;stopClock();pvideo.pause();pvideo.removeAttribute("src");pvideo.load();pimage.removeAttribute("src");activeAsset=null;activeClip=null;
  for(const a of assets.values())if(a.url)URL.revokeObjectURL(a.url);
  codeHistory=null;refreshCodeHistoryButtons();by("srtSave").disabled=true;
  assets.clear();clips.length=0;sceneCache.clear();clipClipboard=null;
@@ -1042,7 +1093,7 @@ function nativeValidate(doc){
   if(c.kind==="psd")psdValidateSettings(c.psdLayers||{},a.psdMeta);else if(c.psdLayers!==undefined)throw Error("psdLayers はPSD専用です。");if(c.kind==="particle")EnvironmentParticles.normalize(c.particle);else if(c.particle!==undefined)throw Error("particle はパーティクル専用です。");if(c.kind==="spectrum"){if(!c.spectrum)throw Error("スペクトラム設定がありません。");WorkspaceSpectrum.normalize(c.spectrum);}else if(c.spectrum!==undefined)throw Error("spectrum はスペクトラム専用です。");const d=defaults(c.kind);nativeObject(c.props,Object.keys(d),"props");
   const filtered={};for(const [k,v] of Object.entries(c.props)){if(k==="visible"||k==="muted"){if(typeof v!=="boolean")throw Error(k+" が不正です。");}else if(k==="volume")validateCodeNumber(v,k,0,100);else filtered[k]=v;}
   validateCodeProps(filtered,"props");const p={...d,...c.props};
-  if(!c.animation||!c.effects)throw Error("animation / effects が必要です。");validateWorkspaceAnimation(c.animation);validateWorkspaceEffects(c.effects);
+  if(!c.animation||!c.effects)throw Error("animation / effects が必要です。");validateWorkspaceAnimation(c.animation);validateWorkspaceEffects(c.effects);if(c.effects.shatter!=null&&!["text","image","video"].includes(c.kind))throw Error("砕け散るはテキスト・画像・動画専用です。");
   if(Object.values(c.animation).some(v=>v===null)||Object.values(c.effects).some(v=>v===null))throw Error("保存済み設定にnullは使用できません。");
   if(c.kind!=="text"&&c.animation.fontSize)throw Error("fontSizeはテキスト専用です。");
   return {id:c.id,kind:c.kind,text:c.text,name:c.name,asset:c.asset,start:c.start,length:c.length,offset:c.offset,fadeIn:c.fadeIn,fadeOut:c.fadeOut,layer:c.layer,props:p,workspaceAnimation:effectCopy(c.animation),workspaceEffects:effectCopy(c.effects),...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{}),...(c.kind==="spectrum"?{spectrum:spectrumSettings(c)}:{}),ymType:({text:"TextItem",image:"ImageItem",video:"VideoItem"})[c.kind],ymNew:false,ymAnim:{}};
@@ -1191,7 +1242,7 @@ by("srtSave").onclick=()=>{
  }catch(err){by("ymReport").hidden=false;by("ymReport").textContent="SRTを書き出せません: "+err.message;}
 };
 function openScene(index){
- clearSpectra();psdGeneration++;stopClock();pvideo.pause();activeAsset=null;activeClip=null;sceneIndex=index;
+ clearShatters();clearSpectra();psdGeneration++;stopClock();pvideo.pause();activeAsset=null;activeClip=null;sceneIndex=index;
  let s=sceneCache.get(index);
  if(!s){
   s=mapScene(ymDocument.scenes[index],ymDocument.raw.Characters||[]);s.clips=[];s.position=0;s.originalItems=ymDocument.scenes[index].Items.slice();s.mappedRaw=new Set(s.items.map(it=>it.raw));
@@ -2407,8 +2458,9 @@ function validateWorkspaceAnimation(value){
 function validateWorkspaceEffects(value){
  if(value===null)return;if(!value||typeof value!=="object"||Array.isArray(value))throw Error("effects はオブジェクトまたは null にしてください。");
  for(const [k,v] of Object.entries(value)){
-  if(!["shake","blur","blink"].includes(k))throw Error("未対応エフェクト: "+k);if(v===null)continue;
+  if(!["shake","blur","blink","shatter"].includes(k))throw Error("未対応エフェクト: "+k);if(v===null)continue;
   if(k==="blur"){validateCodeNumber(v,"blur",0,50);continue;}
+  if(k==="shatter"){WorkspaceShatter.normalize(v);continue;}
   const keys=k==="shake"?["amplitude","frequency"]:["minimum","frequency"];
   if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).length!==2||Object.keys(v).some(x=>!keys.includes(x)))throw Error(k+" の設定が不正です。");
   validateCodeNumber(v.frequency,k+".frequency",.1,k==="shake"?12:1);
@@ -2423,6 +2475,7 @@ function mergeWorkspaceSettings(c,set){
   if(key==="fontSize"&&c.kind!=="text")throw Error("fontSize はテキスト専用です。");
   if(track===null)delete c.workspaceAnimation[key];else if(advancedNames.has(track.easing))c.workspaceAnimation[key]=effectCopy(track);else c.workspaceAnimation[key]={values:[...track.values],easing:track.easing||"linear",...(track.easing==="bezier"?{control:[...track.control]}:{})};
  }
+ if(set.effects?.shatter!=null&&!["text","image","video"].includes(c.kind))throw Error("砕け散るはテキスト・画像・動画専用です。");
  if(set.effects===null)c.workspaceEffects={};
  else if(set.effects!==undefined)for(const [key,value] of Object.entries(set.effects)){
   if(value===null||value===0)delete c.workspaceEffects[key];else c.workspaceEffects[key]=effectCopy(value);
@@ -2439,7 +2492,7 @@ function writeWorkspaceAnimation(raw,c,rate){
   raw[field]={...old,Values:track.values.map(Value=>({Value})),Span:0,AnimationType:"直線移動"};
  }
 }
-function effectPresetCommand(c,preset){
+function effectPresetCommand(c,preset,shatterSettings=WorkspaceShatter.defaults){
  const p=props(c),track=(values,easing="linear")=>({values,easing});let set;
  switch(preset){
   case "zoom":set={animation:{scale:track([bounded(p.scale,1,1000),bounded(p.scale*1.3,1,1000)])}};break;
@@ -2450,13 +2503,14 @@ function effectPresetCommand(c,preset){
   case "shake":set={effects:{shake:{amplitude:12,frequency:3}}};break;
   case "blur":set={effects:{blur:5}};break;
   case "blink":set={effects:{blink:{minimum:.4,frequency:.5}}};break;
+  case "shatter":if(!["text","image","video"].includes(c.kind)||c.ymType==="VoiceItem")throw Error("砕け散るはテキスト・画像・動画専用です。");set={effects:{shatter:WorkspaceShatter.normalize(shatterSettings)}};break;
   case "clear":set={animation:null,effects:null};break;
   default:throw Error("未対応プリセット");
  }
  return [{match:{id:c.id},set}];
 }
 by("effectEdit").onclick=()=>{
- const c=find();if(!c)return;by("codeOpen").click();setCodeMode("json");by("codeEditor").value=JSON.stringify(effectPresetCommand(c,by("effectPreset").value),null,2);
+ const c=find();if(!c)return;try{const preset=by("effectPreset").value,settings=preset==="shatter"?Object.fromEntries(Object.keys(WorkspaceShatter.limits).map(k=>[k,by("shatter_"+k).valueAsNumber])):undefined,command=effectPresetCommand(c,preset,settings);by("codeOpen").click();setCodeMode("json");by("codeEditor").value=JSON.stringify(command,null,2);}catch(e){by("effectInfo").textContent=e.message;return;}
  by("codeStatus").textContent="選択アイテム ID "+c.id+" の編集コードを生成しました。確認して適用してください。";
 };
 
