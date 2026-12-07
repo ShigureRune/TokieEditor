@@ -23,7 +23,10 @@ globalThis.AssistModel = (() => {
     number(height, 0.01, 1, "領域高さ");
     if (x + width > 1 || y + height > 1) throw new Error("領域を画面内に収めてください。");
     if (!["files", "clip"].includes(input.scope)) throw new Error("解析対象を確認してください。");
-    return { scope: input.scope, start, end, interval, region: { x, y, width, height } };
+    const resolution = input.resolution ?? 64;
+    if (![32, 64, 128].includes(resolution)) throw new Error("解析解像度を確認してください。");
+    const comparison = number(input.comparison ?? 0, 0, 3600, "比較間隔");
+    return { scope: input.scope, start, end, interval, resolution, comparison, region: { x, y, width, height } };
   }
 
   function range(config, duration, clip) {
@@ -44,9 +47,74 @@ globalThis.AssistModel = (() => {
     return { source, timeline: range.timelineStart === null ? null : range.timelineStart + (source - range.sourceStart) };
   }
 
-  function manifest() {
-    return { schema, timeUnit: "seconds", regionSpace: "normalized-source-top-left", rangeEnd: "exclusive" };
+  function scoring(input = {}) {
+    const weights = {}, details = {};
+    for (const [key, metrics] of Object.entries(AssistScoring.labels)) {
+      weights[key] = number(input.weights?.[key] ?? AssistScoring.defaults[key], 0, 100, "重み");
+      details[key] = Object.fromEntries(Object.keys(metrics).map(metric =>
+        [metric, number(input.details?.[key]?.[metric] ?? 1, 0, 100, "詳細重み")]));
+    }
+    const c = input.candidates ?? {};
+    const limit = number(c.limit ?? 30, 1, 200, "最大候補数");
+    if (!Number.isInteger(limit)) throw new Error("最大候補数は整数で指定してください。");
+    return { weights, details, candidates: {
+      minimum: number(c.minimum ?? 25, 0, 100, "最低スコア"), limit,
+      spacing: number(c.spacing ?? 1, 0, 3600, "最小候補間隔"),
+      duration: number(c.duration ?? 0, 0, 3600, "最低継続時間"),
+      merge: number(c.merge ?? 0, 0, 3600, "結合する最大間隔"),
+    } };
   }
 
-  return { schema, maxSamples, number, settings, range, time, manifest };
+  function importResults(data) {
+    if (!Array.isArray(data) || data.length > 32) throw new Error("解析結果の形式が不正です。");
+    let count = 0;
+    return data.map(result => {
+      const { range } = result;
+      const value = (n, lo, hi) => number(n, lo, hi, "解析結果");
+      value(range.sourceStart, 0, 86400);
+      value(range.sourceEnd, range.sourceStart, 86400);
+      if (range.timelineStart !== null) {
+        value(range.timelineStart, 0, 86400);
+        value(range.timelineEnd, range.timelineStart, 86400);
+      } else if (range.timelineEnd !== null) throw new Error("時刻の形式が不正です。");
+      value(result.step, 0.1, 86400);
+      if (typeof result.name !== "string" || result.name.length > 4096 || !Array.isArray(result.rows) ||
+          !result.rows.length || (count += result.rows.length) > maxSamples) {
+        throw new Error("解析結果の形式が不正です。");
+      }
+      let previous = -1;
+      const rows = result.rows.map(row => {
+        const source = value(row.time.source, range.sourceStart, range.sourceEnd);
+        if (source <= previous || row.end <= source) throw new Error("解析時刻の順序が不正です。");
+        previous = source;
+        const metrics = { visual: null, audio: null, ocr: null };
+        for (const category of ["visual", "audio"]) {
+          if (row[category] === null) continue;
+          metrics[category] = {};
+          for (const key of Object.keys(AssistScoring.labels[category])) {
+            const n = row[category][key];
+            metrics[category][key] = n === null ? null : value(n, 0, 1);
+          }
+          for (const [key, length] of category === "visual" ? [["colors", 64], ["hue", 12]] : [["spectrum", 7]]) {
+            const values = row[category][key];
+            if (values === null && category === "audio") metrics[category][key] = null;
+            else {
+              if (!Array.isArray(values) || values.length !== length) throw new Error("分布データの形式が不正です。");
+              metrics[category][key] = values.map(n => value(n, 0, 1));
+            }
+          }
+          if (category === "audio") metrics.audio.silence = value(row.audio.silence, 0, 1);
+        }
+        return { time: time(range, source), end: value(row.end, source, range.sourceEnd), ...metrics };
+      });
+      return { name: result.name, range, step: result.step, rows,
+        warnings: Array.isArray(result.warnings) ? result.warnings.filter(item => typeof item === "string").slice(0, 12) : [] };
+    });
+  }
+
+  function manifest() {
+    return { schema, timeUnit: "seconds", regionSpace: "normalized-source-top-left", rangeEnd: "exclusive", score: "available-feature weighted mean in [0,1], null for missing" };
+  }
+
+  return { schema, maxSamples, number, settings, range, time, manifest, scoring, importResults };
 })();

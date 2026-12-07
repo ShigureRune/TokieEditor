@@ -128,14 +128,28 @@ body.project-mode .controls{display:none}
 <label>幅 <input id="assistWidth" type="number" min="0.01" max="1" step="any" value="1" required></label>
 <label>高さ <input id="assistHeight" type="number" min="0.01" max="1" step="any" value="1" required></label>
 </details>
+<label>フレーム比較間隔（秒） <input id="assistComparison" type="number" min="0" max="3600" step="any" value="0" required></label>
+<label>解析解像度 <select id="assistResolution"><option>32</option><option selected>64</option><option>128</option></select> px幅</label>
 </fieldset>
-<button id="assistRun">対象を確認</button><button id="assistStop" type="button" disabled>停止</button>
+<button id="assistRun">解析開始</button><button id="assistPause" type="button" disabled>一時停止</button><button id="assistStop" type="button" disabled>停止</button>
 <button id="assistSettingsSave" type="button">設定JSON保存</button>
-<label>設定JSON読込 <input id="assistImport" type="file" accept=".json,application/json"></label>
+<label>アシストJSON読込 <input id="assistImport" type="file" accept=".json,application/json"></label>
 </form>
+<details><summary>情報量の重みと候補抽出</summary>
+<div id="assistWeights"></div>
+<p>取得済みの特徴量で再計算します。画面内文字はOCR未対応のため欠損です。</p>
+<label>最低スコア (%) <input id="assistMinimum" type="number" min="0" max="100" step="any" value="25"></label>
+<label>最大候補数（素材ごと） <input id="assistLimit" type="number" min="1" max="200" value="30"></label>
+<label>最小候補間隔（秒） <input id="assistSpacing" type="number" min="0" max="3600" step="any" value="1"></label>
+<label>最低継続時間（秒） <input id="assistDuration" type="number" min="0" max="3600" step="any" value="0"></label>
+<label>結合する最大間隔（秒） <input id="assistMerge" type="number" min="0" max="3600" step="any" value="0"></label>
+</details>
 <progress id="assistProgress" max="1" value="0" style="width:100%" aria-label="解析進捗"></progress>
 <p id="assistStatus" role="status">元素材またはタイムラインの動画アイテムを選んでください。</p>
-<ul id="assistResults"></ul>
+<button id="assistExport" type="button" disabled>詳細JSON保存</button>
+<label>候補順 <select id="assistSort"><option value="score">スコア順</option><option value="time">時間順</option></select></label>
+<label>素材名で絞り込み <input id="assistSearch" type="search"></label>
+<div id="assistResults"></div>
 </div>
 </dialog>
 <dialog id="benchDialog" class="codeDialog" aria-labelledby="benchTitle" style="overflow:auto">
@@ -224,7 +238,10 @@ body.project-mode .controls{display:none}
 </section>
 </main>
 <script src="engine/environment-particles.js"></script>
+<script src="engine/assist/media-metrics.js"></script>
 <script src="engine/assist/model.js"></script>
+<script src="engine/assist/scoring.js"></script>
+<script src="engine/assist/analyzer.js"></script>
 <script src="engine/assist/panel.js"></script>
 <script>
 "use strict";
@@ -725,7 +742,7 @@ async function addFiles(files,track,start){
   if(/\.psd$/i.test(file.name)){if(ymDocument){fail.push(file.name+"（独自プロジェクト専用）");continue;}if(at>=maxTime)continue;try{note("PSD解析中: "+file.name);const psd=await decodePsd(file);if(token!==psdGeneration)return;const sum=[...assets.values()].reduce((n,a)=>n+(a.psd?.pixels||0),0);if(sum+psd.pixels>48000000)throw Error("PSD総画素数上限4800万");const a={id:++id,kind:"psd",path:file.name,duration:5,psdMeta:psd.meta,psd,url:URL.createObjectURL(file)};assets.set(a.id,a);const c=add("psd",file.name,a.id,at,5,track);c.psdLayers={};at+=c.length;}catch(e){fail.push(file.name+"（"+e.message+"）");}continue;}
   const kind=file.type.startsWith("video/")||/\.(mp4|webm|mov|m4v|mkv|avi|ogv)$/i.test(file.name)?"video":file.type.startsWith("image/")||/\.(png|jpe?g|webp|gif|avif|bmp|svg)$/i.test(file.name)?"image":null;
   if(!kind||at>=maxTime){fail.push(file.name);continue;}
-  const a={id:++id,kind,path:file.name,url:URL.createObjectURL(file),duration:5};
+  const a={id:++id,kind,path:file.name,url:URL.createObjectURL(file),file,duration:5};
   try{if(kind==="video")a.duration=await metadata(a);assets.set(a.id,a);const c=add(kind,file.name,a.id,at,a.duration,track);at+=c.length;}
   catch{URL.revokeObjectURL(a.url);fail.push(file.name);}
  }
@@ -1049,7 +1066,7 @@ by("ymAssets").onchange=async e=>{
    if(a.kind==="psd"){const psd=await decodePsd(matches[0]);if(token!==psdGeneration){URL.revokeObjectURL(u);return;}if(psd.meta.hash!==a.psdMeta.hash||JSON.stringify(psd.meta)!==JSON.stringify(a.psdMeta))throw Error("元のPSDと一致しません。");if([...assets.values()].reduce((n,b)=>n+(b.psd?.pixels||0),0)+psd.pixels>48000000)throw Error("PSD総画素数上限");a.psd=psd;}
    else if(a.kind==="video"){const d=await metadata({url:u});if(d+.05<a.duration)throw Error("素材が短い");a.duration=d;}
    else await new Promise((resolve,reject)=>{const img=new Image();img.onload=resolve;img.onerror=reject;img.src=u;});
-   a.url=u;count++;
+   a.url=u;a.file=matches[0];count++;
   }catch{URL.revokeObjectURL(u);failed++;}
  }
  render();const current=find();if(current?.kind==="psd")psdRefresh(current,true);show();reportYm();note("再リンク "+count+"件"+(failed?" / 失敗 "+failed+"件":"")+"（同名の素材を選択）");
@@ -1408,21 +1425,6 @@ by("codeDialog").addEventListener("close",()=>{if(pythonWorker)finishPython();re
 setCodeMode("json");
 
 /* AI Analysis Engine: source-local analysis and portable store-only ZIP */
-function analysisBins(channels,rate,threshold=-40){
- const count=channels[0]?.length||0,step=Math.max(1,Math.round(rate*.25)),bins=[],quiet=[];
- let quietStart=null;
- for(let i=0;i<count;i+=step){
-  const end=Math.min(count,i+step);let square=0,peak=0;
-  for(const channel of channels)for(let j=i;j<end;j++){const n=channel[j];square+=n*n;peak=Math.max(peak,Math.abs(n));}
-  const rms=Math.sqrt(square/((end-i)*channels.length)),db=Math.max(-120,20*Math.log10(Math.max(rms,1e-6))),start=i/rate,stop=end/rate;
-  bins.push({start,end:stop,rms:+rms.toFixed(5),peak:+peak.toFixed(5),dbfs:+db.toFixed(2)});
-  if(db<threshold){if(quietStart===null)quietStart=start;}
-  else if(quietStart!==null){if(start-quietStart>=.5)quiet.push({start:quietStart,end:start});quietStart=null;}
- }
- if(quietStart!==null&&count/rate-quietStart>=.5)quiet.push({start:quietStart,end:count/rate});
- return {windowSeconds:.25,thresholdDbfs:threshold,bins,silence:quiet,duration:count/rate,channels:channels.length,sampleRate:rate};
-}
-function analysisDifference(a,b){let sum=0;for(let i=0;i<a.length;i+=4)sum+=Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2]);return sum/(a.length/4*3*255);}
 function analysisTimes(duration,requested){const step=Math.max(requested,duration/120);return {step,times:Array.from({length:Math.min(120,Math.max(1,Math.ceil(duration/step)))},(_,i)=>Math.min(i*step,Math.max(0,duration-.05)))};}
 function zipCRC(bytes){let crc=0xffffffff;for(const b of bytes){crc^=b;for(let j=0;j<8;j++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}return (crc^0xffffffff)>>>0;}
 function analysisZipBytes(entries){
@@ -1459,7 +1461,7 @@ mountAssist({
  selectedSource(){
   const clip=find(),asset=clip?.kind==="video"&&assets.get(clip.asset);
   if(!asset?.url)throw Error("素材がリンクされた動画アイテムを選択してください。");
-  return {name:asset.path,url:asset.url,clip:{id:clip.id,start:clip.start,offset:clip.offset,length:clip.length}};
+  return {name:asset.path,url:asset.url,file:asset.file,clip:{id:clip.id,start:clip.start,offset:clip.offset,length:clip.length}};
  },
  waitForMedia:analysisWait,
 });
