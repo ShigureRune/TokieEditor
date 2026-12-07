@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>YMM4 AI Workspace | Timeline</title>
+<title>AI Workspace | Timeline</title>
 <style>
 :root{color-scheme:dark;font:13px/1.5 "Segoe UI",Meiryo,sans-serif;background:#202020;color:#dedede}
 *{box-sizing:border-box}
@@ -109,7 +109,7 @@ body.project-mode .controls{display:none}
 </style>
 </head>
 <body>
-<header class="titlebar"><span class="brand">YMM4 AI Workspace</span><span class="version">EDITOR / v0.10.0</span></header>
+<header class="titlebar"><span class="brand">AI Workspace</span><span class="version">EDITOR / v0.10.0</span></header>
 <nav class="menu" aria-label="素材操作"><button id="nativeNew">新規プロジェクト</button><button id="nativeOpen">プロジェクトを開く</button><input id="nativeFile" type="file" accept=".aiw,.json" hidden><button id="nativeSave">プロジェクトを保存</button><button id="ymOpen">YMMP互換読み込み</button><input id="ymFile" type="file" accept=".ymmp,.json" hidden><button id="ymSave" disabled>互換YMMP書き出し</button><button id="srtSave" title="現在のシーンの字幕をSRT形式で保存" disabled>SRTを書き出す</button><button id="ymLink" disabled>素材を再リンク</button><input id="ymAssets" type="file" accept="video/*,image/*" multiple hidden><select id="ymScene" aria-label="シーン" hidden></select><button id="codeOpen" disabled>コードで一括編集</button><button id="analysisOpen">AI分析・引き継ぎ</button><button id="benchOpen">環境ベンチマーク</button><button id="fontOpen">フォント管理</button><span id="fontSummary" class="version" aria-live="polite"></span><button id="open">素材を開く</button><button id="clear" disabled>閉じる</button><input type="file" id="file" accept="video/*,image/*,.mp4,.webm,.mov,.m4v,.mkv,.avi,.png,.jpg,.jpeg,.webp,.gif,.avif,.bmp" hidden><span class="version">ローカル素材のみ・アップロードなし</span></nav>
 <dialog id="benchDialog" class="codeDialog" aria-labelledby="benchTitle" style="overflow:auto">
 <div class="codeHead"><strong id="benchTitle">Environment Benchmark / v0.8.0</strong><button id="benchClose">閉じる</button></div>
@@ -667,7 +667,7 @@ function reportYm(){
  const missing=clips.filter(c=>c.asset&&!assets.get(c.asset)?.url).length, unsupported=clips.filter(c=>c.kind==="unsupported").length;
  const state=sceneCache.get(sceneIndex);
  by("ymReport").hidden=false;by("ymReport").textContent=(ymDocument?"互換YMMP: "+ymDocument.name:"独自プロジェクト: "+nativeName)+" | "+clips.length+" アイテム | 素材未接続 "+missing+" | 未対応 "+unsupported+(state?.skipped?" | 範囲外 "+state.skipped+" 件":"")+(state?.warnings?.length?"\n"+state.warnings.join(" / "):"");
- by("ymLink").disabled=!missing;by("ymInfo").textContent=fps+"fps・"+projectWidth+"×"+projectHeight+"・"+layerCount+"レイヤー";
+ by("ymLink").disabled=!missing;by("analysisYmmp").disabled=!ymDocument;by("ymInfo").textContent=fps+"fps・"+projectWidth+"×"+projectHeight+"・"+layerCount+"レイヤー";
 }
 function releaseAll(){
  stopClock();pvideo.pause();pvideo.removeAttribute("src");pvideo.load();pimage.removeAttribute("src");activeAsset=null;activeClip=null;
@@ -720,7 +720,7 @@ function nativeSnapshot(){
  nativeValidate(doc);return doc;
 }
 function nativeInstall(state){
- if(pythonWorker){finishPython();resetPythonResult();}
+ if(pythonWorker)finishPython();resetPythonResult();
  releaseAll();ymDocument=null;sceneIndex=0;nativeName=state.name||"Untitled";fps=state.fps;projectWidth=state.width;projectHeight=state.height;layerCount=state.layerCount;position=state.position;id=state.maxId;selected=null;layer=0;motionClipId=null;
  for(const a of state.assets)assets.set(a.id,a);clips.push(...state.items);
  by("ymScene").hidden=true;by("ymSave").disabled=true;by("codeOpen").disabled=false;by("analysisYmmp").checked=false;
@@ -741,10 +741,10 @@ by("nativeSave").onclick=()=>{
  try{
   if(nativeBusy)return;
   if(ymDocument&&!confirm("現在のYMMPシーンの対応項目のみを独自プロジェクトへ保存します。元YMMP、他シーン、合成音声、未知の効果は含まれません。続けますか？"))return;
-  const doc=nativeSnapshot(),serialized=JSON.stringify(doc,null,2);const blob=new Blob([serialized],{type:"application/json"});
+  const doc=nativeSnapshot(),name=prompt("プロジェクト名",doc.name);if(name===null)return;doc.name=name.trim()||"Untitled";nativeString(doc.name,200,"name");const serialized=JSON.stringify(doc,null,2);const blob=new Blob([serialized],{type:"application/json"});
   if(blob.size>32*1024*1024)throw Error("独自プロジェクトの上限32MiBを超えています。");
   const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=(doc.name.replace(/[\\/:*?"<>|]/g,"_")||"Untitled")+".aiw";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
-  note("独自プロジェクト保存完了（素材・フォント本体は含みません）");
+  if(!ymDocument)nativeName=doc.name;reportYm();note("独自プロジェクト保存完了（素材・フォント本体は含みません）");
  }catch(err){by("ymReport").hidden=false;by("ymReport").textContent="独自保存失敗: "+err.message;}
 };
 
@@ -1148,7 +1148,7 @@ by("codeApply").onclick=()=>{
  }catch(err){by("codeStatus").classList.add("error");by("codeStatus").textContent="適用できません: "+err.message;}
 };
 by("codeDialog").addEventListener("click",e=>{if(e.target===by("codeDialog"))by("codeDialog").close();});
-by("codeOpen").disabled=false;
+by("codeOpen").disabled=false;by("analysisYmmp").disabled=true;
 
 const pyExample = [
   "# commands に既存の一括編集コマンドを設定する",
