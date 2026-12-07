@@ -105,6 +105,10 @@ globalThis.AssistModel = (() => {
               metrics[category][key] = values.map(n => value(n, 0, 1));
             }
           }
+          if (category === "visual" && row.visual.layout != null) {
+            if (!Array.isArray(row.visual.layout) || row.visual.layout.length !== 16) throw new Error("明度配置が不正です。");
+            metrics.visual.layout = row.visual.layout.map(n => value(n, 0, 1));
+          }
           if (category === "audio") metrics.audio.silence = value(row.audio.silence, 0, 1);
         }
         return { time: time(range, source), end: value(row.end, source, range.sourceEnd), ...metrics };

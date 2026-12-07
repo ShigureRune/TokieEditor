@@ -179,6 +179,70 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
     return control;
   }
 
+  const patterns = globalThis.AssistPatterns;
+  let referenceSamples = [], patternMatches = [];
+
+  function refreshReferences() {
+    const list = el("References");
+    list.replaceChildren();
+    el("Patterns").replaceChildren();
+    patternMatches = [];
+    for (const entry of referenceSamples) {
+      const row = document.createElement("div");
+      row.append(entry.name + " " + entry.time.toFixed(2) + "秒 ", button("参照を解除", () => {
+        referenceSamples = referenceSamples.filter(reference => reference !== entry);
+        refreshReferences();
+      }));
+      list.append(row);
+    }
+  }
+
+  function addReference(result, time) {
+    if (referenceSamples.length >= patterns.maxReferences) {
+      status("参照は16件まで登録できます。");
+      return;
+    }
+    referenceSamples.push(patterns.reference(result, time));
+    refreshReferences();
+    el("PatternTools").open = true;
+    el("PatternTools").scrollIntoView({ block: "nearest" });
+  }
+
+  el("PatternRun").onclick = () => {
+    try {
+      if (!referenceSamples.length || !results.length) throw new Error("解析済み素材と参照サンプルを用意してください。");
+      const keys = ["Colors", "Layout", "Spectrum"];
+      const weights = Object.fromEntries(keys.map(key => [key.toLowerCase(),
+        model.number(el("Pattern" + key).valueAsNumber, 0, 100, "比較の重み")]));
+      const minimum = model.number(el("PatternMinimum").valueAsNumber, 0, 100, "最低一致率");
+      const options = { ...scoreSettings().candidates, minimum };
+      el("Patterns").replaceChildren();
+      patternMatches = results.map(result => {
+        const matches = referenceSamples.map(reference => {
+          const scores = result.rows.map(row => patterns.similarity(reference, row, weights));
+          return scoring.extract(result.rows, scores, options).map(hit => ({ ...hit, reference: reference.name, referenceTime: reference.time }));
+        }).flat().sort((a, b) => b.score - a.score || a.start - b.start);
+        const unique = [];
+        for (const hit of matches) {
+          if (unique.some(item => hit.start < item.end && item.start < hit.end)) continue;
+          unique.push(hit);
+          if (unique.length >= options.limit) break;
+        }
+        const group = document.createElement("details"), title = document.createElement("summary"), list = document.createElement("ol");
+        title.textContent = result.name + " " + unique.length + "件";
+        for (const hit of unique) {
+          const row = document.createElement("li");
+          row.append(hit.time.source.toFixed(2) + "秒 " + (hit.score * 100).toFixed(1) + "% " + hit.reference);
+          if (runtime.has(result)) row.append(button("確認", () => selectCandidate(result, hit)));
+          list.append(row);
+        }
+        group.append(title, list);
+        el("Patterns").append(group);
+        return unique;
+      });
+    } catch (error) { status(error.message); }
+  };
+
   function renderTranscript(result) {
     const transcript = globalThis.AssistTranscript;
     const source = runtime.get(result)?.source;
@@ -242,7 +306,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
         if (job || !results.includes(result)) return;
         let segments;
         if (/\.srt$/i.test(file.name)) {
-          segments = parseSrt(text);
+          segments = parseSrt(text, false);
         } else {
           const data = JSON.parse(text);
           if (data.schema !== transcript.schema || data.timeBase !== "source-seconds") throw new Error("未対応の文字起こしJSONです。");
@@ -426,9 +490,17 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
         item.textContent = candidate.start.toFixed(2) + "–" + candidate.end.toFixed(2) + "秒 / " + (candidate.score * 100).toFixed(1) + "%";
         if (candidate.time.timeline !== null) item.append(" / TL " + candidate.time.timeline.toFixed(2) + "秒");
         if (runtime.has(result)) item.append(button("確認", () => selectCandidate(result, candidate)));
+        item.append(button("参照に登録", () => addReference(result, candidate.time.source)));
         list.append(item);
       }
-      section.append(title, info, graph, list);
+      const refTime = document.createElement("input");
+      refTime.type = "number";
+      refTime.step = "any";
+      refTime.value = result.range.sourceStart;
+      refTime.setAttribute("aria-label", "参照サンプル時刻");
+      section.append(title, info, graph, list, refTime, button("指定時刻を参照に登録", () => {
+        try { addReference(result, refTime.valueAsNumber); } catch (error) { status(error.message); }
+      }));
       const gallery = renderFrames(result);
       if (gallery) section.append(gallery);
       if (result.tracks.length) section.append(renderOCR(result));
@@ -518,7 +590,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
     try {
       const config = scoreSettings();
       const data = { manifest: model.manifest(), settings: lastConfig, scoring: config,
-        features: results, evaluation: results.map(result => scoring.evaluate(result, config)) };
+        features: results, references: referenceSamples, patterns: patternMatches, evaluation: results.map(result => scoring.evaluate(result, config)) };
       download(JSON.stringify(data), "assist-analysis.json");
     } catch (error) { status(error.message); }
   };
@@ -533,11 +605,13 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
       json("summary.json", results.map(({ rows, tracks, transcript, ...metadata }) => ({ ...metadata, sampleCount: rows.length }))),
       json("candidates.json", evaluation.map(result => result.candidates)),
       json("analysis/visual.json", results.map(result => result.rows.map(row => ({ time: row.time, visual: row.visual })))),
+      json("references/samples.json", referenceSamples),
+      json("analysis/patterns.json", patternMatches),
       json("analysis/audio.json", results.map(result => result.rows.map(row => ({ time: row.time, audio: row.audio })))),
       json("analysis/transcript.json", results.map(({ transcript }) => transcript)),
       json("analysis/ocr.json", results.map(({ tracks }) => tracks)),
       json("analysis/scores.json", evaluation.map(({ weights, scores }) => ({ weights, scores }))),
-      json("analysis/session.json", { manifest, settings: lastConfig, scoring: config, features: results }),
+      json("analysis/session.json", { manifest, settings: lastConfig, scoring: config, features: results, references: referenceSamples }),
       [prefix + "README.md", "# 統合アシスト解析\n\nanalysis/session.jsonを読み込むと特徴量と設定を復元できます。frames/には定点撮影のサムネイルを格納しています。\n"],
     ];
     const frameIndex = [];
@@ -563,9 +637,12 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
       if (data?.manifest?.schema !== model.schema) throw new Error("未対応のアシストJSONです。");
       const config = model.settings(data.settings), options = model.scoring(data.scoring);
       const features = data.features === undefined ? null : model.importResults(data.features);
+      const references = patterns.load(data.references ?? []);
       applySettings(config);
       applyScoring(options);
       if (features) {
+        referenceSamples = references;
+        refreshReferences();
         clearFrameView();
         clearPreview();
         picks = [];
@@ -652,6 +729,7 @@ globalThis.mountAssist = function mountAssist({ selectedSource, waitForMedia, ju
       clearFrameView();
       picks = [];
       runtime = nextRuntime;
+      refreshReferences();
       results = next;
       lastConfig = config;
       status("解析完了 " + next.length + " / " + targets.length + "件。 " + failures.join(" / "));

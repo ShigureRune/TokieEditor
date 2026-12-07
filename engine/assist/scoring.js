@@ -28,10 +28,13 @@ globalThis.AssistScoring = (() => {
   function evaluate(result, config) {
     const weights = normalize(config.weights);
     const scores = result.rows.map(row => weighted(weights, key => weighted(config.details[key], metric => row[key]?.[metric])));
-    const options = config.candidates;
+    return { weights, scores, candidates: extract(result.rows, scores, config.candidates) };
+  }
+
+  function extract(rows, scores, options) {
     const threshold = options.minimum / 100;
     const groups = [];
-    for (const [i, row] of result.rows.entries()) {
+    for (const [i, row] of rows.entries()) {
       if (scores[i] === null || scores[i] < threshold) continue;
       const previous = groups.at(-1);
       if (previous && row.time.source - previous.end <= options.merge + 0.000001) {
@@ -49,8 +52,8 @@ globalThis.AssistScoring = (() => {
       candidates.push(group);
       if (candidates.length >= options.limit) break;
     }
-    return { weights, scores, candidates };
+    return candidates;
   }
 
-  return { labels, defaults, evaluate };
+  return { labels, defaults, evaluate, extract };
 })();

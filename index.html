@@ -177,6 +177,16 @@ body.project-mode .controls{display:none}
 <div id="assistPreview"></div>
 </details>
 <button id="assistZip" type="button" disabled>解析ZIP保存</button>
+<details id="assistPatternTools"><summary>登録サンプルとの比較</summary>
+<p>解析済み素材のサンプルを参照として登録できます。一致率は特徴量の距離から算出します。</p>
+<div id="assistReferences"></div>
+<label>色彩の重み <input id="assistPatternColors" type="number" min="0" max="100" value="1"></label>
+<label>明度配置の重み <input id="assistPatternLayout" type="number" min="0" max="100" value="1"></label>
+<label>周波数比の重み <input id="assistPatternSpectrum" type="number" min="0" max="100" value="1"></label>
+<label>最低一致率 (%) <input id="assistPatternMinimum" type="number" min="0" max="100" value="85"></label>
+<button id="assistPatternRun" type="button">登録サンプルで検索</button>
+<div id="assistPatterns"></div>
+</details>
 <div id="assistResults"></div>
 </div>
 </dialog>
@@ -274,6 +284,7 @@ body.project-mode .controls{display:none}
 <script src="engine/assist/frames.js"></script>
 <script src="engine/assist/segments.js"></script>
 <script src="engine/assist/transcript.js"></script>
+<script src="engine/assist/patterns.js"></script>
 <script src="engine/assist/panel.js"></script>
 <script>
 "use strict";
@@ -1157,7 +1168,7 @@ function resolveCodeTextStyle(styleFrom,overrides,label){
  }
  return Object.assign(style,overrides);
 }
-function parseSrt(source){
+function parseSrt(source,snap=true){
  if(typeof source!=="string"||!source.trim())throw Error("SRTのcontentに字幕データを入力してください。");
  if(source.length>500000)throw Error("SRTは50万文字以内にしてください。");
  const normalized=source.replace(/^\uFEFF/,"").replace(/\r\n?/g,"\n").trim();
@@ -1168,7 +1179,9 @@ function parseSrt(source){
   const timing=lines[1].trim().match(/^(\d{2,}:[0-5]\d:[0-5]\d[,.]\d{1,3})\s+-->\s+(\d{2,}:[0-5]\d:[0-5]\d[,.]\d{1,3})(?:\s+.*)?$/);if(!timing)throw Error((index+1)+"件目のSRTの時刻行が不正です。");
   const start=parseTime(timing[1],(index+1)+"件目の開始"),end=parseTime(timing[2],(index+1)+"件目の終了"),text=lines.slice(2).join("\n").trim();
   if(!text||text.length>5000)throw Error((index+1)+"件目の字幕は1〜5000文字にしてください。");
-  if(start<0||end<=start||end>maxTime)throw Error((index+1)+"件目の字幕時間は0秒以上・"+maxTime+"秒以下の範囲にしてください。");
+  const limit=snap?maxTime:86400;
+  if(start<0||end<=start||end>limit)throw Error((index+1)+"件目の字幕時間は0秒以上・"+limit+"秒以下の範囲にしてください。");
+  if(!snap)return {text,start,end};
   const startFrame=frame(start),endFrame=frame(end);if(endFrame<=startFrame)throw Error((index+1)+"件目の字幕時間がフレーム単位では短すぎます。");
   return {text,start:startFrame,length:endFrame-startFrame};
  });

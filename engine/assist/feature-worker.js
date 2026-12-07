@@ -7,7 +7,8 @@ const entropy = values => clamp(-values.reduce((sum, value) => sum + (value ? va
 
 function visual(pixels, width, reference) {
   const color = Array(64).fill(0), hue = Array(12).fill(0);
-  const count = pixels.length / 4, light = new Float32Array(count);
+  const count = pixels.length / 4, light = new Float32Array(count), height = count / width;
+  const cells = Array(16).fill(0), cellCount = Array(16).fill(0);
   let saturation = 0, brightness = 0, squares = 0, edges = 0, gradients = 0, pairs = 0;
   for (let i = 0; i < count; i++) {
     const r = pixels[i * 4], g = pixels[i * 4 + 1], b = pixels[i * 4 + 2];
@@ -20,6 +21,9 @@ function visual(pixels, width, reference) {
     saturation += max ? delta / max : 0;
     const luma = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
     light[i] = luma;
+    const cell = Math.floor(Math.floor(i / width) * 4 / height) * 4 + Math.floor((i % width) * 4 / width);
+    cells[cell] += luma;
+    cellCount[cell]++;
     brightness += luma;
     squares += luma * luma;
     for (const neighbor of [i % width ? i - 1 : -1, i - width]) {
@@ -42,6 +46,7 @@ function visual(pixels, width, reference) {
     change: reference ? analysisDifference(reference, pixels) : null,
     colorRarity: null,
     colors,
+    layout: cells.map((sum, i) => sum / cellCount[i]),
     hue: hue.map(n => n / count),
   };
 }
