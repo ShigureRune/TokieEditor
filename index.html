@@ -305,14 +305,14 @@ const ipForm=by("ipForm"), ipFields=[...ipForm.querySelectorAll("[data-prop]")];
 const fadeGroup=document.createElement("details");fadeGroup.className="ipGroup";fadeGroup.open=true;fadeGroup.innerHTML='<summary>アニメーション</summary><div class="ipGrid"><label class="ipField">フェードイン（秒）<input data-prop="fadeIn" type="number" min="0" max="14400" step="0.05"></label><label class="ipField">フェードアウト（秒）<input data-prop="fadeOut" type="number" min="0" max="14400" step="0.05"></label></div>';
 ipForm.querySelector(".ipGroup").after(fadeGroup);ipFields.push(...fadeGroup.querySelectorAll("[data-prop]"));
 const effectGroup=document.createElement("details");effectGroup.className="ipGroup";effectGroup.open=true;
-effectGroup.innerHTML='<summary>エフェクト</summary><div class="ipGrid"><button id="effectEdit" class="ipWide" type="button">エフェクト一覧を開く</button><div class="ipHint ipWide" id="effectInfo"></div></div><div id="attachedBurnControls" class="ipGrid" hidden><label class="ipField ipWide">対象エフェクト<select id="attachedClipType"></select></label><label class="ipField ipWide">クリッピング方式<select id="attachedClipMode"><option value="auto">自動（推奨）</option><option value="all">全体をクリッピング</option><option value="none">クリッピングなし</option><option value="custom">構成要素ごと</option></select></label><div class="ipWide" id="attachedClipParts" style="display:grid;gap:4px"></div><label class="ipField">クリッピング拡張 px<input id="burnExpansion" type="number" min="0" max="200" step="1"></label><label class="ipField">クリッピングフェザー px<input id="burnFeather" type="number" min="0" max="200" step="1"></label><button id="burnApplyClip" class="ipWide" type="button">クリッピング設定を適用</button><button id="attachedClipRemove" class="ipWide" type="button">このエフェクトを解除</button><div id="burnClipStatus" class="ipHint ipWide"></div></div>';fadeGroup.after(effectGroup);
+effectGroup.innerHTML='<summary>エフェクト</summary><div class="ipGrid"><button id="effectEdit" class="ipWide" type="button">エフェクト一覧を開く</button><div class="ipHint ipWide" id="effectInfo"></div></div><div id="attachedBurnControls" class="ipGrid" hidden><label class="ipField ipWide">対象エフェクト<select id="attachedClipType"></select></label><label class="ipField ipWide">クリッピング方式<select id="attachedClipMode"><option value="auto">自動（推奨）</option><option value="all">全体をクリッピング</option><option value="none">クリッピングなし</option><option value="custom">構成要素ごと</option></select></label><label class="ipField ipWide">クリッピング方向<select id="attachedClipDirection"><option value="normal">通常（輪郭の内側）</option><option value="inverse">逆（輪郭の外側・内側を保護）</option></select></label><div class="ipWide" id="attachedClipParts" style="display:grid;gap:4px"></div><label class="ipField">クリッピング拡張 px<input id="burnExpansion" type="number" min="0" max="200" step="1"></label><label class="ipField">クリッピングフェザー px<input id="burnFeather" type="number" min="0" max="200" step="1"></label><button id="burnApplyClip" class="ipWide" type="button">クリッピング設定を適用</button><button id="attachedClipRemove" class="ipWide" type="button">このエフェクトを解除</button><div id="burnClipStatus" class="ipHint ipWide"></div></div>';fadeGroup.after(effectGroup);
 
 
 const clipPartNames={effect:"エフェクト全体",flame:"炎",ashOnly:"灰",embers:"火の粉",cracks:"ヒビ",fragments:"破片・飛散粒子",surface:"表面電撃",arcs:"外側電撃"};
 function attachedBurnSettings(v){return {clipping:true,expansion:0,feather:0,...v};}
 function burnClipConfig(v){
  const b=attachedBurnSettings(v);
- return EnvironmentParticles.normalizeClip("dissolveBurn",{mode:b.mode??(b.clipping?"auto":"none"),expansion:b.expansion,feather:b.feather,parts:b.parts??{}});
+ return EnvironmentParticles.normalizeClip("dissolveBurn",{mode:b.mode??(b.clipping?"auto":"none"),expansion:b.expansion,feather:b.feather,parts:b.parts??{},inverse:b.inverse??false});
 }
 function attachedTarget(c){return !!c&&["image","video","psd","text"].includes(c.kind)&&c.ymType!=="VoiceItem";}
 function attachedEntries(c){
@@ -332,23 +332,23 @@ function refreshAttachedBurnControls(c){
 }
 function refreshClipFields(c){
  const e=attachedEntries(c).find(x=>x.key===by("attachedClipType").value);if(!e)return;
- by("attachedClipMode").value=e.clip.mode;by("burnExpansion").value=e.clip.expansion;by("burnFeather").value=e.clip.feather;
+ by("attachedClipMode").value=e.clip.mode;by("attachedClipDirection").value=e.clip.inverse?"inverse":"normal";by("burnExpansion").value=e.clip.expansion;by("burnFeather").value=e.clip.feather;
  const panel=by("attachedClipParts");panel.replaceChildren();
  for(const [part,value] of Object.entries(e.clip.parts)){
   const l=document.createElement("label"),input=document.createElement("input");input.type="checkbox";input.dataset.part=part;input.checked=value;l.append(input,document.createTextNode(" "+(clipPartNames[part]||part)));panel.append(l);
  }
- updateClipMode();by("burnClipStatus").textContent="拡張・フェザーは素材ローカルpx。自動はエフェクト別の推奨設定。";
+ updateClipMode();by("burnClipStatus").textContent="拡張・フェザーは素材ローカルpx。逆は拡張した輪郭内を保護し、外側へ自然に表示します。自動はエフェクト別の推奨設定。";
 }
 function updateClipMode(){
- const mode=by("attachedClipMode").value;by("attachedClipParts").style.display=mode==="custom"?"grid":"none";by("burnExpansion").disabled=by("burnFeather").disabled=mode==="none";
+ const mode=by("attachedClipMode").value;by("attachedClipParts").style.display=mode==="custom"?"grid":"none";by("attachedClipDirection").disabled=by("burnExpansion").disabled=by("burnFeather").disabled=mode==="none";
 }
 by("attachedClipType").onchange=()=>refreshClipFields(find());by("attachedClipMode").onchange=updateClipMode;
 by("burnApplyClip").onclick=()=>{
  const c=find(),e=attachedEntries(c).find(x=>x.key===by("attachedClipType").value);if(!e)return;
  const read=id=>by(id).value.trim()===""?NaN:Number(by(id).value);
  try{
-  const clip=EnvironmentParticles.normalizeClip(e.type,{mode:by("attachedClipMode").value,expansion:read("burnExpansion"),feather:read("burnFeather"),parts:Object.fromEntries([...by("attachedClipParts").querySelectorAll("input")].map(x=>[x.dataset.part,x.checked]))});
-  const effects=e.key==="@burn"?{burn:{...c.workspaceEffects.burn,clipping:clip.mode!=="none",mode:clip.mode,expansion:clip.expansion,feather:clip.feather,parts:clip.parts}}:{attached:{...c.workspaceEffects.attached,[e.key]:{particle:e.particle,clip}}};
+  const clip=EnvironmentParticles.normalizeClip(e.type,{mode:by("attachedClipMode").value,inverse:by("attachedClipDirection").value==="inverse",expansion:read("burnExpansion"),feather:read("burnFeather"),parts:Object.fromEntries([...by("attachedClipParts").querySelectorAll("input")].map(x=>[x.dataset.part,x.checked]))});
+  const effects=e.key==="@burn"?{burn:{...c.workspaceEffects.burn,clipping:clip.mode!=="none",mode:clip.mode,inverse:clip.inverse,expansion:clip.expansion,feather:clip.feather,parts:clip.parts}}:{attached:{...c.workspaceEffects.attached,[e.key]:{particle:e.particle,clip}}};
   if(applyCodeText(JSON.stringify([{match:{id:c.id},set:{effects}}]),false))by("burnClipStatus").textContent="適用しました。";else by("burnClipStatus").textContent=by("codeStatus").textContent;
  }catch(e){by("burnClipStatus").textContent=e.message;}
 };
@@ -516,7 +516,7 @@ function evaluated(c,k){
 function applyLook(el,c){
  const p=props(c),[ax,ay]=c.kind==="text"?anchor(p.basePoint):[50,50];
  const extra=workspaceVisual(c.workspaceEffects,Math.max(0,position-c.start));
- const burn=c.workspaceEffects?.burn;el.style.clipPath=burn?EnvironmentParticles.burnClip(Math.max(0,position-c.start),burn.duration,burn.seed,burn.stagger):"none";
+ const burn=c.workspaceEffects?.burn;el.style.clipPath=burn&&EnvironmentParticles.burnSourceHidden(burnClipConfig(burn))?EnvironmentParticles.burnClip(Math.max(0,position-c.start),burn.duration,burn.seed,burn.stagger):"none";
  el.style.left=(50+(evaluated(c,"x")+extra.dx)*100/projectWidth)+"%";el.style.top=(50+(evaluated(c,"y")+extra.dy)*100/projectHeight)+"%";el.style.filter=extra.blur?"blur("+(extra.blur*100/projectWidth)+"cqw)":"none";
  el.style.transformOrigin=ax+"% "+ay+"%";
  if(workspace3D(c)&&supportedSpatial(c)){el.style.left="50%";el.style.top="50%";el.style.transform=spatialTransform({x:evaluated(c,"x")+extra.dx,y:evaluated(c,"y")+extra.dy,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:evaluated(c,"rotation"),scale:evaluated(c,"scale")/100},ax,ay,projectWidth);}else el.style.transform="translate("+(-ax)+"%,"+(-ay)+"%) rotate("+evaluated(c,"rotation")+"deg) scale("+evaluated(c,"scale")/100+")";
@@ -747,7 +747,7 @@ function drawAttachedBurn(el,c){
   for(const key of ["size","spread","speed","wind","gravity","depth","turbulence","roam","flameHeight"])if(typeof p[key]==="number")p[key]*=px/unit;
   if("sourceX" in p){p.sourceX=(r.x+r.w*(base.sourceX/100))/pw*100;p.sourceY=(r.y+r.h*(base.sourceY/100))/ph*100;}
   if("sourceWidth" in p){p.sourceWidth=r.w/unit;p.sourceHeight=r.h/unit;}
-  if(e.type==="dissolveBurn"){p.sourceX=(r.x+r.w/2)/pw*100;p.sourceY=(r.y+r.h/2)/ph*100;p.depth=0;}
+  if(e.type==="dissolveBurn"){p.sourceX=(r.x+r.w/2)/pw*100;p.sourceY=(r.y+r.h/2)/ph*100;p.depth=0;if(config.inverse&&config.mode!=="none"){p.sourceWidth=pw/unit;p.sourceHeight=ph/unit;p.sourceX=50;p.sourceY=50;}}
   const parts=Object.keys(config.defaults),cost=EnvironmentParticles.cost(e.type)*parts.length;
   const count=Math.min(p.count,Math.floor(budget/cost));if(count<1)continue;budget-=count*cost;
   if(parts.some(part=>EnvironmentParticles.clipEnabled(config,part))){
@@ -755,8 +755,9 @@ function drawAttachedBurn(el,c){
    EnvironmentParticles.expandAlphaMask(mask.data,pw,ph,config.expansion*px,config.feather*px);mc.putImageData(mask,0,0);
   }
   for(const part of parts){
-   EnvironmentParticles.drawAttachedPass(pc,p,t,pw,ph,count,part,accept);
-   if(EnvironmentParticles.clipEnabled(config,part)){pc.save();pc.globalCompositeOperation="destination-in";pc.drawImage(node.mask,0,0);pc.restore();}
+   const originTest=e.type==="dissolveBurn"&&config.inverse&&config.mode!=="none"?(nx,ny)=>{const x=Math.max(0,Math.min(pw-1,Math.floor(nx*pw))),y=Math.max(0,Math.min(ph-1,Math.floor(ny*ph)));return original.data[(y*pw+x)*4+3]<=8;}:accept;
+   EnvironmentParticles.drawAttachedPass(pc,p,t,pw,ph,count,part,originTest);
+   if(EnvironmentParticles.clipEnabled(config,part)){pc.save();pc.globalCompositeOperation=EnvironmentParticles.clipComposite(config);pc.drawImage(node.mask,0,0);pc.restore();}
    ctx.drawImage(node.pass,0,0);
   }
  }
@@ -2360,7 +2361,7 @@ function validateWorkspaceEffects(value){
   if(!["shake","blur","blink","burn","attached"].includes(k))throw Error("未対応エフェクト: "+k);if(v===null)continue;
   if(k==="blur"){validateCodeNumber(v,"blur",0,50);continue;}
   if(k==="attached"){if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).length>8)throw Error("素材エフェクトは最大8種類です。");for(const [type,entry] of Object.entries(v)){if(!Object.hasOwn(EnvironmentParticles.names,type)||type==="dissolveBurn"||!entry||typeof entry!=="object"||Array.isArray(entry)||Object.keys(entry).some(x=>!["particle","clip"].includes(x))||entry.particle?.type!==type)throw Error("素材エフェクト設定が不正です。");EnvironmentParticles.normalize(entry.particle);EnvironmentParticles.normalizeClip(type,entry.clip);}continue;}
-  if(k==="burn"){if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).some(x=>!["duration","seed","stagger","clipping","expansion","feather","mode","parts"].includes(x)))throw Error("burn の設定が不正です。");validateCodeNumber(v.duration,"burn.duration",.1,30);validateCodeNumber(v.seed,"burn.seed",0,4294967295);validateCodeNumber(v.stagger,"burn.stagger",0,90);if(!Number.isInteger(v.seed))throw Error("burn.seed は整数です。");if(v.clipping!==undefined&&typeof v.clipping!=="boolean")throw Error("burn.clipping は真偽値です。");for(const key of ["expansion","feather"])if(v[key]!==undefined)validateCodeNumber(v[key],"burn."+key,0,200);if(v.mode!==undefined||v.parts!==undefined)EnvironmentParticles.normalizeClip("dissolveBurn",{mode:v.mode,parts:v.parts,expansion:v.expansion,feather:v.feather});continue;}
+  if(k==="burn"){if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).some(x=>!["duration","seed","stagger","clipping","expansion","feather","mode","parts","inverse"].includes(x)))throw Error("burn の設定が不正です。");validateCodeNumber(v.duration,"burn.duration",.1,30);validateCodeNumber(v.seed,"burn.seed",0,4294967295);validateCodeNumber(v.stagger,"burn.stagger",0,90);if(!Number.isInteger(v.seed))throw Error("burn.seed は整数です。");if(v.clipping!==undefined&&typeof v.clipping!=="boolean")throw Error("burn.clipping は真偽値です。");for(const key of ["expansion","feather"])if(v[key]!==undefined)validateCodeNumber(v[key],"burn."+key,0,200);if(v.mode!==undefined||v.parts!==undefined||v.inverse!==undefined)EnvironmentParticles.normalizeClip("dissolveBurn",{mode:v.mode,parts:v.parts,expansion:v.expansion,feather:v.feather,inverse:v.inverse});continue;}
   const keys=k==="shake"?["amplitude","frequency"]:["minimum","frequency"];
   if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).length!==2||Object.keys(v).some(x=>!keys.includes(x)))throw Error(k+" の設定が不正です。");
   validateCodeNumber(v.frequency,k+".frequency",.1,k==="shake"?12:1);

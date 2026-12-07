@@ -380,13 +380,15 @@ function clipParts(type){
  return {effect:clipOn.has(type)};
 }
 function normalizeClip(type,input={}){
- if(!input||typeof input!=="object"||Array.isArray(input)||Object.keys(input).some(k=>!["mode","expansion","feather","parts"].includes(k)))throw Error("クリッピング設定が不正です。");
- const defaults=clipParts(type),mode=input.mode??"auto",expansion=input.expansion??0,feather=input.feather??0,parts=input.parts??{};
- if(!["auto","all","none","custom"].includes(mode)||![expansion,feather].every(v=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=200))throw Error("クリッピング範囲が不正です。");
+ if(!input||typeof input!=="object"||Array.isArray(input)||Object.keys(input).some(k=>!["mode","expansion","feather","parts","inverse"].includes(k)))throw Error("クリッピング設定が不正です。");
+ const defaults=clipParts(type),mode=input.mode??"auto",expansion=input.expansion??0,feather=input.feather??0,parts=input.parts??{},inverse=input.inverse??false;
+ if(typeof inverse!=="boolean"||!["auto","all","none","custom"].includes(mode)||![expansion,feather].every(v=>typeof v==="number"&&Number.isFinite(v)&&v>=0&&v<=200))throw Error("クリッピング範囲が不正です。");
  if(!parts||typeof parts!=="object"||Array.isArray(parts)||Object.keys(parts).some(k=>!Object.hasOwn(defaults,k)||typeof parts[k]!=="boolean"))throw Error("構成要素設定が不正です。");
- return {mode,expansion,feather,parts:{...defaults,...parts}};
+ return {mode,expansion,feather,inverse,parts:{...defaults,...parts}};
 }
 function clipEnabled(config,part){return config.mode==="all"||config.mode==="auto"&&!!config.defaults[part]||config.mode==="custom"&&!!config.parts[part];}
+function clipComposite(config){return config.inverse?"destination-out":"destination-in";}
+function burnSourceHidden(config){return !(config.inverse&&config.mode!=="none");}
 function drawAttachedPass(ctx,p,t,w,h,count,part,accept){
  if(p.type==="dissolveBurn")return drawBurn(ctx,p,t,w,h,count,part,accept);
  if(isShatter(p.type))return drawShatter(ctx,p,t,w,h,count,part);
@@ -457,5 +459,5 @@ function draw(ctx,p,t,w,h,count=p.count){
  }
  ctx.restore();
 }
-return Object.freeze({names:Object.freeze(names),limits:Object.freeze(limits),allLimits:Object.freeze(allLimits),limitsFor,cost,normalize,sample,draw,isEffect,isShatter,isDissolve,particleCategory,shardMesh,shardPose,dissolvePose,burnProgress,burnEdge,burnClip,burnPose,drawBurn,expandAlphaMask,clipParts,normalizeClip,clipEnabled,drawAttachedPass});
+return Object.freeze({names:Object.freeze(names),limits:Object.freeze(limits),allLimits:Object.freeze(allLimits),limitsFor,cost,normalize,sample,draw,isEffect,isShatter,isDissolve,particleCategory,shardMesh,shardPose,dissolvePose,burnProgress,burnEdge,burnClip,burnPose,drawBurn,expandAlphaMask,clipParts,normalizeClip,clipEnabled,clipComposite,burnSourceHidden,drawAttachedPass});
 })();
