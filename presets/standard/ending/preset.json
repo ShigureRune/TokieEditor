@@ -1,0 +1,77 @@
+{
+  "schema": "ai-workspace-preset/1",
+  "id": "ending",
+  "name": "エンディング",
+  "category": "エンディング",
+  "target": "timeline",
+  "project": {
+    "schema": "ai-workspace-project/1",
+    "name": "エンディング",
+    "fps": 60,
+    "width": 1920,
+    "height": 1080,
+    "layerCount": 6,
+    "position": 0,
+    "assets": [],
+    "items": [
+      {
+        "id": 1,
+        "kind": "text",
+        "text": "ご視聴ありがとうございました！",
+        "name": "ご視聴ありがとうございました！",
+        "asset": null,
+        "start": 0,
+        "length": 20,
+        "offset": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "layer": 2,
+        "props": {
+          "y": -400,
+          "fontSize": 72
+        },
+        "animation": {},
+        "effects": {}
+      },
+      {
+        "id": 2,
+        "kind": "text",
+        "text": "おすすめ動画　　　　　関連動画",
+        "name": "おすすめ動画　　　　　関連動画",
+        "asset": null,
+        "start": 0,
+        "length": 20,
+        "offset": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "layer": 2,
+        "props": {
+          "y": 100,
+          "fontSize": 52
+        },
+        "animation": {},
+        "effects": {}
+      },
+      {
+        "id": 3,
+        "kind": "text",
+        "text": "チャンネル登録もよろしくお願いします！",
+        "name": "チャンネル登録もよろしくお願いします！",
+        "asset": null,
+        "start": 0,
+        "length": 20,
+        "offset": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "layer": 3,
+        "props": {
+          "y": 420,
+          "fontSize": 54
+        },
+        "animation": {},
+        "effects": {}
+      }
+    ]
+  },
+  "files": {}
+}

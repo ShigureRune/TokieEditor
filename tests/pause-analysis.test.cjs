@@ -1,0 +1,43 @@
+const test=require("node:test"),assert=require("node:assert/strict"),pa=require("../engine/pause-analysis.js");
+test("quiet windows across channels and protected categories",()=>{
+ const rate=1000,a=new Float32Array(10000),b=new Float32Array(10000);a.fill(.5,0,1000);b.fill(.5,8000,10000);
+ const frames=pa.features([a,b],rate),source={id:1,start:10,length:10},p=pa.settings();
+ const guards=pa.context([{id:2,kind:"text",start:14,length:1,text:"！？",workspaceEffects:{subtitle:{preset:"void"}}}],source,p,[{start:16,end:16.5}]);
+ const rows=pa.classify(frames,source,p,guards);
+ assert.ok(rows.some(x=>x.type==="tail"));assert.ok(rows.some(x=>x.type==="lead"));assert.ok(rows.some(x=>x.type==="intent"));assert.ok(rows.some(x=>x.type==="silence"));
+ assert.ok(rows.every(x=>x.type!=="silence"||x.end<=16||x.start>=16.5));
+});
+test("ripple across media preserves source offsets and does not mutate input",()=>{
+ const items=[{id:1,kind:"video",start:0,length:10,offset:3,layer:0},{id:2,kind:"audio",start:0,length:10,offset:1,layer:1},{id:3,kind:"text",start:8,length:1,layer:2}];
+ const out=pa.plan(items,[{start:2,end:4},{start:3,end:5}],{fps:60,nextId:3});
+ assert.equal(out.removed,3);assert.equal(out.items.length,5);assert.equal(out.items[1].offset,8);assert.equal(out.items[1].start,2);assert.equal(out.items[3].offset,6);assert.equal(out.items[4].start,5);assert.equal(items[0].length,10);
+ assert.equal(new Set(out.items.map(c=>c.id)).size,5);
+});
+test("prevent unsafe splits and preserve frame boundaries",()=>{
+ const items=[{id:1,kind:"video",start:0,length:10,workspaceAnimation:{x:{values:[0,10]}}}];
+ assert.throws(()=>pa.plan(items,[{start:2,end:4}],{fps:60,nextId:1}));
+ const r=pa.ranges([{start:1.011,end:2.019}],30)[0];assert.ok(r.start>=1.011&&r.end<=2.019);
+ assert.throws(()=>pa.settings({threshold:0}));
+});
+
+test("editorial meaning independent of sound; unknown video not an automatic cut",()=>{
+ const source={id:1,start:0,length:15},p=pa.settings(),a=new Float32Array(15000);a.fill(.2,5000,10000);
+ const frames=pa.features([a],1000),items=[{id:1,kind:"video",start:0,length:15}];
+ const guards=pa.editorial(items,source,p,[{start:3,end:12,type:"margin"}],[{start:12,end:15,type:"tail",reason:"景色の余韻"}]);
+ const rows=pa.assess(frames,source,p,guards);
+ assert.ok(rows.some(r=>r.type==="margin"&&r.sound==="audible"));
+ assert.ok(rows.some(r=>r.type==="margin"&&r.sound==="quiet"));
+ assert.ok(rows.some(r=>r.type==="tail"));assert.ok(rows.some(r=>r.type==="review"));assert.ok(rows.every(r=>!pa.canCut(r)));
+ const unknown=pa.assess([],source,p,guards);assert.ok(unknown.some(r=>r.type==="margin"&&r.sound==="unknown"));assert.ok(unknown.every(r=>!pa.canCut(r)));
+ assert.ok(pa.assess(frames,source,p,[]).some(r=>pa.canCut(r)));assert.ok(!pa.canCut({type:"margin",sound:"quiet"}));
+});
+test("steady warm nonflat image generates viewing candidate, black does not",()=>{
+ const w=64,h=36,pixels=new Uint8ClampedArray(w*h*4);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*4;pixels[i]=y<20?225:80;pixels[i+1]=y<20?125:45;pixels[i+2]=y<20?50:20;pixels[i+3]=255;}
+ const f=pa.visualFeature(pixels,w,h),same=pa.visualFeature(pixels,w,h,f.rgb);
+ assert.ok(same.warm>.28);assert.equal(same.change,0);
+ const rows=pa.visualGuards([{...f,start:0,end:1},{...same,start:1,end:2},{...same,start:2,end:3},{...same,start:3,end:4}],10);
+ assert.ok(rows.some(r=>r.type==="margin"&&r.start===11&&r.end===14));
+ const black=new Uint8ClampedArray(w*h*4),b=pa.visualFeature(black,w,h,black);
+ assert.equal(pa.visualGuards([{...b,start:0,end:1},{...b,start:1,end:2},{...b,start:2,end:3}]).length,0);
+});

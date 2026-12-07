@@ -1,0 +1,42 @@
+{
+  "schema": "ai-workspace-preset/1",
+  "id": "transition",
+  "name": "場面転換",
+  "category": "場面転換",
+  "target": "timeline",
+  "project": {
+    "schema": "ai-workspace-project/1",
+    "name": "場面転換",
+    "fps": 60,
+    "width": 1920,
+    "height": 1080,
+    "layerCount": 6,
+    "position": 0,
+    "assets": [],
+    "items": [
+      {
+        "id": 1,
+        "kind": "text",
+        "text": "次の場面へ",
+        "name": "次の場面へ",
+        "asset": null,
+        "start": 0,
+        "length": 1.5,
+        "offset": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "layer": 0,
+        "props": {
+          "y": 0
+        },
+        "animation": {},
+        "effects": {
+          "subtitle": {
+            "preset": "softIn"
+          }
+        }
+      }
+    ]
+  },
+  "files": {}
+}

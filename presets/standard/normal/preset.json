@@ -1,0 +1,40 @@
+{
+  "schema": "ai-workspace-preset/1",
+  "id": "normal",
+  "name": "通常",
+  "category": "感情",
+  "target": "selection",
+  "project": {
+    "schema": "ai-workspace-project/1",
+    "name": "通常",
+    "fps": 60,
+    "width": 1920,
+    "height": 1080,
+    "layerCount": 6,
+    "position": 0,
+    "assets": [],
+    "items": [
+      {
+        "id": 1,
+        "kind": "text",
+        "text": "サンプル字幕",
+        "name": "サンプル字幕",
+        "asset": null,
+        "start": 0,
+        "length": 4,
+        "offset": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "layer": 0,
+        "props": {},
+        "animation": {},
+        "effects": {
+          "subtitle": {
+            "preset": "still"
+          }
+        }
+      }
+    ]
+  },
+  "files": {}
+}

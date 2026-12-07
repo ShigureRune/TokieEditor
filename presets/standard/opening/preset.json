@@ -1,0 +1,42 @@
+{
+  "schema": "ai-workspace-preset/1",
+  "id": "opening",
+  "name": "オープニング",
+  "category": "オープニング",
+  "target": "timeline",
+  "project": {
+    "schema": "ai-workspace-project/1",
+    "name": "オープニング",
+    "fps": 60,
+    "width": 1920,
+    "height": 1080,
+    "layerCount": 6,
+    "position": 0,
+    "assets": [],
+    "items": [
+      {
+        "id": 1,
+        "kind": "text",
+        "text": "実況スタート！",
+        "name": "実況スタート！",
+        "asset": null,
+        "start": 0,
+        "length": 3,
+        "offset": 0,
+        "fadeIn": 0,
+        "fadeOut": 0,
+        "layer": 0,
+        "props": {
+          "y": 0
+        },
+        "animation": {},
+        "effects": {
+          "subtitle": {
+            "preset": "impact"
+          }
+        }
+      }
+    ]
+  },
+  "files": {}
+}
