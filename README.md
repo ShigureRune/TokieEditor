@@ -1,12 +1,42 @@
 # AI Workspace（仮称）
 
-**v0.11.0 — Environment Particle Engine**
+**v0.11.1 — Environment Particle Expansion**
 
 2026-12-07: YMM4用の補助ワークスペースから、AI・数式・Python・3Dを中心にした独立型動画編集ソフトへ開発方針を変更。正式名称は未決定です。既存リポジトリ名は維持します。リポジトリ非公開化後はPagesの利用可否・公開状態を別途確認してください。
 
 - 現行開発: `main`
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/YMM4-AI-Workspace/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/YMM4-AI-Workspace/)
+
+## v0.11.1: Environment Particle Expansion
+
+既存の雪・雨・埃・落ち葉に加え、4種類を追加し合計8種類になりました。「✳」で作成したパーティクルを選択し、種類を切り替えて適用してください。種類専用の設定欄が表示されます。
+
+| 種類 | JSON type | 専用パラメーター |
+| --- | --- | --- |
+| 霧 | mist | density 0–100%、softness 0–100%、size 最大600px |
+| 煙 | smoke | spread 0–1000px、sourceX / sourceY 0–100%（左上原点）、lifetime 0.2–30秒、softness 0–100%、size 最大240px |
+| 花びら | petals | spin ±720°/s、flutter 0–100 |
+| 蛍 | fireflies | glow 0–100%、blinkHz 0–8Hz（0で点滅なし）、roam 0–500px |
+
+霧は柔らかな楕円グラデーション、煙は発生源から上昇・拡散・拡大しながら消える粒子、花びらは回転・ひらひら変形、蛍は独立した点滅・発光と周期的な漂いです。いずれも固定シードとタイムライン時刻から計算し、シークや分割後も再現できます。旧4種類の計算式は維持しています。
+
+```json
+[
+  {"addParticles":[
+    {"name":"朝霧","start":0,"length":20,"layer":3,"particle":{"type":"mist","density":55,"softness":90}},
+    {"name":"煙","start":0,"length":20,"layer":4,"particle":{"type":"smoke","sourceX":30,"sourceY":95,"spread":160,"lifetime":5}},
+    {"name":"桜","start":0,"length":20,"layer":5,"particle":{"type":"petals","spin":100,"flutter":80}},
+    {"name":"蛍","start":0,"length":20,"layer":6,"particle":{"type":"fireflies","glow":80,"blinkHz":0.6,"seed":42}}
+  ]}
+]
+```
+
+専用パラメーターは `set.particle` でも部分変更できます。種類を切り替えると新しい種類のプリセットが基準になり、他の種類専用の設定は拒否します。AIW・Python・引き継ぎZIP・コード履歴の既存連携を維持します。
+
+プレビューは最大6アイテム、描画予算2400単位。粒子1個につき霧・煙12、蛍4、その他1単位を消費し、上位タイムラインレイヤーを優先します。単一アイテムでは霧・煙最大200、蛍最大600、その他最大800粒子が描画されます。設定上限は800個のままです。実写風の流体シミュレーション、蛍の残光、花びらの個別色変化、GPU描画は未実装です。
+
+8種類の決定論的サンプル960件（旧4種類との一致を含む）、描画分岐のモックテスト、専用項目の不正値拒否、AIW検証、JSON追加・編集・種類変更・履歴復元、専用UI切替のモックテストとJS構文検査を実施しました。実ブラウザ描画・速度・Pages反映は未確認です。
 
 ## v0.11.0: Environment Particle Engine
 
