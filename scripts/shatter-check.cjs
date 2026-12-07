@@ -4,7 +4,7 @@ require("../engine/shatter-effect.js");
 const passed=(()=>{
 const S=WorkspaceShatter;
 let passed=0;const eq=(a,b)=>{assert.deepEqual(a,b);passed++;};const ok=v=>{assert.ok(v);passed++;};
-const p=S.normalize(),parts=S.shards(p);
+const p=S.normalize({duration:1,columns:6,rows:4,spread:350,fall:250,spin:180,seed:1}),parts=S.shards(p);
 eq(parts.length,48);eq(S.progress(p,0,5),0);eq(S.progress(p,4,5),0);eq(S.progress(p,4.5,5),.5);eq(S.progress(p,5,5),1);eq(S.progress(p,.25,.5),.5);
 eq(S.shards(p),parts);ok(JSON.stringify(S.shards({...p,seed:2}))!==JSON.stringify(parts));
 const area=parts.reduce((sum,{points:[[a,b],[c,d],[e,f]]})=>sum+Math.abs((c-a)*(f-b)-(e-a)*(d-b))/2,0);
