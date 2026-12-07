@@ -833,8 +833,8 @@ async function addFiles(files,track,start){
   const kind=file.type.startsWith("video/")||/\.(mp4|webm|mov|m4v|mkv|avi|ogv)$/i.test(file.name)?"video":file.type.startsWith("image/")||/\.(png|jpe?g|webp|gif|avif|bmp|svg)$/i.test(file.name)?"image":null;
   if(!kind||at>=maxTime){fail.push(file.name);continue;}
   const a={id:++id,kind,path:file.name,url:URL.createObjectURL(file),file,duration:5};
-  try{if(kind==="video")a.duration=await metadata(a);assets.set(a.id,a);const c=add(kind,file.name,a.id,at,a.duration,track);at+=c.length;}
-  catch{URL.revokeObjectURL(a.url);fail.push(file.name);}
+  try{if(kind==="video")a.duration=await metadata(a);if(token!==psdGeneration){URL.revokeObjectURL(a.url);return;}assets.set(a.id,a);const c=add(kind,file.name,a.id,at,a.duration,track);at+=c.length;}
+  catch{URL.revokeObjectURL(a.url);if(token!==psdGeneration)return;fail.push(file.name);}
  }
  render();setPosition(start);reportYm();if(fail.length)note("読み込めなかった素材: "+fail.join("、"));
 }
@@ -1116,7 +1116,7 @@ by("srtSave").onclick=()=>{
  }catch(err){by("ymReport").hidden=false;by("ymReport").textContent="SRTを書き出せません: "+err.message;}
 };
 function openScene(index){
- stopClock();pvideo.pause();activeAsset=null;activeClip=null;sceneIndex=index;
+ psdGeneration++;stopClock();pvideo.pause();activeAsset=null;activeClip=null;sceneIndex=index;
  let s=sceneCache.get(index);
  if(!s){
   s=mapScene(ymDocument.scenes[index],ymDocument.raw.Characters||[]);s.clips=[];s.position=0;s.originalItems=ymDocument.scenes[index].Items.slice();s.mappedRaw=new Set(s.items.map(it=>it.raw));
@@ -1147,17 +1147,24 @@ by("ymFile").onchange=async e=>{
 by("ymScene").onchange=e=>{saveScene();openScene(Number(e.target.value));};
 by("ymLink").onclick=()=>by("ymAssets").click();
 by("ymAssets").onchange=async e=>{
- const files=[...e.target.files];e.target.value="";stopClock();let count=0,failed=0;
- for(const a of assets.values()){
+ const files=[...e.target.files];e.target.value="";stopClock();let count=0,failed=0;const token=psdGeneration;
+ for(const a of [...assets.values()]){
+  if(token!==psdGeneration)return;
+  if(assets.get(a.id)!==a)continue;
   if(a.url||!a.path)continue;
   const matches=files.filter(f=>f.name.toLowerCase()===basename(a.path).toLowerCase());if(matches.length!==1)continue;
   if([...assets.values()].filter(b=>b!==a&&b.path&&basename(b.path).toLowerCase()===basename(a.path).toLowerCase()&&b.path!==a.path).length)continue;
-  const token=psdGeneration;const u=URL.createObjectURL(matches[0]);try{
-   if(a.kind==="psd"){const psd=await decodePsd(matches[0]);if(token!==psdGeneration){URL.revokeObjectURL(u);return;}if(psd.meta.hash!==a.psdMeta.hash||JSON.stringify(psd.meta)!==JSON.stringify(a.psdMeta))throw Error("元のPSDと一致しません。");if([...assets.values()].reduce((n,b)=>n+(b.psd?.pixels||0),0)+psd.pixels>48000000)throw Error("PSD総画素数上限");a.psd=psd;}
-   else if(a.kind==="video"){const d=await metadata({url:u});if(d+.05<a.duration)throw Error("素材が短い");a.duration=d;}
+  const u=URL.createObjectURL(matches[0]);try{
+   let psd=null,duration=null;
+   if(a.kind==="psd")psd=await decodePsd(matches[0]);
+   else if(a.kind==="video")duration=await metadata({url:u});
    else await new Promise((resolve,reject)=>{const img=new Image();img.onload=resolve;img.onerror=reject;img.src=u;});
+   if(token!==psdGeneration){URL.revokeObjectURL(u);return;}
+   if(assets.get(a.id)!==a||a.url){URL.revokeObjectURL(u);continue;}
+   if(psd){if(psd.meta.hash!==a.psdMeta.hash||JSON.stringify(psd.meta)!==JSON.stringify(a.psdMeta))throw Error("元のPSDと一致しません。");if([...assets.values()].reduce((n,b)=>n+(b.psd?.pixels||0),0)+psd.pixels>48000000)throw Error("PSD総画素数上限");a.psd=psd;}
+   if(duration!==null){if(duration+.05<a.duration)throw Error("素材が短い");a.duration=duration;}
    a.url=u;a.file=matches[0];count++;
-  }catch{URL.revokeObjectURL(u);failed++;}
+  }catch{URL.revokeObjectURL(u);if(token!==psdGeneration)return;failed++;}
  }
  render();const current=find();if(current?.kind==="psd")psdRefresh(current,true);show();reportYm();note("再リンク "+count+"件"+(failed?" / 失敗 "+failed+"件":"")+"（同名の素材を選択）");
 };
@@ -1369,7 +1376,7 @@ function planCodeEdits(source){
      for(const k of Object.keys(set.props||{}))if(next.workspaceAnimation?.[k])throw Error("アニメーション中の "+k+" は animation で変更するか解除してください。");
      if(Object.keys(set.props||{}).some(spatialField)&&!supportedSpatial(next))throw Error("このアイテムの追加3D設定は未対応です。");Object.assign(next.props,set.props||{});if(set.particle!==undefined){if(c.kind!=="particle")throw Error("particle はパーティクル専用です。");next.particle=EnvironmentParticles.normalize(set.particle,particleSettings(next));}if(set.psdLayers!==undefined){if(c.kind!=="psd")throw Error("psdLayers はPSD専用です。");if(set.psdLayers===null)next.psdLayers={};else{psdValidateSettings(set.psdLayers,assets.get(c.asset)?.psdMeta,true);for(const [key,v] of Object.entries(set.psdLayers)){if(v===null)delete next.psdLayers[key];else next.psdLayers[key]={...next.psdLayers[key],...v};}psdValidateSettings(next.psdLayers,assets.get(c.asset)?.psdMeta);}}
    }
-   if(next.length<1/fps)throw Error((i+1)+"件目の変更後の長さは1フレーム以上にしてください。");if(next.start<0||next.start+next.length>maxTime)throw Error((i+1)+"件目の変更後にアイテムが最大時間を超えるか、0秒より前になります。");if(number(next.fadeIn,0)>next.length||number(next.fadeOut,0)>next.length)throw Error((i+1)+"件目のフェード時間がアイテムの長さを超えています。");planned.set(c,next);touched++;
+   if(next.length<1/fps)throw Error((i+1)+"件目の変更後の長さは1フレーム以上にしてください。");if(next.start<0||next.start+next.length>maxTime)throw Error((i+1)+"件目の変更後にアイテムが最大時間を超えるか、0秒より前になります。");if(number(next.fadeIn,0)>next.length||number(next.fadeOut,0)>next.length)throw Error((i+1)+"件目のフェード時間がアイテムの長さを超えています。");if(next.kind==="video"&&(next.offset!==c.offset||next.length!==c.length)){const asset=assets.get(next.asset);if(!asset||!Number.isFinite(asset.duration)||next.offset+next.length>asset.duration+.05)throw Error((i+1)+"件目の動画区間が素材の長さを超えています。素材の再リンク・開始位置・長さを確認してください。");}planned.set(c,next);touched++;
   }
   if(set.replaceText!==undefined&&!replaced)throw Error((i+1)+"件目の条件に置換対象の文字列がありません。");
  }
