@@ -1679,7 +1679,7 @@ function motionGenerate(clear=false,bake=false){
    // Never silently clamp sampled positions or values outside supported ranges.
    validateWorkspaceAnimation({[key]:track});
    let error=0;
-   for(let i=0;i<=1024;i++)error=Math.max(error,Math.abs(workspaceValue(original,i/1024,duration)-workspaceValue(track,i/1024,duration)));
+   for(let i=0;i<=1024;i++){const value=workspaceValue(original,i/1024,duration);validateCodeNumber(value,"近似検査点",...workspaceLimits[key]);error=Math.max(error,Math.abs(value-workspaceValue(track,i/1024,duration)));}
    if(!confirm("曲線を "+count+" 点の直線移動に近似します。推定最大誤差 "+error.toFixed(3)+"（設定値の単位、1025点で比較）。元の曲線は置き換わります。続けますか？"))return;
   }
   const animation={[key]:track};validateWorkspaceAnimation(animation);
@@ -1699,7 +1699,7 @@ function advancedDefault(name,preset=""){
  const c=find(),key=by("motionField").value,lim=workspaceLimits[key],base=bounded(c?props(c)[key]:0,...lim),amp=Math.max(0,Math.min(key==="scale"?25:key==="opacity"?25:key==="rotation"?15:100,base-lim[0],lim[1]-base)),end=bounded(base+(key==="scale"?30:key==="opacity"?-30:200),...lim),duration=c?motionDuration(c,fps):1,delta=bounded((end-base)/duration,-20000,20000);
  if(name==="velocityBezier"){
   const x=[1/3,2/3],d=delta||Math.min(100,(lim[1]-base)/duration);
-  let speeds=preset==="return"?[0,4*d,0,-4*d]:[2.9*d,.05*d,.05*d,2.9*d];
+  const speeds=[2.9*d,-.9*d,-.9*d,2.9*d];
   if(preset==="forward")return {easing:name,start:base,segments:[{end:.5,x,speed:[d,2*d,2*d,d]},{end:1,x,speed:[d,0,0,d]}]};
   if(preset==="return")return {easing:name,start:base,segments:[{end:.5,x,speed:[0,2*d,2*d,0]},{end:1,x,speed:[0,-2*d,-2*d,0]}]};
   return {easing:name,start:base,segments:[{end:1,x,speed:speeds}]};
