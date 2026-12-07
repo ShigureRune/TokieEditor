@@ -3,7 +3,7 @@ const root=path.join(__dirname,".."),html=fs.readFileSync(path.join(root,"index.
 const ep=vm.runInNewContext(fs.readFileSync(path.join(root,"engine/environment-particles.js"),"utf8")+"\nEnvironmentParticles");
 const sub=require("../engine/subtitle-effects.js");
 const code=html.slice(html.indexOf("const sourceEffectCatalog="),html.indexOf("let effectsPreferredMode="));
-const api=new Function("EnvironmentParticles","SubtitleEffects","effectPresetCommand",code+"\nreturn {effectCatalog,libraryModes,libraryCommand};")(ep,sub,(c,id)=>[{match:{id:c.id},set:{preset:id}}]);
+const api=new Function("EnvironmentParticles","SubtitleEffects","effectPresetCommand",code+"\nreturn {effectCatalog,libraryModes,libraryCommand,emptyEffectCommand};")(ep,sub,(c,id)=>[{match:{id:c.id},set:{preset:id}}]);
 test("catalog contains all presets with unique IDs",()=>{assert.equal(api.effectCatalog.length,105);assert.equal(new Set(api.effectCatalog.map(e=>e.key)).size,105);assert.equal(api.effectCatalog.filter(e=>e.kind==="particle").length,49);});
 test("library commands, selection and YMMP restrictions",()=>{
  const particle=api.effectCatalog.find(e=>e.id==="dissolveBurn"),source=api.effectCatalog.find(e=>e.id==="burn"&&e.kind==="source"),clip={id:5,kind:"image"},p={id:8,kind:"particle"};
@@ -17,3 +17,12 @@ test("library commands, selection and YMMP restrictions",()=>{
  assert.equal(api.libraryCommand(particle,"replace",p,0,0,14400,60,false)[0].set.particle.type,"dissolveBurn");
  assert.equal(api.libraryCommand(source,"source",clip,0,0,14400,60,false)[0].match.id,5);
 });
+ test("empty effect item is inert and can be configured in place",()=>{
+ const cmd=api.emptyEffectCommand(2,3,14400,60)[0].addParticles[0];
+ assert.equal(cmd.name,"エフェクトアイテム");assert.equal(cmd.start,2);assert.equal(cmd.layer,3);assert.equal(cmd.particle.type,"none");
+ const empty=ep.normalize(cmd.particle);assert.equal(empty.type,"none");assert.throws(()=>ep.normalize({type:"none",count:2}));
+ let clears=0;ep.draw({clearRect(){clears++;}},empty,0,100,100);assert.equal(clears,1);
+ const entry=api.effectCatalog.find(e=>e.id==="snow"&&e.kind==="particle");
+ const change=api.libraryCommand(entry,"replace",{id:9,kind:"particle"},2,3,14400,60,false)[0];assert.equal(change.match.id,9);assert.equal(ep.normalize(change.set.particle,empty).type,"snow");assert.equal(ep.normalize({type:"none"},ep.normalize({type:"snow"})).type,"none");
+ assert.ok(html.includes('by("tlEffects").onclick=()=>addEmptyEffectItem();'));assert.ok(html.includes('particleSettings(c).type!=="none"'));
+ });
