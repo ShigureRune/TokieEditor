@@ -47,7 +47,7 @@ test("activity windows expose independent visual and audio evidence at timeline 
  const bins=pa.activityWindows(frames,samples,src);
  assert.equal(bins.length,4);assert.equal(bins[0].start,10);assert.equal(bins[0].motion,null);assert.equal(bins[0].detail,100);assert.equal(bins[0].sound,0);
  assert.equal(bins[1].motion,100);assert.equal(bins[1].sound,100);assert.equal(bins[2].score,0);assert.equal(bins[2].sound,null);assert.equal(bins[3].score,null);assert.equal(bins[3].end,18);
- assert.equal(pa.highlightCandidates(bins).length,1);assert.equal(pa.highlightCandidates(bins)[0].start,12);assert.equal(bins[0].score,0);
+ assert.equal(pa.highlightCandidates(bins).length,1);assert.equal(pa.highlightCandidates(bins)[0].peakStart,12);assert.equal(pa.highlightCandidates(bins)[0].peakTime,13);assert.equal(bins[0].score,0);
  assert.ok(bins.every(x=>x.score===null||x.score>=0&&x.score<=100));
 });
 test("activity windows respect long sample interval, missing evidence and bounded size",()=>{
@@ -106,8 +106,8 @@ test("rank scenes not adjacent frames; seek to peak and keep diagnostics",()=>{
  const burst=Array.from({length:60},(_,i)=>({start:10+i/60,end:10+(i+1)/60,score:i===20?100:80,motion:80,detail:100,sound:null,text:0,level:3}));
  const others=[{start:11.8,end:12,score:95},{start:20,end:21,score:90},{start:40,end:41,score:85},{start:50,end:51,score:59}];
  const input=[...burst,...others].reverse(),out=pa.highlightCandidates(input);
- assert.equal(out.length,3);assert.equal(out[0].start,10);assert.equal(out[0].end,11);assert.equal(out[0].peakStart,10+20/60);assert.equal(out[0].sampleCount,60);assert.equal(out[0].sound,null);
- assert.equal(out[1].start,20);assert.equal(out[2].start,40);assert.equal(pa.highlightCandidates(input,2).length,2);assert.equal(input[0].start,50);
+ assert.equal(out.length,3);assert.equal(out[0].start,10);assert.equal(out[0].end,16);assert.equal(out[0].peakStart,10+20/60);assert.equal(out[0].sampleCount,60);assert.equal(out[0].sound,null);
+ assert.equal(out[1].peakStart,20);assert.equal(out[2].peakStart,40);assert.equal(pa.highlightCandidates(input,2).length,2);assert.equal(input[0].start,50);
  assert.equal(pa.highlightCandidates([{start:0,end:1,score:70},{start:1.2,end:2,score:90}])[0].sampleCount,2);
 });
 test("large static subtitle is not enough, animated subtitle and motion still qualify",()=>{
@@ -119,4 +119,27 @@ test("large static subtitle is not enough, animated subtitle and motion still qu
  assert.ok(pa.scanMetric(still,[],animated).score>=60);
  assert.equal(pa.scanMetric({...still,change:.22},[]).score,100);
  assert.equal(pa.canCut({type:"review",sound:"unknown"}),false);
+});
+
+test("review windows have bounded context even for single frame and 120 second run",()=>{
+ const source={start:0,length:3600},input=[{start:49.307,end:49.323,score:100,level:3},...Array.from({length:8},(_,i)=>({start:225+i*15,end:240+i*15,score:91,level:1})),{start:914.797,end:929.794,score:100,level:1}];
+ const out=pa.highlightCandidates(input,12,source);
+ assert.equal(out.length,3);
+ assert.ok(out.every(r=>r.end-r.start>=6-1e-8&&r.end-r.start<=12+1e-8&&r.peakTime>=r.start&&r.peakTime<=r.end));
+ const fine=out.find(r=>r.level===3),coarse=out.find(r=>r.score===91);
+ assert.equal(fine.end-fine.start,6);assert.ok(Math.abs(fine.peakTime-49.315)<1e-8);assert.equal(fine.approximate,false);
+ assert.equal(coarse.end-coarse.start,12);assert.equal(coarse.evidenceEnd-coarse.evidenceStart,120);assert.equal(coarse.peakEnd-coarse.peakStart,15);assert.equal(coarse.approximate,true);
+});
+test("preview boundaries preserve source offsets and allow genuinely short sources",()=>{
+ const a=pa.highlightCandidates([{start:100,end:100.02,score:100,level:3}],12,{start:100,length:20})[0];
+ assert.equal(a.start,100);assert.equal(a.end,106);
+ const b=pa.highlightCandidates([{start:119.98,end:120,score:100,level:3}],12,{start:100,length:20})[0];
+ assert.equal(b.start,114);assert.equal(b.end,120);
+ const c=pa.highlightCandidates([{start:100,end:100.02,score:100,level:3}],12,{start:100,length:2})[0];assert.equal(c.start,100);assert.equal(c.end,102);
+ assert.equal(pa.highlightCandidates([{start:0,end:1,score:100}],12,{start:100,length:2}).length,0);
+});
+test("equal scores favor narrower evidence and previews do not overlap",()=>{
+ const out=pa.highlightCandidates([{start:0,end:15,score:100,level:1},{start:5,end:5.25,score:100,level:2},{start:20,end:21,score:90,level:2},{start:23,end:24,score:80,level:2}],12,{start:0,length:40});
+ assert.equal(out.length,2);assert.equal(out[0].peakTime,5.125);assert.equal(out[0].approximate,false);
+ assert.ok(out[0].end<=out[1].start);
 });

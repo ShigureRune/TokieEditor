@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.24.9 — Unified Window Chrome**
+**v0.24.10 — Bounded Highlight Previews**
 
 時間を描き、映像を創る。
 
@@ -11,6 +11,10 @@
 - 現行開発: `main`
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/TokieEditor/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
+
+## v0.24.10: 見どころ候補の確認範囲を改善
+
+検出したサンプルの長さと表示する場面の長さを分離。候補はピーク周辺の6〜12秒の確認範囲（6秒未満の素材は全長）に調整し、素材の境界を超えず、重複も除外します。同点では細かく解析したサンプルを優先し、時刻ボタンで代表サンプルの中央へ移動します。粗解析・全体集計は概算と明示し、根拠区間はツールチップ、フレーム値は詳細一覧で確認できます。確認範囲は実際の場面境界の推定ではなく、自動カットには使用しません。
 
 ## v0.24.9: デスクトップPWAのタイトルバー統合
 
