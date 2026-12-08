@@ -122,3 +122,8 @@
 .wsPortrait .wsCommandLine{gap:3px;padding:2px 4px}
 .wsPortrait .wsCommandLine textarea,.wsPortrait .wsCommandLine button{height:32px;min-height:32px}
 .wsPortrait .wsCommandLine textarea{font-size:16px;line-height:24px;touch-action:auto;user-select:text;-webkit-user-select:text}
+
+.wsPortrait .wsConsolePanel{max-height:30dvh;padding:3px 4px}
+.wsPortrait .wsConsoleHead button{min-height:32px;padding:2px 4px}
+.wsPortrait #tokieConsoleOutput{font-size:16px;touch-action:auto;user-select:text;-webkit-user-select:text}
+.wsPortrait #tokieConsoleLog{touch-action:pan-y;user-select:text;-webkit-user-select:text}

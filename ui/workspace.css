@@ -283,3 +283,16 @@ button,select,textarea,input:not([type=range]):not([type=radio]),dialog{border-r
 
 .wsCommandSuggestions{pointer-events:auto;touch-action:pan-y;overscroll-behavior:contain}
 .wsCommandSuggestions button{touch-action:pan-y;cursor:pointer}
+
+/* Session-local console, collapsed by default, above the command input. */
+.wsConsolePanel{flex:none;min-width:0;max-height:32dvh;display:flex;flex-direction:column;overflow:auto;gap:3px;padding:4px 6px;background:#17191d;border-top:1px solid #454950;box-sizing:border-box}
+.wsConsolePanel[hidden],.wsConsolePanel [hidden]{display:none!important}
+.wsConsoleHead{display:flex;align-items:center;gap:4px;min-width:0}
+.wsConsoleHead strong{font-size:12px;white-space:nowrap}
+#tokieConsoleStatus{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;color:#9da6b4}
+.wsConsoleHead button{flex:none;min-height:25px;font-size:11px;padding:2px 5px}
+#tokieConsoleLog,#tokieConsoleOutput{min-height:0;width:100%;box-sizing:border-box;margin:0;background:#141619;color:#c3d3e6;border:1px solid #363a42;font:11px/1.5 var(--ws-ui-mono);padding:4px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+#tokieConsoleLog{max-height:84px;flex:0 1 auto}
+#tokieConsoleOutput{height:110px;flex:1 1 110px;resize:none}
+#tokieConsoleToggle{min-width:28px;font-family:var(--ws-ui-mono);color:#a9bcd2}
+#tokieConsoleToggle[aria-expanded=true]{background:#34465d}

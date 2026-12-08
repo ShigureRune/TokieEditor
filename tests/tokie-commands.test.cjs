@@ -2,8 +2,8 @@ const test=require("node:test"),assert=require("node:assert/strict"),fs=require(
 const api=require("../engine/tokie-commands.js");
 const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
 const items=[{id:12,name:"画像 1",assetName:"IMG1942.mp4",kind:"video"},{id:13,name:"字幕",text:"hello",kind:"text"}];
-test("TCL parses all fourteen commands and quoted arguments without evaluation",()=>{
- assert.equal(Object.keys(api.specs).length,14);
+test("TCL parses all twenty-one commands and quoted arguments without evaluation",()=>{
+ assert.equal(Object.keys(api.specs).length,21);
  assert.deepEqual(api.parse('/set "画像 1" text "hello world"'),{name:"set",args:["画像 1","text","hello world"]});
  for(const source of ["/unknown","/seek","/help a b",'/set #1 text "bad',"/constructor","/seek 1 2"])assert.throws(()=>api.parse(source));
 });
@@ -70,4 +70,44 @@ test("TCL mouse candidate click retains focus and outside click dismisses",()=>{
 });
 test("TCL keyboard selection still fills command without submitting",()=>{
  const h=completionHarness();h.type("/an");h.input.events.keydown(h.event(h.input,{key:"ArrowDown"}));const e=h.event(h.input,{key:"Enter"});h.input.events.keydown(e);assert.ok(e.prevented&&e.stopped);assert.equal(h.input.value,"/analysis ");
+});
+
+test("TCL batch compiles all moves and sets in one JSON array",()=>{
+ const cmd=api.parse('/batch "/move #12 10 2" "/set #12 opacity 50"');
+ assert.deepEqual(JSON.parse(api.batch(cmd.args,items,12,3600)),[{match:{id:12},set:{start:10,layer:2}},{match:{id:12},set:{props:{opacity:50}}}]);
+ const multi=api.parse("/batch\n/move #12 10 2\n/set @s opacity 50");
+ assert.deepEqual(JSON.parse(api.batch(multi.args,items,12,3600)),JSON.parse(api.batch(cmd.args,items,12,3600)));
+ assert.throws(()=>api.batch(["/move #12 10 2","/save"],items,12,3600));
+ assert.throws(()=>api.batch(["/set #999 opacity 50"],items,12,3600));
+});
+test("console query commands and controls are available",()=>{
+ for(const cmd of ["get","project","timeline","history","batch","export","clear"])assert.ok(api.specs[cmd]);
+ assert.equal(api.suggestions("/get #12",items)[0].value,"/get #12 ");
+ assert.ok(html.includes('id="tokieConsolePanel" class="wsConsolePanel" aria-label="Tokie Console" hidden'));
+ assert.ok(html.includes('tokieConsole.result(source,tokieQueryItem(target()))'));
+ assert.ok(html.includes('applyCodeText(TokieCommands.batch(args,tokieCommandItems(),selected,maxTime),true)'));
+});
+
+test("console stores session history and JSON result, clears both and limits retained logs",()=>{
+ const nodes=new Map();const by=id=>{if(!nodes.has(id))nodes.set(id,{hidden:true,disabled:true,textContent:"",value:"",scrollHeight:0,setAttribute(k,v){this[k]=v;}});return nodes.get(id);};
+ const start=html.indexOf("function createTokieConsole(){"),end=html.indexOf("const tokieConsole=createTokieConsole();",start);
+ const console=new Function("by",html.slice(start,end)+"return createTokieConsole();")(by);
+ console.setup();assert.ok(by("tokieConsolePanel").hidden);
+ console.result("/project",{width:1920,height:1080});assert.ok(!by("tokieConsolePanel").hidden);
+ assert.deepEqual(JSON.parse(by("tokieConsoleOutput").value),{schema:"tokie-command-result/1",command:"/project",data:{width:1920,height:1080}});
+ assert.ok(!by("tokieConsoleCopy").disabled);assert.ok(!by("tokieConsoleDownload").disabled);
+ for(let i=0;i<105;i++)console.record("/seek "+i,"OK");
+ assert.equal(console.history().length,100);assert.equal(console.history()[0].command,"/seek 5");
+ console.clear();assert.equal(console.history().length,0);assert.equal(by("tokieConsoleOutput").value,"");assert.ok(by("tokieConsoleCopy").disabled);
+});
+test("query and batch dispatch route through structured output and one confirmation-enabled edit",()=>{
+ const outputs=[],edits=[],target={id:12},env={TokieCommands:api,tokieCommandItems:()=>items,clips:[target],selected:12,maxTime:3600,tokieConsole:{result:(command,data)=>outputs.push({command,data}),history:()=>[{command:"/project",status:"OK"}],clear:()=>outputs.push("cleared")},tokieQueryItem:c=>({id:c.id}),tokieQueryProject:()=>({width:1920}),applyCodeText:(json,ask)=>{edits.push([JSON.parse(json),ask]);return true;},analysisResult:{data:{duration:5}},pauseFresh:()=>false};
+ const start=html.indexOf("function runTokieCommand(source){"),end=html.indexOf("function setupTokieSuggestions(){",start);
+ const run=new Function(...Object.keys(env),html.slice(start,end)+";return runTokieCommand;")(...Object.values(env));
+ assert.equal(run("/get @s"),true);assert.deepEqual(outputs[0],{command:"/get @s",data:{id:12}});
+ run("/timeline");assert.deepEqual(outputs[1].data.items,[{id:12}]);
+ run("/export analysis");assert.deepEqual(outputs[2].data,{mediaAnalysis:{duration:5},sceneAnalysis:null});
+ run("/history");assert.equal(outputs[3].data[0].status,"OK");
+ run('/batch "/move #12 2 1" "/set #12 opacity 50"');assert.equal(edits.length,1);assert.equal(edits[0][0].length,2);assert.equal(edits[0][1],true);
+ run("/clear");assert.equal(outputs.at(-1),"cleared");
 });
