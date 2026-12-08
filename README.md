@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.23.0 — Offline Video Export**
+**v0.23.1 — Animated Video Export**
 
 時間を描き、映像を創る。
 
@@ -11,6 +11,12 @@
 - 現行開発: `main`
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/TokieEditor/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
+
+## v0.23.1: キーフレーム・アニメーション書き出し
+
+FFmpeg CLIでX/Y位置、拡大率、不透明度（画像・動画・字幕）、音量（音声・動画）のアニメーションに対応。直線、段階、固定、標準イージング、ベジェ、segmentsの不等間隔キーフレームを使用可能。直線と段階は式で評価、曲線は区間32分割（Circ/Elastic/Bounceは64分割）の折れ線近似。元プロジェクトFPSに基づく最終フレームを基準にし、出力FPSを変更してもアニメーション時間は維持。音量は音声フレーム単位の近似。字幕の拡大率アニメーションは一度ラスタライズした画像を拡縮するためブラウザと画質が異なります。拡大・不透明度の動的処理はCPU負荷が大きくなります。
+
+数式、速度ベジェ、repeat/wave/random、回転、3D、文字サイズ・パンのアニメーション、各種エフェクトは引き続きエラー停止。式は検証済み数値から生成し、ユーザー式の直接実行はしません。Windowsのコマンド長対策としてFFmpeg filter_complex_scriptを一時ファイルに生成（対応FFmpegが必要）、最大200万文字。寸法上限を動的拡大にも適用。従来の.tkie・CLI引数・MP4/WebM形式を維持。実ブラウザ・全CLI統合テストは未確認。
 
 ## v0.23.0: 動画書き出し（初期オフライン版）
 
