@@ -98,12 +98,15 @@ function setup(){
  reload.onclick=()=>{if(supported&&confirm("現在の編集内容は失われる可能性があります。プロジェクトとプリセットを保存し、素材の再リンクが必要になることを確認しましたか？"))location.replace(target());};
  if(supported){
   registerFreshWorker(navigator,base).then(reg=>{registration=reg;});
-  check(true);setInterval(()=>check(),interval);
+  check(true);
+  let timer=null;
+  function schedule(){if(timer!==null){clearTimeout(timer);timer=null;}if(!document.hidden)timer=setTimeout(()=>{timer=null;void check();schedule();},interval);}
+  schedule();
   function resume(){if(document.hidden)return;check();if(registration)registration.update().catch(()=>{});}
   window.addEventListener("focus",resume);
   window.addEventListener("pageshow",resume);
-  window.addEventListener("online",()=>{check(true);if(registration)registration.update().catch(()=>{});});
-  document.addEventListener("visibilitychange",resume);
+  window.addEventListener("online",()=>{if(!document.hidden){check(true);if(registration)registration.update().catch(()=>{});}});
+  document.addEventListener("visibilitychange",()=>{schedule();resume();});
  }else{status.textContent="ローカルファイル版は自動更新確認に対応していません。";retry.disabled=true;}
 }
 return Object.freeze({changed,signature,paths,freshUrl,readSnapshot,registerFreshWorker,setup,interval,resumeDelay});

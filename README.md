@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.25.1 — Character Voice Picker**
+**v0.27.0 — Performance Update**
 
 時間を描き、映像を創る。
 
@@ -34,6 +34,14 @@ Linux のゆっくり音声は公式 Linux SDK の共有ライブラリを引数
 ```
 
 手元でビルドする場合は Python 3.9 以上を用意し、`python -m pip install pyinstaller -r scripts/requirements-desktop.txt` の後にリポジトリのルートで `pyinstaller --clean tokieeditor.spec` を実行します。Windows 用 `.exe` は Windows 上、Linux 用実行ファイルは Linux 上でビルドします。
+
+## v0.27.0: 軽量化・省電力（第1段階）
+
+ヘルプに「パフォーマンス・省電力」を追加。通常は非表示時に素材・本編プレビューを停止し、復帰後は手動再生します（設定で解除可能）。本編停止時は既存Web Audioルーターを休止し、再生時に復帰します。公開版の5分更新確認タイマーとVOICEVOX導入状況のポーリングは非表示中に停止し、復帰時に再開します。解析・書き出し・エンジン導入そのものは止めず、オフラインフレーム描画も従来通りです。診断画面では5秒間の本編描画呼び出し回数・JS処理時間、対応ブラウザのJSヒープ概算を確認できます。診断を閉じるか非表示にすると計測を中止し、常時監視は行いません。CPU/GPU使用率・消費電力のOS計測やメモリ削減の実測は今後の課題です。
+
+## v0.26.0: デスクトップ実行ファイル
+
+Windows / Linux実行ファイル、VOICEVOX導入管理、差分更新を公開。詳細は上記デスクトップ実行ファイルの項目を参照。
 
 ## v0.25.1: キャラクターの話者選択
 
