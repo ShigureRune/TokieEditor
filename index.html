@@ -352,7 +352,7 @@ const clips=[], assets=new Map(), lanes=[], heads=[],groupSelection=new Set();le
 const audioNodes=new Map(),extraMediaNodes=new Map(),scopeWrappers=new Map(),attachedBurnNodes=new Map();
 let id=0, selected=null, layer=0, px=60, position=0, playing=false, raf=0, last=0, activeAsset=null, activeClip=null, projectMode=false, pendingSeek=0, dragging=false, scrub=false;
 const mobileQuery={get matches(){return window.aiwPortraitMatches();}};
-let rowH=mobileQuery.matches?48:34,labelW=mobileQuery.matches?58:132,mobileMode="scroll",mobilePanel="";
+let rowH=mobileQuery.matches?48:34,labelW=mobileQuery.matches?58:132,mobileMode="scroll",mobilePanel="",mobileQuickRefresh=()=>{};
 const maxTime=14400;let fps=60,layerCount=12,projectWidth=1920,projectHeight=1080,ymDocument=null,sceneIndex=0,sceneCache=new Map(),codeHistory=null,nativeName="Untitled",nativeBusy=false;
 const frame=x=>Math.round(x*fps)/fps;
 const bounded=(n,a,b)=>Math.max(a,Math.min(b,n));
@@ -1093,7 +1093,7 @@ function updateTools(){
  by("tlCopy").disabled=!c;by("tlPaste").disabled=(!clipClipboard&&!groupClipboard)||position>=maxTime-1/fps;
  by("tlSplit").disabled=!c||groupSelection.size>1||GroupCore.locked(c)||c.kind==="unsupported"||Object.keys(c.ymAnim||{}).length>0||Object.keys(c.workspaceAnimation||{}).length>0||Object.keys(c.workspaceEffects||{}).length>0||splitAt<=c.start+1/fps/2||splitAt>=c.start+c.length-1/fps/2;
  by("srtSave").disabled=!clips.some(c=>c.kind==="text");by("ymLink").disabled=!clips.some(c=>c.asset&&!assets.get(c.asset)?.url);by("tlLayer").disabled=layerCount>=512;
- by("tlZoomValue").textContent=Math.round(px/60*100)+"%";refreshGroupTools();
+ by("tlZoomValue").textContent=Math.round(px/60*100)+"%";refreshGroupTools();mobileQuickRefresh();
 }
 function cloneItem(c){return {...c,...(c.groupPath?.length?{groupPath:effectCopy(c.groupPath)}:{}),...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{}),props:{...props(c)},ymAnim:{...c.ymAnim},workspaceAnimation:effectCopy(c.workspaceAnimation||{}),workspaceEffects:effectCopy(c.workspaceEffects||{})};}
 function copyClip(){const c=find();if(!c)return;if(groupSelection.size>1){copyGroupSelection();return;}groupClipboard=null;const previous=clipClipboard?.asset;clipClipboard=cloneItem(c);delete clipClipboard.groupPath;if(previous&&!ymDocument&&previous!==c.asset&&!clips.some(x=>x.asset===previous)){const a=assets.get(previous);if(a?.url)URL.revokeObjectURL(a.url);assets.delete(previous);}updateTools();note("コピー: "+(c.name||c.text));}
@@ -3242,6 +3242,8 @@ function setupMobileWorkspace(){
  by("mobMove").onclick=()=>{openPanel("");mode(mobileMode==="edit"?"scroll":"edit");};
  shade.onclick=()=>openPanel("");for(const b of closeButtons)b.onclick=()=>openPanel("");
  document.addEventListener("keydown",e=>{if(e.key==="Escape"&&mobileQuery.matches&&mobilePanel&&!document.querySelector("dialog[open]"))openPanel("");});
+ const refreshQuick=setupMobileQuickAccess(bar,openPanel);
+ mobileQuickRefresh=refreshQuick;
  const layoutDialog=document.createElement("dialog");layoutDialog.className="codeDialog";layoutDialog.id="wsLayoutModeDialog";layoutDialog.innerHTML='<div class="codeHead"><strong>画面レイアウト</strong><button type="button" id="wsLayoutModeClose">閉じる</button></div><div class="codeBody"><p>スマホ表示では画面全体を端末内に収めます。ブラウザとホーム画面アプリの設定は個別に保存します。</p><div class="wsMobileAddGrid"><button type="button" data-layout="auto">自動判定</button><button type="button" data-layout="mobile">スマホ表示</button><button type="button" data-layout="desktop">PC表示</button></div></div>';document.body.append(layoutDialog);
  by("wsLayoutMode").onclick=()=>layoutDialog.showModal();by("wsLayoutModeClose").onclick=()=>layoutDialog.close();
  let lastLayout=null;
@@ -3250,11 +3252,92 @@ function setupMobileWorkspace(){
   if(lastLayout===active)return;lastLayout=active;
   rowH=active?48:34;labelW=active?58:132;
   document.documentElement.classList.toggle("wsPortraitRoot",active);document.body.classList.toggle("wsPortrait",active);
-  openPanel("");mode("scroll");if(!active&&addDialog.open)addDialog.close();render();
+  openPanel("");mode("scroll");if(!active&&addDialog.open)addDialog.close();render();refreshQuick();
   if(active){window.scrollTo(0,0);document.documentElement.scrollLeft=0;document.body.scrollLeft=0;}
  }
  for(const b of layoutDialog.querySelectorAll("[data-layout]"))b.onclick=()=>{window.aiwSetPortraitPreference(b.dataset.layout);layoutDialog.close();layout();};
  window.addEventListener("resize",layout);window.addEventListener("orientationchange",()=>requestAnimationFrame(layout));window.addEventListener("pageshow",layout);window.addEventListener("focus",layout);window.visualViewport?.addEventListener("resize",layout);document.addEventListener("visibilitychange",()=>{if(!document.hidden)layout();});layout();
+}
+/* Mobile shortcuts reuse the existing command handlers and availability checks. */
+function mobileShortcutSelection(value,allowed,defaults){
+ if(!Array.isArray(value))return defaults.slice();
+ return [...new Set(value.filter(id=>allowed.includes(id)))].slice(0,5);
+}
+function setupMobileQuickAccess(bar,openPanel){
+ const menu=document.createElement("dialog");menu.id="mobMoreDialog";menu.className="codeDialog";menu.setAttribute("aria-labelledby","mobMoreTitle");
+ menu.innerHTML='<div class="codeHead"><strong id="mobMoreTitle">その他の操作</strong><button type="button" id="mobMoreClose">閉じる</button></div><div class="codeBody mobMoreBody"></div>';document.body.append(menu);
+ const config=document.createElement("dialog");config.id="mobShortcutDialog";config.className="codeDialog";config.setAttribute("aria-labelledby","mobShortcutTitle");
+ config.innerHTML='<div class="codeHead"><strong id="mobShortcutTitle">ショートカット設定</strong><button type="button" id="mobShortcutClose">閉じる</button></div><div class="codeBody"><p>よく使う機能を最大5個まで登録できます。選んだ順に表示されます。</p><div class="mobShortcutChoices"></div><p id="mobShortcutCount" role="status"></p></div><div class="codeActions"><button type="button" id="mobShortcutReset">初期設定に戻す</button><button type="button" id="mobShortcutApply" class="wsPrimary">保存</button></div>';document.body.append(config);
+ const defs=[
+  ["nativeSave","保存","▣","プロジェクトを保存"],["tlText","字幕","T","テキストを追加"],
+  ["tlMedia","素材追加","＋","タイムラインに素材を追加"],["tlEffects","効果追加","✦","エフェクトを追加"],
+  ["presetOpen","プリセット","▤","プリセット管理"],["pauseOpen","見どころ","⌁","見どころ・余韻検索"],
+  ["analysisOpen","AI相談","✧","AIに編集を相談"],["wsUndo","一括取消","↶","直前の一括操作を取り消す"],
+  ["wsRedo","一括復元","↷","一括操作をやり直す"],["codeOpen","コード編集","{ }","コードで一括編集"]
+ ];
+ const allowed=defs.map(d=>d[0]),defaults=["nativeSave","presetOpen","wsUndo","wsRedo"],storageKey="aiw.ui.mobile.shortcuts";
+ let saved=defaults.slice();try{saved=mobileShortcutSelection(JSON.parse(localStorage.getItem(storageKey)),allowed,defaults);}catch{}
+ let draft=[];
+ const mirrors=[];
+ function command(id){
+  const t=by(id);if(!t||t.disabled)return;
+  if(id==="mobMulti"||id==="mobMove"||id==="mobSettings"||id==="mobAssets"){t.click();refresh();return;}
+  openPanel("");
+  if(id==="pauseOpen"&&(ymDocument||presetEdit||presetBusy||nativeBusy||mediaLoading)){openAnalysisHub();return;}
+  if(id==="tlDelete"&&(!find()||!confirm("選択したアイテムを削除しますか？ 通常の削除は取り消せません。")))return;
+  const prev=selected;t.click();
+  if(id==="tlText"&&selected!==prev&&find()){wsActive="text";refreshWorkspaceInspector(find());openPanel("settings");}
+  refresh();
+ }
+ function mirror(b,id){mirrors.push([b,id]);b.onclick=()=>{if(b.disabled)return;if(menu.open)menu.close();command(id);};return b;}
+ function barButton(id,icon,label,target){
+  const b=document.createElement("button");b.type="button";b.id=id;
+  const a=document.createElement("strong");a.textContent=icon;a.setAttribute("aria-hidden","true");const t=document.createElement("span");t.textContent=label;b.append(a,t);b.setAttribute("aria-label",label);bar.append(b);if(target)mirror(b,target);return b;
+ }
+ const textButton=barButton("mobText","T","字幕","tlText"),analysisButton=barButton("mobAnalysis","⌁","分析","pauseOpen"),splitButton=barButton("mobSplit","✂","分割","tlSplit"),duplicateButton=barButton("mobDuplicate","▣","複製","tlDuplicate"),deleteButton=barButton("mobDelete","×","削除","tlDelete"),more=barButton("mobMore","⋯","その他");
+ const quick=document.createElement("div");quick.className="mobQuickRow";quick.setAttribute("role","group");quick.setAttribute("aria-label","クイックアクセス");bar.append(quick);
+ const quickButtons=new Map();
+ for(const [id,label,icon,long] of defs){const b=document.createElement("button");b.type="button";b.title=long;b.setAttribute("aria-label",long);const a=document.createElement("strong");a.setAttribute("aria-hidden","true");a.textContent=icon;const t=document.createElement("span");t.textContent=label;b.append(a,t);mirror(b,id);quickButtons.set(id,b);}
+ function showQuick(){quick.replaceChildren(...saved.map(id=>quickButtons.get(id)));quick.hidden=!saved.length;quick.style.gridTemplateColumns="repeat("+Math.max(1,saved.length)+",minmax(0,1fr))";bar.classList.toggle("mobHasQuick",!!saved.length);document.body.classList.toggle("mobHasQuick",!!saved.length);}
+ const sections=[
+  ["編集",[["mobSettings","アイテム設定"],["tlCopy","コピー"],["tlPaste","貼り付け"],["tlSplit","分割"],["tlDuplicate","複製"],["tlDelete","削除"],["mobMulti","複数選択"],["mobMove","移動・伸縮"],["tlGroupMake","グループ化"],["tlGroupEdit","グループ設定"],["tlGroupBack","親へ戻る"]]],
+  ["追加・素材",[["mobAdd","アイテム追加"],["mobAssets","素材一覧"],["tlText","字幕追加"],["tlMedia","素材追加"],["tlEffects","エフェクト追加"],["tlLayer","レイヤー追加"],["presetOpen","プリセット管理"]]],
+  ["分析・履歴",[["pauseOpen","見どころ・余韻検索"],["analysisOpen","AI編集相談"],["codeOpen","コードで一括編集"],["wsUndo","一括操作を取り消す"],["wsRedo","一括操作をやり直す"]]],
+  ["プロジェクト",[["nativeSave","保存"],["nativeOpen","開く"],["nativeNew","新規"],["ymOpen","YMMP読み込み"],["ymSave","YMMP書き出し"],["srtSave","SRT書き出し"],["ymLink","素材を再リンク"],["fontOpen","フォント管理"],["benchOpen","環境ベンチマーク"],["wsLayoutMode","画面レイアウト"]]]
+ ];
+ for(const [label,entries] of sections){const section=document.createElement("section"),h=document.createElement("h3"),grid=document.createElement("div");h.textContent=label;grid.className="wsMobileAddGrid";section.append(h,grid);menu.querySelector(".mobMoreBody").append(section);for(const [id,name] of entries){const b=document.createElement("button");b.type="button";b.textContent=name;mirror(b,id);grid.append(b);}}
+ const customize=document.createElement("button");customize.type="button";customize.textContent="ショートカット設定…";customize.className="mobCustomize";menu.querySelector(".mobMoreBody").prepend(customize);
+ const checks=new Map();
+ for(const [id,,,label] of defs){const row=document.createElement("label"),check=document.createElement("input"),span=document.createElement("span");check.type="checkbox";span.textContent=label;row.append(check,span);config.querySelector(".mobShortcutChoices").append(row);checks.set(id,check);check.onchange=()=>{draft=check.checked?[...draft,id]:draft.filter(x=>x!==id);syncDraft();};}
+ function syncDraft(){for(const [id,b] of checks){b.checked=draft.includes(id);b.disabled=!b.checked&&draft.length>=5;}by("mobShortcutCount").textContent=draft.length+" / 5 件";}
+ customize.onclick=()=>{menu.close();draft=saved.slice();syncDraft();config.showModal();};
+ by("mobMoreClose").onclick=()=>menu.close();by("mobShortcutClose").onclick=()=>config.close();
+ by("mobShortcutReset").onclick=()=>{draft=defaults.slice();syncDraft();};
+ by("mobShortcutApply").onclick=()=>{saved=mobileShortcutSelection(draft,allowed,defaults);try{localStorage.setItem(storageKey,JSON.stringify(saved));}catch{note("ショートカットは今回の表示にのみ反映されました。");}showQuick();refresh();config.close();};
+ more.onclick=()=>{openPanel("");refresh();menu.showModal();};
+ const settings=by("mobSettings"),originalSettings=settings.onclick;
+ settings.onclick=()=>{const c=find();if(c&&groupSelection.size<=1&&!GroupCore.locked(c)&&mobilePanel!=="settings"){wsActive=c.kind==="text"?"text":c.kind==="audio"?"sound":c.kind==="particle"?"effects":"basic";refreshWorkspaceInspector(c);}originalSettings();};
+ let lastKey="";
+ function refresh(){
+  if(!mobileQuery.matches){if(menu.open)menu.close();if(config.open)config.close();return;}
+  const c=find(),on=!!c,multi=groupSelection.size>1;
+  const state=mirrors.map(([,id])=>{const t=by(id);return !t||t.disabled||(id==="tlGroupBack"&&t.hidden)||(["tlDelete","tlDuplicate"].includes(id)&&!on);});
+  const key=JSON.stringify([on,c?.kind,multi,mobileMode,state]);if(key===lastKey)return;lastKey=key;
+  for(const b of [by("mobAdd"),by("mobAssets"),textButton,analysisButton])b.hidden=on;
+  for(const b of [settings,splitButton,duplicateButton,deleteButton])b.hidden=!on;
+  by("mobMulti").hidden=true;by("mobMove").hidden=true;
+  const label=multi?"設定":c?.kind==="text"?"字幕設定":c?.kind==="audio"?"音声設定":c?.kind==="particle"?"効果設定":"設定";
+  settings.querySelector("span").textContent=label;settings.setAttribute("aria-label",label);
+  const modeLabel=mobileMode==="multi"?"複数選択中":mobileMode==="edit"?"移動中":"その他";
+  more.querySelector("span").textContent=modeLabel;more.setAttribute("aria-label",modeLabel+"・その他の操作");more.setAttribute("aria-pressed",String(mobileMode!=="scroll"));
+  for(let i=0;i<mirrors.length;i++){const [b,id]=mirrors[i];b.disabled=state[i];if(id==="mobMulti"||id==="mobMove"){b.setAttribute("aria-pressed",String(id==="mobMulti"?mobileMode==="multi":mobileMode==="edit"));}}
+ }
+ // Keep the order predictable even when the selected item changes.
+ for(const b of [by("mobAdd"),textButton,by("mobAssets"),analysisButton,settings,splitButton,duplicateButton,deleteButton,more,quick])bar.append(b);
+ showQuick();refresh();
+ // History and busy-state availability can change outside timeline rendering.
+ const observer=new MutationObserver(refresh);for(const id of new Set(mirrors.map(([,id])=>id))){const target=by(id);if(target)observer.observe(target,{attributes:true,attributeFilter:["disabled","hidden"]});}
+ return refresh;
 }
 function setupClassicMenus(){
  const nav=document.querySelector(".wsClassicMenu"),menus=[...nav.querySelectorAll(".wsMenu")],commands=[...nav.querySelectorAll("[data-ws-command]")];
