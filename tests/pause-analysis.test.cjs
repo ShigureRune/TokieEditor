@@ -143,3 +143,30 @@ test("equal scores favor narrower evidence and previews do not overlap",()=>{
  assert.equal(out.length,2);assert.equal(out[0].peakTime,5.125);assert.equal(out[0].approximate,false);
  assert.ok(out[0].end<=out[1].start);
 });
+
+test("chronological mixed candidates retain moderate work and strong highlights in time order",()=>{
+ const src={start:100,length:120},w=(start,end,motion,score=motion,level=1)=>({start,end,motion,score,level,detail:40,sound:null,text:0});
+ const input=[w(170,180,90),w(100,115,20),w(115,130,30),w(140,145,80),w(180,200,25),w(155,160,0,0),w(200,220,0,0)].reverse();
+ const rows=pa.chronologicalCandidates(input,src,30);
+ assert.deepEqual(rows.map(r=>r.kind),["work","highlight","highlight","work"]);
+ assert.ok(rows.every((r,i)=>r.start>=100&&r.end<=220&&r.end>r.start&&(!i||rows[i-1].end<=r.start+1e-8)));
+ assert.ok(rows.reduce((s,r)=>s+r.end-r.start,0)<=30+1e-8);
+ assert.ok(rows.filter(r=>r.kind==="work").every(r=>r.motion>=5&&r.motion<60&&r.sound===null));
+ assert.equal(pa.highlightCandidates(input,12,src).length,2);
+});
+test("mixed suggestions skip stationary, missing and isolated tiny motion evidence",()=>{
+ const src={start:0,length:60},rows=pa.chronologicalCandidates([{start:0,end:30,motion:0,detail:100,score:0},{start:30,end:50,motion:null,detail:100,score:null},{start:50,end:50.1,motion:15,score:15}],src);
+ assert.equal(rows.length,0);
+ const joined=pa.chronologicalCandidates(Array.from({length:12},(_,i)=>({start:10+i*.25,end:10+(i+1)*.25,motion:15,score:15,level:2})),src);
+ assert.equal(joined.length,1);assert.equal(joined[0].kind,"work");assert.equal(joined[0].end-joined[0].start,3);
+});
+test("61-minute visual material fits bounded graph and mixed target budget",()=>{
+ const src={start:10,length:3664},bins=pa.activityWindows([],[],src);
+ assert.equal(bins.length,240);assert.equal(bins.at(-1).end,3674);
+ const input=Array.from({length:240},(_,i)=>({start:10+i*3664/240,end:10+(i+1)*3664/240,motion:i%4===0?90:25,score:i%4===0?90:25,level:1}));
+ const rows=pa.chronologicalCandidates(input,src);
+ assert.ok(rows.length>12);assert.ok(rows.some(r=>r.kind==="work"));assert.ok(rows.some(r=>r.kind==="highlight"));
+ assert.ok(rows.reduce((s,r)=>s+r.end-r.start,0)<=900+1e-7);
+ assert.ok(rows.every((r,i)=>!i||rows[i-1].end<=r.start+1e-8));
+ assert.throws(()=>pa.activityWindows([],[],{start:0,length:7201}));
+});
