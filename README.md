@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.15.0 — Project Canvas**
+**v0.15.1 — Speech Panel**
 
 時間を描き、映像を創る。
 
@@ -11,6 +11,10 @@
 - 現行開発: `main`
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/TokieEditor/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
+
+## v0.15.1: 音声合成用パネル
+
+タイムラインとステータス欄の間に、将来の音声合成エンジン用パネルを追加。セリフ入力欄、話者選択、試聴、追加ボタンを配置。エンジン未接続を明示し、話者選択・試聴・追加は無効化。入力欄は下書き用で、プロジェクトへの保存や音声生成はまだ行いません。見出しを押すと折りたたみ可能。スマホ・PCの両方に対応し、タイムラインの既存操作・保存形式を維持。実機表示は未確認。
 
 ## v0.15.0: プロジェクト画面サイズ
 
