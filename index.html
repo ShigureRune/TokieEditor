@@ -3224,7 +3224,7 @@ function createTimelineTouch(callbacks,schedule,cancel){
  function beginDrag(p){clearTimer();lastTap=null;phase=callbacks.dragStart(target,first,p)?"drag":"blocked";}
  function down(p,t,mode){
   if(points.has(p.id))return;points.set(p.id,p);
-  if(points.size===2){interrupt();phase="pinch";callbacks.pinchStart(...pair());return;}
+  if(points.size===2){if(phase==="blocked")return;interrupt();phase="pinch";callbacks.pinchStart(...pair());return;}
   if(points.size>2){interrupt();return;}
   first=p;target=t;phase="pending";callbacks.singleStart(p,t);
   if(t.kind==="clip"&&mode!=="multi"&&!t.edge&&mode!=="edit")timer=schedule(()=>{if(phase==="pending"&&points.size===1)beginDrag(points.get(first.id));},350);
