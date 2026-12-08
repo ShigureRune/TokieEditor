@@ -1,0 +1,6 @@
+const test=require("node:test"),assert=require("node:assert/strict"),C=require("../engine/commentary.js");
+test("duck restores baseline and merges short gaps",()=>{const t=C.duck(0,10,80,[{start:2,end:3},{start:3.2,end:4}],{level:25,attack:.2,release:.4});assert.equal(t.start,80);assert.equal(t.segments.at(-1).end,1);assert.equal(t.segments.at(-1).value,80);assert.equal(t.segments.filter(s=>s.value===20).length,2);});
+test("duck handles clipped speech and no overlaps",()=>{const t=C.duck(2,2,100,[{start:1,end:5}],{});assert.equal(t.start,30);assert.equal(t.segments[0].value,30);assert.equal(C.duck(0,1,100,[{start:3,end:4}],{}),null);assert.throws(()=>C.duck(0,1,100,[],{level:101}));});
+test("segment limit rejects rather than truncates",()=>{assert.throws(()=>C.duck(0,100,100,Array.from({length:30},(_,i)=>({start:i*3+1,end:i*3+2})),{}));});
+test("punch returns to original and stays in bounds",()=>{const t=C.punch(950,-357,"pop");assert.equal(t.scale.segments[0].value,1000);assert.equal(t.rotation.segments[0].value,-360);assert.equal(t.rotation.segments[1].value,-357);});
+test("favorite metadata and duplicate validation",()=>{const p={name:"sound.wav",size:1024};assert.deepEqual(C.favorites([p]),[p]);assert.throws(()=>C.favorites([p,p]));assert.throws(()=>C.favorites([{name:"x",size:0}]));});
