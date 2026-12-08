@@ -206,3 +206,20 @@ button,input,select,textarea{font-family:var(--ws-ui-font);font-weight:400}
 /* Tokie identity: keep the common titlebar icon visible at every size. */
 .wsClassicTitle img.wsLogo{display:block;width:20px;height:20px;flex:none;object-fit:contain;border-radius:50%;background:transparent}
 .tokieAboutLogo{display:block;width:min(100%,360px);height:auto;border-radius:0;color-scheme:dark;margin:0 0 14px}
+
+/* Guided analysis: one entry point, plain-language actions and optional advanced settings. */
+.tokieAnalysis{width:min(760px,94vw);max-width:94vw;overflow:auto}
+.tokieAnalysis h3{font-size:15px;margin:12px 0 4px;color:#dce7f5}
+.tokieAnalysis p{line-height:1.6}
+.tokieAnalysisChoices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.tokieAnalysisChoices button{min-width:0;text-align:left;white-space:normal;padding:14px;display:grid;gap:8px;border:1px solid #52647c;background:#253448}
+.tokieAnalysisChoices strong{font-size:16px;color:#fff}.tokieAnalysisChoices span,.tokieAnalysisHint{font-size:12px;color:#c2ccd9;overflow-wrap:anywhere}
+.tokieAnalysisField{display:grid;gap:5px;min-width:0}.tokieAnalysisField input,.tokieAnalysisField select{width:100%;min-width:0;max-width:100%}
+.tokieAnalysisAdvanced,.tokieAnalysisResults details{border:1px solid #48505b;border-radius:4px;padding:8px;margin:6px 0}
+.tokieAnalysisAdvanced summary,.tokieAnalysisResults summary{cursor:pointer;color:#d9e6f6;padding:6px}
+.tokieAnalysisAdvanced[open]>label{display:block;margin:6px 0}
+.tokieAnalysisActions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.tokieAnalysisPrimary:not(:disabled){background:#315b80;border-color:#82b7e7;color:white;font-weight:600}
+.tokieAnalysisResults ol{max-height:180px;overflow:auto;margin:8px 0;padding-left:24px}
+#analysisPrompt{width:100%;resize:vertical;background:#17191f;color:#dce4ed;padding:8px}
+.tokieAnalysis #pauseRows:empty::before{content:"解析すると候補がここに表示されます。";display:block;color:#b2bfce;padding:8px}

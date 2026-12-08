@@ -1,0 +1,18 @@
+const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8"),css=fs.readFileSync(path.join(__dirname,"../ui/workspace.css"),"utf8"),mobile=fs.readFileSync(path.join(__dirname,"../ui/mobile.css"),"utf8");
+test("guided analysis retains controls, local source choices and confirmed edits",()=>{
+ for(const id of ["analysisHubOpen","analysisHub","pausePicker","pauseAnalyze","pauseApply","pauseUndo","pauseRedo","pauseBack","pauseImport","analysisAsset","analysisFile","analysisRun","analysisResults","analysisZip","analysisPrompt","analysisCopyPrompt","analysisToCode","analysisBack"])assert.equal([...html.matchAll(new RegExp('\\bid="'+id+'"','g'))].length,1,id);
+ assert.ok(html.includes("const file=analysisSelectedFile(),wantVideo="));
+ assert.ok(html.includes("pauseResult?.source.id!==pauseSource()?.id"));
+ assert.ok(html.includes('if(!confirm(plan.cuts.length+'));
+ assert.ok(html.includes("PauseAnalysis.plan(clips,rows"));
+ assert.ok(html.includes('by("codeOpen").click()'));
+ assert.ok(css.includes(".tokieAnalysisChoices"));assert.ok(mobile.includes(".wsPortrait .tokieAnalysisChoices{grid-template-columns:minmax(0,1fr)}"));
+});
+test("analysis selects only linked local audio/video and respects explicit file choice",()=>{
+ const src=html.slice(html.indexOf("function analysisAssetChoices()"),html.indexOf("function analysisSourceInfo()"));
+ const good={name:"clip.mp4",type:"video/mp4"},audio={name:"voice.wav",type:""},other={name:"image.png",type:"image/png"},direct={name:"fresh.mov",type:"video/quicktime"};
+ const assets=new Map([[1,{file:good,url:"blob:x"}],[2,{file:audio,url:"blob:y"}],[3,{file:other,url:"blob:z"}],[4,{file:good}]]),nodes={analysisAsset:{value:""},analysisFile:{files:[direct]}};
+ const {analysisAssetChoices,analysisSelectedFile}=new Function("assets","by",src+";return {analysisAssetChoices,analysisSelectedFile};")(assets,id=>nodes[id]);
+ assert.deepEqual(analysisAssetChoices().map(x=>x[0]),[1,2]);assert.equal(analysisSelectedFile(),direct);nodes.analysisAsset.value="2";assert.equal(analysisSelectedFile(),audio);nodes.analysisAsset.value="4";assert.equal(analysisSelectedFile(),undefined);
+});
