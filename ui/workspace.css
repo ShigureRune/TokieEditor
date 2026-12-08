@@ -296,3 +296,18 @@ button,select,textarea,input:not([type=range]):not([type=radio]),dialog{border-r
 #tokieConsoleOutput{height:110px;flex:1 1 110px;resize:none}
 #tokieConsoleToggle{min-width:28px;font-family:var(--ws-ui-mono);color:#a9bcd2}
 #tokieConsoleToggle[aria-expanded=true]{background:#34465d}
+
+/* Timeline keyframe overlay is visual only; existing trim/drag gestures stay intact. */
+.tlKeyframeMarkers{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+.tlKeyframeMarkers i{position:absolute;bottom:2px;width:6px;height:6px;background:#ffe49a;border:1px solid #30291c;transform:translateX(-50%) rotate(45deg);pointer-events:none}
+#tlKeyframes{min-width:28px;flex:none;color:#ffe49a}
+#tlKeyframes:disabled{opacity:.4}
+#keyframeDialog{width:min(640px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
+.wsKeyframeStrip{position:relative;margin:8px 12px;height:40px;background:#171b22;border:1px solid #596371;cursor:crosshair}
+.wsKeyframeStrip::before{content:"";position:absolute;top:50%;left:0;right:0;height:1px;background:#8995a8;pointer-events:none}
+.wsKeyframePoint{position:absolute;top:50%;transform:translate(-50%,-50%);min-width:23px;height:29px;padding:0;background:#272f3a;color:#ffe49a;z-index:1}
+.wsKeyframePoint[aria-pressed=true],.wsKeyframePoints button[aria-pressed=true]{background:#495c78;border-color:#9ebce8;z-index:2}
+.wsKeyframePoints{display:flex;flex-wrap:wrap;gap:4px;max-height:120px;overflow:auto}
+.wsKeyframePoints button{font-variant-numeric:tabular-nums;white-space:nowrap}
+.wsKeyframeActions{display:flex;flex-wrap:wrap;gap:5px}
+#keyframeStatus{min-height:1.5em;color:#b7cbea}
