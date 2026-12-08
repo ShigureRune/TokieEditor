@@ -70,12 +70,18 @@ function configureEffects(graph,effects){
  graph.dry.gain.value=activeComp?0:1;graph.wet.gain.value=activeComp?1:0;graph.last=signature;
 }
 function router(Audio){
- let ctx=null,failed=false;const nodes=new Map(),blocked=new WeakSet();
+ let ctx=null,failed=false,wanted=false;const nodes=new Map(),blocked=new WeakSet();
  function resume(){
   if(!Audio||failed)return Promise.resolve(false);
   try{if(!ctx){ctx=new Audio();if(typeof ctx.createStereoPanner!=="function"||typeof ctx.createMediaElementSource!=="function"){failed=true;ctx.close?.().catch(()=>{});return Promise.resolve(false);}}
-   return Promise.resolve(ctx.resume()).then(()=>ctx.state==="running",()=>false);
+   wanted=true;return Promise.resolve(ctx.resume()).then(()=>wanted&&ctx.state==="running",()=>false);
   }catch{failed=true;return Promise.resolve(false);}
+ }
+ function suspend(){
+  if(!wanted)return Promise.resolve(false);
+  wanted=false;
+  if(!ctx||failed||ctx.state==="closed"||typeof ctx.suspend!=="function")return Promise.resolve(false);
+  try{return Promise.resolve(ctx.suspend()).then(()=>!wanted&&ctx.state==="suspended",()=>false);}catch{return Promise.resolve(false);}
  }
  function apply(el,level,pan,muted,effects){
   let n=nodes.get(el);
@@ -90,7 +96,7 @@ function router(Audio){
   return !!n;
  }
  function release(el){const n=nodes.get(el);if(!n)return;for(const node of [n.source,n.panner,n.g,...(n.fx?.nodes||[])])try{node.disconnect();}catch{}nodes.delete(el);blocked.add(el);}
- return {resume,apply,release,effectsStatus:el=>nodes.has(el)?(nodes.get(el).fx?"ready":"unsupported"):(failed||!Audio?"unsupported":"pending"),status:()=>failed||!Audio?"unsupported":ctx?.state==="running"?"ready":"pending"};
+ return {resume,suspend,apply,release,effectsStatus:el=>nodes.has(el)?(nodes.get(el).fx?"ready":"unsupported"):(failed||!Audio?"unsupported":"pending"),status:()=>failed||!Audio?"unsupported":ctx?.state==="running"?"ready":"pending"};
 }
 return Object.freeze({gain,peaks,windowPeaks,router,effectFields,effectNames,isAudioEffect,effectDefaults,validateEffect});
 })();
