@@ -36,4 +36,33 @@ class RenderTests(unittest.TestCase):
                 self.assertEqual(next(s["width"] for s in streams if s["codec_type"]=="video"),160)
                 with self.assertRaises(ValueError):r.render(project,out)
 
+    def test_animation_validation(self):
+        with tempfile.TemporaryDirectory() as t:
+            d=Path(t);doc=self.fixture(d)
+            doc["items"][0]["animation"]={"volume":{"easing":"segments","start":0,"segments":[{"end":.5,"value":50,"control":[.42,0,.58,1]},{"end":1,"value":100}]}}
+            project=r.load_project(doc,d,fps=20)
+            self.assertAlmostEqual(project[-1][0]["motionDuration"],.4)
+            with self.assertRaises(ValueError):
+                doc["items"][0]["animation"]={"volume":{"easing":"formula","expression":"t"}}
+                r.load_project(doc,d)
+    @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),"FFmpeg required")
+    def test_animated_visual_export(self):
+        with tempfile.TemporaryDirectory() as t:
+            d=Path(t);doc=self.fixture(d)
+            png=d/"red.png"
+            subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=red:s=32x32","-frames:v","1","-threads","1",str(png)],check=True)
+            doc["assets"].append({"id":3,"kind":"image","name":png.name})
+            doc["items"].append({"id":4,"kind":"image","asset":3,"start":0,"length":1,"layer":1,"props":{"scale":30},"animation":{"x":{"values":[-30,30]},"scale":{"values":[20,40]},"opacity":{"values":[40,100]}},"effects":{}})
+            doc["items"][0]["animation"]={"volume":{"values":[0,100]}}
+            out=d/"animated.mp4"
+            r.render(r.load_project(doc,d),out)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(out),"-map","0:v:0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            frame=160*90*3
+            self.assertGreaterEqual(len(raw),frame*10)
+            def centroid(buf):
+                points=[i%160 for i in range(160*90) if buf[i*3]>60 and buf[i*3]>buf[i*3+1]+30]
+                return sum(points)/len(points)
+            self.assertLess(centroid(raw[:frame]),70)
+            self.assertGreater(centroid(raw[-frame:]),90)
+
 if __name__=="__main__":unittest.main()
