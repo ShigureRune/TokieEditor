@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.15.5 — Command Line**
+**v0.16.0 — Tokie Command Language**
 
 時間を描き、映像を創る。
 
@@ -11,6 +11,29 @@
 - 現行開発: `main`
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/TokieEditor/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
+
+## v0.16.0: 時描専用コマンド TCL v1
+
+下部のコマンドラインでスラッシュコマンドと従来のJSON配列を併用できます。/help で一覧、/items で現在のシーンのIDを確認。対象は #ID、@s（選択中）、アイテム名、Item_素材名（拡張子省略可）。同名が複数ある場合はID指定が必要です。空白を含む引数はJSON式の二重引用符で囲みます。秒はタイムライン上の絶対時刻、レイヤーは0始まりです。
+
+| コマンド | 動作 |
+|---|---|
+| /help [command] | 使用方法 |
+| /items | ID一覧 |
+| /analysis Item_IMG1942 | リンク済み動画・音声の素材全体をAI相談用に解析 |
+| /highlights #12 | 見どころ・余韻の共通解析を開始、見どころ候補を表示 |
+| /pauses #12 | 共通解析を開始、余韻・余白で絞り込み |
+| /select #12 | 選択・開始位置へ移動 |
+| /move #12 10 2 | 開始10秒、レイヤー2へ移動 |
+| /split #12 15 | 15秒地点で通常分割（確認あり、一括履歴対象外） |
+| /set #12 opacity 50 | 設定をJSON編集へ変換して適用 |
+| /seek 30 | 再生位置移動 |
+| /resolution 1080 1920 | 寸法設定画面を開いて入力（適用は手動） |
+| /undo | 一括編集の取消 |
+| /redo | 一括編集の復元 |
+| /save | 保存画面（名前入力が必要） |
+
+/set は start, length, layer, offset, fadeIn, fadeOut, visible, volume, text, name と既存の描画設定（x, y, scale, opacity, fontSize 等）に対応。既存のJSON検証・グループロック・確認・履歴を使用。分割はグループ所属、アニメーション等付きのアイテムには未対応。解析は画像・字幕単体には未対応で、素材全体解析と選択区間解析の違いに注意。入力補完はコマンド、ID、/set の設定名（IDまたは@s指定）に対応。候補のタップまたは上下キー・Tab/Enterで選択。外部AI自動接続、OSシェル、複数スラッシュ命令の連続実行は未実装。PC・スマホ実機確認は未実施。
 
 ## v0.15.5: コマンドライン
 
