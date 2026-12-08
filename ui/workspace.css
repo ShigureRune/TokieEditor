@@ -270,3 +270,13 @@ button,select,textarea,input:not([type=range]):not([type=radio]),dialog{border-r
 .wsCommandLine textarea{flex:1 1 0;width:0;min-width:0;resize:none;overflow:auto;white-space:pre;padding:3px 6px;line-height:18px;font-family:var(--ws-ui-mono);font-size:12px;background:#141619;color:var(--ws-text);border:1px solid #3a3e46}
 .wsCommandLine textarea:focus{outline:1px solid #8ab9ed;outline-offset:-1px}
 .wsCommandLine button{flex:none;min-width:36px;padding:2px 5px;font-size:12px;white-space:nowrap}
+
+.wsCommandLine{position:relative}
+.wsCommandSuggestions{position:absolute;bottom:100%;left:6px;right:6px;max-height:min(190px,22dvh);overflow:auto;background:#202226;border:1px solid #536174;z-index:12;box-shadow:0 -3px 10px #0005}
+.wsCommandSuggestions[hidden]{display:none}
+.wsCommandSuggestions button{display:flex;align-items:center;gap:8px;text-align:left;width:100%;height:auto;min-height:32px;background:transparent;border:0;border-bottom:1px solid #363a42;padding:4px 8px}
+.wsCommandSuggestions button:hover,.wsCommandSuggestions button[aria-selected=true]{background:#34465d}
+.wsCommandSuggestions strong{flex:none;font-family:var(--ws-ui-mono);font-weight:500;color:#b9d7fc}
+.wsCommandSuggestions span{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--ws-muted)}
+#tokieCommandOutput{white-space:pre-wrap;overflow-wrap:anywhere;max-height:65dvh;overflow:auto;margin:0;font-size:12px;line-height:1.6}
+.wsPortrait .wsCommandSuggestions button{min-height:40px}
