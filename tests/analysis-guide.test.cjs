@@ -34,3 +34,5 @@ test("adaptive analysis reuses sound and keeps editorial guards on continuous sa
 });
 
 test("subtitle score is separate, visible and integrated into candidate refinement",()=>{assert.ok(html.includes('["text","#E99AC8"]'));assert.ok(html.includes('val("text")'));assert.ok(html.includes("PauseAnalysis.subtitleMetric(clips,source,projectHeight,projectWidth,readPauseSubtitle)"));assert.ok(html.includes("function evaluated(c,k,at=position)"));assert.ok(html.includes("evaluated(item,k,at)"));assert.ok(html.includes("PauseAnalysis.adaptiveDetails(combined,frames,source,subtitle)"));});
+
+test("highlight results are scene-ranked with separate frame details and peak seek",()=>{assert.ok(html.includes("見どころ候補（場面別・上位12件）"));assert.ok(html.includes("紫：見どころスコア"));assert.ok(html.includes("jumpPause(bin.peakStart??bin.start)"));assert.ok(html.includes("場面（ピーク値）"));assert.ok(!html.includes("紫：総合（最大値）"));});

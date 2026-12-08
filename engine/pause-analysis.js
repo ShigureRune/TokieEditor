@@ -117,8 +117,8 @@ function subtitleMetric(items,source,height,width,read){
      if(Number.isFinite(p[k])&&Number.isFinite(q[k]))change=Math.max(change,clamp(Math.abs(q[k]-p[k])/normal*rate,0,1));
     }
    }
-   // Presence contributes according to coverage; size and abrupt animation can highlight short captions.
-   result=Math.max(result,Math.round(clamp(20*coverage+40*size+60*change,0,100)));
+   // Static captions alone stay below the highlight threshold; abrupt animation can qualify.
+   result=Math.max(result,Math.round(clamp(15*coverage+30*size+70*change,0,100)));
   }
   cache.set(key,result);return result;
  }
@@ -141,9 +141,18 @@ function activityWindows(frames,samples,source,subtitle=null){
  for(const f of samples){add(f,0,f.change===null?null:f.change/.22*100);add(f,1,f.texture/.12*100);}
  for(const f of frames)add(f,2,(f.db+60)/48*100);
  return bins.map(bin=>{
-  const values=bin.sum.map((s,k)=>bin.weight[k]>0?Math.round(s/bin.weight[k]):null),text=subtitle?subtitle(bin):null,available=[...values,text].filter(x=>x!==null);
-  return {start:origin+bin.start,end:origin+bin.end,...Object.fromEntries(keys.map((k,i)=>[k,values[i]])),text,score:available.length?Math.max(...available):null};
+  const values=bin.sum.map((s,k)=>bin.weight[k]>0?Math.round(s/bin.weight[k]):null),text=subtitle?subtitle(bin):null;
+  return {start:origin+bin.start,end:origin+bin.end,...Object.fromEntries(keys.map((k,i)=>[k,values[i]])),text,score:highlightScore(values[0],values[1],values[2],text)};
  });
+}
+/* Detail describes spatial complexity, not a moment worth highlighting.
+ * It may modestly reinforce observed motion, but cannot create activity alone.
+ * Missing signals are not silently promoted or treated as measured zero.
+ */
+function highlightScore(motion,detail,sound,text){
+ const visual=Number.isFinite(motion)?motion+(100-motion)*(motion/100)*(Number.isFinite(detail)?detail/100:0)*.4:null;
+ const evidence=[visual,sound,text].filter(Number.isFinite);
+ return evidence.length?Math.round(clamp(Math.max(...evidence),0,100)):null;
 }
 /* Bounded adaptive sampling. Times are relative to the selected timeline interval. */
 const scanBudget=Object.freeze({coarse:240,quarter:120,frame:120});
@@ -159,8 +168,8 @@ function scanMetric(f,frames,subtitle=null){
  let weight=0,sum=0;
  for(let i=lo;i<frames.length&&frames[i].start<f.end;i++){const a=frames[i],w=Math.max(0,Math.min(a.end,f.end)-Math.max(a.start,f.start));if(Number.isFinite(a.db)){sum+=clamp((a.db+60)/48*100,0,100)*w;weight+=w;}}
  const motion=Number.isFinite(f.change)?Math.round(clamp(f.change/.22*100,0,100)):null,detail=Number.isFinite(f.texture)?Math.round(clamp(f.texture/.12*100,0,100)):null,sound=weight?Math.round(sum/weight):null;
- const text=subtitle?subtitle(f):null,values=[motion,detail,sound,text].filter(x=>x!==null);
- return {motion,detail,sound,text,score:values.length?Math.max(...values):null};
+ const text=subtitle?subtitle(f):null;
+ return {motion,detail,sound,text,score:highlightScore(motion,detail,sound,text)};
 }
 function refineScan(samples,frames,step,budget,includeSteady=false,subtitle=null){
  const candidates=samples.map(f=>({f,...scanMetric(f,frames,subtitle),steady:f.change!==null&&f.change<.085&&f.mean>.055&&f.mean<.96&&f.contrast>.035&&f.texture>.004}))
@@ -176,7 +185,24 @@ function adaptiveDetails(samples,frames,source,subtitle=null){
  return samples.map(f=>({start:source.start+f.start,end:source.start+f.end,level:f.level||1,...scanMetric(f,frames,subtitle)}));
 }
 function highlightCandidates(windows,limit=12){
- return windows.filter(w=>w.score!==null&&w.score>=60).slice().sort((a,b)=>b.score-a.score||a.start-b.start).slice(0,limit);
+ // Merge high-scoring nearby samples into scenes before ranking. Keep the
+ // representative sample and its exact seek time separate from the scene extent.
+ if(!Number.isInteger(limit)||limit<1)return [];
+ const threshold=60,joinGap=.5,separation=3,groups=[];
+ const ordered=windows.filter(w=>Number.isFinite(w.score)&&w.score>=threshold&&Number.isFinite(w.start)&&Number.isFinite(w.end)&&w.end>w.start).slice().sort((a,b)=>a.start-b.start||a.end-b.end);
+ for(const w of ordered){
+  let g=groups.at(-1);
+  if(!g||w.start>g.end+joinGap+1e-8){g={start:w.start,end:w.end,peak:w,sampleCount:0};groups.push(g);}
+  g.end=Math.max(g.end,w.end);g.sampleCount++;
+  if(w.score>g.peak.score||w.score===g.peak.score&&(w.start<g.peak.start||w.start===g.peak.start&&w.end<g.peak.end))g.peak=w;
+ }
+ const ranked=groups.map(g=>({...g.peak,start:g.start,end:g.end,peakStart:g.peak.start,peakEnd:g.peak.end,sampleCount:g.sampleCount})).sort((a,b)=>b.score-a.score||a.peakStart-b.peakStart);
+ const chosen=[];
+ for(const g of ranked){
+  if(chosen.some(p=>g.start<p.end+separation-1e-8&&g.end>p.start-separation+1e-8))continue;
+  chosen.push(g);if(chosen.length>=limit)break;
+ }
+ return chosen;
 }
 function visualGuards(samples,origin=0){
  const out=[];let run=null;
