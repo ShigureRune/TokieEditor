@@ -184,22 +184,33 @@ function refineScan(samples,frames,step,budget,includeSteady=false,subtitle=null
 function adaptiveDetails(samples,frames,source,subtitle=null){
  return samples.map(f=>({start:source.start+f.start,end:source.start+f.end,level:f.level||1,...scanMetric(f,frames,subtitle)}));
 }
-function highlightCandidates(windows,limit=12){
- // Merge high-scoring nearby samples into scenes before ranking. Keep the
- // representative sample and its exact seek time separate from the scene extent.
+function highlightCandidates(windows,limit=12,source=null){
+ // Evidence spans are not scene durations. Rank representative peaks, then
+ // construct bounded review windows around the sampled time.
  if(!Number.isInteger(limit)||limit<1)return [];
  const threshold=60,joinGap=.5,separation=3,groups=[];
- const ordered=windows.filter(w=>Number.isFinite(w.score)&&w.score>=threshold&&Number.isFinite(w.start)&&Number.isFinite(w.end)&&w.end>w.start).slice().sort((a,b)=>a.start-b.start||a.end-b.end);
+ const valid=windows.filter(w=>Number.isFinite(w.start)&&Number.isFinite(w.end)&&w.end>w.start);
+ if(!valid.length)return [];
+ const from=source?.start??Math.min(...valid.map(w=>w.start)),to=source?source.start+source.length:Math.max(...valid.map(w=>w.end));
+ if(!Number.isFinite(from)||!Number.isFinite(to)||to<=from)return [];
+ const ordered=valid.filter(w=>Number.isFinite(w.score)&&w.score>=threshold&&w.start<to&&w.end>from).slice().sort((a,b)=>a.start-b.start||a.end-b.end);
+ const span=w=>w.end-w.start;
  for(const w of ordered){
   let g=groups.at(-1);
   if(!g||w.start>g.end+joinGap+1e-8){g={start:w.start,end:w.end,peak:w,sampleCount:0};groups.push(g);}
   g.end=Math.max(g.end,w.end);g.sampleCount++;
-  if(w.score>g.peak.score||w.score===g.peak.score&&(w.start<g.peak.start||w.start===g.peak.start&&w.end<g.peak.end))g.peak=w;
+  if(w.score>g.peak.score||w.score===g.peak.score&&(span(w)<span(g.peak)-1e-8||Math.abs(span(w)-span(g.peak))<=1e-8&&w.start<g.peak.start))g.peak=w;
  }
- const ranked=groups.map(g=>({...g.peak,start:g.start,end:g.end,peakStart:g.peak.start,peakEnd:g.peak.end,sampleCount:g.sampleCount})).sort((a,b)=>b.score-a.score||a.peakStart-b.peakStart);
+ const ranked=groups.map(g=>{
+  const peak=g.peak,peakTime=clamp((peak.start+peak.end)/2,from,to);
+  // A single frame gets context; a long run cannot become a two-minute candidate.
+  const length=Math.min(to-from,clamp(g.end-g.start+4,6,12));
+  const start=clamp(peakTime-length/2,from,to-length),end=start+length;
+  return {...peak,start,end,peakTime,peakStart:peak.start,peakEnd:peak.end,evidenceStart:g.start,evidenceEnd:g.end,sampleCount:g.sampleCount,approximate:!(peak.level>=2)};
+ }).sort((a,b)=>b.score-a.score||Number(a.approximate)-Number(b.approximate)||a.peakTime-b.peakTime);
  const chosen=[];
  for(const g of ranked){
-  if(chosen.some(p=>g.start<p.end+separation-1e-8&&g.end>p.start-separation+1e-8))continue;
+  if(chosen.some(p=>Math.abs(g.peakTime-p.peakTime)<separation||g.start<p.end-1e-8&&g.end>p.start+1e-8))continue;
   chosen.push(g);if(chosen.length>=limit)break;
  }
  return chosen;

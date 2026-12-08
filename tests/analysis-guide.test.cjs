@@ -21,7 +21,7 @@ test("scene discovery combines evidence graph, ranked windows and editorial filt
  for(const id of ["pauseActivityGraph","pauseActivityMode","pauseActivityRows","pauseActivityInfo","pauseEditorialFilter"])assert.equal([...html.matchAll(new RegExp('\\bid="'+id+'"','g'))].length,1,id);
  assert.ok(html.includes("<strong>見どころ・余韻検索</strong>"));
  assert.ok(html.includes("PauseAnalysis.activityWindows(frames,visualSamples,source,subtitle)"));
- assert.ok(html.includes("PauseAnalysis.highlightCandidates(ranked)"));
+ assert.ok(html.includes("PauseAnalysis.highlightCandidates(ranked,12,source)"));
  assert.ok(html.includes('r.checked=r.type==="silence"&&PauseAnalysis.canCut(r)'));
  assert.ok(html.includes('if(!confirm(plan.cuts.length+'));
 });
@@ -35,4 +35,6 @@ test("adaptive analysis reuses sound and keeps editorial guards on continuous sa
 
 test("subtitle score is separate, visible and integrated into candidate refinement",()=>{assert.ok(html.includes('["text","#E99AC8"]'));assert.ok(html.includes('val("text")'));assert.ok(html.includes("PauseAnalysis.subtitleMetric(clips,source,projectHeight,projectWidth,readPauseSubtitle)"));assert.ok(html.includes("function evaluated(c,k,at=position)"));assert.ok(html.includes("evaluated(item,k,at)"));assert.ok(html.includes("PauseAnalysis.adaptiveDetails(combined,frames,source,subtitle)"));});
 
-test("highlight results are scene-ranked with separate frame details and peak seek",()=>{assert.ok(html.includes("見どころ候補（場面別・上位12件）"));assert.ok(html.includes("紫：見どころスコア"));assert.ok(html.includes("jumpPause(bin.peakStart??bin.start)"));assert.ok(html.includes("場面（ピーク値）"));assert.ok(!html.includes("紫：総合（最大値）"));});
+test("highlight results are scene-ranked with separate frame details and peak seek",()=>{assert.ok(html.includes("見どころ候補（場面別・上位12件）"));assert.ok(html.includes("紫：見どころスコア"));assert.ok(html.includes("jumpPause(bin.peakTime??bin.start)"));assert.ok(html.includes("場面（ピーク値）"));assert.ok(!html.includes("紫：総合（最大値）"));});
+
+test("ranked review windows are bounded and coarse evidence explicitly marked",()=>{assert.ok(html.includes("確認範囲（6〜12秒"));assert.ok(html.includes("概算・"));assert.ok(html.includes("根拠区間"));});
