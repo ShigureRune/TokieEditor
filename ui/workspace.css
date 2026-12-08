@@ -253,12 +253,15 @@ button,select,textarea,input:not([type=range]):not([type=radio]),dialog{border-r
 .wsSpeechPanel>summary::before{content:"▸";color:var(--ws-muted)}
 .wsSpeechPanel[open]>summary::before{content:"▾"}
 .wsSpeechStatus{margin-left:auto;color:var(--ws-muted);font-size:11px;font-weight:400}
-.wsSpeechBody{display:grid;gap:3px;padding:0 7px 5px;min-width:0}
+.wsSpeechBody{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px;padding:0 7px 4px;min-width:0}
+.wsSpeechPanel:not([open])>.wsSpeechBody{display:none}
+.wsSpeechBody textarea{grid-column:1;grid-row:1}
+.wsSpeechTools{grid-column:2;grid-row:1}
 .wsSpeechTools{display:flex;align-items:center;gap:4px;min-width:0}
 .wsSpeechTools label{flex:none;font-size:11px;color:var(--ws-muted)}
-.wsSpeechTools select{min-width:0;max-width:45%;flex:1 1 auto}
+.wsSpeechTools select{min-width:0;max-width:120px;flex:0 1 auto}
 .wsSpeechTools button,.wsSpeechTools select{min-height:25px;padding:2px 7px;font-size:11px}
 .wsSpeechTools button{flex:none}
-.wsSpeechBody textarea{display:block;width:100%;min-width:0;height:42px;min-height:32px;max-height:100px;resize:vertical;padding:5px 7px;background:#141619;border:1px solid #3a3e46;border-radius:0;color:var(--ws-text);font:inherit;font-size:12px;box-sizing:border-box}
+.wsSpeechBody textarea{display:block;width:100%;min-width:0;height:30px;min-height:30px;max-height:100px;resize:vertical;padding:5px 7px;background:#141619;border:1px solid #3a3e46;border-radius:0;color:var(--ws-text);font:inherit;font-size:12px;box-sizing:border-box}
 .wsSpeechBody textarea:focus{outline:1px solid #8ab9ed;outline-offset:-1px}
 @supports (height:1dvh){.wsSpeechBody{max-height:25dvh;overflow:auto}}
