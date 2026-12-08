@@ -41,6 +41,8 @@ Linux のゆっくり音声は公式 Linux SDK の共有ライブラリを引数
 
 手動一時停止時は現在の再生位置でプレビューを更新し、15/30fps設定で最後の描画位置が残る問題を防ぎます。非表示・停止中の本編描画を見送り、表示復帰時に最新位置を描画します。非表示中でも再生を継続する設定とオフライン書き出しは対象外です。v0.27.0〜0.27.4のPRビルドとPages公開は成功済み。実ブラウザでの長時間動画・スマホ・音声同期・消費電力の測定は別途必要です。
 
+ベジェ補間の数値精度も改善（Python側の二分探索28→48回、厳密一致時は即終了）。CIで検出した補間誤差を修正し、精度の回帰テストを追加しました。
+
 ### リリース前の回帰検証
 
 リポジトリのルートで `node --test tests/*.test.cjs`、`python -m unittest discover -s tests -p "test_*.py"` を実行します（Node.js 22、Python 3.12、Pillow、FFmpeg/ffprobe、desktop requirementsを推奨）。WindowsではPowerShellで `node --test (Get-ChildItem tests/*.test.cjs | ForEach-Object FullName)` も利用できます。手動では通常/15/30fpsで再生・停止、非表示/復帰、複数動画のシーク、長時間録画、波形・立ち絵・PSD、Undo/Redo、ズーム・ピンチ、FFmpegとChromium出力、デスクトップ更新を確認してください。タグ公開は検証結果を確認してから行います。

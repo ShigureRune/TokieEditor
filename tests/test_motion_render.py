@@ -20,6 +20,10 @@ class MotionTests(unittest.TestCase):
         self.assertEqual(m.max_scale({"values":[20,80]}),80)
         for bad in [{"easing":"formula","values":[0,1]},{"values":[0,float("nan")]},{"easing":"bezier","values":[0,1],"control":[1,0,0,1]}]:
             with self.assertRaises(ValueError):m.intervals(bad,"x")
+    def test_bezier_precision(self):
+        self.assertAlmostEqual(m.bezier(.5,[.42,0,.58,1]),.5,places=12)
+        for u in (.125,.25,.5,.75,.875):
+            self.assertAlmostEqual(m.bezier(u**3,[0,0,0,1]),3*u*u-2*u**3,places=12)
     def test_step_hold(self):
         self.assertEqual(list(m.samples({"values":[0,100],"easing":"hold"},"volume")),[(0,1,0,0,False)])
         self.assertEqual(list(m.samples({"values":[0,100],"easing":"step"},"volume")),[(0,1,0,100,True)])
