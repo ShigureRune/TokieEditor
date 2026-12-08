@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.27.4 — Video Seek & Playback**
+**v0.27.5 — Performance Stabilization**
 
 時間を描き、映像を創る。
 
@@ -36,6 +36,16 @@ Linux のゆっくり音声は公式 Linux SDK の共有ライブラリを引数
 ```
 
 手元でビルドする場合は Python 3.9 以上を用意し、`python -m pip install pyinstaller -r scripts/requirements-desktop.txt` の後にリポジトリのルートで `pyinstaller --clean tokieeditor.spec` を実行します。Windows 用 `.exe` は Windows 上、Linux 用実行ファイルは Linux 上でビルドします。
+
+## v0.27.5: 軽量化の統合・停止と復帰の安定化
+
+手動一時停止時は現在の再生位置でプレビューを更新し、15/30fps設定で最後の描画位置が残る問題を防ぎます。非表示・停止中の本編描画を見送り、表示復帰時に最新位置を描画します。非表示中でも再生を継続する設定とオフライン書き出しは対象外です。v0.27.0〜0.27.4のPRビルドとPages公開は成功済み。実ブラウザでの長時間動画・スマホ・音声同期・消費電力の測定は別途必要です。
+
+ベジェ補間の数値精度も改善（Python側の二分探索28→48回、厳密一致時は即終了）。CIで検出した補間誤差を修正し、精度の回帰テストを追加しました。
+
+### リリース前の回帰検証
+
+リポジトリのルートで `node --test tests/*.test.cjs`、`python -m unittest discover -s tests -p "test_*.py"` を実行します（Node.js 22、Python 3.12、Pillow、FFmpeg/ffprobe、desktop requirementsを推奨）。WindowsではPowerShellで `node --test (Get-ChildItem tests/*.test.cjs | ForEach-Object FullName)` も利用できます。手動では通常/15/30fpsで再生・停止、非表示/復帰、複数動画のシーク、長時間録画、波形・立ち絵・PSD、Undo/Redo、ズーム・ピンチ、FFmpegとChromium出力、デスクトップ更新を確認してください。タグ公開は検証結果を確認してから行います。
 
 ## v0.27.4: プレビュー動画のシーク・再生要求の最適化
 

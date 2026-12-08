@@ -27,9 +27,12 @@ def bezier(t,c):
     if t in (0,1):return t
     def coord(u,a,b):return 3*(1-u)**2*u*a+3*(1-u)*u*u*b+u**3
     lo,hi=0.,1.
-    for _ in range(28):
+    # Keep numerical error well below the precision used by the render tests.
+    for _ in range(48):
         m=(lo+hi)/2
-        if coord(m,c[0],c[2])<t:lo=m
+        x=coord(m,c[0],c[2])
+        if x==t:return coord(m,c[1],c[3])
+        if x<t:lo=m
         else:hi=m
     return coord((lo+hi)/2,c[1],c[3])
 

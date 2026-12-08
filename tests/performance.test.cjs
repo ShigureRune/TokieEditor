@@ -13,7 +13,7 @@ test("rapid pause/resume reflects latest intent",async()=>{
 });
 test("hidden preview stops playback and measurement, not analysis or offline renderer",()=>{
  const src=html.slice(html.indexOf("function setupPerformance(){"),html.indexOf("function setupOfflineFrames(){"));
- for(const part of ['if(offlinePreview)return','if(!document.hidden)return','finish(false)','if(!checkbox.checked)return','if(playing)stopClock()','video.pause()','timer=setTimeout(()=>finish(true),5000)','d.addEventListener("close",()=>finish(false))'])assert.ok(src.includes(part),part);
+ for(const part of ['if(offlinePreview)return','if(!document.hidden){if(projectMode&&!playing)show();return;}','finish(false)','if(!checkbox.checked)return','if(playing)stopClock()','video.pause()','timer=setTimeout(()=>finish(true),5000)','d.addEventListener("close",()=>finish(false))'])assert.ok(src.includes(part),part);
  assert.ok(!src.includes('pauseCancel'));assert.ok(!src.includes('renderCancel'));assert.ok(html.includes('void audioRouter.suspend()'));assert.ok(html.includes('if(!m){showFrame();return;}'));
 });
 test("network polling stops when hidden and manager avoids overlapping requests",()=>{
@@ -124,4 +124,20 @@ test("main and layered video use new synchronization without changing exact offl
  assert.ok(html.includes('extraMediaNodes.get(c.id)===node)show()'));
  assert.ok(html.includes("el.currentTime=target;await seeking;"));
  assert.ok(html.includes("videoSeeks:0,seekDeferred:0,videoPlays:0"));
+});
+
+test("paused hidden interactive preview is deferred, offline and active playback are not",()=>{
+ const src=html.slice(html.indexOf("function show(){"),html.indexOf("function showFrame(){"));
+ const run=(projectMode,offlinePreview,hidden,playing)=>{let draws=0;const show=new Function("projectMode","offlinePreview","document","playing","perfMeasure","showFrame",src+";return show;")(projectMode,offlinePreview,{hidden},playing,null,()=>draws++);show();return draws;};
+ assert.equal(run(true,false,true,false),0);assert.equal(run(true,false,false,false),1);
+ assert.equal(run(true,false,true,true),1);assert.equal(run(true,true,true,false),1);
+ assert.equal(run(false,true,false,true),0);
+});
+test("manual pause refreshes the exact current position and visible return repaints",()=>{
+ const src=html.slice(html.indexOf("function toggle(){if(playing)"),html.indexOf("let clipClipboard=null;"));
+ let stopped=0,draws=0;
+ const toggle=new Function("playing","stopClock","show",src+";return toggle;")(true,()=>stopped++,()=>draws++);
+ toggle();assert.equal(stopped,1);assert.equal(draws,1);
+ assert.ok(html.includes("if(!document.hidden){if(projectMode&&!playing)show();return;}"));
+ assert.ok(html.includes("stopClock();position=at;show();"));
 });
