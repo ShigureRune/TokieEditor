@@ -3275,7 +3275,7 @@ function setupMobileQuickAccess(bar,openPanel){
   ["analysisOpen","AI相談","✧","AIに編集を相談"],["wsUndo","一括取消","↶","直前の一括操作を取り消す"],
   ["wsRedo","一括復元","↷","一括操作をやり直す"],["codeOpen","コード編集","{ }","コードで一括編集"]
  ];
- const allowed=defs.map(d=>d[0]),defaults=["nativeSave","presetOpen","wsUndo","wsRedo"],storageKey="aiw.ui.mobile.shortcuts";
+ const allowed=defs.map(d=>d[0]),defaults=["nativeSave","presetOpen","pauseOpen","wsUndo","wsRedo"],storageKey="aiw.ui.mobile.shortcuts";
  let saved=defaults.slice();try{saved=mobileShortcutSelection(JSON.parse(localStorage.getItem(storageKey)),allowed,defaults);}catch{}
  let draft=[];
  const mirrors=[];
