@@ -235,3 +235,13 @@ button,input,select,textarea{font-family:var(--ws-ui-font);font-weight:400}
 
 /* Square editing chrome. Native slider thumbs and branded artwork are intentional exceptions. */
 button,select,textarea,input:not([type=range]):not([type=radio]),dialog{border-radius:0}
+
+/* Project dimensions are separate from preview zoom and UI layout. */
+#wsProjectSize{white-space:nowrap;flex:none;min-height:24px;padding:2px 6px;cursor:pointer;border:1px solid var(--ws-line)}
+#projectSizeDialog{width:min(460px,calc(100vw - 16px))}
+.projectSizeFields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.projectSizeFields button{grid-column:1/-1}
+.projectSizeDiagram{height:132px;display:grid;place-items:center;background:#141619;border:1px solid #424650}
+#projectSizeFrame{background:#303b4b;border:1px solid #a0b9db;box-sizing:border-box}
+#projectSizeRatio{text-align:center;font-variant-numeric:tabular-nums}
+.wsPortrait #wsProjectSize{min-height:28px;font-size:11px;padding:2px 5px}
