@@ -3,6 +3,7 @@ import math
 import subprocess
 from PIL import Image
 from motion_render import intervals, ease, bezier
+from effects_render import visual_filter
 
 SPATIAL = ("z", "rotationX", "rotationY")
 
@@ -116,13 +117,14 @@ def render_planes(project,directory,subtitle_png,font=None,bold_font=None):
                 key=c["id"];local=max(0,at-c["start"])
                 if c["kind"]=="video":
                     if key not in decoders:decoders[key]=Frames(c,w,h,rate,first)
-                    source=decoders[key].read()
+                    source=visual_filter(decoders[key].read(),c.get("effects",{}),zoom)
                 else:
                     if key not in sources:
                         path=subtitle_png({**c,"scale":100},directory,zoom,font,bold_font) if c["kind"]=="text" else c["path"]
                         with Image.open(path) as img:
                             source=img.convert("RGBA")
-                        sources[key]=source if c["kind"]=="text" else fitted(source,w,h)
+                        source=source if c["kind"]=="text" else fitted(source,w,h)
+                        sources[key]=visual_filter(source,c.get("effects",{}),zoom)
                     source=sources[key]
                 values=[sample(c,k,local) for k in ("x","y","z","rotationX","rotationY","rotation","scale")]
                 fade=min(clamp(local/c["fadeIn"],0,1) if c["fadeIn"] else 1,clamp((c["length"]-local)/c["fadeOut"],0,1) if c["fadeOut"] else 1)

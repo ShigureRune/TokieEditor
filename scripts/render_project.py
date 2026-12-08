@@ -1,4 +1,4 @@
-"""Tokie offline renderer v0.23.2: animated 2D and planar 3D subset; no network or shell."""
+"""Tokie offline renderer v0.23.3: planar rendering and static effects; no network or shell."""
 import argparse
 import json
 import math
@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 from motion_render import intervals, expression, max_scale
+from effects_render import validate as validate_effects, audio_filters, VISUAL
 
 def number(v, lo, hi, label):
     if type(v) not in (int, float) or not math.isfinite(v) or not lo <= v <= hi:
@@ -52,13 +53,15 @@ def load_project(doc, root, width=None, height=None, fps=None):
         number(c["layer"],0,511,"layer")
         if p.get("visible",True) is False:
             continue
-        if k not in ("text","video","image","audio") or c.get("effects") or c.get("groupPath"):
-            raise ValueError(f"#{cid}: unsupported kind, effect or group")
+        if k not in ("text","video","image","audio") or c.get("groupPath"):
+            raise ValueError(f"#{cid}: unsupported kind or group")
         if p.get("pan",0)!=0:
             raise ValueError(f"#{cid}: pan unsupported")
         if k == "text" and (p.get("wrap") or p.get("italic") or p.get("underline") or p.get("strike") or p.get("letterSpacing",0)!=0 or p.get("lineHeight",100)!=100 or p.get("basePoint","CenterCenter")!="CenterCenter" or p.get("align","center")!="center"):
             raise ValueError(f"#{cid}: unsupported subtitle formatting")
         v = dict(c)
+        try:v["effects"]=validate_effects(c.get("effects",{}),k)
+        except ValueError as exc:raise ValueError(f"#{cid}: {exc}") from exc
         for key,lo,hi,d in [("x",-3840,3840,0),("y",-2160,2160,400 if k=="text" else 0),("z",-4000,1000,0),("rotationX",-360,360,0),("rotationY",-360,360,0),("rotation",-360,360,0),("scale",1,1000,100),("opacity",0,100,100),("volume",0,100,100),("fontSize",8,400,64),("strokeWidth",0,100,0)]:
             v[key]=number(p.get(key,d),lo,hi,key)
         tracks=c.get("animation",{})
@@ -132,7 +135,7 @@ def track_expr(c,key,time):
     return expression(track,key,time,c["motionDuration"]) if track is not None else f(c[key])
 
 def requires_planes(items):
-    return any(c["kind"]!="audio" and any(c[k]!=0 or k in c["tracks"] for k in ("z","rotationX","rotationY","rotation")) for c in items)
+    return any(c["kind"]!="audio" and (VISUAL.intersection(c["effects"]) or any(c[k]!=0 or k in c["tracks"] for k in ("z","rotationX","rotationY","rotation"))) for c in items)
 
 def plan(project, directory, font=None, bold_font=None, spatial_video=None, preflight=False):
     w,h,rate,duration,zoom,items=project
@@ -192,7 +195,7 @@ def plan(project, directory, font=None, bold_font=None, spatial_video=None, pref
         if k=="audio" and not audio_available:
             raise ValueError(f"#{c['id']}: audio stream missing")
         if k in ("audio","video") and not c["muted"] and (c["volume"]>0 or "volume" in c["tracks"]) and audio_available:
-            af=[f"atrim=duration={f(length)}","asetpts=PTS-STARTPTS","aformat=sample_rates=48000:channel_layouts=stereo",f"volume='{track_expr(c,'volume','t')}/100':eval=frame"]
+            af=[f"atrim=duration={f(length)}","asetpts=PTS-STARTPTS","aformat=sample_rates=48000:channel_layouts=stereo",*audio_filters(c["effects"]),f"volume='{track_expr(c,'volume','t')}/100':eval=frame"]
             if c["fadeIn"]:
                 af+=[f"afade=t=in:st=0:d={f(c['fadeIn'])}"]
             if c["fadeOut"]:
