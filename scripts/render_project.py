@@ -54,6 +54,7 @@ def load_project(doc, root, width=None, height=None, fps=None):
         number(c["layer"],0,511,"layer")
         if p.get("visible",True) is False:
             continue
+        if c.get("portrait"):raise ValueError("portrait requires Chromium browser renderer")
         if k not in ("text","video","image","audio") or c.get("groupPath"):
             raise ValueError(f"#{cid}: unsupported kind or group")
         if p.get("pan",0)!=0:

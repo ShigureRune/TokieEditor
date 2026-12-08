@@ -42,10 +42,10 @@ def audio_project(doc, media, directory, fps):
             c["props"]={k:v for k,v in c["props"].items() if k in ("volume","muted","visible","pan")}
             c["animation"]={k:v for k,v in c["animation"].items() if k in ("volume","pan")}
             c["effects"]={k:v for k,v in c["effects"].items() if k in ("audioEQ","audioCompressor")}
-        elif k=="image":
+        elif k=="image" and not c.get("portrait"):
             c["props"]={"visible":visible};c["animation"]={};c["effects"]={};c.pop("groupPath",None)
         else:
-            c["kind"]="text";c["props"]={"visible":False};c["animation"]={};c["effects"]={};c.pop("groupPath",None)
+            c["kind"]="text";c.pop("portrait",None);c["props"]={"visible":False};c["animation"]={};c["effects"]={};c.pop("groupPath",None)
     # use actual media names for video/audio; image inputs are skipped in final mux.
     return load_project(d,media,fps=fps)
 
