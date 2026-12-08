@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.22.1 — PC / Linux Speech**
+**v0.23.0 — Offline Video Export**
 
 時間を描き、映像を創る。
 
@@ -11,6 +11,19 @@
 - 現行開発: `main`
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/TokieEditor/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
+
+## v0.23.0: 動画書き出し（初期オフライン版）
+
+Windows / Linux / Codex向けFFmpeg CLIを追加。ファイル→動画書き出し（FFmpeg）から .tkie 保存とコマンド生成。ブラウザ単体エンコードではありません。FFmpeg/ffprobe（libx264, AAC, libvpx-vp9, libopus付き）をPATHに用意し、素材をmediaフォルダに同じファイル名で置きます。字幕を使う場合はPythonにPillowをインストールし、使用する日本語フォントを --font / --bold-font で指定（各スタイル共通、実際のフォントファイルに合わせる）。
+
+```sh
+python scripts/render_project.py render-project.tkie --media-dir media --output output.mp4
+python scripts/render_project.py render-project.tkie --media-dir media --output output.webm --fps 30 --font /path/Regular.ttf --bold-font /path/Bold.ttf
+```
+
+--width と --height はプロジェクトと同一アスペクト比の偶数寸法、2〜4096。FPS 1〜120。--check でフィルター生成・素材存在・フォント等を事前確認（エンコードは行わない）。画像・動画・字幕の静的位置、拡大、透明度、重ね順、フェード、素材オフセット、音声ミックス・音量・ミュート・フェードに対応。重なった画像/動画は最上位のみ動画音声を出力。字幕はPillowでラスタライズするためブラウザとは字間・字形・行高・縁取り等が異なります。音声ミックスは正規化なし、過大入力ではクリップする可能性があります。書き出し先既存ファイルは拒否。
+
+初期版は最大100アイテム、4時間、4096px。キーフレーム、数式、回転、3D、PSD、粒子、グループ、音声パン・EQ・映像FX、字幕折返し・斜体等はエラーで停止（非表示アイテム除く）。書き出し用プロジェクトには素材本体を含みません。実機・FFmpeg統合テストは未検証。Pythonテストは tests/test_render_project.py に追加。
 
 ## v0.22.1: PC / Codex Linux 音声合成
 
