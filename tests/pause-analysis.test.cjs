@@ -41,3 +41,18 @@ test("steady warm nonflat image generates viewing candidate, black does not",()=
  const black=new Uint8ClampedArray(w*h*4),b=pa.visualFeature(black,w,h,black);
  assert.equal(pa.visualGuards([{...b,start:0,end:1},{...b,start:1,end:2},{...b,start:2,end:3}]).length,0);
 });
+
+test("activity windows expose independent visual and audio evidence at timeline times",()=>{
+ const src={start:10,length:8},frames=[{start:0,end:2,db:-60},{start:2,end:4,db:-12}],samples=[{start:0,end:2,change:null,texture:.12},{start:2,end:4,change:.22,texture:.03},{start:4,end:6,change:0,texture:0}];
+ const bins=pa.activityWindows(frames,samples,src);
+ assert.equal(bins.length,4);assert.equal(bins[0].start,10);assert.equal(bins[0].motion,null);assert.equal(bins[0].detail,100);assert.equal(bins[0].sound,0);
+ assert.equal(bins[1].motion,100);assert.equal(bins[1].sound,100);assert.equal(bins[2].score,0);assert.equal(bins[2].sound,null);assert.equal(bins[3].score,null);assert.equal(bins[3].end,18);
+ assert.equal(pa.highlightCandidates(bins).length,2);assert.equal(pa.highlightCandidates(bins)[0].start,10);
+ assert.ok(bins.every(x=>x.score===null||x.score>=0&&x.score<=100));
+});
+test("activity windows respect long sample interval, missing evidence and bounded size",()=>{
+ const src={start:30,length:3600},bins=pa.activityWindows([], [{start:0,end:20,change:.11,texture:.06}],src);
+ assert.ok(bins.length<=240);assert.equal(bins[0].end,50);assert.equal(bins[0].motion,50);assert.equal(bins[0].score,50);assert.equal(bins[1].score,null);assert.equal(bins.at(-1).end,3630);assert.equal(pa.highlightCandidates(bins).length,0);
+ const empty=pa.activityWindows([],[],{start:1,length:3});assert.ok(empty.every(x=>x.score===null));assert.equal(pa.highlightCandidates(empty).length,0);
+ const weighted=pa.activityWindows([{start:0,end:.5,db:-12},{start:.5,end:2,db:-60}],[],{start:0,length:2});assert.equal(weighted[0].sound,25);
+});
