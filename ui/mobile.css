@@ -127,3 +127,8 @@
 .wsPortrait .wsConsoleHead button{min-height:32px;padding:2px 4px}
 .wsPortrait #tokieConsoleOutput{font-size:16px;touch-action:auto;user-select:text;-webkit-user-select:text}
 .wsPortrait #tokieConsoleLog{touch-action:pan-y;user-select:text;-webkit-user-select:text}
+
+.wsPortrait .wsKeyframePoint{min-width:29px;height:35px}
+.wsPortrait .wsKeyframeActions button,.wsPortrait .wsKeyframePoints button{min-height:35px}
+.wsPortrait #keyframeDialog input,.wsPortrait #keyframeDialog select{font-size:16px}
+.wsPortrait .tlKeyframeMarkers i{width:8px;height:8px;bottom:3px}
