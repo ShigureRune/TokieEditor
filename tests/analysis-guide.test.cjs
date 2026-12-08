@@ -21,7 +21,14 @@ test("scene discovery combines evidence graph, ranked windows and editorial filt
  for(const id of ["pauseActivityGraph","pauseActivityMode","pauseActivityRows","pauseActivityInfo","pauseEditorialFilter"])assert.equal([...html.matchAll(new RegExp('\\bid="'+id+'"','g'))].length,1,id);
  assert.ok(html.includes("<strong>見どころ・余韻検索</strong>"));
  assert.ok(html.includes("activity:PauseAnalysis.activityWindows(frames,visualSamples,source)"));
- assert.ok(html.includes("PauseAnalysis.highlightCandidates(windows)"));
+ assert.ok(html.includes("PauseAnalysis.highlightCandidates(ranked)"));
  assert.ok(html.includes('r.checked=r.type==="silence"&&PauseAnalysis.canCut(r)'));
  assert.ok(html.includes('if(!confirm(plan.cuts.length+'));
+});
+
+test("adaptive analysis reuses sound and keeps editorial guards on continuous samples",()=>{
+ assert.ok(html.includes("PauseAnalysis.refineScan(coarse,frames,.25,budget.quarter,true)"));
+ assert.ok(html.includes("PauseAnalysis.refineScan(medium,frames,frameStep,budget.frame,false)"));
+ assert.ok(html.includes("PauseAnalysis.visualGuards(coarse,source.start)"));
+ assert.ok(html.includes('id="pauseScanInfo"'));assert.ok(html.includes('value="fine"'));
 });

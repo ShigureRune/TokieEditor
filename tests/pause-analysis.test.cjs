@@ -56,3 +56,17 @@ test("activity windows respect long sample interval, missing evidence and bounde
  const empty=pa.activityWindows([],[],{start:1,length:3});assert.ok(empty.every(x=>x.score===null));assert.equal(pa.highlightCandidates(empty).length,0);
  const weighted=pa.activityWindows([{start:0,end:.5,db:-12},{start:.5,end:2,db:-60}],[],{start:0,length:2});assert.equal(weighted[0].sound,25);
 });
+
+test("adaptive scan budgets and exact coverage",()=>{
+ const long=pa.scanRanges(3,3603,15,240);assert.equal(long.length,240);assert.equal(long[0].start,3);assert.equal(long.at(-1).end,3603);
+ const short=pa.scanRanges(0,2.4,1,240);assert.equal(short.length,3);assert.equal(short.at(-1).end,2.4);
+ const samples=Array.from({length:100},(_,i)=>({start:i,end:i+1,change:.22,texture:.03,contrast:.2,mean:.5}));
+ const medium=pa.refineScan(samples,[],.25,pa.scanBudget.quarter,true);
+ assert.ok(medium.reduce((n,x)=>n+x.ranges.length,0)<=120);assert.equal(medium[0].ranges.length,4);
+ const q=medium.flatMap(x=>x.ranges.map(f=>({...f,change:.22,texture:.03,mean:.5,contrast:.2})));
+ const fine=pa.refineScan(q,[],1/60,pa.scanBudget.frame,false);assert.ok(fine.reduce((n,x)=>n+x.ranges.length,0)<=120);assert.equal(fine[0].ranges.length,15);
+ assert.equal(pa.refineScan([{start:0,end:1,change:0,texture:0,mean:0,contrast:0}],[],.25,120,true).length,0);
+ const still={start:0,end:1,change:.01,texture:.02,mean:.5,contrast:.2};assert.equal(pa.refineScan([still],[],.25,120,true).length,1);assert.equal(pa.refineScan([still],[],.25,120,false).length,0);
+ const details=pa.adaptiveDetails([{...still,level:2}],[],{start:10,length:1});assert.equal(details[0].start,10);assert.equal(details[0].level,2);assert.equal(details[0].sound,null);
+ assert.equal(pa.scanMetric(still,[{start:0,end:1,db:-12}]).sound,100);
+});
