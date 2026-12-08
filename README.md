@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.21.0 — Audio Effects**
+**v0.22.0 — Voice Synthesis**
 
 時間を描き、映像を創る。
 
@@ -11,6 +11,26 @@
 - 現行開発: `main`
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/TokieEditor/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
+
+## v0.22.0: 音声合成
+
+下部音声合成欄の⚙でエンジン接続・話者取得、セリフ試聴・音声追加（字幕も任意に次レイヤーへ追加）。VOICEVOXの公式ローカルHTTP API（127.0.0.1:50021）からインストール済みの話者・読み上げスタイルを取得します。霊夢・魔理沙系はWindows版AquesTalkPlayerのプリセットをローカル補助プログラムから呼び出します。音声エンジンやライブラリは同梱していません。
+
+### ローカル版（推奨）
+
+リポジトリを取得し、Python 3.9以上で `python scripts/speech_bridge.py` を実行して http://127.0.0.1:8765/ を開きます。VOICEVOXを使う場合は先にVOICEVOXを起動します。ゆっくりも利用する場合、公式AquesTalkPlayerでAquesTalk1 f1（霊夢）・f2（魔理沙）を選び、プリセット名を「れいむ」「まりさ」として保存し、次を実行します。
+
+```sh
+python scripts/speech_bridge.py --aquestalk "C:/path/to/AquesTalkPlayer.exe"
+```
+
+プリセット名が異なる場合は --reimu / --marisa で指定。補助プログラムはループバック限定・同一オリジンJSONのみ。公開PagesからのVOICEVOX接続にはCORS・ローカルネットワーク制限があり、ゆっくり自動合成はローカル版専用。AquesTalkPlayer Webから手動でWAVを生成して読み込む代替手段もあります。
+
+生成WAVを保存・保管してください（追加時にダウンロードを試行、設定画面から直近のWAVを再保存可能）。.tkieに素材本体は含まれず再リンクが必要。VOICEVOXクレジット、各キャラクター規約、AquesTalkの使用ライセンスを確認してください。音声追加の一括Undo、再合成編集、読み・アクセント編集は未対応。両エンジン実機・ブラウザ・補助プログラム実行は未検証。
+
+- VOICEVOX: https://github.com/VOICEVOX/voicevox_engine
+- AquesTalkPlayer: https://www.a-quest.com/products/aquestalkplayer_man.html
+- AquesTalkライセンス: https://www.a-quest.com/licence_video.html
 
 ## v0.21.0: 音声エフェクト
 
