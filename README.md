@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.15.3 — Single-row Speech Bar**
+**v0.15.4 — Preview Status Row**
 
 時間を描き、映像を創る。
 
@@ -11,6 +11,10 @@
 - 現行開発: `main`
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/TokieEditor/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
+
+## v0.15.4: ステータス欄を再生時間の右へ移動
+
+素材・本編の再生時間の右側にレイヤー・クリップ数等のステータスを表示する共通行を設置。タイムライン下部の旧ステータス行を廃止し、音声合成欄の下の余白を削減。既存の状態更新処理を維持し、長いメッセージは省略表示（タイトルに全文保持）。fps・解像度等の補足情報はPCのプレビュー下部に移動。スマホ・PC共通、実機表示は未確認。
 
 ## v0.15.3: 音声合成欄を横一列に変更
 
