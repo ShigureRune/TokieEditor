@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.20.0 — Audio Engine**
+**v0.21.0 — Audio Effects**
 
 時間を描き、映像を創る。
 
@@ -11,6 +11,12 @@
 - 現行開発: `main`
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/TokieEditor/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
+
+## v0.21.0: 音声エフェクト
+
+音声タブの「音声エフェクト」で、音声・動画素材ごとに3バンドEQ（低域120 Hz・中域1 kHz・高域6 kHz、各-12〜+12 dB）とコンプレッサー（しきい値-100〜0 dB、比率1〜20、ニー0〜40 dB、アタック・リリース0〜1000 ms）を設定・個別解除できます。EQ→コンプレッサー→パン→音量・フェードの固定順。未設定またはフラットEQ・比率1の効果はドライ経路へバイパス。素材切替時に設定を更新し、既存プロジェクトは未設定として扱います。Web AudioのBiquadFilterNode・DynamicsCompressorNodeを使用し、非対応時は可能な範囲で従来再生を維持。
+
+既存effects JSON・.tkie・Undo/Redo対応。例: `[{"match":{"id":12},"set":{"effects":{"audioEQ":{"low":-3,"mid":2,"high":1},"audioCompressor":{"threshold":-24,"ratio":4,"knee":12,"attack":10,"release":250}}}}]`。個別解除は該当キーをnullに設定。音声・動画の時描プロジェクト専用。波形は元音声のまま。リアルタイムレベルメーター、マスターFX、パラメーターのキーフレーム、リミッター、書き出しには未対応。EQ増幅で音割れする可能性があります。コンプレッサー有効時にはWeb Audio実装由来の遅延が生じることがあります。実機音声検証は未実施。
 
 ## v0.20.0: 音声エンジン
 
