@@ -1,0 +1,41 @@
+/* Local TTS adapters; no bundled voice libraries. */
+const TokieSpeech=(()=>{
+"use strict";
+const vv="http://127.0.0.1:50021";
+function talkStyles(data){
+ if(!Array.isArray(data))throw Error("話者一覧が不正です。");
+ const out=[],seen=new Set();
+ for(const s of data){if(typeof s?.name!=="string"||!Array.isArray(s.styles))continue;for(const v of s.styles){if((v.type!==undefined&&v.type!=="talk")||!Number.isSafeInteger(v.id)||v.id<0||typeof v.name!=="string"||seen.has(v.id))continue;seen.add(v.id);out.push({id:String(v.id),name:s.name+" / "+v.name,credit:"VOICEVOX:"+s.name});}}
+ return out;
+}
+function validateText(text){if(typeof text!=="string"||!text.trim()||text.length>5000||text.includes("\0"))throw Error("セリフは1〜5000文字で入力してください。");return text.trim();}
+function bridgeOrigin(origin){if(origin!=="http://127.0.0.1:8765")throw Error("ゆっくり音声はローカル版（127.0.0.1:8765）で利用してください。");return origin;}
+async function request(fetcher,url,opts={},read="json"){
+ const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),120000);
+ try{const res=await fetcher(url,{...opts,signal:controller.signal,credentials:"omit",redirect:"error",cache:"no-store"});if(!res.ok)throw Error("エンジン応答 HTTP "+res.status);return await res[read]();}
+ finally{clearTimeout(timer);}
+}
+async function speakers(fetcher,provider,origin){
+ if(provider==="voicevox")return talkStyles(await request(fetcher,vv+"/speakers"));
+ if(provider!=="yukkuri")throw Error("未対応エンジン");
+ const data=await request(fetcher,bridgeOrigin(origin)+"/api/yukkuri/voices");
+ if(!Array.isArray(data))throw Error("話者一覧が不正です。");
+ return data.filter(s=>["reimu","marisa"].includes(s?.id)&&typeof s.name==="string").map(s=>({id:s.id,name:s.name,credit:"AquesTalkPlayer / "+s.name}));
+}
+async function synthesize(fetcher,provider,origin,voice,text){
+ text=validateText(text);let blob;
+ if(provider==="voicevox"){
+  if(!/^\d+$/.test(voice)||!Number.isSafeInteger(Number(voice)))throw Error("話者を選択してください。");
+  const q=await request(fetcher,vv+"/audio_query?text="+encodeURIComponent(text)+"&speaker="+voice,{method:"POST"});
+  blob=await request(fetcher,vv+"/synthesis?speaker="+voice,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(q)},"blob");
+ }else if(provider==="yukkuri"){
+  if(!["reimu","marisa"].includes(voice))throw Error("話者を選択してください。");
+  blob=await request(fetcher,bridgeOrigin(origin)+"/api/yukkuri/synthesis",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({voice,text})},"blob");
+ }else throw Error("未対応エンジン");
+ if(blob.size<44||blob.size>32*1024*1024)throw Error("WAVのサイズが不正です。");
+ const a=new Uint8Array(await blob.slice(0,12).arrayBuffer());if(String.fromCharCode(...a.slice(0,4))!=="RIFF"||String.fromCharCode(...a.slice(8,12))!=="WAVE")throw Error("WAV応答ではありません。");
+ return new Blob([blob],{type:"audio/wav"});
+}
+return Object.freeze({talkStyles,validateText,bridgeOrigin,speakers,synthesize});
+})();
+if(typeof module!=="undefined"&&module.exports)module.exports=TokieSpeech;

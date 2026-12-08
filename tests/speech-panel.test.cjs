@@ -9,7 +9,7 @@ test("speech row sits outside gesture scroll area at the timeline bottom",()=>{
  assert.ok(!row.includes("<summary"));assert.ok(!row.includes("<details"));
  assert.ok(row.includes('rows="1"'));assert.ok(row.includes("エンジン未接続"));
  for(const id of ["speechVoice","speechPreview","speechInsert"])assert.ok(new RegExp('id="'+id+'"[^>]* disabled').test(row));
- assert.ok(!html.includes('by("speechInsert").onclick'));
+ assert.ok(html.includes("insert.onclick=()=>run(true)"));assert.ok(html.includes("setupSpeechSynthesis();"));assert.ok(row.includes('id="speechConnect"'));
 });
 test("speech bar is a single flexible row on desktop and mobile",()=>{
  const css=read("ui/workspace.css"),mobile=read("ui/mobile.css");
