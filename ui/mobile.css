@@ -9,7 +9,7 @@
  .wsPortrait .wsMenubar.wsClassicMenu{height:40px;min-height:40px;justify-content:space-around;padding:0 2px}
  .wsPortrait .wsClassicMenu .wsMenu{height:40px;flex:1;min-width:0}.wsPortrait .wsClassicMenu .wsMenu>summary{height:40px;justify-content:center;padding:0 4px;font-size:13px}
  .wsPortrait .wsClassicMenu .wsMnemonic,.wsPortrait .wsClassicMenu>.wsLocal,.wsPortrait .wsClassicMenu>.wsSpacer{display:none}
- .wsPortrait .wsClassicMenu .wsMenuItems{position:fixed;left:8px;right:8px;top:calc(var(--ws-mobile-title-height) + 40px);min-width:0;width:auto;max-height:62dvh;overflow:auto;border-radius:9px}
+ .wsPortrait .wsClassicMenu .wsMenuItems{position:fixed;left:8px;right:8px;top:calc(var(--ws-mobile-title-height) + 40px);min-width:0;width:auto;max-height:62dvh;overflow:auto;border-radius:0}
  .wsPortrait .wsClassicMenu .wsMenuItems button{min-height:44px;padding:9px 12px;font-size:14px;white-space:normal;gap:6px}
  .wsPortrait .wsClassicMenu #ymScene{max-width:60px}
  .wsPortrait .panel{grid-template-rows:minmax(0,42%) minmax(0,1fr);flex:1 1 0;min-height:0;min-width:0;width:100%;max-width:100%;overflow:hidden}
@@ -34,10 +34,10 @@
  .wsPortrait .tlhandle{width:14px;visibility:hidden}.wsPortrait[data-mobile-mode="edit"] .tlclip{touch-action:none;cursor:grab;padding-inline:16px}.wsPortrait[data-mobile-mode="edit"] .tlhandle{visibility:visible;background:#ffffff24}
  .wsPortrait .tlfooter{padding:3px 8px;font-size:11px;min-height:22px}.wsPortrait #ymInfo{display:none}
  .wsPortrait #wsMobileBar{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;background:#202226;border-top:1px solid #404650;flex:none;padding:4px 3px calc(4px + env(safe-area-inset-bottom))}
- .wsPortrait #wsMobileBar button{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:1px;min-width:0;min-height:52px;padding:3px 0;font-size:10px;border-radius:6px;background:transparent;border:1px solid transparent;color:#d9dee8;white-space:nowrap}
+ .wsPortrait #wsMobileBar button{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:1px;min-width:0;min-height:52px;padding:3px 0;font-size:10px;border-radius:0;background:transparent;border:1px solid transparent;color:#d9dee8;white-space:nowrap}
  .wsPortrait #wsMobileBar strong{font-size:21px;font-weight:500;line-height:23px}.wsPortrait #wsMobileBar button[aria-pressed=true]{background:#334c69;border-color:#7193ba;color:white}
  .wsPortrait #wsMobileShade:not([hidden]){display:block!important;position:fixed;inset:0;z-index:29;background:#0008;border:none;border-radius:0;width:100%;height:100%;padding:0}
- .wsPortrait .inspector,.wsPortrait .wsMediaDock{display:none!important;position:fixed;left:0;right:0;bottom:calc(60px + env(safe-area-inset-bottom));height:min(72dvh,620px);max-height:calc(100dvh - 110px - env(safe-area-inset-top) - env(safe-area-inset-bottom));min-height:0;width:100%;z-index:30;border:1px solid #4a505c;border-radius:14px 14px 0 0;background:#1b1d21;box-shadow:0 -12px 36px #0008;overflow:hidden}
+ .wsPortrait .inspector,.wsPortrait .wsMediaDock{display:none!important;position:fixed;left:0;right:0;bottom:calc(60px + env(safe-area-inset-bottom));height:min(72dvh,620px);max-height:calc(100dvh - 110px - env(safe-area-inset-top) - env(safe-area-inset-bottom));min-height:0;width:100%;z-index:30;border:1px solid #4a505c;border-radius:0;background:#1b1d21;box-shadow:0 -12px 36px #0008;overflow:hidden}
  .wsPortrait[data-mobile-panel="settings"] .inspector,.wsPortrait[data-mobile-panel="assets"] .wsMediaDock{display:flex!important}
  .wsPortrait #wsMobileBar{position:relative;z-index:31}.wsPortrait .wsMobileClose{display:inline-flex!important;align-items:center;justify-content:center;min-height:44px;font-size:14px;padding:4px 12px;margin-left:6px}
  .wsPortrait .ipHead,.wsPortrait .wsDockHead{height:50px;min-height:50px}.wsPortrait .ipHead strong,.wsPortrait .wsDockHead strong{font-size:15px}
@@ -90,7 +90,7 @@
 .wsPortrait .mobMoreBody button[aria-pressed=true]{background:#334c69;border-color:#7193ba}
 .wsPortrait .mobCustomize{background:#3c587d;border-color:#6986ab;color:#fff}
 .wsPortrait .mobShortcutChoices{display:grid;gap:4px}
-.wsPortrait .mobShortcutChoices label{display:flex;align-items:center;gap:10px;min-height:44px;padding:5px 9px;background:#292e37;border-radius:5px}
+.wsPortrait .mobShortcutChoices label{display:flex;align-items:center;gap:10px;min-height:44px;padding:5px 9px;background:#292e37;border-radius:0}
 .wsPortrait .mobShortcutChoices input{width:20px;height:20px;flex:none}
 /* Commands in these groups are reachable from the bottom bar or its two-tap menu.
    Keep timeline zoom, snap, and transport available without opening a dialog. */
