@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.16.0 — Tokie Command Language**
+**v0.16.1 — TCL Completion Fix**
 
 時間を描き、映像を創る。
 
@@ -11,6 +11,10 @@
 - 現行開発: `main`
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/TokieEditor/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
+
+## v0.16.1: コマンド入力補完のクリック・タップ修正
+
+入力欄のblurで候補を即座に破棄していた処理を廃止し、候補外のポインター操作・フォーカス移動で閉じる方式に変更。候補のクリック時に値を直接反映し、カーソルを末尾に移動。タッチスクロールとキーボード操作も維持。模擬DOMイベントで検証、実機未確認。
 
 ## v0.16.0: 時描専用コマンド TCL v1
 
