@@ -35,3 +35,30 @@ test("preview frame pacing skips excess calls without slowing the playback clock
  assert.ok(html.includes('id="wsPerfRate"'));assert.ok(html.includes('id="wsPerfPlayback"'));
  assert.ok(html.includes("stopClock();position=at;show();"));
 });
+
+test("unused preview video unloads once and can reload from the same source",()=>{
+ const src=html.slice(html.indexOf("function unloadPreviewVideo("),html.indexOf("function resetExtraMedia("));
+ const {unloadPreviewVideo,disposePreviewCanvas}=new Function(src+";return {unloadPreviewVideo,disposePreviewCanvas};")();
+ let source="blob:source",loads=0,pauses=0;
+ const el={pause(){pauses++;},hasAttribute(){return source!==null;},removeAttribute(){source=null;},load(){loads++;}};
+ unloadPreviewVideo(el);unloadPreviewVideo(el);assert.equal(loads,1);assert.equal(pauses,2);assert.equal(source,null);
+ const canvas={width:1280,height:720,remove(){this.removed=true;}};
+ disposePreviewCanvas(canvas);disposePreviewCanvas(null);assert.equal(canvas.width,0);assert.equal(canvas.height,0);assert.ok(canvas.removed);
+ assert.ok(html.includes('pvideo.getAttribute("src")!==asset.url'));
+ assert.ok(html.includes('pimage.getAttribute("src")!==asset.url'));
+});
+test("wave windows reuse entries and evict the least recently used",()=>{
+ const src=html.slice(html.indexOf("function cachedWaveWindow("),html.indexOf("function decorateAudioWave("));
+ let calls=0;const waves=new WeakMap();
+ const f=new Function("waveWindows","TokieAudio",src+";return cachedWaveWindow;")(waves,{windowPeaks(d,o,l,n){calls++;return [o,l,n];}});
+ const data={};const first=f(data,0,3);assert.equal(f(data,0,3),first);assert.equal(calls,1);
+ for(let i=1;i<32;i++)f(data,i,3);f(data,0,3);f(data,32,3);
+ assert.equal(waves.get(data).size,32);assert.equal(f(data,0,3),first);assert.equal(waves.get(data).has(JSON.stringify([1,3])),false);
+ assert.ok(f({},0,3)!==first);
+});
+test("manual cache cleanup preserves project sources and history",()=>{
+ const src=html.slice(html.indexOf('by("wsPerfClearCache").onclick'),html.indexOf("measure.onclick=()=>"));
+ for(const key of ["audioWaves=new WeakMap()","waveWindows=new WeakMap()","formulaCache.clear()","fontProbeCache.clear()","audioWaveBusy","perfMeasure"])assert.ok(src.includes(key),key);
+ for(const key of ["assets.clear","revokeObjectURL","codeHistory=","clips.splice","nativeInstall","indexedDB"])assert.ok(!src.includes(key),key);
+ assert.ok(html.includes("fontProbeCache.size>256"));
+});

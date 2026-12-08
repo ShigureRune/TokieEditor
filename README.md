@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.27.1 — Preview Frame Pacing**
+**v0.27.2 — Preview Memory & Cache**
 
 時間を描き、映像を創る。
 
@@ -36,6 +36,10 @@ Linux のゆっくり音声は公式 Linux SDK の共有ライブラリを引数
 ```
 
 手元でビルドする場合は Python 3.9 以上を用意し、`python -m pip install pyinstaller -r scripts/requirements-desktop.txt` の後にリポジトリのルートで `pyinstaller --clean tokieeditor.spec` を実行します。Windows 用 `.exe` は Windows 上、Linux 用実行ファイルは Linux 上でビルドします。
+
+## v0.27.2: プレビュー資源・キャッシュ管理
+
+本編の映像がない区間や画像に切り替わった際、非使用の動画のsrcを解除してデコーダの解放を促します。動画へ戻ると元の素材URLから読み直し、非使用画像の参照も解除します。不要になった立ち絵・PSD合成・粒子プレビュー用キャンバスの寸法を0にして破棄します（PSD元レイヤーは保持）。波形の表示区間ごとのピーク結果を素材の波形データにつき最大32件のLRUで再利用し、フォント判定は最大256件に制限。診断画面から波形・数式・フォント判定キャッシュを手動削除できます。素材本体、URL、プロジェクト、Undo/Redo、プリセットは削除しません。診断に素材ファイルサイズ、プレビューキャンバスのRGBA換算、キャッシュ件数を追加（実RAM/VRAM使用量ではありません）。実機でのメモリ削減量・再シーク時間は未測定。
 
 ## v0.27.1: プレビュー描画頻度・診断改善
 
