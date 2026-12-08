@@ -18,6 +18,8 @@ GitHub Actions の「Build desktop app」を手動実行するか、`v*` タグ�
 
 この実行ファイルはエディタとローカル接続プログラムをまとめたものです。VOICEVOX Engine、AquesTalkPlayer、AquesTalk SDK は同梱していません。ローカル版の音声設定から公式VOICEVOX CPU版を確認・ダウンロード・導入し、起動できます。初回は約2GBのダウンロードと10GB以上の空き容量が必要です。外部インストール済みのVOICEVOX Engineも従来通り利用できます。Windows で AquesTalkPlayer を使う場合は、インストールした `AquesTalkPlayer.exe` を引数で指定して起動します。
 
+GitHub Release の更新はローカル版の「ヘルプ → デスクトップ版の更新を確認」から確認・適用できます。画面・エンジン資材はSHA-256を検証し、変更のあるファイルだけ新しいバージョン用フォルダーに保存してから切り替えます。アプリ本体の更新が必要なときだけOS別パッケージを取得し、起動中のアプリを閉じて置き換えて再起動します。更新前にプロジェクトを保存してください。VOICEVOX Engineとプロジェクトデータは更新フォルダーの外に保存します。更新機能は `v*` タグから作成したGitHub Releaseで利用できます。
+
 アプリ内導入では公式 `VOICEVOX/voicevox_engine` 安定版リリースのCPUアーカイブを使います。GitHubリリースAPIのSHA-256とサイズを検証してから展開し、ユーザーデータフォルダーに保存します。VOICEVOXと収録音声ライブラリそれぞれの利用規約を導入前に確認してください。GPU版とMac版はアプリ内導入の対象外です。
 
 ```powershell

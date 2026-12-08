@@ -6,11 +6,15 @@ import json
 import mimetypes
 import subprocess
 import tempfile
+import threading
+import time
 import urllib.error
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from render_jobs import JobManager, MAX_DOC, MAX_FILE
 from voicevox_manager import VoicevoxManager
+from update_manager import UpdateManager
+from build_info import APP_VERSION
 from pathlib import Path
 from urllib.parse import urlsplit, unquote
 
@@ -44,10 +48,11 @@ def synthesize(exe, preset, text):
             raise RuntimeError("invalid WAV header")
         return data
 
-def static_file(raw):
+def static_file(raw, asset_root=ROOT):
     rel = unquote(urlsplit(raw).path).lstrip("/") or "index.html"
-    p = (ROOT / rel).resolve()
-    if not p.is_relative_to(ROOT) or not p.is_file():
+    base = Path(asset_root).resolve()
+    p = (base / rel).resolve()
+    if not p.is_relative_to(base) or not p.is_file():
         return None
     allowed = rel in {"index.html", "sw.js", "manifest.webmanifest", "icon.svg"}
     allowed = allowed or (rel.split("/")[0] in {"engine", "ui", "assets", "presets"} and p.suffix in {".js", ".css", ".svg", ".png", ".json"})
@@ -56,6 +61,7 @@ def static_file(raw):
 def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, render_options=None, open_browser=True):
     jobs=JobManager(render_options) if render_options is not None else None
     voicevox_manager = VoicevoxManager()
+    updates = UpdateManager(ROOT)
     linux_voices = linux_voices or {}
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -84,6 +90,11 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
                 return
             if self.path == "/api/voicevox/manage/info":
                 self.send_json(200, voicevox_manager.info())
+                return
+            if self.path == "/api/update/status":
+                status = updates.status()
+                status["currentVersion"] = APP_VERSION
+                self.send_json(200, status)
                 return
             if self.path.startswith("/api/render/download/"):
                 if not jobs:
@@ -118,7 +129,7 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
                     voices = [v for v in voices if v["id"] in linux_voices]
                 self.send_json(200, voices)
                 return
-            p = static_file(self.path)
+            p = static_file(self.path, updates.assets_root())
             if p is None:
                 self.send_json(404, {"error": "not found"})
                 return
@@ -130,6 +141,34 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
             if self.path.startswith("/api/render/"):
                 self.render_post();return
             manager_routes = {"/api/voicevox/manage/install", "/api/voicevox/manage/cancel", "/api/voicevox/manage/start", "/api/voicevox/manage/stop"}
+            if self.path in {"/api/update/check", "/api/update/apply"}:
+                if not self.allowed_host() or self.headers.get("Origin") != ORIGIN or self.headers.get_content_type() != "application/json":
+                    self.send_json(403, {"error": "origin or route"})
+                    return
+                try:
+                    size = int(self.headers.get("Content-Length", "0"))
+                    if size > 1024:
+                        raise ValueError("invalid body size")
+                    payload = json.loads(self.rfile.read(size) or b"{}")
+                    if payload != {}:
+                        raise ValueError("invalid request")
+                    result = updates.check() if self.path.endswith("/check") else updates.apply()
+                    self.send_json(200, result)
+                    if self.path.endswith("/apply"):
+                        def stop_after_update():
+                            while True:
+                                phase = updates.status().get("phase")
+                                if phase in {"restarting", "error", "installed"}:
+                                    if phase == "restarting":
+                                        server.shutdown()
+                                    return
+                                time.sleep(0.25)
+                        threading.Thread(target=stop_after_update, daemon=True).start()
+                except (ValueError, TypeError):
+                    self.send_json(400, {"error": "invalid input"})
+                except (RuntimeError, OSError, urllib.error.URLError) as exc:
+                    self.send_json(400, {"error": str(exc)[:300]})
+                return
             if self.path in manager_routes:
                 if not self.allowed_host() or self.headers.get("Origin") != ORIGIN or self.headers.get_content_type() != "application/json":
                     self.send_json(403, {"error": "origin or route"})
