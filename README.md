@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.23.1 — Animated Video Export**
+**v0.23.2 — Spatial Video Export**
 
 時間を描き、映像を創る。
 
@@ -11,6 +11,19 @@
 - 現行開発: `main`
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/TokieEditor/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
+
+## v0.23.2: 3D平面レンダリング
+
+画像・動画・字幕のZ座標、X/Y/Z軸回転（静的・キーフレーム）、既存XY・拡大率・不透明度と組み合わせた遠近投影を実装。プレビューと同じCSS変換順（拡大→Rx→Ry→Rz→XYZ移動→遠近投影）、焦点距離 max(2000, 2×プロジェクト幅)、中心Z順→レイヤー→IDによる合成を採用。Zを-4000〜1000に制限。3D設定またはZ軸回転のあるプロジェクトはPillowの逆射影変換で全映像をフレーム単位で合成し、FFV1中間映像をFFmpegで音声と合成、MP4/WebMへ変換。回転なしの2Dは従来経路。3D経路は標準イージングと区間別ベジェを各フレームで直接評価します。音声の動きは従来式。
+
+```sh
+python -m pip install Pillow
+python scripts/render_project.py render-project.tkie --media-dir media --output output.mp4
+```
+
+字幕は従来同様にフォント指定。制約: 平面素材の2.5Dであり、3Dモデル・照明・影・ピクセル単位の深度/交差判定は非対応。カメラ近接面を横切る素材はエラー停止。最大36,000フレーム（60fpsで10分）、8,847,360画素、同時16映像素材。CPU・一時ディスク負荷が大きくなる場合があります。ブラウザと画像補間、字幕ラスタライズ、動画のフレーム取得等は異なります。数式・粒子・PSD・グループ・各種FXは未対応。--check は全フレームの近接面や出力を検査するものではありません。
+
+検証: Linux上で同じ投影モジュール（アニメーション依存は線形の簡易スタブ）を実行し、恒等投影・Z拡大、画像のY回転10フレーム、動画X回転のFFV1中間生成を確認。リポジトリ全体の取得はネットワーク制限でできず、CLI全体・追加テスト・実ブラウザ・Pagesは未確認。
 
 ## v0.23.1: キーフレーム・アニメーション書き出し
 
