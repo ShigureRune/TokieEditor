@@ -150,3 +150,16 @@ test("pinch zoom limits and media trim keep source and time bounds",()=>{
  assert.ok(drag(initial,"right",-6000,0,o).length>=1/60);
  assert.ok(css.includes(".tlclip.mobileTrim .tlhandle"));assert.ok(html.includes('scroller.setPointerCapture(e.pointerId)'));
 });
+
+test("timeline slider zoom anchors the red playhead and recovers offscreen position",()=>{
+ const start=html.indexOf("function playheadZoomOffset("),end=html.indexOf('by("tlZoom").oninput',start);
+ const zoom=new Function(html.slice(start,end)+";return playheadZoomOffset;")();
+ assert.equal(zoom(10,60,120,500,300),1100); // visible X=100 remains X=100
+ assert.equal(zoom(10,120,60,1100,300),500);
+ assert.equal(zoom(10,60,120,0,300),1050); // playhead offscreen right
+ assert.equal(zoom(10,60,120,900,300),1050); // playhead offscreen left
+ assert.equal(zoom(0,60,120,0,300),0);
+ assert.equal(zoom(1,60,12,0,300),0); // left boundary
+ assert.ok(html.includes("playheadZoomOffset(position,px,next,scroller.scrollLeft,scroller.clientWidth-labelW)"));
+ assert.ok(html.includes("pinch.time*px-localX(m.x)"));
+});
