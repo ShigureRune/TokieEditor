@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.27.0 — Performance Update**
+**v0.27.1 — Preview Frame Pacing**
 
 時間を描き、映像を創る。
 
@@ -13,6 +13,8 @@
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
 
 ## Windows / Linux デスクトップ実行ファイル
+
+開発中の小規模更新はmain・Web版へ随時反映し、デスクトップ版の公開Releaseは複数の変更をまとめて作成します。PRのCI検証は維持します。タグはまとめて公開する時点で作成します。
 
 GitHub Actions の「Build desktop app」を手動実行するか、`v*` タグを push すると、Windows 用 `TokieEditor.exe` と Linux 用 `TokieEditor` を別々にビルドします。成果物は Actions の実行ページからダウンロードできます。Linux 版は実行権限を付けて起動してください。初回起動時にローカル編集画面をブラウザで開きます。終了するときは実行ウィンドウを閉じます。
 
@@ -34,6 +36,10 @@ Linux のゆっくり音声は公式 Linux SDK の共有ライブラリを引数
 ```
 
 手元でビルドする場合は Python 3.9 以上を用意し、`python -m pip install pyinstaller -r scripts/requirements-desktop.txt` の後にリポジトリのルートで `pyinstaller --clean tokieeditor.spec` を実行します。Windows 用 `.exe` は Windows 上、Linux 用実行ファイルは Linux 上でビルドします。
+
+## v0.27.1: プレビュー描画頻度・診断改善
+
+ヘルプの「パフォーマンス・省電力」で通常・30fps目安・15fps目安の本編プレビュー描画頻度を選択し、ブラウザに保存できます。再生時の描画・タイムラインUI更新を間引きますが、経過時間による再生位置の進行、停止・終端・手動操作の更新、プロジェクトFPS、オフライン書き出しは従来通りです。診断画面から再生・停止も可能。メディアデコーダのFPSやOSのCPU/GPU使用率を直接制限する機能ではなく、効果は実機で要検証です。
 
 ## v0.27.0: 軽量化・省電力（第1段階）
 

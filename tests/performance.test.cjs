@@ -23,3 +23,15 @@ test("network polling stops when hidden and manager avoids overlapping requests"
  assert.ok(html.includes('if(!localBridge||managerPolling)return'));
  assert.ok(html.includes('finally{managerPolling=false;}'));
 });
+
+test("preview frame pacing skips excess calls without slowing the playback clock",()=>{
+ const src=html.slice(html.indexOf("function previewFrameAt("),html.indexOf("function tick(now)"));
+ const pace=new Function(src+";return previewFrameAt;")();
+ assert.equal(pace(16,0,0),16);assert.equal(pace(16,0,30),null);
+ for(const rate of [15,30]){let last=0,count=0;for(let i=1;i<=120;i++){const now=i*1000/120,next=pace(now,last,rate);if(next!==null){last=next;count++;}}assert.ok(count>=rate-1&&count<=rate+1);}
+ assert.ok(html.includes("position+=Math.max(0,(now-last)/1000);last=now;"));
+ assert.ok(html.includes("if(ended||next!==null)"));
+ assert.ok(html.includes("if(wasPlaying)updateHead()"));
+ assert.ok(html.includes('id="wsPerfRate"'));assert.ok(html.includes('id="wsPerfPlayback"'));
+ assert.ok(html.includes("stopClock();position=at;show();"));
+});
