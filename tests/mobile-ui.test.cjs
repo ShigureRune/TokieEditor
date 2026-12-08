@@ -82,7 +82,7 @@ test("mobile context actions retain shared handlers and all editing modes",()=>{
  assert.ok(html.includes('mobileQuickRefresh();'));assert.ok(html.includes('localStorage.setItem(storageKey,JSON.stringify(saved))'));
  assert.ok(html.includes('for(const b of [settings,splitButton,duplicateButton,deleteButton])b.hidden=!on'));
  assert.ok(html.includes('["mobMulti","複数選択"]'));assert.ok(html.includes('["mobMove","移動・伸縮"]'));
- assert.ok(css.includes(".wsPortrait #wsMobileBar>[hidden]"));assert.ok(css.includes(".wsPortrait.mobHasQuick .inspector"));
+ assert.ok(css.includes(".wsPortrait #wsMobileBar>[hidden]"));assert.ok(css.includes(".wsPortrait .tlTools .mobQuickRow:not([hidden])"));
 });
 
 function gestureHelpers(){
@@ -172,4 +172,16 @@ test("square mobile and desktop workspace preserve artwork and slider knobs",()=
  }
  assert.ok(desktop.includes(".wsClassicTitle img.wsLogo"));assert.ok(desktop.includes("border-radius:50%"));
  assert.ok(html.includes("border-radius:.025em")); // rendered subtitle decoration is not UI
+});
+
+test("mobile action row and configurable shortcuts live above the timeline, not at body bottom",()=>{
+ assert.ok(html.includes('timelineTools.after(bar)'));
+ assert.ok(html.includes('document.querySelector(".tlbar.tlTools").prepend(quick)'));
+ assert.ok(!html.includes('document.body.append(bar)'));
+ assert.ok(!html.includes('bar.append(quick)'));
+ assert.ok(!css.includes("mobHasQuick"));
+ assert.ok(css.includes("padding-bottom:env(safe-area-inset-bottom)"));
+ assert.ok(css.includes("bottom:env(safe-area-inset-bottom)"));
+ assert.ok(css.includes(".wsMobileOnly{display:none!important}"));
+ assert.ok(css.includes(".wsPortrait .tlTools .mobQuickRow[hidden]"));
 });
