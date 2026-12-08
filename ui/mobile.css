@@ -27,10 +27,10 @@
  .wsPortrait .tlbar.tlTools{min-height:48px;padding:2px 4px;gap:4px;overflow-x:auto;scrollbar-width:none}.wsPortrait .tlGroup{height:44px;min-height:44px;flex:none;padding:0 3px}
  .wsPortrait .wsToolLabel{display:none}.wsPortrait .tlIcon,.wsPortrait .tlToggle{width:44px;height:44px;min-height:44px}.wsPortrait .tlIcon svg{width:20px;height:20px}
  .wsPortrait .tlToggle span{width:40px;height:40px}.wsPortrait .tlGroup>button:not(.tlIcon){height:44px;min-height:44px;font-size:13px}.wsPortrait .tlTools input[type=range]{width:84px;height:40px}
- .wsPortrait .tlscroll{touch-action:pan-x pan-y;overscroll-behavior:contain;min-height:0;min-width:0;width:100%;max-width:100%;overflow:auto}
+ .wsPortrait .tlscroll{touch-action:none;overscroll-behavior:contain;min-height:0;min-width:0;width:100%;max-width:100%;overflow:auto}
  .wsPortrait .tlrow{height:48px}.wsPortrait .tlruler{height:36px}.wsPortrait .tlrow .tllabel{justify-content:center;padding:0 4px;gap:2px}.wsPortrait .tlrow .tllabel>span:not(.wsTrackCount){display:none}.wsPortrait .wsTrackCount{display:none}.wsPortrait .wsTrackNo{font-size:14px}.wsPortrait .tlruler .tllabel{font-size:10px;overflow:hidden;padding:4px}
- .wsPortrait .tllane{touch-action:pan-x pan-y}.wsPortrait .tlruler .tllane{touch-action:none}
- .wsPortrait .tlclip{height:42px;top:3px;font-size:13px;touch-action:pan-x pan-y;padding:4px 8px;cursor:pointer}.wsPortrait .wsClipLabel small{display:none}.wsPortrait .wsClipLabel svg{width:16px;height:16px}
+ .wsPortrait .tllane{touch-action:none}.wsPortrait .tlruler .tllane{touch-action:none}
+ .wsPortrait .tlclip{height:42px;top:3px;font-size:13px;touch-action:none;padding:4px 8px;cursor:pointer}.wsPortrait .wsClipLabel small{display:none}.wsPortrait .wsClipLabel svg{width:16px;height:16px}
  .wsPortrait .tlhandle{width:14px;visibility:hidden}.wsPortrait[data-mobile-mode="edit"] .tlclip{touch-action:none;cursor:grab;padding-inline:16px}.wsPortrait[data-mobile-mode="edit"] .tlhandle{visibility:visible;background:#ffffff24}
  .wsPortrait .tlfooter{padding:3px 8px;font-size:11px;min-height:22px}.wsPortrait #ymInfo{display:none}
  .wsPortrait #wsMobileBar{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;background:#202226;border-top:1px solid #404650;flex:none;padding:4px 3px calc(4px + env(safe-area-inset-bottom))}
@@ -95,3 +95,12 @@
 /* Commands in these groups are reachable from the bottom bar or its two-tap menu.
    Keep timeline zoom, snap, and transport available without opening a dialog. */
 .wsPortrait .tlTools .tlGroup:has(#wsUndo),.wsPortrait .tlTools .tlGroup:has(#tlText),.wsPortrait .tlTools .tlGroup:has(#tlGroupMake),.wsPortrait .tlTools .tlGroup:has(#tlCopy){display:none}
+
+/* Gesture ownership: the timeline handles one-finger panning and two-finger zoom.
+   Limit touch interception to the timeline; dialogs and other panels scroll normally. */
+.wsPortrait .tlscroll,.wsPortrait .tlstage,.wsPortrait .tlrow,.wsPortrait .tlruler,.wsPortrait .tllane,.wsPortrait .tlclip,.wsPortrait .tllabel{touch-action:none;-webkit-user-select:none;user-select:none}
+.wsPortrait .tlclip{-webkit-touch-callout:none}
+.wsPortrait:not([data-mobile-mode="multi"]) .tlclip.mobileTrim .tlhandle{visibility:visible;width:min(14px,35%);background:#ffffff38}
+.wsPortrait:not([data-mobile-mode="multi"]) .tlclip.mobileTrim{padding-inline:14px}
+.wsPortrait .tlclip.dragging{outline:2px solid #a8c9ff;outline-offset:-2px;z-index:5;opacity:.9}
+.wsPortrait[data-mobile-mode="multi"] .tlclip .tlhandle{visibility:hidden}
