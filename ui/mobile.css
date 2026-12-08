@@ -2,7 +2,7 @@
 .wsMobileOnly{display:none!important}
 /* Auto or manual portrait layout (max-width:700px and orientation:portrait by default). */
  html.wsPortraitRoot{--ws-mobile-title-height:calc(42px + env(safe-area-inset-top, 0px));min-width:0;width:100%;max-width:100%;height:100%;overflow:hidden;font-size:14px;background:#1b1d21;overscroll-behavior:none}
- body.wsPortrait{min-width:0;min-height:0;width:100%;height:100dvh;max-height:100dvh;overflow:hidden;padding-top:var(--ws-mobile-title-height);padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);background:#1b1d21;overscroll-behavior:none}
+ body.wsPortrait{min-width:0;min-height:0;width:100%;height:100dvh;max-height:100dvh;overflow:hidden;padding-top:var(--ws-mobile-title-height);padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);padding-bottom:env(safe-area-inset-bottom);background:#1b1d21;overscroll-behavior:none}
  /* A full-width opaque fixed header allows WebKit to extend a solid color into the status bar. Reserve its height in the body to avoid overlap. */
  .wsPortrait .titlebar.wsClassicTitle{position:fixed;top:0;left:0;right:0;z-index:20;box-sizing:border-box;height:var(--ws-mobile-title-height);min-height:var(--ws-mobile-title-height);max-height:var(--ws-mobile-title-height);padding:env(safe-area-inset-top, 0px) calc(10px + env(safe-area-inset-right, 0px)) 0 calc(10px + env(safe-area-inset-left, 0px));gap:5px;background:#1b1d21;color:#eee;border-color:#34373d;opacity:1;backdrop-filter:none;-webkit-backdrop-filter:none;filter:none}
  .wsPortrait .wsClassicTitle .brand{font-size:14px}.wsPortrait .wsClassicTitle .wsProjectTitle{color:#c0c7d2;font-size:12px}.wsPortrait .wsClassicTitle .version{display:none}
@@ -33,13 +33,13 @@
  .wsPortrait .tlclip{height:42px;top:3px;font-size:13px;touch-action:none;padding:4px 8px;cursor:pointer}.wsPortrait .wsClipLabel small{display:none}.wsPortrait .wsClipLabel svg{width:16px;height:16px}
  .wsPortrait .tlhandle{width:14px;visibility:hidden}.wsPortrait[data-mobile-mode="edit"] .tlclip{touch-action:none;cursor:grab;padding-inline:16px}.wsPortrait[data-mobile-mode="edit"] .tlhandle{visibility:visible;background:#ffffff24}
  .wsPortrait .tlfooter{padding:3px 8px;font-size:11px;min-height:22px}.wsPortrait #ymInfo{display:none}
- .wsPortrait #wsMobileBar{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;background:#202226;border-top:1px solid #404650;flex:none;padding:4px 3px calc(4px + env(safe-area-inset-bottom))}
- .wsPortrait #wsMobileBar button{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:1px;min-width:0;min-height:52px;padding:3px 0;font-size:10px;border-radius:0;background:transparent;border:1px solid transparent;color:#d9dee8;white-space:nowrap}
+ .wsPortrait #wsMobileBar{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;background:#202226;border-bottom:1px solid #404650;flex:none;padding:2px 3px}
+ .wsPortrait #wsMobileBar button{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:1px;min-width:0;min-height:44px;padding:2px 0;font-size:10px;border-radius:0;background:transparent;border:1px solid transparent;color:#d9dee8;white-space:nowrap}
  .wsPortrait #wsMobileBar strong{font-size:21px;font-weight:500;line-height:23px}.wsPortrait #wsMobileBar button[aria-pressed=true]{background:#334c69;border-color:#7193ba;color:white}
  .wsPortrait #wsMobileShade:not([hidden]){display:block!important;position:fixed;inset:0;z-index:29;background:#0008;border:none;border-radius:0;width:100%;height:100%;padding:0}
- .wsPortrait .inspector,.wsPortrait .wsMediaDock{display:none!important;position:fixed;left:0;right:0;bottom:calc(60px + env(safe-area-inset-bottom));height:min(72dvh,620px);max-height:calc(100dvh - 110px - env(safe-area-inset-top) - env(safe-area-inset-bottom));min-height:0;width:100%;z-index:30;border:1px solid #4a505c;border-radius:0;background:#1b1d21;box-shadow:0 -12px 36px #0008;overflow:hidden}
+ .wsPortrait .inspector,.wsPortrait .wsMediaDock{display:none!important;position:fixed;left:0;right:0;bottom:env(safe-area-inset-bottom);height:min(72dvh,620px);max-height:calc(100dvh - 50px - env(safe-area-inset-top) - env(safe-area-inset-bottom));min-height:0;width:100%;z-index:30;border:1px solid #4a505c;border-radius:0;background:#1b1d21;box-shadow:0 -12px 36px #0008;overflow:hidden}
  .wsPortrait[data-mobile-panel="settings"] .inspector,.wsPortrait[data-mobile-panel="assets"] .wsMediaDock{display:flex!important}
- .wsPortrait #wsMobileBar{position:relative;z-index:31}.wsPortrait .wsMobileClose{display:inline-flex!important;align-items:center;justify-content:center;min-height:44px;font-size:14px;padding:4px 12px;margin-left:6px}
+ .wsPortrait #wsMobileBar{position:relative}.wsPortrait .wsMobileClose{display:inline-flex!important;align-items:center;justify-content:center;min-height:44px;font-size:14px;padding:4px 12px;margin-left:6px}
  .wsPortrait .ipHead,.wsPortrait .wsDockHead{height:50px;min-height:50px}.wsPortrait .ipHead strong,.wsPortrait .wsDockHead strong{font-size:15px}
  .wsPortrait .ipBody,.wsPortrait .wsAssetList{overscroll-behavior:contain;min-height:0}.wsPortrait .wsInspectorTabs button{min-height:44px;font-size:14px;padding:5px 12px}
  .wsPortrait .ipGroup summary{padding:12px;font-size:14px}.wsPortrait .ipGrid{gap:10px;padding:10px}.wsPortrait .ipField{font-size:13px}
@@ -75,13 +75,13 @@
 .wsPortrait .tokieAnalysis h3{font-size:16px}
 
 /* Contextual actions and user-configurable quick access (phone layout only). */
-.wsPortrait #wsMobileBar>[hidden],.wsPortrait #wsMobileBar .mobQuickRow[hidden]{display:none!important}
-.wsPortrait #wsMobileBar .mobQuickRow{display:grid;grid-column:1/-1;min-width:0;gap:2px;border-top:1px solid #404650;padding-top:2px}
-.wsPortrait #wsMobileBar .mobQuickRow button{min-height:44px;max-height:44px;font-size:10px;overflow:hidden}
-.wsPortrait #wsMobileBar .mobQuickRow strong{font-size:17px;line-height:19px}
+.wsPortrait #wsMobileBar>[hidden],.wsPortrait .tlTools .mobQuickRow[hidden]{display:none!important}
+.wsPortrait .tlTools .mobQuickRow:not([hidden]){display:flex!important;flex:none;gap:2px;align-items:center;border-right:1px solid #404650;padding-right:4px}
+.wsPortrait .tlTools .mobQuickRow button{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:none;min-width:44px;min-height:44px;padding:2px 4px;font-size:10px;white-space:nowrap;background:transparent;border:1px solid transparent;border-radius:0}
+.wsPortrait .tlTools .mobQuickRow strong{font-size:17px;line-height:19px;font-weight:500}
+.wsPortrait .tlTools .mobQuickRow button:disabled{opacity:.38}
 .wsPortrait #wsMobileBar button:disabled{opacity:.38}
 .wsPortrait #wsMobileBar #mobDelete{color:#ffa1a1}
-.wsPortrait.mobHasQuick .inspector,.wsPortrait.mobHasQuick .wsMediaDock{bottom:calc(108px + env(safe-area-inset-bottom));max-height:calc(100dvh - 158px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
 .wsPortrait #mobMoreDialog,.wsPortrait #mobShortcutDialog{width:min(480px,calc(100vw - 16px))}
 .wsPortrait .mobMoreBody{display:grid;gap:12px}
 .wsPortrait .mobMoreBody h3{font-size:13px;color:#aab4c2;margin:0 0 6px}
@@ -92,7 +92,7 @@
 .wsPortrait .mobShortcutChoices{display:grid;gap:4px}
 .wsPortrait .mobShortcutChoices label{display:flex;align-items:center;gap:10px;min-height:44px;padding:5px 9px;background:#292e37;border-radius:0}
 .wsPortrait .mobShortcutChoices input{width:20px;height:20px;flex:none}
-/* Commands in these groups are reachable from the bottom bar or its two-tap menu.
+/* Commands in these groups are reachable from the timeline action bar or its two-tap menu.
    Keep timeline zoom, snap, and transport available without opening a dialog. */
 .wsPortrait .tlTools .tlGroup:has(#wsUndo),.wsPortrait .tlTools .tlGroup:has(#tlText),.wsPortrait .tlTools .tlGroup:has(#tlGroupMake),.wsPortrait .tlTools .tlGroup:has(#tlCopy){display:none}
 
@@ -104,3 +104,6 @@
 .wsPortrait:not([data-mobile-mode="multi"]) .tlclip.mobileTrim{padding-inline:14px}
 .wsPortrait .tlclip.dragging{outline:2px solid #a8c9ff;outline-offset:-2px;z-index:5;opacity:.9}
 .wsPortrait[data-mobile-mode="multi"] .tlclip .tlhandle{visibility:hidden}
+
+/* The shortcuts share the existing horizontal toolbar; the contextual row sits above the ruler. */
+.wsPortrait .tlTools .mobQuickRow{max-width:none}
