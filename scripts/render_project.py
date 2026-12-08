@@ -139,7 +139,7 @@ def requires_planes(items):
 
 def plan(project, directory, font=None, bold_font=None, spatial_video=None, preflight=False):
     w,h,rate,duration,zoom,items=project
-    planes=requires_planes(items)
+    planes=spatial_video is not None or requires_planes(items)
     if planes and spatial_video is None and not preflight:raise ValueError("3D intermediate required")
     if planes:
         from spatial_render import render_planes

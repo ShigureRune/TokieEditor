@@ -1,0 +1,28 @@
+import tempfile
+import unittest
+from pathlib import Path
+import sys
+sys.path.insert(0,str(Path(__file__).resolve().parent.parent/"scripts"))
+import render_browser as b
+
+class BrowserTests(unittest.TestCase):
+    def test_local_only(self):
+        self.assertIsNotNone(b.local_static("/index.html"))
+        self.assertIsNone(b.local_static("/scripts/render_browser.py"))
+        self.assertIsNone(b.local_static("/%2e%2e/README.md"))
+        with tempfile.TemporaryDirectory() as t:
+            d=Path(t);(d/"img.png").write_bytes(b"test")
+            doc={"assets":[{"id":1,"name":"img.png"}],"items":[]}
+            self.assertEqual(b.media_paths(doc,d)[1],d/"img.png")
+            doc["assets"][0]["name"]="../img.png"
+            with self.assertRaises(ValueError):b.media_paths(doc,d)
+    def test_particle_audio_projection(self):
+        with tempfile.TemporaryDirectory() as t:
+            d=Path(t)
+            doc={"schema":"tokie-project/1","width":160,"height":90,"fps":10,"assets":[],"items":[{"id":1,"kind":"particle","start":0,"length":1,"layer":0,"props":{"visible":True},"animation":{},"effects":{},"particle":{"type":"snow"}}]}
+            project=b.audio_project(doc,d,d,10)
+            self.assertEqual(project[3],1)
+            self.assertEqual(project[-1],[])
+            self.assertEqual(doc["items"][0]["kind"],"particle")
+
+if __name__=="__main__":unittest.main()

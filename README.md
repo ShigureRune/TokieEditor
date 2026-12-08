@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.23.3 — Effects Video Export**
+**v0.23.4 — Browser Frame Export**
 
 時間を描き、映像を創る。
 
@@ -11,6 +11,20 @@
 - 現行開発: `main`
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/TokieEditor/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
+
+## v0.23.4: プレビュー共通フレーム書き出し（粒子・燃焼・PSD）
+
+新しい `scripts/render_browser.py` はローカルの時描HTMLをPlaywright/Chromiumで開き、通常プレビューの描画処理（粒子、燃焼・灰化、クリッピング、PSDレイヤー、字幕効果、XYZ回転・キーフレーム等）をフレームごとに呼び出してPNGをFFmpegへ渡す方式。静止画・動画・字幕・粒子が同じプレビュー上で合成される。既存のFFmpeg/Pillow方式も維持。ファイル→動画書き出しのレンダラー選択でCLIを切り替え可能。
+
+```sh
+python -m pip install playwright Pillow
+python -m playwright install chromium
+python scripts/render_browser.py render-project.tkie --media-dir media --output output.mp4
+```
+
+PSD使用時は既存エディタと同じ ag-psd 30.2.0 の dist/bundle.js を利用者が用意し、`--ag-psd /path/bundle.js` を指定。PSDの保存済みメタ情報・SHA-256を検証し、既存デコーダが警告するマスク・特殊合成等は停止。外部通信は遮断し、ローカルファイルと明示指定されたライブラリだけをブラウザへ提供する。フォントはChromium環境にインストールされたもの（未インストール時は既存のフォールバック）。特殊動画コーデックはChromiumの対応に依存。音声は従来FFmpeg経路（音量キーフレーム・EQ・コンプレッサー・フェード等）で、パン・数式音量・音声付きグループはエラー。粒子の個数やZ順は既存プレビュー制約に従う。
+
+最大100素材/100アイテム、36,000フレーム、8,847,360画素、素材単体256MiB・合計512MiB。ブラウザでフレームキャプチャしFFV1中間映像を作るため時間・ディスク負荷が大きい。Windows/Codex/Linux優先。スマホ直接書き出しではない。追加Pythonテストおよび実プロジェクトの統合検証は未実施。GUI直接エンコードは次工程。
 
 ## v0.23.3: エフェクト書き出し
 
