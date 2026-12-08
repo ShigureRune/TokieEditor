@@ -1,0 +1,207 @@
+"""Tokie offline renderer v0.23.0: conservative 2D subset; no network or shell."""
+import argparse
+import json
+import math
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+def number(v, lo, hi, label):
+    if type(v) not in (int, float) or not math.isfinite(v) or not lo <= v <= hi:
+        raise ValueError(label)
+    return v
+
+def f(v):
+    return format(v, ".9f").rstrip("0").rstrip(".") or "0"
+
+def load_project(doc, root, width=None, height=None, fps=None):
+    if doc.get("schema") != "tokie-project/1":
+        raise ValueError("unsupported project schema")
+    pw, ph = (number(doc[k], 2, 4096, k) for k in ("width", "height"))
+    w, h = pw if width is None else width, ph if height is None else height
+    if any(type(x) is not int or not 2 <= x <= 4096 or x % 2 for x in (w,h)) or w*ph != h*pw:
+        raise ValueError("output must have even dimensions and project aspect ratio")
+    rate = number(fps if fps is not None else doc["fps"], 1, 120, "FPS")
+    assets, seen, items = {}, set(), []
+    if len(doc["assets"]) > 1000 or len(doc["items"]) > 100:
+        raise ValueError("renderer limit: 100 items / 1000 assets")
+    root = root.resolve()
+    for a in doc["assets"]:
+        name = a["name"]
+        if type(a["id"]) is not int or a["id"] in seen or not isinstance(name,str) or not name or "/" in name or "\\" in name or name in (".",".."):
+            raise ValueError("invalid asset")
+        seen.add(a["id"])
+        path = (root/name).resolve()
+        if path.parent != root:
+            raise ValueError("asset outside media directory")
+        assets[a["id"]] = (a["kind"], path)
+    end = 0
+    for c in doc["items"]:
+        cid, k, p = c["id"], c["kind"], c["props"]
+        if type(cid) is not int or cid in seen:
+            raise ValueError("duplicate or invalid id")
+        seen.add(cid)
+        start = number(c["start"],0,14400,"start")
+        length = number(c["length"],1/240,14400,"length")
+        end = max(end,start+length)
+        if end > 14400:
+            raise ValueError("duration exceeds limit")
+        number(c["layer"],0,511,"layer")
+        if p.get("visible",True) is False:
+            continue
+        if k not in ("text","video","image","audio") or c.get("animation") or c.get("effects") or c.get("groupPath"):
+            raise ValueError(f"#{cid}: unsupported kind, animation, effect or group")
+        if any(p.get(key,0) != 0 for key in ("z","rotationX","rotationY","rotation","pan")):
+            raise ValueError(f"#{cid}: rotation, 3D or pan unsupported")
+        if k == "text" and (p.get("wrap") or p.get("italic") or p.get("underline") or p.get("strike") or p.get("letterSpacing",0)!=0 or p.get("lineHeight",100)!=100 or p.get("basePoint","CenterCenter")!="CenterCenter" or p.get("align","center")!="center"):
+            raise ValueError(f"#{cid}: unsupported subtitle formatting")
+        v = dict(c)
+        for key,lo,hi,d in [("x",-3840,3840,0),("y",-2160,2160,400 if k=="text" else 0),("scale",1,1000,100),("opacity",0,100,100),("volume",0,100,100),("fontSize",8,400,64),("strokeWidth",0,100,0)]:
+            v[key]=number(p.get(key,d),lo,hi,key)
+        v["muted"]=p.get("muted",False)
+        v["fadeIn"]=number(c.get("fadeIn",0),0,length,"fadeIn")
+        v["fadeOut"]=number(c.get("fadeOut",0),0,length,"fadeOut")
+        if v["fadeIn"]+v["fadeOut"]>length+1e-8:
+            raise ValueError(f"#{cid}: overlapping fades unsupported")
+        v["offset"]=number(c.get("offset",0),0,1e7,"offset")
+        if k!="text":
+            asset=assets.get(c.get("asset"))
+            if not asset or asset[0]!=k or not asset[1].is_file():
+                raise ValueError(f"#{cid}: missing or mismatched media")
+            extensions={"image":{".png",".jpg",".jpeg",".webp",".bmp"},"video":{".mp4",".mov",".m4v",".mkv",".webm",".avi"},"audio":{".wav",".mp3",".ogg",".m4a",".aac",".flac",".opus"}}
+            if asset[1].suffix.lower() not in extensions[k]:
+                raise ValueError(f"#{cid}: unsupported file extension")
+            v["path"]=asset[1]
+        else:
+            if not isinstance(c.get("text"),str) or len(c["text"])>5000 or "\x00" in c["text"]:
+                raise ValueError(f"#{cid}: invalid text")
+            for key in ("color","strokeColor"):
+                val=p.get(key,"#ffffff" if key=="color" else "#000000")
+                if len(val)!=7 or val[0]!="#" or any(ch not in "0123456789abcdefABCDEF" for ch in val[1:]):
+                    raise ValueError("invalid subtitle color")
+                v[key]=val
+        if k!="audio" and (w*v["scale"]/100>8192 or h*v["scale"]/100>8192):
+            raise ValueError(f"#{cid}: scaled canvas too large")
+        items.append(v)
+    if end<=0:
+        raise ValueError("empty project")
+    return w,h,rate,math.ceil(end*rate-1e-8)/rate,w/pw,sorted(items,key=lambda c:(c["layer"],c["id"]))
+
+def subtitle_png(c, directory, zoom, font, bold_font):
+    from PIL import Image, ImageDraw, ImageFont
+    path=bold_font if c["props"].get("bold",True) else font
+    if not path:
+        raise ValueError("subtitles require --font and/or --bold-font (matching chosen font)")
+    size=max(1,round(c["fontSize"]*c["scale"]/100*zoom))
+    stroke=round(c["strokeWidth"]*c["scale"]/100*zoom)
+    face=ImageFont.truetype(str(path),size)
+    canvas=Image.new("RGBA",(1,1))
+    draw=ImageDraw.Draw(canvas)
+    text=c["text"] or " "
+    bbox=draw.multiline_textbbox((0,0),text,font=face,stroke_width=stroke,align="center",spacing=0)
+    w,h=max(2,bbox[2]-bbox[0]+2),max(2,bbox[3]-bbox[1]+2)
+    if w>8192 or h>8192 or w*h>32000000:
+        raise ValueError("subtitle raster too large")
+    canvas=Image.new("RGBA",(w,h))
+    ImageDraw.Draw(canvas).multiline_text((1-bbox[0],1-bbox[1]),text,font=face,fill=c["color"],stroke_width=stroke,stroke_fill=c["strokeColor"],align="center",spacing=0)
+    out=directory/f"text-{c['id']}.png"
+    canvas.save(out)
+    return out
+
+def has_audio(path):
+    result=subprocess.run(["ffprobe","-v","error","-protocol_whitelist","file,pipe","-select_streams","a:0","-show_entries","stream=index","-of","csv=p=0",str(path)],check=True,capture_output=True,text=True,timeout=30)
+    return bool(result.stdout.strip())
+
+def plan(project, directory, font=None, bold_font=None):
+    w,h,rate,duration,zoom,items=project
+    args=["ffmpeg","-hide_banner","-nostdin","-v","error","-filter_complex_threads","1","-f","lavfi","-i",f"color=c=black:s={w}x{h}:r={f(rate)}:d={f(duration)}","-f","lavfi","-i","anullsrc=r=48000:cl=stereo"]
+    graph=["[0:v]format=rgba[base0]",f"[1:a]atrim=duration={f(duration)},asetpts=PTS-STARTPTS[a0]"]
+    idx=2; last="base0"; audio=["a0"]
+    for n,c in enumerate(items):
+        k=c["kind"]; start=c["start"]; length=c["length"]; end=start+length
+        if k=="text":
+            path=subtitle_png(c,directory,zoom,font,bold_font)
+        else:
+            path=c["path"]
+        if k in ("image","text"):
+            args+=["-loop","1","-framerate",f(rate),"-t",f(length),"-protocol_whitelist","file,pipe","-i",str(path)]
+        else:
+            args+=["-ss",f(c["offset"]),"-t",f(length),"-protocol_whitelist","file,pipe","-i",str(path)]
+        if k!="audio":
+            filters=[f"fps={f(rate)}",f"trim=duration={f(length)}","setpts=PTS-STARTPTS","format=rgba"]
+            if k!="text":
+                sw=max(2,round(w*c["scale"]/100));sh=max(2,round(h*c["scale"]/100))
+                filters+=[f"scale={sw}:{sh}:force_original_aspect_ratio=decrease","setsar=1"]
+            if c["opacity"]!=100:
+                filters += [f"colorchannelmixer=aa={f(c['opacity']/100)}"]
+            for key,typ,at in [("fadeIn","in",0),("fadeOut","out",length-c["fadeOut"])]:
+                if c[key]:
+                    filters += [f"fade=t={typ}:st={f(at)}:d={f(c[key])}:alpha=1"]
+            filters += [f"setpts=PTS+{f(start)}/TB"]
+            graph.append(f"[{idx}:v]"+",".join(filters)+f"[v{n}]")
+            x=f(w/2+c["x"]*zoom);y=f(h/2+c["y"]*zoom)
+            graph.append(f"[{last}][v{n}]overlay=x={x}-overlay_w/2:y={y}-overlay_h/2:enable='gte(t,{f(start)})*lt(t,{f(end)})':eof_action=pass:repeatlast=0:format=auto[base{n+1}]")
+            last=f"base{n+1}"
+        audio_available = has_audio(path) if k in ("audio","video") else False
+        if k=="audio" and not audio_available:
+            raise ValueError(f"#{c['id']}: audio stream missing")
+        if k in ("audio","video") and not c["muted"] and c["volume"]>0 and audio_available:
+            af=[f"atrim=duration={f(length)}","asetpts=PTS-STARTPTS","aformat=sample_rates=48000:channel_layouts=stereo",f"volume={f(c['volume']/100)}"]
+            if c["fadeIn"]:
+                af+=[f"afade=t=in:st=0:d={f(c['fadeIn'])}"]
+            if c["fadeOut"]:
+                af+=[f"afade=t=out:st={f(length-c['fadeOut'])}:d={f(c['fadeOut'])}"]
+            if k=="video":
+                # Preview plays only the highest active image/video's audio.
+                for above in items[n+1:]:
+                    if above["kind"] not in ("image","video"):continue
+                    lo=max(start,above["start"]);hi=min(end,above["start"]+above["length"])
+                    if hi>lo:
+                        af+=[f"volume=0:enable='gte(t,{f(lo-start)})*lt(t,{f(hi-start)})'"]
+            af += [f"adelay={round(start*48000)}S:all=1"]
+            graph.append(f"[{idx}:a]"+",".join(af)+f"[a{n+1}]")
+            audio.append(f"a{n+1}")
+        idx+=1
+    graph.append(f"[{last}]format=yuv420p[vout]")
+    graph.append("".join(f"[{a}]" for a in audio)+f"amix=inputs={len(audio)}:duration=first:normalize=0,atrim=duration={f(duration)}[aout]")
+    return args+["-filter_complex",";".join(graph),"-map","[vout]","-map","[aout]","-t",f(duration)]
+
+def render(project, output, font=None, bold_font=None):
+    output=output.resolve()
+    if output.exists() or output.suffix.lower() not in (".mp4",".webm"):
+        raise ValueError("choose a new .mp4 or .webm output")
+    if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        raise ValueError("FFmpeg and ffprobe must be installed")
+    codec=["-c:v","libx264","-preset","medium","-crf","20","-c:a","aac","-b:a","192k","-movflags","+faststart"] if output.suffix.lower()==".mp4" else ["-c:v","libvpx-vp9","-crf","30","-b:v","0","-c:a","libopus","-b:a","128k"]
+    # Stage inside destination directory; never overwrite the user's existing output.
+    with tempfile.TemporaryDirectory(prefix="tokie-render-",dir=output.parent) as tmp:
+        directory=Path(tmp)
+        stage=directory/("video"+output.suffix)
+        subprocess.run(plan(project,directory,font,bold_font)+codec+["-n",str(stage)],check=True)
+        with output.open("xb") as dst, stage.open("rb") as src:
+            shutil.copyfileobj(src,dst)
+    return output
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("project",type=Path)
+    p.add_argument("--media-dir",type=Path,required=True)
+    p.add_argument("--output",type=Path,required=True)
+    p.add_argument("--width",type=int);p.add_argument("--height",type=int);p.add_argument("--fps",type=float)
+    p.add_argument("--font",type=Path);p.add_argument("--bold-font",type=Path)
+    p.add_argument("--check",action="store_true")
+    a=p.parse_args()
+    try:
+        if a.project.stat().st_size>32*1024*1024:raise ValueError("project too large")
+        doc=json.loads(a.project.read_text(encoding="utf-8-sig"))
+        project=load_project(doc,a.media_dir,a.width,a.height,a.fps)
+        if a.check:
+            with tempfile.TemporaryDirectory() as d:plan(project,Path(d),a.font,a.bold_font)
+            print("preflight OK")
+        else:print(render(project,a.output,a.font,a.bold_font))
+    except (ValueError,TypeError,KeyError,OSError,RuntimeError,ImportError,subprocess.SubprocessError) as exc:
+        p.exit(1,f"render failed: {exc}\n")
+
+if __name__=="__main__":
+    main()
