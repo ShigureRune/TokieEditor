@@ -88,6 +88,33 @@ function visualFeature(rgba,width,height,previous=null){
  const mean=sum/n;
  return {rgb,mean,contrast:Math.sqrt(Math.max(0,sq/n-mean*mean)),warm:warm/Math.max(1,upper),texture:edges/(2*n),change:previous&&previous.length===rgb.length?diff/(3*n):null};
 }
+/* Independent measurable signals, not semantic importance. Null denotes missing evidence.
+ * Reuse existing audio frames and representative video samples; no additional decode.
+ */
+function activityWindows(frames,samples,source){
+ const length=source.length,origin=source.start;
+ if(!Number.isFinite(length)||length<=0||length>3600||!Number.isFinite(origin))throw Error("解析範囲が不正");
+ const step=Math.max(2,length/240,...samples.map(f=>Math.max(0,f.end-f.start)));
+ const count=Math.min(240,Math.ceil(length/step)),keys=["motion","detail","sound"];
+ const bins=Array.from({length:count},(_,i)=>({start:i*step,end:i===count-1?length:Math.min(length,(i+1)*step),sum:[0,0,0],weight:[0,0,0]}));
+ function add(f,k,value){
+  if(value===null||!Number.isFinite(value)||!Number.isFinite(f.start)||!Number.isFinite(f.end)||f.end<=f.start)return;
+  const a=Math.max(0,f.start),b=Math.min(length,f.end);if(b<=a)return;
+  for(let i=Math.min(count-1,Math.floor(a/step));i<count&&bins[i].start<b;i++){
+   const bin=bins[i],w=Math.max(0,Math.min(b,bin.end)-Math.max(a,bin.start));
+   bin.sum[k]+=clamp(value,0,100)*w;bin.weight[k]+=w;
+  }
+ }
+ for(const f of samples){add(f,0,f.change===null?null:f.change/.22*100);add(f,1,f.texture/.12*100);}
+ for(const f of frames)add(f,2,(f.db+60)/48*100);
+ return bins.map(bin=>{
+  const values=bin.sum.map((s,k)=>bin.weight[k]>0?Math.round(s/bin.weight[k]):null),available=values.filter(x=>x!==null);
+  return {start:origin+bin.start,end:origin+bin.end,...Object.fromEntries(keys.map((k,i)=>[k,values[i]])),score:available.length?Math.max(...available):null};
+ });
+}
+function highlightCandidates(windows,limit=12){
+ return windows.filter(w=>w.score!==null&&w.score>=60).slice().sort((a,b)=>b.score-a.score||a.start-b.start).slice(0,limit);
+}
 function visualGuards(samples,origin=0){
  const out=[];let run=null;
  function finish(){if(!run)return;if(run.end-run.start>=2-1e-8)out.push({start:origin+run.start,end:origin+run.end,type:"margin",reason:run.warm?"暖色の構図が持続する鑑賞候補（夕景など）":"安定した構図の鑑賞候補"});run=null;}
@@ -183,6 +210,6 @@ function plan(items,rows,{fps,nextId,maxTime=14400}){
  if(after.length>10000||id>Number.MAX_SAFE_INTEGER-100000||after.some(c=>c.start< -1e-8||c.start+c.length>maxTime+1e-8))throw Error("プロジェクト上限超過");
  return {items:after,cuts,removed:cuts.reduce((n,r)=>n+r.end-r.start,0),maxId:id};
 }
-return Object.freeze({names,defaults,settings,features,quietRuns,context,classify,visualFeature,visualGuards,editorial,assess,canCut,ranges,plan});
+return Object.freeze({names,defaults,settings,features,quietRuns,context,classify,visualFeature,visualGuards,activityWindows,highlightCandidates,editorial,assess,canCut,ranges,plan});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=PauseAnalysis;

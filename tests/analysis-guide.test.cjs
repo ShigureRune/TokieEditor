@@ -16,3 +16,12 @@ test("analysis selects only linked local audio/video and respects explicit file 
  const {analysisAssetChoices,analysisSelectedFile}=new Function("assets","by",src+";return {analysisAssetChoices,analysisSelectedFile};")(assets,id=>nodes[id]);
  assert.deepEqual(analysisAssetChoices().map(x=>x[0]),[1,2]);assert.equal(analysisSelectedFile(),direct);nodes.analysisAsset.value="2";assert.equal(analysisSelectedFile(),audio);nodes.analysisAsset.value="4";assert.equal(analysisSelectedFile(),undefined);
 });
+
+test("scene discovery combines evidence graph, ranked windows and editorial filtering without automatic cuts",()=>{
+ for(const id of ["pauseActivityGraph","pauseActivityMode","pauseActivityRows","pauseActivityInfo","pauseEditorialFilter"])assert.equal([...html.matchAll(new RegExp('\\bid="'+id+'"','g'))].length,1,id);
+ assert.ok(html.includes("<strong>見どころ・余韻検索</strong>"));
+ assert.ok(html.includes("activity:PauseAnalysis.activityWindows(frames,visualSamples,source)"));
+ assert.ok(html.includes("PauseAnalysis.highlightCandidates(windows)"));
+ assert.ok(html.includes('r.checked=r.type==="silence"&&PauseAnalysis.canCut(r)'));
+ assert.ok(html.includes('if(!confirm(plan.cuts.length+'));
+});
