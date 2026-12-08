@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.14.7 — Timeline Toolbar**
+**v0.14.8 — Custom UI Font**
 
 時間を描き、映像を創る。
 
@@ -11,6 +11,10 @@
 - 現行開発: `main`
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/TokieEditor/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
+
+## v0.14.8: UIフォントのカスタマイズ
+
+表示 → UIフォント設定（スマホはその他からもアクセス）で、任意の端末フォント名を指定するか、TTF・OTF・WOFF・WOFF2（32 MiB以下）を読み込んでUIに適用できます。対応ブラウザでは許可を得て端末フォント候補を一覧取得。未対応のiOS等では名前指定・ファイル選択を利用できます。設定と選択ファイルは専用IndexedDBに保存し、次回起動時に復元。外部送信なし。端末にないフォント・収録されていない文字は標準UIフォントへフォールバックします。標準に戻す操作あり。字幕描画・既存フォント登録・保存形式・コード欄等の等幅書体は維持。実ブラウザ・実機のフォント読み込みは未確認。
 
 ## v0.14.7: タイムライン上部に操作を集約
 
