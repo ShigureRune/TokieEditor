@@ -44,3 +44,30 @@ test("TCL move uses validated edit and resolution opens manual apply",()=>{
  const h=dispatchHarness();assert.equal(h.run("/move #12 10 2"),true);assert.deepEqual(h.calls[0],["edit",[{match:{id:12},set:{start:10,layer:2}}],true]);
  assert.equal(h.run("/resolution 1080 1920"),true);assert.equal(h.by("projectSizeWidth").value,"1080");assert.equal(h.by("projectSizeHeight").value,"1920");assert.ok(!h.calls.includes("projectSizeApply"));
 });
+
+function completionHarness(){
+ const nodes=new Map(),docEvents={};
+ function node(tag="div"){
+  return {tag,children:[],attrs:{},events:{},hidden:false,value:"",append(...v){this.children.push(...v);},replaceChildren(){this.children=[];},setAttribute(k,v){this.attrs[k]=v;},removeAttribute(k){delete this.attrs[k];},contains(t){return t===this||this.children.some(c=>c.contains(t));},addEventListener(k,f){this.events[k]=f;},focus(){this.events.focus?.();},setSelectionRange(a,b){this.range=[a,b];},scrollIntoView(){}};
+ }
+ const by=id=>{if(!nodes.has(id))nodes.set(id,Object.assign(node(),{id}));return nodes.get(id);};
+ const document={createElement:node,addEventListener(k,f){docEvents[k]=f;}};
+ const start=html.indexOf("function setupTokieSuggestions(){"),end=html.indexOf("\n/* The compact command line",start);
+ new Function("by","document","TokieCommands","tokieCommandItems",html.slice(start,end)+"\nsetupTokieSuggestions();")(by,document,api,()=>items);
+ const input=by("commandLineInput"),panel=by("commandSuggestions");
+ const event=(target,opts={})=>({target,button:0,preventDefault(){this.prevented=true;},stopImmediatePropagation(){this.stopped=true;},...opts});
+ function type(v){input.value=v;input.events.input();}
+ return {input,panel,docEvents,event,type};
+}
+test("TCL candidate survives touch blur before click and completes next argument",()=>{
+ const h=completionHarness();h.type("/an");const b=h.panel.children[0],e=h.event(b,{pointerType:"touch"});h.docEvents.pointerdown(e);b.onpointerdown(e);assert.ok(!e.prevented);
+ h.input.events.blur?.();h.docEvents.focusin(h.event(b));assert.ok(!h.panel.hidden);b.onclick();assert.equal(h.input.value,"/analysis ");assert.deepEqual(h.input.range,[10,10]);
+ const item=h.panel.children[1];item.onclick();assert.equal(h.input.value,"/analysis #12 ");
+});
+test("TCL mouse candidate click retains focus and outside click dismisses",()=>{
+ const h=completionHarness();h.type("/se");const b=h.panel.children[0],e=h.event(b,{pointerType:"mouse"});h.docEvents.pointerdown(e);b.onpointerdown(e);assert.ok(e.prevented);b.onclick();assert.equal(h.input.value,"/select ");
+ h.docEvents.pointerdown(h.event({}));assert.ok(h.panel.hidden);
+});
+test("TCL keyboard selection still fills command without submitting",()=>{
+ const h=completionHarness();h.type("/an");h.input.events.keydown(h.event(h.input,{key:"ArrowDown"}));const e=h.event(h.input,{key:"Enter"});h.input.events.keydown(e);assert.ok(e.prevented&&e.stopped);assert.equal(h.input.value,"/analysis ");
+});
