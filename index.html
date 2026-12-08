@@ -1274,7 +1274,7 @@ by("tlImageAdd").onclick=()=>pickMedia("image/*,.png,.jpg,.webp,.gif,.psd");
 function updateTools(){
  const c=find(),splitAt=frame(position);by("tlEffects").disabled=!!ymDocument||focusLocked()||position>=maxTime-1/fps;by("tlAudioAdd").disabled=!!ymDocument;
  by("tlCopy").disabled=!c;by("tlPaste").disabled=(!clipClipboard&&!groupClipboard)||position>=maxTime-1/fps;
- by("tlSplit").disabled=!c||groupSelection.size>1||GroupCore.locked(c)||c.kind==="unsupported"||Object.keys(c.ymAnim||{}).length>0||Object.keys(c.workspaceAnimation||{}).length>0||Object.keys(c.workspaceEffects||{}).length>0||splitAt<=c.start+1/fps/2||splitAt>=c.start+c.length-1/fps/2;
+ by("tlSplit").disabled=!c||groupSelection.size>1||GroupCore.locked(c)||c.kind==="unsupported"||Object.keys(c.ymAnim||{}).length>0||Object.keys(c.workspaceAnimation||{}).length>0||Object.keys(c.workspaceEffects||{}).some(k=>k!=="captionStyle")||splitAt<=c.start+1/fps/2||splitAt>=c.start+c.length-1/fps/2;
  by("srtSave").disabled=!clips.some(c=>c.kind==="text");by("ymLink").disabled=!clips.some(c=>c.asset&&!assets.get(c.asset)?.url);by("tlLayer").disabled=layerCount>=512;
  by("tlZoomValue").textContent=Math.round(px/60*100)+"%";refreshGroupTools();by("tlKeyframes").disabled=!keyframeEditable(c);mobileQuickRefresh();
 }
@@ -1292,7 +1292,7 @@ by("tlFiles").onchange=e=>{addFiles([...e.target.files],layer,position);e.target
 by("tlEffects").onclick=()=>addEmptyEffectItem();
 by("tlText").onclick=()=>{if(focusLocked())return;const val=prompt("追加するテキスト","字幕");if(val===null||!val.trim())return;stopClock();const c=add("text",val,null,position,5,layer);c.ymType="TextItem";c.ymNew=!!ymDocument;c.props=defaults("text");enter();render();show();};
 by("tlDelete").onclick=remove;
-by("tlDuplicate").onclick=()=>{const c=find();if(focusLocked())return;if(groupSelection.size>1){pasteGroupSelection(true);return;}if(!c||GroupCore.locked(c)||c.start+c.length>=maxTime)return;stopClock();const d=add(c.kind,c.text,c.asset,c.start+c.length,c.length,c.layer);d.offset=c.offset;d.props={...props(c)};d.ymAnim={...c.ymAnim};d.workspaceAnimation=effectCopy(c.workspaceAnimation||{});d.workspaceEffects=effectCopy(c.workspaceEffects||{});if(c.kind==="psd")d.psdLayers=effectCopy(c.psdLayers||{});if(c.kind==="particle")d.particle=particleSettings(c);d.name=c.name;d.ymType=c.ymType;d.ymPath=c.ymPath;render();show();};
+by("tlDuplicate").onclick=()=>{const c=find();if(focusLocked())return;if(groupSelection.size>1){pasteGroupSelection(true);return;}if(!c||GroupCore.locked(c)||c.start+c.length>=maxTime)return;stopClock();const d=add(c.kind,c.text,c.asset,c.start+c.length,c.length,c.layer);d.offset=c.offset;d.props={...props(c)};d.ymAnim={...c.ymAnim};d.workspaceAnimation=effectCopy(c.workspaceAnimation||{});d.workspaceEffects=effectCopy(c.workspaceEffects||{});if(c.characterId)d.characterId=c.characterId;if(c.portrait)d.portrait=effectCopy(c.portrait);if(c.kind==="psd")d.psdLayers=effectCopy(c.psdLayers||{});if(c.kind==="particle")d.particle=particleSettings(c);d.name=c.name;d.ymType=c.ymType;d.ymPath=c.ymPath;render();show();};
 by("tlPlay").onclick=toggle;by("tlStop").onclick=()=>{stopClock();setPosition(0);};by("tlSource").onclick=leave;
 // Keep the visible playhead at the same screen X; recover an off-screen playhead.
 function playheadZoomOffset(time,oldZoom,newZoom,scrollLeft,visibleWidth){
@@ -3815,7 +3815,7 @@ function runTokieCommand(source){
  if(name==="seek"){seek(TokieCommands.number(args[0],0,maxTime));note("再生位置: "+fmt(position));return true;}
  if(name==="split"){
   const c=target(),at=frame(TokieCommands.number(args[1],0,maxTime));
-  if(GroupCore.path(c).length||GroupCore.locked(c)||c.kind==="unsupported"||Object.keys(c.ymAnim||{}).length||Object.keys(c.workspaceAnimation||{}).length||Object.keys(c.workspaceEffects||{}).length||at<=c.start+1/fps/2||at>=c.start+c.length-1/fps/2)throw Error("グループ・アニメーション付き・未対応アイテム、または範囲外の分割には対応しません。");
+  if(GroupCore.path(c).length||GroupCore.locked(c)||c.kind==="unsupported"||Object.keys(c.ymAnim||{}).length||Object.keys(c.workspaceAnimation||{}).length||Object.keys(c.workspaceEffects||{}).some(k=>k!=="captionStyle")||at<=c.start+1/fps/2||at>=c.start+c.length-1/fps/2)throw Error("グループ・アニメーション付き・未対応アイテム、または範囲外の分割には対応しません。");
   if(!confirm("#"+c.id+" を "+fmt(at)+" で分割しますか？ 通常の分割は一括編集履歴の対象外です。"))return false;
   select(c,true);seek(at);if(by("tlSplit").disabled)throw Error("現在のアイテムは分割できません。");const before=clips.length;by("tlSplit").click();if(clips.length!==before+1)throw Error("分割できませんでした。");note("アイテムを分割しました。");return true;
  }
