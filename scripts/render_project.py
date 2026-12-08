@@ -1,4 +1,4 @@
-"""Tokie offline renderer v0.23.1: animated 2D subset; no network or shell."""
+"""Tokie offline renderer v0.23.2: animated 2D and planar 3D subset; no network or shell."""
 import argparse
 import json
 import math
@@ -54,16 +54,16 @@ def load_project(doc, root, width=None, height=None, fps=None):
             continue
         if k not in ("text","video","image","audio") or c.get("effects") or c.get("groupPath"):
             raise ValueError(f"#{cid}: unsupported kind, effect or group")
-        if any(p.get(key,0) != 0 for key in ("z","rotationX","rotationY","rotation","pan")):
-            raise ValueError(f"#{cid}: rotation, 3D or pan unsupported")
+        if p.get("pan",0)!=0:
+            raise ValueError(f"#{cid}: pan unsupported")
         if k == "text" and (p.get("wrap") or p.get("italic") or p.get("underline") or p.get("strike") or p.get("letterSpacing",0)!=0 or p.get("lineHeight",100)!=100 or p.get("basePoint","CenterCenter")!="CenterCenter" or p.get("align","center")!="center"):
             raise ValueError(f"#{cid}: unsupported subtitle formatting")
         v = dict(c)
-        for key,lo,hi,d in [("x",-3840,3840,0),("y",-2160,2160,400 if k=="text" else 0),("scale",1,1000,100),("opacity",0,100,100),("volume",0,100,100),("fontSize",8,400,64),("strokeWidth",0,100,0)]:
+        for key,lo,hi,d in [("x",-3840,3840,0),("y",-2160,2160,400 if k=="text" else 0),("z",-4000,1000,0),("rotationX",-360,360,0),("rotationY",-360,360,0),("rotation",-360,360,0),("scale",1,1000,100),("opacity",0,100,100),("volume",0,100,100),("fontSize",8,400,64),("strokeWidth",0,100,0)]:
             v[key]=number(p.get(key,d),lo,hi,key)
         tracks=c.get("animation",{})
         if not isinstance(tracks,dict):raise ValueError(f"#{cid}: invalid animation")
-        allowed={"volume"} if k=="audio" else {"x","y","scale","opacity"}|({"volume"} if k=="video" else set())
+        allowed={"volume"} if k=="audio" else {"x","y","z","rotationX","rotationY","rotation","scale","opacity"}|({"volume"} if k=="video" else set())
         try:
             for key,track in tracks.items():
                 if key not in allowed:raise ValueError("unsupported animation field: "+key)
@@ -131,13 +131,25 @@ def track_expr(c,key,time):
     track=c["tracks"].get(key)
     return expression(track,key,time,c["motionDuration"]) if track is not None else f(c[key])
 
-def plan(project, directory, font=None, bold_font=None):
+def requires_planes(items):
+    return any(c["kind"]!="audio" and any(c[k]!=0 or k in c["tracks"] for k in ("z","rotationX","rotationY","rotation")) for c in items)
+
+def plan(project, directory, font=None, bold_font=None, spatial_video=None, preflight=False):
     w,h,rate,duration,zoom,items=project
-    args=["ffmpeg","-hide_banner","-nostdin","-v","error","-filter_complex_threads","1","-f","lavfi","-i",f"color=c=black:s={w}x{h}:r={f(rate)}:d={f(duration)}","-f","lavfi","-i","anullsrc=r=48000:cl=stereo"]
+    planes=requires_planes(items)
+    if planes and spatial_video is None and not preflight:raise ValueError("3D intermediate required")
+    if planes:
+        from spatial_render import render_planes
+        if round(duration*rate)>36000 or w*h>4096*2160:raise ValueError("3D export limits exceeded")
+    base=["-i",str(spatial_video)] if spatial_video else ["-f","lavfi","-i",f"color=c=black:s={w}x{h}:r={f(rate)}:d={f(duration)}"]
+    args=["ffmpeg","-hide_banner","-nostdin","-v","error","-filter_complex_threads","1",*base,"-f","lavfi","-i","anullsrc=r=48000:cl=stereo"]
     graph=["[0:v]format=rgba[base0]",f"[1:a]atrim=duration={f(duration)},asetpts=PTS-STARTPTS[a0]"]
     idx=2; last="base0"; audio=["a0"]
     for n,c in enumerate(items):
         k=c["kind"]; start=c["start"]; length=c["length"]; end=start+length
+        if planes and k in ("image","text"):
+            if preflight and k=="text":subtitle_png({**c,"scale":100},directory,zoom,font,bold_font)
+            continue
         if k=="text":
             dynamic="scale" in c["tracks"]
             path=subtitle_png({**c,"scale":100} if dynamic else c,directory,zoom,font,bold_font)
@@ -152,7 +164,7 @@ def plan(project, directory, font=None, bold_font=None):
             args+=["-loop","1","-framerate",f(rate),"-t",f(length),"-protocol_whitelist","file,pipe","-i",str(path)]
         else:
             args+=["-ss",f(c["offset"]),"-t",f(length),"-protocol_whitelist","file,pipe","-i",str(path)]
-        if k!="audio":
+        if k!="audio" and not planes:
             filters=[f"fps={f(rate)}",f"trim=duration={f(length)}","setpts=PTS-STARTPTS","format=rgba"]
             if "scale" in c["tracks"]:
                 scale=track_expr(c,"scale","t")
@@ -215,7 +227,11 @@ def render(project, output, font=None, bold_font=None):
     with tempfile.TemporaryDirectory(prefix="tokie-render-",dir=output.parent) as tmp:
         directory=Path(tmp)
         stage=directory/("video"+output.suffix)
-        subprocess.run(plan(project,directory,font,bold_font)+codec+["-n",str(stage)],check=True)
+        spatial_video=None
+        if requires_planes(project[-1]):
+            from spatial_render import render_planes
+            spatial_video=render_planes(project,directory,subtitle_png,font,bold_font)
+        subprocess.run(plan(project,directory,font,bold_font,spatial_video)+codec+["-n",str(stage)],check=True)
         with output.open("xb") as dst, stage.open("rb") as src:
             shutil.copyfileobj(src,dst)
     return output
@@ -234,7 +250,7 @@ def main():
         doc=json.loads(a.project.read_text(encoding="utf-8-sig"))
         project=load_project(doc,a.media_dir,a.width,a.height,a.fps)
         if a.check:
-            with tempfile.TemporaryDirectory() as d:plan(project,Path(d),a.font,a.bold_font)
+            with tempfile.TemporaryDirectory() as d:plan(project,Path(d),a.font,a.bold_font,preflight=True)
             print("preflight OK")
         else:print(render(project,a.output,a.font,a.bold_font))
     except (ValueError,TypeError,KeyError,OSError,RuntimeError,ImportError,subprocess.SubprocessError) as exc:
