@@ -6,7 +6,8 @@ import json
 import mimetypes
 import subprocess
 import tempfile
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from render_jobs import JobManager, MAX_DOC, MAX_FILE
 from pathlib import Path
 from urllib.parse import urlsplit, unquote
 
@@ -49,7 +50,8 @@ def static_file(raw):
     allowed = allowed or (rel.split("/")[0] in {"engine", "ui", "assets", "presets"} and p.suffix in {".js", ".css", ".svg", ".png", ".json"})
     return p if allowed else None
 
-def serve(exe, presets, linux_voices=None, converter=None, dictionary=None):
+def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, render_options=None):
+    jobs=JobManager(render_options) if render_options is not None else None
     linux_voices = linux_voices or {}
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -69,6 +71,30 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None):
         def do_GET(self):
             if not self.allowed_host():
                 self.send_json(403, {"error": "host"})
+                return
+            if self.path == "/api/render/capabilities":
+                self.send_json(200,{"enabled":jobs is not None})
+                return
+            if self.path.startswith("/api/render/download/"):
+                if not jobs:
+                    self.send_json(403,{"error":"render disabled"});return
+                try:
+                    with jobs.lock:
+                        path=jobs.download(self.path.rsplit("/",1)[-1])
+                        with path.open("rb") as source:
+                            self.send_response(200)
+                            self.send_header("Content-Type","video/mp4" if path.suffix==".mp4" else "video/webm")
+                            self.send_header("Content-Disposition",'attachment; filename="'+path.name+'"')
+                            self.send_header("Content-Length",str(path.stat().st_size))
+                            self.send_header("Cache-Control","no-store")
+                            self.send_header("Referrer-Policy","no-referrer")
+                            self.end_headers()
+                            while True:
+                                chunk=source.read(1024*1024)
+                                if not chunk:break
+                                self.wfile.write(chunk)
+                except ValueError as exc:self.send_json(400,{"error":str(exc)})
+                except OSError:pass
                 return
             if self.path == "/api/voicevox/speakers":
                 try:
@@ -91,6 +117,8 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None):
                 typ += "; charset=utf-8"
             self.send_data(200, p.read_bytes(), typ)
         def do_POST(self):
+            if self.path.startswith("/api/render/"):
+                self.render_post();return
             if not self.allowed_host() or self.headers.get("Origin") != ORIGIN or self.path not in {"/api/yukkuri/synthesis", "/api/voicevox/synthesis"} or self.headers.get_content_type() != "application/json":
                 self.send_json(403, {"error": "origin or route"})
                 return
@@ -121,7 +149,29 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None):
                 self.send_json(502, {"error": "local speech engine synthesis failed"})
                 return
             self.send_data(200, data, "audio/wav")
-    server = HTTPServer((HOST, PORT), Handler)
+        def render_post(self):
+            if not jobs or not self.allowed_host() or self.headers.get("Origin")!=ORIGIN:
+                self.send_json(403,{"error":"render disabled or invalid origin"});return
+            try:
+                size=int(self.headers.get("Content-Length","0"))
+                route=self.path.split("/")
+                if len(route)==6 and route[3]=="upload":
+                    if self.headers.get_content_type()!="application/octet-stream" or not 0<size<=MAX_FILE:raise ValueError("invalid upload")
+                    self.connection.settimeout(60)
+                    result=jobs.upload(route[4],route[5],size,self.rfile)
+                else:
+                    if self.headers.get_content_type()!="application/json" or not 0<size<=MAX_DOC:raise ValueError("invalid request")
+                    self.connection.settimeout(60)
+                    payload=json.loads(self.rfile.read(size))
+                    if self.path=="/api/render/create":result=jobs.create(payload)
+                    elif isinstance(payload,dict) and set(payload)=={"token"} and self.path in ("/api/render/start","/api/render/status","/api/render/cancel","/api/render/discard"):
+                        action=self.path.rsplit("/",1)[-1]
+                        result=getattr(jobs,action)(payload["token"])
+                    else:raise ValueError("invalid render route")
+                self.send_json(200,result)
+            except (ValueError,TypeError,KeyError,OSError,RuntimeError) as exc:
+                self.send_json(400,{"error":str(exc)[:500]})
+    server = ThreadingHTTPServer((HOST, PORT), Handler)
     print(ORIGIN + "/")
     try:
         server.serve_forever()
@@ -129,6 +179,7 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None):
         pass
     finally:
         server.server_close()
+        if jobs:jobs.close()
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
@@ -139,6 +190,8 @@ if __name__ == "__main__":
     parser.add_argument("--f2", type=Path)
     parser.add_argument("--converter", type=Path)
     parser.add_argument("--dictionary", type=Path)
+    parser.add_argument("--render", action="store_true", help="enable local GUI render jobs")
+    for key in ("font","bold-font","ag-psd","chromium"):parser.add_argument("--"+key,type=Path)
     args = parser.parse_args()
     exe = args.aquestalk.resolve() if args.aquestalk else None
     if exe and (not exe.is_file() or exe.name.lower() != "aquestalkplayer.exe"):
@@ -152,4 +205,4 @@ if __name__ == "__main__":
         parser.error("converter and dictionary must be supplied together")
     if args.converter and (not args.converter.is_file() or not args.dictionary.is_dir()):
         parser.error("converter or dictionary not found")
-    serve(exe, {"reimu": args.reimu, "marisa": args.marisa}, linux_voices, args.converter, args.dictionary)
+    serve(exe, {"reimu": args.reimu, "marisa": args.marisa}, linux_voices, args.converter, args.dictionary, {k:getattr(args,k) for k in ("font","bold_font","ag_psd","chromium")} if args.render else None)

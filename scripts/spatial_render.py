@@ -1,5 +1,6 @@
 """CPU planar 3D compositor with the editor's CSS transform order."""
 import math
+import os
 import subprocess
 from PIL import Image
 from motion_render import intervals, ease, bezier
@@ -130,6 +131,7 @@ def render_planes(project,directory,subtitle_png,font=None,bold_font=None):
                 fade=min(clamp(local/c["fadeIn"],0,1) if c["fadeIn"] else 1,clamp((c["length"]-local)/c["fadeOut"],0,1) if c["fadeOut"] else 1)
                 paint(canvas,source,zoom,values,spatial(c),sample(c,"opacity",local)/100*fade)
             encoder.stdin.write(canvas.tobytes())
+            if os.environ.get("TOKIE_RENDER_PROGRESS")=="1" and (n%max(1,round(rate))==0 or n+1==count):print(f"frames {n+1}/{count}",flush=True)
         encoder.stdin.close();encoder.stdin=None
         if encoder.wait()!=0:raise RuntimeError("3D intermediate encoding failed")
     finally:
