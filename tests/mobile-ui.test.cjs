@@ -55,3 +55,16 @@ test("standalone phone detection with wide viewport and independent layout prefe
  assert.ok(html.includes('screen=win.screen'));
  assert.ok(html.includes('window.addEventListener("pageshow",layout)'));
 });
+
+test("mobile status bar uses opaque fixed header with consistent safe-area reservation",()=>{
+ assert.ok(html.includes('<meta name="apple-mobile-web-app-capable" content="yes">'));
+ assert.ok(html.includes('<meta name="apple-mobile-web-app-status-bar-style" content="default">'));
+ assert.ok(!html.includes('content="black-translucent"'));
+ const rule=selector=>css.slice(css.indexOf(selector+"{")+selector.length+1,css.indexOf("}",css.indexOf(selector+"{")));
+ const root=rule("html.wsPortraitRoot"),body=rule("body.wsPortrait"),header=rule(".wsPortrait .titlebar.wsClassicTitle"),menu=rule(".wsPortrait .wsClassicMenu .wsMenuItems");
+ assert.ok(root.includes("--ws-mobile-title-height:calc(42px + env(safe-area-inset-top, 0px))"));
+ assert.ok(body.includes("padding-top:var(--ws-mobile-title-height)"));
+ for(const part of ["position:fixed","top:0","left:0","right:0","height:var(--ws-mobile-title-height)","padding:env(safe-area-inset-top, 0px)","background:#1b1d21","opacity:1","backdrop-filter:none"])assert.ok(header.includes(part));
+ assert.ok(menu.includes("top:calc(var(--ws-mobile-title-height) + 40px)"));
+ assert.ok(css.includes("env(safe-area-inset-bottom)"));
+});

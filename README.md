@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.12.5 — Mobile App Detection**
+**v0.12.6 — Mobile Status Bar**
 
 時間を描き、映像を創る。
 
@@ -11,6 +11,10 @@
 - 現行開発: `main`
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/TokieEditor/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
+
+## v0.12.6: iOS上部ぼかし対策
+
+iOS 26以降のホーム画面Webアプリでは、OSのステータスバーのぼかしがタイトルに重なる報告があります（[WebKit #301994](https://bugs.webkit.org/show_bug.cgi?id=301994)）。ステータスバースタイルを default に設定し、スマホUIのタイトルバーを全幅・不透明・最上部固定としました。上セーフエリアはヘッダー自身の内側に含め、bodyにタイトルバー全高を予約します。メニューの開始位置も同じ高さ変数に連動。viewport-fit=cover、下部セーフエリア、PC版、スマホ自動判定、保存形式・編集機能は維持します。iOSのネイティブぼかしを直接無効にするAPIはないため、実機で効果確認が必要です。既存インストールでステータスバー設定が更新されない場合は、保存データをバックアップしてから再追加してください。
 
 ## v0.12.5: ホーム画面アプリのスマホ判定修正
 
