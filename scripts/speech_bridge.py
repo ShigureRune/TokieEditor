@@ -1,5 +1,7 @@
 """Local Tokie editor and optional AquesTalkPlayer CLI adapter."""
 import argparse
+import sys
+from speech_cli import voicevox, voicevox_speakers, yukkuri_linux
 import json
 import mimetypes
 import subprocess
@@ -47,7 +49,8 @@ def static_file(raw):
     allowed = allowed or (rel.split("/")[0] in {"engine", "ui", "assets", "presets"} and p.suffix in {".js", ".css", ".svg", ".png", ".json"})
     return p if allowed else None
 
-def serve(exe, presets):
+def serve(exe, presets, linux_voices=None, converter=None, dictionary=None):
+    linux_voices = linux_voices or {}
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -67,8 +70,16 @@ def serve(exe, presets):
             if not self.allowed_host():
                 self.send_json(403, {"error": "host"})
                 return
+            if self.path == "/api/voicevox/speakers":
+                try:
+                    self.send_json(200, voicevox_speakers())
+                except (ValueError, RuntimeError, OSError):
+                    self.send_json(502, {"error": "VOICEVOX unavailable"})
+                return
             if self.path == "/api/yukkuri/voices":
-                voices = [{"id": "reimu", "name": "ゆっくり霊夢 (AquesTalk1 f1)"}, {"id": "marisa", "name": "ゆっくり魔理沙 (AquesTalk1 f2)"}] if exe else []
+                voices = [{"id": "reimu", "name": "ゆっくり霊夢 (AquesTalk1 f1)"}, {"id": "marisa", "name": "ゆっくり魔理沙 (AquesTalk1 f2)"}] if exe or linux_voices else []
+                if not exe:
+                    voices = [v for v in voices if v["id"] in linux_voices]
                 self.send_json(200, voices)
                 return
             p = static_file(self.path)
@@ -80,23 +91,34 @@ def serve(exe, presets):
                 typ += "; charset=utf-8"
             self.send_data(200, p.read_bytes(), typ)
         def do_POST(self):
-            if not self.allowed_host() or self.headers.get("Origin") != ORIGIN or self.path != "/api/yukkuri/synthesis" or self.headers.get_content_type() != "application/json":
+            if not self.allowed_host() or self.headers.get("Origin") != ORIGIN or self.path not in {"/api/yukkuri/synthesis", "/api/voicevox/synthesis"} or self.headers.get_content_type() != "application/json":
                 self.send_json(403, {"error": "origin or route"})
                 return
-            if not exe:
-                self.send_json(503, {"error": "AquesTalkPlayer not configured"})
+            if self.path == "/api/yukkuri/synthesis" and not exe and not linux_voices:
+                self.send_json(503, {"error": "AquesTalk not configured"})
                 return
             try:
                 size = int(self.headers.get("Content-Length", "0"))
                 if not 0 < size <= 65536:
                     raise ValueError("invalid body size")
-                voice, text = parse_request(json.loads(self.rfile.read(size)))
-                data = synthesize(exe, presets[voice], text)
+                payload = json.loads(self.rfile.read(size))
+                if self.path == "/api/voicevox/synthesis":
+                    if not isinstance(payload, dict) or set(payload) != {"voice", "text"}:
+                        raise ValueError("invalid request")
+                    data = voicevox(payload["voice"], payload["text"])
+                else:
+                    voice, text = parse_request(payload)
+                    if exe:
+                        data = synthesize(exe, presets[voice], text)
+                    elif voice in linux_voices:
+                        data = yukkuri_linux(text, linux_voices[voice], converter, dictionary)
+                    else:
+                        raise ValueError("voice unavailable")
             except (ValueError, UnicodeError):
                 self.send_json(400, {"error": "invalid input"})
                 return
             except (RuntimeError, OSError, subprocess.TimeoutExpired):
-                self.send_json(502, {"error": "AquesTalkPlayer synthesis failed; verify presets"})
+                self.send_json(502, {"error": "local speech engine synthesis failed"})
                 return
             self.send_data(200, data, "audio/wav")
     server = HTTPServer((HOST, PORT), Handler)
@@ -113,8 +135,21 @@ if __name__ == "__main__":
     parser.add_argument("--aquestalk", type=Path)
     parser.add_argument("--reimu", default="れいむ")
     parser.add_argument("--marisa", default="まりさ")
+    parser.add_argument("--f1", type=Path)
+    parser.add_argument("--f2", type=Path)
+    parser.add_argument("--converter", type=Path)
+    parser.add_argument("--dictionary", type=Path)
     args = parser.parse_args()
     exe = args.aquestalk.resolve() if args.aquestalk else None
     if exe and (not exe.is_file() or exe.name.lower() != "aquestalkplayer.exe"):
         parser.error("select installed AquesTalkPlayer.exe")
-    serve(exe, {"reimu": args.reimu, "marisa": args.marisa})
+    linux_voices = {v: p.resolve() for v, p in [("reimu", args.f1), ("marisa", args.f2)] if p}
+    if linux_voices and (exe or not sys.platform.startswith("linux")):
+        parser.error("Linux SDK mode is separate from Windows Player mode")
+    if any(not p.is_file() for p in linux_voices.values()):
+        parser.error("SDK file not found")
+    if bool(args.converter) != bool(args.dictionary):
+        parser.error("converter and dictionary must be supplied together")
+    if args.converter and (not args.converter.is_file() or not args.dictionary.is_dir()):
+        parser.error("converter or dictionary not found")
+    serve(exe, {"reimu": args.reimu, "marisa": args.marisa}, linux_voices, args.converter, args.dictionary)

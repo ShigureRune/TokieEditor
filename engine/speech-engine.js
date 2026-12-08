@@ -16,7 +16,7 @@ async function request(fetcher,url,opts={},read="json"){
  finally{clearTimeout(timer);}
 }
 async function speakers(fetcher,provider,origin){
- if(provider==="voicevox")return talkStyles(await request(fetcher,vv+"/speakers"));
+ if(provider==="voicevox")return talkStyles(await request(fetcher,origin==="http://127.0.0.1:8765"?origin+"/api/voicevox/speakers":vv+"/speakers"));
  if(provider!=="yukkuri")throw Error("未対応エンジン");
  const data=await request(fetcher,bridgeOrigin(origin)+"/api/yukkuri/voices");
  if(!Array.isArray(data))throw Error("話者一覧が不正です。");
@@ -26,8 +26,9 @@ async function synthesize(fetcher,provider,origin,voice,text){
  text=validateText(text);let blob;
  if(provider==="voicevox"){
   if(!/^\d+$/.test(voice)||!Number.isSafeInteger(Number(voice)))throw Error("話者を選択してください。");
-  const q=await request(fetcher,vv+"/audio_query?text="+encodeURIComponent(text)+"&speaker="+voice,{method:"POST"});
-  blob=await request(fetcher,vv+"/synthesis?speaker="+voice,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(q)},"blob");
+  if(origin==="http://127.0.0.1:8765")blob=await request(fetcher,origin+"/api/voicevox/synthesis",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({voice,text})},"blob");
+  else{const q=await request(fetcher,vv+"/audio_query?text="+encodeURIComponent(text)+"&speaker="+voice,{method:"POST"});
+  blob=await request(fetcher,vv+"/synthesis?speaker="+voice,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(q)},"blob");}
  }else if(provider==="yukkuri"){
   if(!["reimu","marisa"].includes(voice))throw Error("話者を選択してください。");
   blob=await request(fetcher,bridgeOrigin(origin)+"/api/yukkuri/synthesis",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({voice,text})},"blob");
