@@ -1,0 +1,37 @@
+/* Static per-source visual filters, saved in the existing workspaceEffects object. */
+const TokieVisualFilters=(()=>{
+"use strict";
+const fields={
+ blur:[["value","ぼかし px",0,50,1,5]],
+ color:[["brightness","明るさ %",0,200,1,100],["contrast","コントラスト %",0,200,1,100],["saturation","彩度 %",0,300,1,100],["hue","色相 °",-180,180,1,0],["grayscale","グレースケール %",0,100,1,0]],
+ shadow:[["x","X距離 px",-100,100,1,8],["y","Y距離 px",-100,100,1,8],["radius","柔らかさ px",0,50,1,8],["color","色",null,null,null,"#000000"]],
+ glow:[["radius","発光半径 px",0,50,1,12],["color","色",null,null,null,"#a6e9ff"]],
+ outline:[["width","縁取り幅 px",0,20,1,2],["color","色",null,null,null,"#000000"]]
+};
+const names={blur:"ぼかし",color:"色調補正",shadow:"影",glow:"発光",outline:"簡易縁取り"};
+function defaults(key){if(!Object.hasOwn(fields,key))throw Error("未対応フィルター");const o=Object.fromEntries(fields[key].map(([k,l,min,max,step,v])=>[k,v]));return key==="blur"?o.value:o;}
+function validate(key,value){
+ if(!Object.hasOwn(fields,key))throw Error("未対応フィルター");
+ if(value===null)return;
+ const obj=key==="blur"?{value}:value;
+ if(!obj||typeof obj!=="object"||Array.isArray(obj)||Object.keys(obj).length!==fields[key].length)throw Error(names[key]+" の設定が不正です。");
+ for(const [k,l,min,max] of fields[key]){
+  const v=obj[k];if(!Object.hasOwn(obj,k)||(min===null?typeof v!=="string"||!/^#[0-9a-f]{6}$/i.test(v):typeof v!=="number"||!Number.isFinite(v)||v<min||v>max))throw Error(names[key]+" / "+l+" の値が不正です。");
+ }
+}
+function css(effects,width){
+ if(!Number.isFinite(width)||width<=0)return "none";
+ const f=[],e=effects||{},px=v=>Number((v*100/width).toFixed(8))+"cqw";
+ for(const key of Object.keys(fields))if(e[key]!==undefined&&e[key]!==null)validate(key,e[key]);
+ if(e.blur)f.push("blur("+px(e.blur)+")");
+ if(e.color){const c=e.color;f.push("brightness("+c.brightness+"%)","contrast("+c.contrast+"%)","saturate("+c.saturation+"%)","hue-rotate("+c.hue+"deg)","grayscale("+c.grayscale+"%)");}
+ // Directional alpha shadows approximate a border, not a true morphological stroke.
+ if(e.outline?.width){const o=e.outline,d=px(o.width/2),n=px(-o.width/2);for(const [x,y] of [[d,"0px"],[n,"0px"],["0px",d],["0px",n]])f.push("drop-shadow("+x+" "+y+" 0px "+o.color+")");}
+ if(e.glow?.radius){const g=e.glow;f.push("drop-shadow(0px 0px "+px(g.radius)+" "+g.color+")");}
+ if(e.shadow){const s=e.shadow;f.push("drop-shadow("+px(s.x)+" "+px(s.y)+" "+px(s.radius)+" "+s.color+")");}
+ return f.join(" ")||"none";
+}
+for(const rows of Object.values(fields)){for(const row of rows)Object.freeze(row);Object.freeze(rows);}
+return Object.freeze({fields:Object.freeze(fields),names:Object.freeze(names),defaults,validate,css});
+})();
+if(typeof module!=="undefined"&&module.exports)module.exports=TokieVisualFilters;

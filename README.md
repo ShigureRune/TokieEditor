@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.18.0 — Advanced Keyframes**
+**v0.19.0 — Visual Filters**
 
 時間を描き、映像を創る。
 
@@ -11,6 +11,10 @@
 - 現行開発: `main`
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/TokieEditor/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
+
+## v0.19.0: 素材フィルター
+
+映像エフェクトの素材フィルター欄から、既存のぼかしに加えて色調補正（明るさ・コントラスト・彩度・色相・グレースケール）、影（XY距離・半径・色）、発光（半径・色）、簡易縁取り（幅・色）を設定できます。画像・動画・PSD・字幕を個別に選択して適用・個別解除。統合エフェクトライブラリにも4種類を追加。既存 effects JSON、.tkie 保存、一括Undo/Redoを再利用します。例: `[{"match":{"id":12},"set":{"effects":{"glow":{"radius":12,"color":"#a6e9ff"}}}}]`。個別解除は値を null に指定。CSS filterをぼかし→色調→簡易縁取り→発光→影の固定順で合成し、長さはプロジェクト幅基準でプレビューに換算。簡易縁取りは4方向のアルファ影を重ねる近似で、厳密な輪郭線ではありません。粒子本体・付随粒子・下位レイヤー全体への色調補正、数値のキーフレーム化、動画書き出しは未対応。YMMPへの直接保存不可。実ブラウザ・端末での描画確認は未実施。
 
 ## v0.18.0: キーフレーム強化
 

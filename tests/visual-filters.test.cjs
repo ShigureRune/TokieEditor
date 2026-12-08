@@ -1,0 +1,25 @@
+const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+const api=require("../engine/visual-filters.js");
+test("visual filters defaults and validation",()=>{
+ for(const key of Object.keys(api.fields)){api.validate(key,api.defaults(key));api.validate(key,null);}
+ assert.throws(()=>api.validate("glow",{radius:51,color:"#ffffff"}));
+ assert.throws(()=>api.validate("glow",{radius:1,color:"red) blur(50px"}));
+ assert.throws(()=>api.validate("color",{...api.defaults("color"),hue:Infinity}));
+ assert.throws(()=>api.validate("shadow",{...api.defaults("shadow"),extra:1}));
+ assert.throws(()=>api.validate("blur","5"));
+});
+test("fixed filter order, scaling and reset",()=>{
+ assert.equal(api.css({},1920),"none");assert.equal(api.css({blur:0},1920),"none");
+ const e={blur:10,color:api.defaults("color"),outline:{width:4,color:"#ffffff"},glow:api.defaults("glow"),shadow:api.defaults("shadow")};
+ const css=api.css(e,1000);assert.ok(css.startsWith("blur(1cqw) brightness(100%)"));
+ assert.ok(css.indexOf("grayscale")<css.indexOf("drop-shadow"));assert.equal((css.match(/drop-shadow/g)||[]).length,6);
+ assert.ok(css.includes("drop-shadow(0px 0px 1.2cqw #a6e9ff)"));
+ assert.equal(api.css({blur:10},2000),"blur(0.5cqw)");
+});
+test("visual filters integrate with saved effects and existing undo",()=>{
+ const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+ assert.ok(html.includes('el.style.filter=TokieVisualFilters.css(c.workspaceEffects,projectWidth)'));
+ assert.ok(html.includes('set:{effects:{[key]:v}}'));
+ assert.ok(html.includes('TokieVisualFilters.validate(k,v)'));
+ assert.ok(html.includes('refreshVisualFilters(c);'));
+});
