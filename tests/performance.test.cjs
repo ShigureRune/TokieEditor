@@ -62,3 +62,36 @@ test("manual cache cleanup preserves project sources and history",()=>{
  for(const key of ["assets.clear","revokeObjectURL","codeHistory=","clips.splice","nativeInstall","indexedDB"])assert.ok(!src.includes(key),key);
  assert.ok(html.includes("fontProbeCache.size>256"));
 });
+
+test("timeline zoom geometry preserves existing clip nodes and labels",()=>{
+ const src=html.slice(html.indexOf("function sizeTimelineClip("),html.indexOf("// Zoom only changes geometry"));
+ const small={textContent:"",remove(){this.removed=true;label.small=null;}},label={small:null,querySelector(){return this.small;},append(n){this.small=n;}};
+ const el={style:{},querySelector(){return label;}},clip={start:2,length:4};
+ let px=20,creates=0;
+ const api=new Function("document","fmt","px",src+";return {sizeTimelineClip,setZoom(v){px=v;}};")({createElement(){creates++;return small;}},()=>"00:00:04.00",px);
+ api.sizeTimelineClip(el,clip);assert.equal(el.style.left,"40px");assert.equal(el.style.width,"80px");assert.equal(creates,0);
+ api.setZoom(60);api.sizeTimelineClip(el,clip);assert.equal(el.style.left,"120px");assert.equal(el.style.width,"240px");assert.equal(creates,1);assert.equal(label.small,small);
+ api.sizeTimelineClip(el,clip);assert.equal(creates,1);
+ api.setZoom(20);api.sizeTimelineClip(el,clip);assert.equal(label.small,null);
+ assert.equal(clip.start,2);assert.equal(clip.length,4);
+});
+test("zoom uses existing nodes with safe fallback and retains structural rendering",()=>{
+ const src=html.slice(html.indexOf("function zoomTimeline("),html.indexOf("function render(){",html.indexOf("function zoomTimeline(")));
+ const entries=[{el:{},clip:{}},{el:{},clip:{}}];let resized=[],renders=0,rulers=0,heads=0;
+ const factory=new Function("timelineRuler","dragging","scrub","timelineEntries","render","updateTimelineRuler","timelineGeometry","sizeTimelineClip","updateHead",src+";return zoomTimeline;");
+ const zoom=(connected,dragging,scrub)=>factory({isConnected:connected},dragging,scrub,entries,()=>renders++,()=>rulers++,()=>({}),(...x)=>resized.push(x),()=>heads++);
+ zoom(true,false,false)();assert.equal(resized.length,2);assert.equal(resized[0][0],entries[0].el);assert.equal(renders,0);assert.equal(rulers,1);assert.equal(heads,1);
+ zoom(false,false,false)();zoom(true,true,false)();zoom(true,false,true)();assert.equal(renders,3);assert.equal(resized.length,2);
+ assert.ok(html.includes("stage.replaceChildren();lanes.length=0;timelineEntries=[]"));
+ assert.ok(html.includes("timelineEntries.push({el:drawGroupProxy(c),clip:c})"));
+ assert.ok(html.includes("px=next;zoomTimeline();scroller.scrollLeft=left"));
+ assert.ok(html.includes('px=next;by("tlZoom").value=String(px);zoomTimeline()'));
+ assert.ok(html.includes("px=z;zoomTimeline()"));
+});
+test("all playheads share a single position and playback reuses duration",()=>{
+ assert.ok(html.includes("left:var(--tl-head-x,0px)"));
+ assert.ok(html.includes('stage.style.setProperty("--tl-head-x",position*px+"px")'));
+ assert.ok(!html.includes("for(const h of heads)"));
+ assert.ok(html.includes("updateHead(duration);show()"));
+ assert.ok(html.includes("refreshTransport(duration);updateTools()"));
+});

@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.27.2 — Preview Memory & Cache**
+**v0.27.3 — Timeline Geometry Update**
 
 時間を描き、映像を創る。
 
@@ -36,6 +36,10 @@ Linux のゆっくり音声は公式 Linux SDK の共有ライブラリを引数
 ```
 
 手元でビルドする場合は Python 3.9 以上を用意し、`python -m pip install pyinstaller -r scripts/requirements-desktop.txt` の後にリポジトリのルートで `pyinstaller --clean tokieeditor.spec` を実行します。Windows 用 `.exe` は Windows 上、Linux 用実行ファイルは Linux 上でビルドします。
+
+## v0.27.3: タイムラインのズーム・再生ヘッド軽量化
+
+ズームスライダー、全体表示、スマホのピンチズーム時は既存のクリップ・レイヤーDOMを再利用し、位置・幅・時間表示の有無と目盛りだけを更新します。波形キャンバス、キーフレームマーカー、選択状態、イベントリスナーを再作成しません。ドラッグ・スクラブ中や未初期化時は従来の全体再描画へフォールバックします。構造変更・編集時のrenderは従来通り。赤い再生ヘッドの位置をステージ共通CSS変数で更新し、再生中の総時間計算を再利用します。見た目・プロジェクト形式・書き出しFPSは維持。大量アイテムの実ブラウザ性能やピンチ操作は未検証です。
 
 ## v0.27.2: プレビュー資源・キャッシュ管理
 
