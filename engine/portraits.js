@@ -20,6 +20,11 @@ function validate(raw,kind,meta){
  }
  throw Error("立ち絵形式不正");
 }
+function validateDimensions(p,width,height){
+ if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1)throw Error("画像寸法不正");
+ if(p?.mode==="atlas"&&(width!==p.width*6||height!==p.height*p.expressions.length))throw Error("立ち絵アトラス寸法が一致しません");
+ return true;
+}
 function folder(entries){
  const maps={体:new Map(),目:new Map(),口:new Map()};
  for(const item of entries){
@@ -65,6 +70,6 @@ function pose(at,id,voices){
  return {blink,mouth};
 }
 function psdVisibility(p,pose){const out={};for(const k of ["eyesOpen","eyesClosed","mouthClosed","mouthHalf","mouthOpen"])if(p[k])out[p[k]]=k==="eyesOpen"?!pose.blink:k==="eyesClosed"?pose.blink:k==="mouthClosed"?pose.mouth===0:k==="mouthHalf"?pose.mouth===1:pose.mouth===2||pose.mouth===1&&!p.mouthHalf;return out;}
-return Object.freeze({roles,validate,folder,size,envelope,validateEnvelope,pose,psdVisibility});
+return Object.freeze({roles,validate,validateDimensions,folder,size,envelope,validateEnvelope,pose,psdVisibility});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokiePortrait;
