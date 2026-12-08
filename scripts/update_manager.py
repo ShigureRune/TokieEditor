@@ -97,15 +97,37 @@ class UpdateManager:
         self.thread = None
 
     def assets_root(self):
+        roots = self.asset_roots()
+        return roots[0]
+
+    def asset_roots(self):
+        roots = []
         try:
             data = json.loads(self.pointer.read_text(encoding="utf-8"))
             version = data.get("version")
-            path = (self.root / "versions" / version / "assets").resolve()
-            if not re.fullmatch(r"\d+\.\d+\.\d+", version or "") or not path.is_relative_to((self.root / "versions").resolve()) or not path.is_dir():
-                return self.bundled_root
-            return path
+            version_root = (self.root / "versions").resolve()
+            for _ in range(512):
+                if not re.fullmatch(r"\d+\.\d+\.\d+", version or ""):
+                    break
+                folder = (version_root / version).resolve()
+                if not folder.is_relative_to(version_root) or not folder.is_dir():
+                    break
+                roots.append(folder / "assets")
+                metadata = json.loads((folder / "overlay.json").read_text(encoding="utf-8"))
+                version = metadata.get("parentVersion")
         except (OSError, ValueError, TypeError, json.JSONDecodeError):
-            return self.bundled_root
+            roots = []
+        roots.append(self.bundled_root)
+        return roots
+
+    def asset_file(self, relative):
+        if not valid_relative_path(relative):
+            return None
+        for root in self.asset_roots():
+            candidate = (root / relative).resolve()
+            if candidate.is_relative_to(root.resolve()) and candidate.is_file():
+                return candidate
+        return None
 
     def status(self):
         with self.lock:
@@ -164,11 +186,10 @@ class UpdateManager:
     def _check_worker(self):
         try:
             manifest = self._manifest()
-            current_root = self.assets_root()
             changed = []
             for item in manifest["files"]:
-                path = current_root / item["path"]
-                if not path.is_file() or path.stat().st_size != item["size"] or digest_file(path) != item["sha256"]:
+                path = self.asset_file(item["path"])
+                if path is None or path.stat().st_size != item["size"] or digest_file(path) != item["sha256"]:
                     changed.append(item)
             core = manifest.get("platforms", {}).get(platform_key())
             frozen = bool(getattr(sys, "frozen", False))
@@ -197,22 +218,27 @@ class UpdateManager:
     def _apply_worker(self, manifest):
         stage = None
         installed_version_dir = None
-        old_pointer = self.pointer.read_text(encoding="utf-8") if self.pointer.exists() else None
+        old_pointer = None
         try:
+            old_pointer = self.pointer.read_text(encoding="utf-8") if self.pointer.exists() else None
             versions = self.root / "versions"
             versions.mkdir(parents=True, exist_ok=True)
             stage = Path(tempfile.mkdtemp(prefix=".update-", dir=versions))
-            old_root = self.assets_root()
+            parent_version = None
+            try:
+                parent_version = json.loads(self.pointer.read_text(encoding="utf-8")).get("version")
+            except (OSError, ValueError, TypeError):
+                pass
+            if not re.fullmatch(r"\d+\.\d+\.\d+", parent_version or ""):
+                parent_version = None
             assets_stage = stage / "assets"
             assets_stage.mkdir()
             total_downloaded = 0
             for item in manifest["files"]:
                 target = assets_stage / item["path"]
                 target.parent.mkdir(parents=True, exist_ok=True)
-                current = old_root / item["path"]
-                if current.is_file() and current.stat().st_size == item["size"] and digest_file(current) == item["sha256"]:
-                    shutil.copyfile(current, target)
-                else:
+                current = self.asset_file(item["path"])
+                if current is None or current.stat().st_size != item["size"] or digest_file(current) != item["sha256"]:
                     download(item["url"], target, MAX_FILE, item["size"], item["sha256"])
                     total_downloaded += item["size"]
                     with self.lock:
@@ -232,8 +258,9 @@ class UpdateManager:
                     source = stage / (executable_name + ".new")
                     with zipped.open(entries[0]) as src, source.open("wb") as dst:
                         shutil.copyfileobj(src, dst, CHUNK)
-                if digest_file(source) == "0" * 64:
+                if not source.stat().st_size:
                     raise RuntimeError("アプリ本体が空です")
+            (stage / "overlay.json").write_text(json.dumps({"parentVersion": parent_version}), encoding="utf-8")
             version_dir = versions / manifest["version"]
             if version_dir.exists():
                 shutil.rmtree(version_dir, ignore_errors=True)

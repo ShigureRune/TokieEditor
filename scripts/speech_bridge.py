@@ -50,13 +50,17 @@ def synthesize(exe, preset, text):
 
 def static_file(raw, asset_root=ROOT):
     rel = unquote(urlsplit(raw).path).lstrip("/") or "index.html"
-    base = Path(asset_root).resolve()
-    p = (base / rel).resolve()
-    if not p.is_relative_to(base) or not p.is_file():
-        return None
     allowed = rel in {"index.html", "sw.js", "manifest.webmanifest", "icon.svg"}
-    allowed = allowed or (rel.split("/")[0] in {"engine", "ui", "assets", "presets"} and p.suffix in {".js", ".css", ".svg", ".png", ".json"})
-    return p if allowed else None
+    allowed = allowed or (rel.split("/")[0] in {"engine", "ui", "assets", "presets"} and Path(rel).suffix in {".js", ".css", ".svg", ".png", ".json"})
+    if not allowed:
+        return None
+    roots = asset_root if isinstance(asset_root, (list, tuple)) else [asset_root]
+    for root in roots:
+        base = Path(root).resolve()
+        p = (base / rel).resolve()
+        if p.is_relative_to(base) and p.is_file():
+            return p
+    return None
 
 def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, render_options=None, open_browser=True):
     jobs=JobManager(render_options) if render_options is not None else None
@@ -129,7 +133,7 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
                     voices = [v for v in voices if v["id"] in linux_voices]
                 self.send_json(200, voices)
                 return
-            p = static_file(self.path, updates.assets_root())
+            p = static_file(self.path, updates.asset_roots())
             if p is None:
                 self.send_json(404, {"error": "not found"})
                 return
