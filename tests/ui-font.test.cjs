@@ -12,7 +12,7 @@ test("UI font file type and size validation",()=>{
 test("UI preference uses isolated storage and does not change text rendering or project data",()=>{
  const html=read("index.html"),src=read("engine/ui-font.js");
  assert.ok(html.includes('id="wsUIFontOpen"'));assert.ok(html.includes('["wsUIFontOpen","UIフォント設定"]'));
- assert.ok(html.includes('engine/ui-font.js?rev=0.14.8'));
+ assert.ok(html.includes('engine/ui-font.js?rev='+html.match(/<title>時描 v(\d+\.\d+\.\d+) \| Timeline<\/title>/)[1]));
  assert.ok(src.includes('DB="tokie-ui-font"'));assert.ok(src.includes('root.style.setProperty("--ws-ui-font",prepared.stack)'));
  assert.ok(src.includes('root.style.removeProperty("--ws-ui-font")'));
  assert.ok(src.includes('alias="TokieUIOnly_"'));assert.ok(!src.includes("fontRegistry.set"));
