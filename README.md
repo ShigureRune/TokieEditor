@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.25.0 — Chronological Edit Candidates**
+**v0.25.1 — Character Voice Picker**
 
 時間を描き、映像を創る。
 
@@ -11,6 +11,10 @@
 - 現行開発: `main`
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/TokieEditor/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
+
+## v0.25.1: キャラクターの話者選択
+
+キャラクター設定の話者ID手入力を廃止し、音声エンジンから取得した話者名とスタイルを選択する方式に変更。VOICEVOXのトークスタイルと、ローカルゆっくり音声に対応。接続・取得状態を設定画面に表示し、未取得・接続失敗時は保存済みの話者IDを保持します。エンジン変更時は旧エンジンのIDを解除し、別のキャラやエンジンに切り替えた後に遅れて届いた応答を無視します。従来のキャラ設定ファイルと「現在の話者を使用」は維持。音声生成時は従来通りエンジン接続が必要です。
 
 ## v0.25.0: 見どころ＋地味な作業（時間順）
 
