@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.27.3 — Timeline Geometry Update**
+**v0.27.4 — Video Seek & Playback**
 
 時間を描き、映像を創る。
 
@@ -36,6 +36,10 @@ Linux のゆっくり音声は公式 Linux SDK の共有ライブラリを引数
 ```
 
 手元でビルドする場合は Python 3.9 以上を用意し、`python -m pip install pyinstaller -r scripts/requirements-desktop.txt` の後にリポジトリのルートで `pyinstaller --clean tokieeditor.spec` を実行します。Windows 用 `.exe` は Windows 上、Linux 用実行ファイルは Linux 上でビルドします。
+
+## v0.27.4: プレビュー動画のシーク・再生要求の最適化
+
+本編の主動画・重ね動画でシーク処理中の追加シークを見送り、次の描画または停止中のseekedイベントで最新の位置を再評価します。メタデータ読込時は現在のタイムライン位置を再評価し、古い読込開始時刻を使い続けないようにします。未完了のplay()要求を動画要素ごとに重複発行しないようにし、不要なpause()を削減。診断の5秒計測に動画シーク発行・見送り・再生要求回数を追加します。従来の再生中0.22秒・停止時0.035秒の補正目安を維持し、オフライン書き出しの厳密シークは間引きません。実際のデコード負荷・映像音声同期・書き出しは実機未検証です。
 
 ## v0.27.3: タイムラインのズーム・再生ヘッド軽量化
 

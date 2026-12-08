@@ -38,7 +38,7 @@ test("preview frame pacing skips excess calls without slowing the playback clock
 
 test("unused preview video unloads once and can reload from the same source",()=>{
  const src=html.slice(html.indexOf("function unloadPreviewVideo("),html.indexOf("function resetExtraMedia("));
- const {unloadPreviewVideo,disposePreviewCanvas}=new Function(src+";return {unloadPreviewVideo,disposePreviewCanvas};")();
+ const {unloadPreviewVideo,disposePreviewCanvas}=new Function("pendingVideoPlays",src+";return {unloadPreviewVideo,disposePreviewCanvas};")(new WeakMap());
  let source="blob:source",loads=0,pauses=0;
  const el={pause(){pauses++;},hasAttribute(){return source!==null;},removeAttribute(){source=null;},load(){loads++;}};
  unloadPreviewVideo(el);unloadPreviewVideo(el);assert.equal(loads,1);assert.equal(pauses,2);assert.equal(source,null);
@@ -94,4 +94,34 @@ test("all playheads share a single position and playback reuses duration",()=>{
  assert.ok(!html.includes("for(const h of heads)"));
  assert.ok(html.includes("updateHead(duration);show()"));
  assert.ok(html.includes("refreshTransport(duration);updateTools()"));
+});
+
+test("interactive video seeks are coalesced while an earlier seek is active",()=>{
+ const src=html.slice(html.indexOf("function requestVideoSeek("),html.indexOf("function seekMedia("));
+ const measure={videoSeeks:0,seekDeferred:0,videoPlays:0};
+ const factory=new Function("bounded","offlinePreview","perfMeasure","playing","pendingVideoPlays",src+";return {requestVideoSeek,requestVideoPlay};");
+ const {requestVideoSeek}=factory((v,a,b)=>Math.max(a,Math.min(b,v)),false,measure,true,new WeakMap());
+ const el={readyState:1,duration:10,currentTime:1,seeking:false};
+ assert.equal(requestVideoSeek(el,1.1,.22),false);assert.equal(requestVideoSeek(el,3,.22),true);
+ el.seeking=true;assert.equal(requestVideoSeek(el,8,.22),false);assert.equal(el.currentTime,3);
+ el.seeking=false;assert.equal(requestVideoSeek(el,12,.22),true);assert.equal(el.currentTime,10);
+ assert.equal(measure.videoSeeks,2);assert.equal(measure.seekDeferred,1);
+ el.readyState=0;assert.equal(requestVideoSeek(el,4,.035),false);
+ el.readyState=1;el.seeking=true;
+ const offline=factory((v,a,b)=>Math.max(a,Math.min(b,v)),true,null,false,new WeakMap());
+ assert.equal(offline.requestVideoSeek(el,4,.035),true);assert.equal(el.currentTime,4);
+});
+test("pending playback promises are not issued twice and rejection releases the guard",async()=>{
+ const src=html.slice(html.indexOf("function requestVideoSeek("),html.indexOf("function seekMedia("));
+ const api=new Function("bounded","offlinePreview","perfMeasure","playing","pendingVideoPlays",src+";return requestVideoPlay;")(Math.min,false,null,true,new WeakMap());
+ let reject,resolve,calls=0;const el={paused:true,readyState:2,play(){calls++;return new Promise((a,b)=>{resolve=a;reject=b;});}};
+ api(el);api(el);assert.equal(calls,1);reject(Error("abort"));await Promise.resolve();
+ api(el);assert.equal(calls,2);resolve();await Promise.resolve();el.paused=false;api(el);assert.equal(calls,2);
+});
+test("main and layered video use new synchronization without changing exact offline frame seek",()=>{
+ assert.ok(html.includes("else seekMedia(t,playing?.22:.035)"));
+ assert.ok(html.includes("requestVideoSeek(el,t,playing?.22:.035)"));
+ assert.ok(html.includes('extraMediaNodes.get(c.id)===node)show()'));
+ assert.ok(html.includes("el.currentTime=target;await seeking;"));
+ assert.ok(html.includes("videoSeeks:0,seekDeferred:0,videoPlays:0"));
 });
