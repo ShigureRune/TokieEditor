@@ -311,3 +311,6 @@ button,select,textarea,input:not([type=range]):not([type=radio]),dialog{border-r
 .wsKeyframePoints button{font-variant-numeric:tabular-nums;white-space:nowrap}
 .wsKeyframeActions{display:flex;flex-wrap:wrap;gap:5px}
 #keyframeStatus{min-height:1.5em;color:#b7cbea}
+
+.wsKeyframeMovable{cursor:grab;touch-action:none;user-select:none}
+.wsKeyframeMovable:active{cursor:grabbing}

@@ -5,7 +5,7 @@ test("keyframes preserve existing linear values and refuse lossy curve conversio
  assert.deepEqual(api.points(null,20),[{t:0,value:20},{t:1,value:20}]);
  assert.deepEqual(api.points({easing:"linear",values:[0,50,200]},0),[{t:0,value:0},{t:.5,value:50},{t:1,value:200}]);
  assert.throws(()=>api.points({easing:"bezier",values:[0,100],control:[0,0,1,1]},0));
- assert.throws(()=>api.points({easing:"segments",start:0,segments:[{end:1,value:100,control:[0,0,1,1]}]},0));
+ assert.deepEqual(api.points({easing:"segments",start:0,segments:[{end:1,value:100,control:[0,0,1,1]}]},0),[{t:0,value:0},{t:1,value:100,control:[0,0,1,1]}]);
 });
 test("keyframe time snaps to frames and ends at last visible frame",()=>{
  assert.equal(api.normalized(0,5,60),0);assert.equal(api.normalized(4.983333333333333,5,60),1);
@@ -36,4 +36,26 @@ test("keyframe editor reuses existing validation, native animation schema, and u
  assert.ok(html.includes('!ymDocument&&groupSelection.size===1&&!GroupCore.locked(c)'));
  assert.ok(html.includes('if(track&&advancedNames.has(track.easing)){validateAdvanced(track,k);continue;}'));
  assert.ok(css.includes('.tlKeyframeMarkers{position:absolute;inset:0;pointer-events:none;'));
+});
+
+test("per-segment easing presets and custom curves survive editing",()=>{
+ const base=[{t:0,value:0},{t:.4,value:40,control:[.1,-.2,.8,1.2]},{t:1,value:100}];
+ const moved=api.upsert(base,.6,50,.4);
+ assert.deepEqual(moved.segments[0],{end:.6,value:50,control:[.1,-.2,.8,1.2]});
+ assert.equal(api.mode(moved.segments[0].control),"custom");
+ for(const name of ["in","out","inOut","linear"]){
+  const changed=api.withMode(api.points(moved,0),1,name);
+  assert.equal(api.mode(changed.segments[1].control),name);
+  assert.deepEqual(changed.segments[0].control,base[1].control);
+ }
+ assert.throws(()=>api.withMode(base,0,"in"));
+ assert.throws(()=>api.withMode(base,1,"custom"));
+ assert.throws(()=>api.track([{t:0,value:0},{t:1,value:1,control:[.9,0,.2,1]}]));
+});
+test("drag commits only on pointerup and retains keyboard selection",()=>{
+ const html=read("index.html"),css=read("ui/workspace.css");
+ assert.ok(html.includes('strip.addEventListener("pointerup",e=>finishDrag(e,false))'));
+ assert.ok(html.includes('strip.addEventListener("pointercancel",e=>finishDrag(e,true))'));
+ assert.ok(html.includes('b.onclick=()=>selectPoint(c,p)'));
+ assert.ok(css.includes('touch-action:none'));
 });
