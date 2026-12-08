@@ -118,3 +118,7 @@
 .wsPortrait .wsPreviewStatusRow{padding:3px 5px;gap:5px;min-height:23px;font-size:10px}
 .wsPortrait .wsPreviewStatusRow #time,.wsPortrait .wsPreviewStatusRow .wsProjectTimes{font-size:11px}
 @media(max-width:350px){.wsPortrait .wsPreviewStatusRow #time,.wsPortrait .wsPreviewStatusRow .wsProjectTimes{font-size:10px}}
+
+.wsPortrait .wsCommandLine{gap:3px;padding:2px 4px}
+.wsPortrait .wsCommandLine textarea,.wsPortrait .wsCommandLine button{height:32px;min-height:32px}
+.wsPortrait .wsCommandLine textarea{font-size:16px;line-height:24px;touch-action:auto;user-select:text;-webkit-user-select:text}

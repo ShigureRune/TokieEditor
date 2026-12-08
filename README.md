@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.15.4 — Preview Status Row**
+**v0.15.5 — Command Line**
 
 時間を描き、映像を創る。
 
@@ -11,6 +11,10 @@
 - 現行開発: `main`
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/TokieEditor/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
+
+## v0.15.5: コマンドライン
+
+音声合成欄の直下に細いJSON編集コマンド入力欄を追加。実行ボタンまたはEnterで既存の一括編集処理に接続し、検証・確認・取り消し履歴を再利用します。日本語IME変換中のEnterでは実行せず、Shift+Enterは改行。成功時のみ入力をクリアし、失敗・キャンセル時は保持。詳細ボタンで入力を既存のJSON編集画面に引き継ぎ、Pythonモードにも切り替え可能。OSシェルや任意JavaScriptの実行機能ではありません。PC・スマホ共通。実機操作は未確認。
 
 ## v0.15.4: ステータス欄を再生時間の右へ移動
 
