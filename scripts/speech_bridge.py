@@ -6,12 +6,15 @@ import json
 import mimetypes
 import subprocess
 import tempfile
+import urllib.error
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from render_jobs import JobManager, MAX_DOC, MAX_FILE
+from voicevox_manager import VoicevoxManager
 from pathlib import Path
 from urllib.parse import urlsplit, unquote
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(sys._MEIPASS) if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
 HOST, PORT = "127.0.0.1", 8765
 ORIGIN = f"http://{HOST}:{PORT}"
 LIMIT = 32 * 1024 * 1024
@@ -50,8 +53,9 @@ def static_file(raw):
     allowed = allowed or (rel.split("/")[0] in {"engine", "ui", "assets", "presets"} and p.suffix in {".js", ".css", ".svg", ".png", ".json"})
     return p if allowed else None
 
-def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, render_options=None):
+def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, render_options=None, open_browser=True):
     jobs=JobManager(render_options) if render_options is not None else None
+    voicevox_manager = VoicevoxManager()
     linux_voices = linux_voices or {}
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -74,6 +78,12 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
                 return
             if self.path == "/api/render/capabilities":
                 self.send_json(200,{"enabled":jobs is not None})
+                return
+            if self.path == "/api/voicevox/manage/status":
+                self.send_json(200, voicevox_manager.status())
+                return
+            if self.path == "/api/voicevox/manage/info":
+                self.send_json(200, voicevox_manager.info())
                 return
             if self.path.startswith("/api/render/download/"):
                 if not jobs:
@@ -119,6 +129,34 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
         def do_POST(self):
             if self.path.startswith("/api/render/"):
                 self.render_post();return
+            manager_routes = {"/api/voicevox/manage/install", "/api/voicevox/manage/cancel", "/api/voicevox/manage/start", "/api/voicevox/manage/stop"}
+            if self.path in manager_routes:
+                if not self.allowed_host() or self.headers.get("Origin") != ORIGIN or self.headers.get_content_type() != "application/json":
+                    self.send_json(403, {"error": "origin or route"})
+                    return
+                try:
+                    size = int(self.headers.get("Content-Length", "0"))
+                    if not 0 < size <= 4096:
+                        raise ValueError("invalid body size")
+                    payload = json.loads(self.rfile.read(size))
+                    if self.path.endswith("/install"):
+                        if not isinstance(payload, dict) or set(payload) != {"consent"}:
+                            raise ValueError("invalid request")
+                        result = voicevox_manager.install(payload["consent"])
+                    elif payload != {}:
+                        raise ValueError("invalid request")
+                    elif self.path.endswith("/cancel"):
+                        result = voicevox_manager.cancel()
+                    elif self.path.endswith("/start"):
+                        result = voicevox_manager.start()
+                    else:
+                        result = voicevox_manager.stop()
+                    self.send_json(200, result)
+                except (ValueError, TypeError):
+                    self.send_json(400, {"error": "invalid input"})
+                except (RuntimeError, OSError, urllib.error.URLError) as exc:
+                    self.send_json(400, {"error": str(exc)[:300]})
+                return
             if not self.allowed_host() or self.headers.get("Origin") != ORIGIN or self.path not in {"/api/yukkuri/synthesis", "/api/voicevox/synthesis"} or self.headers.get_content_type() != "application/json":
                 self.send_json(403, {"error": "origin or route"})
                 return
@@ -172,7 +210,10 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
             except (ValueError,TypeError,KeyError,OSError,RuntimeError) as exc:
                 self.send_json(400,{"error":str(exc)[:500]})
     server = ThreadingHTTPServer((HOST, PORT), Handler)
-    print(ORIGIN + "/")
+    url = ORIGIN + "/"
+    print(url, flush=True)
+    if open_browser:
+        webbrowser.open_new_tab(url)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -180,6 +221,7 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
     finally:
         server.server_close()
         if jobs:jobs.close()
+        voicevox_manager.close()
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
@@ -190,6 +232,7 @@ if __name__ == "__main__":
     parser.add_argument("--f2", type=Path)
     parser.add_argument("--converter", type=Path)
     parser.add_argument("--dictionary", type=Path)
+    parser.add_argument("--no-browser", action="store_true", help="start the local server without opening a browser")
     parser.add_argument("--render", action="store_true", help="enable local GUI render jobs")
     for key in ("font","bold-font","ag-psd","chromium"):parser.add_argument("--"+key,type=Path)
     args = parser.parse_args()
@@ -205,4 +248,4 @@ if __name__ == "__main__":
         parser.error("converter and dictionary must be supplied together")
     if args.converter and (not args.converter.is_file() or not args.dictionary.is_dir()):
         parser.error("converter or dictionary not found")
-    serve(exe, {"reimu": args.reimu, "marisa": args.marisa}, linux_voices, args.converter, args.dictionary, {k:getattr(args,k) for k in ("font","bold_font","ag_psd","chromium")} if args.render else None)
+    serve(exe, {"reimu": args.reimu, "marisa": args.marisa}, linux_voices, args.converter, args.dictionary, {k:getattr(args,k) for k in ("font","bold_font","ag_psd","chromium")} if args.render else None, not args.no_browser)
