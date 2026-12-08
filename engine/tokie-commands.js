@@ -15,9 +15,16 @@ const specs=Object.freeze({
  resolution:["/resolution <width> <height>","画面サイズ変更（確認画面）",2,2],
  undo:["/undo","直前の一括編集を取り消す",0,0],
  redo:["/redo","一括編集をやり直す",0,0],
- save:["/save","プロジェクト保存（名前入力）",0,0]
+ save:["/save","プロジェクト保存（名前入力）",0,0],
+ get:["/get <item>","アイテム設定をJSON出力",1,1],
+ project:["/project","プロジェクト情報をJSON出力",0,0],
+ timeline:["/timeline","現在のタイムラインをJSON出力",0,0],
+ history:["/history","今回のコマンド履歴",0,0],
+ batch:["/batch <quoted commands...>","move/setを一括編集（最大100件）",1,100],
+ export:["/export analysis","最新の解析結果をJSON出力",1,1],
+ clear:["/clear","コンソールログ・出力を消去",0,0]
 });
-const itemCommands=new Set(["analysis","highlights","pauses","select","move","split","set"]);
+const itemCommands=new Set(["analysis","highlights","pauses","select","move","split","set","get"]);
 const props=["x","y","z","scale","opacity","rotation","rotationX","rotationY","fontSize","color","font","bold","italic","underline","strike","wrap","maxWidth","strokeWidth","strokeColor","lineHeight","letterSpacing","align","basePoint"];
 const fields=["start","length","layer","offset","fadeIn","fadeOut","visible","volume","text","name"];
 const strings=new Set(["color","font","strokeColor","align","basePoint","text","name"]);
@@ -42,7 +49,8 @@ function number(v,min,max,integer=false){
 }
 function parse(source){
  if(typeof source!=="string"||source.length>1000000)throw Error("コマンドが長すぎます。");
- const [head,...args]=tokens(source.trim()),name=head?.slice(1).toLowerCase();
+ const trimmed=source.trim(),multiline=/^\/batch[ \t]*\r?\n/i.test(trimmed);
+ const [head,...args]=multiline?["/batch",...trimmed.split(/\r?\n/).slice(1).map(l=>l.trim()).filter(Boolean)]:tokens(trimmed),name=head?.slice(1).toLowerCase();
  if(!head?.startsWith("/")||!Object.hasOwn(specs,name))throw Error("不明なコマンドです。/help を確認してください。");
  const [usage,,min,max]=specs[name];if(args.length<min||args.length>max)throw Error("使い方: "+usage);
  return {name,args};
@@ -64,6 +72,11 @@ function edit(name,args,id,maxTime){
  }else throw Error("編集コマンドではありません。");
  return JSON.stringify([{match:{id},set}]);
 }
+function batch(args,items,selected,maxTime){
+ if(!Array.isArray(args)||args.length<1||args.length>100)throw Error("一括編集は1〜100件です。");
+ const commands=args.flatMap((line,i)=>{try{const cmd=parse(line);if(!["move","set"].includes(cmd.name))throw Error("batchはmove/setのみ対応します。");const item=resolve(cmd.args[0],items,selected);return JSON.parse(edit(cmd.name,cmd.args,item.id,maxTime));}catch(e){throw Error((i+1)+"行目: "+e.message);}});
+ return JSON.stringify(commands);
+}
 function suggestions(source,items){
  if(typeof source!=="string"||!source.startsWith("/")||source.includes("\n"))return [];
  const m=source.match(/^\/([a-z]*)$/i);
@@ -76,6 +89,6 @@ function suggestions(source,items){
  if(prop)return [...fields,...props].filter(k=>k.toLowerCase().startsWith(prop[2].toLowerCase())).slice(0,12).map(k=>({value:"/set "+prop[1]+" "+k+" ",label:k,detail:"設定項目"}));
  return [];
 }
-return Object.freeze({specs,parse,resolve,number,edit,suggestions,itemCommands});
+return Object.freeze({specs,parse,resolve,number,edit,batch,suggestions,itemCommands});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieCommands;
