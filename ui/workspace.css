@@ -319,3 +319,14 @@ button,select,textarea,input:not([type=range]):not([type=radio]),dialog{border-r
 
 /* Character profiles: keep the speech row compact. */
 .wsSpeechPanel #speechVoice[hidden]{display:none}.wsSpeechPanel #characterOpen{min-width:36px}.wsSpeechPanel #speechCharacter{flex:0 1 105px}.wsSpeechPanel #speechVoice{flex:0 1 96px}#characterDialog .ipGrid{gap:8px}#characterDialog input[type=color]{width:100%;min-height:28px}
+
+/* Three overlapping glyph layers: outer stroke, inner stroke, fill. */
+.tokieCaptionStyled{box-sizing:border-box}
+.tokieCaptionGlyph{display:inline-grid;max-width:100%;min-width:0;white-space:inherit;overflow-wrap:inherit;vertical-align:baseline;text-align:inherit}
+.tokieCaptionGlyph>span{grid-area:1/1;min-width:0;white-space:inherit;overflow-wrap:inherit;font:inherit;letter-spacing:inherit;text-decoration:inherit;line-height:inherit;paint-order:stroke fill}
+.tokieCaptionGlyph>.tokieCaption-outer{color:var(--caption-outer-color);-webkit-text-stroke:var(--caption-outer-width) var(--caption-outer-color)}
+.tokieCaptionGlyph>.tokieCaption-inner{color:var(--caption-inner-color);-webkit-text-stroke:var(--caption-inner-width) var(--caption-inner-color)}
+.tokieCaptionGlyph>.tokieCaption-fill{-webkit-text-stroke:0 transparent;color:inherit}
+.tokieCaptionGradient .tokieCaption-fill{color:transparent;background:linear-gradient(var(--caption-angle),var(--caption-start),var(--caption-end));background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.tokieCaptionStyled>.tokieCaptionGlyph{display:grid}
+.tokieCaptionStyled .subtitleEffectUnit{max-width:100%;white-space:inherit}
