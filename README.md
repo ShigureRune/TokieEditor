@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.24.2 — Commentary Caption Styles**
+**v0.24.3 — Dialogue Production**
 
 時間を描き、映像を創る。
 
@@ -11,6 +11,12 @@
 - 現行開発: `main`
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/TokieEditor/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
+
+## v0.24.3: セリフ編集・話速/声の高さ/抑揚（第4段階）
+
+キャラクター設定および直接話者設定にVOICEVOXの話速50〜200%、声の高さ90〜110%、抑揚0〜200%を追加。100%が基準。音高は時描の比率表記を `Math.log2(pitchPercent/100)` でVOICEVOXのpitchScaleへ変換（105%は約0.07039、YMM4の実装との完全一致は未確認）。音声キャッシュにも設定を含める。ローカル補助サーバーとPython CLIも同じ変換を使用。`--speed-percent 100 --pitch-percent 105 --intonation-percent 100` を指定可能。AquesTalkの調整は未対応、従来音声を使用。
+
+音声設定→台本一括生成。登録キャラ名：セリフ を1行ずつ入力（1〜30行、同名キャラは曖昧として拒否）。話者取得、順次合成、実測音声長+指定間隔をフレーム境界に切り上げて配置。音声・字幕・キャラID・字幕装飾・口パク波形を反映。全音声生成後にタイムラインへ追加、生成失敗時は未追加の一時URLを破棄。WAVは個別保存ボタンで保存（ブラウザの複数ダウンロード許可が必要な場合あり）。メインタイムライン限定・最大128MiB生成音声。既存クリップの再合成、一括Undo、途中キャンセル、音声自動ZIP保存、重複クリップの衝突回避は未対応。特定話者や個人設定を既定に固定しない。旧プロファイルは100%で補完。実エンジン・GUI・Python統合・Pagesは未検証。
 
 ## v0.24.2: 実況字幕の装飾・自動調整（第3段階）
 

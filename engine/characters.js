@@ -40,7 +40,7 @@ function fitSize(size,width,measure,minimum=8){
 const fields=Object.freeze([
  ["name","名前","text","新規キャラクター"],["group","グループ","text",""],["color","識別色","color","#a68cf4"],
  ["provider","音声エンジン","select","voicevox",["voicevox","yukkuri"]],["voiceId","話者ID","text",""],
- ["volume","音量 %","number",100,0,100],["pan","パン","number",0,-100,100],
+ ["speedPercent","話速 %（VOICEVOX）","number",100,50,200],["pitchPercent","声の高さ %（VOICEVOX）","number",100,90,110],["intonationPercent","抑揚 %（VOICEVOX）","number",100,0,200],["volume","音量 %","number",100,0,100],["pan","パン","number",0,-100,100],
  ["audioLayer","音声レイヤー (-1: 現在)","number",-1,-1,511],["caption","字幕を追加","checkbox",true],
  ["captionLayer","字幕レイヤー (-1: 音声の次)","number",-1,-1,511],
  ["font","字幕フォント","text",""],["fontSize","文字サイズ","number",64,8,400],
