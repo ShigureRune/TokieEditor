@@ -66,3 +66,10 @@
 .wsPortrait .wsClassicTitle .wsProjectTitle{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wsPortrait .wsClassicTitle #wsUpdateIndicator{flex:none;max-width:76px;overflow:hidden;text-overflow:ellipsis}
 @media(max-width:350px){.wsPortrait .wsClassicTitle .brand{font-size:12px}.wsPortrait .wsClassicTitle .wsAppVersion{font-size:10px}}
+
+.wsPortrait .tokieAnalysisChoices{grid-template-columns:minmax(0,1fr)}
+.wsPortrait .tokieAnalysisChoices button{min-height:78px}
+.wsPortrait .tokieAnalysisAdvanced summary,.wsPortrait .tokieAnalysisResults summary{min-height:44px;display:flex;align-items:center}
+.wsPortrait .tokieAnalysisActions button{flex:1 1 auto}
+.wsPortrait .tokieAnalysis .wsDialogActions{flex-wrap:wrap}
+.wsPortrait .tokieAnalysis h3{font-size:16px}
