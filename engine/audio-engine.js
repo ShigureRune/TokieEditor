@@ -1,4 +1,4 @@
-/* Preview audio envelope, bounded waveform data and optional Web Audio stereo routing. */
+/* Preview audio envelope, waveform data, stereo routing and per-clip audio processing. */
 const TokieAudio=(()=>{
 "use strict";
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -26,6 +26,49 @@ function windowPeaks(data,offset,length,count=240){
  }
  return out;
 }
+const effectFields=Object.freeze({
+ audioEQ:Object.freeze([["low","低音 120 Hz (dB)",-12,12,.5,0],["mid","中音 1 kHz (dB)",-12,12,.5,0],["high","高音 6 kHz (dB)",-12,12,.5,0]].map(Object.freeze)),
+ audioCompressor:Object.freeze([["threshold","しきい値 (dB)",-100,0,1,-24],["ratio","圧縮比",1,20,.1,4],["knee","ニー (dB)",0,40,1,12],["attack","アタック (ms)",0,1000,1,10],["release","リリース (ms)",0,1000,1,250]].map(Object.freeze))
+});
+const effectNames=Object.freeze({audioEQ:"3バンドEQ",audioCompressor:"コンプレッサー"});
+function isAudioEffect(key){return Object.hasOwn(effectFields,key);}
+function effectDefaults(key){
+ if(!isAudioEffect(key))throw Error("未対応の音声エフェクトです。");
+ return Object.fromEntries(effectFields[key].map(([k,l,min,max,step,v])=>[k,v]));
+}
+function validateEffect(key,value){
+ if(!isAudioEffect(key))throw Error("未対応の音声エフェクトです。");
+ if(value===null)return;
+ if(!value||typeof value!=="object"||Array.isArray(value)||Object.keys(value).length!==effectFields[key].length)throw Error(effectNames[key]+" の設定が不正です。");
+ for(const [k,l,min,max] of effectFields[key])if(!Object.hasOwn(value,k)||typeof value[k]!=="number"||!Number.isFinite(value[k])||value[k]<min||value[k]>max)throw Error(effectNames[key]+" / "+l+" の値が不正です。");
+}
+function effectGraph(ctx,output){
+ if(typeof ctx.createBiquadFilter!=="function"||typeof ctx.createDynamicsCompressor!=="function")return null;
+ const nodes=[];
+ const make=(method)=>{const n=ctx[method]();nodes.push(n);return n;};
+ try{
+  const input=make("createGain"),low=make("createBiquadFilter"),mid=make("createBiquadFilter"),high=make("createBiquadFilter"),eqDry=make("createGain"),eqWet=make("createGain"),sum=make("createGain"),dry=make("createGain"),wet=make("createGain"),comp=make("createDynamicsCompressor");
+  for(const [n,type,hz] of [[low,"lowshelf",120],[mid,"peaking",1000],[high,"highshelf",6000]]){
+   n.type=type;n.frequency.value=Math.min(hz,(ctx.sampleRate||48000)*.45);n.gain.value=0;
+  }
+  mid.Q.value=1;eqDry.gain.value=1;eqWet.gain.value=0;dry.gain.value=1;wet.gain.value=0;
+  input.connect(eqDry);eqDry.connect(sum);input.connect(low);low.connect(mid);mid.connect(high);high.connect(eqWet);eqWet.connect(sum);
+  sum.connect(dry);dry.connect(output);sum.connect(comp);comp.connect(wet);wet.connect(output);
+  return {input,low,mid,high,eqDry,eqWet,dry,wet,comp,nodes,last:null};
+ }catch{for(const n of nodes)try{n.disconnect();}catch{}return null;}
+}
+function configureEffects(graph,effects){
+ if(!graph)return;
+ const eq=effects?.audioEQ??null,comp=effects?.audioCompressor??null;
+ const signature=JSON.stringify([eq,comp]);if(graph.last===signature)return;
+ validateEffect("audioEQ",eq);validateEffect("audioCompressor",comp);
+ const activeEQ=!!eq&&[eq.low,eq.mid,eq.high].some(v=>v!==0);
+ graph.low.gain.value=eq?.low??0;graph.mid.gain.value=eq?.mid??0;graph.high.gain.value=eq?.high??0;
+ graph.eqDry.gain.value=activeEQ?0:1;graph.eqWet.gain.value=activeEQ?1:0;
+ const activeComp=!!comp&&comp.ratio!==1;
+ if(comp){graph.comp.threshold.value=comp.threshold;graph.comp.ratio.value=comp.ratio;graph.comp.knee.value=comp.knee;graph.comp.attack.value=comp.attack/1000;graph.comp.release.value=comp.release/1000;}
+ graph.dry.gain.value=activeComp?0:1;graph.wet.gain.value=activeComp?1:0;graph.last=signature;
+}
 function router(Audio){
  let ctx=null,failed=false;const nodes=new Map(),blocked=new WeakSet();
  function resume(){
@@ -34,21 +77,21 @@ function router(Audio){
    return Promise.resolve(ctx.resume()).then(()=>ctx.state==="running",()=>false);
   }catch{failed=true;return Promise.resolve(false);}
  }
- function apply(el,level,pan,muted){
+ function apply(el,level,pan,muted,effects){
   let n=nodes.get(el);
   if(!n&&ctx?.state==="running"&&!failed&&!blocked.has(el)){
-   let source,panner,g;
-   try{panner=ctx.createStereoPanner();g=ctx.createGain();panner.connect(g);g.connect(ctx.destination);source=ctx.createMediaElementSource(el);source.connect(panner);n={source,panner,g};nodes.set(el,n);}
-   catch{blocked.add(el);try{source?.disconnect();panner?.disconnect();g?.disconnect();if(source)source.connect(ctx.destination);}catch{}}
+   let source,panner,g,fx;
+   try{panner=ctx.createStereoPanner();g=ctx.createGain();panner.connect(g);g.connect(ctx.destination);fx=effectGraph(ctx,panner);source=ctx.createMediaElementSource(el);source.connect(fx?.input||panner);n={source,panner,g,fx};nodes.set(el,n);}
+   catch{blocked.add(el);for(const node of [source,panner,g,...(fx?.nodes||[])])try{node?.disconnect();}catch{}try{if(source)source.connect(ctx.destination);}catch{}}
   }
   el.muted=!!muted;
-  if(n){el.volume=1;n.g.gain.value=muted?0:clamp(level,0,1);n.panner.pan.value=clamp(pan/100,-1,1);}
+  if(n){el.volume=1;n.g.gain.value=muted?0:clamp(level,0,1);n.panner.pan.value=clamp(pan/100,-1,1);configureEffects(n.fx,effects);}
   else el.volume=clamp(level,0,1);
   return !!n;
  }
- function release(el){const n=nodes.get(el);if(!n)return;for(const node of [n.source,n.panner,n.g])try{node.disconnect();}catch{}nodes.delete(el);blocked.add(el);}
- return {resume,apply,release,status:()=>failed||!Audio?"unsupported":ctx?.state==="running"?"ready":"pending"};
+ function release(el){const n=nodes.get(el);if(!n)return;for(const node of [n.source,n.panner,n.g,...(n.fx?.nodes||[])])try{node.disconnect();}catch{}nodes.delete(el);blocked.add(el);}
+ return {resume,apply,release,effectsStatus:el=>nodes.has(el)?(nodes.get(el).fx?"ready":"unsupported"):(failed||!Audio?"unsupported":"pending"),status:()=>failed||!Audio?"unsupported":ctx?.state==="running"?"ready":"pending"};
 }
-return Object.freeze({gain,peaks,windowPeaks,router});
+return Object.freeze({gain,peaks,windowPeaks,router,effectFields,effectNames,isAudioEffect,effectDefaults,validateEffect});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieAudio;
