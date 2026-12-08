@@ -2,6 +2,7 @@
 import argparse
 import ctypes as C
 import json
+import math
 import os
 import sys
 from pathlib import Path
@@ -40,12 +41,25 @@ def validate_wav(data):
 def voicevox_speakers():
     return json.loads(local_request("/speakers", limit=4*1024*1024))
 
-def voicevox(voice, text):
+def voice_options(options=None):
+    if options is None:return {}
+    bounds={"speedPercent":(50,200),"pitchPercent":(90,110),"intonationPercent":(0,200)}
+    if not isinstance(options,dict) or set(options)-set(bounds):raise ValueError("invalid voice options")
+    values={k:options.get(k,100) for k in bounds}
+    for k,(lo,hi) in bounds.items():
+        v=values[k]
+        if type(v) not in (int,float) or not math.isfinite(v) or not lo<=v<=hi:raise ValueError("invalid voice option: "+k)
+    return {"speedScale":values["speedPercent"]/100,"pitchScale":math.log2(values["pitchPercent"]/100),"intonationScale":values["intonationPercent"]/100}
+
+def voicevox(voice, text, options=None):
     text = validate_text(text)
     if not isinstance(voice, str) or not voice.isascii() or not voice.isdecimal() or len(voice)>15:
         raise ValueError("invalid VOICEVOX style id")
     query = local_request("/audio_query?" + urlencode({"text": text, "speaker": voice}), post=True, limit=4*1024*1024)
-    json.loads(query)
+    q=json.loads(query)
+    if options is not None:
+        q.update(voice_options(options))
+        query=json.dumps(q).encode("utf-8")
     return validate_wav(local_request("/synthesis?" + urlencode({"speaker": voice}), query, post=True))
 
 def load_lib(path):
@@ -108,6 +122,9 @@ def main():
     p.add_argument("--engine", choices=["voicevox", "yukkuri"], default="voicevox")
     p.add_argument("--list", action="store_true")
     p.add_argument("--voice")
+    p.add_argument("--speed-percent",type=float,default=100)
+    p.add_argument("--pitch-percent",type=float,default=100)
+    p.add_argument("--intonation-percent",type=float,default=100)
     p.add_argument("--text-file", type=Path, help="UTF-8 input; omit to read stdin")
     p.add_argument("--output", type=Path)
     p.add_argument("--f1", type=Path)
@@ -127,8 +144,9 @@ def main():
         p.error("output already exists")
     text = args.text_file.read_text(encoding="utf-8-sig") if args.text_file else sys.stdin.read(20001)
     if args.engine == "voicevox":
-        wav = voicevox(args.voice, text)
+        wav = voicevox(args.voice, text, {"speedPercent":args.speed_percent,"pitchPercent":args.pitch_percent,"intonationPercent":args.intonation_percent})
     else:
+        if any(v!=100 for v in (args.speed_percent,args.pitch_percent,args.intonation_percent)):p.error("voice adjustment is VOICEVOX only")
         lib = {"reimu": args.f1, "marisa": args.f2}.get(args.voice)
         if not lib:
             p.error("select reimu/f1 or marisa/f2 and supply the SDK file")

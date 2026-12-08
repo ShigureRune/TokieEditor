@@ -22,14 +22,27 @@ async function speakers(fetcher,provider,origin){
  if(!Array.isArray(data))throw Error("話者一覧が不正です。");
  return data.filter(s=>["reimu","marisa"].includes(s?.id)&&typeof s.name==="string").map(s=>({id:s.id,name:s.name,credit:"AquesTalkPlayer / "+s.name}));
 }
-async function synthesize(fetcher,provider,origin,voice,text){
- text=validateText(text);let blob;
+function voiceOptions(raw={}){
+ if(!raw||typeof raw!=="object"||Array.isArray(raw)||Object.keys(raw).some(k=>!["speedPercent","pitchPercent","intonationPercent"].includes(k)))throw Error("音声調整設定不正");
+ const out={speedPercent:100,pitchPercent:100,intonationPercent:100,...raw};
+ for(const [k,lo,hi] of [["speedPercent",50,200],["pitchPercent",90,110],["intonationPercent",0,200]])if(typeof out[k]!=="number"||!Number.isFinite(out[k])||out[k]<lo||out[k]>hi)throw Error("音声調整範囲外: "+k);
+ return out;
+}
+function queryOptions(raw){const o=voiceOptions(raw);return {speedScale:o.speedPercent/100,pitchScale:Math.log2(o.pitchPercent/100),intonationScale:o.intonationPercent/100};}
+function scriptRows(text,profiles){
+ if(typeof text!=="string"||text.length>60000)throw Error("台本は6万文字以内");
+ const rows=text.replace(/\r\n?/g,"\n").split("\n").filter(s=>s.trim());if(!rows.length||rows.length>30)throw Error("台本は1〜30行");
+ return rows.map((line,i)=>{const m=line.match(/^([^:：]+)[:：](.*)$/);if(!m)throw Error((i+1)+"行目: キャラ名：セリフ");const name=m[1].trim(),hits=profiles.filter(p=>p.name===name);if(hits.length!==1)throw Error((i+1)+"行目: キャラ名が未登録または重複: "+name);return {profile:{...hits[0]},text:validateText(m[2])};});
+}
+async function synthesize(fetcher,provider,origin,voice,text,options){
+ text=validateText(text);let blob;const adjustment=options===undefined?null:voiceOptions(options);
  if(provider==="voicevox"){
   if(!/^\d+$/.test(voice)||!Number.isSafeInteger(Number(voice)))throw Error("話者を選択してください。");
-  if(origin==="http://127.0.0.1:8765")blob=await request(fetcher,origin+"/api/voicevox/synthesis",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({voice,text})},"blob");
+  if(origin==="http://127.0.0.1:8765")blob=await request(fetcher,origin+"/api/voicevox/synthesis",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({voice,text,...(adjustment?{options:adjustment}:{})})},"blob");
   else{const q=await request(fetcher,vv+"/audio_query?text="+encodeURIComponent(text)+"&speaker="+voice,{method:"POST"});
-  blob=await request(fetcher,vv+"/synthesis?speaker="+voice,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(q)},"blob");}
+  blob=await request(fetcher,vv+"/synthesis?speaker="+voice,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(adjustment?{...q,...queryOptions(adjustment)}:q)},"blob");}
  }else if(provider==="yukkuri"){
+  if(adjustment&&Object.values(adjustment).some(v=>v!==100))throw Error("ゆっくりの話速・音高調整は未対応");
   if(!["reimu","marisa"].includes(voice))throw Error("話者を選択してください。");
   blob=await request(fetcher,bridgeOrigin(origin)+"/api/yukkuri/synthesis",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({voice,text})},"blob");
  }else throw Error("未対応エンジン");
@@ -37,6 +50,6 @@ async function synthesize(fetcher,provider,origin,voice,text){
  const a=new Uint8Array(await blob.slice(0,12).arrayBuffer());if(String.fromCharCode(...a.slice(0,4))!=="RIFF"||String.fromCharCode(...a.slice(8,12))!=="WAVE")throw Error("WAV応答ではありません。");
  return new Blob([blob],{type:"audio/wav"});
 }
-return Object.freeze({talkStyles,validateText,bridgeOrigin,speakers,synthesize});
+return Object.freeze({talkStyles,validateText,bridgeOrigin,speakers,synthesize,voiceOptions,queryOptions,scriptRows});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieSpeech;

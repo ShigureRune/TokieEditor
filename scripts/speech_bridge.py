@@ -131,9 +131,9 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
                     raise ValueError("invalid body size")
                 payload = json.loads(self.rfile.read(size))
                 if self.path == "/api/voicevox/synthesis":
-                    if not isinstance(payload, dict) or set(payload) != {"voice", "text"}:
+                    if not isinstance(payload, dict) or set(payload) not in ({"voice", "text"},{"voice", "text", "options"}):
                         raise ValueError("invalid request")
-                    data = voicevox(payload["voice"], payload["text"])
+                    data = voicevox(payload["voice"], payload["text"], payload.get("options"))
                 else:
                     voice, text = parse_request(payload)
                     if exe:
