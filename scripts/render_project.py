@@ -139,9 +139,9 @@ def requires_planes(items):
 
 def plan(project, directory, font=None, bold_font=None, spatial_video=None, preflight=False):
     w,h,rate,duration,zoom,items=project
-    planes=requires_planes(items)
+    planes=spatial_video is not None or requires_planes(items)
     if planes and spatial_video is None and not preflight:raise ValueError("3D intermediate required")
-    if planes:
+    if planes and spatial_video is None:
         from spatial_render import render_planes
         if round(duration*rate)>36000 or w*h>4096*2160:raise ValueError("3D export limits exceeded")
     base=["-i",str(spatial_video)] if spatial_video else ["-f","lavfi","-i",f"color=c=black:s={w}x{h}:r={f(rate)}:d={f(duration)}"]
