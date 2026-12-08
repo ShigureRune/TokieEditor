@@ -232,3 +232,6 @@ button,input,select,textarea{font-family:var(--ws-ui-font);font-weight:400}
 .tokieActivityRow{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:6px 0;border-bottom:1px solid #48505b}
 .tokieActivityRow span{font-size:12px;overflow-wrap:anywhere}
 .tokieActivityRow button{font-variant-numeric:tabular-nums}
+
+/* Square editing chrome. Native slider thumbs and branded artwork are intentional exceptions. */
+button,select,textarea,input:not([type=range]):not([type=radio]),dialog{border-radius:0}
