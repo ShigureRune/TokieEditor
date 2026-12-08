@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.23.4 — Browser Frame Export**
+**v0.23.5 — GUI Video Export**
 
 時間を描き、映像を創る。
 
@@ -11,6 +11,16 @@
 - 現行開発: `main`
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/TokieEditor/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
+
+## v0.23.5: GUIから動画書き出し（ローカル版）
+
+```sh
+python scripts/speech_bridge.py --render
+```
+
+http://127.0.0.1:8765/ を開き、ファイル→動画書き出し→方式・形式・FPS→書き出し開始。編集中の .tkie スナップショットとリンク済み素材をPC内の一時フォルダへ送信し、既存FFmpeg/PillowまたはChromium試験版CLIを別プロセスで実行。素材転送、フレーム生成、最終エンコードの段階別進捗・残りフレーム表示、実行中の中断、完成MP4/WebMのダウンロード、一時ファイル削除を追加。元プロジェクト・元素材は変更しない。従来方式の字幕は補助サーバー起動時に --font /path/regular.ttf --bold-font /path/bold.ttf、ChromiumのPSDは --ag-psd /path/bundle.js を指定。必要な依存ライブラリは従来CLIと同じ。公開Pagesでは直接実行不可（CLIは維持）。
+
+ローカルのみ・明示的な --render オプション・同一Origin POST・ランダムジョブトークン・単一ジョブ・素材名/サイズ検証・固定CLI引数。最大100素材/アイテム、素材単体256MiB/合計512MiB。出力は一時領域に生成し、保存後に削除する。転送中の中断は未対応。ブラウザを閉じてもローカルプロセスは動作する場合があり、ページ再読み込み後のジョブ復元は未対応（補助サーバーを終了して一時領域を掃除）。Windowsではtaskkillによる子プロセス終了、Linuxではプロセスグループ終了。段階別進捗は概算で全体の残り時間ではない。Chromium方式は引き続き試験版。追加テスト・実GUI・Windows中断・Pagesは未検証。
 
 ## v0.23.4: プレビュー共通フレーム書き出し（粒子・燃焼・PSD）
 

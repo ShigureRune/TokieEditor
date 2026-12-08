@@ -1,5 +1,6 @@
 """Tokie offline renderer v0.23.3: planar rendering and static effects; no network or shell."""
 import argparse
+import os
 import json
 import math
 import shutil
@@ -234,7 +235,9 @@ def render(project, output, font=None, bold_font=None):
         if requires_planes(project[-1]):
             from spatial_render import render_planes
             spatial_video=render_planes(project,directory,subtitle_png,font,bold_font)
-        subprocess.run(plan(project,directory,font,bold_font,spatial_video)+codec+["-n",str(stage)],check=True)
+        progress=["-progress","pipe:1","-nostats"] if os.environ.get("TOKIE_RENDER_PROGRESS")=="1" else []
+        if progress:print("TOKIE_PHASE encode",flush=True)
+        subprocess.run(plan(project,directory,font,bold_font,spatial_video)+codec+progress+["-n",str(stage)],check=True)
         with output.open("xb") as dst, stage.open("rb") as src:
             shutil.copyfileobj(src,dst)
     return output

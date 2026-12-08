@@ -1,5 +1,6 @@
 """Render the actual Tokie preview in isolated Chromium, then mux with FFmpeg."""
 import argparse
+import os
 import copy
 import json
 import math
@@ -117,7 +118,9 @@ def render(doc,media,output,fps=None,ag_psd=None,executable=None):
         video=capture(doc,paths,project,directory,ag_psd,executable)
         stage=directory/("video"+output.suffix)
         codec=["-c:v","libx264","-crf","20","-preset","medium","-c:a","aac","-b:a","192k","-movflags","+faststart"] if output.suffix.lower()==".mp4" else ["-c:v","libvpx-vp9","-crf","30","-b:v","0","-c:a","libopus","-b:a","128k"]
-        subprocess.run(plan(project,directory,spatial_video=video)+codec+["-n",str(stage)],check=True)
+        progress=["-progress","pipe:1","-nostats"] if os.environ.get("TOKIE_RENDER_PROGRESS")=="1" else []
+        if progress:print("TOKIE_PHASE encode",flush=True)
+        subprocess.run(plan(project,directory,spatial_video=video)+codec+progress+["-n",str(stage)],check=True)
         with output.open("xb") as dst,stage.open("rb") as src:shutil.copyfileobj(src,dst)
     return output
 
