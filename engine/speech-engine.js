@@ -8,6 +8,23 @@ function talkStyles(data){
  for(const s of data){if(typeof s?.name!=="string"||!Array.isArray(s.styles))continue;for(const v of s.styles){if((v.type!==undefined&&v.type!=="talk")||!Number.isSafeInteger(v.id)||v.id<0||typeof v.name!=="string"||seen.has(v.id))continue;seen.add(v.id);out.push({id:String(v.id),name:s.name+" / "+v.name,credit:"VOICEVOX:"+s.name});}}
  return out;
 }
+// Use the existing engine-discovered display names, never guess style IDs.
+function characterVoiceGroups(provider,voices,current=""){
+ const groups=[],byName=new Map(),seen=new Set();
+ for(const v of voices||[]){
+  if(typeof v?.id!=="string"||!v.id||typeof v.name!=="string"||seen.has(v.id))continue;
+  if(provider==="voicevox"?(!/^\d+$/.test(v.id)||!Number.isSafeInteger(Number(v.id))):provider==="yukkuri"?!["reimu","marisa"].includes(v.id):true)continue;
+  seen.add(v.id);
+  const credit=provider==="voicevox"&&typeof v.credit==="string"&&v.credit.startsWith("VOICEVOX:")?v.credit.slice(9):"";
+  const separator=v.name.lastIndexOf(" / "),name=provider==="voicevox"?(credit||(separator>=0?v.name.slice(0,separator):v.name)):v.name;
+  const style=provider==="voicevox"?(v.name.startsWith(name+" / ")?v.name.slice(name.length+3):separator>=0?v.name.slice(separator+3):"標準"):"標準";
+  let group=byName.get(name);
+  if(!group){group={name,styles:[]};groups.push(group);byName.set(name,group);}
+  group.styles.push({id:v.id,name:style});
+ }
+ if(current&&!seen.has(current))groups.unshift({name:"保存済みの話者（未取得）",unavailable:true,styles:[{id:current,name:"保存済みスタイル"}]});
+ return groups;
+}
 function validateText(text){if(typeof text!=="string"||!text.trim()||text.length>5000||text.includes("\0"))throw Error("セリフは1〜5000文字で入力してください。");return text.trim();}
 function bridgeOrigin(origin){if(origin!=="http://127.0.0.1:8765")throw Error("ゆっくり音声はローカル版（127.0.0.1:8765）で利用してください。");return origin;}
 async function request(fetcher,url,opts={},read="json"){
@@ -50,6 +67,6 @@ async function synthesize(fetcher,provider,origin,voice,text,options){
  const a=new Uint8Array(await blob.slice(0,12).arrayBuffer());if(String.fromCharCode(...a.slice(0,4))!=="RIFF"||String.fromCharCode(...a.slice(8,12))!=="WAVE")throw Error("WAV応答ではありません。");
  return new Blob([blob],{type:"audio/wav"});
 }
-return Object.freeze({talkStyles,validateText,bridgeOrigin,speakers,synthesize,voiceOptions,queryOptions,scriptRows});
+return Object.freeze({talkStyles,characterVoiceGroups,validateText,bridgeOrigin,speakers,synthesize,voiceOptions,queryOptions,scriptRows});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieSpeech;
