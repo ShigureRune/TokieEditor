@@ -91,7 +91,40 @@ function visualFeature(rgba,width,height,previous=null){
 /* Independent measurable signals, not semantic importance. Null denotes missing evidence.
  * Reuse existing audio frames and representative video samples; no additional decode.
  */
-function activityWindows(frames,samples,source){
+/* Subtitle features use existing timeline data, not OCR. Time arguments are absolute timeline seconds. */
+function subtitleMetric(items,source,height,width,read){
+ const origin=source.start,limit=origin+source.length,H=Math.max(1,height),W=Math.max(1,width);
+ const entries=items.filter(c=>c.kind==="text"&&c.props?.visible!==false&&String(c.text||"").trim()&&Number.isFinite(c.start)&&Number.isFinite(c.length)&&c.length>0&&c.start<limit&&c.start+c.length>origin).slice().sort((a,b)=>a.start-b.start);
+ const prefix=[];let maxEnd=-Infinity;for(const c of entries){maxEnd=Math.max(maxEnd,c.start+c.length);prefix.push(maxEnd);}
+ const cache=new Map();let capped=false;
+ function metric(range){
+  const a=origin+range.start,b=origin+range.end,key=a+":"+b;if(cache.has(key))return cache.get(key);
+  if(b<=a)return 0;
+  let lo=0,hi=prefix.length;while(lo<hi){const mid=(lo+hi)>>1;if(prefix[mid]<=a)lo=mid+1;else hi=mid;}
+  let result=0,active=0;
+  for(let i=lo;i<entries.length&&entries[i].start<b;i++){
+   const c=entries[i],s=Math.max(a,c.start),end=Math.min(b,c.start+c.length);if(end<=s)continue;
+   if(active++>=128){capped=true;break;}
+   const endAt=Math.max(s,end-Math.min(1e-6,(end-s)*.01)),mid=(s+endAt)/2;
+   const samples=[s,mid,endAt].map(at=>{try{return read(c,at);}catch{return null;}});
+   const visible=samples.filter(p=>p&&Number.isFinite(p.opacity)&&p.opacity>0);if(!visible.length)continue;
+   const coverage=(end-s)/(b-a),size=Math.max(...visible.map(p=>clamp(Math.abs(p.fontSize*p.scale/100)/(H*.12),0,1)));
+   let change=0;
+   for(let j=1;j<samples.length;j++){
+    const p=samples[j-1],q=samples[j];if(!p||!q||Math.max(p.opacity,q.opacity)<=0)continue;
+    const elapsed=Math.max(.001,j===1?mid-s:endAt-mid),rate=.25/elapsed;
+    for(const [k,normal] of [["fontSize",H*.08],["scale",100],["x",W*.12],["y",H*.12],["rotation",90],["opacity",100]]){
+     if(Number.isFinite(p[k])&&Number.isFinite(q[k]))change=Math.max(change,clamp(Math.abs(q[k]-p[k])/normal*rate,0,1));
+    }
+   }
+   // Presence contributes according to coverage; size and abrupt animation can highlight short captions.
+   result=Math.max(result,Math.round(clamp(20*coverage+40*size+60*change,0,100)));
+  }
+  cache.set(key,result);return result;
+ }
+ metric.wasCapped=()=>capped;return metric;
+}
+function activityWindows(frames,samples,source,subtitle=null){
  const length=source.length,origin=source.start;
  if(!Number.isFinite(length)||length<=0||length>3600||!Number.isFinite(origin))throw Error("解析範囲が不正");
  const step=Math.max(2,length/240,...samples.map(f=>Math.max(0,f.end-f.start)));
@@ -108,8 +141,8 @@ function activityWindows(frames,samples,source){
  for(const f of samples){add(f,0,f.change===null?null:f.change/.22*100);add(f,1,f.texture/.12*100);}
  for(const f of frames)add(f,2,(f.db+60)/48*100);
  return bins.map(bin=>{
-  const values=bin.sum.map((s,k)=>bin.weight[k]>0?Math.round(s/bin.weight[k]):null),available=values.filter(x=>x!==null);
-  return {start:origin+bin.start,end:origin+bin.end,...Object.fromEntries(keys.map((k,i)=>[k,values[i]])),score:available.length?Math.max(...available):null};
+  const values=bin.sum.map((s,k)=>bin.weight[k]>0?Math.round(s/bin.weight[k]):null),text=subtitle?subtitle(bin):null,available=[...values,text].filter(x=>x!==null);
+  return {start:origin+bin.start,end:origin+bin.end,...Object.fromEntries(keys.map((k,i)=>[k,values[i]])),text,score:available.length?Math.max(...available):null};
  });
 }
 /* Bounded adaptive sampling. Times are relative to the selected timeline interval. */
@@ -119,18 +152,18 @@ function scanRanges(start,end,step,limit){
  const count=Math.min(limit,Math.ceil((end-start)/step-1e-9)||1),stride=Math.max(step,(end-start)/count);
  return Array.from({length:count},(_,i)=>({start:start+i*stride,end:i===count-1?end:Math.min(end,start+(i+1)*stride)})).filter(x=>x.end>x.start+1e-9);
 }
-function scanMetric(f,frames){
+function scanMetric(f,frames,subtitle=null){
  // The existing 20 ms audio features are reused; binary search avoids rescanning all audio for each candidate.
  let lo=0,hi=frames.length;
  while(lo<hi){const mid=(lo+hi)>>1;if(frames[mid].end<=f.start)lo=mid+1;else hi=mid;}
  let weight=0,sum=0;
  for(let i=lo;i<frames.length&&frames[i].start<f.end;i++){const a=frames[i],w=Math.max(0,Math.min(a.end,f.end)-Math.max(a.start,f.start));if(Number.isFinite(a.db)){sum+=clamp((a.db+60)/48*100,0,100)*w;weight+=w;}}
  const motion=Number.isFinite(f.change)?Math.round(clamp(f.change/.22*100,0,100)):null,detail=Number.isFinite(f.texture)?Math.round(clamp(f.texture/.12*100,0,100)):null,sound=weight?Math.round(sum/weight):null;
- const values=[motion,detail,sound].filter(x=>x!==null);
- return {motion,detail,sound,score:values.length?Math.max(...values):null};
+ const text=subtitle?subtitle(f):null,values=[motion,detail,sound,text].filter(x=>x!==null);
+ return {motion,detail,sound,text,score:values.length?Math.max(...values):null};
 }
-function refineScan(samples,frames,step,budget,includeSteady=false){
- const candidates=samples.map(f=>({f,...scanMetric(f,frames),steady:f.change!==null&&f.change<.085&&f.mean>.055&&f.mean<.96&&f.contrast>.035&&f.texture>.004}))
+function refineScan(samples,frames,step,budget,includeSteady=false,subtitle=null){
+ const candidates=samples.map(f=>({f,...scanMetric(f,frames,subtitle),steady:f.change!==null&&f.change<.085&&f.mean>.055&&f.mean<.96&&f.contrast>.035&&f.texture>.004}))
   .filter(x=>x.f.end-x.f.start>step+1e-8);
  const high=candidates.filter(x=>x.score!==null&&x.score>=60).sort((a,b)=>b.score-a.score||a.f.start-b.f.start);
  const steady=includeSteady?candidates.filter(x=>x.steady&&!(x.score>=60)).sort((a,b)=>b.f.contrast-a.f.contrast||a.f.start-b.f.start):[];
@@ -139,8 +172,8 @@ function refineScan(samples,frames,step,budget,includeSteady=false){
  take(steady,Math.floor(budget*.2));take(high,remaining);if(includeSteady)take(steady,remaining);
  return out.sort((a,b)=>a.start-b.start);
 }
-function adaptiveDetails(samples,frames,source){
- return samples.map(f=>({start:source.start+f.start,end:source.start+f.end,level:f.level||1,...scanMetric(f,frames)}));
+function adaptiveDetails(samples,frames,source,subtitle=null){
+ return samples.map(f=>({start:source.start+f.start,end:source.start+f.end,level:f.level||1,...scanMetric(f,frames,subtitle)}));
 }
 function highlightCandidates(windows,limit=12){
  return windows.filter(w=>w.score!==null&&w.score>=60).slice().sort((a,b)=>b.score-a.score||a.start-b.start).slice(0,limit);
@@ -240,6 +273,6 @@ function plan(items,rows,{fps,nextId,maxTime=14400}){
  if(after.length>10000||id>Number.MAX_SAFE_INTEGER-100000||after.some(c=>c.start< -1e-8||c.start+c.length>maxTime+1e-8))throw Error("プロジェクト上限超過");
  return {items:after,cuts,removed:cuts.reduce((n,r)=>n+r.end-r.start,0),maxId:id};
 }
-return Object.freeze({names,defaults,settings,features,quietRuns,context,classify,visualFeature,visualGuards,activityWindows,scanBudget,scanRanges,scanMetric,refineScan,adaptiveDetails,highlightCandidates,editorial,assess,canCut,ranges,plan});
+return Object.freeze({names,defaults,settings,features,quietRuns,context,classify,visualFeature,visualGuards,subtitleMetric,activityWindows,scanBudget,scanRanges,scanMetric,refineScan,adaptiveDetails,highlightCandidates,editorial,assess,canCut,ranges,plan});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=PauseAnalysis;

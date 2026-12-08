@@ -70,3 +70,20 @@ test("adaptive scan budgets and exact coverage",()=>{
  const details=pa.adaptiveDetails([{...still,level:2}],[],{start:10,length:1});assert.equal(details[0].start,10);assert.equal(details[0].level,2);assert.equal(details[0].sound,null);
  assert.equal(pa.scanMetric(still,[{start:0,end:1,db:-12}]).sound,100);
 });
+
+test("subtitle activity scores coverage, size and rapid animated numeric changes without OCR",()=>{
+ const source={start:10,length:10},small={kind:"text",text:"字幕",start:10,length:5,props:{fontSize:32,scale:100}},large={...small,start:15,props:{fontSize:180,scale:100}};
+ const read=(c,t)=>({x:0,y:0,rotation:0,opacity:100,...c.props});
+ const metric=pa.subtitleMetric([small,large],source,1080,1920,read);
+ assert.ok(metric({start:5,end:6})>metric({start:0,end:1}));
+ const short=pa.subtitleMetric([{...small,length:.1}],source,1080,1920,read);assert.ok(short({start:0,end:1})<metric({start:0,end:1}));assert.equal(short({start:1,end:2}),0);
+ const animated=pa.subtitleMetric([small],source,1080,1920,(c,t)=>({...read(c,t),scale:100+(t-10)*400}));
+ assert.ok(animated({start:0,end:1})>=60);
+ const hidden=pa.subtitleMetric([{...small,props:{...small.props,visible:false}},{...small,text:" "}],source,1080,1920,read);assert.equal(hidden({start:0,end:1}),0);
+ const transparent=pa.subtitleMetric([small],source,1080,1920,(c,t)=>({...read(c,t),opacity:0}));assert.equal(transparent({start:0,end:1}),0);
+ assert.equal(pa.activityWindows([],[],source,metric)[0].text,metric({start:0,end:2}));
+ const sample={start:0,end:1,change:0,texture:0,mean:0,contrast:0};
+ assert.equal(pa.refineScan([sample],[],.25,120,false,animated).length,1);
+ assert.equal(pa.adaptiveDetails([sample],[],source,animated)[0].score,animated(sample));
+ const many=pa.subtitleMetric(Array.from({length:130},()=>small),source,1080,1920,read);many({start:0,end:1});assert.ok(many.wasCapped());
+});
