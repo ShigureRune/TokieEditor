@@ -73,3 +73,25 @@
 .wsPortrait .tokieAnalysisActions button{flex:1 1 auto}
 .wsPortrait .tokieAnalysis .wsDialogActions{flex-wrap:wrap}
 .wsPortrait .tokieAnalysis h3{font-size:16px}
+
+/* Contextual actions and user-configurable quick access (phone layout only). */
+.wsPortrait #wsMobileBar>[hidden],.wsPortrait #wsMobileBar .mobQuickRow[hidden]{display:none!important}
+.wsPortrait #wsMobileBar .mobQuickRow{display:grid;grid-column:1/-1;min-width:0;gap:2px;border-top:1px solid #404650;padding-top:2px}
+.wsPortrait #wsMobileBar .mobQuickRow button{min-height:44px;max-height:44px;font-size:10px;overflow:hidden}
+.wsPortrait #wsMobileBar .mobQuickRow strong{font-size:17px;line-height:19px}
+.wsPortrait #wsMobileBar button:disabled{opacity:.38}
+.wsPortrait #wsMobileBar #mobDelete{color:#ffa1a1}
+.wsPortrait.mobHasQuick .inspector,.wsPortrait.mobHasQuick .wsMediaDock{bottom:calc(108px + env(safe-area-inset-bottom));max-height:calc(100dvh - 158px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+.wsPortrait #mobMoreDialog,.wsPortrait #mobShortcutDialog{width:min(480px,calc(100vw - 16px))}
+.wsPortrait .mobMoreBody{display:grid;gap:12px}
+.wsPortrait .mobMoreBody h3{font-size:13px;color:#aab4c2;margin:0 0 6px}
+.wsPortrait .mobMoreBody .wsMobileAddGrid{gap:5px}
+.wsPortrait .mobMoreBody .wsMobileAddGrid button{min-height:44px;padding:6px}
+.wsPortrait .mobMoreBody button[aria-pressed=true]{background:#334c69;border-color:#7193ba}
+.wsPortrait .mobCustomize{background:#3c587d;border-color:#6986ab;color:#fff}
+.wsPortrait .mobShortcutChoices{display:grid;gap:4px}
+.wsPortrait .mobShortcutChoices label{display:flex;align-items:center;gap:10px;min-height:44px;padding:5px 9px;background:#292e37;border-radius:5px}
+.wsPortrait .mobShortcutChoices input{width:20px;height:20px;flex:none}
+/* Commands in these groups are reachable from the bottom bar or its two-tap menu.
+   Keep timeline zoom, snap, and transport available without opening a dialog. */
+.wsPortrait .tlTools .tlGroup:has(#wsUndo),.wsPortrait .tlTools .tlGroup:has(#tlText),.wsPortrait .tlTools .tlGroup:has(#tlGroupMake),.wsPortrait .tlTools .tlGroup:has(#tlCopy){display:none}

@@ -68,3 +68,19 @@ test("mobile status bar uses opaque fixed header with consistent safe-area reser
  assert.ok(menu.includes("top:calc(var(--ws-mobile-title-height) + 40px)"));
  assert.ok(css.includes("env(safe-area-inset-bottom)"));
 });
+
+test("mobile quick actions preserve valid ordered shortcuts, max five and empty preference",()=>{
+ const start=html.indexOf("function mobileShortcutSelection("),end=html.indexOf("function setupMobileQuickAccess(",start);
+ const normalize=new Function(html.slice(start,end)+";return mobileShortcutSelection;")();
+ const allowed=["save","text","preset","analysis","undo","redo"],defaults=["save","preset"];
+ assert.deepEqual(normalize(null,allowed,defaults),defaults);
+ assert.deepEqual(normalize([],allowed,defaults),[]);
+ assert.deepEqual(normalize(["text","text","unknown","save","redo","undo","analysis","preset"],allowed,defaults),["text","save","redo","undo","analysis"]);
+});
+test("mobile context actions retain shared handlers and all editing modes",()=>{
+ for(const id of ["mobText","mobAnalysis","mobSplit","mobDuplicate","mobDelete","mobMore","mobShortcutDialog"])assert.ok(html.includes('"'+id+'"'));
+ assert.ok(html.includes('mobileQuickRefresh();'));assert.ok(html.includes('localStorage.setItem(storageKey,JSON.stringify(saved))'));
+ assert.ok(html.includes('for(const b of [settings,splitButton,duplicateButton,deleteButton])b.hidden=!on'));
+ assert.ok(html.includes('["mobMulti","複数選択"]'));assert.ok(html.includes('["mobMove","移動・伸縮"]'));
+ assert.ok(css.includes(".wsPortrait #wsMobileBar>[hidden]"));assert.ok(css.includes(".wsPortrait.mobHasQuick .inspector"));
+});
