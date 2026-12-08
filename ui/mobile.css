@@ -1,14 +1,15 @@
 /* Phone portrait: no desktop min-width or scaled-down controls. Desktop rules remain intact. */
 .wsMobileOnly{display:none!important}
 /* Auto or manual portrait layout (max-width:700px and orientation:portrait by default). */
- html.wsPortraitRoot{min-width:0;width:100%;max-width:100%;height:100%;overflow:hidden;font-size:14px}
- body.wsPortrait{min-width:0;min-height:0;width:100%;height:100dvh;max-height:100dvh;overflow:hidden;padding-top:env(safe-area-inset-top);padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right)}
- .wsPortrait .titlebar.wsClassicTitle{height:42px;min-height:42px;max-height:none;padding:0 10px;gap:5px;background:#1b1d21;color:#eee;border-color:#34373d}
+ html.wsPortraitRoot{--ws-mobile-title-height:calc(42px + env(safe-area-inset-top, 0px));min-width:0;width:100%;max-width:100%;height:100%;overflow:hidden;font-size:14px;background:#1b1d21;overscroll-behavior:none}
+ body.wsPortrait{min-width:0;min-height:0;width:100%;height:100dvh;max-height:100dvh;overflow:hidden;padding-top:var(--ws-mobile-title-height);padding-left:env(safe-area-inset-left);padding-right:env(safe-area-inset-right);background:#1b1d21;overscroll-behavior:none}
+ /* A full-width opaque fixed header allows WebKit to extend a solid color into the status bar. Reserve its height in the body to avoid overlap. */
+ .wsPortrait .titlebar.wsClassicTitle{position:fixed;top:0;left:0;right:0;z-index:20;box-sizing:border-box;height:var(--ws-mobile-title-height);min-height:var(--ws-mobile-title-height);max-height:var(--ws-mobile-title-height);padding:env(safe-area-inset-top, 0px) calc(10px + env(safe-area-inset-right, 0px)) 0 calc(10px + env(safe-area-inset-left, 0px));gap:5px;background:#1b1d21;color:#eee;border-color:#34373d;opacity:1;backdrop-filter:none;-webkit-backdrop-filter:none;filter:none}
  .wsPortrait .wsClassicTitle .brand{font-size:14px}.wsPortrait .wsClassicTitle .wsProjectTitle{color:#c0c7d2;font-size:12px}.wsPortrait .wsClassicTitle .version{display:none}
  .wsPortrait .wsMenubar.wsClassicMenu{height:40px;min-height:40px;justify-content:space-around;padding:0 2px}
  .wsPortrait .wsClassicMenu .wsMenu{height:40px;flex:1;min-width:0}.wsPortrait .wsClassicMenu .wsMenu>summary{height:40px;justify-content:center;padding:0 4px;font-size:13px}
  .wsPortrait .wsClassicMenu .wsMnemonic,.wsPortrait .wsClassicMenu>.wsLocal,.wsPortrait .wsClassicMenu>.wsSpacer{display:none}
- .wsPortrait .wsClassicMenu .wsMenuItems{position:fixed;left:8px;right:8px;top:calc(env(safe-area-inset-top) + 82px);min-width:0;width:auto;max-height:62dvh;overflow:auto;border-radius:9px}
+ .wsPortrait .wsClassicMenu .wsMenuItems{position:fixed;left:8px;right:8px;top:calc(var(--ws-mobile-title-height) + 40px);min-width:0;width:auto;max-height:62dvh;overflow:auto;border-radius:9px}
  .wsPortrait .wsClassicMenu .wsMenuItems button{min-height:44px;padding:9px 12px;font-size:14px;white-space:normal;gap:6px}
  .wsPortrait .wsClassicMenu #ymScene{max-width:60px}
  .wsPortrait .panel{grid-template-rows:minmax(0,42%) minmax(0,1fr);flex:1 1 0;min-height:0;min-width:0;width:100%;max-width:100%;overflow:hidden}
