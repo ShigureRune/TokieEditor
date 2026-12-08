@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.12.4 — Logo Alignment**
+**v0.12.5 — Mobile App Detection**
 
 時間を描き、映像を創る。
 
@@ -11,6 +11,10 @@
 - 現行開発: `main`
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/TokieEditor/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
+
+## v0.12.5: ホーム画面アプリのスマホ判定修正
+
+端末情報は `window.screen` を使用し、プレビューの同名変数から分離。iOSの `navigator.standalone`、display-mode、iPhone/iPod・Androidスマホ、タッチ・画面向きから判定します。スマホのホーム画面アプリは広い初期viewportや横向きでもスマホUIを優先。PCのインストール型アプリは引き続きPC表示。ブラウザとホーム画面の手動レイアウト設定は個別の新しい保存キーを使用し、旧 `aiw.layout` は読み込まず自動判定から開始します（旧手動設定のみリセット、プロジェクト・プリセット等は変更なし）。明示的な `?layout=mobile` / `?layout=desktop` / `?layout=auto` と画面レイアウトメニューの選択は優先。復帰・画面回転・viewport変更時にも再判定します。iOS実機は未確認。
 
 ## v0.12.4: ロゴの垂直位置調整
 
