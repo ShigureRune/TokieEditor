@@ -6,24 +6,25 @@
   "lang": "ja",
   "start_url": "./index.html",
   "scope": "./",
+  "display_override": ["window-controls-overlay", "standalone"],
   "display": "standalone",
   "background_color": "#1b1d21",
   "theme_color": "#1b1d21",
   "icons": [
     {
-      "src": "icon.svg?rev=0.24.8",
+      "src": "icon.svg?rev=0.24.9",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
     },
     {
-      "src": "assets/tokie-192.png?rev=0.24.8",
+      "src": "assets/tokie-192.png?rev=0.24.9",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "assets/tokie-512.png?rev=0.24.8",
+      "src": "assets/tokie-512.png?rev=0.24.9",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
