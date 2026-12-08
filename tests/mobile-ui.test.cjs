@@ -31,3 +31,27 @@ test("phone with wide desktop viewport still selects portrait layout, manual cho
  assert.equal(match(1280,800,1440,900,false,"mobile"),true);
  assert.equal(match(390,844,390,844,true,"desktop"),false);
 });
+
+test("standalone phone detection with wide viewport and independent layout preferences",()=>{
+ const start=html.indexOf("function portraitLayout("),src=html.slice(start,html.indexOf("\n(function(){",start));
+ const {portraitLayout:match,portraitDevice:device,portraitPreferenceKey:key}=new Function(src+";return {portraitLayout,portraitDevice,portraitPreferenceKey};")();
+ const make=(nav,screen,mode,width,height)=>({navigator:nav,screen,innerWidth:width,innerHeight:height,matchMedia:q=>({matches:q===mode})});
+ const evalWin=(win,override="auto")=>{const d=device(win);return match(d.width,d.height,d.screenWidth,d.screenHeight,d.touch,override,d.phone,d.standalone,d.portrait);};
+ const iphone=make({userAgent:"iPhone",standalone:true,maxTouchPoints:0},{width:844,height:390},"",1280,800);
+ assert.equal(evalWin(iphone),true);
+ const spoof=make({userAgent:"Macintosh",platform:"iPhone",standalone:true},{width:1280,height:800},"",1280,800);
+ assert.equal(evalWin(spoof),true);
+ const android=make({userAgent:"Android 15 Mobile",maxTouchPoints:5},{width:844,height:390},"(display-mode: standalone)",980,480);
+ assert.equal(evalWin(android),true);
+ const generic=make({userAgent:"Macintosh",maxTouchPoints:5},{width:390,height:844},"(display-mode: standalone)",1280,800);
+ assert.equal(evalWin(generic),true);
+ const pc=make({userAgent:"Windows",maxTouchPoints:0},{width:1920,height:1080},"(display-mode: standalone)",1280,800);
+ assert.equal(evalWin(pc),false);
+ const laptop=make({userAgent:"Windows",maxTouchPoints:5},{width:1920,height:1080},"(display-mode: standalone)",1280,800);
+ assert.equal(evalWin(laptop),false);
+ assert.equal(evalWin(iphone,"desktop"),false);assert.equal(evalWin(pc,"mobile"),true);
+ assert.notEqual(key(true),key(false));
+ assert.ok(!html.includes('localStorage.getItem("aiw.layout")'));
+ assert.ok(html.includes('screen=win.screen'));
+ assert.ok(html.includes('window.addEventListener("pageshow",layout)'));
+});
