@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.12.2 — T Monogram**
+**v0.12.3 — Logo Spacing**
 
 時間を描き、映像を創る。
 
@@ -11,6 +11,10 @@
 - 現行開発: `main`
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/TokieEditor/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
+
+## v0.12.3: ロゴの余白調整
+
+円形背景のサイズと色は維持し、T上部・下部・再生三角形を一体で中心基準90%に縮小、下へ5単位（200単位のキャンバスの2.5%）移動しました。パーツ同士の比率・斜めの切れ目・正三角形・色は変更しません。SVG、横型ロゴ、180/192/512px PNG、キャッシュ更新用の参照バージョンを統一。編集機能・保存形式は変更なし。OSのアイコン形状はOS依存です。
 
 ## v0.12.2: 正式Tモノグラム
 
