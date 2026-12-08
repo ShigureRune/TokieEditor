@@ -280,3 +280,6 @@ button,select,textarea,input:not([type=range]):not([type=radio]),dialog{border-r
 .wsCommandSuggestions span{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--ws-muted)}
 #tokieCommandOutput{white-space:pre-wrap;overflow-wrap:anywhere;max-height:65dvh;overflow:auto;margin:0;font-size:12px;line-height:1.6}
 .wsPortrait .wsCommandSuggestions button{min-height:40px}
+
+.wsCommandSuggestions{pointer-events:auto;touch-action:pan-y;overscroll-behavior:contain}
+.wsCommandSuggestions button{touch-action:pan-y;cursor:pointer}
