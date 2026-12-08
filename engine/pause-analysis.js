@@ -126,7 +126,7 @@ function subtitleMetric(items,source,height,width,read){
 }
 function activityWindows(frames,samples,source,subtitle=null){
  const length=source.length,origin=source.start;
- if(!Number.isFinite(length)||length<=0||length>3600||!Number.isFinite(origin))throw Error("解析範囲が不正");
+ if(!Number.isFinite(length)||length<=0||length>7200||!Number.isFinite(origin))throw Error("解析範囲が不正");
  const step=Math.max(2,length/240,...samples.map(f=>Math.max(0,f.end-f.start)));
  const count=Math.min(240,Math.ceil(length/step)),keys=["motion","detail","sound"];
  const bins=Array.from({length:count},(_,i)=>({start:i*step,end:i===count-1?length:Math.min(length,(i+1)*step),sum:[0,0,0],weight:[0,0,0]}));
@@ -214,6 +214,59 @@ function highlightCandidates(windows,limit=12,source=null){
   chosen.push(g);if(chosen.length>=limit)break;
  }
  return chosen;
+}
+/* Independent chronological edit suggestions; no media edits, no semantic claims.
+ * Allocate each minute a proportional share of the requested review budget.
+ * Work needs measured moderate motion across >=2s of continuous evidence.
+ */
+function chronologicalCandidates(windows,source,target=900){
+ const from=source?.start,to=from+source?.length;
+ if(!Number.isFinite(from)||!Number.isFinite(to)||to<=from||to-from>7200||!Number.isFinite(target)||target<=0)return [];
+ const budget=Math.min(target,to-from),block=60,rows=[],eps=1e-8;
+ const valid=windows.filter(w=>Number.isFinite(w.start)&&Number.isFinite(w.end)&&w.end>w.start&&w.end>from&&w.start<to).slice().sort((a,b)=>a.start-b.start||a.end-b.end);
+ const mid=w=>(w.start+w.end)/2,span=w=>w.end-w.start;
+ const peakOrder=(a,b)=>b.score-a.score||span(a)-span(b)||a.start-b.start;
+ for(let a=from;a<to-eps;a+=block){
+  const b=Math.min(to,a+block),quota=budget*(b-a)/(to-from);
+  const local=valid.filter(w=>w.start<b-eps&&w.end>a+eps);
+  // Assign a high-scoring sample once, to the block containing its sampled midpoint.
+  const high=local.filter(w=>Number.isFinite(w.score)&&w.score>=60&&clamp(mid(w),from,to-eps)>=a&&clamp(mid(w),from,to-eps)<b).sort(peakOrder)[0];
+  const work=[];
+  for(const w of local){
+   if(!Number.isFinite(w.motion)||w.motion<5||w.motion>=60||!Number.isFinite(w.score)||w.score>=60)continue;
+   const start=Math.max(a,w.start),end=Math.min(b,w.end);if(end-start<=eps)continue;
+   const last=work.at(-1);
+   if(last&&start<=last.end+eps){last.end=Math.max(last.end,end);last.samples.push(w);}
+   else work.push({start,end,samples:[w]});
+  }
+  const workable=work.some(w=>span(w)>=Math.min(2,b-a)-eps);
+  let hi=null;
+  function make(kind,w,start,end,peakTime){
+   return {...w,start,end,kind,peakTime,peakStart:w.start,peakEnd:w.end,approximate:!(w.level>=2)};
+  }
+  if(high){
+   const len=Math.min(b-a,12,workable?quota*.55:quota);
+   if(len>eps){
+    const peakTime=clamp(mid(high),a,b-eps),start=clamp(peakTime-len/2,a,b-len);
+    hi=make("highlight",high,start,start+len,peakTime);rows.push(hi);
+   }
+  }
+  const remaining=Math.max(0,quota-(hi?span(hi):0));
+  // Split moderate runs around the chosen highlight. The work preview stays
+  // inside measured evidence and cannot overlap the highlight or adjacent blocks.
+  const options=work.flatMap(run=>{
+   const parts=hi&&run.start<hi.end&&run.end>hi.start?
+    [[run.start,Math.min(run.end,hi.start)],[Math.max(run.start,hi.end),run.end]]:[[run.start,run.end]];
+   return parts.filter(([s,e])=>e-s>=Math.min(2,b-a)-eps).map(([start,end])=>({...run,start,end}));
+  }).sort((x,y)=>span(y)-span(x)||x.start-y.start);
+  const best=options[0];
+  if(best&&remaining>eps){
+   const len=Math.min(span(best),20,remaining),center=(best.start+best.end)/2,start=center-len/2,end=start+len;
+   const representative=best.samples.filter(w=>w.start<end&&w.end>start).sort((x,y)=>Math.abs(mid(x)-center)-Math.abs(mid(y)-center)||span(x)-span(y))[0];
+   if(representative)rows.push(make("work",representative,start,end,clamp(mid(representative),start,end)));
+  }
+ }
+ return rows.sort((a,b)=>a.start-b.start||a.end-b.end);
 }
 function visualGuards(samples,origin=0){
  const out=[];let run=null;
@@ -310,6 +363,6 @@ function plan(items,rows,{fps,nextId,maxTime=14400}){
  if(after.length>10000||id>Number.MAX_SAFE_INTEGER-100000||after.some(c=>c.start< -1e-8||c.start+c.length>maxTime+1e-8))throw Error("プロジェクト上限超過");
  return {items:after,cuts,removed:cuts.reduce((n,r)=>n+r.end-r.start,0),maxId:id};
 }
-return Object.freeze({names,defaults,settings,features,quietRuns,context,classify,visualFeature,visualGuards,subtitleMetric,activityWindows,scanBudget,scanRanges,scanMetric,refineScan,adaptiveDetails,highlightCandidates,editorial,assess,canCut,ranges,plan});
+return Object.freeze({names,defaults,settings,features,quietRuns,context,classify,visualFeature,visualGuards,subtitleMetric,activityWindows,scanBudget,scanRanges,scanMetric,refineScan,adaptiveDetails,highlightCandidates,chronologicalCandidates,editorial,assess,canCut,ranges,plan});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=PauseAnalysis;

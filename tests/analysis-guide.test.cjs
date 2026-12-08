@@ -38,3 +38,5 @@ test("subtitle score is separate, visible and integrated into candidate refineme
 test("highlight results are scene-ranked with separate frame details and peak seek",()=>{assert.ok(html.includes("見どころ候補（場面別・上位12件）"));assert.ok(html.includes("紫：見どころスコア"));assert.ok(html.includes("jumpPause(bin.peakTime??bin.start)"));assert.ok(html.includes("場面（ピーク値）"));assert.ok(!html.includes("紫：総合（最大値）"));});
 
 test("ranked review windows are bounded and coarse evidence explicitly marked",()=>{assert.ok(html.includes("確認範囲（6〜12秒"));assert.ok(html.includes("概算・"));assert.ok(html.includes("根拠区間"));});
+
+test("chronological mixed mode is independent of top ranked mode and exports suggestions",()=>{assert.ok(html.includes('value="mixed">見どころ＋地味な作業（時間順・15分目安）'));assert.ok(html.includes('mode.value==="mixed"?mixed:'));assert.ok(html.includes('PauseAnalysis.chronologicalCandidates(ranked,source)'));assert.ok(html.includes('mixed:pauseResult.mixed'));assert.ok(html.includes('確認範囲合計'));assert.ok(html.includes('雑談は未判定'));assert.ok(html.includes('if(c.length>7200)'));assert.ok(html.includes('if(source.length>3600)'));});
