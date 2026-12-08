@@ -112,6 +112,36 @@ function activityWindows(frames,samples,source){
   return {start:origin+bin.start,end:origin+bin.end,...Object.fromEntries(keys.map((k,i)=>[k,values[i]])),score:available.length?Math.max(...available):null};
  });
 }
+/* Bounded adaptive sampling. Times are relative to the selected timeline interval. */
+const scanBudget=Object.freeze({coarse:240,quarter:120,frame:120});
+function scanRanges(start,end,step,limit){
+ if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start||!Number.isFinite(step)||step<=0||!Number.isInteger(limit)||limit<1)return [];
+ const count=Math.min(limit,Math.ceil((end-start)/step-1e-9)||1),stride=Math.max(step,(end-start)/count);
+ return Array.from({length:count},(_,i)=>({start:start+i*stride,end:i===count-1?end:Math.min(end,start+(i+1)*stride)})).filter(x=>x.end>x.start+1e-9);
+}
+function scanMetric(f,frames){
+ // The existing 20 ms audio features are reused; binary search avoids rescanning all audio for each candidate.
+ let lo=0,hi=frames.length;
+ while(lo<hi){const mid=(lo+hi)>>1;if(frames[mid].end<=f.start)lo=mid+1;else hi=mid;}
+ let weight=0,sum=0;
+ for(let i=lo;i<frames.length&&frames[i].start<f.end;i++){const a=frames[i],w=Math.max(0,Math.min(a.end,f.end)-Math.max(a.start,f.start));if(Number.isFinite(a.db)){sum+=clamp((a.db+60)/48*100,0,100)*w;weight+=w;}}
+ const motion=Number.isFinite(f.change)?Math.round(clamp(f.change/.22*100,0,100)):null,detail=Number.isFinite(f.texture)?Math.round(clamp(f.texture/.12*100,0,100)):null,sound=weight?Math.round(sum/weight):null;
+ const values=[motion,detail,sound].filter(x=>x!==null);
+ return {motion,detail,sound,score:values.length?Math.max(...values):null};
+}
+function refineScan(samples,frames,step,budget,includeSteady=false){
+ const candidates=samples.map(f=>({f,...scanMetric(f,frames),steady:f.change!==null&&f.change<.085&&f.mean>.055&&f.mean<.96&&f.contrast>.035&&f.texture>.004}))
+  .filter(x=>x.f.end-x.f.start>step+1e-8);
+ const high=candidates.filter(x=>x.score!==null&&x.score>=60).sort((a,b)=>b.score-a.score||a.f.start-b.f.start);
+ const steady=includeSteady?candidates.filter(x=>x.steady&&!(x.score>=60)).sort((a,b)=>b.f.contrast-a.f.contrast||a.f.start-b.f.start):[];
+ const out=[],used=new Set();let remaining=budget;
+ function take(list,cap){let spent=0;for(const x of list){const f=x.f,n=Math.ceil((f.end-f.start)/step-1e-9);if(used.has(f)||n>remaining||n>cap-spent)continue;const ranges=scanRanges(f.start,f.end,step,n);if(ranges.length<2)continue;out.push({start:f.start,end:f.end,ranges});used.add(f);remaining-=ranges.length;spent+=ranges.length;}}
+ take(steady,Math.floor(budget*.2));take(high,remaining);if(includeSteady)take(steady,remaining);
+ return out.sort((a,b)=>a.start-b.start);
+}
+function adaptiveDetails(samples,frames,source){
+ return samples.map(f=>({start:source.start+f.start,end:source.start+f.end,level:f.level||1,...scanMetric(f,frames)}));
+}
 function highlightCandidates(windows,limit=12){
  return windows.filter(w=>w.score!==null&&w.score>=60).slice().sort((a,b)=>b.score-a.score||a.start-b.start).slice(0,limit);
 }
@@ -210,6 +240,6 @@ function plan(items,rows,{fps,nextId,maxTime=14400}){
  if(after.length>10000||id>Number.MAX_SAFE_INTEGER-100000||after.some(c=>c.start< -1e-8||c.start+c.length>maxTime+1e-8))throw Error("プロジェクト上限超過");
  return {items:after,cuts,removed:cuts.reduce((n,r)=>n+r.end-r.start,0),maxId:id};
 }
-return Object.freeze({names,defaults,settings,features,quietRuns,context,classify,visualFeature,visualGuards,activityWindows,highlightCandidates,editorial,assess,canCut,ranges,plan});
+return Object.freeze({names,defaults,settings,features,quietRuns,context,classify,visualFeature,visualGuards,activityWindows,scanBudget,scanRanges,scanMetric,refineScan,adaptiveDetails,highlightCandidates,editorial,assess,canCut,ranges,plan});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=PauseAnalysis;
