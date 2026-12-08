@@ -1,0 +1,84 @@
+name: Build desktop app
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - "codex/**"
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: TokieEditor-Windows
+            file: dist/TokieEditor.exe
+          - os: ubuntu-22.04
+            artifact: TokieEditor-Linux
+            file: dist/TokieEditor
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Stamp versioned release build
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TOKIE_RELEASE_REF: ${{ github.ref_name }}
+        run: python scripts/write_update_manifest.py build-info
+      - run: python -m pip install --upgrade pyinstaller -r scripts/requirements-desktop.txt
+      - run: pyinstaller --clean tokieeditor.spec
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.file }}
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: TokieEditor-Windows
+          path: package/windows
+      - uses: actions/download-artifact@v4
+        with:
+          name: TokieEditor-Linux
+          path: package/linux
+      - name: Package release and update manifest
+        env:
+          TOKIE_RELEASE_REF: ${{ github.ref_name }}
+        run: |
+          python - <<'PY'
+          import zipfile
+          for folder, name in (("windows", "TokieEditor-Windows.zip"), ("linux", "TokieEditor-Linux.zip")):
+              source = "TokieEditor.exe" if folder == "windows" else "TokieEditor"
+              with zipfile.ZipFile(name, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+                  archive.write(f"package/{folder}/{source}", source)
+          PY
+          python scripts/write_update_manifest.py manifest TokieEditor-Windows.zip TokieEditor-Linux.zip update-manifest.json
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            TokieEditor-Windows.zip
+            TokieEditor-Linux.zip
+            update-manifest.json

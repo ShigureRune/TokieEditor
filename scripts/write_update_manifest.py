@@ -1,0 +1,75 @@
+"""Generate embedded build metadata and a GitHub Release update manifest."""
+import hashlib
+import json
+import os
+import re
+import sys
+from pathlib import Path
+from urllib.parse import quote
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def core_hash():
+    paths = sorted([*ROOT.joinpath("scripts").glob("*.py"), ROOT / "scripts/requirements-desktop.txt", ROOT / "tokieeditor.spec"])
+    digest = hashlib.sha256()
+    for path in paths:
+        if path.name == "build_info.py":
+            continue
+        rel = path.relative_to(ROOT).as_posix().encode("utf-8")
+        digest.update(len(rel).to_bytes(4, "big")); digest.update(rel)
+        data = path.read_bytes()
+        digest.update(len(data).to_bytes(8, "big")); digest.update(data)
+    return digest.hexdigest()
+
+
+def write_build_info(version):
+    version = version.removeprefix("v")
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise ValueError("version must look like 1.2.3")
+    value = f'"""Generated release version and core source hash."""\nAPP_VERSION = {version!r}\nCORE_HASH = {core_hash()!r}\n'
+    (ROOT / "scripts/build_info.py").write_text(value, encoding="utf-8")
+    return core_hash()
+
+
+def sha256(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def write_manifest(version, windows_zip, linux_zip, destination):
+    version = version.removeprefix("v")
+    tag = "v" + version
+    files = []
+    roots = ["index.html", "manifest.webmanifest", "sw.js", "icon.svg", "engine", "ui", "assets", "presets"]
+    candidates = []
+    for name in roots:
+        path = ROOT / name
+        if path.is_file():
+            candidates.append(path)
+        elif path.is_dir():
+            candidates.extend(p for p in path.rglob("*") if p.is_file())
+    for path in sorted(candidates):
+        rel = path.relative_to(ROOT).as_posix()
+        allowed = {".js", ".css", ".svg", ".png", ".json"} if path.parent != ROOT else {".html", ".webmanifest", ".js", ".svg"}
+        if path.suffix.lower() not in allowed:
+            continue
+        files.append({"path": rel, "size": path.stat().st_size, "sha256": sha256(path), "url": f"https://raw.githubusercontent.com/ShigureRune/TokieEditor/{quote(tag, safe='')}/{quote(rel, safe='/')}"})
+    platforms = {}
+    for key, path in (("windows-x64", Path(windows_zip)), ("linux-x64", Path(linux_zip))):
+        if not path.is_file():
+            raise FileNotFoundError(path)
+        platforms[key] = {"url": f"https://github.com/ShigureRune/TokieEditor/releases/download/{tag}/{path.name}", "size": path.stat().st_size, "sha256": sha256(path)}
+    document = {"schema": 1, "version": version, "coreHash": write_build_info(version), "platforms": platforms, "files": files}
+    Path(destination).write_text(json.dumps(document, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+
+
+def main():
+    if len(sys.argv) == 2 and sys.argv[1] == "build-info":
+        write_build_info(os.environ["TOKIE_RELEASE_REF"]); return
+    if len(sys.argv) == 5 and sys.argv[1] == "manifest":
+        write_manifest(os.environ["TOKIE_RELEASE_REF"], sys.argv[2], sys.argv[3], sys.argv[4]); return
+    raise SystemExit("usage: write_update_manifest.py build-info | manifest WINDOWS_ZIP LINUX_ZIP OUTPUT")
+
+
+if __name__ == "__main__":
+    main()

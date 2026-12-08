@@ -12,6 +12,29 @@
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/TokieEditor/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
 
+## Windows / Linux デスクトップ実行ファイル
+
+GitHub Actions の「Build desktop app」を手動実行するか、`v*` タグを push すると、Windows 用 `TokieEditor.exe` と Linux 用 `TokieEditor` を別々にビルドします。成果物は Actions の実行ページからダウンロードできます。Linux 版は実行権限を付けて起動してください。初回起動時にローカル編集画面をブラウザで開きます。終了するときは実行ウィンドウを閉じます。
+
+この実行ファイルはエディタとローカル接続プログラムをまとめたものです。VOICEVOX Engine、AquesTalkPlayer、AquesTalk SDK は同梱していません。ローカル版の音声設定から公式VOICEVOX CPU版を確認・ダウンロード・導入し、起動できます。初回は約2GBのダウンロードと10GB以上の空き容量が必要です。外部インストール済みのVOICEVOX Engineも従来通り利用できます。Windows で AquesTalkPlayer を使う場合は、インストールした `AquesTalkPlayer.exe` を引数で指定して起動します。
+
+GitHub Release の更新はローカル版の「ヘルプ → デスクトップ版の更新を確認」から確認・適用できます。画面・エンジン資材はSHA-256を検証し、変更のあるファイルだけ新しいバージョン用フォルダーに保存してから切り替えます。アプリ本体の更新が必要なときだけOS別パッケージを取得し、起動中のアプリを閉じて置き換えて再起動します。更新前にプロジェクトを保存してください。VOICEVOX Engineとプロジェクトデータは更新フォルダーの外に保存します。更新機能は `v*` タグから作成したGitHub Releaseで利用できます。
+
+アプリ内導入では公式 `VOICEVOX/voicevox_engine` 安定版リリースのCPUアーカイブを使います。GitHubリリースAPIのSHA-256とサイズを検証してから展開し、ユーザーデータフォルダーに保存します。VOICEVOXと収録音声ライブラリそれぞれの利用規約を導入前に確認してください。GPU版とMac版はアプリ内導入の対象外です。
+
+```powershell
+TokieEditor.exe --aquestalk "C:\path\to\AquesTalkPlayer.exe"
+```
+
+Linux のゆっくり音声は公式 Linux SDK の共有ライブラリを引数で指定します。漢字かな変換には SDK の変換ライブラリと辞書も必要です。ライブラリは利用者が入手し、各ライセンスに従ってください。
+
+```sh
+./TokieEditor --f1 /path/to/libAquesTalk.so --f2 /path/to/libAquesTalk.so \
+  --converter /path/to/libAqKanji2Koe.so --dictionary /path/to/aq_dic
+```
+
+手元でビルドする場合は Python 3.9 以上を用意し、`python -m pip install pyinstaller -r scripts/requirements-desktop.txt` の後にリポジトリのルートで `pyinstaller --clean tokieeditor.spec` を実行します。Windows 用 `.exe` は Windows 上、Linux 用実行ファイルは Linux 上でビルドします。
+
 ## v0.25.1: キャラクターの話者選択
 
 キャラクター設定の話者ID手入力を廃止し、音声エンジンから取得した話者名とスタイルを選択する方式に変更。VOICEVOXのトークスタイルと、ローカルゆっくり音声に対応。接続・取得状態を設定画面に表示し、未取得・接続失敗時は保存済みの話者IDを保持します。エンジン変更時は旧エンジンのIDを解除し、別のキャラやエンジンに切り替えた後に遅れて届いた応答を無視します。従来のキャラ設定ファイルと「現在の話者を使用」は維持。音声生成時は従来通りエンジン接続が必要です。
@@ -146,7 +169,7 @@ python scripts/render_project.py render-project.tkie --media-dir media --output 
 
 ## v0.22.1: PC / Codex Linux 音声合成
 
-Windows・Linux優先。ローカル版はVOICEVOX APIを同一オリジンのPythonブリッジ経由で利用し、CORS設定を不要にします。CLIも追加（GUI不要、Python 3.9以上）。VOICEVOX本体を起動してから実行します。
+Windows・Linux優先。ローカル版はVOICEVOX APIを同一オリジンのPythonブリッジ経由で利用し、CORS設定を不要にします。CLIも追加（GUI不要、Python 3.9以上）。音声設定から公式VOICEVOX CPU版のダウンロード・導入・起動ができます。
 
 ```sh
 # Dockerが利用できる環境のみ（公式CPUイメージ）
@@ -171,7 +194,7 @@ python scripts/speech_cli.py --engine yukkuri --voice reimu --f1 /path/f1/libAqu
 
 ## v0.22.0: 音声合成
 
-下部音声合成欄の⚙でエンジン接続・話者取得、セリフ試聴・音声追加（字幕も任意に次レイヤーへ追加）。VOICEVOXの公式ローカルHTTP API（127.0.0.1:50021）からインストール済みの話者・読み上げスタイルを取得します。霊夢・魔理沙系はWindows版AquesTalkPlayerのプリセットをローカル補助プログラムから呼び出します。音声エンジンやライブラリは同梱していません。
+下部音声合成欄の⚙でエンジン接続・話者取得、セリフ試聴・音声追加（字幕も任意に次レイヤーへ追加）。VOICEVOX Engineの導入・起動・接続後、公式ローカルHTTP API（127.0.0.1:50021）からインストール済みの話者・読み上げスタイルを取得します。霊夢・魔理沙系はWindows版AquesTalkPlayerのプリセットをローカル補助プログラムから呼び出します。音声エンジンやライブラリは同梱していません。
 
 ### ローカル版（推奨）
 

@@ -6,12 +6,19 @@ import json
 import mimetypes
 import subprocess
 import tempfile
+import threading
+import time
+import urllib.error
+import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from render_jobs import JobManager, MAX_DOC, MAX_FILE
+from voicevox_manager import VoicevoxManager
+from update_manager import UpdateManager
+from build_info import APP_VERSION
 from pathlib import Path
 from urllib.parse import urlsplit, unquote
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(sys._MEIPASS) if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
 HOST, PORT = "127.0.0.1", 8765
 ORIGIN = f"http://{HOST}:{PORT}"
 LIMIT = 32 * 1024 * 1024
@@ -41,17 +48,24 @@ def synthesize(exe, preset, text):
             raise RuntimeError("invalid WAV header")
         return data
 
-def static_file(raw):
+def static_file(raw, asset_root=ROOT):
     rel = unquote(urlsplit(raw).path).lstrip("/") or "index.html"
-    p = (ROOT / rel).resolve()
-    if not p.is_relative_to(ROOT) or not p.is_file():
-        return None
     allowed = rel in {"index.html", "sw.js", "manifest.webmanifest", "icon.svg"}
-    allowed = allowed or (rel.split("/")[0] in {"engine", "ui", "assets", "presets"} and p.suffix in {".js", ".css", ".svg", ".png", ".json"})
-    return p if allowed else None
+    allowed = allowed or (rel.split("/")[0] in {"engine", "ui", "assets", "presets"} and Path(rel).suffix in {".js", ".css", ".svg", ".png", ".json"})
+    if not allowed:
+        return None
+    roots = asset_root if isinstance(asset_root, (list, tuple)) else [asset_root]
+    for root in roots:
+        base = Path(root).resolve()
+        p = (base / rel).resolve()
+        if p.is_relative_to(base) and p.is_file():
+            return p
+    return None
 
-def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, render_options=None):
+def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, render_options=None, open_browser=True):
     jobs=JobManager(render_options) if render_options is not None else None
+    voicevox_manager = VoicevoxManager()
+    updates = UpdateManager(ROOT)
     linux_voices = linux_voices or {}
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -74,6 +88,17 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
                 return
             if self.path == "/api/render/capabilities":
                 self.send_json(200,{"enabled":jobs is not None})
+                return
+            if self.path == "/api/voicevox/manage/status":
+                self.send_json(200, voicevox_manager.status())
+                return
+            if self.path == "/api/voicevox/manage/info":
+                self.send_json(200, voicevox_manager.info())
+                return
+            if self.path == "/api/update/status":
+                status = updates.status()
+                status["currentVersion"] = APP_VERSION
+                self.send_json(200, status)
                 return
             if self.path.startswith("/api/render/download/"):
                 if not jobs:
@@ -108,7 +133,7 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
                     voices = [v for v in voices if v["id"] in linux_voices]
                 self.send_json(200, voices)
                 return
-            p = static_file(self.path)
+            p = static_file(self.path, updates.asset_roots())
             if p is None:
                 self.send_json(404, {"error": "not found"})
                 return
@@ -119,6 +144,62 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
         def do_POST(self):
             if self.path.startswith("/api/render/"):
                 self.render_post();return
+            manager_routes = {"/api/voicevox/manage/install", "/api/voicevox/manage/cancel", "/api/voicevox/manage/start", "/api/voicevox/manage/stop"}
+            if self.path in {"/api/update/check", "/api/update/apply"}:
+                if not self.allowed_host() or self.headers.get("Origin") != ORIGIN or self.headers.get_content_type() != "application/json":
+                    self.send_json(403, {"error": "origin or route"})
+                    return
+                try:
+                    size = int(self.headers.get("Content-Length", "0"))
+                    if size > 1024:
+                        raise ValueError("invalid body size")
+                    payload = json.loads(self.rfile.read(size) or b"{}")
+                    if payload != {}:
+                        raise ValueError("invalid request")
+                    result = updates.check() if self.path.endswith("/check") else updates.apply()
+                    self.send_json(200, result)
+                    if self.path.endswith("/apply"):
+                        def stop_after_update():
+                            while True:
+                                phase = updates.status().get("phase")
+                                if phase in {"restarting", "error", "installed"}:
+                                    if phase == "restarting":
+                                        server.shutdown()
+                                    return
+                                time.sleep(0.25)
+                        threading.Thread(target=stop_after_update, daemon=True).start()
+                except (ValueError, TypeError):
+                    self.send_json(400, {"error": "invalid input"})
+                except (RuntimeError, OSError, urllib.error.URLError) as exc:
+                    self.send_json(400, {"error": str(exc)[:300]})
+                return
+            if self.path in manager_routes:
+                if not self.allowed_host() or self.headers.get("Origin") != ORIGIN or self.headers.get_content_type() != "application/json":
+                    self.send_json(403, {"error": "origin or route"})
+                    return
+                try:
+                    size = int(self.headers.get("Content-Length", "0"))
+                    if not 0 < size <= 4096:
+                        raise ValueError("invalid body size")
+                    payload = json.loads(self.rfile.read(size))
+                    if self.path.endswith("/install"):
+                        if not isinstance(payload, dict) or set(payload) != {"consent"}:
+                            raise ValueError("invalid request")
+                        result = voicevox_manager.install(payload["consent"])
+                    elif payload != {}:
+                        raise ValueError("invalid request")
+                    elif self.path.endswith("/cancel"):
+                        result = voicevox_manager.cancel()
+                    elif self.path.endswith("/start"):
+                        result = voicevox_manager.start()
+                    else:
+                        result = voicevox_manager.stop()
+                    self.send_json(200, result)
+                except (ValueError, TypeError):
+                    self.send_json(400, {"error": "invalid input"})
+                except (RuntimeError, OSError, urllib.error.URLError) as exc:
+                    self.send_json(400, {"error": str(exc)[:300]})
+                return
             if not self.allowed_host() or self.headers.get("Origin") != ORIGIN or self.path not in {"/api/yukkuri/synthesis", "/api/voicevox/synthesis"} or self.headers.get_content_type() != "application/json":
                 self.send_json(403, {"error": "origin or route"})
                 return
@@ -172,7 +253,10 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
             except (ValueError,TypeError,KeyError,OSError,RuntimeError) as exc:
                 self.send_json(400,{"error":str(exc)[:500]})
     server = ThreadingHTTPServer((HOST, PORT), Handler)
-    print(ORIGIN + "/")
+    url = ORIGIN + "/"
+    print(url, flush=True)
+    if open_browser:
+        webbrowser.open_new_tab(url)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
@@ -180,6 +264,7 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
     finally:
         server.server_close()
         if jobs:jobs.close()
+        voicevox_manager.close()
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
@@ -190,6 +275,7 @@ if __name__ == "__main__":
     parser.add_argument("--f2", type=Path)
     parser.add_argument("--converter", type=Path)
     parser.add_argument("--dictionary", type=Path)
+    parser.add_argument("--no-browser", action="store_true", help="start the local server without opening a browser")
     parser.add_argument("--render", action="store_true", help="enable local GUI render jobs")
     for key in ("font","bold-font","ag-psd","chromium"):parser.add_argument("--"+key,type=Path)
     args = parser.parse_args()
@@ -205,4 +291,4 @@ if __name__ == "__main__":
         parser.error("converter and dictionary must be supplied together")
     if args.converter and (not args.converter.is_file() or not args.dictionary.is_dir()):
         parser.error("converter or dictionary not found")
-    serve(exe, {"reimu": args.reimu, "marisa": args.marisa}, linux_voices, args.converter, args.dictionary, {k:getattr(args,k) for k in ("font","bold_font","ag_psd","chromium")} if args.render else None)
+    serve(exe, {"reimu": args.reimu, "marisa": args.marisa}, linux_voices, args.converter, args.dictionary, {k:getattr(args,k) for k in ("font","bold_font","ag_psd","chromium")} if args.render else None, not args.no_browser)
