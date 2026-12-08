@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.22.0 — Voice Synthesis**
+**v0.22.1 — PC / Linux Speech**
 
 時間を描き、映像を創る。
 
@@ -11,6 +11,31 @@
 - 現行開発: `main`
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/TokieEditor/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
+
+## v0.22.1: PC / Codex Linux 音声合成
+
+Windows・Linux優先。ローカル版はVOICEVOX APIを同一オリジンのPythonブリッジ経由で利用し、CORS設定を不要にします。CLIも追加（GUI不要、Python 3.9以上）。VOICEVOX本体を起動してから実行します。
+
+```sh
+# Dockerが利用できる環境のみ（公式CPUイメージ）
+docker run --rm -p 127.0.0.1:50021:50021 voicevox/voicevox_engine:cpu-latest
+# 別ターミナル
+python scripts/speech_cli.py --list
+python scripts/speech_cli.py --voice 3 --text-file lines.txt --output voice.wav
+python scripts/speech_bridge.py
+```
+
+スタイルIDは一覧で確認。Linuxのゆっくりは公式AquesTalk1 Linux x86/x86_64 SDKのf1・f2の実ファイルを明示指定。漢字混じり文にはAqKanji2Koe-A Linuxと辞書も指定します。例（パスは実際のSDKに合わせる）:
+
+```sh
+python scripts/speech_bridge.py --f1 /path/f1/libAquesTalk.so --f2 /path/f2/libAquesTalk.so --converter /path/libAqKanji2Koe.so --dictionary /path/aq_dic
+python scripts/speech_cli.py --engine yukkuri --voice reimu --f1 /path/f1/libAquesTalk.so --converter /path/libAqKanji2Koe.so --dictionary /path/aq_dic --text-file lines.txt --output reimu.wav
+```
+
+変換器なしはAquesTalk音声記号列のみ。SDKは非同梱、各ライセンスに従い利用者が用意すること。評価版には発音制限等があり、この版はライセンスキー登録処理を実装していません。WindowsのAquesTalkPlayer経路は維持。CLI生成WAVは時描へ素材として読み込み可能。Codexの実行環境でDocker・SDK・実エンジンが利用可能かは未確認。Linux SDKの実機動作は未検証。スマホ単体合成は対象外。
+
+- 公式SDK: https://www.a-quest.com/download.html
+- VOICEVOX: https://github.com/VOICEVOX/voicevox_engine
 
 ## v0.22.0: 音声合成
 

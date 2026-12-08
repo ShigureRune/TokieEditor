@@ -15,3 +15,11 @@ test("yukkuri uses fixed local bridge and selected voice",async()=>{
  await api.synthesize(mock,"yukkuri","http://127.0.0.1:8765","reimu","hello");assert.equal(calls[0][0],"http://127.0.0.1:8765/api/yukkuri/synthesis");assert.equal(JSON.parse(calls[0][1].body).voice,"reimu");
  await assert.rejects(api.synthesize(mock,"yukkuri","https://example.com","reimu","hello"));
 });
+
+test("local editor proxies VOICEVOX through the same origin",async()=>{
+ const calls=[],mock=async(url,opts)=>{calls.push([url,opts]);return {ok:true,json:async()=>[{name:"Test",styles:[{id:3,name:"normal"}]}],blob:async()=>wav()};};
+ const origin="http://127.0.0.1:8765";
+ assert.equal((await api.speakers(mock,"voicevox",origin))[0].id,"3");
+ await api.synthesize(mock,"voicevox",origin,"3","hello");
+ assert.equal(calls[0][0],origin+"/api/voicevox/speakers");assert.equal(calls[1][0],origin+"/api/voicevox/synthesis");assert.equal(JSON.parse(calls[1][1].body).voice,"3");
+});
