@@ -19,7 +19,7 @@ def load_project(doc, root, width=None, height=None, fps=None):
     if doc.get("schema") != "tokie-project/1":
         raise ValueError("unsupported project schema")
     pw, ph = (number(doc[k], 2, 4096, k) for k in ("width", "height"))
-    w, h = width or pw, height or ph
+    w, h = pw if width is None else width, ph if height is None else height
     if any(type(x) is not int or not 2 <= x <= 4096 or x % 2 for x in (w,h)) or w*ph != h*pw:
         raise ValueError("output must have even dimensions and project aspect ratio")
     rate = number(fps if fps is not None else doc["fps"], 1, 120, "FPS")
@@ -143,7 +143,10 @@ def plan(project, directory, font=None, bold_font=None):
             x=f(w/2+c["x"]*zoom);y=f(h/2+c["y"]*zoom)
             graph.append(f"[{last}][v{n}]overlay=x={x}-overlay_w/2:y={y}-overlay_h/2:enable='gte(t,{f(start)})*lt(t,{f(end)})':eof_action=pass:repeatlast=0:format=auto[base{n+1}]")
             last=f"base{n+1}"
-        if k in ("audio","video") and not c["muted"] and c["volume"]>0 and has_audio(path):
+        audio_available = has_audio(path) if k in ("audio","video") else False
+        if k=="audio" and not audio_available:
+            raise ValueError(f"#{c['id']}: audio stream missing")
+        if k in ("audio","video") and not c["muted"] and c["volume"]>0 and audio_available:
             af=[f"atrim=duration={f(length)}","asetpts=PTS-STARTPTS","aformat=sample_rates=48000:channel_layouts=stereo",f"volume={f(c['volume']/100)}"]
             if c["fadeIn"]:
                 af+=[f"afade=t=in:st=0:d={f(c['fadeIn'])}"]
