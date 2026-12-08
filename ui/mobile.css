@@ -107,3 +107,9 @@
 
 /* The shortcuts share the existing horizontal toolbar; the contextual row sits above the ruler. */
 .wsPortrait .tlTools .mobQuickRow{max-width:none}
+
+/* The speech input is above the status footer, outside timeline gesture capture. */
+.wsPortrait .wsSpeechPanel>summary{min-height:32px;font-size:13px;padding:4px 8px}
+.wsPortrait .wsSpeechBody{gap:3px;padding:0 6px 4px}
+.wsPortrait .wsSpeechTools button,.wsPortrait .wsSpeechTools select{min-height:44px;font-size:12px;padding:3px 6px}
+.wsPortrait .wsSpeechBody textarea{font-size:16px;height:44px;min-height:44px;resize:none;touch-action:auto;user-select:text;-webkit-user-select:text}
