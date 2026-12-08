@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.15.2 — Compact Speech Panel**
+**v0.15.3 — Single-row Speech Bar**
 
 時間を描き、映像を創る。
 
@@ -11,6 +11,10 @@
 - 現行開発: `main`
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/TokieEditor/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
+
+## v0.15.3: 音声合成欄を横一列に変更
+
+話者選択・セリフ入力・試聴・追加をタイムライン下部の常時表示1行に集約。折りたたみと見出し行を廃止し、セリフ欄が残り幅に追従します。PCは約33px、スマホは約37px（CSS設計値）。音声合成エンジンは未接続で、入力以外は無効。実機表示は未確認。
 
 ## v0.15.2: 音声合成パネルの省スペース化
 
