@@ -262,3 +262,11 @@ button,select,textarea,input:not([type=range]):not([type=radio]),dialog{border-r
 .project-mode .wsPreviewStatusRow #time{display:none}
 .project-mode .wsPreviewStatusRow .wsProjectTimes{display:inline}
 .wsPreviewStatusRow #tlStatus{flex:1 1 0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:right}
+
+/* Compact application command line; no OS shell or JavaScript evaluation. */
+.wsCommandLine{display:flex;align-items:center;gap:4px;flex:none;min-width:0;padding:2px 6px;background:#1b1d21;border-top:1px solid #3a3e46;box-sizing:border-box}
+.wsCommandPrompt{flex:none;color:#a9bcd2;font:12px var(--ws-ui-mono)}
+.wsCommandLine textarea,.wsCommandLine button{height:26px;min-height:26px;box-sizing:border-box;border-radius:0;margin:0}
+.wsCommandLine textarea{flex:1 1 0;width:0;min-width:0;resize:none;overflow:auto;white-space:pre;padding:3px 6px;line-height:18px;font-family:var(--ws-ui-mono);font-size:12px;background:#141619;color:var(--ws-text);border:1px solid #3a3e46}
+.wsCommandLine textarea:focus{outline:1px solid #8ab9ed;outline-offset:-1px}
+.wsCommandLine button{flex:none;min-width:36px;padding:2px 5px;font-size:12px;white-space:nowrap}
