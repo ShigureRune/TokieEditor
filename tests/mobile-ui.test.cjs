@@ -163,3 +163,13 @@ test("timeline slider zoom anchors the red playhead and recovers offscreen posit
  assert.ok(html.includes("playheadZoomOffset(position,px,next,scroller.scrollLeft,scroller.clientWidth-labelW)"));
  assert.ok(html.includes("pinch.time*px-localX(m.x)"));
 });
+
+test("square mobile and desktop workspace preserve artwork and slider knobs",()=>{
+ const desktop=fs.readFileSync(path.join(__dirname,"../ui/workspace.css"),"utf8");
+ for(const [name,sheet] of [["mobile",css],["desktop",desktop]])for(const match of sheet.matchAll(/([^{}]+)\{([^{}]*)\}/g)){
+  if(name==="desktop"&&/\.wsLogo\b|slider-thumb|range-thumb/.test(match[1]))continue;
+  for(const radius of match[2].matchAll(/border-radius\s*:\s*([^;}]+)/g))assert.match(radius[1].trim(),/^0(?:!important)?$/);
+ }
+ assert.ok(desktop.includes(".wsClassicTitle img.wsLogo"));assert.ok(desktop.includes("border-radius:50%"));
+ assert.ok(html.includes("border-radius:.025em")); // rendered subtitle decoration is not UI
+});
