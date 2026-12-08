@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.14.5 — Playhead Zoom**
+**v0.14.6 — Square Workspace**
 
 時間を描き、映像を創る。
 
@@ -11,6 +11,10 @@
 - 現行開発: `main`
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/TokieEditor/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
+
+## v0.14.6: 角丸を廃止したワークスペース
+
+PC・スマホ共通でボタン、入力欄、メニュー、ダイアログ、素材・設定パネル、タイムラインアイテム、分析画面、下部操作バーの角丸を0に統一。アプリ固有の円形ロゴ、スライダーの丸いつまみ、映像内の字幕エフェクト装飾は維持。タッチ領域・配置・操作・保存形式は変更なし。OSネイティブのコントロール外観と実機表示は未確認。
 
 ## v0.14.5: 再生ヘッド基準のズーム
 
