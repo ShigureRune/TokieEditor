@@ -18,10 +18,10 @@ test("TCL edits translate into existing JSON commands with typed values",()=>{
  assert.throws(()=>api.edit("move",["#12","-1","2"],12,3600));assert.throws(()=>api.edit("set",["#12","__proto__","1"],12,3600));assert.throws(()=>api.edit("set",["#12","bold","yes"],12,3600));
 });
 test("TCL autocomplete provides commands, IDs, and properties",()=>{
- assert.equal(api.suggestions("/an",items)[0].value,"/analysis ");assert.equal(api.suggestions("/analysis IMG1942",items).length,0);assert.equal(api.suggestions("/analysis #12",items)[0].value,"/analysis #12 ");assert.equal(api.suggestions("/set #12 opa",items)[0].value,"/set #12 opacity ");assert.deepEqual(api.suggestions("[",items),[]);
+ assert.equal(api.suggestions("/an",items)[0].value,"/analysis ");assert.equal(api.suggestions("/analysis Item_IMG1942",items)[0].value,"/analysis #12 ");assert.equal(api.suggestions("/analysis #12",items)[0].value,"/analysis #12 ");assert.equal(api.suggestions("/set #12 opa",items)[0].value,"/set #12 opacity ");assert.deepEqual(api.suggestions("[",items),[]);
 });
 test("TCL dispatch uses existing analysis and editing paths, not eval",()=>{
- assert.ok(html.includes('engine/tokie-commands.js?rev=0.16.0'));assert.ok(html.includes('runTokieCommand(source):applyCodeText(source,true)'));
+ assert.ok(html.includes('engine/tokie-commands.js?rev='+html.match(/<title>時描 v(\d+\.\d+\.\d+) \| Timeline<\/title>/)[1]));assert.ok(html.includes('runTokieCommand(source):applyCodeText(source,true)'));
  assert.ok(html.includes('applyCodeText(TokieCommands.edit(name,args,c.id,maxTime),true)'));assert.ok(html.includes('by("analysisRun").click()'));assert.ok(html.includes('by("pauseAnalyze").click()'));
  assert.ok(html.includes('name==="pauses"?"rest":"all"'));assert.ok(html.includes('setupTokieSuggestions();'));
 });
