@@ -20,15 +20,17 @@ test("analysis selects only linked local audio/video and respects explicit file 
 test("scene discovery combines evidence graph, ranked windows and editorial filtering without automatic cuts",()=>{
  for(const id of ["pauseActivityGraph","pauseActivityMode","pauseActivityRows","pauseActivityInfo","pauseEditorialFilter"])assert.equal([...html.matchAll(new RegExp('\\bid="'+id+'"','g'))].length,1,id);
  assert.ok(html.includes("<strong>見どころ・余韻検索</strong>"));
- assert.ok(html.includes("activity:PauseAnalysis.activityWindows(frames,visualSamples,source)"));
+ assert.ok(html.includes("PauseAnalysis.activityWindows(frames,visualSamples,source,subtitle)"));
  assert.ok(html.includes("PauseAnalysis.highlightCandidates(ranked)"));
  assert.ok(html.includes('r.checked=r.type==="silence"&&PauseAnalysis.canCut(r)'));
  assert.ok(html.includes('if(!confirm(plan.cuts.length+'));
 });
 
 test("adaptive analysis reuses sound and keeps editorial guards on continuous samples",()=>{
- assert.ok(html.includes("PauseAnalysis.refineScan(coarse,frames,.25,budget.quarter,true)"));
- assert.ok(html.includes("PauseAnalysis.refineScan(medium,frames,frameStep,budget.frame,false)"));
+ assert.ok(html.includes("PauseAnalysis.refineScan(coarse,frames,.25,budget.quarter,true,subtitle)"));
+ assert.ok(html.includes("PauseAnalysis.refineScan(medium,frames,frameStep,budget.frame,false,subtitle)"));
  assert.ok(html.includes("PauseAnalysis.visualGuards(coarse,source.start)"));
  assert.ok(html.includes('id="pauseScanInfo"'));assert.ok(html.includes('value="fine"'));
 });
+
+test("subtitle score is separate, visible and integrated into candidate refinement",()=>{assert.ok(html.includes('["text","#E99AC8"]'));assert.ok(html.includes('val("text")'));assert.ok(html.includes("PauseAnalysis.subtitleMetric(clips,source,projectHeight,projectWidth,readPauseSubtitle)"));assert.ok(html.includes("function evaluated(c,k,at=position)"));assert.ok(html.includes("evaluated(item,k,at)"));assert.ok(html.includes("PauseAnalysis.adaptiveDetails(combined,frames,source,subtitle)"));});
