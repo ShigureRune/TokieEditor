@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.14.4 — Timeline Gestures**
+**v0.14.5 — Playhead Zoom**
 
 時間を描き、映像を創る。
 
@@ -11,6 +11,10 @@
 - 現行開発: `main`
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/TokieEditor/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
+
+## v0.14.5: 再生ヘッド基準のズーム
+
+PC・スマホ共通のタイムライン倍率スライダーを、画面中央ではなく赤い再生ヘッド基準に変更。表示範囲内の再生ヘッドは同じ画面位置に保ち、範囲外の場合は可能な限り中央へ移動します。スクロールの端では表示可能な範囲に制限されます。再生時刻は変更しません。2本指ピンチは指の中間点基準、全体表示ボタンは従来の動作を維持。実機の操作感は未確認。
 
 ## v0.14.4: スマホタイムラインのジェスチャー
 
