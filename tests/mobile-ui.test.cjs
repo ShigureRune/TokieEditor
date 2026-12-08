@@ -7,7 +7,7 @@ test("portrait layout keeps shared editing commands and touch controls",()=>{
  for(const id of ["mobAdd","mobAssets","mobSettings","mobMulti","mobMove"])assert.ok(html.includes('id="'+id+'"'));
  for(const id of ["tlVideoAdd","tlImageAdd","tlAudioAdd","tlText","tlEffects","tlLayer","presetOpen"])assert.ok(html.includes('["'+id+'",'));
  assert.ok(css.includes(".wsMobileOnly{display:none!important}"));
- assert.ok(css.includes("touch-action:pan-x pan-y"));assert.ok(css.includes('data-mobile-mode="edit"'));
+ assert.ok(css.includes("touch-action:none"));assert.ok(css.includes('data-mobile-mode="edit"'));
 });
 test("tap recognizer ignores drag, cancel and non-primary pointers",()=>{
  const source=html.slice(html.indexOf("function bindMobileTap("),html.indexOf("function mobileSelectClip("));
@@ -83,4 +83,70 @@ test("mobile context actions retain shared handlers and all editing modes",()=>{
  assert.ok(html.includes('for(const b of [settings,splitButton,duplicateButton,deleteButton])b.hidden=!on'));
  assert.ok(html.includes('["mobMulti","複数選択"]'));assert.ok(html.includes('["mobMove","移動・伸縮"]'));
  assert.ok(css.includes(".wsPortrait #wsMobileBar>[hidden]"));assert.ok(css.includes(".wsPortrait.mobHasQuick .inspector"));
+});
+
+function gestureHelpers(){
+ const start=html.indexOf("function createTimelineTouch("),end=html.indexOf("function setupTimelineTouch(",start);
+ return new Function(html.slice(start,end)+";return {createTimelineTouch,mobileDragValues,mobilePinchZoom};")();
+}
+function gestureHarness(){
+ const {createTimelineTouch}=gestureHelpers(),events=[],timers=new Map();let tid=0;
+ const callbacks={};for(const name of ["singleStart","tap","doubleTap","pan","scrub","dragStart","dragMove","dragEnd","pinchStart","pinchMove"])callbacks[name]=(...args)=>{events.push([name,...args]);return name==="dragStart";};
+ const ctl=createTimelineTouch(callbacks,fn=>{timers.set(++tid,fn);return tid;},id=>timers.delete(id));
+ const p=(id,x,y=0,time=0)=>({id,x,y,time}),clip={kind:"clip",id:42,edge:null,direct:false};
+ const fire=()=>{for(const [id,fn] of [...timers]){timers.delete(id);fn();}};
+ return {ctl,events,p,clip,fire,names:()=>events.map(e=>e[0])};
+}
+test("touch tap and double tap do not move clips; multi can keep toggling",()=>{
+ const {ctl,p,clip,names}=gestureHarness();
+ ctl.down(p(1,10),clip,"scroll");ctl.up(p(1,10,0,100));
+ ctl.down(p(2,12,0,180),clip,"scroll");ctl.up(p(2,12,0,220));
+ assert.deepEqual(names(),["singleStart","tap","singleStart","doubleTap"]);
+});
+test("one-finger swiping cancels pending long press and pans",()=>{
+ const {ctl,p,clip,fire,names}=gestureHarness();
+ ctl.down(p(1,10),clip,"scroll");ctl.move(p(1,40));fire();ctl.up(p(1,40));
+ assert.deepEqual(names(),["singleStart","pan"]);
+});
+test("long press drag commits only on release; cancel does not commit",()=>{
+ const {ctl,p,clip,fire,events,names}=gestureHarness();
+ ctl.down(p(1,10),clip,"scroll");fire();ctl.move(p(1,40));ctl.up(p(1,40));
+ assert.deepEqual(names(),["singleStart","dragStart","dragMove","dragEnd"]);assert.equal(events.at(-1)[1],true);
+ ctl.down(p(2,10),clip,"scroll");fire();ctl.move(p(2,40));ctl.up(p(2,40),true);
+ assert.equal(events.at(-1)[1],false);
+});
+test("pinch interrupts existing drag and blocks remaining finger from editing",()=>{
+ const {ctl,p,clip,fire,events,names}=gestureHarness();
+ ctl.down(p(1,10),clip,"scroll");fire();ctl.move(p(1,40));
+ ctl.down(p(2,80),clip,"scroll");ctl.move(p(2,120));ctl.up(p(2,120));ctl.move(p(1,60));ctl.up(p(1,60));
+ assert.deepEqual(names(),["singleStart","dragStart","dragMove","dragEnd","pinchStart","pinchMove"]);assert.equal(events[3][1],false);
+});
+test("pinch before long press and third finger never select or move an item",()=>{
+ const {ctl,p,clip,fire,names}=gestureHarness();
+ ctl.down(p(1,10),clip,"scroll");ctl.down(p(2,80),clip,"scroll");fire();ctl.move(p(2,130));
+ ctl.down(p(3,150),clip,"scroll");ctl.up(p(3,150));ctl.up(p(2,130));ctl.move(p(1,40));ctl.up(p(1,40));
+ assert.deepEqual(names(),["singleStart","pinchStart","pinchMove"]);
+});
+test("selected edge drags without long press; multi selection can still pan",()=>{
+ const {ctl,p,clip,fire,names}=gestureHarness();
+ ctl.down(p(1,10),{...clip,edge:"right"},"scroll");ctl.move(p(1,20));ctl.up(p(1,20));
+ ctl.down(p(2,10),clip,"multi");fire();ctl.move(p(2,40));ctl.up(p(2,40));
+ assert.deepEqual(names(),["singleStart","dragStart","dragMove","dragEnd","singleStart","pan"]);
+});
+test("ruler scrubs independently, reset cancels active touch",()=>{
+ const {ctl,p,clip,fire,events,names}=gestureHarness();
+ ctl.down(p(1,10),{kind:"ruler"},"scroll");ctl.move(p(1,40));ctl.up(p(1,40));
+ ctl.down(p(2,10),clip,"scroll");fire();ctl.reset();ctl.up(p(2,40));
+ assert.deepEqual(names(),["singleStart","scrub","singleStart","dragStart","dragEnd"]);assert.equal(events.at(-1)[1],false);
+});
+test("pinch zoom limits and media trim keep source and time bounds",()=>{
+ const {mobileDragValues:drag,mobilePinchZoom:zoom}=gestureHelpers();
+ assert.equal(zoom(60,100,200),120);assert.equal(zoom(60,100,1),12);assert.equal(zoom(60,100,1000),240);
+ const initial={start:10,length:5,offset:2,layer:1},o={px:60,rowH:48,layerCount:12,maxTime:100,fps:60,limit:9,media:true,quant:x=>x};
+ assert.deepEqual(drag(initial,"move",120,48,o),{...initial,start:12,layer:2});
+ assert.deepEqual(drag(initial,"left",-600,0,o),{start:8,length:7,offset:0,layer:1});
+ assert.equal(drag(initial,"right",600,0,o).length,7);
+ assert.equal(drag(initial,"move",-6000,-6000,o).start,0);assert.equal(drag(initial,"move",-6000,-6000,o).layer,0);
+ assert.ok(drag(initial,"right",-6000,0,o).length>=1/60);
+ assert.ok(css.includes(".tlclip.mobileTrim .tlhandle"));assert.ok(html.includes('scroller.setPointerCapture(e.pointerId)'));
 });
