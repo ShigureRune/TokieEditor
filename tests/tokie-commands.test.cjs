@@ -2,8 +2,8 @@ const test=require("node:test"),assert=require("node:assert/strict"),fs=require(
 const api=require("../engine/tokie-commands.js");
 const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
 const items=[{id:12,name:"画像 1",assetName:"IMG1942.mp4",kind:"video"},{id:13,name:"字幕",text:"hello",kind:"text"}];
-test("TCL parses all fourteen commands and quoted arguments without evaluation",()=>{
- assert.equal(Object.keys(api.specs).length,14);
+test("TCL parses all twenty-one commands and quoted arguments without evaluation",()=>{
+ assert.equal(Object.keys(api.specs).length,21);
  assert.deepEqual(api.parse('/set "画像 1" text "hello world"'),{name:"set",args:["画像 1","text","hello world"]});
  for(const source of ["/unknown","/seek","/help a b",'/set #1 text "bad',"/constructor","/seek 1 2"])assert.throws(()=>api.parse(source));
 });
@@ -70,4 +70,20 @@ test("TCL mouse candidate click retains focus and outside click dismisses",()=>{
 });
 test("TCL keyboard selection still fills command without submitting",()=>{
  const h=completionHarness();h.type("/an");h.input.events.keydown(h.event(h.input,{key:"ArrowDown"}));const e=h.event(h.input,{key:"Enter"});h.input.events.keydown(e);assert.ok(e.prevented&&e.stopped);assert.equal(h.input.value,"/analysis ");
+});
+
+test("TCL batch compiles all moves and sets in one JSON array",()=>{
+ const cmd=api.parse('/batch "/move #12 10 2" "/set #12 opacity 50"');
+ assert.deepEqual(JSON.parse(api.batch(cmd.args,items,12,3600)),[{match:{id:12},set:{start:10,layer:2}},{match:{id:12},set:{props:{opacity:50}}}]);
+ const multi=api.parse("/batch\n/move #12 10 2\n/set @s opacity 50");
+ assert.deepEqual(JSON.parse(api.batch(multi.args,items,12,3600)),JSON.parse(api.batch(cmd.args,items,12,3600)));
+ assert.throws(()=>api.batch(["/move #12 10 2","/save"],items,12,3600));
+ assert.throws(()=>api.batch(["/set #999 opacity 50"],items,12,3600));
+});
+test("console query commands and controls are available",()=>{
+ for(const cmd of ["get","project","timeline","history","batch","export","clear"])assert.ok(api.specs[cmd]);
+ assert.equal(api.suggestions("/get #12",items)[0].value,"/get #12 ");
+ assert.ok(html.includes('id="tokieConsolePanel" class="wsConsolePanel" aria-label="Tokie Console" hidden'));
+ assert.ok(html.includes('tokieConsole.result(source,tokieQueryItem(target()))'));
+ assert.ok(html.includes('applyCodeText(TokieCommands.batch(args,tokieCommandItems(),selected,maxTime),true)'));
 });
