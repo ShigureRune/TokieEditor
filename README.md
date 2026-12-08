@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.12.3 — Logo Spacing**
+**v0.12.4 — Logo Alignment**
 
 時間を描き、映像を創る。
 
@@ -11,6 +11,10 @@
 - 現行開発: `main`
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/TokieEditor/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
+
+## v0.12.4: ロゴの垂直位置調整
+
+v0.12.3の90%サイズと横位置を維持し、Tと再生三角形を一体でさらに下へ5単位（円の直径の2.5%）移動。円形背景・配色・形状は変更なし。SVG、PNG 180/192/512px、横型ロゴ、参照バージョンを更新。編集機能と保存形式は変更なし。
 
 ## v0.12.3: ロゴの余白調整
 
