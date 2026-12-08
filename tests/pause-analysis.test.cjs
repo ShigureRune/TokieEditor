@@ -47,12 +47,12 @@ test("activity windows expose independent visual and audio evidence at timeline 
  const bins=pa.activityWindows(frames,samples,src);
  assert.equal(bins.length,4);assert.equal(bins[0].start,10);assert.equal(bins[0].motion,null);assert.equal(bins[0].detail,100);assert.equal(bins[0].sound,0);
  assert.equal(bins[1].motion,100);assert.equal(bins[1].sound,100);assert.equal(bins[2].score,0);assert.equal(bins[2].sound,null);assert.equal(bins[3].score,null);assert.equal(bins[3].end,18);
- assert.equal(pa.highlightCandidates(bins).length,2);assert.equal(pa.highlightCandidates(bins)[0].start,10);
+ assert.equal(pa.highlightCandidates(bins).length,1);assert.equal(pa.highlightCandidates(bins)[0].start,12);assert.equal(bins[0].score,0);
  assert.ok(bins.every(x=>x.score===null||x.score>=0&&x.score<=100));
 });
 test("activity windows respect long sample interval, missing evidence and bounded size",()=>{
  const src={start:30,length:3600},bins=pa.activityWindows([], [{start:0,end:20,change:.11,texture:.06}],src);
- assert.ok(bins.length<=240);assert.equal(bins[0].end,50);assert.equal(bins[0].motion,50);assert.equal(bins[0].score,50);assert.equal(bins[1].score,null);assert.equal(bins.at(-1).end,3630);assert.equal(pa.highlightCandidates(bins).length,0);
+ assert.ok(bins.length<=240);assert.equal(bins[0].end,50);assert.equal(bins[0].motion,50);assert.equal(bins[0].score,55);assert.equal(bins[1].score,null);assert.equal(bins.at(-1).end,3630);assert.equal(pa.highlightCandidates(bins).length,0);
  const empty=pa.activityWindows([],[],{start:1,length:3});assert.ok(empty.every(x=>x.score===null));assert.equal(pa.highlightCandidates(empty).length,0);
  const weighted=pa.activityWindows([{start:0,end:.5,db:-12},{start:.5,end:2,db:-60}],[],{start:0,length:2});assert.equal(weighted[0].sound,25);
 });
@@ -86,4 +86,37 @@ test("subtitle activity scores coverage, size and rapid animated numeric changes
  assert.equal(pa.refineScan([sample],[],.25,120,false,animated).length,1);
  assert.equal(pa.adaptiveDetails([sample],[],source,animated)[0].score,animated(sample));
  const many=pa.subtitleMetric(Array.from({length:130},()=>small),source,1080,1920,read);many({start:0,end:1});assert.ok(many.wasCapped());
+});
+
+test("static textured loading screen never monopolizes the highlight ranking",()=>{
+ const w=64,h=36,pixels=new Uint8ClampedArray(w*h*4);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){const i=(y*w+x)*4,v=(x+y)%2?255:0;pixels[i]=pixels[i+1]=pixels[i+2]=v;pixels[i+3]=255;}
+ const first=pa.visualFeature(pixels,w,h),same=pa.visualFeature(pixels,w,h,first.rgb);
+ const samples=Array.from({length:120},(_,i)=>({...same,change:i===0?null:same.change,start:30+i/60,end:30+(i+1)/60,level:3}));
+ const details=pa.adaptiveDetails(samples,[],{start:0,length:60},()=>0);
+ assert.ok(details.every(r=>r.detail===100));assert.equal(details[0].score,0);
+ assert.ok(details.slice(1).every(r=>r.score===0&&r.sound===null));
+ assert.equal(pa.highlightCandidates(details).length,0);
+ assert.equal(pa.refineScan([{...same,start:0,end:1}],[],.25,120,false).length,0);
+ assert.equal(pa.activityWindows([],samples,{start:0,length:60})[15].score,0);
+ assert.equal(pa.scanMetric({...same,start:0,end:1},[{start:0,end:1,db:-12}]).score,100);
+ assert.equal(pa.scanMetric({start:0,end:1,texture:1,change:null},[]).score,null);
+});
+test("rank scenes not adjacent frames; seek to peak and keep diagnostics",()=>{
+ const burst=Array.from({length:60},(_,i)=>({start:10+i/60,end:10+(i+1)/60,score:i===20?100:80,motion:80,detail:100,sound:null,text:0,level:3}));
+ const others=[{start:11.8,end:12,score:95},{start:20,end:21,score:90},{start:40,end:41,score:85},{start:50,end:51,score:59}];
+ const input=[...burst,...others].reverse(),out=pa.highlightCandidates(input);
+ assert.equal(out.length,3);assert.equal(out[0].start,10);assert.equal(out[0].end,11);assert.equal(out[0].peakStart,10+20/60);assert.equal(out[0].sampleCount,60);assert.equal(out[0].sound,null);
+ assert.equal(out[1].start,20);assert.equal(out[2].start,40);assert.equal(pa.highlightCandidates(input,2).length,2);assert.equal(input[0].start,50);
+ assert.equal(pa.highlightCandidates([{start:0,end:1,score:70},{start:1.2,end:2,score:90}])[0].sampleCount,2);
+});
+test("large static subtitle is not enough, animated subtitle and motion still qualify",()=>{
+ const src={start:0,length:3},item={kind:"text",text:"Loading",start:0,length:3,props:{fontSize:300,scale:100}};
+ const read=(c,t)=>({x:0,y:0,rotation:0,opacity:100,...c.props});
+ const staticText=pa.subtitleMetric([item],src,1080,1920,read),animated=pa.subtitleMetric([item],src,1080,1920,(c,t)=>({...read(c,t),scale:100+t*400}));
+ const still={start:0,end:1,change:0,texture:1};
+ assert.ok(pa.scanMetric(still,[],staticText).score<60);
+ assert.ok(pa.scanMetric(still,[],animated).score>=60);
+ assert.equal(pa.scanMetric({...still,change:.22},[]).score,100);
+ assert.equal(pa.canCut({type:"review",sound:"unknown"}),false);
 });
