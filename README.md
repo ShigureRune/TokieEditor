@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.24.8 — Highlight Scene Ranking**
+**v0.24.9 — Unified Window Chrome**
 
 時間を描き、映像を創る。
 
@@ -11,6 +11,10 @@
 - 現行開発: `main`
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/TokieEditor/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
+
+## v0.24.9: デスクトップPWAのタイトルバー統合
+
+Window Controls Overlayに対応するデスクトップPWAでは、アプリ独自のタイトルバーをOSのウィンドウ操作ボタンと同じ行に配置します。OSの操作領域は環境変数で避け、タイトル領域からウィンドウをドラッグできます。未対応・オーバーレイ無効時は従来の独自タイトルバーを暗色で表示します。プロジェクト名、バージョン、更新ボタン、スマートフォンの通常レイアウトは維持します。既存のインストールではマニフェスト更新やアプリ再起動、ブラウザ側のタイトルバー切替が必要な場合があります。
 
 ## v0.24.8: 見どころ検索の改善
 

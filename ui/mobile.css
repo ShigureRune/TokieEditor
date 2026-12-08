@@ -132,3 +132,23 @@
 .wsPortrait .wsKeyframeActions button,.wsPortrait .wsKeyframePoints button{min-height:35px}
 .wsPortrait #keyframeDialog input,.wsPortrait #keyframeDialog select{font-size:16px}
 .wsPortrait .tlKeyframeMarkers i{width:8px;height:8px;bottom:3px}
+
+/* Desktop installed PWA: native caption buttons stay in the OS-owned area.
+ * Only active in window-controls-overlay mode; the standard header is the fallback.
+ * Keep the header in viewport coordinates even when the editor has a minimum width.
+ */
+@media (display-mode: window-controls-overlay){
+ html{--ws-overlay-height:calc(env(titlebar-area-y, 0px) + env(titlebar-area-height, 32px))}
+ html.wsPortraitRoot{--ws-mobile-title-height:var(--ws-overlay-height)}
+ body:not(.wsPortrait){padding-top:var(--ws-overlay-height)}
+ body .titlebar.wsClassicTitle,body.wsPortrait .titlebar.wsClassicTitle{
+  position:fixed;z-index:21;top:env(titlebar-area-y, 0px);left:env(titlebar-area-x, 0px);right:auto;
+  width:env(titlebar-area-width, 100vw);height:env(titlebar-area-height, 32px);
+  min-height:0;max-height:none;padding:0 9px;gap:7px;
+  background:#1b1d21;color:#e5e7eb;border-bottom:0;overflow:hidden;
+  -webkit-app-region:drag;app-region:drag;user-select:none;
+ }
+ .wsClassicTitle button,.wsClassicTitle a,.wsClassicTitle input,.wsClassicTitle select,.wsClassicTitle textarea{
+  -webkit-app-region:no-drag;app-region:no-drag;flex-shrink:0;
+ }
+}
