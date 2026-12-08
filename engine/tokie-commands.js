@@ -47,10 +47,11 @@ function parse(source){
  const [usage,,min,max]=specs[name];if(args.length<min||args.length>max)throw Error("使い方: "+usage);
  return {name,args};
 }
+const names=c=>[c.name,c.text,c.assetName].filter(v=>typeof v==="string"&&v).flatMap(v=>[v,v.replace(/\.[^.]+$/,"")]).flatMap(v=>[v,"Item_"+v]);
 function resolve(ref,items,selected){
  if(ref==="@s"){const c=items.find(x=>x.id===selected);if(!c)throw Error("アイテムが選択されていません。");return c;}
  if(/^#\d+$/.test(ref)){const c=items.find(x=>String(x.id)===ref.slice(1));if(!c)throw Error("IDが見つかりません: "+ref);return c;}
- const names=c=>[c.name,c.text,c.assetName].filter(v=>typeof v==="string"&&v).flatMap(v=>[v,v.replace(/\.[^.]+$/,"")]).flatMap(v=>[v,"Item_"+v]);
+
  const matches=items.filter(c=>names(c).includes(ref));if(matches.length!==1)throw Error(matches.length?"名前が重複しています。IDを指定: "+matches.map(c=>"#"+c.id).join(", "):"アイテムが見つかりません: "+ref);return matches[0];
 }
 function edit(name,args,id,maxTime){
@@ -69,7 +70,7 @@ function suggestions(source,items){
  if(m)return Object.keys(specs).filter(k=>k.startsWith(m[1].toLowerCase())).map(k=>({value:"/"+k+" ",label:"/"+k,detail:specs[k][1]})).slice(0,12);
  const target=source.match(/^\/([a-z]+)\s+([^\s]*)$/i);
  if(target&&itemCommands.has(target[1].toLowerCase())){
-  const q=target[2].toLowerCase();return [{id:"@s",name:"選択中"},...items.map(c=>({id:"#"+c.id,name:String(c.name||c.text||c.assetName||c.kind||"アイテム")}))].filter(c=>(c.id+" "+c.name).toLowerCase().includes(q)).slice(0,12).map(c=>({value:"/"+target[1]+" "+c.id+" ",label:c.id,detail:c.name}));
+  const q=target[2].toLowerCase();return [{id:"@s",name:"選択中"},...items.map(c=>({id:"#"+c.id,name:String(c.name||c.text||c.assetName||c.kind||"アイテム"),aliases:names(c)}))].filter(c=>(c.id+" "+c.name+" "+(c.aliases||[]).join(" ")).toLowerCase().includes(q)).slice(0,12).map(c=>({value:"/"+target[1]+" "+c.id+" ",label:c.id,detail:c.name}));
  }
  const prop=source.match(/^\/set\s+(#[0-9]+|@s)\s+([^\s]*)$/i);
  if(prop)return [...fields,...props].filter(k=>k.toLowerCase().startsWith(prop[2].toLowerCase())).slice(0,12).map(k=>({value:"/set "+prop[1]+" "+k+" ",label:k,detail:"設定項目"}));
