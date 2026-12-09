@@ -28,7 +28,7 @@ class LightBrowserTests(unittest.TestCase):
                    fps=4, layerCount=3, position=0, initialProjection="orthographic",
                    assets=[dict(id=1, kind="image", name="tile.png", duration=1)],
                    items=[dict(id=2, kind="image", asset=1, text="Tile", name="Tile",
-                               start=.25, length=1, offset=0, layer=0, fadeIn=0, fadeOut=0,
+                               start=.25, length=1.75, offset=0, layer=0, fadeIn=0, fadeOut=0,
                                props={"visible": True}, animation={}, effects={})])
         camera = dict(projection="orthographic", x=0, y=0, z=2000,
                       rotationX=0, rotationY=0, rotationZ=0, zoom=100, fov=45)
@@ -59,6 +59,20 @@ class LightBrowserTests(unittest.TestCase):
                                  }}))
         doc["items"].append({**doc["items"][0], "id": 9, "layer": 2, "start": 1,
                              "length": .25, "props": {"visible": True, "x": 8, "z": 1, "scale": 10}})
+        exposure_item = doc["items"][-2]
+        for item_id, time, light_type, extra in [
+            (10, 1.25, "spot", {"z": 12, "range": 50, "rotationX": -90, "angle": 40,
+                                "emitterVisible": False}),
+            (11, 1.50, "directional", {"rotationX": -90}),
+            (12, 1.75, "area", {"z": 4, "range": 24, "width": 8, "height": 8,
+                                "emitterVisible": False}),
+        ]:
+            doc["items"].append({**exposure_item, "id": item_id, "start": time, "light": {
+                "lightType": light_type, "props": {
+                    "color": "#ff0000", "intensity": 1000, "targetMode": "selected",
+                    "targetIds": "2", **extra
+                }
+            }})
 
         def route_static(route):
             if not route.request.url.startswith(browser.ORIGIN + "/"):
@@ -102,6 +116,15 @@ class LightBrowserTests(unittest.TestCase):
                 self.assertEqual((g, b), (108, 192))
                 self.assertEqual(rgb.getpixel((40, 32)), (37, 108, 192))
                 self.assertEqual(rgb.getpixel((2, 32)), (37, 108, 192))
+                for time in (1.25, 1.5, 1.75):
+                    page.evaluate("time => TokieOfflineFrames.frameAt(time)", time)
+                    self.assertEqual(page.locator("#tlImage").evaluate("el => el.style.visibility"), "hidden")
+                    rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
+                    r, g, b = rgb.getpixel((32, 32))
+                    self.assertGreater(r, 44)
+                    self.assertEqual((g, b), (108, 192))
+                    if time != 1.5:
+                        self.assertEqual(rgb.getpixel((2, 32)), (37, 108, 192))
                 page.evaluate("TokieOfflineFrames.frameAt(0)")
                 rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
                 r, g, b = rgb.getpixel((32, 32))

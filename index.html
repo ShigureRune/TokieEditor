@@ -1688,11 +1688,21 @@ function useThreePlanes(active){
 }
 function imageExposure(c){
  const rows=objectLightRows.filter(row=>TokieLightRender.affectsRow(row,c.id,c.layer));
- if(rows.some(row=>!["point","ambient"].includes(row.item.lightType)))return null;
- return rows.map(({item:{props:p,lightType}})=>({
-  x:p.x??0,y:-(p.y??0),z:p.z??0,range:lightType==="point"?p.range:0,
-  color:p.color,gain:TokieLightRender.strength(p.intensity),falloff:Math.max(.1,p.falloff??1)
- }));
+ if(rows.some(row=>row.item.lightType==="mirrorBall"))return null;
+ return rows.map(({item:{props:p,lightType}})=>{
+  let direction=[0,0,0],shape=[0,0,0];
+  if(lightType==="spot"||lightType==="directional"){
+   const [x,y,z]=TokieLightRender.direction3(p);
+   direction=[x,-y,z];
+   shape=lightType==="spot"?[1,p.angle*Math.PI/360,p.softness/100]:[2,0,0];
+  }else if(lightType==="area"){
+   const angle=TokieLightRender.axis(p)-Math.PI/2;
+   direction=[Math.cos(angle),-Math.sin(angle),0];
+   shape=[3,p.width/2,p.height/2];
+  }
+  return {x:p.x??0,y:-(p.y??0),z:p.z??0,range:p.range??0,color:p.color,
+   gain:TokieLightRender.strength(p.intensity),falloff:Math.max(.1,p.falloff??1),direction,shape};
+ });
 }
 function drawModels(active,order){
  const list=active.filter(c=>c.kind==="model"&&!readLayerSettings(c.layer).hidden&&assets.get(c.asset)?.file&&assets.get(c.asset)?.url);

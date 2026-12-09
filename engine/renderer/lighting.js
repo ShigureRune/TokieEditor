@@ -33,32 +33,55 @@
     const count = {value: 0};
     const sources = Array.from({length: capacity}, () => new THREE.Vector4());
     const colors = Array.from({length: capacity}, () => new THREE.Color());
-    const falloffs = new Float32Array(capacity);
+    const directions = Array.from({length: capacity}, () => new THREE.Vector4());
+    const shapes = Array.from({length: capacity}, () => new THREE.Vector4());
     material.customProgramCacheKey = () => "tokie-plane-exposure-r170";
     material.onBeforeCompile = shader => {
       shader.uniforms.tokieLightCount = count;
       shader.uniforms.tokieLightSources = {value: sources};
       shader.uniforms.tokieLightColors = {value: colors};
-      shader.uniforms.tokieLightFalloffs = {value: falloffs};
-      shader.vertexShader = "varying vec3 tokieWorldPosition;\n" + shader.vertexShader.replace(
+      shader.uniforms.tokieLightDirections = {value: directions};
+      shader.uniforms.tokieLightShapes = {value: shapes};
+      shader.vertexShader = "varying vec3 tokieWorldPosition;\nvarying vec3 tokieWorldNormal;\n" + shader.vertexShader.replace(
         "#include <project_vertex>",
-        "tokieWorldPosition = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#include <project_vertex>"
+        "tokieWorldPosition = (modelMatrix * vec4(transformed, 1.0)).xyz;\n" +
+        "tokieWorldNormal = normalize(cross(modelMatrix[0].xyz, modelMatrix[1].xyz));\n#include <project_vertex>"
       );
       shader.fragmentShader = `
         varying vec3 tokieWorldPosition;
+        varying vec3 tokieWorldNormal;
         uniform int tokieLightCount;
         uniform vec4 tokieLightSources[${capacity}];
         uniform vec3 tokieLightColors[${capacity}];
-        uniform float tokieLightFalloffs[${capacity}];
+        uniform vec4 tokieLightDirections[${capacity}];
+        uniform vec4 tokieLightShapes[${capacity}];
       ` + shader.fragmentShader.replace("#include <color_fragment>", `
         #include <color_fragment>
         vec3 remaining = vec3(1.0);
         for (int i = 0; i < ${capacity}; ++i) {
           if (i >= tokieLightCount) break;
           vec4 source = tokieLightSources[i];
+          vec4 direction = tokieLightDirections[i];
+          vec4 shape = tokieLightShapes[i];
+          vec3 delta = tokieWorldPosition - source.xyz;
+          float radialDistance = length(delta);
+          if (shape.x == 3.0) {
+            vec2 across = vec2(dot(delta.xy, direction.xy),
+                               dot(delta.xy, vec2(-direction.y, direction.x)));
+            vec2 edge = max(vec2(0.0), abs(across) - shape.yz);
+            radialDistance = length(vec3(edge, delta.z));
+          }
           float gain = source.w > 0.0
-            ? pow(max(0.0, 1.0 - distance(source.xyz, tokieWorldPosition) / source.w), tokieLightFalloffs[i])
+            ? pow(max(0.0, 1.0 - radialDistance / source.w), direction.w)
             : 1.0;
+          if (shape.x == 1.0 && radialDistance > 0.000001) {
+            float angle = acos(clamp(dot(delta / radialDistance, direction.xyz), -1.0, 1.0));
+            gain *= shape.z > 0.0
+              ? clamp((1.0 - angle / shape.y) / shape.z, 0.0, 1.0)
+              : step(angle, shape.y);
+          } else if (shape.x == 2.0) {
+            gain *= abs(dot(tokieWorldNormal, direction.xyz));
+          }
           remaining *= 1.0 - tokieLightColors[i] * gain;
         }
         diffuseColor.rgb *= 2.0 - remaining;
@@ -67,10 +90,11 @@
     return rows => {
       count.value = Math.min(rows.length, capacity);
       for (let i = 0; i < count.value; i++) {
-        const {x, y, z, range, color, gain, falloff} = rows[i];
+        const {x, y, z, range, color, gain, falloff, direction, shape} = rows[i];
         sources[i].set(x, y, z, range);
         colors[i].set(color).multiplyScalar(gain);
-        falloffs[i] = falloff;
+        directions[i].set(...direction, falloff);
+        shapes[i].set(...shape, 0);
       }
     };
   }
