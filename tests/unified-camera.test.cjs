@@ -60,3 +60,19 @@ test("unified world pose adapter preserves legacy rendering and reflects Y, X/Z 
  assert.deepEqual(c.worldItemViewPoint({x:0,y:100,z:0},c.defaultItem()),{x:0,y:100,distance:2000});
  assert.throws(()=>c.legacyPoseToWorld({...legacy,scale:NaN}));
 });
+
+test("inspector coordinate adapter is reversible and leaves legacy projects unchanged",()=>{
+ for(const key of ["x","y","z","rotationX","rotationY","rotation","scale","opacity"]){
+  for(const value of [-100,0,100]){
+   const expected=["y","rotationX","rotation"].includes(key)?-value||0:value;
+   assert.equal(c.inspectorValue(key,value,true),expected);
+   assert.equal(c.inspectorValue(key,expected,true),value);
+   assert.equal(c.inspectorValue(key,value,false),value);
+  }
+ }
+ assert.equal(c.inspectorValue("name","素材",true),"素材");
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ assert.match(html,/function worldInspector\(c\)\{return initialOrthographic&&!ymDocument&&supportedSpatial\(c\)/);
+ assert.ok(html.includes("TokieCamera.inspectorValue(k,raw,world)"));
+ assert.ok(html.includes("TokieCamera.inspectorValue(k,bounded(n,Number(el.min),Number(el.max)),worldInspector(c))"));
+});

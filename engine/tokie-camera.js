@@ -182,6 +182,8 @@ function reflectPose(p){
 function worldItemViewPoint(point,value){return reflectYView(itemViewPoint(reflectY(point),value));}
 function reflectYView(p){return {x:p.x,y:-p.y||0,distance:p.distance};}
 function worldItemTransform(p,value,ax,ay,width,height){return itemTransform(reflectPose(p),value,ax,ay,width,height);}
-return Object.freeze({legacyPoseToWorld:reflectPose,worldPoseToLegacy:reflectPose,worldItemViewPoint,worldItemTransform,itemLimits,defaultItem,cameraItem,itemFor,itemViewPoint,itemTransform,fixedCamera,fixedProjectPoint,legacyToWorld:reflectY,worldToLegacy:reflectY,legacyRotationToWorld:reflectYRotation,worldRotationToLegacy:reflectYRotation,scopedCameraCandidates,effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
+// Inspector values use the same reversible reflection as world poses.
+function inspectorValue(key,value,world){return world&&["y","rotationX","rotation"].includes(key)?-value||0:value;}
+return Object.freeze({inspectorValue,legacyPoseToWorld:reflectPose,worldPoseToLegacy:reflectPose,worldItemViewPoint,worldItemTransform,itemLimits,defaultItem,cameraItem,itemFor,itemViewPoint,itemTransform,fixedCamera,fixedProjectPoint,legacyToWorld:reflectY,worldToLegacy:reflectY,legacyRotationToWorld:reflectYRotation,worldRotationToLegacy:reflectYRotation,scopedCameraCandidates,effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieCamera;
