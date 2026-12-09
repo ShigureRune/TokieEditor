@@ -259,7 +259,11 @@ async function loadCanvasPlane(source,size){
 function timelineRenderer({host,onChange,onError}){
  const nodes=new Map();let renderer=null,pending=0,revision=0,serial=0,frameSerial=0;
  function remove(id,node){nodes.delete(id);node.loaded?.dispose();node.canvas.width=node.canvas.height=1;node.canvas.remove();}
- function clear(){revision++;for(const [id,n] of nodes)remove(id,n);if(renderer){renderer.dispose();renderer.forceContextLoss();renderer=null;}}
+ function clear(){revision++;for(const [id,n] of nodes)remove(id,n);renderer?.dispose();renderer=null;}
+ function invalidateSurface(){
+  for(const n of nodes.values())n.key=null;
+  onChange();
+ }
  function start(n,row){
   if(n.loading||n.loaded||n.error||n.unsupported||pending>=4)return;
   n.loading=true;pending++;const token=revision;
@@ -292,7 +296,7 @@ function timelineRenderer({host,onChange,onError}){
    start(n,row);if(!n.loaded||n.error)continue;
    try{
     const v=timelinePose(row.pose,width,height,row.rig),lights=row.lights||[],lightKey=JSON.stringify([lights,v.position]),key=JSON.stringify([v,lights,row.kind==="video"?frame:0,row.sourceRevision??0]);
-    if(!renderer){renderer=new n.loaded.T.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true});renderer.setPixelRatio(1);renderer.setClearColor(0,0);}
+    if(!renderer)renderer=root.TokieRendererCore.create(n.loaded.T,invalidateSurface);
     const {pivot,canvas}=n,rig=v.camera,camera=n.cameras[rig.projection];
     if(rig.projection==="orthographic")Object.assign(camera,{left:rig.left,right:rig.right,top:rig.top,bottom:rig.bottom});
     else Object.assign(camera,{fov:rig.fov,aspect:rig.aspect});
@@ -323,6 +327,10 @@ function timelineRenderer({host,onChange,onError}){
   for(const pass of sharedModelPasses(ready)){
    const first=pass[0],n=first.node,canvas=n.canvas,v=first.v,scene=n.scene;
    const signature=JSON.stringify(pass.map(r=>[r.id,r.node.serial,r.key]));
+   if(!renderer.available()){
+    for(const r of pass){r.node.canvas.hidden=true;r.node.key=null;}
+    continue;
+   }
    for(const r of pass.slice(1)){r.node.canvas.hidden=true;r.node.key=null;}
    if(n.key===signature){for(const r of pass)rendered.add(r.id);continue;}
    // Every pivot is already expressed in the same world coordinates. The
@@ -330,8 +338,8 @@ function timelineRenderer({host,onChange,onError}){
    const moved=[];
    try{
     for(const r of pass.slice(1)){moved.push(r.node);scene.add(r.node.pivot);}
-    renderer.setSize(v.width,v.height,false);renderer.render(scene,first.view);
-    canvas.width=v.width;canvas.height=v.height;const ctx=canvas.getContext("2d");if(!ctx)throw Error("モデル描画面を作成できません。");ctx.drawImage(renderer.domElement,0,0);n.key=signature;for(const r of pass)rendered.add(r.id);
+    if(!renderer.render(scene,first.view,v.width,v.height)){canvas.hidden=true;n.key=null;continue;}
+    canvas.width=v.width;canvas.height=v.height;const ctx=canvas.getContext("2d");if(!ctx)throw Error("モデル描画面を作成できません。");ctx.drawImage(renderer.canvas,0,0);n.key=signature;for(const r of pass)rendered.add(r.id);
    }catch(e){
     for(const r of pass){r.node.error=true;r.node.key=null;r.node.canvas.width=r.node.canvas.height=1;onError(r.id,e);}
    }finally{for(const other of moved)other.scene.add(other.pivot);}

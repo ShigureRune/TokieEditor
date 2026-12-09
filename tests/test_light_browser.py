@@ -13,6 +13,92 @@ sys.path.insert(0,str(Path(__file__).resolve().parent.parent/"scripts"))
 import render_browser as browser
 
 class LightBrowserTests(unittest.TestCase):
+    def test_three_timeline_surface_pixels_and_context_recovery(self):
+        if not find_spec("playwright"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright integration test")
+        from playwright.sync_api import sync_playwright
+
+        def route_static(route):
+            prefix = "http://tokie.test/TokieEditor/"
+            if not route.request.url.startswith(prefix):
+                route.abort()
+                return
+            path = browser.local_static(route.request.url[len(prefix):].split("?", 1)[0])
+            if path is None:
+                route.abort()
+                return
+            route.fulfill(path=str(path))
+
+        with sync_playwright() as pw:
+            instance = pw.chromium.launch(args=["--enable-unsafe-swiftshader"])
+            try:
+                page = instance.new_page(service_workers="block")
+                page.route("**/*", route_static)
+                page.goto("http://tokie.test/TokieEditor/")
+                page.evaluate("""async () => {
+                    const T = await import("three");
+                    if (T.REVISION !== "170") throw Error("Unexpected Three.js revision");
+                    await Promise.all([
+                        import("three/addons/controls/OrbitControls.js"),
+                        import("three/addons/loaders/GLTFLoader.js"),
+                        import("three/addons/exporters/GLTFExporter.js")
+                    ]);
+                    const source = document.createElement("canvas");
+                    source.width = source.height = 64;
+                    const ctx = source.getContext("2d");
+                    ctx.fillStyle = "rgb(17, 128, 221)";
+                    ctx.fillRect(16, 16, 32, 32);
+                    const host = document.createElement("div");
+                    document.body.append(host);
+                    let gl, loseContext;
+                    const create = TokieRendererCore.create;
+                    TokieRendererCore.create = (...args) => {
+                        const surface = create(...args);
+                        gl = surface.canvas.getContext("webgl2");
+                        loseContext = gl.getExtension("WEBGL_lose_context");
+                        return surface;
+                    };
+                    const row = {id: 1, kind: "canvas", source, sourceSize: [64, 64],
+                        sourceRevision: 1, pose: {x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, scale: 1},
+                        rig: TokieCamera.defaultItem(), order: 1, opacity: 1};
+                    let error;
+                    const timeline = TokieModelPreview.timelineRenderer({
+                        host, onChange: () => {}, onError: (_, e) => {error = e;}
+                    });
+                    window.surfaceTest = {
+                        draw() {
+                            const drawn = timeline.draw([row], 64, 64);
+                            if (error) throw error;
+                            return drawn.has(1);
+                        },
+                        pixel(x, y) {
+                            return [...host.firstChild.getContext("2d").getImageData(x, y, 1, 1).data];
+                        },
+                        lose() {
+                            return new Promise(resolve => {
+                                gl.canvas.addEventListener("webglcontextlost", resolve, {once: true});
+                                loseContext.loseContext();
+                            });
+                        },
+                        restore() {loseContext.restoreContext();},
+                        clear() {timeline.clear(); return host.childElementCount;}
+                    };
+                    surfaceTest.draw();
+                }""")
+                page.wait_for_function("surfaceTest.draw()")
+                self.assertEqual(page.evaluate("surfaceTest.pixel(32, 32)"), [17, 128, 221, 255])
+                self.assertEqual(page.evaluate("surfaceTest.pixel(1, 1)"), [0, 0, 0, 0])
+                page.evaluate("surfaceTest.lose()")
+                page.wait_for_function("!surfaceTest.draw()")
+                page.evaluate("surfaceTest.restore()")
+                page.wait_for_function("surfaceTest.draw()")
+                self.assertEqual(page.evaluate("surfaceTest.pixel(32, 32)"), [17, 128, 221, 255])
+                self.assertEqual(page.evaluate("surfaceTest.clear()"), 0)
+            finally:
+                instance.close()
+
     def test_mobile_timeline_clip_width_matches_time(self):
         if not find_spec("playwright"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":

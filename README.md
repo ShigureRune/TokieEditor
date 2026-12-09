@@ -12,6 +12,14 @@
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/TokieEditor/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
 
+## Three.js描画移行 — レンダラー基盤
+
+PR #93の `c12bd71` を起点に、タイムライン上の試験描画が使うWebGLコンテキストの生成・サイズ管理・消失復旧・破棄を `engine/renderer/core.js` に分離。色出力はsRGB、トーンマッピングは無効を初期値とします。Three.js r170と使用中のアドオンはMITライセンスとともに同梱し、GitHub PagesのサブパスとデスクトップのローカルHTTPサーバーで同じ相対パスを使用します。
+
+この段階の描画対象はPR #93の試験経路のままです。共通シーンでの最終合成、透過素材の深度処理、カメラ・照明・材質・エフェクトの統合、GLBを含む確定フレーム書き出しは後続工程です。既存の描画経路は各工程の比較に使用します。
+
+検証には `node --test tests/*.test.cjs` とPythonのテストスイートを使用します。Chromiumでは同梱モジュールの読み込み、透過素材の画素、WebGLコンテキスト消失時と復旧後の描画、タイムラインの隣接クリップ幅、従来の照明付きMP4書き出しを確認します。
+
 ## Windows / Linux デスクトップ実行ファイル
 
 開発中の小規模更新はmain・Web版へ随時反映し、デスクトップ版の公開Releaseは複数の変更をまとめて作成します。PRのCI検証は維持します。タグはまとめて公開する時点で作成します。
