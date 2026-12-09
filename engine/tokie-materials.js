@@ -11,7 +11,11 @@ const schema=Object.freeze({
  transmission:{label:"透過率 %",kind:"number",value:0,min:0,max:100},
  emissionColor:{label:"発光色",kind:"color",value:"#ffffff"},
  emission:{label:"発光強度 %",kind:"number",value:0,min:0,max:100},
- receiveLight:{label:"個別照射を受ける",kind:"boolean",value:true}
+ receiveLight:{label:"個別照射を受ける",kind:"boolean",value:true},
+ castShadow:{label:"落ち影を表示",kind:"boolean",value:false},
+ reflectionStrength:{label:"鏡像の不透明度 %",kind:"number",value:0,min:0,max:100},
+ reflectionGap:{label:"鏡像との間隔 px",kind:"number",value:0,min:0,max:200},
+ reflectionFade:{label:"鏡像のフェード %",kind:"number",value:85,min:0,max:100}
 });
 for(const rule of Object.values(schema))Object.freeze(rule);
 const presets=Object.freeze({
@@ -46,6 +50,11 @@ function appearance(material,light){
  const intercept=gain.map((v,i)=>1-(1-v)*(1-em[i]*emit));
  return {slope:base.map((v,i)=>v*(1-intercept[i])),intercept,opacity:1-p.transmission/100};
 }
+function reflection(material){
+ if(!material||!material.reflectionStrength)return null;
+ const p=normalize(material),alpha=p.reflectionStrength/100;
+ return {opacity:alpha,gap:p.reflectionGap,farOpacity:alpha*(1-p.reflectionFade/100)};
+}
 function commandValue(field,raw){
  if(!Object.hasOwn(schema,field))throw Error("未対応の材質設定です。");
  const rule=schema[field];let value=raw;
@@ -53,6 +62,6 @@ function commandValue(field,raw){
  if(rule.kind==="boolean"){if(!["true","false"].includes(raw))throw Error("true / false を指定してください。");value=raw==="true";}
  return normalize({[field]:value})[field];
 }
-return Object.freeze({supported,names,schema,normalize,preset,appearance,commandValue});
+return Object.freeze({supported,names,schema,normalize,preset,appearance,reflection,commandValue});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMaterials;
