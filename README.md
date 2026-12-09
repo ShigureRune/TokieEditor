@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.30.5 — Character Engine Update**
+**v0.31.5 — Rendering & Export Update**
 
 時間を描き、映像を創る。
 
@@ -36,6 +36,10 @@ Linux のゆっくり音声は公式 Linux SDK の共有ライブラリを引数
 ```
 
 手元でビルドする場合は Python 3.9 以上を用意し、`python -m pip install pyinstaller -r scripts/requirements-desktop.txt` の後にリポジトリのルートで `pyinstaller --clean tokieeditor.spec` を実行します。Windows 用 `.exe` は Windows 上、Linux 用実行ファイルは Linux 上でビルドします。
+
+## v0.31.0–0.31.5: Rendering & Export Update（統合）
+
+MP4/WebM、FFmpeg/Chromium共通の高速・標準・高画質プリセット、全体/指定区間出力（秒、出力FPSのフレーム境界に丸め）、フレーム数・時間の事前表示、工程ごとの進捗率と残り秒数の概算を追加。CLIは `--quality fast|standard|high --start 秒 --end 秒`。指定範囲は元のタイムラインを保持したまま最終FFmpeg出力で切り出すため、Chromiumは全体のフレーム生成が必要です。開始・終了は両方指定。標準MP4は従来のCRF20、標準WebMはCRF30。旧ローカルAPIの5項目も有効。既存の素材・サイズ・アイテム上限、ローカル専用ジョブ、出力上書き禁止は維持。GPUエンコーダー、並列キュー、再開、公開Webから直接書き出しは対象外。実機速度・画質・音声同期は別途検証が必要。
 
 ## v0.30.0–0.30.5: Character Engine Update（統合）
 

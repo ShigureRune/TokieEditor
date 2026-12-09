@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 from pathlib import Path
+from render_options import codec_options, frame_range
 
 MAX_MEDIA=512*1024*1024
 MAX_FILE=256*1024*1024
@@ -18,7 +19,7 @@ MAX_DOC=32*1024*1024
 ROOT=Path(__file__).resolve().parent
 
 def validate(payload):
-    if not isinstance(payload,dict) or set(payload)!={"project","backend","format","fps","sizes"}:raise ValueError("invalid render request")
+    if not isinstance(payload,dict) or not {"project","backend","format","fps","sizes"}<=set(payload) or set(payload)-{"project","backend","format","fps","sizes","quality","start","end"}:raise ValueError("invalid render request")
     doc=payload["project"]
     if not isinstance(doc,dict) or doc.get("schema")!="tokie-project/1":raise ValueError("invalid project")
     if payload["backend"] not in ("ffmpeg","browser") or payload["format"] not in ("mp4","webm"):raise ValueError("invalid output")
@@ -44,7 +45,10 @@ def validate(payload):
         start,length=c["start"],c["length"]
         if any(type(x) not in (int,float) or not math.isfinite(x) for x in (start,length)) or start<0 or length<=0 or start+length>14400:raise ValueError("invalid clip time")
         end=max(end,start+length)
-    return files,math.ceil(end*rate-1e-8)
+    codec_options("."+payload["format"],payload.get("quality","standard"))
+    frames=math.ceil(end*rate-1e-8)
+    frame_range(rate,frames,payload.get("start"),payload.get("end"))
+    return files,frames
 
 class JobManager:
     def __init__(self, options=None):
@@ -63,7 +67,8 @@ class JobManager:
             try:
                 root=Path(tmp.name);(root/"media").mkdir()
                 (root/"project.tkie").write_text(json.dumps(payload["project"],ensure_ascii=False),encoding="utf-8")
-                j=dict(token=secrets.token_hex(24),tmp=tmp,root=root,files=files,uploaded=set(),state="uploading",phase="upload",frames=frames,done=0,rate=payload["fps"],backend=payload["backend"],format=payload["format"],error="",proc=None,thread=None)
+                a,b=frame_range(payload["fps"],frames,payload.get("start"),payload.get("end"))
+                j=dict(token=secrets.token_hex(24),tmp=tmp,root=root,files=files,uploaded=set(),state="uploading",phase="upload",frames=frames,output_frames=b-a,done=0,rate=payload["fps"],backend=payload["backend"],format=payload["format"],quality=payload.get("quality","standard"),start=payload.get("start"),end=payload.get("end"),error="",proc=None,thread=None)
                 self.job=j
                 return self.status(j["token"])
             except Exception:
@@ -102,6 +107,8 @@ class JobManager:
         script="render_browser.py" if j["backend"]=="browser" else "render_project.py"
         out=j["root"]/("output."+j["format"])
         cmd=[sys.executable,str(ROOT/script),str(j["root"]/"project.tkie"),"--media-dir",str(j["root"]/"media"),"--output",str(out),"--fps",str(j["rate"])]
+        cmd.extend(["--quality",j["quality"]])
+        if j["start"] is not None:cmd.extend(["--start",str(j["start"]),"--end",str(j["end"])])
         keys=("ag_psd","chromium") if j["backend"]=="browser" else ("font","bold_font")
         for k in keys:
             if self.options.get(k):cmd.extend(["--"+k.replace("_","-"),str(self.options[k])])
@@ -116,7 +123,7 @@ class JobManager:
                 line=line.strip()
                 with self.lock:
                     if line=="TOKIE_PHASE encode":
-                        j["phase"]="encoding";j["done"]=0
+                        j["phase"]="encoding";j["frames"]=j["output_frames"];j["done"]=0
                     elif re.fullmatch(r"frames \d+/\d+",line):
                         j["phase"]="frames";j["done"]=min(j["frames"],int(line.split()[1].split("/")[0]))
                     elif line.startswith("out_time_us="):
@@ -127,7 +134,7 @@ class JobManager:
             with self.lock:
                 if j["state"]=="cancelling":j["state"]="cancelled"
                 elif code==0 and out.is_file() and out.stat().st_size>0:
-                    j["state"]="done";j["phase"]="complete";j["done"]=j["frames"]
+                    j["state"]="done";j["phase"]="complete";j["frames"]=j["output_frames"];j["done"]=j["frames"]
                 else:j["state"]="error";j["error"]="\n".join(tail)[-1800:] or f"renderer exit {code}"
         except Exception as exc:
             with self.lock:

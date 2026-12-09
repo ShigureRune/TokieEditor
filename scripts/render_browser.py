@@ -11,6 +11,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit, unquote
 from render_project import load_project, plan, f
+from render_options import codec_options, range_options, frame_range, add_cli_options
 
 ROOT=Path(__file__).resolve().parent.parent
 ORIGIN="http://127.0.0.1:8765"
@@ -107,7 +108,7 @@ def capture(doc, paths, project, directory, ag_psd=None, executable=None):
         finally:browser.close()
     return out
 
-def render(doc,media,output,fps=None,ag_psd=None,executable=None):
+def render(doc,media,output,fps=None,ag_psd=None,executable=None,quality="standard",start=None,end=None):
     output=output.resolve()
     if output.exists() or output.suffix.lower() not in (".mp4",".webm"):raise ValueError("choose a new MP4/WebM output")
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):raise ValueError("FFmpeg/ffprobe required")
@@ -115,12 +116,14 @@ def render(doc,media,output,fps=None,ag_psd=None,executable=None):
     with tempfile.TemporaryDirectory(prefix="tokie-browser-",dir=output.parent) as tmp:
         directory=Path(tmp)
         project=audio_project(doc,media,directory,fps)
+        rate,duration=project[2:4]
+        frame_range(rate,round(duration*rate),start,end)
+        codec=codec_options(output.suffix,quality)
         video=capture(doc,paths,project,directory,ag_psd,executable)
         stage=directory/("video"+output.suffix)
-        codec=["-c:v","libx264","-crf","20","-preset","medium","-c:a","aac","-b:a","192k","-movflags","+faststart"] if output.suffix.lower()==".mp4" else ["-c:v","libvpx-vp9","-crf","30","-b:v","0","-c:a","libopus","-b:a","128k"]
         progress=["-progress","pipe:1","-nostats"] if os.environ.get("TOKIE_RENDER_PROGRESS")=="1" else []
         if progress:print("TOKIE_PHASE encode",flush=True)
-        subprocess.run(plan(project,directory,spatial_video=video)+codec+progress+["-n",str(stage)],check=True)
+        subprocess.run(range_options(plan(project,directory,spatial_video=video),rate,round(duration*rate),start,end)+codec+progress+["-n",str(stage)],check=True)
         with output.open("xb") as dst,stage.open("rb") as src:shutil.copyfileobj(src,dst)
     return output
 
@@ -132,11 +135,12 @@ def main():
     p.add_argument("--fps",type=float)
     p.add_argument("--ag-psd",type=Path,help="local ag-psd 30.2.0 dist/bundle.js")
     p.add_argument("--chromium",type=Path,help="optional installed Chromium executable")
+    add_cli_options(p)
     a=p.parse_args()
     try:
         if a.project.stat().st_size>32*1024*1024:raise ValueError("project too large")
         doc=json.loads(a.project.read_text(encoding="utf-8-sig"))
-        print(render(doc,a.media_dir,a.output,a.fps,a.ag_psd,a.chromium))
+        print(render(doc,a.media_dir,a.output,a.fps,a.ag_psd,a.chromium,a.quality,a.start,a.end))
     except Exception as exc:p.exit(1,f"browser render failed: {exc}\n")
 
 if __name__=="__main__":main()

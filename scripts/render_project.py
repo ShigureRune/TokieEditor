@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+from render_options import codec_options, range_options, frame_range, add_cli_options
 from motion_render import intervals, expression, max_scale
 from effects_render import validate as validate_effects, audio_filters, VISUAL
 
@@ -221,13 +222,15 @@ def plan(project, directory, font=None, bold_font=None, spatial_video=None, pref
     script.write_text(graph_text,encoding="utf-8")
     return args+["-filter_complex_script",str(script),"-map","[vout]","-map","[aout]","-t",f(duration)]
 
-def render(project, output, font=None, bold_font=None):
+def render(project, output, font=None, bold_font=None, quality="standard", start=None, end=None):
     output=output.resolve()
     if output.exists() or output.suffix.lower() not in (".mp4",".webm"):
         raise ValueError("choose a new .mp4 or .webm output")
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
         raise ValueError("FFmpeg and ffprobe must be installed")
-    codec=["-c:v","libx264","-preset","medium","-crf","20","-c:a","aac","-b:a","192k","-movflags","+faststart"] if output.suffix.lower()==".mp4" else ["-c:v","libvpx-vp9","-crf","30","-b:v","0","-c:a","libopus","-b:a","128k"]
+    codec=codec_options(output.suffix,quality)
+    rate,duration=project[2:4]
+    frame_range(rate,round(duration*rate),start,end)
     # Stage inside destination directory; never overwrite the user's existing output.
     with tempfile.TemporaryDirectory(prefix="tokie-render-",dir=output.parent) as tmp:
         directory=Path(tmp)
@@ -238,7 +241,7 @@ def render(project, output, font=None, bold_font=None):
             spatial_video=render_planes(project,directory,subtitle_png,font,bold_font)
         progress=["-progress","pipe:1","-nostats"] if os.environ.get("TOKIE_RENDER_PROGRESS")=="1" else []
         if progress:print("TOKIE_PHASE encode",flush=True)
-        subprocess.run(plan(project,directory,font,bold_font,spatial_video)+codec+progress+["-n",str(stage)],check=True)
+        subprocess.run(range_options(plan(project,directory,font,bold_font,spatial_video),rate,round(duration*rate),start,end)+codec+progress+["-n",str(stage)],check=True)
         with output.open("xb") as dst, stage.open("rb") as src:
             shutil.copyfileobj(src,dst)
     return output
@@ -251,15 +254,17 @@ def main():
     p.add_argument("--width",type=int);p.add_argument("--height",type=int);p.add_argument("--fps",type=float)
     p.add_argument("--font",type=Path);p.add_argument("--bold-font",type=Path)
     p.add_argument("--check",action="store_true")
+    add_cli_options(p)
     a=p.parse_args()
     try:
         if a.project.stat().st_size>32*1024*1024:raise ValueError("project too large")
         doc=json.loads(a.project.read_text(encoding="utf-8-sig"))
         project=load_project(doc,a.media_dir,a.width,a.height,a.fps)
+        frame_range(project[2],round(project[3]*project[2]),a.start,a.end)
         if a.check:
             with tempfile.TemporaryDirectory() as d:plan(project,Path(d),a.font,a.bold_font,preflight=True)
             print("preflight OK")
-        else:print(render(project,a.output,a.font,a.bold_font))
+        else:print(render(project,a.output,a.font,a.bold_font,a.quality,a.start,a.end))
     except (ValueError,TypeError,KeyError,OSError,RuntimeError,ImportError,subprocess.SubprocessError) as exc:
         p.exit(1,f"render failed: {exc}\n")
 
