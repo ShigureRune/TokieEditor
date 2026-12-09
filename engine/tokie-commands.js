@@ -33,9 +33,10 @@ const specs=Object.freeze({
  camera:["/camera <preview|bake> <x> <y> <z> <roll>","静的なカメラ逆変換の確認・焼き込み",5,5],
  light:["/light <item> <property> <value>","光源の基本設定を変更",3,3],
  lightkey:["/lightkey <item> <property> <local-seconds> <value> [linear|smooth|hold]","光源キーを追加・更新（アイテム内秒）",4,5],
- lightclear:["/lightclear <item> <property> <local-seconds>","光源キーを削除",3,3]
+ lightclear:["/lightclear <item> <property> <local-seconds>","光源キーを削除",3,3],
+ material:["/material <item> <property|preset|clear> <value>","素材の材質設定",3,3]
 });
-const itemCommands=new Set(["analysis","highlights","pauses","select","move","split","set","get","light","lightkey","lightclear"]);
+const itemCommands=new Set(["analysis","highlights","pauses","select","move","split","set","get","light","lightkey","lightclear","material"]);
 const props=["x","y","z","scale","opacity","rotation","rotationX","rotationY","fontSize","color","font","bold","italic","underline","strike","wrap","maxWidth","strokeWidth","strokeColor","lineHeight","letterSpacing","align","basePoint"];
 const fields=["start","length","layer","offset","fadeIn","fadeOut","visible","volume","text","name"];
 const strings=new Set(["color","font","strokeColor","align","basePoint","text","name"]);
