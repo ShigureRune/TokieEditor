@@ -1,0 +1,24 @@
+const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+const {validate}=require("../engine/tokie-model-preview.js");
+function glb(json){
+ const raw=Buffer.from(JSON.stringify(json)),n=Math.ceil(raw.length/4)*4,b=Buffer.alloc(20+n,32);
+ b.writeUInt32LE(0x46546c67,0);b.writeUInt32LE(2,4);b.writeUInt32LE(b.length,8);b.writeUInt32LE(n,12);b.writeUInt32LE(0x4e4f534a,16);raw.copy(b,20);
+ return b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength);
+}
+test("GLB 2.0 validates embedded resources and rejects external resources",()=>{
+ assert.equal(validate(glb({asset:{version:"2.0"},buffers:[{byteLength:4}]})).asset.version,"2.0");
+ assert.throws(()=>validate(glb({asset:{version:"2.0"},images:[{uri:"https://example.com/test.png"}]})),/外部/);
+ assert.throws(()=>validate(glb({asset:{version:"2.0"},extensionsRequired:["KHR_draco_mesh_compression"]})),/圧縮/);
+ assert.throws(()=>validate(glb({asset:{version:"1.0"}})),/2.0/);
+ const bad=glb({asset:{version:"2.0"}});new DataView(bad).setUint32(8,1,true);assert.throws(()=>validate(bad),/ヘッダー/);
+ assert.throws(()=>validate(new ArrayBuffer(10)),/32MiB/);
+});
+test("GLB preview is connected to both menus and inserts through normal media import",()=>{
+ const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+ for(const id of ["modelPreviewOpen","modelPreviewDialog","modelPreviewFile","modelPreviewCapture"])assert.ok(html.includes('id="'+id+'"'));
+ assert.ok(html.includes('["modelPreviewOpen","GLBモデルプレビュー"]'));
+ assert.ok(html.includes('TokieModelPreview.setup('));
+ assert.ok(html.includes('await addFiles([file],layer,position)'));
+ const map=JSON.parse(html.match(/<script type="importmap">([^<]+)<\/script>/)[1]);
+ assert.ok(map.imports.three.includes("three@0.170.0"));
+});
