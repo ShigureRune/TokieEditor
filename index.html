@@ -1510,7 +1510,7 @@ function cameraLaneOpen(kind,index=-1){
 }
 function renderCameraLanes(){
  cameraLaneEntries=[];
- if(ymDocument||presetEdit)return;
+ if(ymDocument||presetEdit||(!cameraKeys.length&&!cameraEffects.length))return;
  function row(kind,label){
   const node=document.createElement("div"),lab=document.createElement("div"),lane=document.createElement("div"),button=document.createElement("button");
   node.className="tlrow cameraLane";lab.className="tllabel";lane.className="tllane";
@@ -1523,10 +1523,10 @@ function renderCameraLanes(){
   const el=document.createElement("button");el.type="button";el.className=kind==="key"?"cameraLaneKey":"cameraLaneEffect";el.dataset.cameraIndex=String(index);el.dataset.cameraKind=kind;el.classList.toggle("cameraLaneDisabled",disabled);el.textContent=kind==="key"?"◆":label;el.title=label;el.setAttribute("aria-label",label);
   el.onclick=()=>cameraLaneOpen(kind,index);lane.append(el);cameraLaneEntries.push({el,start,length});
  }
- const keyLane=row("key","カメラ");
+ const keyLane=cameraKeys.length?row("key","カメラ"):null;
  cameraKeys.forEach((k,i)=>item(keyLane,"key",i,k.time,null,"カメラキー "+fmt(k.time)+" / "+k.ease));
  const placements=TokieCamera.effectLanes(cameraEffects),fxRows=[];
- const count=Math.max(1,...placements.map(p=>p.lane+1));
+ const count=Math.max(0,...placements.map(p=>p.lane+1));
  for(let i=0;i<count;i++)fxRows.push(row("fx",i===0?"カメラFX":"FX "+(i+1)));
  for(const p of placements){const v=cameraEffects[p.index],label=TokieCamera.effectNames[v.type];item(fxRows[p.lane],"fx",p.index,v.start,v.duration,label+" / "+fmt(v.start)+" / "+fmt(v.duration),!v.enabled);}
  resizeCameraLanes();
