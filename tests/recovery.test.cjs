@@ -1,0 +1,10 @@
+const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+const a=html.indexOf("const RECOVERY_LIMIT="),b=html.indexOf("let recoveryKey=",a);
+assert.ok(a>=0&&b>a);
+const {recoverySignature,recoveryRecord,recoveryCanPut,recoveryDecode}=new Function(html.slice(a,b)+"return {recoverySignature,recoveryRecord,recoveryCanPut,recoveryDecode};")();
+const doc={name:"test",position:0,items:[{id:1}],assets:[]};
+test("seek-only changes do not trigger auto save",()=>{assert.equal(recoverySignature(doc),recoverySignature({...doc,position:10}));assert.notEqual(recoverySignature(doc),recoverySignature({...doc,items:[]}));});
+test("recovery records contain metadata and require validation",()=>{const record=recoveryRecord("key",doc,123);assert.equal(record.items,1);assert.equal(record.at,123);assert.deepEqual(recoveryDecode(record,x=>x),doc);assert.throws(()=>recoveryDecode(record,()=>{throw Error("invalid project");}),/invalid project/);assert.throws(()=>recoveryDecode({...record,json:"bad"},x=>x));assert.throws(()=>recoveryRecord("key",{...doc,name:"x".repeat(8*1024*1024)},0),/8 MiB/);});
+test("capacity permits updating same slot but never evicts unrelated records",()=>{const records=Array.from({length:5},(_,i)=>({key:String(i)}));assert.equal(recoveryCanPut(records,"2"),true);assert.equal(recoveryCanPut(records,"new"),false);assert.equal(recoveryCanPut(records.slice(1),"new"),true);});
+test("recovery UI and transaction guard integration",()=>{for(const id of ["recoveryOpen","recoveryDialog","recoveryRows","recoverySave","recoveryEnabled"])assert.ok(html.includes('id="'+id+'"'));assert.match(html,/tx.oncomplete=\(\)=>resolve\(result\)/);assert.match(html,/recoveryDecode\(record,nativeValidate\)/);assert.match(html,/function nativeInstall\(state\)\{\s*resetRecoverySession\(\)/);assert.match(html,/if\(offlinePreview\)\{by\("recoveryOpen"\).disabled=true;return;\}/);});
