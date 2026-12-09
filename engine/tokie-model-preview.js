@@ -218,6 +218,31 @@ async function loadVideoPlane(video){
  const model=new T.Mesh(geometry,material);
  return {T,model,imageSize:[video.videoWidth,video.videoHeight],videoTexture:texture,dispose(){geometry.dispose();material.dispose();texture.dispose();}};
 }
+// Single-line, center-anchored caption geometry in project pixel units.
+function captionPlaneLayout(metrics,size,lineHeight,stroke){
+ if(!metrics||![metrics.width,metrics.actualBoundingBoxLeft,metrics.actualBoundingBoxRight,metrics.actualBoundingBoxAscent,metrics.actualBoundingBoxDescent,metrics.fontBoundingBoxAscent,metrics.fontBoundingBoxDescent,size,lineHeight,stroke].every(Number.isFinite)||size<=0||lineHeight<=0||stroke<0||metrics.width<0)return null;
+ const baseline=(metrics.fontBoundingBoxAscent-metrics.fontBoundingBoxDescent)/2;
+ const halfWidth=Math.max(metrics.width/2,metrics.actualBoundingBoxLeft-metrics.width/2,metrics.actualBoundingBoxRight-metrics.width/2)+stroke/2+2;
+ const halfHeight=Math.max(size*lineHeight/2,metrics.actualBoundingBoxAscent-baseline,baseline+metrics.actualBoundingBoxDescent)+stroke/2+2;
+ const width=Math.ceil(halfWidth*2),height=Math.ceil(halfHeight*2);
+ if(width<1||height<1||width>4096||height>4096||width*height>4194304)return null;
+ return {width,height,x:width/2,y:height/2+baseline};
+}
+async function loadCaptionPlane(spec){
+ if(!spec||typeof spec.text!=="string"||!spec.text.trim()||spec.text.length>600||/[\r\n\t]/.test(spec.text))return null;
+ const source=document.createElement("canvas"),ctx=source.getContext("2d");if(!ctx)return null;
+ ctx.font=spec.font;
+ const layout=captionPlaneLayout(ctx.measureText(spec.text),spec.size,spec.lineHeight,spec.stroke);if(!layout)return null;
+ source.width=layout.width;source.height=layout.height;
+ ctx.font=spec.font;ctx.textAlign="center";ctx.textBaseline="alphabetic";ctx.lineJoin="round";
+ if(spec.stroke>0){ctx.strokeStyle=spec.strokeColor;ctx.lineWidth=spec.stroke;ctx.strokeText(spec.text,layout.x,layout.y);}
+ ctx.fillStyle=spec.color;ctx.fillText(spec.text,layout.x,layout.y);
+ const T=await import("three"),texture=new T.CanvasTexture(source);
+ texture.colorSpace=T.SRGBColorSpace;
+ const geometry=new T.PlaneGeometry(1,1),material=new T.MeshBasicMaterial({map:texture,side:T.DoubleSide,toneMapped:false,...imageAlphaSettings("blend")});
+ const model=new T.Mesh(geometry,material);
+ return {T,model,imageSize:[layout.width,layout.height],projectSized:true,dispose(){geometry.dispose();material.dispose();texture.dispose();source.width=source.height=1;}};
+}
 function timelineRenderer({host,onChange,onError}){
  const nodes=new Map();let renderer=null,pending=0,revision=0,serial=0,frameSerial=0;
  function remove(id,node){nodes.delete(id);node.loaded?.dispose();node.canvas.width=node.canvas.height=1;node.canvas.remove();}
@@ -226,7 +251,7 @@ function timelineRenderer({host,onChange,onError}){
   if(n.loading||n.loaded||n.error||n.unsupported||pending>=4)return;
   n.loading=true;pending++;const token=revision;
   void (async()=>{let loaded=null;try{
-   loaded=row.kind==="video"?await loadVideoPlane(row.video):row.kind==="image"?await loadImagePlane(row.file,row.url):await loadModel(row.file);
+   loaded=row.kind==="caption"?await loadCaptionPlane(row.caption):row.kind==="video"?await loadVideoPlane(row.video):row.kind==="image"?await loadImagePlane(row.file,row.url):await loadModel(row.file);
    if(token!==revision||nodes.get(n.id)!==n)return;
    if(!loaded){n.unsupported=true;return;}
    const {T,model,min,max}=loaded;
@@ -248,8 +273,8 @@ function timelineRenderer({host,onChange,onError}){
   for(const [id,n] of nodes)if(!keep.has(id))remove(id,n);
   for(const row of rows){
    let n=nodes.get(row.id);
-   if(n&&(n.file!==row.file||n.kind!==row.kind||n.url!==row.url||n.video!==row.video||n.videoSize!==row.videoSize)){remove(row.id,n);n=null;}
-   if(!n){const canvas=document.createElement("canvas");canvas.className="tokieModelPlane";canvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";host.append(canvas);n={id:row.id,file:row.file,kind:row.kind,url:row.url,video:row.video,videoSize:row.videoSize,canvas,serial:++serial};nodes.set(row.id,n);}
+   if(n&&(n.file!==row.file||n.kind!==row.kind||n.url!==row.url||n.video!==row.video||n.videoSize!==row.videoSize||n.captionKey!==row.captionKey)){remove(row.id,n);n=null;}
+   if(!n){const canvas=document.createElement("canvas");canvas.className="tokieModelPlane";canvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";host.append(canvas);n={id:row.id,file:row.file,kind:row.kind,url:row.url,video:row.video,videoSize:row.videoSize,captionKey:row.captionKey,canvas,serial:++serial};nodes.set(row.id,n);}
    n.canvas.style.zIndex=String(row.order);n.canvas.style.opacity=String(row.opacity);n.canvas.hidden=false;
    start(n,row);if(!n.loaded||n.error)continue;
    try{
@@ -262,7 +287,7 @@ function timelineRenderer({host,onChange,onError}){
     // ZYX camera pose has inverse Rx(-x) Ry(-y) Rz(-z), matching planar camera math.
     camera.position.set(...rig.position);camera.rotation.set(...rig.rotation,"ZYX");camera.updateProjectionMatrix();
     pivot.position.set(...v.position);pivot.rotation.set(...v.rotation,"ZYX");pivot.scale.setScalar(v.scale);
-    if(n.imagePlane){const [w,h]=imagePlaneSize(...n.loaded.imageSize,width,height);n.imagePlane.scale.set(w,h,1);}
+    if(n.imagePlane){const [w,h]=n.loaded.projectSized?n.loaded.imageSize:imagePlaneSize(...n.loaded.imageSize,width,height);n.imagePlane.scale.set(w,h,1);}
     if(n.loaded.videoTexture)n.loaded.videoTexture.needsUpdate=true;
     if(n.lightKey!==lightKey){
      n.extraLights.clear();
@@ -301,5 +326,5 @@ function timelineRenderer({host,onChange,onError}){
  }
  return {draw,clear};
 }
-const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);

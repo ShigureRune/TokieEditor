@@ -223,3 +223,21 @@ test("video planes use ready current source frames and retain the existing decod
  assert.ok(renderer.includes("n.loaded.videoTexture.needsUpdate=true"));
  assert.ok(renderer.includes('row.kind==="video"?frame:0'));
 });
+
+test("caption plane layout preserves center anchor and project-pixel sizing",()=>{
+ const {captionPlaneLayout}=require("../engine/tokie-model-preview.js");
+ const metrics={width:100,actualBoundingBoxLeft:0,actualBoundingBoxRight:100,actualBoundingBoxAscent:30,actualBoundingBoxDescent:10,fontBoundingBoxAscent:36,fontBoundingBoxDescent:12};
+ const layout=captionPlaneLayout(metrics,40,1.2,4);
+ assert.deepEqual(layout,{width:108,height:56,x:54,y:40});
+ assert.equal(captionPlaneLayout({...metrics,width:5000},40,1,0),null);
+ assert.equal(captionPlaneLayout({...metrics,fontBoundingBoxAscent:NaN},40,1,0),null);
+ assert.equal(captionPlaneLayout(metrics,0,1,0),null);
+ assert.equal(captionPlaneLayout(metrics,40,1,-1),null);
+ const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+ assert.ok(html.includes('kind:"caption",caption:spec,captionKey:JSON.stringify(spec)'));
+ assert.ok(html.includes('q.wrap||q.underline||q.strike'));
+ assert.ok(html.includes('for(const [id,el] of textNodes)el.style.visibility=planeIds.has(id)?"hidden":""'));
+ const renderer=fs.readFileSync(path.join(__dirname,"../engine/tokie-model-preview.js"),"utf8");
+ assert.ok(renderer.includes('n.loaded.projectSized?n.loaded.imageSize'));
+ assert.ok(renderer.includes('n.captionKey!==row.captionKey'));
+});
