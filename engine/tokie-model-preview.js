@@ -16,14 +16,44 @@ function validate(buffer){
  while(offset<buffer.byteLength){if(offset+8>buffer.byteLength)throw Error("GLBチャンクが不正です。");const size=v.getUint32(offset,true);if(size%4||offset+8+size>buffer.byteLength)throw Error("GLBチャンク長が不正です。");offset+=8+size;}
  return j;
 }
-function disposeModel(obj){
+function disposeModels(objects){
  const geometries=new Set(),materials=new Set(),textures=new Set(),skeletons=new Set();
- obj?.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.skeleton)skeletons.add(o.skeleton);for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m){materials.add(m);for(const t of Object.values(m))if(t?.isTexture)textures.add(t);}});
+ for(const obj of objects)obj?.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.skeleton)skeletons.add(o.skeleton);for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m){materials.add(m);for(const t of Object.values(m))if(t?.isTexture)textures.add(t);}});
  for(const g of geometries)g.dispose();for(const s of skeletons)s.dispose();for(const m of materials)m.dispose();for(const t of textures){t.dispose();t.source?.data?.close?.();}
+}
+// Shared loader for the preview and future timeline instances. Never fetch model
+// dependencies from the network; only the pinned engine modules are imported.
+function modelFit(min,max,extent=2){
+ if(!Array.isArray(min)||!Array.isArray(max)||min.length!==3||max.length!==3||
+    ![...min,...max,extent].every(Number.isFinite)||extent<=0||max.some((v,i)=>v<min[i]))throw Error("モデルのサイズが不正です。");
+ const dimensions=max.map((v,i)=>v-min[i]),radius=Math.max(...dimensions),center=max.map((v,i)=>min[i]+dimensions[i]/2),scale=extent/radius;
+ if(radius<=0||!Number.isFinite(radius)||!Number.isFinite(scale)||scale<=0||!center.every(Number.isFinite))throw Error("モデルのサイズが不正です。");
+ const offset=center.map(v=>-v*scale||0);
+ if(!offset.every(Number.isFinite))throw Error("モデルの中心が不正です。");
+ return {center,dimensions,scale,offset};
+}
+async function loadModel(f){
+ if(!f||!/\.glb$/i.test(f.name)||!Number.isFinite(f.size)||f.size>LIMIT||f.size<20)throw Error("32MiB以下の.glbを選んでください。");
+ const bytes=await f.arrayBuffer();validate(bytes);
+ const [T,{GLTFLoader}]=await Promise.all([import("three"),import("three/addons/loaders/GLTFLoader.js")]);
+ const manager=new T.LoadingManager();
+ manager.setURLModifier(u=>{if(!/^(data:|blob:)/i.test(u))throw Error("外部リソースの読み込みを拒否しました。");return u;});
+ const loaded=await new GLTFLoader(manager).parseAsync(bytes,"");
+ const scenes=[...new Set([...(loaded.scenes||[]),loaded.scene].filter(Boolean))];
+ let released=false;
+ // Dispose the union once, including materials shared between glTF scenes.
+ const dispose=()=>{if(released)return;released=true;disposeModels(scenes);};
+ try{
+  if(!loaded.scene)throw Error("シーンがありません。");
+  const box=new T.Box3().setFromObject(loaded.scene);
+  if(box.isEmpty())throw Error("モデルのサイズが不正です。");
+  const min=box.min.toArray(),max=box.max.toArray();modelFit(min,max);
+  return {T,model:loaded.scene,min,max,dispose};
+ }catch(e){dispose();throw e;}
 }
 function setup({dialog,open,close,file,host,status,capture,onCapture,canOpen}){
  let session=null,revision=0,busy=false,modelName="";
- function release(){revision++;busy=false;capture.disabled=true;file.disabled=false;file.value="";const s=session;session=null;if(!s)return;s.renderer.setAnimationLoop(null);s.controls.dispose();disposeModel(s.model);s.renderer.dispose();s.renderer.forceContextLoss();s.renderer.domElement.remove();}
+ function release(){revision++;busy=false;capture.disabled=true;file.disabled=false;file.value="";const s=session;session=null;if(!s)return;s.renderer.setAnimationLoop(null);s.controls.dispose();s.dispose();s.renderer.dispose();s.renderer.forceContextLoss();s.renderer.domElement.remove();}
  function message(s){status.textContent=s;}
  async function load(f){
   if(!f)return;release();const token=revision;busy=true;file.disabled=true;
@@ -31,20 +61,14 @@ function setup({dialog,open,close,file,host,status,capture,onCapture,canOpen}){
   try{
    if(!/\.glb$/i.test(f.name)||f.size>LIMIT)throw Error("32MiB以下の.glbを選んでください。");
    message("GLB解析・3Dエンジン読み込み中…");
-   const bytes=await f.arrayBuffer();validate(bytes);
-   const [T,{GLTFLoader},{OrbitControls}]=await Promise.all([import("three"),import("three/addons/loaders/GLTFLoader.js"),import("three/addons/controls/OrbitControls.js")]);
+   loaded=await loadModel(f);
    if(token!==revision)return;
-   const manager=new T.LoadingManager();
-   manager.setURLModifier(u=>{if(!/^(data:|blob:)/i.test(u))throw Error("外部リソースの読み込みを拒否しました。");return u;});
-   loaded=await new GLTFLoader(manager).parseAsync(bytes,"");
+   const {OrbitControls}=await import("three/addons/controls/OrbitControls.js");
    if(token!==revision)return;
-   const model=loaded.scene;if(!model)throw Error("シーンがありません。");
-   const box=new T.Box3().setFromObject(model),size=box.getSize(new T.Vector3()),center=box.getCenter(new T.Vector3());
-   const radius=Math.max(size.x,size.y,size.z);
-   if(box.isEmpty()||!Number.isFinite(radius)||radius<=0||!center.toArray().every(Number.isFinite))throw Error("モデルのサイズが不正です。");
-   const scene=new T.Scene(),pivot=new T.Group();pivot.scale.setScalar(2/radius);pivot.position.copy(center).multiplyScalar(-2/radius);pivot.add(model);scene.add(pivot);
-   const renderer=new T.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true}); 
-   local={renderer,model,controls:null};loaded=null;
+   const {T,model,min,max,dispose}=loaded,fit=modelFit(min,max);
+   const scene=new T.Scene(),pivot=new T.Group();pivot.scale.setScalar(fit.scale);pivot.position.set(...fit.offset);pivot.add(model);scene.add(pivot);
+   const renderer=new T.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true});
+   local={renderer,model,dispose,controls:null};loaded=null;
    renderer.setPixelRatio(1);renderer.setSize(768,768,false);renderer.setClearColor(0,0);renderer.domElement.style.cssText="width:100%;height:100%;object-fit:contain;display:block;touch-action:none";
    const camera=new T.PerspectiveCamera(40,1,.01,100);camera.position.set(4,3,5);
    const controls=new OrbitControls(camera,renderer.domElement);local.controls=controls;controls.enableDamping=true;controls.minDistance=.5;controls.maxDistance=30;controls.update();
@@ -56,8 +80,8 @@ function setup({dialog,open,close,file,host,status,capture,onCapture,canOpen}){
    capture.disabled=false;message("読み込み成功：ドラッグで回転、ホイール/ピンチで拡大縮小。");
   }catch(e){if(token===revision)message("読み込み失敗: "+e.message);}
   finally{
-   if(loaded)for(const obj of new Set(loaded.scenes||[loaded.scene]))disposeModel(obj);
-   if(local){local.controls?.dispose();disposeModel(local.model);local.renderer.dispose();local.renderer.forceContextLoss();}
+   if(loaded)loaded.dispose();
+   if(local){local.controls?.dispose();local.dispose();local.renderer.dispose();local.renderer.forceContextLoss();}
    if(token===revision){busy=false;file.disabled=false;}
   }
  }
@@ -71,5 +95,5 @@ function setup({dialog,open,close,file,host,status,capture,onCapture,canOpen}){
   }catch(e){if(token===revision)message(e.message);}finally{if(token===revision){busy=false;capture.disabled=false;file.disabled=false;}}
  };
 }
-const api={validate,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={validate,modelFit,loadModel,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);

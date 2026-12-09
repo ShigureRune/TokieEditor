@@ -22,3 +22,20 @@ test("GLB preview is connected to both menus and inserts through normal media im
  const map=JSON.parse(html.match(/<script type="importmap">([^<]+)<\/script>/)[1]);
  assert.ok(map.imports.three.includes("three@0.170.0"));
 });
+
+test("shared GLB fit centers native Y-up geometry without distorting aspect ratio",()=>{
+ const {modelFit}=require("../engine/tokie-model-preview.js");
+ const min=[-2,10,-3],max=[6,14,1],fit=modelFit(min,max,256);
+ assert.deepEqual(fit.center,[2,12,-1]);
+ assert.deepEqual(fit.dimensions,[8,4,4]);assert.equal(fit.scale,32);
+ assert.deepEqual(fit.offset,[-64,-384,32]);
+ const mapped=v=>v.map((n,i)=>n*fit.scale+fit.offset[i]);
+ assert.deepEqual(mapped(min),[-128,-64,-64]);assert.deepEqual(mapped(max),[128,64,64]);
+ assert.equal(modelFit(min,max).scale,.25);
+ for(const args of [[[0,0,0],[0,0,0]],[[1,0,0],[0,1,1]],[[NaN,0,0],[1,1,1]],[[0,0,0],[1,1,1],0]])assert.throws(()=>modelFit(...args));
+});
+test("shared loader rejects invalid GLB before importing WebGL dependencies",async()=>{
+ const {loadModel}=require("../engine/tokie-model-preview.js");
+ await assert.rejects(loadModel({name:"bad.glb",size:20,arrayBuffer:async()=>new ArrayBuffer(20)}),/ヘッダー/);
+ await assert.rejects(loadModel({name:"bad.png",size:20,arrayBuffer:async()=>new ArrayBuffer(20)}),/glb/);
+});
