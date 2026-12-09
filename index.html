@@ -537,7 +537,7 @@ function installInspectorSliders(root=ipForm){
    let draftStart=null;
    range.addEventListener("input",()=>{
     const c=find();if(!c||range.disabled||layerClipLocked(c)||groupSelection.size>1)return;
-    if(!key){if(draftStart===null)draftStart=input.value;input.value=range.value;return;}
+    if(!key){if(draftStart===null)draftStart=input.value;input.value=range.value;if(input.dataset.cameraItemField)input.dispatchEvent(new Event("input",{bubbles:true}));return;}
     if(inspectorSliderPreview?.input!==input){
      clearInspectorSliderPreview();
      inspectorSliderPreview={input,clip:c,key,original:input.value,value:null};
@@ -553,7 +553,7 @@ function installInspectorSliders(root=ipForm){
     inspectorSliderPreview=null;
     input.dispatchEvent(new Event("change",{bubbles:true}));syncInspectorSlider(input);
    });
-   range.addEventListener("pointercancel",()=>{if(inspectorSliderPreview?.input===input){clearInspectorSliderPreview();show();}if(draftStart!==null){input.value=draftStart;draftStart=null;syncInspectorSlider(input);}});
+   range.addEventListener("pointercancel",()=>{if(inspectorSliderPreview?.input===input){clearInspectorSliderPreview();show();}if(draftStart!==null){input.value=draftStart;draftStart=null;syncInspectorSlider(input);if(input.dataset.cameraItemField){cameraItemPreview=null;show();}}});
    input.addEventListener("input",()=>syncInspectorSlider(input));input.addEventListener("change",()=>syncInspectorSlider(input));
   }
   syncInspectorSlider(input);
@@ -762,12 +762,46 @@ by("particleApply").onclick=()=>{const c=find();if(c?.kind!=="particle")return;t
 by("particleReset").onclick=()=>{const c=find();if(c?.kind!=="particle")return;stopClock();c.particle=EnvironmentParticles.normalize({type:particleSettings(c).type});particleRefresh(c);show();};
 
 const cameraItemGroup=document.createElement("details");cameraItemGroup.className="ipGroup";cameraItemGroup.open=true;cameraItemGroup.hidden=true;
-cameraItemGroup.innerHTML='<summary>カメラ設定</summary><div class="ipGrid"><label class="ipField ipWide">投影方式<select id="cameraItemProjection"><option value="orthographic">平行投影</option><option value="perspective">透視投影</option></select></label><div class="ipGrid ipWide" id="cameraItemFields"></div><button type="button" class="ipWide" id="cameraItemApply">カメラ設定を適用</button><div id="cameraItemStatus" class="ipHint ipWide">Y+ 上 / 下位レイヤーのみ / 静的平面投影</div></div>';lightGroup.after(cameraItemGroup);
+cameraItemGroup.innerHTML='<summary>カメラ設定</summary><div class="ipGrid"><label class="ipField ipWide">投影方式<select id="cameraItemProjection"><option value="orthographic">平行投影</option><option value="perspective">透視投影</option></select></label><div class="ipGrid ipWide" id="cameraItemFields"></div><div id="cameraItemStatus" class="ipHint ipWide">自動反映 / Y+ 上 / 下位レイヤーのみ</div></div>';lightGroup.after(cameraItemGroup);
 for(const [k,range] of Object.entries(TokieCamera.itemLimits)){const label=document.createElement("label"),input=document.createElement("input");label.className="ipField";label.textContent=({x:"X",y:"Y（上が正）",z:"Z",rotationX:"X回転",rotationY:"Y回転",rotationZ:"Z回転",zoom:"拡大率 (%)",fov:"FOV（垂直）"})[k];input.type="number";input.min=range[0];input.max=range[1];input.step="any";input.dataset.cameraItemField=k;label.append(input);by("cameraItemFields").append(label);}
+// Camera previews are separate from committed project data and history.
+let cameraItemPreview=null;
 function cameraItemSettings(c){return TokieCamera.cameraItem(c.cameraItem);}
-function cameraItemRefresh(c){cameraItemGroup.hidden=c.kind!=="camera";if(cameraItemGroup.hidden)return;const v=cameraItemSettings(c);by("cameraItemProjection").value=v.projection;for(const input of by("cameraItemFields").querySelectorAll("[data-camera-item-field]")){input.value=v[input.dataset.cameraItemField];input.disabled=input.dataset.cameraItemField==="fov"&&v.projection==="orthographic";}}
-by("cameraItemProjection").onchange=()=>{for(const input of by("cameraItemFields").querySelectorAll("[data-camera-item-field]"))if(input.dataset.cameraItemField==="fov")input.disabled=by("cameraItemProjection").value==="orthographic";installInspectorSliders(by("cameraItemFields"));};
-by("cameraItemApply").onclick=()=>{const c=find();if(c?.kind!=="camera"||groupSelection.size!==1||layerClipLocked(c)||nativeBusy||presetBusy||mediaLoading||dragging)return;try{const v={projection:by("cameraItemProjection").value};for(const input of by("cameraItemFields").querySelectorAll("[data-camera-item-field]"))v[input.dataset.cameraItemField]=input.value.trim()?Number(input.value):NaN;const next=TokieCamera.cameraItem(v),before=beginNormalHistory();stopClock();c.cameraItem=next;finishNormalHistory(before,"カメラ設定変更");if(position<c.start||position>=c.start+c.length)position=c.start;render();show();by("cameraItemStatus").textContent="適用しました。Y+ 上 / 下位レイヤーのみ";}catch(e){by("cameraItemStatus").textContent=e.message;}};
+function cameraRenderSettings(c){return !offlinePreview&&cameraItemPreview?.clip===c?cameraItemPreview.value:cameraItemSettings(c);}
+function cameraItemRefresh(c){
+ cameraItemPreview=null;cameraItemGroup.hidden=c.kind!=="camera";if(cameraItemGroup.hidden)return;
+ const v=cameraItemSettings(c);by("cameraItemProjection").value=v.projection;
+ for(const input of by("cameraItemFields").querySelectorAll("[data-camera-item-field]")){input.value=v[input.dataset.cameraItemField];input.disabled=input.dataset.cameraItemField==="fov"&&v.projection==="orthographic";}
+ installInspectorSliders(by("cameraItemFields"));by("cameraItemStatus").textContent="自動反映 / Y+ 上 / 下位レイヤーのみ";
+}
+function editableCameraItem(c){return c?.kind==="camera"&&groupSelection.size===1&&!layerClipLocked(c)&&!nativeBusy&&!presetBusy&&!mediaLoading&&!pauseBusy&&!dragging;}
+function readCameraItemDraft(){
+ const v={projection:by("cameraItemProjection").value};
+ for(const input of by("cameraItemFields").querySelectorAll("[data-camera-item-field]"))v[input.dataset.cameraItemField]=input.value.trim()?Number(input.value):NaN;
+ return TokieCamera.cameraItem(v);
+}
+function cameraItemAutoChange(commit){
+ const c=find();if(!editableCameraItem(c)){cameraItemPreview=null;if(c?.kind==="camera")cameraItemRefresh(c);show();return;}
+ try{
+  const next=readCameraItemDraft();stopClock();
+  if(!commit){
+   cameraItemPreview={clip:c,value:next};
+   if(position<c.start||position>=c.start+c.length){position=c.start;updateHead();}
+   enter();show();by("cameraItemStatus").textContent="プレビュー反映中";return;
+  }
+  cameraItemPreview=null;const before=beginNormalHistory();c.cameraItem=next;
+  if(position<c.start||position>=c.start+c.length)position=c.start;
+  finishNormalHistory(before,"カメラ設定変更");enter();cameraItemRefresh(c);updateHead();show();
+ }catch(e){
+  cameraItemPreview=null;if(commit)cameraItemRefresh(c);show();by("cameraItemStatus").textContent=e.message;
+ }
+}
+by("cameraItemProjection").onchange=()=>cameraItemAutoChange(true);
+for(const input of by("cameraItemFields").querySelectorAll("[data-camera-item-field]")){
+ input.addEventListener("input",()=>cameraItemAutoChange(false));
+ input.addEventListener("change",()=>cameraItemAutoChange(true));
+ input.addEventListener("blur",()=>{const c=find();if(c?.kind==="camera"&&(cameraItemPreview?.clip===c||input.value.trim()===""||!input.validity.valid)){cameraItemRefresh(c);show();}});
+}
 const motionGroup=document.createElement("details");motionGroup.className="ipGroup";motionGroup.open=true;
 motionGroup.innerHTML='<summary>アニメーション詳細設定</summary><div class="ipGrid"><label class="ipField">項目<select id="motionField"><option value="x">X</option><option value="y">Y（従来・下 +）</option><option value="z">Z（奥行き）</option><option value="scale">拡大率</option><option value="rotation">Z軸回転（従来）</option><option value="rotationX">X軸回転（従来）</option><option value="rotationY">Y軸回転</option><option value="opacity">透明度</option><option value="fontSize">文字サイズ</option></select></label><label class="ipField">緩急<select id="motionFamily"></select></label><label class="ipField">加減速<select id="motionMode"><option value="In">加速</option><option value="Out">減速</option><option value="InOut">加減速</option><option value="OutIn">減加速</option></select></label><label class="ipField ipWide">値（カンマ区切り、2〜64点）<input id="motionValues" type="text" value="0,100"></label><div id="advancedMotion" class="ipWide" hidden><div class="ipGrid"><label class="ipField ipWide">生成プリセット<select id="advancedPreset"><option value="">選択...</option><option value="rush">高速登場・減速・高速退場（速度）</option><option value="forward">同方向の波状加減速（速度）</option><option value="return">往復（速度）</option><option value="keys">任意時刻の中間点</option><option value="repeat">反復移動</option><option value="wave">正弦波</option><option value="random">ランダム移動</option></select></label><div id="formulaPanel" class="ipWide" hidden><div class="ipGrid"><label class="ipField ipWide">数式（t = 0〜1、ラジアン）<input id="formulaExpression" type="text" maxlength="256" value="a+b*sin(2*pi*c*t)"></label><label class="ipField">モード<select id="formulaSpace"><option value="value">時間 → 値</option><option value="velocity">時間 → 速度</option></select></label><label class="ipField">数式出力の符号<select id="formulaPolarity"><option value="1">通常 (+1)</option><option value="-1">反転 (-1)</option></select></label><label class="ipField">速度モード開始値<input id="formulaStart" type="number" step="any" value="0"></label><label class="ipField">a<input id="formulaA" type="number" step="any" value="0"><input aria-label="a調整" id="formulaARange" type="range" min="-100" max="100" step="0.1"></label><label class="ipField">b<input id="formulaB" type="number" step="any" value="100"><input aria-label="b調整" id="formulaBRange" type="range" min="-100" max="100" step="0.1"></label><label class="ipField">c<input id="formulaC" type="number" step="any" value="1"><input aria-label="c調整" id="formulaCRange" type="range" min="-100" max="100" step="0.1"></label><label class="ipField ipWide">数式プリセット<select id="formulaPreset"><option value="">選択...</option><option value="sin">正弦波（値）</option><option value="damped">減衰振動（値）</option><option value="rush">高速登場・退場（速度）</option><option value="forward">同方向に波状加減速（速度）</option><option value="power">累乗による移動（値）</option></select></label><div class="ipHint ipWide" id="formulaNote"></div></div></div><label class="ipField ipWide">詳細パラメータ（JSON）<textarea id="advancedTrack" rows="10" spellcheck="false" style="width:100%;box-sizing:border-box;font-family:monospace"></textarea></label><label class="ipField ipWide">グラフ<select id="advancedView"><option value="value">時間 → 設定値</option><option value="speed">時間 → 速度（速度モード）</option></select></label><button id="advancedSplit" type="button" class="ipWide">最後の区間を2分割（形状は変化する場合あり）</button><div id="advancedStatus" class="ipHint ipWide" aria-live="polite"></div></div></div><div id="bezierControls" class="ipWide" hidden><div class="ipGrid"><label class="ipField">P1 時間<input id="bezierX1" type="number" min="0" max="1" step="0.01" value="0.25"></label><label class="ipField">P1 値<input id="bezierY1" type="number" min="-1" max="2" step="0.01" value="0.1"></label><label class="ipField">P2 時間<input id="bezierX2" type="number" min="0" max="1" step="0.01" value="0.75"></label><label class="ipField">P2 値<input id="bezierY2" type="number" min="-1" max="2" step="0.01" value="0.9"></label><label class="ipField ipWide">ベジェプリセット<select id="bezierPreset"><option value="">選択...</option><option value="smooth">滑らかな加減速</option><option value="rush">高速登場・減速・高速退場</option><option value="overshoot">行き過ぎて戻る</option><option value="linear">直線</option></select></label></div></div><canvas id="motionGraph" class="ipWide" width="480" height="220" style="width:100%;background:#181818;touch-action:none"></canvas><label class="ipField ipWide">クリップ内の確認位置<input id="motionScrub" type="range" min="0" max="1000" value="500"></label><div class="ipHint ipWide" id="motionSample"></div><div class="ipHint ipWide" id="motionCoordinateNote"></div><button class="ipWide" type="button" id="motionBake" hidden>直線値列に近似変換して編集コードを生成</button><div class="ipHint ipWide" id="motionHint"></div><button class="ipWide" id="motionApply" type="button">編集コードを生成</button><button class="ipWide" id="motionClear" type="button">この項目の追加アニメーションを解除</button></div>';
 effectGroup.after(motionGroup);
@@ -862,7 +896,7 @@ by("fontRemove").onclick=()=>{const key=fontKey(by("fontTarget").value,by("fontV
 
 function worldInspector(c){return initialOrthographic&&!ymDocument&&supportedSpatial(c);}
 function refreshInspector(c){
- clearInspectorSliderPreview();
+ cameraItemPreview=null;clearInspectorSliderPreview();
  const hide=!c||groupSelection.size>1||layerClipLocked(c);ipForm.hidden=hide;by("ipEmpty").hidden=!hide;by("ipReset").disabled=hide;
  if(hide){refreshWorkspaceInspector(c);return;}
  const p=props(c);psdRefresh(c);particleRefresh(c);lightRefresh(c);cameraItemRefresh(c);materialRefresh(c);refreshAttachedBurnControls(c);refreshSubtitleControls(c);refreshCaptionStyle(c);refreshVisualFilters(c);
@@ -941,7 +975,7 @@ function applyLook(el,c){
  let cameraHidden=false;
  const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden);
  if((scoped||(!ymDocument&&initialOrthographic&&!cameraView.enabled&&workspace3D(c)))&&supportedSpatial(c)){
-  const v={x:groupLook.x,y:groupLook.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:groupLook.rotation,scale:groupLook.scale/100},rig=scoped?cameraItemSettings(scoped):TokieCamera.defaultItem(),world=TokieCamera.legacyPoseToWorld(v),d=TokieCamera.worldItemViewPoint(world,rig).distance;
+  const v={x:groupLook.x,y:groupLook.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:groupLook.rotation,scale:groupLook.scale/100},rig=scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem(),world=TokieCamera.legacyPoseToWorld(v),d=TokieCamera.worldItemViewPoint(world,rig).distance;
   cameraHidden=d<1||d>10000;
   el.style.left="50%";el.style.top="50%";el.style.transform=cameraHidden?"none":TokieCamera.worldItemTransform(world,rig,ax,ay,projectWidth,projectHeight);
  }else if(cameraView.enabled&&supportedSpatial(c)){
@@ -1530,7 +1564,7 @@ function drawModels(active,order){
   const extra=workspaceVisual(c.workspaceEffects,Math.max(0,position-c.start));
   // Preserve source identity across frames (preset blobs may lack a filename).
   if(a.modelPreviewFile?.source!==a.file)a.modelPreviewFile={source:a.file,file:a.file instanceof File&&a.file.name===a.path?a.file:new File([a.file],a.path)};
-  const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraItemSettings(scoped):TokieCamera.defaultItem();
+  const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem();
   const lights=readLayerSettings(c.layer).hidden?[]:TokieLightRender.modelLights(objectLightRows,c.id,{x:g.x,y:g.y,z:pose.z},c.layer);
   return {id:c.id,file:a.modelPreviewFile.file,pose,rig,opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights,order:order.get(c.id)||1};
  });
@@ -1543,7 +1577,7 @@ function drawModels(active,order){
    const a=assets.get(c.asset),g=spatialGroupLook(c);
    if(g.opacity!==100||c.fadeIn||c.fadeOut)continue;
    const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
-   const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraItemSettings(scoped):TokieCamera.defaultItem();
+   const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem();
    const row={id:c.id,kind:c.kind,file:a.file,url:a.url,pose,rig,opacity:1,lights:[],order:order.get(c.id)};
    if(c.kind==="video"){
     const el=activeClip===c&&activeAsset===a?pvideo:extraMediaNodes.get(c.id)?.el;
@@ -1560,7 +1594,7 @@ function drawModels(active,order){
    if(ax!==50||ay!==50||q.wrap||q.underline||q.strike||q.letterSpacing!==0||g.opacity!==100||c.fadeIn||c.fadeOut||!text.trim()||text.length>600||/[\r\n\t]/.test(text)||!fontState(q).good||document.fonts?.status==="loading")continue;
    const size=evaluated(c,"fontSize"),spec={text,size,lineHeight:q.lineHeight/100,stroke:q.strokeWidth,strokeColor:q.strokeColor,color:q.color,font:(q.italic?"italic ":"normal ")+(q.bold?"700 ":"400 ")+size+"px "+fontFamily(q)};
    const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
-   const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraItemSettings(scoped):TokieCamera.defaultItem();
+   const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem();
    rows.push({id:c.id,kind:"caption",caption:spec,captionKey:JSON.stringify(spec),pose,rig,opacity:1,lights:[],order:order.get(c.id)});
   }
   // Preserve the existing compositor, including expression, blink and mouth poses.
@@ -1569,7 +1603,7 @@ function drawModels(active,order){
    const node=(c.kind==="psd"?psdNodes:portraitNodes).get(c.id),g=spatialGroupLook(c);
    if(!node||!TokieModelPreview.canvasPlaneReady(node.canvas,node.planeSize,node.planeRevision)||g.opacity!==100||c.fadeIn||c.fadeOut)continue;
    const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
-   const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraItemSettings(scoped):TokieCamera.defaultItem();
+   const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem();
    rows.push({id:c.id,kind:"canvas",source:node.canvas,sourceSize:node.planeSize,sourceKey:JSON.stringify([node.planeSize,node.canvas.width,node.canvas.height]),sourceRevision:node.planeRevision,pose,rig,opacity:1,lights:[],order:order.get(c.id)});
   }
  }

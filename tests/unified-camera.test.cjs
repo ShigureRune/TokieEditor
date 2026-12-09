@@ -183,3 +183,15 @@ test("Y-up project file boundary preserves legacy data and independent camera fi
  assert.throws(()=>c.encodePlanarProject(encoded));
  assert.throws(()=>c.decodePlanarProject({...encoded,initialProjection:undefined}));
 });
+
+test("camera inspector auto-applies without storing draft values in snapshots",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ assert.ok(!html.includes('id="cameraItemApply"'));
+ assert.ok(html.includes('cameraItemProjection").onchange=()=>cameraItemAutoChange(true)'));
+ assert.ok(html.includes('input.addEventListener("input",()=>cameraItemAutoChange(false))'));
+ assert.ok(html.includes('input.addEventListener("change",()=>cameraItemAutoChange(true))'));
+ assert.ok(html.includes('cameraItemPreview={clip:c,value:next}'));
+ assert.ok(html.includes('cameraItemPreview=null;const before=beginNormalHistory();c.cameraItem=next'));
+ assert.equal(html.split('scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem()').length-1,5);
+ assert.ok(html.includes('function cameraItemSettings(c){return TokieCamera.cameraItem(c.cameraItem);}'));
+});
