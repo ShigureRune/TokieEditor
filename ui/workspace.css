@@ -366,3 +366,26 @@ button,select,textarea,input:not([type=range]):not([type=radio]),dialog{border-r
 .cameraLaneKey:focus-visible,.cameraLaneEffect:focus-visible,.cameraLaneLabel:focus-visible{outline:2px solid #e8e3d5;outline-offset:-2px}
 .wsPortrait .cameraLaneLabel{font-size:10px;white-space:normal;overflow-wrap:anywhere}
 .wsPortrait .cameraLaneKey{width:26px;font-size:20px}
+
+/* Continuous inspector: desktop spans both preview and timeline; phone keeps its drawer. */
+body:not(.wsPortrait):not(.wsFocusMode) .panel{position:relative;padding-right:calc(var(--ws-inspector) + 7px)}
+body:not(.wsPortrait):not(.wsFocusMode) .editorTop{grid-template-columns:var(--ws-dock) minmax(0,1fr)}
+body.wsDockClosed:not(.wsPortrait):not(.wsFocusMode) .editorTop{grid-template-columns:minmax(0,1fr)}
+body:not(.wsPortrait):not(.wsFocusMode) .inspector{position:absolute;top:0;bottom:0;right:0;width:var(--ws-inspector);height:auto;box-sizing:border-box;border-left:1px solid #353941}
+body:not(.wsPortrait):not(.wsFocusMode) #wsInspectorGrip{position:absolute;top:0;bottom:0;right:var(--ws-inspector);width:7px;z-index:2}
+body:not(.wsPortrait) .inspector .ipHead{height:30px;min-height:30px;padding:0 7px}
+body:not(.wsPortrait) .inspector .ipBody{padding:4px 6px;overflow-x:hidden}
+body:not(.wsPortrait) .inspector .ipType{margin:0;padding:3px 4px 5px}
+body:not(.wsPortrait) .inspector .ipGroup{margin:0 0 3px;border:0;background:transparent;overflow:visible}
+body:not(.wsPortrait) .inspector .ipGroup>summary{padding:4px 4px;background:transparent;border-bottom:1px solid #353941;color:#e2e3e6}
+body:not(.wsPortrait) .inspector .ipGrid{padding:4px 3px;gap:3px 5px}
+body:not(.wsPortrait) .inspector .ipGrid .ipGrid{padding:0;gap:3px 5px}
+body:not(.wsPortrait) .inspector .ipSliderRow{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) 23px;gap:4px;min-height:25px}
+body:not(.wsPortrait) .inspector .ipSliderRow>.ipField{grid-template-columns:minmax(0,1fr) minmax(44px,68px);gap:3px;align-items:center}
+body:not(.wsPortrait) .inspector .ipSliderRow>.ipField>input[type=number]{min-height:23px;height:23px;padding:2px 3px;background:transparent;border:1px solid transparent}
+body:not(.wsPortrait) .inspector .ipSliderRow>.ipField>input[type=number]:is(:hover,:focus){border-color:#53565c;background:#141619}
+body:not(.wsPortrait) .inspector .ipSliderRow>.ipSlider{appearance:none;height:5px;background:#34363a;border:1px solid #62646a;border-radius:0;box-sizing:border-box}
+body:not(.wsPortrait) .inspector .ipSliderRow>.ipSlider::-webkit-slider-thumb{appearance:none;width:11px;height:18px;background:#777a80;border:1px solid #93969b;border-radius:0}
+body:not(.wsPortrait) .inspector .ipSliderRow>.ipSlider::-moz-range-thumb{width:11px;height:18px;background:#777a80;border:1px solid #93969b;border-radius:0}
+body:not(.wsPortrait) .inspector .ipSliderRow>.ipSliderReset{width:23px;min-height:23px;padding:0;background:#303237;border:1px solid #44474c}
+body:not(.wsPortrait) .inspector .ipField select,body:not(.wsPortrait) .inspector .ipField input:not([type=number]):not([type=checkbox]):not([type=range]){min-height:24px;padding:2px 4px;box-sizing:border-box}
