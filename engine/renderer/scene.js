@@ -30,8 +30,9 @@
       camera.rotation.set(...rig.rotation, "ZYX");
       camera.updateProjectionMatrix();
 
-      // The fixed GLB studio rig must not leak into scoped PBR media.
-      fill.visible = key.visible = !first.pbr;
+      // Use studio lights only as a fallback; otherwise they flatten scoped timeline lighting.
+      const hasTimelineLights=pass.some(row=>row.lights?.length);
+      fill.visible = key.visible = !first.pbr&&!hasTimelineLights;
       objects.add(first.node.extraLights);
       for (const {node} of pass) objects.add(node.pivot);
       try {
