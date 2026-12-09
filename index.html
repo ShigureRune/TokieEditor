@@ -309,7 +309,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/renderer/scene.js?rev=83"></script>
 <script src="engine/renderer/lighting.js?rev=83"></script>
 <script src="engine/tokie-model-preview.js?rev=83"></script>
-<script src="engine/tokie-modeling.js"></script>
+<script src="engine/tokie-modeling.js?rev=0.34.8-timeline-glb"></script>
 <script src="engine/tokie-camera.js?rev=0.34.8"></script>
 <script src="engine/tokie-lights.js"></script>
 <script src="engine/tokie-light-render.js?rev=70"></script>
@@ -5998,7 +5998,7 @@ setupCameraFrame();
 setupCameraView();
 setupCameraEffects();
 TokieModelPreview.setup({dialog:by("modelPreviewDialog"),open:by("modelPreviewOpen"),close:by("modelPreviewClose"),file:by("modelPreviewFile"),host:by("modelPreviewHost"),status:by("modelPreviewStatus"),capture:by("modelPreviewCapture"),canOpen:()=>!ymDocument&&!presetEdit&&!nativeBusy&&!presetBusy&&!mediaLoading&&!pauseBusy&&!recoveryBusy&&!dragging&&!focusLocked()&&!layerLocked(layer)&&position<maxTime-1/fps&&clips.length<10000,onCapture:async file=>{const count=clips.length;await addFiles([file],layer,position);if(clips.length!==count+1)throw Error("タイムラインへの追加に失敗しました。");},onAddModel:async file=>{const count=clips.length;await addFiles([file],layer,position);if(clips.length!==count+1)throw Error("3Dモデルのタイムライン追加に失敗しました。");}});
-TokieModeling.setup({dialog:by("modelingDialog"),open:by("modelingOpen"),close:by("modelingClose"),host:by("modelingHost"),status:by("modelingStatus"),canOpen:()=>!ymDocument&&!presetEdit&&!nativeBusy&&!presetBusy&&!mediaLoading&&!pauseBusy&&!recoveryBusy&&!dragging&&!focusLocked()&&!layerLocked(layer)&&position<maxTime-1/fps&&clips.length<10000,onCapture:async file=>{const count=clips.length;await addFiles([file],layer,position);if(clips.length!==count+1)throw Error("タイムラインへの追加に失敗しました。");}});
+TokieModeling.setup({dialog:by("modelingDialog"),open:by("modelingOpen"),close:by("modelingClose"),host:by("modelingHost"),status:by("modelingStatus"),canOpen:()=>!ymDocument&&!presetEdit&&!nativeBusy&&!presetBusy&&!mediaLoading&&!pauseBusy&&!recoveryBusy&&!dragging&&!focusLocked()&&!layerLocked(layer)&&position<maxTime-1/fps&&clips.length<10000,onCapture:async file=>{const count=clips.length;await addFiles([file],layer,position);if(clips.length!==count+1)throw Error("タイムラインへの追加に失敗しました。");},onAddModel:async file=>{const count=clips.length;await addFiles([file],layer,position);if(clips.length!==count+1)throw Error("3Dモデルのタイムライン追加に失敗しました。");}});
 tokieConsole.setup();
 setupTokieSuggestions();
 setupWorkspaceChrome();
