@@ -1961,8 +1961,8 @@ by("tlLayer").onclick=()=>{if(layerCount>=512)return;const before=beginNormalHis
 
 by("tlFiles").onchange=e=>{addFiles([...e.target.files],layer,position);e.target.value="";};
 by("tlEffects").onclick=()=>addEmptyEffectItem();
-by("tlCamera").onclick=()=>{if(ymDocument||focusLocked()||layerLocked(layer)||hasProjectCamera()||position>=maxTime-1/fps)return;const before=beginNormalHistory();stopClock();const c=add("camera","カメラ",null,position,5,layer);c.cameraItem=TokieCamera.defaultItem();c.props=defaults("camera");wsActive="basic";finishNormalHistory(before,"カメラアイテム追加");enter();render();show();note("カメラアイテムを追加しました。下位レイヤーに適用されます。");};
-by("tlLight").onclick=()=>{if(ymDocument||focusLocked()||layerLocked(layer)||position>=maxTime-1/fps)return;const before=beginNormalHistory();stopClock();const c=add("light",TokieLights.types.point,null,position,5,layer);c.light=TokieLights.create("point");c.props=defaults("light");wsActive="light";finishNormalHistory(before,"光源アイテム追加");enter();render();show();note("光源アイテムを追加しました。");};
+by("tlCamera").onclick=()=>{if(ymDocument||focusLocked()||layerLocked(layer)||hasProjectCamera()||position>=maxTime-1/fps)return;const before=beginNormalHistory();stopClock();const c=add("camera","カメラ",null,position,5,layer);c.cameraItem=TokieCamera.defaultItem();c.props=defaults("camera");cameraItemGroup.open=true;finishNormalHistory(before,"カメラアイテム追加");enter();render();show();note("カメラアイテムを追加しました。下位レイヤーに適用されます。");};
+by("tlLight").onclick=()=>{if(ymDocument||focusLocked()||layerLocked(layer)||position>=maxTime-1/fps)return;const before=beginNormalHistory();stopClock();const c=add("light",TokieLights.types.point,null,position,5,layer);c.light=TokieLights.create("point");c.props=defaults("light");lightGroup.open=true;finishNormalHistory(before,"光源アイテム追加");enter();render();show();note("光源アイテムを追加しました。");};
 by("tlText").onclick=()=>{if(focusLocked()||layerLocked(layer))return;const val=prompt("追加するテキスト","字幕");if(val===null||!val.trim())return;const before=beginNormalHistory();stopClock();const c=add("text",val,null,position,5,layer);c.ymType="TextItem";c.ymNew=!!ymDocument;c.props=defaults("text");finishNormalHistory(before,"字幕追加");enter();render();show();};
 by("tlDelete").onclick=remove;
 by("tlRippleDelete").onclick=rippleDelete;
@@ -3801,8 +3801,8 @@ function emptyEffectCommand(t,track,limit,rate){
 }
 function addEmptyEffectItem(){
  if(ymDocument||focusLocked()||position>=maxTime-1/fps)return;
- const previousTab=wsActive;wsActive="effects";
- if(applyCodeText(JSON.stringify(emptyEffectCommand(position,layer,maxTime,fps)),false)){enter();show();note("エフェクトアイテムを追加しました。映像エフェクトの＋から設定できます。");}else{wsActive=previousTab;refreshWorkspaceInspector(find());note(by("codeStatus").textContent);}
+ effectGroup.open=true;
+ if(applyCodeText(JSON.stringify(emptyEffectCommand(position,layer,maxTime,fps)),false)){enter();show();note("エフェクトアイテムを追加しました。映像エフェクトの＋から設定できます。");}else{refreshWorkspaceInspector(find());note(by("codeStatus").textContent);}
 }
 let effectsPreferredMode="new";
 function inspectorLibraryModes(entry,c){return libraryModes(entry,c,!!ymDocument).filter(mode=>mode===effectsPreferredMode);}
@@ -4692,7 +4692,7 @@ function setupMobileQuickAccess(bar,openPanel){
   if(id==="pauseOpen"&&(ymDocument||presetEdit||presetBusy||nativeBusy||mediaLoading)){openAnalysisHub();return;}
   if(id==="tlDelete"&&(!find()||!confirm("選択したアイテムを削除しますか？")))return;
   const prev=selected;t.click();
-  if(id==="tlText"&&selected!==prev&&find()){wsActive="text";refreshWorkspaceInspector(find());openPanel("settings");}
+  if(id==="tlText"&&selected!==prev&&find()){by("ipText").open=true;refreshWorkspaceInspector(find());openPanel("settings");}
   refresh();
  }
  function mirror(b,id){mirrors.push([b,id]);b.onclick=()=>{if(b.disabled)return;if(menu.open)menu.close();command(id);};return b;}
@@ -4722,7 +4722,7 @@ function setupMobileQuickAccess(bar,openPanel){
  by("mobShortcutApply").onclick=()=>{saved=mobileShortcutSelection(draft,allowed,defaults);try{localStorage.setItem(storageKey,JSON.stringify(saved));}catch{note("ショートカットは今回の表示にのみ反映されました。");}showQuick();refresh();config.close();};
  more.onclick=()=>{openPanel("");refresh();menu.showModal();};
  const settings=by("mobSettings"),originalSettings=settings.onclick;
- settings.onclick=()=>{const c=find();if(c&&groupSelection.size<=1&&!layerClipLocked(c)&&mobilePanel!=="settings"){wsActive=c.kind==="text"?"text":c.kind==="audio"?"sound":c.kind==="particle"?"effects":c.kind==="light"?"light":"basic";refreshWorkspaceInspector(c);}originalSettings();};
+ settings.onclick=()=>{const c=find();if(c&&groupSelection.size<=1&&!layerClipLocked(c)&&mobilePanel!=="settings"){const section=c.kind==="text"?by("ipText"):c.kind==="audio"?by("ipAudio"):c.kind==="particle"?effectGroup:c.kind==="light"?lightGroup:c.kind==="camera"?cameraItemGroup:null;if(section)section.open=true;refreshWorkspaceInspector(c);}originalSettings();};
  let lastKey="";
  function refresh(){
   if(!mobileQuery.matches){if(menu.open)menu.close();if(config.open)config.close();return;}
