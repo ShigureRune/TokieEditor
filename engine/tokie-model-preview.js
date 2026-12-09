@@ -150,7 +150,7 @@ function shareableModel(model,T){
  });
  return safe;
 }
-// Limit the initial planar migration to static, fully opaque local images.
+// Static local images: opaque, binary cutout and soft alpha use distinct depth policies.
 function staticImageFormat(bytes){
  const b=new Uint8Array(bytes);
  if(b.length>=3&&b[0]===255&&b[1]===216&&b[2]===255)return "jpeg";
@@ -168,6 +168,21 @@ function imagePlaneSize(sw,sh,width,height){
  if(![sw,sh,width,height].every(n=>Number.isFinite(n)&&n>0))throw Error("画像サイズが不正です。");
  const fit=Math.min(width/sw,height/sh);return [sw*fit,sh*fit];
 }
+function imageAlphaMode(data){
+ if(!data||!Number.isInteger(data.length)||data.length===0||data.length%4!==0)throw Error("画像アルファ情報が不正です。");
+ let cutout=false;
+ for(let i=3;i<data.length;i+=4){
+  if(data[i]===0)cutout=true;
+  else if(data[i]!==255)return "blend";
+ }
+ return cutout?"cutout":"opaque";
+}
+function imageAlphaSettings(mode){
+ if(mode==="opaque")return {transparent:false,alphaTest:0,depthWrite:true};
+ if(mode==="cutout")return {transparent:false,alphaTest:.5,depthWrite:true};
+ if(mode==="blend")return {transparent:true,alphaTest:0,depthWrite:false};
+ throw Error("画像アルファモードが不正です。");
+}
 async function loadImagePlane(file,url){
  if(!file||file.size>32*1024*1024||typeof url!=="string"||!url.startsWith("blob:")||!staticImageFormat(await file.arrayBuffer()))return null;
  const image=new Image();image.src=url;await image.decode();
@@ -176,13 +191,14 @@ async function loadImagePlane(file,url){
  const source=document.createElement("canvas");source.width=w;source.height=h;
  const ctx=source.getContext("2d",{willReadFrequently:true});if(!ctx)return null;
  ctx.drawImage(image,0,0);
- const data=ctx.getImageData(0,0,w,h).data;
- for(let i=3;i<data.length;i+=4)if(data[i]!==255){source.width=source.height=1;return null;}
+ const alphaMode=imageAlphaMode(ctx.getImageData(0,0,w,h).data);
  const T=await import("three"),texture=new T.CanvasTexture(source);
  texture.colorSpace=T.SRGBColorSpace;
- const geometry=new T.PlaneGeometry(1,1),material=new T.MeshBasicMaterial({map:texture,side:T.DoubleSide,toneMapped:false});
+ // Binary alpha discards uncovered fragments before depth writes. Soft alpha
+ // remains a separate compositing pass; do not occlude other objects with it.
+ const geometry=new T.PlaneGeometry(1,1),material=new T.MeshBasicMaterial({map:texture,side:T.DoubleSide,toneMapped:false,...imageAlphaSettings(alphaMode)});
  const model=new T.Mesh(geometry,material);
- return {T,model,imageSize:[w,h],dispose(){geometry.dispose();material.dispose();texture.dispose();source.width=source.height=1;}};
+ return {T,model,imageSize:[w,h],alphaMode,dispose(){geometry.dispose();material.dispose();texture.dispose();source.width=source.height=1;}};
 }
 function timelineRenderer({host,onChange,onError}){
  const nodes=new Map();let renderer=null,pending=0,revision=0,serial=0;
@@ -266,5 +282,5 @@ function timelineRenderer({host,onChange,onError}){
  }
  return {draw,clear};
 }
-const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,shareableModel,staticImageFormat,imagePlaneSize,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);

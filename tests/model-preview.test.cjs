@@ -174,7 +174,31 @@ test("static image plane eligibility and contain fit preserve native aspect rati
  assert.ok(html.includes('planeIds.has(visual.id)?"hidden":""'));
  assert.ok(html.includes('!objectLightTargets.has(c.id)'));
  const renderer=fs.readFileSync(path.join(__dirname,"../engine/tokie-model-preview.js"),"utf8");
- assert.ok(renderer.includes('if(data[i]!==255)'));
+ assert.ok(renderer.includes('imageAlphaMode(ctx.getImageData(0,0,w,h).data)'));
  assert.ok(renderer.includes('r.node.serial,r.key'));
  assert.ok(renderer.includes('return rendered;'));
+});
+
+test("image alpha modes keep cutout holes depth-safe and soft alpha in separate passes",()=>{
+ const {imageAlphaMode,imageAlphaSettings,shareableModel,sharedModelPasses}=require("../engine/tokie-model-preview.js");
+ const pixels=(...alpha)=>Uint8Array.from(alpha.flatMap(a=>[180,120,40,a]));
+ assert.equal(imageAlphaMode(pixels(255,255)),"opaque");
+ assert.equal(imageAlphaMode(pixels(0,255,0)),"cutout");
+ assert.equal(imageAlphaMode(pixels(0,0)),"cutout");
+ assert.equal(imageAlphaMode(pixels(255,128,0)),"blend");
+ assert.equal(imageAlphaMode(pixels(1)),"blend");
+ assert.equal(imageAlphaMode(pixels(254)),"blend");
+ assert.throws(()=>imageAlphaMode(new Uint8Array(3)));
+ assert.throws(()=>imageAlphaSettings("invalid"));
+ const opaque=imageAlphaSettings("opaque"),cutout=imageAlphaSettings("cutout"),blend=imageAlphaSettings("blend");
+ assert.deepEqual(opaque,{transparent:false,alphaTest:0,depthWrite:true});
+ assert.deepEqual(cutout,{transparent:false,alphaTest:.5,depthWrite:true});
+ assert.deepEqual(blend,{transparent:true,alphaTest:0,depthWrite:false});
+ const T={NormalBlending:1},mesh=settings=>({traverse:fn=>fn({isMesh:true,material:{opacity:1,depthTest:true,blending:1,...settings}})});
+ const camera={projection:"orthographic",position:[0,0,2000]};
+ const row=(id,settings)=>({id,order:id,camera,opacity:1,opaque:shareableModel(mesh(settings),T),lights:[]});
+ const ids=rows=>sharedModelPasses(rows).map(p=>p.map(r=>r.id));
+ assert.deepEqual(ids([row(1,opaque),row(2,cutout),row(3,opaque)]),[[1,2,3]]);
+ assert.deepEqual(ids([row(1,opaque),row(2,blend),row(3,opaque)]),[[1],[2],[3]]);
+ assert.deepEqual(ids([row(1,opaque),{...row(2,cutout),opacity:.5},row(3,opaque)]),[[1],[2],[3]]);
 });
