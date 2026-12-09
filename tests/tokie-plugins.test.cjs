@@ -29,3 +29,21 @@ test("dispatch requires confirmation and uses preview or existing edit engine",(
  consent=true;run("plugin",["enable",def.id],"");run("plugin",["preview",def.id],"");assert.equal(previews.length,1);assert.equal(edits.length,0);
  run("plugin",["run",def.id],"");assert.equal(edits[0].ask,true);assert.equal(edits[0].j,previews[0]);
 });
+
+test("version updates are strictly newer and reset enable state; export excludes state",()=>{
+ const s=storage(),r=plugins.registry(s,api);r.install(def);r.enable(def.id,true);
+ assert.throws(()=>r.replace({...def,version:"1.0.0"}));assert.throws(()=>r.replace({...def,version:"0.9.9"}));
+ r.replace({...def,version:"1.10.0"});assert.equal(r.get(def.id).enabled,false);
+ assert.equal(JSON.parse(r.serialize(def.id)).version,"1.10.0");assert.equal(JSON.parse(r.serialize(def.id)).enabled,undefined);
+ assert.throws(()=>r.replace({...def,version:"1.2.0"}));
+ assert.throws(()=>r.replace({...def,id:"unknown",version:"2.0.0"}));
+ assert.equal(plugins.examples().length,3);for(const p of plugins.examples())assert.deepEqual(plugins.normalize(p,api),p);
+});
+test("GUI is reachable and uses non-mutating preview and confirmed edit",()=>{
+ const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+ assert.ok(html.includes('id="pluginManagerOpen"'));assert.ok(html.includes('["pluginManagerOpen","プラグイン管理"]'));
+ assert.ok(html.includes('setupPluginManager();'));
+ const body=html.slice(html.indexOf("function setupPluginManager(){"),html.indexOf("function setupCommandLine(){"));
+ assert.ok(body.includes("tokiePreviewEdit(compiled())"));assert.ok(body.includes("applyCodeText(json,true)"));
+ assert.ok(body.includes("if(!d.open||token!==readToken)return"));assert.ok(body.includes("r.replace(p)"));assert.ok(body.includes("r.install(p)"));
+});
