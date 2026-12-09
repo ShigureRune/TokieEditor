@@ -117,6 +117,8 @@ test("model lights preserve the no-light baseline and share planar scope and att
  const row=make("point",{x:0,y:-50,z:0,range:100,falloff:1,targetMode:"items",color:"#ff8000"});
  const hit=r.modelLights([row],7,point,1);
  assert.equal(hit.length,1);assert.deepEqual(hit[0].direction,[0,1,0]);
+ assert.equal(hit[0].type,"point");assert.deepEqual(hit[0].position,[0,50,0]);
+ assert.equal(hit[0].range,100);assert.equal(hit[0].decay,1);assert.equal(hit[0].sourceGain,r.strength(100));
  const rgb=r.objectLight([row],7,point,1);
  assert.ok(hit[0].color.every((n,i)=>Math.abs(n*hit[0].gain-rgb[i])<1e-12));
  assert.deepEqual(r.modelLights([],7,point,1),[]);
@@ -130,6 +132,9 @@ test("model lights preserve the no-light baseline and share planar scope and att
  assert.equal(r.modelLights([selected],8,point,1)[0].direction,null);
  const directional=r.modelLights([make("directional")],7,point,1)[0];
  assert.ok(Math.abs(directional.direction[0])<1e-12&&directional.direction[1]===1&&Math.abs(directional.direction[2])<1e-12);
+ const spot=r.modelLights([make("spot",{x:0,y:0,z:10,range:80,angle:36,softness:30})],7,point,1)[0];
+ assert.equal(spot.type,"spot");assert.equal(spot.cone,Math.PI/10);assert.equal(spot.penumbra,.3);
+ assert.deepEqual(spot.position,[0,0,10]);assert.deepEqual(spot.aim,[0,-1,0]);
  const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
  assert.ok(html.includes("TokieLightRender.modelLights(objectLightRows,c.id"));
  const renderer=fs.readFileSync(path.join(__dirname,"../engine/tokie-model-preview.js"),"utf8");

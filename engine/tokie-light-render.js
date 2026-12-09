@@ -133,7 +133,11 @@ function modelLights(rows,id,point,targetLayer){
    if(len>1e-6)direction=d.map(n=>n/len||0);
   }
   // Ambient and mirror-ball samples, or a coincident source, are uniform fill.
-  out.push({color,gain,direction});
+  const d=direction3(p);
+  out.push({color,gain,direction,type,position:[p.x??0,(-(p.y??0)||0),p.z??0],
+   range:p.range??0,decay:p.falloff??2,sourceGain:strength(p.intensity),
+   cone:type==="spot"?p.angle*radians/2:0,penumbra:type==="spot"?p.softness/100:0,
+   aim:type==="spot"?[d[0],-d[1],d[2]]:null});
  }
  return out;
 }

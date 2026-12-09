@@ -348,12 +348,18 @@ function timelineRenderer({host,onChange,onError}){
      const T=n.loaded.T;
      if(row.pbr)root.TokieRendererLighting.addPlanePBRLights(T,n.extraLights,row.pbr.receiveLight?row.exposure||[]:[]);
      else for(const entry of lights){
-      const color=new T.Color().setRGB(...entry.color);
-      if(entry.direction){
-       const light=new T.DirectionalLight(color,entry.gain);
-       light.position.set(...v.position.map((p,i)=>p+entry.direction[i]*1000));
-       light.target.position.set(...v.position);
+      const color=new T.Color().setRGB(...entry.color),intensity=2.5*(entry.sourceGain??entry.gain);
+      if(entry.type==="point"&&entry.range>0){
+       const light=new T.PointLight(color,intensity,entry.range,entry.decay);
+       light.position.set(...entry.position);n.extraLights.add(light);
+      }else if(entry.type==="spot"&&entry.range>0){
+       const light=new T.SpotLight(color,intensity,entry.range,entry.cone,entry.penumbra,entry.decay);
+       light.position.set(...entry.position);light.target.position.set(...entry.position.map((p,i)=>p+entry.aim[i]));
        n.extraLights.add(light,light.target);
+      }else if(entry.type==="directional"){
+       const light=new T.DirectionalLight(color,intensity);
+       light.position.set(...v.position.map((p,i)=>p+entry.direction[i]*1000));
+       light.target.position.set(...v.position);n.extraLights.add(light,light.target);
       }else n.extraLights.add(new T.AmbientLight(color,entry.gain));
      }
      n.lightKey=lightKey;
