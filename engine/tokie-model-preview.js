@@ -119,12 +119,13 @@ function setup({dialog,open,close,file,host,status,capture,onCapture,canOpen}){
 }
 // Experimental fixed-camera timeline renderer: one WebGL context, separate
 // transparent surfaces for the existing timeline composition, not shared depth.
-function timelinePose(p,width,height){
+function timelinePose(p,width,height,rig={projection:"orthographic",x:0,y:0,z:2000,rotationX:0,rotationY:0,rotationZ:0,zoom:100,fov:45}){
  if(!p||![p.x,p.y,p.z,p.rx,p.ry,p.rz,p.scale,width,height].every(Number.isFinite)||p.scale<=0||width<=0||height<=0)throw Error("モデル変形が不正です。");
+ if(!rig||!["orthographic","perspective"].includes(rig.projection)||![rig.x,rig.y,rig.z,rig.rotationX,rig.rotationY,rig.rotationZ,rig.zoom,rig.fov].every(Number.isFinite)||rig.zoom<10||rig.zoom>400||rig.fov<15||rig.fov>90)throw Error("モデルカメラ設定が不正です。");
  const rad=Math.PI/180,ratio=Math.min(1,1280/Math.max(width,height));
  return {position:[p.x,p.y,p.z],rotation:[p.rx*rad,p.ry*rad,p.rz*rad],scale:p.scale,
   width:Math.max(1,Math.round(width*ratio)),height:Math.max(1,Math.round(height*ratio)),extent:256,
-  camera:{left:-width/2,right:width/2,top:height/2,bottom:-height/2,near:1,far:10000,z:2000}};
+  camera:{left:-width/2,right:width/2,top:height/2,bottom:-height/2,near:1,far:10000,z:rig.z,projection:rig.projection,position:[rig.x,rig.y,rig.z],rotation:[rig.rotationX*rad,rig.rotationY*rad,rig.rotationZ*rad],zoom:rig.zoom/100,fov:rig.fov,aspect:width/height}};
 }
 function timelineRenderer({host,onChange,onError}){
  const nodes=new Map();let renderer=null,pending=0,revision=0;
@@ -142,8 +143,8 @@ function timelineRenderer({host,onChange,onError}){
    // Temporary neutral studio lighting, not timeline light items.
    scene.add(new T.HemisphereLight(0xffffff,0xaaaaaa,2));
    const light=new T.DirectionalLight(0xffffff,2);light.position.set(3,5,4);scene.add(light);
-   const camera=new T.OrthographicCamera(-1,1,1,-1,1,10000);camera.position.z=2000;
-   n.loaded=loaded;n.scene=scene;n.pivot=pivot;n.camera=camera;loaded=null;
+   const cameras={orthographic:new T.OrthographicCamera(-1,1,1,-1,1,10000),perspective:new T.PerspectiveCamera(45,1,1,10000)};
+   n.loaded=loaded;n.scene=scene;n.pivot=pivot;n.cameras=cameras;loaded=null;
   }catch(e){if(token===revision&&nodes.get(n.id)===n){n.error=true;onError(n.id,e);}}
   finally{loaded?.dispose();n.loading=false;pending--;onChange();}})();
  }
@@ -157,11 +158,15 @@ function timelineRenderer({host,onChange,onError}){
    n.canvas.style.zIndex=String(row.order);n.canvas.style.opacity=String(row.opacity);
    start(n,row.file);if(!n.loaded||n.error)continue;
    try{
-    const v=timelinePose(row.pose,width,height),key=JSON.stringify(v);
+    const v=timelinePose(row.pose,width,height,row.rig),key=JSON.stringify(v);
     if(n.key===key)continue;
     if(!renderer){renderer=new n.loaded.T.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true});renderer.setPixelRatio(1);renderer.setClearColor(0,0);}
-    const {camera,pivot,canvas}=n;
-    Object.assign(camera,{left:v.camera.left,right:v.camera.right,top:v.camera.top,bottom:v.camera.bottom,near:v.camera.near,far:v.camera.far});camera.position.set(0,0,v.camera.z);camera.updateProjectionMatrix();
+    const {pivot,canvas}=n,rig=v.camera,camera=n.cameras[rig.projection];
+    if(rig.projection==="orthographic")Object.assign(camera,{left:rig.left,right:rig.right,top:rig.top,bottom:rig.bottom});
+    else Object.assign(camera,{fov:rig.fov,aspect:rig.aspect});
+    camera.near=rig.near;camera.far=rig.far;camera.zoom=rig.zoom;
+    // ZYX camera pose has inverse Rx(-x) Ry(-y) Rz(-z), matching planar camera math.
+    camera.position.set(...rig.position);camera.rotation.set(...rig.rotation,"ZYX");camera.updateProjectionMatrix();
     pivot.position.set(...v.position);pivot.rotation.set(...v.rotation,"ZYX");pivot.scale.setScalar(v.scale);
     renderer.setSize(v.width,v.height,false);renderer.render(n.scene,camera);
     canvas.width=v.width;canvas.height=v.height;const ctx=canvas.getContext("2d");if(!ctx)throw Error("モデル描画面を作成できません。");ctx.drawImage(renderer.domElement,0,0);n.key=key;

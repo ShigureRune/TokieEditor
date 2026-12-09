@@ -76,11 +76,36 @@ test("timeline model poses use world axes and fixed pixel-unit orthographic came
  assert.deepEqual(v.position,[30,50,100]);
  assert.deepEqual(v.rotation,[Math.PI/2,Math.PI/4,Math.PI]);
  assert.equal(v.scale,1.5);
- assert.deepEqual(v.camera,{left:-960,right:960,top:540,bottom:-540,near:1,far:10000,z:2000});
+ assert.deepEqual(v.camera,{left:-960,right:960,top:540,bottom:-540,near:1,far:10000,z:2000,projection:"orthographic",position:[0,0,2000],rotation:[0,0,0],zoom:1,fov:45,aspect:1920/1080});
  assert.equal(v.extent,256);assert.equal(v.width,1280);assert.equal(v.height,720);
  assert.throws(()=>timelinePose({...pose,scale:0},1920,1080));
  const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
  assert.ok(html.includes("drawModels(active,depthOrder||new Map())"));
  assert.ok(html.includes("modelTimeline?.clear();modelTimeline=null;"));
  assert.ok(html.includes("TokieCamera.legacyPoseToWorld({x:g.x,y:g.y"));
+});
+
+test("model camera selects the same layer and time scope and inverse Euler order as planar camera",()=>{
+ const {timelinePose}=require("../engine/tokie-model-preview.js"),c=require("../engine/tokie-camera.js");
+ const pose={x:50,y:20,z:100,rx:0,ry:0,rz:0,scale:1};
+ const rig={...c.defaultItem(),projection:"perspective",x:10,y:-30,z:400,rotationX:20,rotationY:-35,rotationZ:15,zoom:150,fov:60};
+ const item={id:3,kind:"camera",layer:2,start:1,length:2,props:{visible:true},cameraItem:rig};
+ const get=(layer,time,hidden=false)=>c.itemFor([item],layer,time,()=>hidden)?.cameraItem||c.defaultItem();
+ const v=timelinePose(pose,1920,1080,get(1,1));
+ assert.equal(v.camera.projection,"perspective");assert.equal(v.camera.zoom,1.5);assert.equal(v.camera.fov,60);
+ assert.deepEqual(v.camera.position,[10,-30,400]);
+ const [a,b,d]=v.camera.rotation.map(n=>-n);
+ let [x,y,z]=v.position.map((n,i)=>n-v.camera.position[i]);
+ [x,y]=[x*Math.cos(d)-y*Math.sin(d),x*Math.sin(d)+y*Math.cos(d)];
+ [x,z]=[x*Math.cos(b)+z*Math.sin(b),-x*Math.sin(b)+z*Math.cos(b)];
+ [y,z]=[y*Math.cos(a)-z*Math.sin(a),y*Math.sin(a)+z*Math.cos(a)];
+ const expected=c.worldItemViewPoint(pose,rig);
+ assert.ok(Math.abs(x-expected.x)<1e-8&&Math.abs(y-expected.y)<1e-8&&Math.abs(-z-expected.distance)<1e-8);
+ for(const [layer,time,hidden] of [[2,1,false],[3,1,false],[1,.9,false],[1,3,false],[1,1,true]]){
+  const fixed=timelinePose(pose,1920,1080,get(layer,time,hidden)).camera;
+  assert.equal(fixed.projection,"orthographic");assert.deepEqual(fixed.position,[0,0,2000]);assert.equal(fixed.zoom,1);
+ }
+ assert.throws(()=>timelinePose(pose,1920,1080,{...rig,fov:0}));
+ const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+ assert.ok(html.includes("pose,rig,opacity:"));
 });
