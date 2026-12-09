@@ -1636,10 +1636,11 @@ function show(){
  try{showFrame();}finally{const elapsed=performance.now()-at;m.count++;m.sum+=elapsed;m.max=Math.max(m.max,elapsed);}
 }
 let modelTimeline=null;
+function useThreePlanes(active){
+ return initialOrthographic&&!ymDocument&&!cameraView.enabled&&!active.some(c=>c.kind==="particle"||c.workspaceEffects?.burn||c.workspaceEffects?.attached);
+}
 function drawModels(active,order){
  const list=active.filter(c=>c.kind==="model"&&!readLayerSettings(c.layer).hidden&&assets.get(c.asset)?.file&&assets.get(c.asset)?.url);
- if(!list.length){modelTimeline?.clear();modelTimeline=null;return new Set();}
- if(!modelTimeline)modelTimeline=TokieModelPreview.timelineRenderer({host:overlay,onChange:()=>{if(projectMode&&!playing)show();},onError:(id,e)=>{note("GLB描画失敗（"+id+"）: "+e.message);}});
  // Bound memory/CPU during the experimental renderer. Highest layers take priority.
  const rows=list.slice(-4).map(c=>{
   const a=assets.get(c.asset),g=spatialGroupLook(c),pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
@@ -1653,7 +1654,7 @@ function drawModels(active,order){
  });
  // Keep the original CSS path for noneligible media, including lighting,
  // material filters, animation effects and older project cameras.
- if(initialOrthographic&&!ymDocument&&!cameraView.enabled&&!active.some(c=>c.kind==="particle"||c.workspaceEffects?.burn||c.workspaceEffects?.attached)){
+ if(useThreePlanes(active)){
   const eligible=active.filter(c=>["image","video"].includes(c.kind)&&!c.portrait&&!c.material&&!readLayerSettings(c.layer).hidden&&!objectLightTargets.has(c.id)&&!Object.keys(c.workspaceEffects||{}).length&&assets.get(c.asset)?.file&&assets.get(c.asset)?.url&&order.has(c.id));
   const images=eligible.filter(c=>c.kind==="image").slice(-4),videos=eligible.filter(c=>c.kind==="video").slice(-2);
   for(const c of [...images,...videos]){
@@ -1690,6 +1691,8 @@ function drawModels(active,order){
    rows.push({id:c.id,kind:"canvas",source:node.canvas,sourceSize:node.planeSize,sourceKey:JSON.stringify([node.planeSize,node.canvas.width,node.canvas.height]),sourceRevision:node.planeRevision,pose,rig,opacity:1,lights:[],order:order.get(c.id)});
   }
  }
+ if(!rows.length){modelTimeline?.clear();modelTimeline=null;return new Set();}
+ if(!modelTimeline)modelTimeline=TokieModelPreview.timelineRenderer({host:overlay,onChange:()=>{if(projectMode&&!playing)show();},onError:(id,e)=>{note("3D描画失敗（"+id+"）: "+e.message);}});
  return modelTimeline.draw(rows,projectWidth,projectHeight);
 }
 function showFrame(){
@@ -1700,7 +1703,7 @@ function showFrame(){
  const scopes=lowerBurnScopes(active,position,particleSettings);
  const scopedCameraActive=active.some(c=>c.kind==="camera"&&!readLayerSettings(c.layer).hidden);const depthMode=cameraView.enabled||active.some(c=>supportedSpatial(c)&&workspace3D(c));
  // Center-depth sorting for planar objects, not a per-pixel Z buffer.
- const groups=active.some(c=>c.kind==="psd"&&assets.get(c.asset)?.psd),stackMode=depthMode||groups||active.some(c=>c.kind==="model")||active.some(c=>c.portrait)||media.length>1||active.some(c=>c.kind==="particle"||c.workspaceEffects?.burn||c.workspaceEffects?.attached);
+ const groups=active.some(c=>c.kind==="psd"&&assets.get(c.asset)?.psd),stackMode=useThreePlanes(active)||depthMode||groups||active.some(c=>c.kind==="model")||active.some(c=>c.portrait)||media.length>1||active.some(c=>c.kind==="particle"||c.workspaceEffects?.burn||c.workspaceEffects?.attached);
  const visible=active.filter(c=>c.kind==="text"||c.kind==="psd"||c.kind==="particle"||c.kind==="model"||c.portrait||media.includes(c));
  const depthOrder=stackMode?new Map(TokieSpatial.depthRows(visible,depthMode&&!scopedCameraActive&&!active.some(c=>c.kind==="particle"),cameraDepth,!cameraView.enabled).map((c,i)=>[c.id,i+1])):null;
  caption.style.display=stackMode?"contents":"";pvideo.style.zIndex=stackMode&&visual?String(depthOrder.get(visual.id)||0):"";pimage.style.zIndex=pvideo.style.zIndex;
@@ -5319,6 +5322,9 @@ function setupOfflineFrames(){
     }
     if(el.readyState<2)await wait(el,"loadeddata");
    }));
+   show();
+   // A completed video seek can make a new texture eligible for this frame.
+   await modelTimeline?.settle();
    show();pvideo.muted=true;
    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
    if(document.fonts)await document.fonts.ready;

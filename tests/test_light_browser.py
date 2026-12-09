@@ -13,6 +13,53 @@ sys.path.insert(0,str(Path(__file__).resolve().parent.parent/"scripts"))
 import render_browser as browser
 
 class LightBrowserTests(unittest.TestCase):
+    def test_offline_frame_waits_for_three_plane_without_model(self):
+        if not find_spec("playwright"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                self.fail("Chromium integration test dependencies are required")
+            self.skipTest("optional Playwright integration test")
+        from io import BytesIO
+        from PIL import Image
+        from playwright.sync_api import sync_playwright
+
+        image = BytesIO()
+        Image.new("RGB", (64, 64), (37, 108, 192)).save(image, format="PNG")
+        doc = dict(schema="tokie-project/1", name="Three frame", width=64, height=64,
+                   fps=4, layerCount=2, position=0, initialProjection="orthographic",
+                   assets=[dict(id=1, kind="image", name="tile.png", duration=1)],
+                   items=[dict(id=2, kind="image", asset=1, text="Tile", name="Tile",
+                               start=.25, length=.75, offset=0, layer=0, fadeIn=0, fadeOut=0,
+                               props={"visible": True}, animation={}, effects={})])
+
+        def route_static(route):
+            if not route.request.url.startswith(browser.ORIGIN + "/"):
+                route.abort()
+                return
+            relative = route.request.url[len(browser.ORIGIN):].split("?", 1)[0]
+            if relative == "/__render_media/1":
+                route.fulfill(body=image.getvalue(), content_type="image/png")
+            elif path := browser.local_static(relative):
+                route.fulfill(path=str(path))
+            else:
+                route.abort()
+
+        with sync_playwright() as pw:
+            instance = pw.chromium.launch(args=["--enable-unsafe-swiftshader"])
+            try:
+                page = instance.new_page(viewport={"width": 64, "height": 64}, service_workers="block")
+                page.route("**/*", route_static)
+                page.goto(browser.ORIGIN + "/?offlineRender=1")
+                page.evaluate("doc => TokieOfflineFrames.init(doc, 64, 64)", doc)
+                page.evaluate("TokieOfflineFrames.frameAt(0.25)")
+                self.assertEqual(page.locator("#tlImage").evaluate("el => el.style.visibility"), "hidden")
+                rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
+                self.assertEqual(rgb.getpixel((32, 32)), (37, 108, 192))
+                page.evaluate("TokieOfflineFrames.frameAt(0)")
+                rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
+                self.assertEqual(rgb.getpixel((32, 32)), (0, 0, 0))
+            finally:
+                instance.close()
+
     def test_three_timeline_surface_pixels_and_context_recovery(self):
         if not find_spec("playwright"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":

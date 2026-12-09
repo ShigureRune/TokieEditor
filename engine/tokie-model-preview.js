@@ -257,7 +257,7 @@ async function loadCanvasPlane(source,size){
  return {T,model,imageSize:[...size],canvasTexture:texture,dispose(){geometry.dispose();material.dispose();texture.dispose();}};
 }
 function timelineRenderer({host,onChange,onError}){
- const nodes=new Map();
+ const nodes=new Map(),loading=new Set();
  const planeStyle="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";
  let renderer=null,scene=null,directKey=null,pending=0,revision=0,serial=0,frameSerial=0;
  function remove(id,node){nodes.delete(id);node.loaded?.dispose();node.canvas.width=node.canvas.height=1;node.canvas.remove();}
@@ -271,7 +271,7 @@ function timelineRenderer({host,onChange,onError}){
  function start(n,row){
   if(n.loading||n.loaded||n.error||n.unsupported||pending>=4)return;
   n.loading=true;pending++;const token=revision;
-  void (async()=>{let loaded=null;try{
+  const task=(async()=>{let loaded=null;try{
    loaded=row.kind==="canvas"?await loadCanvasPlane(row.source,row.sourceSize):row.kind==="caption"?await loadCaptionPlane(row.caption):row.kind==="video"?await loadVideoPlane(row.video):row.kind==="image"?await loadImagePlane(row.file,row.url):await loadModel(row.file);
    if(token!==revision||nodes.get(n.id)!==n)return;
    if(!loaded){n.unsupported=true;return;}
@@ -283,6 +283,8 @@ function timelineRenderer({host,onChange,onError}){
    n.opaque=shareableModel(model,T);n.loaded=loaded;n.pivot=pivot;n.extraLights=new T.Group();loaded=null;
   }catch(e){if(token===revision&&nodes.get(n.id)===n){n.error=true;onError(n.id,e);}}
   finally{loaded?.dispose();n.loading=false;pending--;onChange();}})();
+  loading.add(task);
+  task.then(()=>loading.delete(task),()=>loading.delete(task));
  }
  function draw(rows,width,height){
   const ready=[],rendered=new Set(),keep=new Set(rows.map(r=>r.id)),frame=++frameSerial;
@@ -358,7 +360,10 @@ function timelineRenderer({host,onChange,onError}){
   }
   return rendered;
  }
- return {draw,clear};
+ async function settle(){
+  while(loading.size)await Promise.all(loading);
+ }
+ return {draw,clear,settle};
 }
 const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,canvasPlaneReady,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);
