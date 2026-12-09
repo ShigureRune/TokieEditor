@@ -341,3 +341,6 @@ button,select,textarea,input:not([type=range]):not([type=radio]),dialog{border-r
 .wsHistoryRows small{opacity:.75;}
 .wsHistoryRows button{flex:none;min-height:32px;}
 #wsHistoryOpen{width:auto;min-width:34px;padding-inline:5px;font-size:11px;}
+
+/* Timeline magnetic snap guide, separate from the red playhead. */
+.tlSnapGuide{position:absolute;top:0;bottom:0;width:0;border-left:2px solid #64d8c8;pointer-events:none;z-index:25;}
