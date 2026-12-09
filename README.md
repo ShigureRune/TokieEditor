@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.34.7 — Camera Timeline Lanes**
+**v0.34.8 — Lens Effects Update**
 
 時間を描き、映像を創る。
 
@@ -36,6 +36,10 @@ Linux のゆっくり音声は公式 Linux SDK の共有ライブラリを引数
 ```
 
 手元でビルドする場合は Python 3.9 以上を用意し、`python -m pip install pyinstaller -r scripts/requirements-desktop.txt` の後にリポジトリのルートで `pyinstaller --clean tokieeditor.spec` を実行します。Windows 用 `.exe` は Windows 上、Linux 用実行ファイルは Linux 上でビルドします。
+
+## v0.34.8: Lens Effects Update
+
+画面カメラの後段にレンズFXを追加。ぼかし、周辺減光、露出、彩度、カメラ速度連動ぼかしの5種。最大64区間、開始/長さ・強度・フェード・有効/無効。露出/彩度のみ負の強度可。重複区間は効果を加算して制限、露出は2の累乗、彩度は0〜3倍。速度連動ぼかしは固定時間差で画面カメラ（キーと揺れを含む）の移動/回転/ズーム速度を推定した等方CSSぼかしで、真の時間方向残像・方向性ブラーではない。静止カメラでは速度由来のぼかしゼロ。周辺減光は出力画面固定、レンズ処理は素材の座標や音声を変更しない。専用レーン、PC/スマホGUI、保存/復元、全体テンプレート、Chromium経路、Python事前検証を追加。従来FFmpegは拒否。レンズ歪み・色収差・時間積分ブラー・実機/画素一致・Undoは未対応または未検証。Releaseタグなし。
 
 ## v0.34.7: Camera Timeline Lanes
 

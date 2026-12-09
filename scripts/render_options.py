@@ -34,7 +34,7 @@ def add_cli_options(parser):
 
 
 # Optional camera fields must match the native JavaScript schema before rendering.
-CAMERA_FIELDS=("camera","cameraKeys","cameraView","cameraEffects")
+CAMERA_FIELDS=("camera","cameraKeys","cameraView","cameraEffects","cameraLenses")
 _CAMERA_FRAME={"x":(-3840,3840),"y":(-2160,2160),"zoom":(10,400),"roll":(-180,180)}
 def _camera_number(value,limits,label):
     if type(value) not in (int,float) or not limits[0]<=value<=limits[1] or not math.isfinite(value):
@@ -88,3 +88,17 @@ def validate_camera_fields(doc):
                 _camera_number(row[key],bounds,key)
             if row["seed"]%1 or row["start"]+row["duration"]>14400+1e-8 or row["fadeIn"]+row["fadeOut"]>row["duration"]+1e-8:
                 raise ValueError("invalid camera effect timing or seed")
+
+    if "cameraLenses" in doc:
+        rows=doc["cameraLenses"]
+        if not isinstance(rows,list) or len(rows)>64:
+            raise ValueError("invalid camera lenses")
+        limits={"start":(0,14400),"duration":(.001,14400),"strength":(-100,100),"fadeIn":(0,14400),"fadeOut":(0,14400)}
+        for row in rows:
+            _camera_object(row,("type","enabled",*limits),"lens")
+            if row["type"] not in ("defocus","vignette","exposure","saturation","motion") or type(row["enabled"]) is not bool:
+                raise ValueError("invalid camera lens type")
+            for key,bounds in limits.items():
+                _camera_number(row[key],bounds,key)
+            if row["start"]+row["duration"]>14400+1e-8 or row["fadeIn"]+row["fadeOut"]>row["duration"]+1e-8 or (row["type"] not in ("exposure","saturation") and row["strength"]<0):
+                raise ValueError("invalid camera lens timing or strength")
