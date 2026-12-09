@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.32.5 — AI Control Engine Update**
+**v0.33.0 — Plugin System Foundation**
 
 時間を描き、映像を創る。
 
@@ -36,6 +36,17 @@ Linux のゆっくり音声は公式 Linux SDK の共有ライブラリを引数
 ```
 
 手元でビルドする場合は Python 3.9 以上を用意し、`python -m pip install pyinstaller -r scripts/requirements-desktop.txt` の後にリポジトリのルートで `pyinstaller --clean tokieeditor.spec` を実行します。Windows 用 `.exe` は Windows 上、Linux 用実行ファイルは Linux 上でビルドします。
+
+## v0.33.0: Plugin System Foundation
+
+JSON形式の宣言的プラグイン（`tokie-plugin/1`）を追加。コマンド欄に次のように入力します。
+
+```text
+/plugininstall
+{"schema":"tokie-plugin/1","id":"soft-opacity","name":"半透明","version":"1.0.0","description":"選択中の不透明度を50%にする","commands":["/set @s opacity 50"]}
+```
+
+`/plugin list` で一覧、`/plugin show soft-opacity` で内容確認、`/plugin enable soft-opacity` で有効化。アイテムを選択して `/plugin preview soft-opacity` で差分確認、`/plugin run soft-opacity` で確認付き一括編集。disable/removeにも対応。登録直後は無効で、有効化だけでは実行しない。最大32件、各32コマンド、定義65536文字。選択中のアイテム（@s）へのmove/setだけ許可し、既存の検証・ロック・確認・Undo/Redoを再利用。ブラウザのlocalStorageに保存し、プロジェクト形式は変更しない。複数タブ同時更新、ファイル選択GUI、外部JS/Pythonプラグイン、マーケット、任意コード実行、自動起動、ネットワーク権限、実機検証は対象外。Releaseタグなし。
 
 ## v0.32.0–0.32.5: AI Control Engine Update（統合）
 
