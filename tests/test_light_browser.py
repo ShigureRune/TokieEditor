@@ -32,12 +32,17 @@ class LightBrowserTests(unittest.TestCase):
                                props={"visible": True}, animation={}, effects={})])
         camera = dict(projection="orthographic", x=0, y=0, z=2000,
                       rotationX=0, rotationY=0, rotationZ=0, zoom=100, fov=45)
-        for item_id, start, bounds in [(3, .5, {"near": 2100}), (4, .75, {"far": 1900})]:
+        keys = [
+            dict(time=0, frame=camera, ease="linear"),
+            dict(time=.125, frame={**camera, "x": 16}, ease="linear"),
+        ]
+        for item_id, start, settings in [(3, .5, {"near": 2100}), (4, .75, {"far": 1900}),
+                                         (5, .25, {"keys": keys})]:
             doc["items"].append(dict(id=item_id, kind="camera", asset=None,
                                      text="Camera", name="Camera", start=start, length=.25,
                                      offset=0, layer=1, fadeIn=0, fadeOut=0,
                                      props={"visible": True}, animation={}, effects={},
-                                     cameraItem={**camera, **bounds}))
+                                     cameraItem={**camera, **settings}))
 
         def route_static(route):
             if not route.request.url.startswith(browser.ORIGIN + "/"):
@@ -62,6 +67,11 @@ class LightBrowserTests(unittest.TestCase):
                 self.assertEqual(page.locator("#tlImage").evaluate("el => el.style.visibility"), "hidden")
                 rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
                 self.assertEqual(rgb.getpixel((32, 32)), (37, 108, 192))
+                self.assertEqual(rgb.getpixel((56, 32)), (37, 108, 192))
+                page.evaluate("TokieOfflineFrames.frameAt(0.375)")
+                rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
+                self.assertEqual(rgb.getpixel((56, 32)), (0, 0, 0))
+                self.assertEqual(rgb.getpixel((32, 32)), (37, 108, 192))
                 for time in (.5, .75):
                     page.evaluate("time => TokieOfflineFrames.frameAt(time)", time)
                     self.assertEqual(page.locator("#tlImage").evaluate("el => el.style.visibility"), "hidden")
@@ -70,6 +80,18 @@ class LightBrowserTests(unittest.TestCase):
                 page.evaluate("TokieOfflineFrames.frameAt(0)")
                 rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
                 self.assertEqual(rgb.getpixel((32, 32)), (0, 0, 0))
+                page.set_viewport_size({"width": 1280, "height": 800})
+                page.evaluate("TokieOfflineFrames.frameAt(0.25)")
+                page.locator('.tlclip.camera[data-id="5"]').focus()
+                x_input = page.locator('[data-camera-item-field="x"]')
+                x_input.fill("12")
+                x_input.press("Tab")
+                rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
+                self.assertEqual(rgb.getpixel((56, 32)), (0, 0, 0))
+                page.locator("#wsUndo").click()
+                page.evaluate("TokieOfflineFrames.frameAt(0.25)")
+                rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
+                self.assertEqual(rgb.getpixel((56, 32)), (37, 108, 192))
             finally:
                 instance.close()
 

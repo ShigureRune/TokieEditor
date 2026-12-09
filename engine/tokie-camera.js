@@ -35,22 +35,26 @@ function frame(v){if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).l
 function frameActive(value){const v=frame(value);return v.x!==0||v.y!==0||v.zoom!==100||v.roll!==0;}
 function frameTransform(value,w,h){const v=frame(value);if(!Number.isFinite(w)||w<=0||!Number.isFinite(h)||h<=0)throw Error("画面サイズが不正です。");return frameActive(v)?"scale("+(v.zoom/100)+") rotate("+(-v.roll)+"deg) translate("+(-v.x/w*100)+"%,"+(-v.y/h*100)+"%)":"none";}
 const keyEasings=Object.freeze(["linear","smooth","hold"]);
-function keyframes(rows){
+function readKeys(rows,readFrame){
  if(!Array.isArray(rows)||rows.length>128)throw Error("カメラキーフレームは128件以内です。");
- let prev=-1;return rows.map(k=>{if(!k||typeof k!=="object"||Array.isArray(k)||Object.keys(k).length!==3||Object.keys(k).some(x=>!["time","frame","ease"].includes(x))||!keyEasings.includes(k.ease))throw Error("キーフレーム形式が不正です。");const time=checked(k.time,"時間",[0,14400]);if(time<=prev)throw Error("時間は重複なしの昇順です。");prev=time;return {time,frame:frame(k.frame),ease:k.ease};});
+ let prev=-1;return rows.map(k=>{if(!k||typeof k!=="object"||Array.isArray(k)||Object.keys(k).length!==3||Object.keys(k).some(x=>!["time","frame","ease"].includes(x))||!keyEasings.includes(k.ease))throw Error("キーフレーム形式が不正です。");const time=checked(k.time,"時間",[0,14400]);if(time<=prev)throw Error("時間は重複なしの昇順です。");prev=time;return {time,frame:readFrame(k.frame),ease:k.ease};});
 }
-function sample(base,keys,time){
+function keyframes(rows){return readKeys(rows,frame);}
+function sampleKeys(base,keys,time,readFrame,ranges){
  if(!Number.isFinite(time))throw Error("カメラ評価時刻が不正です。");
- if(!keys.length)return frame(base);
- if(time<=keys[0].time)return frame(keys[0].frame);
- if(time>=keys.at(-1).time)return frame(keys.at(-1).frame);
+ if(!keys.length)return readFrame(base);
+ if(time<=keys[0].time)return readFrame(keys[0].frame);
+ if(time>=keys.at(-1).time)return readFrame(keys.at(-1).frame);
  let lo=0,hi=keys.length-1;
  while(hi-lo>1){const mid=(lo+hi)>>>1;if(keys[mid].time<=time)lo=mid;else hi=mid;}
- const a=keys[lo],b=keys[hi];if(time===a.time||a.ease==="hold")return frame(a.frame);
+ const a=keys[lo],b=keys[hi];if(time===a.time||a.ease==="hold")return readFrame(a.frame);
  let u=Math.max(0,Math.min(1,(time-a.time)/(b.time-a.time)));
  if(a.ease==="smooth")u=u*u*(3-2*u);
- return Object.fromEntries(Object.keys(frameLimits).map(k=>{const [min,max]=frameLimits[k];return [k,Math.max(min,Math.min(max,a.frame[k]+(b.frame[k]-a.frame[k])*u))];}));
+ const result=readFrame(a.frame);
+ for(const [k,[min,max]] of Object.entries(ranges))result[k]=Math.max(min,Math.min(max,a.frame[k]+(b.frame[k]-a.frame[k])*u));
+ return result;
 }
+function sample(base,keys,time){return sampleKeys(base,keys,time,frame,frameLimits);}
 function putKey(rows,key){const next=keyframes([key])[0];return keyframes([...keyframes(rows).filter(k=>k.time!==next.time),next].sort((a,b)=>a.time-b.time));}
 function defaultView(){return {enabled:false,yaw:0,pitch:0,fov:30};}
 function view(v){
@@ -147,7 +151,7 @@ function scopedCameraCandidates(items,targetLayer,time,isHidden=()=>false){
 }
 const itemLimits=Object.freeze({x:[-10000,10000],y:[-10000,10000],z:[-10000,10000],rotationX:[-360,360],rotationY:[-360,360],rotationZ:[-360,360],zoom:[10,400],fov:[15,90],near:[0.01,100000],far:[0.02,100000]});
 function defaultItem(){return {projection:"orthographic",x:0,y:0,z:2000,rotationX:0,rotationY:0,rotationZ:0,zoom:100,fov:45,near:1,far:10000};}
-function cameraItem(v){
+function itemPose(v){
  if(!v||typeof v!=="object"||Array.isArray(v)||!["orthographic","perspective"].includes(v.projection)||Object.keys(v).some(k=>k!=="projection"&&!Object.hasOwn(itemLimits,k)))throw Error("カメラアイテム設定が不正です。");
  const result={projection:v.projection};
  const defaults={near:1,far:10000};
@@ -158,13 +162,22 @@ function cameraItem(v){
  if(result.near>=result.far)throw Error("Near は Far より小さくしてください。");
  return result;
 }
+function cameraItem(v){
+ if(!v||!Object.hasOwn(v,"keys"))return itemPose(v);
+ const {keys,...pose}=v;
+ return {...itemPose(pose),keys:readKeys(keys,itemPose)};
+}
+function sampleItem(settings,time){
+ const {keys=[],...pose}=settings;
+ return sampleKeys(pose,keys,time,itemPose,itemLimits);
+}
 // Temporary deterministic overlap rule: closest eligible layer, then largest item ID.
 function itemFor(items,targetLayer,time,isHidden){
  return scopedCameraCandidates(items,targetLayer,time,isHidden).sort((a,b)=>a.layer-b.layer||b.id-a.id)[0]||null;
 }
 // Convert camera pose into legacy CSS screen coordinates. Input visual points are still legacy Y-down.
 function itemViewPoint(point,value){
- const p=finitePoint(point),c=cameraItem(value),r=reflectYRotation({x:c.rotationX,y:c.rotationY,z:c.rotationZ}),rad=Math.PI/180;
+ const p=finitePoint(point),c=itemPose(value),r=reflectYRotation({x:c.rotationX,y:c.rotationY,z:c.rotationZ}),rad=Math.PI/180;
  const x=p.x-c.x,y=p.y+c.y,z=p.z-c.z;
  const a=-r.z*rad,b=-r.y*rad,d=-r.x*rad;
  const x1=x*Math.cos(a)-y*Math.sin(a),y1=x*Math.sin(a)+y*Math.cos(a);
@@ -172,7 +185,7 @@ function itemViewPoint(point,value){
  return {x:x2,y:y1*Math.cos(d)-z2*Math.sin(d),distance:-(y1*Math.sin(d)+z2*Math.cos(d))};
 }
 function itemTransform(point,value,ax,ay,width,height){
- const c=cameraItem(value);fixedCamera(width,height);finitePoint(point);
+ const c=itemPose(value);fixedCamera(width,height);finitePoint(point);
  if(![point.rx,point.ry,point.rz,point.scale,ax,ay].every(Number.isFinite))throw Error("素材変形が不正です。");
  const px=n=>n*100/width+"cqw",r=reflectYRotation({x:c.rotationX,y:c.rotationY,z:c.rotationZ}),f=height/(2*Math.tan(c.fov*Math.PI/360));
  return "translate("+(-ax)+"%,"+(-ay)+"%) scale("+c.zoom/100+") "+
@@ -259,6 +272,6 @@ function decodePlanarProject(doc){
  const {planarCoordinates,...rest}=doc;
  return reflectPlanarProject(rest);
 }
-return Object.freeze({encodePlanarProject,decodePlanarProject,worldEditCommand,inspectorValue,legacyPoseToWorld:reflectPose,worldPoseToLegacy:reflectPose,worldItemViewPoint,worldItemTransform,itemLimits,defaultItem,cameraItem,itemFor,itemViewPoint,itemTransform,fixedCamera,fixedProjectPoint,legacyToWorld:reflectY,worldToLegacy:reflectY,legacyRotationToWorld:reflectYRotation,worldRotationToLegacy:reflectYRotation,scopedCameraCandidates,effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
+return Object.freeze({encodePlanarProject,decodePlanarProject,worldEditCommand,inspectorValue,legacyPoseToWorld:reflectPose,worldPoseToLegacy:reflectPose,worldItemViewPoint,worldItemTransform,itemLimits,defaultItem,cameraItem,sampleItem,itemFor,itemViewPoint,itemTransform,fixedCamera,fixedProjectPoint,legacyToWorld:reflectY,worldToLegacy:reflectY,legacyRotationToWorld:reflectYRotation,worldRotationToLegacy:reflectYRotation,scopedCameraCandidates,effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieCamera;

@@ -51,6 +51,19 @@ test("temporary overlap rule chooses nearest eligible layer, then newest ID",()=
  assert.equal(c.itemFor(rows,1,5),null);
  assert.equal(c.itemFor(rows,1,2,l=>l===2).id,3);
 });
+test("camera item keys evaluate clip time with stepped projection and ordered clipping",()=>{
+ const start=c.defaultItem(),end={...start,projection:"perspective",x:100,near:5,far:20};
+ const keys=[{time:1,frame:start,ease:"smooth"},{time:5,frame:end,ease:"linear"}];
+ const settings=c.cameraItem({...start,keys});
+ assert.deepEqual(c.sampleItem(settings,0),start);
+ assert.equal(c.sampleItem(settings,2).x,15.625);
+ assert.equal(c.sampleItem(settings,3).projection,"orthographic");
+ assert.equal(c.sampleItem(settings,3).near,3);
+ assert.equal(c.sampleItem(settings,3).far,5010);
+ assert.deepEqual(c.sampleItem(settings,5),end);
+ assert.throws(()=>c.cameraItem({...start,keys:[keys[1],keys[0]]}));
+ assert.throws(()=>c.cameraItem({...start,keys:[{...keys[0],frame:{...start,keys}}]}));
+});
 
 test("unified world pose adapter preserves legacy rendering and reflects Y, X/Z rotation",()=>{
  const legacy={x:40,y:20,z:100,rx:15,ry:25,rz:-30,scale:1.25};
@@ -197,7 +210,7 @@ test("camera inspector auto-applies without storing draft values in snapshots",(
  assert.ok(html.includes('input.addEventListener("input",()=>cameraItemAutoChange(false))'));
  assert.ok(html.includes('input.addEventListener("change",()=>cameraItemAutoChange(true))'));
  assert.ok(html.includes('cameraItemPreview={clip:c,value:next}'));
- assert.ok(html.includes('cameraItemPreview=null;const before=beginNormalHistory();c.cameraItem=next'));
+ assert.ok(html.includes('cameraItemPreview=null;const before=beginNormalHistory();c.cameraItem=value'));
  assert.equal(html.split('scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem()').length-1,5);
  assert.ok(html.includes('function cameraItemSettings(c){return TokieCamera.cameraItem(c.cameraItem);}'));
 });

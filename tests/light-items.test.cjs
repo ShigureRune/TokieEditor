@@ -136,7 +136,9 @@ test("copy and preset light targets follow new item IDs without accidental exter
  assert.equal(item.props.targetIds,"3,7,12");assert.deepEqual(preset.keys,item.keys);
  assert.equal(l.remapTargets(item,new Map(),false).props.targetIds,"");
  const h=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
- assert.equal(h.split('const media=["video","audio","light"].includes(c.kind),limit=c.kind==="light"?1e7:').length,3);
+ assert.equal(h.split("const {media,limit}=clipTrimMedia(c);").length,3);
+ const trim=new Function(h.slice(h.indexOf("function clipTrimMedia("),h.indexOf("function add(kind"))+"return clipTrimMedia;")();
+ assert.deepEqual(trim({kind:"light"}),{media:true,limit:1e7});
  assert.ok(h.includes("TokieLights.remapTargets(lightSettings(c),itemIds,true)"));
  assert.ok(h.includes("TokieLights.remapTargets(lightSettings(c),itemIds,false)"));
 });
