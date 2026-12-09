@@ -618,7 +618,7 @@ const particleGroup=document.createElement("details");particleGroup.className="i
 const particleLabels={count:"粒子数",speed:"落下速度 px/s（負で上昇）",wind:"風 px/s",size:"サイズ px",opacity:"粒子の不透明度 %",turbulence:"揺らぎ px",seed:"乱数シード",density:"霧の濃さ %",softness:"柔らかさ %",spread:"拡散幅 px",sourceX:"発生源 X %",sourceY:"発生源 Y %",lifetime:"寿命 秒",spin:"回転速度 °/s",flutter:"ひらひら %",glow:"発光 %",blinkHz:"点滅 Hz",roam:"移動範囲 px",loop:"ループ（0=単発 / 1=連続）",gravity:"重力 px/s²（負で上昇）",depth:"Z方向の飛散 px",crackTime:"ヒビ先行時間 %",shape:"破片形状（0=不規則 / 1=直角）",sourceWidth:"粒子化範囲の幅 px",sourceHeight:"粒子化範囲の高さ px",direction:"進行方向（0=上から / 1=下から / 2=左から / 3=右から / 4=ランダム）",stagger:"発生時間差 %",flameHeight:"炎の高さ px",flameIntensity:"炎の強さ %",emberAmount:"火の粉の割合 %",applyBelow:"適用範囲（1=下位全体 / 0=演出のみ）"};
 particleGroup.innerHTML='<summary>エフェクト詳細設定</summary><div class="ipGrid"><label class="ipField ipWide">種類<select id="particleType">'+[["環境","environment"],["演出","effect"],["砕け散り","shatter"],["粒子化","dissolve"],["旧互換","legacy"]].map(([label,category])=>'<optgroup label="'+label+'">'+Object.entries(EnvironmentParticles.names).filter(([k])=>EnvironmentParticles.particleCategory(k)===category).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join("")+'</optgroup>').join("")+'</select></label>'+Object.entries(EnvironmentParticles.allLimits).map(([k,[lo,hi,step]])=>'<label class="ipField">'+particleLabels[k]+'<input type="number" id="particle_'+k+'" min="'+lo+'" max="'+hi+'" step="'+step+'"></label>').join("")+'<label class="ipField">色<input type="color" id="particleColor"></label><label class="ipField" id="particleFlameRow">炎の色<input type="color" id="particleFlameColor"></label><button type="button" id="particleApply" class="ipWide">エフェクト設定を適用</button><button type="button" id="particleReset" class="ipWide">プリセットに戻す</button><div id="particleStatus" class="ipHint ipWide"></div></div>';effectGroup.after(particleGroup);
 const lightGroup=document.createElement("details");lightGroup.className="ipGroup";lightGroup.open=true;lightGroup.hidden=true;
-lightGroup.innerHTML='<summary>光源設定</summary><div class="ipGrid"><label class="ipField ipWide">光源タイプ<select id="lightType"></select></label><div id="lightFields" class="ipGrid ipWide"></div><button id="lightApply" type="button" class="ipWide">光源設定を適用</button><label class="ipField">キー対象<select id="lightKeyField"></select></label><label class="ipField">補間<select id="lightKeyEase"><option value="linear">直線</option><option value="smooth">滑らか</option><option value="hold">保持</option></select></label><button id="lightKeyAdd" type="button" class="ipWide">◆ 現在位置にキー追加（上の入力値）</button><label class="ipField ipWide">登録済みキー<select id="lightKeyList"></select></label><button id="lightKeyDelete" type="button">選択キー削除</button><button id="lightKeyLoad" type="button">現在の評価値を入力欄へ</button><div id="lightStatus" class="ipHint ipWide" role="status">画面合成 / 個別照射（中心点の3D距離・最大16光源・64素材／影・マテリアル未対応）</div></div>';particleGroup.after(lightGroup);
+lightGroup.innerHTML='<summary>光源設定</summary><div class="ipGrid"><label class="ipField ipWide">光源タイプ<select id="lightType"></select></label><div id="lightFields" class="ipGrid ipWide"></div><button id="lightApply" type="button" class="ipWide">光源設定を適用</button><label class="ipField">キー対象<select id="lightKeyField"></select></label><label class="ipField">補間<select id="lightKeyEase"><option value="linear">直線</option><option value="smooth">滑らか</option><option value="hold">保持</option></select></label><button id="lightKeyAdd" type="button" class="ipWide">◆ 現在位置にキー追加（上の入力値）</button><label class="ipField ipWide">登録済みキー<select id="lightKeyList"></select></label><button id="lightKeyDelete" type="button">選択キー削除</button><button id="lightKeyLoad" type="button">現在の評価値を入力欄へ</button><div id="lightStatus" class="ipHint ipWide" role="status">画面合成 / 個別照射（中心点の3D距離・最大16光源・64素材／落ち影は個別照射のみ）</div></div>';particleGroup.after(lightGroup);
 for(const [type,label] of Object.entries(TokieLights.types))by("lightType").append(new Option(label,type));
 function lightSettings(c){return TokieLights.create(c.light.lightType,c.light.props,c.light.keys||[]);}
 function lightControls(item){
@@ -634,7 +634,7 @@ function lightControls(item){
  const mode=host.querySelector('[data-light-prop="targetMode"]'),ids=host.querySelector('[data-light-prop="targetIds"]');const toggle=()=>{ids.parentElement.hidden=mode.value!=="selected";};mode.onchange=toggle;toggle();
 }
 function lightDraft(type){const values={};for(const input of by("lightFields").querySelectorAll("[data-light-prop]")){const rule=TokieLights.schema(type)[input.dataset.lightProp];if(rule)values[input.dataset.lightProp]=rule.kind==="boolean"?input.checked:rule.kind==="number"?(input.value.trim()===""?NaN:Number(input.value)):input.value;}return TokieLights.create(type,values);}
-function lightRefresh(c){lightGroup.hidden=c.kind!=="light";if(!lightGroup.hidden){lightControls(lightSettings(c));lightKeyControls(c);by("lightStatus").textContent="画面合成 / 個別照射（中心点の3D距離・最大16光源・64素材／影・マテリアル未対応）";}}
+function lightRefresh(c){lightGroup.hidden=c.kind!=="light";if(!lightGroup.hidden){lightControls(lightSettings(c));lightKeyControls(c);by("lightStatus").textContent="画面合成 / 個別照射（中心点の3D距離・最大16光源・64素材／落ち影は個別照射のみ）";}}
 by("lightType").onchange=()=>{const c=find();if(c?.kind!=="light")return;try{lightControls(TokieLights.switchType(lightSettings(c),by("lightType").value));lightKeyControls(c);}catch(e){by("lightStatus").textContent=e.message;}};
 by("lightApply").onclick=()=>{const c=find();if(c?.kind!=="light"||layerClipLocked(c)||groupSelection.size>1)return;try{const draft=lightDraft(by("lightType").value),next=TokieLights.create(draft.lightType,draft.props,TokieLights.switchType(lightSettings(c),draft.lightType).keys||[]),old=TokieLights.types[c.light.lightType],before=beginNormalHistory();stopClock();c.light=next;if(c.text===old)c.text=TokieLights.types[next.lightType];if(c.name===old)c.name=TokieLights.types[next.lightType];finishNormalHistory(before,"光源設定変更");render();show();by("lightStatus").textContent="光源設定を適用しました";}catch(e){by("lightStatus").textContent=e.message;}};
 function lightKeyControls(c){
@@ -652,7 +652,7 @@ by("lightKeyAdd").onclick=()=>{const c=find();try{if(c?.kind!=="light"||by("ligh
 by("lightKeyDelete").onclick=()=>{const c=find();try{const k=c?.light?.keys?.[Number(by("lightKeyList").value)];if(!k)throw Error("キーを選択してください。");commitLight(c,TokieLights.removeKey(lightSettings(c),k.field,k.time),"光源キー削除");}catch(e){by("lightStatus").textContent=e.message;}};
 by("lightKeyLoad").onclick=()=>{const c=find();try{lightControls(TokieLights.sample(lightSettings(c),lightSourceTime(c)));}catch(e){by("lightStatus").textContent=e.message;}};
 const materialGroup=document.createElement("details");materialGroup.className="ipGroup";materialGroup.open=true;materialGroup.hidden=true;
-materialGroup.innerHTML='<summary>マテリアル設定</summary><div class="ipGrid"><label class="ipField ipWide">プリセット<select id="materialPreset"></select></label><div id="materialFields" class="ipGrid ipWide"></div><button id="materialApply" type="button" class="ipWide">材質を適用</button><button id="materialRemove" type="button" class="ipWide">材質を解除</button><div id="materialStatus" class="ipHint ipWide" role="status">平面の近似材質。実反射・屈折・影は未対応。</div></div>';lightGroup.after(materialGroup);
+materialGroup.innerHTML='<summary>マテリアル設定</summary><div class="ipGrid"><label class="ipField ipWide">プリセット<select id="materialPreset"></select></label><div id="materialFields" class="ipGrid ipWide"></div><button id="materialApply" type="button" class="ipWide">材質を適用</button><button id="materialRemove" type="button" class="ipWide">材質を解除</button><div id="materialStatus" class="ipHint ipWide" role="status">平面の近似材質。落ち影は個別照射の光源側と素材側で有効化。鏡像は素材自身の上下反転（Chromium向け）。実反射・屈折・遮蔽は未対応。</div></div>';lightGroup.after(materialGroup);
 for(const [key,label] of Object.entries(TokieMaterials.names))by("materialPreset").append(new Option(label,key));
 function materialControls(p){
  const host=by("materialFields");host.replaceChildren();
@@ -668,7 +668,7 @@ function materialRefresh(c){
  materialGroup.hidden=!!ymDocument||!TokieMaterials.supported(c.kind)||c.ymType==="VoiceItem";
  if(materialGroup.hidden)return;
  by("materialPreset").value=c.material?"custom":"matte";materialControls(c.material?TokieMaterials.normalize(c.material):TokieMaterials.preset("matte"));
- by("materialRemove").disabled=!c.material;by("materialStatus").textContent=c.material?"材質設定あり（近似表現）":"材質未設定（従来描画）";
+ by("materialRemove").disabled=!c.material;by("materialStatus").textContent=c.material?"材質設定あり（近似表現・落ち影は光源側も有効化）":"材質未設定（従来描画）";
 }
 function commitMaterial(c,next){
  if(!c||!TokieMaterials.supported(c.kind)||c.ymType==="VoiceItem"||ymDocument||layerClipLocked(c)||nativeBusy||presetBusy||mediaLoading||pauseBusy||dragging)throw Error("材質を編集できません。");
@@ -844,7 +844,7 @@ function applyLook(el,c){
  const extra=workspaceVisual(c.workspaceEffects,Math.max(0,position-c.start));
  const groupLook=GroupCore.transform(c,{x:evaluated(c,"x")+extra.dx,y:evaluated(c,"y")+extra.dy,scale:evaluated(c,"scale"),rotation:evaluated(c,"rotation"),opacity:evaluated(c,"opacity")});
  const burn=c.workspaceEffects?.burn;el.style.clipPath=burn&&EnvironmentParticles.burnSourceHidden(burnClipConfig(burn))?EnvironmentParticles.burnClip(Math.max(0,position-c.start),burn.duration,burn.seed,burn.stagger):"none";
- el.style.left=(50+groupLook.x*100/projectWidth)+"%";el.style.top=(50+groupLook.y*100/projectHeight)+"%";el.style.filter=TokieVisualFilters.css(c.workspaceEffects,projectWidth);applyObjectLight(el,c,groupLook);
+ el.style.left=(50+groupLook.x*100/projectWidth)+"%";el.style.top=(50+groupLook.y*100/projectHeight)+"%";el.style.filter=TokieVisualFilters.css(c.workspaceEffects,projectWidth);applyObjectLight(el,c,groupLook);applyMaterialExtras(el,c,groupLook);
  el.style.transformOrigin=ax+"% "+ay+"%";
  let cameraHidden=false;
  if(cameraView.enabled&&supportedSpatial(c)){
@@ -1276,6 +1276,19 @@ function applyObjectLight(el,c,look){
  }
  f.channels.forEach((n,i)=>{n.setAttribute("slope",String(response.slope[i]));n.setAttribute("intercept",String(response.intercept[i]));});
  const base=el.style.filter;el.style.filter=(base&&base!=="none"?base+" ":"")+"url(#"+f.filter.id+")";
+}
+function applyMaterialExtras(el,c,look){
+ // Reset recycled image/video elements, including when switching to an unconfigured item.
+ el.style.removeProperty("-webkit-box-reflect");
+ if(!c.material||!objectLightTargets.has(c.id))return;
+ const p=c.material,unit=100/projectWidth;
+ if(p.castShadow&&p.receiveLight){
+  const point={x:look.x,y:look.y,z:evaluated(c,"z")};
+  const shadow=TokieLightRender.localShadow(TokieLightRender.shadowFor(objectLightRows,c.id,point),look.rotation,look.scale);
+  if(shadow){const base=el.style.filter;el.style.filter=(base&&base!=="none"?base+" ":"")+"drop-shadow("+(shadow.x*unit)+"cqw "+(shadow.y*unit)+"cqw "+(shadow.blur*unit)+"cqw rgba(0,0,0,"+shadow.alpha+"))";}
+ }
+ const mirror=TokieMaterials.reflection(p);
+ if(mirror)el.style.setProperty("-webkit-box-reflect","below "+(mirror.gap*unit)+"cqw linear-gradient(to bottom, rgba(0,0,0,"+mirror.farOpacity+"), rgba(0,0,0,"+mirror.opacity+"))");
 }
 function drawLights(active){
  const lights=active.filter(c=>c.kind==="light"&&!readLayerSettings(c.layer).hidden).map(c=>{
