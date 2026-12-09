@@ -3744,7 +3744,7 @@ by("presetInsert").onclick=()=>presetTask(async()=>{
   pd.close();presetStatus("選択字幕へ適用しました。");return;
  }
  const state=await hydratePreset(r);let plan;
- try{if([...assets.values(),...state.assets].reduce((n,a)=>n+(a.psd?.pixels||0),0)>48000000)throw Error("PSD総画素数上限");plan=PresetCore.insertPlan(state,clips,{mode,position,layerCount,nextId:id,fps,maxTime});}catch(e){for(const a of state.assets)URL.revokeObjectURL(a.url);throw e;}
+ try{if([...assets.values(),...state.assets].reduce((n,a)=>n+(a.psd?.pixels||0),0)>48000000)throw Error("PSD総画素数上限");plan=PresetCore.insertPlan(state,clips,{mode,position,layerCount,nextId:id,fps,maxTime});const itemIds=new Map(state.items.map((c,i)=>[c.id,plan.items[i].id]));for(const c of plan.items)if(c.kind==="light")c.light=TokieLights.remapTargets(lightSettings(c),itemIds,false);}catch(e){for(const a of state.assets)URL.revokeObjectURL(a.url);throw e;}
  if((plan.shift&&clips.some(layerClipLocked))||plan.items.some(c=>layerLocked(c.layer))){for(const a of state.assets)URL.revokeObjectURL(a.url);throw Error("ロック中のレイヤーまたはグループがあるため挿入できません。");}
  const beforeIds=clips.map(c=>c.id),before=plan.shift?clips.map(clip=>({clip,state:snapshotCodeClip(clip)})):[],beforeLayerCount=layerCount,beforeSelected=selected,beforeLayer=layer;
  stopClock();groupSelection.clear();groupFocus=null;for(const a of plan.assets)assets.set(a.id,a);for(const c of clips)c.start+=plan.shift;
