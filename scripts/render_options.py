@@ -31,3 +31,44 @@ def add_cli_options(parser):
     parser.add_argument("--quality",choices=QUALITIES,default="standard")
     parser.add_argument("--start",type=float,help="output start seconds")
     parser.add_argument("--end",type=float,help="output end seconds (exclusive)")
+
+
+# Optional camera fields must match the native JavaScript schema before rendering.
+CAMERA_FIELDS=("camera","cameraKeys","cameraView")
+_CAMERA_FRAME={"x":(-3840,3840),"y":(-2160,2160),"zoom":(10,400),"roll":(-180,180)}
+def _camera_number(value,limits,label):
+    if type(value) not in (int,float) or not limits[0]<=value<=limits[1] or not math.isfinite(value):
+        raise ValueError("invalid camera "+label)
+    return value
+
+def _camera_object(value,fields,label):
+    if not isinstance(value,dict) or set(value)!=set(fields):
+        raise ValueError("invalid camera "+label)
+
+def _camera_frame(value):
+    _camera_object(value,_CAMERA_FRAME,"frame")
+    for key,limits in _CAMERA_FRAME.items():
+        _camera_number(value[key],limits,key)
+
+def validate_camera_fields(doc):
+    if "camera" in doc:
+        _camera_frame(doc["camera"])
+    if "cameraKeys" in doc:
+        keys=doc["cameraKeys"]
+        if not isinstance(keys,list) or len(keys)>128:
+            raise ValueError("invalid camera keyframes")
+        previous=-1
+        for key in keys:
+            _camera_object(key,("time","frame","ease"),"keyframe")
+            time=_camera_number(key["time"],(0,14400),"time")
+            if time<=previous or key["ease"] not in ("linear","smooth","hold"):
+                raise ValueError("invalid camera keyframe order or easing")
+            _camera_frame(key["frame"])
+            previous=time
+    if "cameraView" in doc:
+        v=doc["cameraView"]
+        _camera_object(v,("enabled","yaw","pitch","fov"),"view")
+        if type(v["enabled"]) is not bool:
+            raise ValueError("invalid camera enabled")
+        for key,limits in (("yaw",(-30,30)),("pitch",(-30,30)),("fov",(15,90))):
+            _camera_number(v[key],limits,key)

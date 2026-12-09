@@ -17,8 +17,8 @@ function preset(name){
  }
 }
 function reset(){return {props:Object.fromEntries(axes.map(k=>[k,0])),animation:Object.fromEntries(axes.map(k=>[k,null]))};}
-function depthRows(items,useDepth,getZ){
- return items.map(c=>{const raw=useDepth?getZ(c):0;if(!Number.isFinite(raw))throw Error("奥行き値が不正です。");return {id:c.id,layer:c.layer,z:Math.max(-4000,Math.min(1000,raw))};}).sort((a,b)=>a.z-b.z||a.layer-b.layer||a.id-b.id);
+function depthRows(items,useDepth,getZ,clamp=true){
+ return items.map(c=>{const raw=useDepth?getZ(c):0;if(!Number.isFinite(raw))throw Error("奥行き値が不正です。");return {id:c.id,layer:c.layer,z:clamp?Math.max(-4000,Math.min(1000,raw)):raw};}).sort((a,b)=>a.z-b.z||a.layer-b.layer||a.id-b.id);
 }
 return Object.freeze({axes,names,preset,reset,depthRows});
 })();

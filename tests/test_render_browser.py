@@ -16,6 +16,21 @@ class BrowserTests(unittest.TestCase):
             self.assertEqual(b.media_paths(doc,d)[1],d/"img.png")
             doc["assets"][0]["name"]="../img.png"
             with self.assertRaises(ValueError):b.media_paths(doc,d)
+    def test_camera_audio_projection_preserves_source_document(self):
+        with tempfile.TemporaryDirectory() as t:
+            d=Path(t)
+            frame={"x":0,"y":0,"zoom":100,"roll":0}
+            doc={"schema":"tokie-project/1","width":160,"height":90,"fps":10,"assets":[],
+                 "items":[{"id":1,"kind":"particle","start":0,"length":1,"layer":0,"props":{"visible":True},"animation":{},"effects":{}}],
+                 "camera":frame,"cameraKeys":[{"time":0,"frame":frame,"ease":"linear"}],
+                 "cameraView":{"enabled":True,"yaw":0,"pitch":0,"fov":45}}
+            import copy
+            original=copy.deepcopy(doc)
+            b.validate_camera_fields(doc)
+            self.assertEqual(b.audio_project(doc,d,d,10)[3],1)
+            self.assertEqual(doc,original)
+            doc["cameraView"]["fov"]=0
+            with self.assertRaises(ValueError):b.validate_camera_fields(doc)
     def test_particle_audio_projection(self):
         with tempfile.TemporaryDirectory() as t:
             d=Path(t)
