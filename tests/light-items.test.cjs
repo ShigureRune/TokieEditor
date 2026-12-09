@@ -36,3 +36,39 @@ test("timeline and project hooks connect independent light items",()=>{
  for(const marker of ['engine/tokie-lights.js','id="tlLight"','add("light",TokieLights.types.point,null','lightDraft(by("lightType").value)','state.light=lightSettings(c)','c.light=lightSettings(state)','d.light=lightSettings(c)','nativeObject(c.light,["lightType","props"],"light")','{light:lightSettings(c)}','["tlLight","光源アイテム"]','["light",[lightGroup]]'])assert.ok(h.includes(marker),marker);
  for(const m of h.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi))if(!/\bsrc\s*=/.test(m[1])&&!/\btype\s*=\s*["'](?:application\/json|module)/i.test(m[1]))assert.doesNotThrow(()=>new Function(m[2]));
 });
+
+const render=require("../engine/tokie-light-render.js");
+function fakeCanvas(){
+ const calls=[],ctx={calls,save(){calls.push("save");},restore(){calls.push("restore");}};
+ for(const k of ["clearRect","fillRect","beginPath","moveTo","arc","closePath","clip","translate","rotate","scale"])ctx[k]=(...v)=>calls.push([k,...v]);
+ for(const k of ["createRadialGradient","createLinearGradient"])ctx[k]=(...v)=>{calls.push([k,...v]);return {addColorStop:(...a)=>calls.push(["stop",...a])};};
+ return ctx;
+}
+test("all six light types produce bounded drawing commands",()=>{
+ for(const type of Object.keys(l.types)){
+  const ctx=fakeCanvas();render.draw(ctx,[{item:l.create(type),time:1}],960,540,1920);
+  assert.ok(ctx.calls.some(x=>Array.isArray(x)&&x[0]==="fillRect"),type);
+  assert.equal(ctx.calls.filter(x=>x==="save").length,ctx.calls.filter(x=>x==="restore").length);
+  assert.equal(ctx.calls.some(x=>Array.isArray(x)&&x.some(v=>typeof v==="number"&&!Number.isFinite(v))),false);
+ }
+});
+test("disabled and zero-strength lights do not draw; brightness is monotonic",()=>{
+ const ctx=fakeCanvas();render.draw(ctx,[{item:l.create("point",{enabled:false}),time:0},{item:l.create("ambient",{intensity:0}),time:0}],960,540,1920);
+ assert.equal(ctx.calls.some(x=>Array.isArray(x)&&x[0]==="fillRect"),false);
+ assert.equal(render.strength(0),0);assert.ok(render.strength(100)>render.strength(50));
+});
+test("mirror ball is deterministic, changes with time, and honors the dot budget",()=>{
+ const item=l.create("mirrorBall",{dotCount:512,spinSpeed:30,colorMode:"rainbow"});
+ const a=fakeCanvas(),b=fakeCanvas(),c=fakeCanvas();
+ assert.equal(render.drawOne(a,item,1,960,540,.5,8),8);
+ render.drawOne(b,item,1,960,540,.5,8);render.drawOne(c,item,2,960,540,.5,8);
+ assert.deepEqual(a.calls,b.calls);assert.notDeepEqual(a.calls,c.calls);
+ const many=fakeCanvas();render.draw(many,Array.from({length:20},()=>({item,time:0})),960,540,1920);
+ assert.equal(many.calls.filter(x=>Array.isArray(x)&&x[0]==="createRadialGradient").length,1024);
+});
+test("renderer connected to preview and browser export",()=>{
+ const fs=require("node:fs"),path=require("node:path"),h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+ assert.ok(h.includes("TokieLightRender.draw(ctx,lights,w,h,projectWidth)"));
+ assert.ok(h.includes("drawLights(active);"));assert.ok(h.includes("mix-blend-mode:screen"));
+ assert.ok(fs.readFileSync(path.join(__dirname,"../scripts/render_browser.py"),"utf8").includes('c.pop("light",None)'));
+});
