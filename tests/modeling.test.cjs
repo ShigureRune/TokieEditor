@@ -1,9 +1,10 @@
 const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
 const M=require("../engine/tokie-modeling.js");
-test("all six modeling primitives use fixed geometry and valid independent defaults",()=>{
- const names=["BoxGeometry","SphereGeometry","CylinderGeometry","ConeGeometry","PlaneGeometry","TorusGeometry"],T=Object.fromEntries(names.map(n=>[n,class{constructor(...args){this.kind=n;this.args=args;}}]));
- assert.equal(M.shapes.length,6);
+test("all seven modeling primitives use fixed geometry and valid independent defaults",()=>{
+ const names=["BoxGeometry","SphereGeometry","CylinderGeometry","ConeGeometry","PlaneGeometry","TorusGeometry","BoxGeometry"],T=Object.fromEntries(names.map(n=>[n,class{constructor(...args){this.kind=n;this.args=args;}}]));
+ assert.equal(M.shapes.length,7);
  for(let i=0;i<M.shapes.length;i++){const row=M.fresh(M.shapes[i],i+1);assert.deepEqual(row.scale,[1,1,1]);assert.equal(M.geometry(T,row.shape).kind,names[i]);}
+ const glass=M.fresh("glassBlock",8);assert.equal(glass.roughness,.04);assert.equal(glass.color,"#c8ecff");assert.match(glass.name,/ガラスブロック/);
  const a=M.fresh("cube",1),b=M.fresh("cube",2);a.position[0]=5;assert.equal(b.position[0],0);
 });
 test("editable source round trips and rejects invalid transforms, materials and duplicate IDs",()=>{

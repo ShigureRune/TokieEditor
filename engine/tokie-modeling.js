@@ -1,7 +1,7 @@
 /* Primitive modeling workspace. Model data is independent of the timeline. */
 (function(root){
 "use strict";
-const shapes=Object.freeze(["cube","sphere","cylinder","cone","plane","torus"]);
+const shapes=Object.freeze(["cube","sphere","cylinder","cone","plane","torus","glassBlock"]);
 const axes=["x","y","z"],limit=128;
 function number(v,min,max,name){if(typeof v!=="number"||!Number.isFinite(v)||v<min||v>max)throw Error(name+" の値が範囲外です。");return v;}
 function normalize(row){
@@ -19,7 +19,7 @@ function decode(data){
  if(!data||data.schema!=="tokie-model/1"||!Array.isArray(data.objects)||data.objects.length>limit)throw Error("モデリングデータが不正です。");
  const rows=data.objects.map(normalize);if(new Set(rows.map(r=>r.id)).size!==rows.length)throw Error("IDが重複しています。");return rows;
 }
-function fresh(shape,id){return normalize({id,shape,name:shape+" "+id,color:"#b5b9c2",position:[0,0,0],rotation:[0,0,0],scale:[1,1,1],roughness:.65,metalness:0,emission:0});}
+function fresh(shape,id){const glass=shape==="glassBlock";return normalize({id,shape,name:(glass?"ガラスブロック ":shape+" ")+id,color:glass?"#c8ecff":"#b5b9c2",position:[0,0,0],rotation:[0,0,0],scale:[1,1,1],roughness:glass ? .04 : .65,metalness:0,emission:0});}
 function geometry(T,shape){
  switch(shape){
  case "cube":return new T.BoxGeometry(1,1,1);
@@ -28,19 +28,21 @@ function geometry(T,shape){
  case "cone":return new T.ConeGeometry(.5,1,32);
  case "plane":return new T.PlaneGeometry(1,1);
  case "torus":return new T.TorusGeometry(.35,.15,16,32);
+ case "glassBlock":return new T.BoxGeometry(1,1,1);
  default:throw Error("未対応の形状");
  }
 }
 function setup({dialog,open,close,host,status,canOpen,onCapture}){
  const q=id=>dialog.querySelector("#"+id),list=q("modelingObjects"),shape=q("modelingShape"),fields=q("modelingFields");
  const add=q("modelingAdd"),copy=q("modelingCopy"),remove=q("modelingRemove"),apply=q("modelingApply"),reset=q("modelingReset"),save=q("modelingSave"),load=q("modelingLoad"),glb=q("modelingGLB"),png=q("modelingPNG");
+ if(![...shape.options].some(o=>o.value==="glassBlock"))shape.add(new Option("デバッグ用ガラスブロック","glassBlock"));
  let rows=[],selected=null,next=1,s=null,epoch=0,busy=false;
  const msg=t=>status.textContent=t,current=()=>rows.find(r=>r.id===selected);
  function setButtons(){const ready=!!s&&!busy,has=!!current();for(const b of [copy,remove,apply])b.disabled=!ready||!has;add.disabled=!ready||rows.length>=limit;for(const b of [save,glb,png])b.disabled=!ready||!rows.length;load.disabled=!ready;reset.disabled=!ready;fields.disabled=!ready||!has;list.disabled=!ready;}
  function fill(){list.replaceChildren(...rows.map(r=>new Option(r.name,String(r.id))));list.value=selected===null?"":String(selected);const r=current();if(r){for(const k of ["name","color","roughness","metalness","emission"])q("modeling-"+k).value=r[k];for(const k of ["position","rotation","scale"])axes.forEach((a,i)=>q("modeling-"+k+"-"+a).value=r[k][i]);}setButtons();}
  function disposeMeshes(group){for(const o of [...group.children]){group.remove(o);o.geometry?.dispose();o.material?.dispose();}}
  function rebuild(){if(!s)return;const {T,group,box}=s;box.visible=false;disposeMeshes(group);
-  for(const r of rows){const mesh=new T.Mesh(geometry(T,r.shape),new T.MeshStandardMaterial({color:r.color,roughness:r.roughness,metalness:r.metalness,emissive:r.color,emissiveIntensity:r.emission,side:r.shape==="plane"?T.DoubleSide:T.FrontSide}));mesh.name=r.name;mesh.position.fromArray(r.position);mesh.rotation.set(...r.rotation.map(T.MathUtils.degToRad));mesh.scale.fromArray(r.scale);group.add(mesh);if(r.id===selected){box.setFromObject(mesh);box.visible=true;}}
+  for(const r of rows){const material=r.shape==="glassBlock"?new T.MeshPhysicalMaterial({color:r.color,roughness:r.roughness,metalness:r.metalness,transmission:.96,ior:1.5,thickness:.65,clearcoat:1,clearcoatRoughness:.04,transparent:true,depthWrite:false}):new T.MeshStandardMaterial({color:r.color,roughness:r.roughness,metalness:r.metalness,emissive:r.color,emissiveIntensity:r.emission,side:r.shape==="plane"?T.DoubleSide:T.FrontSide});const mesh=new T.Mesh(geometry(T,r.shape),material);mesh.name=r.name;mesh.position.fromArray(r.position);mesh.rotation.set(...r.rotation.map(T.MathUtils.degToRad));mesh.scale.fromArray(r.scale);group.add(mesh);if(r.id===selected){box.setFromObject(mesh);box.visible=true;}}
   fill();
  }
  function release(){epoch++;busy=false;if(s){s.renderer.setAnimationLoop(null);s.controls.dispose();disposeMeshes(s.group);s.box.geometry.dispose();s.box.material.dispose();s.grid.geometry.dispose();s.grid.material.dispose();s.renderer.dispose();s.renderer.forceContextLoss();s=null;}host.replaceChildren();setButtons();}
