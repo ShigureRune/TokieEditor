@@ -307,6 +307,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script type="importmap">{"imports":{"three":"./engine/vendor/three-r170/build/three.module.min.js","three/addons/":"./engine/vendor/three-r170/examples/jsm/"}}</script>
 <script src="engine/renderer/core.js"></script>
 <script src="engine/renderer/scene.js"></script>
+<script src="engine/renderer/lighting.js"></script>
 <script src="engine/tokie-model-preview.js"></script>
 <script src="engine/tokie-modeling.js"></script>
 <script src="engine/tokie-camera.js?rev=0.34.7"></script>
@@ -1536,13 +1537,14 @@ function drawLights(active){
   const time=Math.max(0,position-c.start)+(c.offset||0),local=position-c.start,item=TokieLights.sample(!offlinePreview&&lightPreview?.clip===c?lightPreview.value:lightSettings(c),time);
   const fade=Math.min(1,c.fadeIn>0?local/c.fadeIn:1,c.fadeOut>0?(c.length-local)/c.fadeOut:1);
   item.props.intensity*=Math.max(0,fade);
-  return {item,layer:c.layer,time:item.lightType==="mirrorBall"?time:0};
+  return {id:c.id,item,layer:c.layer,time:item.lightType==="mirrorBall"?time:0};
  }).filter(v=>v.item.props.enabled&&v.item.props.intensity>0).slice(0,16);
- prepareObjectLights(lights,active);drawLightEmitters(lights);
+ prepareObjectLights(lights,active);
 }
-function drawLightEmitters(rows){
+function lightHasEmitter({item:{props:p}}){return p.emitterVisible&&p.emitterStrength>0;}
+function drawLightEmitters(rows,drawn){
  if(!initialOrthographic||ymDocument){emitterCanvas?.remove();emitterCanvas=null;return;}
- const sources=rows.filter(row=>["point","spot","area","mirrorBall"].includes(row.item.lightType));
+ const sources=rows.filter(row=>lightHasEmitter(row)&&!drawn.has(row.id));
  if(!sources.length){emitterCanvas?.remove();emitterCanvas=null;return;}
  if(!emitterCanvas){emitterCanvas=document.createElement("canvas");emitterCanvas.setAttribute("aria-hidden","true");emitterCanvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1000";overlay.append(emitterCanvas);}
  const ratio=Math.min(1,1280/projectWidth,1280/projectHeight),w=Math.max(1,Math.round(projectWidth*ratio)),h=Math.max(1,Math.round(projectHeight*ratio));
@@ -1551,7 +1553,7 @@ function drawLightEmitters(rows){
  for(const row of sources){
   const p=row.item.props,camera=TokieCamera.itemFor(clips,row.layer,position,l=>readLayerSettings(l).hidden),rig=camera?cameraRenderSettings(camera):TokieCamera.defaultItem();
   const q=TokieCamera.itemViewPoint({x:p.x,y:p.y,z:p.z},rig),projected=TokieLightRender.emitterProjection(q,rig,projectWidth,projectHeight);if(!projected)continue;
-  const x=projected.x*ratio,y=projected.y*ratio,a=TokieLightRender.strength(p.intensity),r=Math.max(2,Math.min(28,12*projected.scale*ratio));
+  const x=projected.x*ratio,y=projected.y*ratio,a=TokieLightRender.strength(p.intensity)*p.emitterStrength/100,r=Math.max(1,p.emitterSize/2*projected.scale*ratio);
   if(x<-r||y<-r||x>w+r||y>h+r)continue;
   const g=ctx.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,p.color);g.addColorStop(.18,p.color+"cc");g.addColorStop(1,p.color+"00");ctx.globalAlpha=a;ctx.fillStyle=g;ctx.fillRect(x-r,y-r,2*r,2*r);
  }
@@ -1732,6 +1734,12 @@ function drawModels(active,order){
    const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem();
    rows.push({id:c.id,kind:"canvas",source:node.canvas,sourceSize:node.planeSize,sourceKey:JSON.stringify([node.planeSize,node.canvas.width,node.canvas.height]),sourceRevision:node.planeRevision,pose,rig,opacity:1,lights:[],order:order.get(c.id)});
   }
+  for(const row of objectLightRows.filter(lightHasEmitter)){
+   const p=row.item.props,camera=TokieCamera.itemFor(clips,row.layer,position,l=>readLayerSettings(l).hidden),rig=camera?cameraRenderSettings(camera):TokieCamera.defaultItem();
+   const pose=TokieCamera.legacyPoseToWorld({x:p.x,y:p.y,z:p.z,rx:0,ry:0,rz:0,scale:1});
+   const emitter={color:p.color,size:p.emitterSize,opacity:TokieLightRender.strength(p.intensity)*p.emitterStrength/100};
+   rows.push({id:row.id,kind:"emitter",pose,rig,emitter,opacity:1,order:1000});
+  }
  }
  if(!rows.length){modelTimeline?.clear();modelTimeline=null;return new Set();}
  if(!modelTimeline)modelTimeline=TokieModelPreview.timelineRenderer({host:overlay,onChange:()=>{if(projectMode&&!playing)show();},onError:(id,e)=>{note("3D描画失敗（"+id+"）: "+e.message);}});
@@ -1753,6 +1761,7 @@ function showFrame(){
  // Render after the existing video source/seek/play operations, never before.
  function finishPlanes(){
   const planeIds=drawModels(active,depthOrder||new Map());
+  drawLightEmitters(objectLightRows,planeIds);
   pimage.style.visibility=visual?.kind==="image"&&planeIds.has(visual.id)?"hidden":"";
   pvideo.style.visibility=visual?.kind==="video"&&planeIds.has(visual.id)?"hidden":"";
   for(const [id,node] of extraMediaNodes)node.el.style.visibility=planeIds.has(id)?"hidden":"";

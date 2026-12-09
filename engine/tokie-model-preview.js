@@ -261,9 +261,14 @@ async function loadCanvasPlane(source,size){
 function timelineRenderer({host,onChange,onError}){
  const nodes=new Map(),loading=new Set();
  const planeStyle="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";
- let renderer=null,scene=null,directKey=null,pending=0,revision=0,serial=0,frameSerial=0;
+ let renderer=null,scene=null,emitterTexture=null,directKey=null,pending=0,revision=0,serial=0,frameSerial=0;
  function remove(id,node){nodes.delete(id);node.loaded?.dispose();node.canvas.width=node.canvas.height=1;node.canvas.remove();}
- function clear(){revision++;for(const [id,n] of nodes)remove(id,n);renderer?.dispose();renderer=null;scene=null;directKey=null;}
+ function clear(){
+  revision++;
+  for(const [id,n] of nodes)remove(id,n);
+  emitterTexture?.dispose();emitterTexture=null;
+  renderer?.dispose();renderer=null;scene=null;directKey=null;
+ }
  function invalidateSurface(){
   directKey=null;
   renderer.canvas.hidden=true;
@@ -274,13 +279,18 @@ function timelineRenderer({host,onChange,onError}){
   if(n.loading||n.loaded||n.error||n.unsupported||pending>=4)return;
   n.loading=true;pending++;const token=revision;
   const task=(async()=>{let loaded=null;try{
-   loaded=row.kind==="canvas"?await loadCanvasPlane(row.source,row.sourceSize):row.kind==="caption"?await loadCaptionPlane(row.caption):row.kind==="video"?await loadVideoPlane(row.video):row.kind==="image"?await loadImagePlane(row.file,row.url):await loadModel(row.file);
+   if(row.kind==="emitter"){
+    const T=await import("three");
+    if(token!==revision||nodes.get(n.id)!==n)return;
+    emitterTexture??=root.TokieRendererLighting.emitterTexture(T);
+    loaded=root.TokieRendererLighting.emitter(T,emitterTexture);
+   }else loaded=row.kind==="canvas"?await loadCanvasPlane(row.source,row.sourceSize):row.kind==="caption"?await loadCaptionPlane(row.caption):row.kind==="video"?await loadVideoPlane(row.video):row.kind==="image"?await loadImagePlane(row.file,row.url):await loadModel(row.file);
    if(token!==revision||nodes.get(n.id)!==n)return;
    if(!loaded){n.unsupported=true;return;}
    const {T,model,min,max}=loaded;
    const pivot=new T.Group(),centered=new T.Group();
    if(loaded.imageSize)n.imagePlane=centered;
-   else{const fit=modelFit(min,max,256);centered.scale.setScalar(fit.scale);centered.position.set(...fit.offset);}
+   else if(!loaded.emitter){const fit=modelFit(min,max,256);centered.scale.setScalar(fit.scale);centered.position.set(...fit.offset);}
    centered.add(model);pivot.add(centered);
    n.opaque=shareableModel(model,T);n.loaded=loaded;n.pivot=pivot;n.extraLights=new T.Group();loaded=null;
   }catch(e){if(token===revision&&nodes.get(n.id)===n){n.error=true;onError(n.id,e);}}
@@ -298,7 +308,7 @@ function timelineRenderer({host,onChange,onError}){
    n.canvas.style.zIndex=String(row.order);n.canvas.style.opacity=String(row.opacity);n.canvas.hidden=true;
    start(n,row);if(!n.loaded||n.error)continue;
    try{
-    const v=timelinePose(row.pose,width,height,row.rig),lights=row.lights||[],lightKey=JSON.stringify([lights,v.position]),key=JSON.stringify([v,lights,row.kind==="video"?frame:0,row.sourceRevision??0]);
+    const v=timelinePose(row.pose,width,height,row.rig),lights=row.lights||[],lightKey=JSON.stringify([lights,v.position]),key=JSON.stringify([v,lights,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter]);
     if(!renderer){
      scene=root.TokieRendererScene.create(n.loaded.T);
      renderer=root.TokieRendererCore.create(n.loaded.T,invalidateSurface);
@@ -309,6 +319,11 @@ function timelineRenderer({host,onChange,onError}){
     }
     const {pivot}=n;
     pivot.position.set(...v.position);pivot.rotation.set(...v.rotation,"ZYX");pivot.scale.setScalar(v.scale);
+    if(n.loaded.emitter){
+     n.loaded.model.scale.set(row.emitter.size,row.emitter.size,1);
+     n.loaded.model.material.color.set(row.emitter.color);
+     n.loaded.model.material.opacity=row.emitter.opacity;
+    }
     if(n.imagePlane){const [w,h]=n.loaded.projectSized?n.loaded.imageSize:imagePlaneSize(...n.loaded.imageSize,width,height);n.imagePlane.scale.set(w,h,1);}
     if(n.loaded.videoTexture)n.loaded.videoTexture.needsUpdate=true;
     if(n.loaded.canvasTexture&&n.sourceRevision!==row.sourceRevision){n.loaded.canvasTexture.needsUpdate=true;n.sourceRevision=row.sourceRevision;}
@@ -326,13 +341,24 @@ function timelineRenderer({host,onChange,onError}){
      }
      n.lightKey=lightKey;
     }
-    ready.push({id:row.id,order:row.order,opacity:row.opacity,opaque:n.opaque,camera:v.camera,lights,node:n,v,key});
+    ready.push({id:row.id,order:row.order,opacity:row.opacity,opaque:n.opaque,camera:v.camera,lights,node:n,v,key,emitter:n.loaded.emitter});
    }catch(e){n.error=true;n.canvas.width=n.canvas.height=1;onError(n.id,e);}
   }
   if(!renderer)return rendered;
   renderer.canvas.hidden=true;
   if(!renderer.available())return rendered;
-  const passes=sharedModelPasses(ready);
+  const passes=sharedModelPasses(ready.filter(row=>!row.emitter));
+  const opaquePass=passes.length===1&&passes[0].every(row=>row.opaque&&row.opacity===1)?passes[0]:null;
+  const emitterPasses=new Map();
+  for(const row of ready.filter(row=>row.emitter)){
+   const camera=JSON.stringify(row.camera);
+   if(opaquePass&&camera===JSON.stringify(opaquePass[0].camera))opaquePass.push(row);
+   else{
+    if(!emitterPasses.has(camera))emitterPasses.set(camera,[]);
+    emitterPasses.get(camera).push(row);
+   }
+  }
+  passes.push(...emitterPasses.values());
   const direct=passes.length===1;
   if(!direct)directKey=null;
   for(const pass of passes){

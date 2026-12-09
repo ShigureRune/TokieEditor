@@ -25,7 +25,7 @@ class LightBrowserTests(unittest.TestCase):
         image = BytesIO()
         Image.new("RGB", (64, 64), (37, 108, 192)).save(image, format="PNG")
         doc = dict(schema="tokie-project/1", name="Three frame", width=64, height=64,
-                   fps=4, layerCount=2, position=0, initialProjection="orthographic",
+                   fps=4, layerCount=3, position=0, initialProjection="orthographic",
                    assets=[dict(id=1, kind="image", name="tile.png", duration=1)],
                    items=[dict(id=2, kind="image", asset=1, text="Tile", name="Tile",
                                start=.25, length=.75, offset=0, layer=0, fadeIn=0, fadeOut=0,
@@ -37,12 +37,19 @@ class LightBrowserTests(unittest.TestCase):
             dict(time=.125, frame={**camera, "x": 16}, ease="linear"),
         ]
         for item_id, start, settings in [(3, .5, {"near": 2100}), (4, .75, {"far": 1900}),
-                                         (5, .25, {"keys": keys})]:
+                                         (5, .25, {"keys": keys}), (6, 0, {})]:
             doc["items"].append(dict(id=item_id, kind="camera", asset=None,
                                      text="Camera", name="Camera", start=start, length=.25,
-                                     offset=0, layer=1, fadeIn=0, fadeOut=0,
+                                     offset=0, layer=2, fadeIn=0, fadeOut=0,
                                      props={"visible": True}, animation={}, effects={},
                                      cameraItem={**camera, **settings}))
+        doc["items"].append(dict(id=7, kind="light", asset=None, text="Light", name="Light",
+                                 start=0, length=.5, offset=0, layer=1, fadeIn=0, fadeOut=0,
+                                 props={"visible": True}, animation={}, effects={},
+                                 light={"lightType": "point", "props": {
+                                     "color": "#00ff00", "intensity": 500, "z": -10,
+                                     "targetMode": "selected", "targetIds": "999",
+                                 }}))
 
         def route_static(route):
             if not route.request.url.startswith(browser.ORIGIN + "/"):
@@ -79,7 +86,10 @@ class LightBrowserTests(unittest.TestCase):
                     self.assertEqual(rgb.getpixel((32, 32)), (0, 0, 0))
                 page.evaluate("TokieOfflineFrames.frameAt(0)")
                 rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
-                self.assertEqual(rgb.getpixel((32, 32)), (0, 0, 0))
+                r, g, b = rgb.getpixel((32, 32))
+                self.assertGreater(g, 150)
+                self.assertEqual((r, b), (0, 0))
+                self.assertEqual(page.locator('#cameraStage canvas:not([hidden])').count(), 1)
                 page.set_viewport_size({"width": 1280, "height": 800})
                 page.evaluate("TokieOfflineFrames.frameAt(0.25)")
                 page.locator('.tlclip.camera[data-id="5"]').focus()

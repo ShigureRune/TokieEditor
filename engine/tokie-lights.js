@@ -8,13 +8,18 @@ const common=Object.freeze({enabled:Object.freeze({label:"有効",value:true,kin
 const pos={x:num("X",0,-3840,3840),y:num("Y",0,-2160,2160),z:num("Z",500,-4000,4000)};
 const rot={rotationX:num("X回転",0,-360,360),rotationY:num("Y回転",0,-360,360),rotationZ:num("Z回転",0,-360,360)};
 const range={range:num("照射範囲",600,1,10000),falloff:num("減衰",2,0,8,.1)};
+const emitter={
+ emitterVisible:Object.freeze({label:"発光点を表示",value:true,kind:"boolean"}),
+ emitterSize:num("発光サイズ",24,1,1000),
+ emitterStrength:num("発光強度 %",100,0,100)
+};
 const fields=Object.freeze({
- point:Object.freeze({...pos,...range}),
- spot:Object.freeze({...pos,...rot,...range,angle:num("照射角度",45,1,179),softness:num("境界のぼかし",20,0,100)}),
+ point:Object.freeze({...pos,...range,...emitter}),
+ spot:Object.freeze({...pos,...rot,...range,...emitter,angle:num("照射角度",45,1,179),softness:num("境界のぼかし",20,0,100)}),
  directional:Object.freeze({...rot}),
- area:Object.freeze({...pos,...rot,...range,width:num("幅",320,1,10000),height:num("高さ",180,1,10000)}),
+ area:Object.freeze({...pos,...rot,...range,...emitter,width:num("幅",320,1,10000),height:num("高さ",180,1,10000)}),
  ambient:Object.freeze({}),
- mirrorBall:Object.freeze({...pos,...rot,...range,dotCount:num("光点数",64,1,512),dotSize:num("光点サイズ",12,1,200),spinSpeed:num("回転速度（度/秒）",30,-360,360),colorMode:choice("色モード","single",["single","multi","rainbow"]),colorSpeed:num("色変化速度",1,0,20,.1)})
+ mirrorBall:Object.freeze({...pos,...rot,...range,...emitter,dotCount:num("光点数",64,1,512),dotSize:num("光点サイズ",12,1,200),spinSpeed:num("回転速度（度/秒）",30,-360,360),colorMode:choice("色モード","single",["single","multi","rainbow"]),colorSpeed:num("色変化速度",1,0,20,.1)})
 });
 const shadowFields=Object.freeze({shadows:Object.freeze({label:"落ち影を有効化（個別照射）",value:false,kind:"boolean"}),shadowStrength:num("影の濃さ %",65,0,100),shadowSoftness:num("影のぼかし px",16,0,100),shadowDistance:num("影の距離 px",30,0,200)});
 function schema(type){
