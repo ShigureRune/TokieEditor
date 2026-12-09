@@ -56,8 +56,22 @@ async function inspectAsset(file){
  const loaded=await loadModel(file);
  try{
   const {min,max}=loaded,fit=modelFit(min,max);
-  return {min:[...min],max:[...max],dimensions:fit.dimensions};
+  const bytes=await file.arrayBuffer(),hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),n=>n.toString(16).padStart(2,"0")).join("");
+  return assetMeta({min:[...min],max:[...max],dimensions:fit.dimensions,size:file.size,hash});
  }finally{loaded.dispose();}
+}
+function assetMeta(v){
+ if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).length!==5||!Number.isInteger(v.size)||v.size<20||v.size>LIMIT||typeof v.hash!=="string"||!/^[a-f0-9]{64}$/.test(v.hash))throw Error("GLB素材情報が不正です。");
+ const fit=modelFit(v.min,v.max);
+ if(!Array.isArray(v.dimensions)||v.dimensions.length!==3||v.dimensions.some((n,i)=>n!==fit.dimensions[i]))throw Error("GLB境界情報が不正です。");
+ return {min:[...v.min],max:[...v.max],dimensions:fit.dimensions,size:v.size,hash:v.hash};
+}
+async function verifyAsset(file,expected){
+ const meta=assetMeta(expected);
+ if(!file||file.size!==meta.size)throw Error("元のGLBと一致しません。");
+ const actual=await inspectAsset(file);
+ if(JSON.stringify(actual)!==JSON.stringify(meta))throw Error("元のGLBと一致しません。");
+ return actual;
 }
 function setup({dialog,open,close,file,host,status,capture,onCapture,canOpen}){
  let session=null,revision=0,busy=false,modelName="";
@@ -103,5 +117,5 @@ function setup({dialog,open,close,file,host,status,capture,onCapture,canOpen}){
   }catch(e){if(token===revision)message(e.message);}finally{if(token===revision){busy=false;capture.disabled=false;file.disabled=false;}}
  };
 }
-const api={validate,modelFit,loadModel,inspectAsset,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);

@@ -55,6 +55,7 @@ def decode_planar_project(doc):
     return d
 
 def load_project(doc, root, width=None, height=None, fps=None):
+    if any(c.get("kind")=="model" for c in doc.get("items",[])):raise ValueError("GLB rendering is not implemented")
     doc=decode_planar_project(doc)
     if doc.get("schema") != "tokie-project/1":
         raise ValueError("unsupported project schema")

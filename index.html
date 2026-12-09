@@ -1680,14 +1680,14 @@ async function addFiles(files,track,start){
  for(const file of files){
   if(token!==psdGeneration)return;
   if(/\.glb$/i.test(file.name)){
-   if(ymDocument||presetEdit){fail.push(file.name+"（通常の独自プロジェクト専用）");continue;}
+   if(ymDocument||presetEdit||!initialOrthographic){fail.push(file.name+"（新規平行投影プロジェクト専用）");continue;}
    try{
     const used=[...assets.values()].filter(a=>a.kind==="model").reduce((n,a)=>n+(a.file?.size||0),0);
     if(assets.size>=10000||used+file.size>128*1024*1024)throw Error("GLB素材の総容量上限128MiB、素材数上限10000");
     note("GLB解析中: "+file.name);
     const modelMeta=await TokieModelPreview.inspectAsset(file);
     if(token!==psdGeneration)return;
-    if(ymDocument||presetEdit||focusLocked()||layerLocked(track))throw Error("編集状態が変わりました。");
+    if(ymDocument||presetEdit||!initialOrthographic||focusLocked()||layerLocked(track))throw Error("編集状態が変わりました。");
     const a={id:++id,kind:"model",path:file.name,duration:5,modelMeta,file,url:URL.createObjectURL(file)};
     assets.set(a.id,a);wsAssetSelected=a.id;models++;
    }catch(e){fail.push(file.name+"（"+e.message+"）");}
@@ -1700,7 +1700,7 @@ async function addFiles(files,track,start){
   try{if(kind==="video"||kind==="audio")a.duration=await metadata(a);if(token!==psdGeneration){URL.revokeObjectURL(a.url);return;}a.file=file;const before=beginNormalHistory();assets.set(a.id,a);const c=add(kind,file.name,a.id,at,a.duration,track);at+=c.length;finishNormalHistory(before,"素材追加");}
   catch{URL.revokeObjectURL(a.url);fail.push(file.name);}
  }
- render();setPosition(start);reportYm();if(models||fail.length)note([models?models+"件のGLB素材を登録（セッション内・タイムライン配置未対応）":"",fail.length?"読み込めなかった素材: "+fail.join("、"):""].filter(Boolean).join(" / "));
+ render();setPosition(start);reportYm();if(models||fail.length)note([models?models+"件のGLB素材を登録（素材パネルから配置可能・描画準備中）":"",fail.length?"読み込めなかった素材: "+fail.join("、"):""].filter(Boolean).join(" / "));
  }finally{mediaLoading--;wsAssetButtons();}
 }
 // Conservative ripple deletion: remove one ungrouped item, shift all later items equally.
@@ -1857,9 +1857,9 @@ function mapScene(s,characters=[]){
 }
 function reportYm(){
  by("wsProjectSize").textContent=projectWidth+" × "+projectHeight;
- const missing=clips.filter(c=>c.asset&&!assets.get(c.asset)?.url).length, unsupported=clips.filter(c=>c.kind==="unsupported").length;
+ const missing=clips.filter(c=>c.asset&&!assets.get(c.asset)?.url).length, unsupported=clips.filter(c=>c.kind==="unsupported").length, modelCount=clips.filter(c=>c.kind==="model").length;
  const state=sceneCache.get(sceneIndex);
- by("ymReport").hidden=false;by("ymReport").textContent=(ymDocument?"互換YMMP: "+ymDocument.name:"独自プロジェクト: "+nativeName)+" | "+clips.length+" アイテム | 素材未接続 "+missing+" | 未対応 "+unsupported+(state?.skipped?" | 範囲外 "+state.skipped+" 件":"")+(state?.warnings?.length?"\n"+state.warnings.join(" / "):"");
+ by("ymReport").hidden=false;by("ymReport").textContent=(ymDocument?"互換YMMP: "+ymDocument.name:"独自プロジェクト: "+nativeName)+" | "+clips.length+" アイテム | 素材未接続 "+missing+" | 未対応 "+unsupported+(modelCount?" | GLB描画準備中 "+modelCount+"件":"")+(state?.skipped?" | 範囲外 "+state.skipped+" 件":"")+(state?.warnings?.length?"\n"+state.warnings.join(" / "):"");
  by("ymLink").disabled=!missing;by("analysisYmmp").disabled=!ymDocument;by("ymInfo").textContent=fps+"fps・"+projectWidth+"×"+projectHeight+"・"+layerCount+"レイヤー";by("wsProjectTitle").textContent=ymDocument?ymDocument.name:nativeName;refreshMediaDock();
 }
 function releaseAll(){
@@ -1890,14 +1890,15 @@ function nativeValidate(doc){
  const ids=new Set(),byAsset=new Map();
  function unique(v){validateCodeNumber(v,"id",1,Number.MAX_SAFE_INTEGER-100000,true);if(ids.has(v))throw Error("IDが重複しています。");ids.add(v);}
  const nativeAssets=doc.assets.map(a=>{
-  nativeObject(a,["id","kind","name","duration","psdMeta","mouthEnvelope"],"asset");unique(a.id);if(!["image","video","psd","audio"].includes(a.kind))throw Error("未対応素材です。");if(a.kind==="psd")psdValidateMeta(a.psdMeta);else if(a.psdMeta!==undefined)throw Error("PSDメタ情報はPSD専用です。");
+  nativeObject(a,["id","kind","name","duration","psdMeta","mouthEnvelope","modelMeta"],"asset");unique(a.id);if(!["image","video","psd","audio","model"].includes(a.kind))throw Error("未対応素材です。");if(a.kind==="psd")psdValidateMeta(a.psdMeta);else if(a.psdMeta!==undefined)throw Error("PSDメタ情報はPSD専用です。");if(a.kind==="model"){if(doc.initialProjection!=="orthographic"||!/\.glb$/i.test(a.name))throw Error("GLB素材形式が不正です。");TokieModelPreview.assetMeta(a.modelMeta);}else if(a.modelMeta!==undefined)throw Error("modelMeta はGLB専用です。");
   nativeString(a.name,1024,"asset.name");if(!a.name||/[\/\\]/.test(a.name))throw Error("素材はファイル名のみ指定してください。");validateCodeNumber(a.duration,"duration",1/240,1e7);
   if(a.mouthEnvelope!==undefined&&a.kind!=="audio")throw Error("口パク波形は音声専用");
-  const out={id:a.id,kind:a.kind,path:a.name,duration:a.duration,url:null,...(a.mouthEnvelope!==undefined?{mouthEnvelope:TokiePortrait.validateEnvelope(a.mouthEnvelope)}:{}),...(a.kind==="psd"?{psdMeta:effectCopy(a.psdMeta)}:{})};byAsset.set(a.id,out);return out;
+  const out={id:a.id,kind:a.kind,path:a.name,duration:a.duration,url:null,...(a.mouthEnvelope!==undefined?{mouthEnvelope:TokiePortrait.validateEnvelope(a.mouthEnvelope)}:{}),...(a.kind==="psd"?{psdMeta:effectCopy(a.psdMeta)}:{}),...(a.kind==="model"?{modelMeta:TokieModelPreview.assetMeta(a.modelMeta)}:{})};byAsset.set(a.id,out);return out;
  });
+ if(nativeAssets.filter(a=>a.kind==="model").reduce((n,a)=>n+a.modelMeta.size,0)>128*1024*1024)throw Error("GLB素材総容量上限128MiB");
  const nativeItems=doc.items.map(c=>{
   nativeObject(c,["id","kind","text","name","asset","start","length","offset","fadeIn","fadeOut","layer","props","animation","effects","psdLayers","particle","light","cameraItem","material","groupPath","characterId","portrait"],"item");unique(c.id);
-  if(!["text","image","video","psd","particle","audio","light","camera"].includes(c.kind))throw Error("未対応アイテムは独自形式に変換できません。");
+  if(!["text","image","video","psd","particle","audio","light","camera","model"].includes(c.kind))throw Error("未対応アイテムは独自形式に変換できません。");
   if(c.characterId!==undefined&&!TokieCharacters.validId(c.characterId))throw Error("キャラクターID不正");
   nativeString(c.text,5000,"text");nativeString(c.name,1024,"name");validateCodeNumber(c.start,"start",0,maxTime);validateCodeNumber(c.length,"length",1/doc.fps-1e-9,maxTime);if(c.start+c.length>maxTime+1e-8)throw Error("アイテムが最大時間を超えています。");
   validateCodeNumber(c.layer,"layer",0,doc.layerCount-1,true);validateCodeNumber(c.offset,"offset",0,1e7);for(const k of ["fadeIn","fadeOut"])validateCodeNumber(c[k],k,0,c.length);
@@ -1918,7 +1919,7 @@ function nativeValidate(doc){
 }
 function nativeSnapshot(){
  const used=new Set(clips.filter(c=>c.asset!=null).map(c=>c.asset)),list=[...assets.values()].filter(a=>used.has(a.id));
- const doc={schema:nativeSchema,name:ymDocument?basename(ymDocument.name).replace(/\.ymmp$/i,""):nativeName,fps,width:projectWidth,height:projectHeight,layerCount,position,assets:list.map(a=>({id:a.id,kind:a.kind,name:basename(a.path||clips.find(c=>c.asset===a.id)?.name||clips.find(c=>c.asset===a.id)?.text||"素材"),duration:a.duration,...(a.mouthEnvelope?{mouthEnvelope:[...a.mouthEnvelope]}:{}),...(a.kind==="psd"?{psdMeta:effectCopy(a.psdMeta)}:{})})),items:clips.map(c=>{
+ const doc={schema:nativeSchema,name:ymDocument?basename(ymDocument.name).replace(/\.ymmp$/i,""):nativeName,fps,width:projectWidth,height:projectHeight,layerCount,position,assets:list.map(a=>({id:a.id,kind:a.kind,name:basename(a.path||clips.find(c=>c.asset===a.id)?.name||clips.find(c=>c.asset===a.id)?.text||"素材"),duration:a.duration,...(a.mouthEnvelope?{mouthEnvelope:[...a.mouthEnvelope]}:{}),...(a.kind==="psd"?{psdMeta:effectCopy(a.psdMeta)}:{}),...(a.kind==="model"?{modelMeta:TokieModelPreview.assetMeta(a.modelMeta)}:{})})),items:clips.map(c=>{
   const animation=effectCopy(c.workspaceAnimation||{});
   for(const [k,a] of Object.entries(c.ymAnim||{})){if(animation[k])continue;animation[k]={easing:"linear",values:a.Values.map(v=>v.Value)};}
   return {id:c.id,kind:c.kind,...(c.portrait?{portrait:effectCopy(c.portrait)}:{}),...(c.characterId?{characterId:c.characterId}:{}),text:String(c.text??""),name:String(c.name||c.text||""),asset:c.asset??null,start:c.start,length:c.length,offset:c.offset||0,fadeIn:c.fadeIn||0,fadeOut:c.fadeOut||0,layer:c.layer,props:{...props(c)},animation,effects:effectCopy(c.workspaceEffects||{}),...(c.groupPath?.length?{groupPath:effectCopy(c.groupPath)}:{}),...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{}),...(c.kind==="light"?{light:lightSettings(c)}:{}),...(c.kind==="camera"?{cameraItem:cameraItemSettings(c)}:{}),...(c.material?{material:TokieMaterials.normalize(c.material)}:{})};
@@ -2256,6 +2257,7 @@ by("ymAssets").onchange=async e=>{
   if([...assets.values()].filter(b=>b!==a&&b.path&&basename(b.path).toLowerCase()===basename(a.path).toLowerCase()&&b.path!==a.path).length)continue;
   const token=psdGeneration;const u=URL.createObjectURL(matches[0]);try{
    if(a.kind==="psd"){const psd=await decodePsd(matches[0]);if(token!==psdGeneration){URL.revokeObjectURL(u);return;}if(psd.meta.hash!==a.psdMeta.hash||JSON.stringify(psd.meta)!==JSON.stringify(a.psdMeta))throw Error("元のPSDと一致しません。");if([...assets.values()].reduce((n,b)=>n+(b.psd?.pixels||0),0)+psd.pixels>48000000)throw Error("PSD総画素数上限");a.psd=psd;}
+   else if(a.kind==="model"){await TokieModelPreview.verifyAsset(matches[0],a.modelMeta);if([...assets.values()].filter(b=>b.kind==="model"&&b.url).reduce((n,b)=>n+(b.file?.size||0),0)+matches[0].size>128*1024*1024)throw Error("GLB素材総容量上限");}
    else if(["video","audio"].includes(a.kind)){const d=await metadata({url:u,kind:a.kind});if(d+.05<a.duration||a.mouthEnvelope&&Math.abs(d-a.duration)>.05)throw Error("素材の長さが一致しません");if(!a.mouthEnvelope)a.duration=d;}
    else a.portraitImage=await decodePortraitAsset(u,a.id,clips);
    if(token!==psdGeneration){URL.revokeObjectURL(u);return;}a.url=u;a.file=matches[0];count++;
@@ -3720,6 +3722,7 @@ async function hydratePreset(r){
   const file=r.blobs[r.manifest.files[String(a.id)]];if(!(file instanceof Blob))throw Error("素材がありません: "+a.path);
   a.url=URL.createObjectURL(file);created.push(a.url);a.file=file;
   if(a.kind==="psd"){a.psd=await decodePsd(file);if(a.psd.meta.hash!==a.psdMeta.hash||JSON.stringify(a.psd.meta)!==JSON.stringify(a.psdMeta))throw Error("PSD素材が一致しません。");}
+  else if(a.kind==="model")await TokieModelPreview.verifyAsset(new File([file],a.path),a.modelMeta);
   else if(["audio","video"].includes(a.kind)){const len=await metadata(a);if(len+.05<a.duration||a.mouthEnvelope&&Math.abs(len-a.duration)>.05)throw Error("素材の長さが一致しません。");}
   else a.portraitImage=await decodePortraitAsset(a.url,a.id,state.items);
  }if(state.assets.reduce((n,a)=>n+(a.psd?.pixels||0),0)>48000000)throw Error("PSD総画素数上限");return state;}catch(e){for(const u of created)URL.revokeObjectURL(u);throw e;}
@@ -4241,10 +4244,10 @@ const wsMediaKinds={model:"3Dモデル",video:"動画",image:"画像",audio:"音
 const wsGlyphs={model:'<path d="m12 3 9 5v8l-9 5-9-5V8zm0 10 9-5m-9 5-9-5m9 5v8"/>',camera:'<rect x="3" y="5" width="13" height="14" rx="1"/><path d="m16 10 5-4v12l-5-4"/>',light:'<path d="M9 18h6m-5 3h4M8 15a7 7 0 1 1 8 0l-1 2H9z"/>',video:'<rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-4v12l-5-4"/>',image:'<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 6-6 4 4 3-3 5 5"/>',audio:'<path d="M3 12h2m2-5v10m3-14v18m3-16v14m3-10v6m3-3h2"/>',psd:'<path d="m12 3 9 5-9 5-9-5 9-5zm-9 9 9 5 9-5m-18 4 9 5 9-5"/>',text:'<path d="M4 5h16M12 5v14M8 19h8"/>',particle:'<path d="m12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z"/>',unsupported:'<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3h.01"/>',folder:'<path d="M3 6h7l2 2h9v12H3z"/>',save:'<path d="M4 3h13l3 3v15H4zM8 3v7h8V3M8 21v-7h8v7"/>',group:'<rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 2"/><rect x="7" y="7" width="10" height="10" rx="1"/>',pause:'<path d="M4 12h3m2-5v10m3-14v18m3-16v14m3-7h2"/>'};
 function wsIcon(kind){const el=document.createElementNS("http://www.w3.org/2000/svg","svg");el.setAttribute("viewBox","0 0 24 24");el.setAttribute("fill","none");el.setAttribute("stroke","currentColor");el.setAttribute("stroke-width","1.6");el.setAttribute("stroke-linecap","round");el.setAttribute("stroke-linejoin","round");el.setAttribute("aria-hidden","true");el.innerHTML=wsGlyphs[kind]||wsGlyphs.unsupported;return el;}
 let wsAssetSelected=null,wsAssetPage=0,wsAssetCache="",wsDockVisible=true,wsFocus=false;
-function decorateClip(el,c){if(c.kind==="camera"){el.style.background="#51418b";el.style.borderColor="#ad9af8";}if(c.kind==="light"){el.style.background="#8d7132";el.style.borderColor="#e3b958";}const label=document.createElement("span"),name=document.createElement("span");label.className="wsClipLabel";name.className="wsClipName";name.textContent=c.name||c.text||wsMediaKinds[c.kind]||"素材";label.append(wsIcon(c.kind),name);if(c.length*px>=155){const duration=document.createElement("small");duration.textContent=fmt(c.length).replace(/^00:/,"");label.append(duration);}decorateAudioWave(el,c);el.append(label);}
+function decorateClip(el,c){if(c.kind==="model"){el.style.background="#345e61";el.style.borderColor="#79c9c8";el.title+="\nGLB：実描画・動画書き出し準備中";}if(c.kind==="camera"){el.style.background="#51418b";el.style.borderColor="#ad9af8";}if(c.kind==="light"){el.style.background="#8d7132";el.style.borderColor="#e3b958";}const label=document.createElement("span"),name=document.createElement("span");label.className="wsClipLabel";name.className="wsClipName";name.textContent=(c.name||c.text||wsMediaKinds[c.kind]||"素材")+(c.kind==="model"?"（描画準備中）":"");label.append(wsIcon(c.kind),name);if(c.length*px>=155){const duration=document.createElement("small");duration.textContent=fmt(c.length).replace(/^00:/,"");label.append(duration);}decorateAudioWave(el,c);el.append(label);}
 function refreshTransport(duration=total()){const seek=by("wsTimelineSeek");seek.max=String(Math.max(duration,1/fps));seek.value=String(Math.min(duration,position));seek.disabled=duration<=0;by("wsTimecode").textContent=fmt(position);by("wsDuration").textContent=fmt(duration);by("wsPreviewZoom").value=by("zoom").value;seek.style.setProperty("--ws-played",Math.min(100,duration?position/duration*100:0)+"%");}
 function wsSelectedAsset(){return assets.get(wsAssetSelected);}
-function wsAssetButtons(){const a=wsSelectedAsset();by("wsAssetInsert").disabled=!a?.url||a.kind==="model"||!!ymDocument||focusLocked()||layerLocked(layer)||nativeBusy||presetBusy||mediaLoading>0||position>=maxTime-1/fps||clips.length>=10000;by("wsAssetInsert").title=a?.kind==="model"?"GLBのタイムライン直接配置は準備中です。":"";by("wsAssetLocate").disabled=!a||!clips.some(c=>c.asset===a.id&&(!groupFocus||GroupCore.path(c).some(g=>g.id===groupFocus)));by("wsImportMedia").disabled=focusLocked()||layerLocked(layer)||nativeBusy||presetBusy||mediaLoading>0;}
+function wsAssetButtons(){const a=wsSelectedAsset();by("wsAssetInsert").disabled=!a?.url||(a.kind==="model"&&(!initialOrthographic||!!presetEdit))||!!ymDocument||focusLocked()||layerLocked(layer)||nativeBusy||presetBusy||mediaLoading>0||position>=maxTime-1/fps||clips.length>=10000;by("wsAssetInsert").title=a?.kind==="model"?"GLBを配置（実描画・書き出しは準備中）":"";by("wsAssetLocate").disabled=!a||!clips.some(c=>c.asset===a.id&&(!groupFocus||GroupCore.path(c).some(g=>g.id===groupFocus)));by("wsImportMedia").disabled=focusLocked()||layerLocked(layer)||nativeBusy||presetBusy||mediaLoading>0;}
 function refreshMediaDock(force=false){
  const list=by("wsAssetList"),q=by("wsAssetSearch").value.trim().toLowerCase(),kind=by("wsAssetKind").value,all=[...assets.values()],matches=all.filter(a=>(kind==="all"||a.kind===kind)&&String(a.path||a.name||"素材").toLowerCase().includes(q));
  if(!assets.has(wsAssetSelected))wsAssetSelected=null;
@@ -4256,16 +4259,16 @@ function refreshMediaDock(force=false){
  for(const a of matches.slice(wsAssetPage*100,wsAssetPage*100+100)){
   const b=document.createElement("button"),thumb=document.createElement("span"),info=document.createElement("span"),name=document.createElement("strong"),meta=document.createElement("small");b.type="button";b.className="wsAssetRow";b.dataset.kind=a.kind;b.dataset.asset=String(a.id);b.setAttribute("aria-pressed",String(a.id===wsAssetSelected));
   thumb.className="wsAssetThumb";if(a.kind==="image"&&a.url){const im=document.createElement("img");im.src=a.url;im.alt="";im.loading="lazy";im.onerror=()=>thumb.replaceChildren(wsIcon(a.kind));thumb.append(im);}else thumb.append(wsIcon(a.kind));
-  info.className="wsAssetInfo";name.textContent=String(a.path||a.name||"素材").split(/[\\/]/).pop();meta.textContent=(wsMediaKinds[a.kind]||a.kind)+(a.url?("video audio".includes(a.kind)?" · "+fmt(a.duration):""):" · 未接続")+" · "+(a.kind==="model"?"一時登録・配置準備中":(usage.get(a.id)||0)+"件使用");
+  info.className="wsAssetInfo";name.textContent=String(a.path||a.name||"素材").split(/[\\/]/).pop();meta.textContent=(wsMediaKinds[a.kind]||a.kind)+(a.url?("video audio".includes(a.kind)?" · "+fmt(a.duration):""):" · 未接続")+" · "+((usage.get(a.id)||0)+"件使用"+(a.kind==="model"?" · 描画準備中":""));
   b.title=name.textContent;info.append(name,meta);b.append(thumb,info);b.onclick=()=>{wsAssetSelected=a.id;for(const row of list.querySelectorAll(".wsAssetRow"))row.setAttribute("aria-pressed",String(row.dataset.asset===String(a.id)));wsAssetButtons();};b.ondblclick=()=>insertDockAsset(a.id);list.append(b);
  }
  if(maxPage){const nav=document.createElement("div");nav.className="wsAssetPages";for(const [delta,label] of [[-1,"前へ"],[1,"次へ"]]){const b=document.createElement("button");b.type="button";b.textContent=label;b.disabled=wsAssetPage+delta<0||wsAssetPage+delta>maxPage;b.onclick=()=>{wsAssetPage+=delta;refreshMediaDock(true);};nav.append(b);}const n=document.createElement("span");n.textContent=(wsAssetPage+1)+" / "+(maxPage+1);nav.insertBefore(n,nav.lastChild);list.append(nav);}
 }
 function insertDockAsset(assetId){
- const a=assets.get(assetId);if(a?.kind==="model"){note("GLBのタイムライン直接配置は準備中です。");return;}if(!a?.url||ymDocument||focusLocked()||layerLocked(layer)||nativeBusy||presetBusy||mediaLoading||clips.length>=10000||position>=maxTime-1/fps)return;
+ const a=assets.get(assetId);if(a?.kind==="model"&&(!initialOrthographic||presetEdit)){note("GLBは新規平行投影プロジェクト専用です。");return;}if(!a?.url||ymDocument||focusLocked()||layerLocked(layer)||nativeBusy||presetBusy||mediaLoading||clips.length>=10000||position>=maxTime-1/fps)return;
  const length=["video","audio"].includes(a.kind)?a.duration:5;
  if(!Number.isFinite(length)||length<1/fps)return;
- const before=groupState();stopClock();const c=add(a.kind,String(a.path||a.name||"素材").split(/[\\/]/).pop(),a.id,position,length,layer);if(a.kind==="psd")c.psdLayers={};props(c);groupSelection.clear();groupSelection.add(c.id);const after=groupState();pushCodeHistory({groupEdit:true,before,after,label:"既存素材追加"});refreshCodeHistoryButtons();enter();render();show();reportYm();note("既存素材を追加しました");
+ const before=groupState();stopClock();const c=add(a.kind,String(a.path||a.name||"素材").split(/[\\/]/).pop(),a.id,position,length,layer);if(a.kind==="psd")c.psdLayers={};props(c);groupSelection.clear();groupSelection.add(c.id);const after=groupState();pushCodeHistory({groupEdit:true,before,after,label:"既存素材追加"});refreshCodeHistoryButtons();enter();render();show();reportYm();note(a.kind==="model"?"GLBをタイムラインに配置しました（描画・動画書き出しは準備中）。":"既存素材を追加しました");
 }
 function setupProfessionalWorkspace(){
  const store=(k,v)=>{try{localStorage.setItem("aiw.ui."+k,String(v));}catch{}};
@@ -5006,6 +5009,7 @@ function setupOfflineFrames(){
   busy=true;
   try{
    const state=nativeValidate(doc);
+   if(state.items.some(c=>c.kind==="model"))throw Error("GLB rendering is not implemented");
    if(!Number.isInteger(w)||!Number.isInteger(h)||w<2||h<2||w>4096||h>4096||w*state.height!==h*state.width)throw Error("invalid output size");
    for(const a of state.assets){
     const res=await fetch("/__render_media/"+a.id,{cache:"no-store",redirect:"error"});
@@ -5121,7 +5125,7 @@ function setupRenderExport(){
  };
  by("renderCancel").onclick=async()=>{if(!job||uploading)return;try{job=await api("cancel",{token:job.token});display();poll();}catch(e){jobStatus.textContent=e.message;}};
  by("renderDiscard").onclick=async()=>{if(!terminal(job))return;try{await api("discard",{token:job.token});job=null;progress.max=1;progress.value=0;jobStatus.textContent="一時ファイルを削除しました。";controls();}catch(e){jobStatus.textContent=e.message;}};
- function renderOptions(){if(initialOrthographic&&clips.some(c=>supportedSpatial(c)&&workspace3D(c))&&by("renderBackend").value!=="browser")throw Error("平行投影3D素材はChromium書き出し専用です。");if(clips.some(c=>c.kind==="light"||c.kind==="camera"||c.material)&&by("renderBackend").value!=="browser")throw Error("光源・カメラ・材質付きプロジェクトはChromium書き出し専用です。");const rate=Number(by("renderFps").value),quality=by("renderQuality").value;if(!Number.isFinite(rate)||rate<1||rate>120)throw Error("FPSは1〜120です。");if(!["fast","standard","high"].includes(quality))throw Error("画質設定が不正");const frames=Math.ceil(total()*rate-1e-8);if(frames<1)throw Error("タイムラインにアイテムが必要です。");if(by("renderRange").value==="all")return {fps:rate,quality};const from=by("renderFrom").value,to=by("renderTo").value,start=Number(from),end=Number(to);if(!from.trim()||!to.trim()||!Number.isFinite(start)||!Number.isFinite(end)||start<0||start>=end||end>frames/rate+1e-8||Math.round(end*rate)<=Math.round(start*rate))throw Error("出力範囲を1フレーム以上の有効な区間にしてください。");return {fps:rate,quality,start,end};}
+ function renderOptions(){if(clips.some(c=>c.kind==="model"))throw Error("GLBモデルの動画書き出しは準備中です。モデルを除くか従来のPNG追加を使用してください。");if(initialOrthographic&&clips.some(c=>supportedSpatial(c)&&workspace3D(c))&&by("renderBackend").value!=="browser")throw Error("平行投影3D素材はChromium書き出し専用です。");if(clips.some(c=>c.kind==="light"||c.kind==="camera"||c.material)&&by("renderBackend").value!=="browser")throw Error("光源・カメラ・材質付きプロジェクトはChromium書き出し専用です。");const rate=Number(by("renderFps").value),quality=by("renderQuality").value;if(!Number.isFinite(rate)||rate<1||rate>120)throw Error("FPSは1〜120です。");if(!["fast","standard","high"].includes(quality))throw Error("画質設定が不正");const frames=Math.ceil(total()*rate-1e-8);if(frames<1)throw Error("タイムラインにアイテムが必要です。");if(by("renderRange").value==="all")return {fps:rate,quality};const from=by("renderFrom").value,to=by("renderTo").value,start=Number(from),end=Number(to);if(!from.trim()||!to.trim()||!Number.isFinite(start)||!Number.isFinite(end)||start<0||start>=end||end>frames/rate+1e-8||Math.round(end*rate)<=Math.round(start*rate))throw Error("出力範囲を1フレーム以上の有効な区間にしてください。");return {fps:rate,quality,start,end};}
  function command(){const o=renderOptions();if(hasProjectCamera()&&by("renderBackend").value!=="browser")throw Error("独立カメラはChromium書き出しを選択してください。");return "python scripts/"+(by("renderBackend").value==="browser"?"render_browser.py":"render_project.py")+" render-project.tkie --media-dir media --output output."+by("renderFormat").value+" --fps "+o.fps+" --quality "+o.quality+(o.start!==undefined?" --start "+o.start+" --end "+o.end:"");}
  function refresh(){by("renderRangeFields").hidden=by("renderRange").value!=="custom";try{const o=renderOptions(),n=o.start===undefined?Math.ceil(total()*o.fps-1e-8):Math.round(o.end*o.fps)-Math.round(o.start*o.fps);by("renderCommand").textContent=command();by("renderEstimate").textContent=n+"フレーム / 約 "+(n/o.fps).toFixed(2)+"秒（"+projectWidth+"×"+projectHeight+"）";by("renderStatus").textContent="";}catch(e){by("renderCommand").textContent="";by("renderEstimate").textContent="";by("renderStatus").textContent=e.message;}}
  by("renderOpen").onclick=()=>{if(ymDocument||presetEdit){note("通常の時描プロジェクトで利用してください。");return;}stopClock();if(!job&&!uploading){if(hasProjectCamera()||(initialOrthographic&&clips.some(c=>supportedSpatial(c)&&workspace3D(c)))||clips.some(c=>c.kind==="light"||c.kind==="camera"||c.material))by("renderBackend").value="browser";by("renderFps").value=String(Math.min(120,fps));by("renderTo").value=String(total());by("renderFrom").value="0";}refresh();d.showModal();capability();};

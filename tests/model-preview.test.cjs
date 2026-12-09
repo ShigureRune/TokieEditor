@@ -40,15 +40,30 @@ test("shared loader rejects invalid GLB before importing WebGL dependencies",asy
  await assert.rejects(loadModel({name:"bad.png",size:20,arrayBuffer:async()=>new ArrayBuffer(20)}),/glb/);
 });
 
-test("GLB media registration retains original data and blocks unsupported timeline insertion",async()=>{
+test("GLB media registration retains original data and supports guarded timeline insertion",async()=>{
  const {inspectAsset}=require("../engine/tokie-model-preview.js");
  await assert.rejects(inspectAsset({name:"bad.glb",size:20,arrayBuffer:async()=>new ArrayBuffer(20)}),/ヘッダー/);
  const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
  assert.ok(html.includes('pickMedia("video/*,image/*,audio/*,.psd,.glb")'));
  assert.ok(html.includes('kind:"model",path:file.name,duration:5,modelMeta,file,url:URL.createObjectURL(file)'));
  assert.ok(html.includes("await TokieModelPreview.inspectAsset(file)"));
- assert.ok(html.includes('!a?.url||a.kind==="model"'));
- assert.ok(html.includes('if(a?.kind==="model"){note('));
+ assert.ok(html.includes('!a?.url||(a.kind==="model"&&(!initialOrthographic||!!presetEdit))'));
+ assert.ok(html.includes('if(a?.kind==="model"&&(!initialOrthographic||presetEdit))'));
+ assert.ok(html.includes('TokieModelPreview.verifyAsset(matches[0],a.modelMeta)'));
+ assert.ok(html.includes('TokieModelPreview.assetMeta(a.modelMeta)'));
+ assert.ok(html.includes('if(clips.some(c=>c.kind==="model"))throw Error('));
  assert.ok(html.includes("used+file.size>128*1024*1024"));
  assert.ok(html.includes('value="model">3Dモデル'));
+});
+
+test("model metadata validates identity and exact bounding dimensions",async()=>{
+ const {assetMeta,verifyAsset}=require("../engine/tokie-model-preview.js");
+ const meta={min:[-1,0,-2],max:[1,3,2],dimensions:[2,3,4],size:128,hash:"a".repeat(64)};
+ assert.deepEqual(assetMeta(meta),meta);
+ assert.notEqual(assetMeta(meta).min,meta.min);
+ assert.throws(()=>assetMeta({...meta,dimensions:[2,3,5]}));
+ assert.throws(()=>assetMeta({...meta,size:33*1024*1024}));
+ assert.throws(()=>assetMeta({...meta,hash:"bad"}));
+ await assert.rejects(verifyAsset({size:20},meta),/一致/);
+ for(const name of ["render_project.py","render_browser.py","render_jobs.py"])assert.ok(fs.readFileSync(path.join(__dirname,"../scripts",name),"utf8").includes("GLB rendering is not implemented"));
 });

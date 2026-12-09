@@ -35,6 +35,7 @@ def media_paths(doc, root):
 def audio_project(doc, media, directory, fps):
     # Keep the actual preview audio policy: top image/video supplies video audio.
     # Visual settings are rendered by Chromium, not evaluated again in FFmpeg.
+    if any(c.get("kind")=="model" for c in doc["items"]):raise ValueError("GLB rendering is not implemented")
     d=copy.deepcopy(doc)
     d.pop("camera",None)  # Visual camera is handled by Chromium.
     d.pop("cameraKeys",None)
