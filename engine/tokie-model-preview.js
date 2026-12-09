@@ -135,7 +135,7 @@ function sharedModelPasses(rows){
  const result=[];
  for(const row of [...rows].sort((a,b)=>a.order-b.order)){
   const eligible=row.opaque===true&&row.opacity===1&&!row.pbr;
-  const signature=eligible?JSON.stringify([row.camera,row.lights||[]]):null;
+  const signature=eligible?JSON.stringify([row.camera,row.lights||[],!!row.hasTimelineLights]):null;
   const last=result.at(-1),previous=last?.rows.at(-1);
   if(signature!==null&&last?.signature===signature&&previous.order+1===row.order)last.rows.push(row);
   else result.push({signature,rows:[row]});
@@ -312,7 +312,7 @@ function timelineRenderer({host,onChange,onError}){
    n.canvas.style.zIndex=String(row.order);n.canvas.style.opacity=String(row.opacity);n.canvas.hidden=true;
    start(n,row);if(!n.loaded||n.error)continue;
    try{
-    const v=timelinePose(row.pose,width,height,row.rig),lights=row.lights||[],lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight]),key=JSON.stringify([v,lights,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr]);
+    const v=timelinePose(row.pose,width,height,row.rig),lights=row.lights||[],lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight]),key=JSON.stringify([v,lights,!!row.hasTimelineLights,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr]);
     if(!renderer){
      scene=root.TokieRendererScene.create(n.loaded.T);
      renderer=root.TokieRendererCore.create(n.loaded.T,invalidateSurface);
@@ -367,7 +367,7 @@ function timelineRenderer({host,onChange,onError}){
      }
      n.lightKey=lightKey;
     }
-    ready.push({id:row.id,order:row.order,opacity:row.opacity,opaque:n.opaque&&!row.pbr,camera:v.camera,lights,node:n,v,key,pbr:!!row.pbr,emitter:n.loaded.emitter});
+    ready.push({id:row.id,order:row.order,opacity:row.opacity,opaque:n.opaque&&!row.pbr,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,node:n,v,key,pbr:!!row.pbr,emitter:n.loaded.emitter});
    }catch(e){n.error=true;n.canvas.width=n.canvas.height=1;onError(n.id,e);}
   }
   if(!renderer)return rendered;
