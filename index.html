@@ -1641,7 +1641,7 @@ function render(){
 function startDrag(e,c,el){
  if(e.button!==0)return;e.preventDefault();e.stopPropagation();if(e.ctrlKey||e.metaKey||e.shiftKey){toggleGroupSelection(c);return;}if(layerClipLocked(c)){select(c);note("ロック中のグループです");return;}const snapHead=position;stopClock();if(!e.altKey&&groupSelection.size===1&&groupUnit(c).length>1)groupSelection.clear();select(c,e.altKey);if(groupSelection.size>1){startGroupDrag(e,c,el,snapHead);return;}enter();if(position<c.start||position>=c.start+c.length){position=c.start;updateHead();}show();dragging=true;
  const x=e.clientX,y=e.clientY,initial={start:c.start,length:c.length,offset:c.offset,layer:c.layer},edge=e.target.classList.contains("left")?"left":e.target.classList.contains("right")?"right":"move";
- const media=["video","audio"].includes(c.kind),limit=media?assets.get(c.asset)?.duration:Infinity;
+ const media=["video","audio","light"].includes(c.kind),limit=c.kind==="light"?1e7:media?assets.get(c.asset)?.duration:Infinity;
  if(edge!=="move"&&media&&(!Number.isFinite(limit)||limit<=0)){dragging=false;note("素材の再リンク後に伸縮できます");return;}
  const targets=snapTargets(clips,new Set([c.id]),snapHead,timelineMarkers);let next={...initial};
  el.classList.add("dragging");el.setPointerCapture(e.pointerId);
@@ -4104,7 +4104,7 @@ function pasteGroupSelection(duplicate){
  if(focusLocked())return;const src=duplicate?groupSelected():groupClipboard;if(!src?.length||src.some(c=>c.asset&&!assets.has(c.asset)||layerLocked(c.layer))||duplicate&&src.some(layerClipLocked)){note("素材未接続またはロック中");return;}
  const b=GroupCore.bounds(src),at=duplicate?b.end:frame(position),dt=at-b.start;
  if(at<0||b.end+dt>maxTime+1e-8){note("時間上限");return;}
- groupTransaction(()=>{const list=GroupCore.remap(src.map(cloneItem),groupId);groupSelection.clear();groupFocus=null;for(const c of list){c.id=++id;c.start+=dt;clips.push(c);groupSelection.add(c.id);}selected=list[0].id;},"グループを複製しました");
+ groupTransaction(()=>{const list=GroupCore.remap(src.map(cloneItem),groupId),itemIds=new Map();groupSelection.clear();groupFocus=null;for(const c of list){itemIds.set(c.id,++id);c.id=id;c.start+=dt;clips.push(c);groupSelection.add(c.id);}for(const c of list)if(c.kind==="light")c.light=TokieLights.remapTargets(lightSettings(c),itemIds,true);selected=list[0].id;},"グループを複製しました");
 }
 function removeGroupSelection(){
  const list=groupSelected();if(!list.length||list.some(layerClipLocked))return;
@@ -4337,7 +4337,7 @@ function setupTimelineTouch(){
   if(!groupSelection.has(c.id))groupSelection.clear();
   const snapHead=position;stopClock();select(c);const members=groupSelected();if(members.some(layerClipLocked))return false;
   enter();if(position<c.start||position>=c.start+c.length){position=c.start;updateHead();}show();
-  const media=["video","audio"].includes(c.kind),limit=media?assets.get(c.asset)?.duration:Infinity;
+  const media=["video","audio","light"].includes(c.kind),limit=c.kind==="light"?1e7:media?assets.get(c.asset)?.duration:Infinity;
   const edge=members.length>1||t.el.classList.contains("groupNest")?"move":t.edge||"move";
   if(edge!=="move"&&media&&(!Number.isFinite(limit)||limit<=0)){note("素材の再リンク後に伸縮できます");return false;}
   const previews=[...stage.querySelectorAll(".tlclip")].filter(n=>groupSelection.has(Number(n.dataset.id)));
