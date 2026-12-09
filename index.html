@@ -3416,7 +3416,7 @@ async function beginPresetEdit(r){
  by("presetModeName").textContent=r.manifest.name;refreshWorkspaceContext();scroller.scrollLeft=0;note("専用タイムラインで編集中");
 }
 function returnMain(){
- if(!presetEdit)return;const main=presetEdit.main;presetEdit=null;nativeInstall(main);for(const [n,v] of main.layerSettings||[])layerSettings.set(n,v);restoreRecoverySession(main.recoverySession);selected=main.selected;layer=main.layer;codeHistory=main.codeHistory;clipClipboard=main.clipClipboard;groupClipboard=main.groupClipboard;groupFocus=main.groupFocus;for(const key of main.groupSelection||[])groupSelection.add(key);px=main.px;render();setPosition(main.position);scroller.scrollLeft=main.scroll;refreshCodeHistoryButtons();setPresetMode(false);note("本編に戻りました。");
+ if(!presetEdit)return;const main=presetEdit.main;presetEdit=null;nativeInstall(main);restoreRecoverySession(main.recoverySession);for(const [n,v] of main.layerSettings||[])layerSettings.set(n,v);selected=main.selected;layer=main.layer;codeHistory=main.codeHistory;clipClipboard=main.clipClipboard;groupClipboard=main.groupClipboard;groupFocus=main.groupFocus;for(const key of main.groupSelection||[])groupSelection.add(key);px=main.px;render();setPosition(main.position);scroller.scrollLeft=main.scroll;refreshCodeHistoryButtons();setPresetMode(false);note("本編に戻りました。");
 }
 by("presetEditBtn").onclick=()=>presetTask(async()=>{const r=chosenPreset();if(r)await beginPresetEdit(r);});
 async function captureTimelinePreset(){

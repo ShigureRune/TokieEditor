@@ -33,7 +33,7 @@ test("keyframe editor reuses existing validation, native animation schema, and u
  assert.ok(html.includes('["tlKeyframes","キーフレーム"]'));
  assert.ok(html.includes('validateWorkspaceAnimation({[key]:track});'));
  assert.ok(html.includes('applyCodeText(JSON.stringify([{match:{id:c.id},set:{animation:{[key]:track}}}]),false)'));
- assert.ok(html.includes('!ymDocument&&groupSelection.size===1&&!GroupCore.locked(c)'));
+ assert.ok(html.includes('!ymDocument&&groupSelection.size===1&&!layerClipLocked(c)'));
  assert.ok(html.includes('if(track&&advancedNames.has(track.easing)){validateAdvanced(track,k);continue;}'));
  assert.ok(css.includes('.tlKeyframeMarkers{position:absolute;inset:0;pointer-events:none;'));
 });
