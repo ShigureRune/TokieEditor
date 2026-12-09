@@ -85,7 +85,9 @@ def capture(doc, paths, project, directory, ag_psd=None, executable=None):
         mime="application/javascript" if path.suffix==".js" else mimetypes.guess_type(path.name)[0] or "application/octet-stream"
         route.fulfill(path=str(path),content_type=mime,headers={"Cache-Control":"no-store"})
     with sync_playwright() as pw:
-        browser=pw.chromium.launch(headless=True,executable_path=str(executable) if executable else None)
+        bundled=Path(pw.chromium.executable_path)
+        chromium_executable=executable or (shutil.which("chromium") if not bundled.is_file() else None)
+        browser=pw.chromium.launch(headless=True,executable_path=str(chromium_executable) if chromium_executable else None,args=["--enable-unsafe-swiftshader"])
         try:
             context=browser.new_context(viewport={"width":w,"height":h},device_scale_factor=1,service_workers="block",reduced_motion="no-preference")
             context.route("**/*",route_request)

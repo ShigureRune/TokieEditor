@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - "codex/**"
+      - "feature/debug-glass-block"
     tags:
       - "v*"
 
@@ -29,11 +30,11 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: python -m pip install Pillow -r scripts/requirements-desktop.txt
       - run: python -m unittest discover -s tests -p 'test_*.py'
-      - name: Install Chromium for lighting integration test
+      - name: Install Chromium for browser integration tests
         run: |
           python -m pip install playwright
           python -m playwright install --with-deps chromium
-      - name: Verify lighting pixels and actual video export
+      - name: Verify lighting, modeling, and video export
         env:
           TOKIE_REQUIRE_BROWSER_TEST: '1'
         run: python -m unittest discover -s tests -p 'test_light_browser.py'

@@ -34,7 +34,7 @@ test("switch type preserves shared settings but not incompatible properties",()=
 test("timeline and project hooks connect independent light items",()=>{
  const h=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
  for(const marker of ['engine/tokie-lights.js','id="tlLight"','add("light",TokieLights.types.point,null','lightDraft(by("lightType").value)','state.light=lightSettings(c)','c.light=lightSettings(state)','d.light=lightSettings(c)','nativeObject(c.light,["lightType","props","keys"],"light")','{light:lightSettings(c)}','["tlLight","光源アイテム"]','["light",[lightGroup]]'])assert.ok(h.includes(marker),marker);
- for(const m of h.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi))if(!/\bsrc\s*=/.test(m[1])&&!/\btype\s*=\s*["'](?:application\/json|module)/i.test(m[1]))assert.doesNotThrow(()=>new Function(m[2]));
+ for(const m of h.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi))if(!/\bsrc\s*=/.test(m[1])&&!/\btype\s*=\s*["'](?:application\/json|importmap|module)/i.test(m[1]))assert.doesNotThrow(()=>new Function(m[2]));
 });
 
 const render=require("../engine/tokie-light-render.js");

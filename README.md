@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.34.7 — Camera Timeline Lanes**
+**v0.34.8 — 3D Modeling Workspace**
 
 時間を描き、映像を創る。
 
@@ -59,7 +59,13 @@ CLI例（IDは実際のアイテムIDに変更）:
 
 暫定上限: 同時16光源・64素材、画面合成の長辺960px、ミラーボールの光点合計1024、各素材の落ち影1個。面ごとの照明、遮蔽・他素材への影投影、物理反射・屈折・PBR、材質キー、発光素材による他素材照射は未対応。鏡像はChromium向けのCSS近似。Windows/Linux実機とスマホでの操作・速度検証は別途必要です。
 
-Chromium画素とMP4出力の回帰テスト: Playwright、Chromium、FFmpeg、Pillowを導入し、`python -m unittest discover -s tests -p 'test_light_browser.py'` を実行してください。CIでは依存関係を必須にします。Releaseタグはこの段階では作成しません。
+Chromium実ブラウザ回帰テスト（光源・材質画素、モバイル3Dプレビュー・PNG・GLB、MP4出力）: Playwright、Chromium、FFmpeg、Pillowを導入し、`python -m unittest discover -s tests -p 'test_light_browser.py'` を実行してください。CIでは依存関係を必須にします。Releaseタグはこの段階では作成しません。
+
+## v0.34.8: Three.js 3Dモデリング（試験版）
+
+PCは「ツール」メニュー、スマートフォンは「その他の操作 → 追加・素材 → 3Dモデリング」から開けます。立方体・球体・円柱・円錐・平面・トーラス・デバッグ用ガラスブロックをThree.js r170で編集し、位置・回転・拡縮・色・粗さ・金属感・発光を調整できます。GLB（マテリアルを含む）の保存、透過PNGのタイムライン追加、編集データのJSON保存・読み込みに対応します。Three.js本体とアドオンはローカル同梱です。
+
+この更新は独立したモデリング画面の追加です。GLBをタイムラインへ直接読み込む機能や、通常の動画合成・書き出しをThree.jsへ統合する移行は未完了です。透過PNGを追加した場合は通常の静止画素材として編集・書き出しされます。デバッグ用ガラスは透過マテリアル確認用で、物理環境反射の完成を示すものではありません。デスクトップ版の正式Releaseは作成せず、Web版 v0.34.8 として公開します。
 
 ## v0.34.7: Camera Timeline Lanes
 
