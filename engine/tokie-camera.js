@@ -117,6 +117,50 @@ function effectLanes(rows){
  for(const v of ordered){let lane=ends.findIndex(end=>end<=v.start);if(lane<0)lane=ends.length;ends[lane]=v.end;out.push({...v,lane});}
  return out;
 }
-return Object.freeze({effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
+const lensNames=Object.freeze({defocus:"レンズぼかし",vignette:"周辺減光",exposure:"露出",saturation:"彩度",motion:"速度連動ぼかし"});
+const lensLimits=Object.freeze({start:[0,14400],duration:[.001,14400],strength:[-100,100],fadeIn:[0,14400],fadeOut:[0,14400]});
+function lens(v){
+ const fields=["type","enabled",...Object.keys(lensLimits)];
+ if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).length!==fields.length||Object.keys(v).some(k=>!fields.includes(k))||!Object.hasOwn(lensNames,v.type)||typeof v.enabled!=="boolean")throw Error("レンズエフェクト形式が不正です。");
+ const out={type:v.type,enabled:v.enabled,...Object.fromEntries(Object.entries(lensLimits).map(([k,range])=>[k,checked(v[k],k,range)]))};
+ if(out.start+out.duration>14400+1e-8||out.fadeIn+out.fadeOut>out.duration+1e-8||(!["exposure","saturation"].includes(out.type)&&out.strength<0))throw Error("レンズエフェクトの時間または強度が不正です。");
+ return out;
+}
+function lenses(rows){if(!Array.isArray(rows)||rows.length>64)throw Error("レンズエフェクトは64件以内です。");return rows.map(lens);}
+function lensPreset(type,start=0){
+ const strengths={defocus:30,vignette:50,exposure:25,saturation:-30,motion:65};
+ if(!Object.hasOwn(strengths,type))throw Error("未対応のレンズエフェクト");
+ const duration=Math.min(3,14400-start);
+ return lens({type,enabled:true,start,duration,strength:strengths[type],fadeIn:Math.min(.2,duration/4),fadeOut:Math.min(.2,duration/4)});
+}
+function lensSample(rows,time,speed=0){
+ if(!Number.isFinite(time)||!Number.isFinite(speed)||speed<0)throw Error("レンズ評価値が不正です。");
+ let blur=0,vignette=0,exposure=0,saturation=0;
+ for(const v of rows){const t=time-v.start;if(!v.enabled||t<0||t>=v.duration)continue;
+  const a=v.strength/100*Math.max(0,Math.min(1,v.fadeIn?t/v.fadeIn:1,v.fadeOut?(v.duration-t)/v.fadeOut:1));
+  if(v.type==="defocus")blur+=a*20;
+  if(v.type==="motion")blur+=a*Math.min(24,speed/80);
+  if(v.type==="vignette")vignette+=a;
+  if(v.type==="exposure")exposure+=a;
+  if(v.type==="saturation")saturation+=a;
+ }
+ return {blur:Math.min(32,blur),vignette:Math.min(1,vignette),brightness:2**Math.max(-2,Math.min(2,exposure)),saturation:Math.max(0,Math.min(3,1+saturation))};
+}
+function cameraSpeed(a,b,dt,width,height){
+ a=frame(a);b=frame(b);
+ if(!Number.isFinite(dt)||dt<=0||![width,height].every(n=>Number.isFinite(n)&&n>0))throw Error("速度評価値が不正です。");
+ const radius=Math.hypot(width,height)/2;
+ return Math.hypot(b.x-a.x,b.y-a.y,radius*(b.roll-a.roll)*Math.PI/180,radius*(b.zoom-a.zoom)/100)/dt;
+}
+function lensFilter(v,scale){
+ if(!Number.isFinite(scale)||scale<=0)throw Error("画面倍率が不正です。");
+ const parts=[];if(v.blur>0)parts.push("blur("+(v.blur*scale).toFixed(4)+"px)");if(v.brightness!==1)parts.push("brightness("+v.brightness.toFixed(6)+")");if(v.saturation!==1)parts.push("saturate("+v.saturation.toFixed(6)+")");
+ return parts.join(" ")||"none";
+}
+function lensLanes(rows){
+ const ordered=lenses(rows).map((v,index)=>({index,start:v.start,end:v.start+v.duration})).sort((a,b)=>a.start-b.start||a.index-b.index);
+ const ends=[];return ordered.map(v=>{let lane=ends.findIndex(end=>end<=v.start);if(lane<0)lane=ends.length;ends[lane]=v.end;return {...v,lane};});
+}
+return Object.freeze({lensNames,lensLimits,lens,lenses,lensPreset,lensSample,cameraSpeed,lensFilter,lensLanes,effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieCamera;

@@ -40,6 +40,7 @@ def audio_project(doc, media, directory, fps):
     d.pop("cameraKeys",None)
     d.pop("cameraView",None)
     d.pop("cameraEffects",None)
+    d.pop("cameraLenses",None)
     for c in d["items"]:
         k=c["kind"];visible=c["props"].get("visible",True)
         if k in ("audio","video"):
