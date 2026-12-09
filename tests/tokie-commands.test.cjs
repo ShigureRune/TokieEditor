@@ -2,8 +2,8 @@ const test=require("node:test"),assert=require("node:assert/strict"),fs=require(
 const api=require("../engine/tokie-commands.js");
 const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
 const items=[{id:12,name:"画像 1",assetName:"IMG1942.mp4",kind:"video"},{id:13,name:"字幕",text:"hello",kind:"text"}];
-test("TCL parses all twenty-six commands and quoted arguments without evaluation",()=>{
- assert.equal(Object.keys(api.specs).length,26);
+test("TCL parses all twenty-eight commands and quoted arguments without evaluation",()=>{
+ assert.equal(Object.keys(api.specs).length,28);
  assert.deepEqual(api.parse('/set "画像 1" text "hello world"'),{name:"set",args:["画像 1","text","hello world"]});
  for(const source of ["/unknown","/seek","/help a b",'/set #1 text "bad',"/constructor","/seek 1 2"])assert.throws(()=>api.parse(source));
 });

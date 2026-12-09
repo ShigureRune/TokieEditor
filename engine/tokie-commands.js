@@ -27,7 +27,9 @@ const specs=Object.freeze({
  find:["/find <kind|all> [keyword]","種類と名前・字幕・素材名による検索",1,2],
  setkind:["/setkind <kind> <property> <value>","同じ種類のアイテムを一括変更（最大100件）",3,3],
  preview:["/preview <quoted commands...>","move/setの変更予定を検証してJSON表示",1,100],
- previewjson:["/previewjson <quoted JSON>","JSON編集の変更予定を検証して表示",1,1]
+ previewjson:["/previewjson <quoted JSON>","JSON編集の変更予定を検証して表示",1,1],
+ plugin:["/plugin <list|show|enable|disable|remove|preview|run> [id]","登録済みプラグインを管理・実行",1,2],
+ plugininstall:["/plugininstall <quoted JSON>","JSONプラグインを登録（初期状態は無効）",1,1]
 });
 const itemCommands=new Set(["analysis","highlights","pauses","select","move","split","set","get"]);
 const props=["x","y","z","scale","opacity","rotation","rotationX","rotationY","fontSize","color","font","bold","italic","underline","strike","wrap","maxWidth","strokeWidth","strokeColor","lineHeight","letterSpacing","align","basePoint"];
@@ -54,8 +56,8 @@ function number(v,min,max,integer=false){
 }
 function parse(source){
  if(typeof source!=="string"||source.length>1000000)throw Error("コマンドが長すぎます。");
- const trimmed=source.trim(),multiline=trimmed.match(/^\/(batch|preview|previewjson)[ \t]*\r?\n/i);
- const [head,...args]=multiline?[("/"+multiline[1].toLowerCase()),...(multiline[1].toLowerCase()==="previewjson"?[trimmed.slice(multiline[0].length)]:trimmed.split(/\r?\n/).slice(1).map(l=>l.trim()).filter(Boolean))]:tokens(trimmed),name=head?.slice(1).toLowerCase();
+ const trimmed=source.trim(),multiline=trimmed.match(/^\/(batch|preview|previewjson|plugininstall)[ \t]*\r?\n/i);
+ const [head,...args]=multiline?[("/"+multiline[1].toLowerCase()),...(["previewjson","plugininstall"].includes(multiline[1].toLowerCase())?[trimmed.slice(multiline[0].length)]:trimmed.split(/\r?\n/).slice(1).map(l=>l.trim()).filter(Boolean))]:tokens(trimmed),name=head?.slice(1).toLowerCase();
  if(!head?.startsWith("/")||!Object.hasOwn(specs,name))throw Error("不明なコマンドです。/help を確認してください。");
  const [usage,,min,max]=specs[name];if(args.length<min||args.length>max)throw Error("使い方: "+usage);
  return {name,args};
