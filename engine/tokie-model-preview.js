@@ -200,7 +200,8 @@ async function loadImagePlane(file,url){
  // remains a separate compositing pass; do not occlude other objects with it.
  const geometry=new T.PlaneGeometry(1,1),material=new T.MeshBasicMaterial({map:texture,side:T.DoubleSide,toneMapped:false,...imageAlphaSettings(alphaMode)});
  const model=new T.Mesh(geometry,material);
- return {T,model,imageSize:[w,h],alphaMode,dispose(){geometry.dispose();material.dispose();texture.dispose();source.width=source.height=1;}};
+ const setExposure=root.TokieRendererLighting.attachPlaneExposure(T,material);
+ return {T,model,imageSize:[w,h],alphaMode,setExposure,dispose(){geometry.dispose();material.dispose();texture.dispose();source.width=source.height=1;}};
 }
 // Reuse the editor's media element; never create another decoder or audio stream.
 function videoFrameReady(video,url,time,tolerance){
@@ -308,7 +309,7 @@ function timelineRenderer({host,onChange,onError}){
    n.canvas.style.zIndex=String(row.order);n.canvas.style.opacity=String(row.opacity);n.canvas.hidden=true;
    start(n,row);if(!n.loaded||n.error)continue;
    try{
-    const v=timelinePose(row.pose,width,height,row.rig),lights=row.lights||[],lightKey=JSON.stringify([lights,v.position]),key=JSON.stringify([v,lights,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter]);
+    const v=timelinePose(row.pose,width,height,row.rig),lights=row.lights||[],lightKey=JSON.stringify([lights,v.position]),key=JSON.stringify([v,lights,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure]);
     if(!renderer){
      scene=root.TokieRendererScene.create(n.loaded.T);
      renderer=root.TokieRendererCore.create(n.loaded.T,invalidateSurface);
@@ -325,6 +326,7 @@ function timelineRenderer({host,onChange,onError}){
      n.loaded.model.material.opacity=row.emitter.opacity;
     }
     if(n.imagePlane){const [w,h]=n.loaded.projectSized?n.loaded.imageSize:imagePlaneSize(...n.loaded.imageSize,width,height);n.imagePlane.scale.set(w,h,1);}
+    n.loaded.setExposure?.(row.exposure||[]);
     if(n.loaded.videoTexture)n.loaded.videoTexture.needsUpdate=true;
     if(n.loaded.canvasTexture&&n.sourceRevision!==row.sourceRevision){n.loaded.canvasTexture.needsUpdate=true;n.sourceRevision=row.sourceRevision;}
     if(n.lightKey!==lightKey){
