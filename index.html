@@ -1866,7 +1866,8 @@ function nativeObject(value,keys,label){
 }
 function nativeString(value,max,label){if(typeof value!=="string"||value.length>max)throw Error(label+" の文字列が不正です。");return value;}
 function nativeValidate(doc){
- nativeObject(doc,["schema","name","fps","width","height","layerCount","position","assets","items","camera","cameraKeys","cameraView","cameraEffects","initialProjection"],"project");
+ nativeObject(doc,["schema","name","fps","width","height","layerCount","position","assets","items","camera","cameraKeys","cameraView","cameraEffects","initialProjection","planarCoordinates"],"project");
+ if(doc.planarCoordinates!==undefined)doc=TokieCamera.decodePlanarProject(doc);
  if(doc.initialProjection!==undefined&&doc.initialProjection!=="orthographic")throw Error("初期投影方式が不正です。");
  const camera=doc.camera===undefined?TokieCamera.defaultFrame():TokieCamera.frame(doc.camera),cameraKeys=doc.cameraKeys===undefined?[]:TokieCamera.keyframes(doc.cameraKeys),cameraView=doc.cameraView===undefined?TokieCamera.defaultView():TokieCamera.view(doc.cameraView),cameraEffects=doc.cameraEffects===undefined?[]:TokieCamera.effects(doc.cameraEffects);
  if(doc.schema!==nativeSchema)throw Error("未対応プロジェクト形式です。");
@@ -1986,7 +1987,7 @@ by("nativeSave").onclick=()=>{
  try{
   if(nativeBusy)return;
   if(ymDocument&&!confirm("現在のYMMPシーンの対応項目のみを独自プロジェクトへ保存します。元YMMP、他シーン、合成音声、未知の効果は含まれません。続けますか？"))return;
-  const doc=nativeSnapshot(),name=prompt("プロジェクト名",doc.name);if(name===null)return;doc.name=name.trim()||"Untitled";nativeString(doc.name,200,"name");const serialized=JSON.stringify(doc,null,2);const blob=new Blob([serialized],{type:"application/json"});
+  const doc=nativeSnapshot(),name=prompt("プロジェクト名",doc.name);if(name===null)return;doc.name=name.trim()||"Untitled";nativeString(doc.name,200,"name");const saved=initialOrthographic&&!ymDocument?TokieCamera.encodePlanarProject(doc):doc;nativeValidate(saved);const serialized=JSON.stringify(saved,null,2);const blob=new Blob([serialized],{type:"application/json"});
   if(blob.size>32*1024*1024)throw Error("独自プロジェクトの上限32MiBを超えています。");
   const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=(doc.name.replace(/[\\/:*?"<>|]/g,"_")||"Untitled")+".tkie";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
   if(!ymDocument)nativeName=doc.name;reportYm();note("独自プロジェクト保存完了（素材・フォント本体は含みません）");

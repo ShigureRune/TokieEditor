@@ -184,9 +184,9 @@ class LightBrowserTests(unittest.TestCase):
             def tile(i,layer,x,z):
                 return dict(id=i,kind="image",text="tile",name="tile",asset=1,
                     start=0,length=.5,layer=layer,offset=0,fadeIn=0,fadeOut=0,
-                    props={"visible":True,"x":x,"z":z},animation={},effects={})
+                    props={"visible":True,"x":x,"y":10,"z":z},animation={},effects={})
             doc={"schema":"tokie-project/1","name":"Fixed camera smoke",
-                "initialProjection":"orthographic","width":160,"height":90,
+                "initialProjection":"orthographic","planarCoordinates":"y-up","width":160,"height":90,
                 "fps":4,"layerCount":2,"position":0,
                 "assets":[{"id":1,"kind":"image","name":"tile.png","duration":.5}],
                 "items":[tile(2,0,-40,-1000),tile(3,1,40,1000)]}
@@ -205,6 +205,7 @@ class LightBrowserTests(unittest.TestCase):
                     self.assertLessEqual(abs(max(xs)-min(xs)+1-20),2)
                     self.assertLessEqual(abs(max(ys)-min(ys)+1-20),2)
                     self.assertLessEqual(abs((min(xs)+max(xs))/2-cx),1)
+                    self.assertLessEqual(abs((min(ys)+max(ys))/2-34.5),1)
             self.assertEqual(doc,original)
 
 if __name__=="__main__":unittest.main()

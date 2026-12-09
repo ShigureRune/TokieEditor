@@ -224,6 +224,34 @@ function worldEditCommand(command){
  }
  return {...next,set};
 }
-return Object.freeze({worldEditCommand,inspectorValue,legacyPoseToWorld:reflectPose,worldPoseToLegacy:reflectPose,worldItemViewPoint,worldItemTransform,itemLimits,defaultItem,cameraItem,itemFor,itemViewPoint,itemTransform,fixedCamera,fixedProjectPoint,legacyToWorld:reflectY,worldToLegacy:reflectY,legacyRotationToWorld:reflectYRotation,worldRotationToLegacy:reflectYRotation,scopedCameraCandidates,effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
+// File boundary only. Camera/light/material-specific fields keep their own coordinate conventions.
+function reflectPlanarProject(doc){
+ if(!doc||!Array.isArray(doc.items))throw Error("アイテム配列が不正です。");
+ const object=v=>v&&typeof v==="object"&&!Array.isArray(v);
+ const reflect=(props,animation)=>worldEditCommand({coordinateSystem:"y-up",set:{props,animation}}).set;
+ return {...doc,items:doc.items.map(item=>{
+  if(!object(item))throw Error("アイテムが不正です。");
+  const next={...item,...reflect(item.props,item.animation)};
+  if(item.groupPath!==undefined){
+   if(!Array.isArray(item.groupPath))throw Error("グループ形式が不正です。");
+   next.groupPath=item.groupPath.map(g=>{
+    if(!object(g))throw Error("グループ形式が不正です。");
+    return reflect(g,undefined).props;
+   });
+  }
+  return next;
+ })};
+}
+function encodePlanarProject(doc){
+ if(doc.planarCoordinates!==undefined)throw Error("座標形式は変換済みです。");
+ return {...reflectPlanarProject(doc),planarCoordinates:"y-up"};
+}
+function decodePlanarProject(doc){
+ if(!Object.hasOwn(doc,"planarCoordinates"))return doc;
+ if(doc.planarCoordinates!=="y-up"||doc.initialProjection!=="orthographic")throw Error("保存座標形式が不正です。");
+ const {planarCoordinates,...rest}=doc;
+ return reflectPlanarProject(rest);
+}
+return Object.freeze({encodePlanarProject,decodePlanarProject,worldEditCommand,inspectorValue,legacyPoseToWorld:reflectPose,worldPoseToLegacy:reflectPose,worldItemViewPoint,worldItemTransform,itemLimits,defaultItem,cameraItem,itemFor,itemViewPoint,itemTransform,fixedCamera,fixedProjectPoint,legacyToWorld:reflectY,worldToLegacy:reflectY,legacyRotationToWorld:reflectYRotation,worldRotationToLegacy:reflectYRotation,scopedCameraCandidates,effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieCamera;

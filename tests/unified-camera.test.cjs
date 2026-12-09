@@ -162,3 +162,24 @@ test("reflected wave, seeded random and formula preserve exact motion across tim
   assert.throws(()=>engine.validateAdvanced({...flipped,polarity:0},"y"));
  }
 });
+
+test("Y-up project file boundary preserves legacy data and independent camera fields",()=>{
+ const source={schema:"tokie-project/1",initialProjection:"orthographic",items:[{
+  kind:"image",props:{x:10,y:20,rotation:30,z:40,visible:true},animation:{y:{easing:"linear",values:[10,30]},rotation:{easing:"segments",start:5,segments:[{end:1,value:10}]},rotationX:{easing:"formula",space:"velocity",expression:"a*t",parameters:{a:20,b:0,c:0},start:10}},
+  groupPath:[{id:"g_a",y:50,rotation:20}],effects:{shake:{amplitude:10}}
+ },{kind:"camera",props:{visible:true},animation:{},cameraItem:{...c.defaultItem(),y:100}}]};
+ const before=JSON.stringify(source),encoded=c.encodePlanarProject(source);
+ assert.equal(encoded.planarCoordinates,"y-up");assert.equal(encoded.items[0].props.y,-20);
+ assert.equal(encoded.items[0].groupPath[0].y,-50);
+ assert.equal(encoded.items[0].animation.rotationX.polarity,-1);
+ assert.deepEqual(encoded.items[1],source.items[1]);
+ const decoded=c.decodePlanarProject(encoded);
+ assert.equal(decoded.items[0].animation.rotationX.polarity,1);
+ delete decoded.items[0].animation.rotationX.polarity;
+ assert.deepEqual(decoded,source);
+ assert.equal(JSON.stringify(source),before);
+ assert.equal(c.decodePlanarProject(source),source);
+ assert.throws(()=>c.decodePlanarProject({...encoded,planarCoordinates:"unknown"}));
+ assert.throws(()=>c.encodePlanarProject(encoded));
+ assert.throws(()=>c.decodePlanarProject({...encoded,initialProjection:undefined}));
+});
