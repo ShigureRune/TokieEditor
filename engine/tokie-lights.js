@@ -35,11 +35,48 @@ function normalize(type,props={}){
  }
  return out;
 }
-function create(type,props={}){return {lightType:type,props:normalize(type,props)};}
+const easings=Object.freeze(["linear","smooth","hold"]);
+function keyFields(type){return Object.keys(schema(type)).filter(k=>!["spinSpeed","colorSpeed"].includes(k));}
+function keys(type,rows=[]){
+ if(!Array.isArray(rows)||rows.length>128)throw Error("光源キーは128件以内です。");
+ const allowed=keyFields(type),seen=new Set();
+ return rows.map(row=>{
+  if(!row||typeof row!=="object"||Array.isArray(row)||Object.keys(row).length!==4||Object.keys(row).some(k=>!["time","field","value","ease"].includes(k))||!allowed.includes(row.field)||!easings.includes(row.ease)||!Number.isFinite(row.time)||row.time<0||row.time>1e7)throw Error("光源キーが不正です。");
+  const tag=row.field+":"+row.time;if(seen.has(tag))throw Error("光源キーが重複しています。");seen.add(tag);
+  return {time:row.time,field:row.field,value:normalize(type,{[row.field]:row.value})[row.field],ease:row.ease};
+ }).sort((a,b)=>a.time-b.time||a.field.localeCompare(b.field));
+}
+function create(type,props={},frames=[]){const k=keys(type,frames);return {lightType:type,props:normalize(type,props),...(k.length?{keys:k}:{})};}
 function switchType(item,type){
  const old=normalize(item.lightType,item.props),next=schema(type);
- return create(type,Object.fromEntries(Object.entries(old).filter(([k])=>Object.hasOwn(next,k))));
+ return create(type,Object.fromEntries(Object.entries(old).filter(([k])=>Object.hasOwn(next,k))),(item.keys||[]).filter(k=>keyFields(type).includes(k.field)));
 }
-return Object.freeze({types,schema,defaults,normalize,create,switchType});
+function putKey(item,row){return create(item.lightType,item.props,[...(item.keys||[]).filter(k=>k.field!==row.field||k.time!==row.time),row]);}
+function removeKey(item,field,time){return create(item.lightType,item.props,(item.keys||[]).filter(k=>k.field!==field||k.time!==time));}
+function interpolate(a,b,u,rule,field){
+ if(rule.kind==="color"){let out="#";for(const i of [1,3,5])out+=Math.round(parseInt(a.slice(i,i+2),16)+(parseInt(b.slice(i,i+2),16)-parseInt(a.slice(i,i+2),16))*u).toString(16).padStart(2,"0");return out;}
+ if(rule.kind!=="number")return a;
+ const v=a+(b-a)*u;return field==="dotCount"?Math.round(v):v;
+}
+function sample(item,time){
+ if(!Number.isFinite(time))throw Error("光源評価時刻が不正です。");
+ const type=item.lightType,p=normalize(type,item.props),rules=schema(type),frames=keys(type,item.keys||[]);
+ for(const field of keyFields(type)){
+  const track=frames.filter(k=>k.field===field);if(!track.length)continue;
+  let a={time:0,value:p[field],ease:"linear"},b=null;
+  for(const k of track){if(k.time<=time)a=k;else{b=k;break;}}
+  if(!b||time<=a.time||a.ease==="hold"){p[field]=a.value;continue;}
+  let u=(time-a.time)/(b.time-a.time);if(a.ease==="smooth")u=u*u*(3-2*u);
+  p[field]=interpolate(a.value,b.value,u,rules[field],field);
+ }
+ return {lightType:type,props:p};
+}
+function commandValue(type,field,raw){
+ const rule=schema(type)[field];if(!Object.hasOwn(schema(type),field))throw Error("未対応の光源設定です。");
+ let value=raw;if(rule.kind==="number"){if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw))throw Error("数値を指定してください。");value=Number(raw);}
+ if(rule.kind==="boolean"){if(!["true","false"].includes(raw))throw Error("true / false を指定してください。");value=raw==="true";}
+ return normalize(type,{[field]:value})[field];
+}
+return Object.freeze({types,schema,defaults,normalize,create,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLights;
