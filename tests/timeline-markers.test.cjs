@@ -1,0 +1,7 @@
+const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+const a=html.indexOf("const MARKER_LIMIT="),b=html.indexOf("function markerManagementBlocked(",a),c=html.indexOf("function snapTargets("),d=html.indexOf("function snapLowerBound(",c);
+const {normalizeTimelineMarker:normalize,orderedTimelineMarkers:order,snapTargets}=new Function(html.slice(a,b)+html.slice(c,d)+"return {normalizeTimelineMarker,orderedTimelineMarkers,snapTargets};")();
+test("marker validates and rounds to frames",()=>{const m={id:1,name:" 編集 ",time:2.508,color:"#AABBCC"};assert.deepEqual(normalize(m,60,14400),{id:1,name:"編集",time:2.5,color:"#aabbcc"});for(const x of [{name:" "},{time:-1},{time:14401},{color:"red"}])assert.throws(()=>normalize({...m,...x},60,14400));});
+test("marker ordering and magnetic targets",()=>{const m=[{id:2,time:5},{id:1,time:2.5}];assert.deepEqual(order(m).map(x=>x.id),[1,2]);assert.deepEqual(snapTargets([{id:1,start:1,length:2}],new Set([1]),0,m),[0,2.5,5]);assert.equal(m[0].id,2);});
+test("marker controls, ruler, and session isolation",()=>{for(const id of ["markerDialog","tlMarkers","wsMenuMarkers","markerJump","markerDelete"])assert.ok(html.includes('id="'+id+'"'));assert.ok(html.includes('timelineMarkers.length=0;layerSettings.clear();'));assert.ok(html.includes('timelineMarkers.push(...(main.timelineMarkers||[]))'));assert.ok(html.includes('["tlMarkers","タイムラインマーカー"]'));});
