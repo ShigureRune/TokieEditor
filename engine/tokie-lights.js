@@ -1,0 +1,91 @@
+/* Light item property model. Rendering and editor integration are separate. */
+const TokieLights=(()=>{
+"use strict";
+const types=Object.freeze({point:"ポイントライト",spot:"スポットライト",directional:"ディレクショナルライト",area:"エリアライト",ambient:"アンビエントライト",mirrorBall:"ミラーボールライト"});
+const num=(label,value,min,max,step=1)=>Object.freeze({label,value,min,max,step,kind:"number"});
+const choice=(label,value,values)=>Object.freeze({label,value,values:Object.freeze(values),kind:"select"});
+const common=Object.freeze({enabled:Object.freeze({label:"有効",value:true,kind:"boolean"}),color:Object.freeze({label:"色",value:"#ffffff",kind:"color"}),intensity:num("明るさ",100,0,1000),targetMode:choice("照射対象","scene",["scene","items","selected"]),targetIds:Object.freeze({label:"対象アイテムID（カンマ区切り）",value:"",kind:"ids"})});
+const pos={x:num("X",0,-3840,3840),y:num("Y",0,-2160,2160),z:num("Z",500,-4000,4000)};
+const rot={rotationX:num("X回転",0,-360,360),rotationY:num("Y回転",0,-360,360),rotationZ:num("Z回転",0,-360,360)};
+const range={range:num("照射範囲",600,1,10000),falloff:num("減衰",2,0,8,.1)};
+const fields=Object.freeze({
+ point:Object.freeze({...pos,...range}),
+ spot:Object.freeze({...pos,...rot,...range,angle:num("照射角度",45,1,179),softness:num("境界のぼかし",20,0,100)}),
+ directional:Object.freeze({...rot}),
+ area:Object.freeze({...pos,...rot,...range,width:num("幅",320,1,10000),height:num("高さ",180,1,10000)}),
+ ambient:Object.freeze({}),
+ mirrorBall:Object.freeze({...pos,...rot,...range,dotCount:num("光点数",64,1,512),dotSize:num("光点サイズ",12,1,200),spinSpeed:num("回転速度（度/秒）",30,-360,360),colorMode:choice("色モード","single",["single","multi","rainbow"]),colorSpeed:num("色変化速度",1,0,20,.1)})
+});
+const shadowFields=Object.freeze({shadows:Object.freeze({label:"落ち影を有効化（個別照射）",value:false,kind:"boolean"}),shadowStrength:num("影の濃さ %",65,0,100),shadowSoftness:num("影のぼかし px",16,0,100),shadowDistance:num("影の距離 px",30,0,200)});
+function schema(type){
+ if(!Object.hasOwn(types,type))throw Error("光源タイプが不正です。");
+ return {...common,...fields[type],...(["point","spot","directional","area"].includes(type)?shadowFields:{})};
+}
+function defaults(type){return Object.fromEntries(Object.entries(schema(type)).map(([k,v])=>[k,v.value]));}
+function normalize(type,props={}){
+ if(!props||typeof props!=="object"||Array.isArray(props))throw Error("光源プロパティが不正です。");
+ const rules=schema(type),out=defaults(type);
+ for(const [key,value] of Object.entries(props)){
+  if(!Object.hasOwn(rules,key))throw Error("未対応の光源プロパティ: "+key);
+  const r=rules[key];
+  if(r.kind==="number"&&(typeof value!=="number"||!Number.isFinite(value)||value<r.min||value>r.max||(key==="dotCount"&&!Number.isInteger(value))))throw Error(key+" の値が範囲外です。");
+  if(r.kind==="boolean"&&typeof value!=="boolean")throw Error(key+" は真偽値です。");
+  if(r.kind==="color"&&(typeof value!=="string"||!/^#[0-9a-f]{6}$/i.test(value)))throw Error("色は #RRGGBB 形式です。");
+  if(r.kind==="select"&&!r.values.includes(value))throw Error(key+" の選択肢が不正です。");
+  if(r.kind==="ids"){if(typeof value!=="string"||value.length>2048)throw Error("対象IDが不正です。");const ids=value.trim()?value.split(",").map(x=>x.trim()):[];if(ids.length>64||ids.some(x=>!/^\d+$/.test(x)||!Number.isSafeInteger(Number(x))||Number(x)<1))throw Error("対象は64件以内の正のアイテムIDです。");out[key]=[...new Set(ids.map(Number))].join(",");continue;}
+  out[key]=r.kind==="color"?value.toLowerCase():value;
+ }
+ return out;
+}
+const easings=Object.freeze(["linear","smooth","hold"]);
+function keyFields(type){return Object.keys(schema(type)).filter(k=>!["spinSpeed","colorSpeed","targetMode","targetIds"].includes(k));}
+function keys(type,rows=[]){
+ if(!Array.isArray(rows)||rows.length>128)throw Error("光源キーは128件以内です。");
+ const allowed=keyFields(type),seen=new Set();
+ return rows.map(row=>{
+  if(!row||typeof row!=="object"||Array.isArray(row)||Object.keys(row).length!==4||Object.keys(row).some(k=>!["time","field","value","ease"].includes(k))||!allowed.includes(row.field)||!easings.includes(row.ease)||!Number.isFinite(row.time)||row.time<0||row.time>1e7)throw Error("光源キーが不正です。");
+  const tag=row.field+":"+row.time;if(seen.has(tag))throw Error("光源キーが重複しています。");seen.add(tag);
+  return {time:row.time,field:row.field,value:normalize(type,{[row.field]:row.value})[row.field],ease:row.ease};
+ }).sort((a,b)=>a.time-b.time||a.field.localeCompare(b.field));
+}
+function create(type,props={},frames=[]){const k=keys(type,frames);return {lightType:type,props:normalize(type,props),...(k.length?{keys:k}:{})};}
+function switchType(item,type){
+ const old=normalize(item.lightType,item.props),next=schema(type);
+ return create(type,Object.fromEntries(Object.entries(old).filter(([k])=>Object.hasOwn(next,k))),(item.keys||[]).filter(k=>keyFields(type).includes(k.field)));
+}
+function putKey(item,row){return create(item.lightType,item.props,[...(item.keys||[]).filter(k=>k.field!==row.field||k.time!==row.time),row]);}
+function removeKey(item,field,time){return create(item.lightType,item.props,(item.keys||[]).filter(k=>k.field!==field||k.time!==time));}
+function interpolate(a,b,u,rule,field){
+ if(rule.kind==="color"){let out="#";for(const i of [1,3,5])out+=Math.round(parseInt(a.slice(i,i+2),16)+(parseInt(b.slice(i,i+2),16)-parseInt(a.slice(i,i+2),16))*u).toString(16).padStart(2,"0");return out;}
+ if(rule.kind!=="number")return a;
+ const v=a+(b-a)*u;return field==="dotCount"?Math.round(v):v;
+}
+function sample(item,time){
+ if(!Number.isFinite(time))throw Error("光源評価時刻が不正です。");
+ const type=item.lightType,p=normalize(type,item.props),rules=schema(type),frames=keys(type,item.keys||[]);
+ for(const field of keyFields(type)){
+  const track=frames.filter(k=>k.field===field);if(!track.length)continue;
+  let a={time:0,value:p[field],ease:"linear"},b=null;
+  for(const k of track){if(k.time<=time)a=k;else{b=k;break;}}
+  if(!b||time<=a.time||a.ease==="hold"){p[field]=a.value;continue;}
+  let u=(time-a.time)/(b.time-a.time);if(a.ease==="smooth")u=u*u*(3-2*u);
+  p[field]=interpolate(a.value,b.value,u,rules[field],field);
+ }
+ return {lightType:type,props:p};
+}
+function commandValue(type,field,raw){
+ const rule=schema(type)[field];if(!Object.hasOwn(schema(type),field))throw Error("未対応の光源設定です。");
+ let value=raw;if(rule.kind==="number"){if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw))throw Error("数値を指定してください。");value=Number(raw);}
+ if(rule.kind==="boolean"){if(!["true","false"].includes(raw))throw Error("true / false を指定してください。");value=raw==="true";}
+ return normalize(type,{[field]:value})[field];
+}
+function remapTargets(item,idMap,keepExternal=false){
+ const next=create(item.lightType,item.props,item.keys||[]);
+ if(next.props.targetMode!=="selected")return next;
+ const ids=next.props.targetIds.split(",").filter(Boolean).map(Number).flatMap(id=>idMap.has(id)?[idMap.get(id)]:keepExternal?[id]:[]);
+ next.props.targetIds=normalize(next.lightType,{targetIds:ids.join(",")}).targetIds;
+ return next;
+}
+return Object.freeze({types,schema,defaults,normalize,create,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
+})();
+if(typeof module!=="undefined"&&module.exports)module.exports=TokieLights;

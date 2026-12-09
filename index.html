@@ -255,7 +255,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <div class="tlTab"><span id="wsTimelineTitle">メイン</span><span id="wsBreadcrumb" class="tlTabMeta">タイムライン</span><span class="wsSpacer"></span><span id="wsSelection" class="wsBadge">未選択</span></div>
 <div class="tlbar tlTools" role="toolbar" aria-label="タイムラインツール"><div class="tlGroup wsHistory"><span class="wsToolLabel">履歴</span><button id="wsUndo" class="tlIcon" type="button" title="直前の一括操作を取り消す" aria-label="直前の一括操作を取り消す" disabled>↶</button><button id="wsRedo" class="tlIcon" type="button" title="一括操作をやり直す" aria-label="一括操作をやり直す" disabled>↷</button><button id="wsHistoryOpen" class="tlIcon" type="button" title="編集履歴" aria-label="編集履歴">履歴</button></div>
 <div class="tlGroup"><span class="wsToolLabel">表示</span><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><circle cx="10" cy="10" r="6"/><path d="m14.5 14.5 5 5M7 10h6"/></svg><span id="tlZoomValue" class="tlZoomValue">100%</span><input id="tlZoom" type="range" min="12" max="240" step="12" value="60" aria-label="タイムライン倍率" title="タイムライン倍率"><button type="button" class="tlIcon" id="tlFit" title="全体表示" aria-label="全体表示"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4M8 12h8m-8 0 2-2m-2 2 2 2m6-2-2-2m2 2-2 2"/></svg></button></div>
-<div class="tlGroup"><span class="wsToolLabel">追加</span><button type="button" class="tlIcon" id="tlText" title="テキストを追加" aria-label="テキストを追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 5h16M12 5v14M8 19h8"/></svg></button><button type="button" class="tlIcon" id="tlVideoAdd" title="動画を追加" aria-label="動画を追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="5" width="12" height="14" rx="1"/><path d="m15 10 6-4v12l-6-4"/></svg></button><button type="button" class="tlIcon" id="tlImageAdd" title="画像を追加" aria-label="画像を追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="1"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 6-6 4 4 3-3 5 5"/></svg></button><button type="button" class="tlIcon" id="tlMedia" title="動画・画像を追加" aria-label="動画・画像を追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6h7l2 2h9v12H3zM3 6V4h7l2 2"/></svg></button><button id="tlAudioAdd" type="button" class="tlIcon" aria-label="BGM・音声を追加" title="BGM・音声を追加">♫</button><input id="tlFiles" type="file" accept="video/*,image/*,audio/*,.psd" multiple hidden><button type="button" class="tlIcon" id="tlEffects" title="エフェクトアイテムを追加" aria-label="エフェクトアイテムを追加">✦</button><button type="button" class="tlIcon" id="tlLayer" title="レイヤーを追加" aria-label="レイヤーを追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="m12 3 9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/><path d="M20 2v6m-3-3h6"/></svg></button></div>
+<div class="tlGroup"><span class="wsToolLabel">追加</span><button type="button" class="tlIcon" id="tlText" title="テキストを追加" aria-label="テキストを追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 5h16M12 5v14M8 19h8"/></svg></button><button type="button" class="tlIcon" id="tlVideoAdd" title="動画を追加" aria-label="動画を追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="5" width="12" height="14" rx="1"/><path d="m15 10 6-4v12l-6-4"/></svg></button><button type="button" class="tlIcon" id="tlImageAdd" title="画像を追加" aria-label="画像を追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="1"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 6-6 4 4 3-3 5 5"/></svg></button><button type="button" class="tlIcon" id="tlMedia" title="動画・画像を追加" aria-label="動画・画像を追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6h7l2 2h9v12H3zM3 6V4h7l2 2"/></svg></button><button id="tlAudioAdd" type="button" class="tlIcon" aria-label="BGM・音声を追加" title="BGM・音声を追加">♫</button><input id="tlFiles" type="file" accept="video/*,image/*,audio/*,.psd" multiple hidden><button type="button" class="tlIcon" id="tlEffects" title="エフェクトアイテムを追加" aria-label="エフェクトアイテムを追加">✦</button><button type="button" class="tlIcon" id="tlLight" title="光源アイテムを追加" aria-label="光源アイテムを追加">💡</button><button type="button" class="tlIcon" id="tlLayer" title="レイヤーを追加" aria-label="レイヤーを追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="m12 3 9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/><path d="M20 2v6m-3-3h6"/></svg></button></div>
 <div class="tlGroup"><span class="wsToolLabel">グループ</span><button type="button" class="tlIcon" id="tlGroupMake" aria-label="グループ化" title="グループ化 Ctrl+G">▣</button><button type="button" id="tlGroupEdit" title="グループ設定">設定</button><button type="button" id="tlGroupBack" hidden>親へ戻る</button></div><div class="tlGroup"><span class="wsToolLabel">編集</span><button type="button" class="tlIcon" id="tlCopy" title="コピー (Ctrl+C)" aria-label="コピー (Ctrl+C)" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 8V4H4v12h4"/></svg></button><button type="button" class="tlIcon" id="tlPaste" title="貼り付け (Ctrl+V)" aria-label="貼り付け (Ctrl+V)" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="5" y="5" width="14" height="16" rx="1"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6m-6 4h6"/></svg></button><button type="button" class="tlIcon" id="tlDuplicate" title="複製 (Ctrl+D)" aria-label="複製 (Ctrl+D)" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="7" y="7" width="14" height="14" rx="1"/><path d="M17 7V3H3v14h4m7-6v6m-3-3h6"/></svg></button><button type="button" class="tlIcon" id="tlSplit" title="再生位置で分割（静的アイテム）" aria-label="再生位置で分割（静的アイテム）" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="m8 8 12 12M8 16 20 4"/></svg></button><button type="button" id="tlKeyframes" title="選択アイテムのキーフレーム編集" aria-label="キーフレーム編集" disabled>◆</button><button type="button" class="tlIcon" id="tlDelete" title="削除 (Delete)" aria-label="削除 (Delete)" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg></button><button type="button" id="tlRippleDelete" title="リップル削除（全レイヤー / Shift+Delete）" disabled>詰めて削除</button><button type="button" id="tlBatchEdit" title="複数アイテム一括編集" disabled>一括編集</button><button type="button" id="tlLayerManage" title="レイヤー管理">レイヤー管理</button><button type="button" id="tlMarkers" title="タイムラインマーカー">マーカー</button></div>
 <div class="tlGroup"><span class="wsToolLabel">移動</span><label class="tlToggle" title="スナップ（アイテム端・再生ヘッド）"><input id="tlSnap" type="checkbox" checked aria-label="アイテム端と再生ヘッドへのスナップ"><span><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 4v10a8 8 0 0 0 16 0V4h-5v10a3 3 0 0 1-6 0V4zM4 8h5m6 0h5"/></svg></span></label><button type="button" class="tlIcon" id="tlPrev" title="前の編集点" aria-label="前の編集点"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5v14m13-14-11 7 11 7z"/></svg></button><button type="button" class="tlIcon" id="tlNext" title="次の編集点" aria-label="次の編集点"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M19 5v14M6 5l11 7-11 7z"/></svg></button></div>
 <div class="tlGroup"><span class="wsToolLabel">再生</span><button type="button" class="tlIcon" id="tlPlay" title="再生 / 一時停止 (Space)" aria-label="再生 / 一時停止 (Space)"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="m7 4 13 8-13 8z" fill="currentColor" stroke="none"/></svg></button><button type="button" class="tlIcon" id="tlStop" title="停止" aria-label="停止"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="5" y="5" width="14" height="14" fill="currentColor" stroke="none"/></svg></button><button type="button" class="tlIcon" id="tlSource" title="素材プレビューに戻る" aria-label="素材プレビューに戻る"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="4" width="18" height="14" rx="1"/><path d="M8 21h8m-4-3v3M7 11h10m-10 0 3-3m-3 3 3 3"/></svg></button></div>
@@ -294,6 +294,9 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-plugins.js?rev=0.34.7"></script>
 <script src="engine/tokie-spatial.js?rev=0.34.7"></script>
 <script src="engine/tokie-camera.js?rev=0.34.7"></script>
+<script src="engine/tokie-lights.js"></script>
+<script src="engine/tokie-light-render.js"></script>
+<script src="engine/tokie-materials.js"></script>
 <script src="engine/environment-particles.js?rev=0.34.7"></script>
 <script src="engine/subtitle-effects.js?rev=0.34.7"></script>
 <script src="engine/preset-core.js?rev=0.34.7"></script>
@@ -614,6 +617,67 @@ const psdGroup=document.createElement("details");psdGroup.className="ipGroup";ps
 const particleGroup=document.createElement("details");particleGroup.className="ipGroup";particleGroup.open=true;particleGroup.hidden=true;
 const particleLabels={count:"粒子数",speed:"落下速度 px/s（負で上昇）",wind:"風 px/s",size:"サイズ px",opacity:"粒子の不透明度 %",turbulence:"揺らぎ px",seed:"乱数シード",density:"霧の濃さ %",softness:"柔らかさ %",spread:"拡散幅 px",sourceX:"発生源 X %",sourceY:"発生源 Y %",lifetime:"寿命 秒",spin:"回転速度 °/s",flutter:"ひらひら %",glow:"発光 %",blinkHz:"点滅 Hz",roam:"移動範囲 px",loop:"ループ（0=単発 / 1=連続）",gravity:"重力 px/s²（負で上昇）",depth:"Z方向の飛散 px",crackTime:"ヒビ先行時間 %",shape:"破片形状（0=不規則 / 1=直角）",sourceWidth:"粒子化範囲の幅 px",sourceHeight:"粒子化範囲の高さ px",direction:"進行方向（0=上から / 1=下から / 2=左から / 3=右から / 4=ランダム）",stagger:"発生時間差 %",flameHeight:"炎の高さ px",flameIntensity:"炎の強さ %",emberAmount:"火の粉の割合 %",applyBelow:"適用範囲（1=下位全体 / 0=演出のみ）"};
 particleGroup.innerHTML='<summary>エフェクト詳細設定</summary><div class="ipGrid"><label class="ipField ipWide">種類<select id="particleType">'+[["環境","environment"],["演出","effect"],["砕け散り","shatter"],["粒子化","dissolve"],["旧互換","legacy"]].map(([label,category])=>'<optgroup label="'+label+'">'+Object.entries(EnvironmentParticles.names).filter(([k])=>EnvironmentParticles.particleCategory(k)===category).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join("")+'</optgroup>').join("")+'</select></label>'+Object.entries(EnvironmentParticles.allLimits).map(([k,[lo,hi,step]])=>'<label class="ipField">'+particleLabels[k]+'<input type="number" id="particle_'+k+'" min="'+lo+'" max="'+hi+'" step="'+step+'"></label>').join("")+'<label class="ipField">色<input type="color" id="particleColor"></label><label class="ipField" id="particleFlameRow">炎の色<input type="color" id="particleFlameColor"></label><button type="button" id="particleApply" class="ipWide">エフェクト設定を適用</button><button type="button" id="particleReset" class="ipWide">プリセットに戻す</button><div id="particleStatus" class="ipHint ipWide"></div></div>';effectGroup.after(particleGroup);
+const lightGroup=document.createElement("details");lightGroup.className="ipGroup";lightGroup.open=true;lightGroup.hidden=true;
+lightGroup.innerHTML='<summary>光源設定</summary><div class="ipGrid"><label class="ipField ipWide">光源タイプ<select id="lightType"></select></label><div id="lightFields" class="ipGrid ipWide"></div><button id="lightApply" type="button" class="ipWide">光源設定を適用</button><label class="ipField">キー対象<select id="lightKeyField"></select></label><label class="ipField">補間<select id="lightKeyEase"><option value="linear">直線</option><option value="smooth">滑らか</option><option value="hold">保持</option></select></label><button id="lightKeyAdd" type="button" class="ipWide">◆ 現在位置にキー追加（上の入力値）</button><label class="ipField ipWide">登録済みキー<select id="lightKeyList"></select></label><button id="lightKeyDelete" type="button">選択キー削除</button><button id="lightKeyLoad" type="button">現在の評価値を入力欄へ</button><div id="lightStatus" class="ipHint ipWide" role="status">画面合成 / 個別照射（中心点の3D距離・最大16光源・64素材／落ち影は個別照射のみ）</div></div>';particleGroup.after(lightGroup);
+for(const [type,label] of Object.entries(TokieLights.types))by("lightType").append(new Option(label,type));
+function lightSettings(c){return TokieLights.create(c.light.lightType,c.light.props,c.light.keys||[]);}
+function lightControls(item){
+ by("lightType").value=item.lightType;const host=by("lightFields");host.replaceChildren();
+ for(const [key,rule] of Object.entries(TokieLights.schema(item.lightType))){
+  const label=document.createElement("label");label.className="ipField";label.textContent=rule.label;
+  const input=document.createElement(rule.kind==="select"?"select":"input");input.dataset.lightProp=key;
+  if(rule.kind==="select"){for(const v of rule.values)input.append(new Option(({single:"単色",multi:"多色",rainbow:"虹色",scene:"画面全体（従来）",items:"全映像アイテム（3D距離）",selected:"指定IDのみ（3D距離）"})[v]||v,v));}
+  else{input.type=rule.kind==="boolean"?"checkbox":rule.kind==="ids"?"text":rule.kind;if(rule.kind==="ids")input.placeholder="例: 3, 7, 12";if(rule.kind==="number"){input.min=rule.min;input.max=rule.max;input.step=rule.step;}}
+  if(rule.kind==="boolean")input.checked=item.props[key];else input.value=String(item.props[key]);
+  label.append(input);host.append(label);
+ }
+ const mode=host.querySelector('[data-light-prop="targetMode"]'),ids=host.querySelector('[data-light-prop="targetIds"]');const toggle=()=>{ids.parentElement.hidden=mode.value!=="selected";};mode.onchange=toggle;toggle();
+}
+function lightDraft(type){const values={};for(const input of by("lightFields").querySelectorAll("[data-light-prop]")){const rule=TokieLights.schema(type)[input.dataset.lightProp];if(rule)values[input.dataset.lightProp]=rule.kind==="boolean"?input.checked:rule.kind==="number"?(input.value.trim()===""?NaN:Number(input.value)):input.value;}return TokieLights.create(type,values);}
+function lightRefresh(c){lightGroup.hidden=c.kind!=="light";if(!lightGroup.hidden){lightControls(lightSettings(c));lightKeyControls(c);by("lightStatus").textContent="画面合成 / 個別照射（中心点の3D距離・最大16光源・64素材／落ち影は個別照射のみ）";}}
+by("lightType").onchange=()=>{const c=find();if(c?.kind!=="light")return;try{lightControls(TokieLights.switchType(lightSettings(c),by("lightType").value));lightKeyControls(c);}catch(e){by("lightStatus").textContent=e.message;}};
+by("lightApply").onclick=()=>{const c=find();if(c?.kind!=="light"||layerClipLocked(c)||groupSelection.size>1)return;try{const draft=lightDraft(by("lightType").value),next=TokieLights.create(draft.lightType,draft.props,TokieLights.switchType(lightSettings(c),draft.lightType).keys||[]),old=TokieLights.types[c.light.lightType],before=beginNormalHistory();stopClock();c.light=next;if(c.text===old)c.text=TokieLights.types[next.lightType];if(c.name===old)c.name=TokieLights.types[next.lightType];finishNormalHistory(before,"光源設定変更");render();show();by("lightStatus").textContent="光源設定を適用しました";}catch(e){by("lightStatus").textContent=e.message;}};
+function lightKeyControls(c){
+ const field=by("lightKeyField"),list=by("lightKeyList"),old=field.value,type=by("lightType").value,valid=type===c.light.lightType;
+ field.replaceChildren(...TokieLights.keyFields(type).map(k=>new Option(TokieLights.schema(type)[k].label,k)));if([...field.options].some(o=>o.value===old))field.value=old;
+ list.replaceChildren(...(valid?(c.light.keys||[]):[]).map((k,i)=>new Option(k.time.toFixed(3)+"s / "+TokieLights.schema(type)[k.field].label+" = "+k.value,String(i))));
+ by("lightKeyAdd").disabled=!valid;by("lightKeyDelete").disabled=!valid||!list.options.length;by("lightKeyLoad").disabled=!valid;
+}
+function commitLight(c,next,label){
+ if(c?.kind!=="light"||ymDocument||layerClipLocked(c)||nativeBusy||presetBusy||mediaLoading||pauseBusy||dragging)throw Error("光源を編集できません。");
+ const before=beginNormalHistory();stopClock();c.light=next;finishNormalHistory(before,label);render();show();
+}
+function lightSourceTime(c){if(position<c.start||position>=c.start+c.length)throw Error("再生位置を光源アイテム内に移動してください。");return Math.round((position-c.start+(c.offset||0))*1e6)/1e6;}
+by("lightKeyAdd").onclick=()=>{const c=find();try{if(c?.kind!=="light"||by("lightType").value!==c.light.lightType)throw Error("光源タイプを先に適用してください。");const field=by("lightKeyField").value,time=lightSourceTime(c),value=lightDraft(c.light.lightType).props[field];commitLight(c,TokieLights.putKey(lightSettings(c),{field,time,value,ease:by("lightKeyEase").value}),"光源キー追加");}catch(e){by("lightStatus").textContent=e.message;}};
+by("lightKeyDelete").onclick=()=>{const c=find();try{const k=c?.light?.keys?.[Number(by("lightKeyList").value)];if(!k)throw Error("キーを選択してください。");commitLight(c,TokieLights.removeKey(lightSettings(c),k.field,k.time),"光源キー削除");}catch(e){by("lightStatus").textContent=e.message;}};
+by("lightKeyLoad").onclick=()=>{const c=find();try{lightControls(TokieLights.sample(lightSettings(c),lightSourceTime(c)));}catch(e){by("lightStatus").textContent=e.message;}};
+const materialGroup=document.createElement("details");materialGroup.className="ipGroup";materialGroup.open=true;materialGroup.hidden=true;
+materialGroup.innerHTML='<summary>マテリアル設定</summary><div class="ipGrid"><label class="ipField ipWide">プリセット<select id="materialPreset"></select></label><div id="materialFields" class="ipGrid ipWide"></div><button id="materialApply" type="button" class="ipWide">材質を適用</button><button id="materialRemove" type="button" class="ipWide">材質を解除</button><div id="materialStatus" class="ipHint ipWide" role="status">平面の近似材質。落ち影は個別照射の光源側と素材側で有効化。鏡像は素材自身の上下反転（Chromium向け）。実反射・屈折・遮蔽は未対応。</div></div>';lightGroup.after(materialGroup);
+for(const [key,label] of Object.entries(TokieMaterials.names))by("materialPreset").append(new Option(label,key));
+function materialControls(p){
+ const host=by("materialFields");host.replaceChildren();
+ for(const [key,rule] of Object.entries(TokieMaterials.schema)){
+  const label=document.createElement("label");label.className="ipField";label.textContent=rule.label;
+  const input=document.createElement("input");input.dataset.materialProp=key;input.type=rule.kind==="boolean"?"checkbox":rule.kind;
+  if(rule.kind==="number"){input.min=rule.min;input.max=rule.max;input.step=1;}
+  if(rule.kind==="boolean")input.checked=p[key];else input.value=String(p[key]);
+  label.append(input);host.append(label);
+ }
+}
+function materialRefresh(c){
+ materialGroup.hidden=!!ymDocument||!TokieMaterials.supported(c.kind)||c.ymType==="VoiceItem";
+ if(materialGroup.hidden)return;
+ by("materialPreset").value=c.material?"custom":"matte";materialControls(c.material?TokieMaterials.normalize(c.material):TokieMaterials.preset("matte"));
+ by("materialRemove").disabled=!c.material;by("materialStatus").textContent=c.material?"材質設定あり（近似表現・落ち影は光源側も有効化）":"材質未設定（従来描画）";
+}
+function commitMaterial(c,next){
+ if(!c||!TokieMaterials.supported(c.kind)||c.ymType==="VoiceItem"||ymDocument||layerClipLocked(c)||nativeBusy||presetBusy||mediaLoading||pauseBusy||dragging)throw Error("材質を編集できません。");
+ const before=beginNormalHistory();stopClock();if(next===null)delete c.material;else c.material=TokieMaterials.normalize(next);
+ finishNormalHistory(before,"材質設定変更");render();show();
+}
+by("materialPreset").onchange=()=>materialControls(TokieMaterials.preset(by("materialPreset").value));
+by("materialApply").onclick=()=>{try{if(groupSelection.size!==1)throw Error("アイテムを1件選択してください。");const p={};for(const input of by("materialFields").querySelectorAll("[data-material-prop]")){const k=input.dataset.materialProp,r=TokieMaterials.schema[k];p[k]=r.kind==="boolean"?input.checked:r.kind==="number"?(input.value.trim()===""?NaN:Number(input.value)):input.value;}commitMaterial(find(),p);}catch(e){by("materialStatus").textContent=e.message;}};
+by("materialRemove").onclick=()=>{try{if(groupSelection.size!==1)throw Error("アイテムを1件選択してください。");commitMaterial(find(),null);}catch(e){by("materialStatus").textContent=e.message;}};
 function particleSettings(c){return EnvironmentParticles.normalize(c.particle||{});}
 function particleControls(p){by("particleType").value=p.type;const spec=EnvironmentParticles.limitsFor(p.type);for(const k of Object.keys(EnvironmentParticles.allLimits)){const el=by("particle_"+k),enabled=Object.hasOwn(spec,k);el.parentElement.style.display=enabled?"":"none";el.disabled=!enabled;if(enabled){const [lo,hi,step]=spec[k];el.min=String(lo);el.max=String(hi);el.step=String(step);el.value=String(p[k]);}}by("particleColor").value=p.color;by("particleFlameRow").style.display=p.type==="dissolveBurn"?"":"none";by("particleFlameColor").value=p.flameColor||"#ff7824";}
 function particleRefresh(c){particleGroup.hidden=c.kind!=="particle"||particleSettings(c).type==="none";if(particleGroup.hidden)return;particleControls(particleSettings(c));by("particleStatus").textContent="1080p基準 / 最大6アイテム・描画予算2400（種類別 1〜12 / 粒子） / 3D破砕は奥行き投影・最大200片";}
@@ -716,13 +780,13 @@ by("fontRemove").onclick=()=>{const key=fontKey(by("fontTarget").value,by("fontV
 function refreshInspector(c){
  const hide=!c||groupSelection.size>1||layerClipLocked(c);ipForm.hidden=hide;by("ipEmpty").hidden=!hide;by("ipReset").disabled=hide;
  if(hide){refreshWorkspaceInspector(c);return;}
- const p=props(c);psdRefresh(c);particleRefresh(c);refreshAttachedBurnControls(c);refreshSubtitleControls(c);refreshCaptionStyle(c);refreshVisualFilters(c);
+ const p=props(c);psdRefresh(c);particleRefresh(c);lightRefresh(c);materialRefresh(c);refreshAttachedBurnControls(c);refreshSubtitleControls(c);refreshCaptionStyle(c);refreshVisualFilters(c);
  if(c.kind==="text")by("ipFontStatus").textContent=fontState(p).label;
- effectGroup.hidden=["audio","unsupported"].includes(c.kind)||c.ymType==="VoiceItem";spatialGroup.hidden=effectGroup.hidden;motionGroup.hidden=effectGroup.hidden;by("spatialReset").disabled=effectGroup.hidden;by("spatialApply").disabled=effectGroup.hidden||!!ymDocument;by("spatialInfo").textContent=(workspace3D(c)?"3D有効（YMMP保存非対応）":"2D表示 / Z・X軸・Y軸回転で3Dを有効化")+"。X/Y位置とZ軸回転は従来の描画設定を使用。";by("motionApply").disabled=false;by("motionClear").disabled=false;motionRefresh(c);by("effectEdit").disabled=effectGroup.hidden;
+ effectGroup.hidden=["audio","unsupported","light"].includes(c.kind)||c.ymType==="VoiceItem";spatialGroup.hidden=effectGroup.hidden;motionGroup.hidden=effectGroup.hidden;by("spatialReset").disabled=effectGroup.hidden;by("spatialApply").disabled=effectGroup.hidden||!!ymDocument;by("spatialInfo").textContent=(workspace3D(c)?"3D有効（YMMP保存非対応）":"2D表示 / Z・X軸・Y軸回転で3Dを有効化")+"。X/Y位置とZ軸回転は従来の描画設定を使用。";by("motionApply").disabled=false;by("motionClear").disabled=false;motionRefresh(c);by("effectEdit").disabled=effectGroup.hidden;
  const particleType=c.kind==="particle"?particleSettings(c).type:null;
  by("effectInfo").textContent=particleType===null?Object.keys(c.workspaceAnimation||{}).length+" アニメーション / "+Object.keys(c.workspaceEffects||{}).length+" エフェクト"+(workspacePreviewOnly(c)?"（YMMP保存非対応）":""):particleType==="none"?"エフェクト未設定":EnvironmentParticles.names[particleType];
  by("effectEdit").textContent=particleType&&particleType!=="none"?"＋ エフェクトを変更":"＋ エフェクトを追加";by("effectRemove").hidden=!particleType||particleType==="none";
- by("ipType").textContent=(c.ymType||({video:"動画",audio:"音声・BGM",image:"画像",psd:"PSDグループ",particle:"エフェクトアイテム",text:"テキスト",unsupported:"未対応"}[c.kind]))+" / ID "+c.id;
+ by("ipType").textContent=(c.ymType||({video:"動画",audio:"音声・BGM",image:"画像",psd:"PSDグループ",particle:"エフェクトアイテム",light:"光源アイテム",text:"テキスト",unsupported:"未対応"}[c.kind]))+" / ID "+c.id;
  ipForm.querySelector('[data-prop="layer"]').max=layerCount-1;by("ipText").hidden=c.kind!=="text";by("ipAudio").hidden=!["video","audio"].includes(c.kind);refreshAudioControls(c);by("ipOffsetRow").hidden=!["video","audio"].includes(c.kind);
  const a=assets.get(c.asset);
  ipForm.querySelector('[data-prop="offset"]').max=a?Math.max(0,a.duration-c.length):0;
@@ -750,7 +814,7 @@ function changeProp(el){
  finishNormalHistory(before,"設定変更: "+k);enter();if(layout)render();else{refreshInspector(c);updateHead();}refreshFonts();show();
 }
 for(const el of ipFields)el.addEventListener("change",()=>changeProp(el));
-by("ipReset").onclick=()=>{const c=find();if(!c||layerClipLocked(c)||groupSelection.size>1)return;const before=beginNormalHistory();stopClock();c.props=defaults(c.kind);c.ymAnim={};c.workspaceAnimation={};c.workspaceEffects={};if(c.kind==="psd")c.psdLayers={};if(c.kind==="particle")c.particle=EnvironmentParticles.normalize({type:particleSettings(c).type});psdSelection=null;motionClipId=null;if(position<c.start||position>=c.start+c.length)position=c.start;finishNormalHistory(before,"アイテム設定初期化");enter();refreshInspector(c);updateHead();refreshFonts();show();};
+by("ipReset").onclick=()=>{const c=find();if(!c||layerClipLocked(c)||groupSelection.size>1)return;const before=beginNormalHistory();stopClock();c.props=defaults(c.kind);c.ymAnim={};c.workspaceAnimation={};c.workspaceEffects={};if(c.kind==="psd")c.psdLayers={};if(c.kind==="particle")c.particle=EnvironmentParticles.normalize({type:particleSettings(c).type});if(c.kind==="light")c.light=TokieLights.create(c.light.lightType);delete c.material;psdSelection=null;motionClipId=null;if(position<c.start||position>=c.start+c.length)position=c.start;finishNormalHistory(before,"アイテム設定初期化");enter();refreshInspector(c);updateHead();refreshFonts();show();};
 function anchor(base){
  const s=String(base||"CenterCenter").toLowerCase();
  return [s.includes("left")?0:s.includes("right")?100:50,s.includes("top")?0:s.includes("bottom")?100:50];
@@ -780,7 +844,7 @@ function applyLook(el,c){
  const extra=workspaceVisual(c.workspaceEffects,Math.max(0,position-c.start));
  const groupLook=GroupCore.transform(c,{x:evaluated(c,"x")+extra.dx,y:evaluated(c,"y")+extra.dy,scale:evaluated(c,"scale"),rotation:evaluated(c,"rotation"),opacity:evaluated(c,"opacity")});
  const burn=c.workspaceEffects?.burn;el.style.clipPath=burn&&EnvironmentParticles.burnSourceHidden(burnClipConfig(burn))?EnvironmentParticles.burnClip(Math.max(0,position-c.start),burn.duration,burn.seed,burn.stagger):"none";
- el.style.left=(50+groupLook.x*100/projectWidth)+"%";el.style.top=(50+groupLook.y*100/projectHeight)+"%";el.style.filter=TokieVisualFilters.css(c.workspaceEffects,projectWidth);
+ el.style.left=(50+groupLook.x*100/projectWidth)+"%";el.style.top=(50+groupLook.y*100/projectHeight)+"%";el.style.filter=TokieVisualFilters.css(c.workspaceEffects,projectWidth);applyObjectLight(el,c,groupLook);applyMaterialExtras(el,c,groupLook);
  el.style.transformOrigin=ax+"% "+ay+"%";
  let cameraHidden=false;
  if(cameraView.enabled&&supportedSpatial(c)){
@@ -790,7 +854,7 @@ function applyLook(el,c){
  }else if(workspace3D(c)&&supportedSpatial(c)){el.style.left="50%";el.style.top="50%";el.style.transform=spatialTransform({x:groupLook.x,y:groupLook.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:groupLook.rotation,scale:groupLook.scale/100},ax,ay,projectWidth);}else el.style.transform="translate("+(-ax)+"%,"+(-ay)+"%) rotate("+groupLook.rotation+"deg) scale("+groupLook.scale/100+")";
  const elapsed=bounded(position-c.start,0,c.length),remaining=bounded(c.start+c.length-position,0,c.length),fadeIn=bounded(number(c.fadeIn,0),0,c.length),fadeOut=bounded(number(c.fadeOut,0),0,c.length);
  const fade=Math.min(fadeIn?bounded(elapsed/fadeIn,0,1):1,fadeOut?bounded(remaining/fadeOut,0,1):1);
- el.style.opacity=String(cameraHidden?0:bounded(groupLook.opacity,0,100)/100*fade*extra.opacity);
+ el.style.opacity=String(cameraHidden?0:bounded(groupLook.opacity,0,100)/100*fade*extra.opacity*(c.material&&objectLightTargets.has(c.id)?1-c.material.transmission/100:1));
 }
 function spatialEditReady(c){
  return !!c&&supportedSpatial(c)&&groupSelection.size===1&&!layerClipLocked(c)&&!nativeBusy&&!presetBusy&&!mediaLoading&&!pauseBusy&&!dragging&&!analysisJob&&!pythonWorker;
@@ -1184,6 +1248,63 @@ function applyLowerLayerScopes(active,scopes,visual){
  pruneScopePlanes(keep);
 }
 
+// Scene overlay plus alpha-preserving, center-sampled per-object lighting.
+let lightCanvas=null,lightDrawKey=null,objectLightRows=[],objectLightTargets=new Set(),objectLightDefs=null;
+const objectLightFilters=new Map(),lightNS="http://www.w3.org/2000/svg";
+function resetObjectLights(){
+ objectLightRows=[];objectLightTargets.clear();objectLightFilters.clear();objectLightDefs?.remove();objectLightDefs=null;
+}
+function prepareObjectLights(rows,active){
+ objectLightRows=rows.filter(v=>v.item.props.targetMode!=="scene");
+ objectLightTargets=new Set(active.filter(c=>["image","video","text","psd"].includes(c.kind)&&!readLayerSettings(c.layer).hidden&&(c.material||objectLightRows.some(v=>TokieLightRender.affects(v.item,c.id)))).slice(0,64).map(c=>c.id));
+ for(const [id,f] of objectLightFilters)if(!objectLightTargets.has(id)){f.filter.remove();objectLightFilters.delete(id);}
+}
+function applyObjectLight(el,c,look){
+ if(!objectLightTargets.has(c.id))return;
+ const rgb=TokieLightRender.objectLight(objectLightRows,c.id,{x:look.x,y:look.y,z:evaluated(c,"z")});
+ if(!c.material&&!rgb.some(v=>v>1e-6))return;
+ const response=TokieMaterials.appearance(c.material,rgb);
+ if(!objectLightDefs){
+  const svg=document.createElementNS(lightNS,"svg");svg.setAttribute("width","0");svg.setAttribute("height","0");svg.setAttribute("aria-hidden","true");svg.style.cssText="position:absolute;pointer-events:none";
+  svg.append(document.createElementNS(lightNS,"defs"));overlay.append(svg);objectLightDefs=svg;
+ }
+ let f=objectLightFilters.get(c.id);
+ if(!f){
+  const filter=document.createElementNS(lightNS,"filter");filter.id="tokieObjectLight"+c.id;filter.setAttribute("color-interpolation-filters","sRGB");filter.setAttribute("x","-50%");filter.setAttribute("y","-50%");filter.setAttribute("width","200%");filter.setAttribute("height","200%");
+  const transfer=document.createElementNS(lightNS,"feComponentTransfer"),channels=["R","G","B"].map(k=>{const node=document.createElementNS(lightNS,"feFunc"+k);node.setAttribute("type","linear");transfer.append(node);return node;});
+  filter.append(transfer);objectLightDefs.firstChild.append(filter);f={filter,channels};objectLightFilters.set(c.id,f);
+ }
+ f.channels.forEach((n,i)=>{n.setAttribute("slope",String(response.slope[i]));n.setAttribute("intercept",String(response.intercept[i]));});
+ const base=el.style.filter;el.style.filter=(base&&base!=="none"?base+" ":"")+"url(#"+f.filter.id+")";
+}
+function applyMaterialExtras(el,c,look){
+ // Reset recycled image/video elements, including when switching to an unconfigured item.
+ el.style.removeProperty("-webkit-box-reflect");
+ if(!c.material||!objectLightTargets.has(c.id))return;
+ const p=c.material,unit=100/projectWidth;
+ if(p.castShadow&&p.receiveLight){
+  const point={x:look.x,y:look.y,z:evaluated(c,"z")};
+  const shadow=TokieLightRender.localShadow(TokieLightRender.shadowFor(objectLightRows,c.id,point),look.rotation,look.scale);
+  if(shadow){const base=el.style.filter;el.style.filter=(base&&base!=="none"?base+" ":"")+"drop-shadow("+(shadow.x*unit)+"cqw "+(shadow.y*unit)+"cqw "+(shadow.blur*unit)+"cqw rgba(0,0,0,"+shadow.alpha+"))";}
+ }
+ const mirror=TokieMaterials.reflection(p);
+ if(mirror)el.style.setProperty("-webkit-box-reflect","below "+(mirror.gap*unit)+"cqw linear-gradient(to bottom, rgba(0,0,0,"+mirror.farOpacity+"), rgba(0,0,0,"+mirror.opacity+"))");
+}
+function drawLights(active){
+ const lights=active.filter(c=>c.kind==="light"&&!readLayerSettings(c.layer).hidden).map(c=>{
+  const time=Math.max(0,position-c.start)+(c.offset||0),local=position-c.start,item=TokieLights.sample(lightSettings(c),time);
+  const fade=Math.min(1,c.fadeIn>0?local/c.fadeIn:1,c.fadeOut>0?(c.length-local)/c.fadeOut:1);
+  item.props.intensity*=Math.max(0,fade);
+  return {item,time:item.lightType==="mirrorBall"?time:0};
+ }).filter(v=>v.item.props.enabled&&v.item.props.intensity>0).slice(0,16);
+ prepareObjectLights(lights,active);const sceneLights=lights.filter(v=>v.item.props.targetMode==="scene");
+ if(!sceneLights.length){if(lightCanvas){disposePreviewCanvas(lightCanvas);lightCanvas=null;}lightDrawKey=null;return;}
+ if(!lightCanvas){lightCanvas=document.createElement("canvas");lightCanvas.id="lightPreviewPlane";lightCanvas.setAttribute("aria-hidden","true");lightCanvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2147483647;mix-blend-mode:screen";overlay.append(lightCanvas);}
+ const ratio=Math.min(1,960/Math.max(projectWidth,projectHeight)),w=Math.max(1,Math.round(projectWidth*ratio)),h=Math.max(1,Math.round(projectHeight*ratio));
+ if(lightCanvas.width!==w||lightCanvas.height!==h){lightCanvas.width=w;lightCanvas.height=h;lightDrawKey=null;}
+ const key=JSON.stringify([projectWidth,projectHeight,sceneLights]);
+ if(key!==lightDrawKey){const ctx=lightCanvas.getContext("2d");if(ctx){TokieLightRender.draw(ctx,sceneLights,w,h,projectWidth);lightDrawKey=key;}}
+}
 const particleNodes=new Map();
 function drawParticles(active,order){
  const groups=active.filter(c=>c.kind==="particle"&&particleSettings(c).type!=="none").slice().reverse().slice(0,6),keep=new Set(groups.map(c=>c.id));
@@ -1307,7 +1428,7 @@ function show(){
 function showFrame(){
  refreshProjectCamera();
  const active=clips.filter(c=>position>=c.start&&position<c.start+c.length&&props(c).visible).sort((a,b)=>a.layer-b.layer||a.id-b.id);
- drawAudio(active);
+ drawLights(active);drawAudio(active);
  const media=active.filter(c=>["image","video"].includes(c.kind)&&!c.portrait&&assets.get(c.asset)?.url),visual=media.at(-1), asset=visual?assets.get(visual.asset):null;
  const scopes=lowerBurnScopes(active,position,particleSettings);
  const depthMode=cameraView.enabled||active.some(c=>supportedSpatial(c)&&workspace3D(c));
@@ -1520,7 +1641,7 @@ function render(){
 function startDrag(e,c,el){
  if(e.button!==0)return;e.preventDefault();e.stopPropagation();if(e.ctrlKey||e.metaKey||e.shiftKey){toggleGroupSelection(c);return;}if(layerClipLocked(c)){select(c);note("ロック中のグループです");return;}const snapHead=position;stopClock();if(!e.altKey&&groupSelection.size===1&&groupUnit(c).length>1)groupSelection.clear();select(c,e.altKey);if(groupSelection.size>1){startGroupDrag(e,c,el,snapHead);return;}enter();if(position<c.start||position>=c.start+c.length){position=c.start;updateHead();}show();dragging=true;
  const x=e.clientX,y=e.clientY,initial={start:c.start,length:c.length,offset:c.offset,layer:c.layer},edge=e.target.classList.contains("left")?"left":e.target.classList.contains("right")?"right":"move";
- const media=["video","audio"].includes(c.kind),limit=media?assets.get(c.asset)?.duration:Infinity;
+ const media=["video","audio","light"].includes(c.kind),limit=c.kind==="light"?1e7:media?assets.get(c.asset)?.duration:Infinity;
  if(edge!=="move"&&media&&(!Number.isFinite(limit)||limit<=0)){dragging=false;note("素材の再リンク後に伸縮できます");return;}
  const targets=snapTargets(clips,new Set([c.id]),snapHead,timelineMarkers);let next={...initial};
  el.classList.add("dragging");el.setPointerCapture(e.pointerId);
@@ -1610,16 +1731,16 @@ by("tlAudioAdd").onclick=()=>pickMedia("audio/*,.wav,.mp3,.ogg,.m4a,.flac");
 by("tlVideoAdd").onclick=()=>pickMedia("video/*,.mp4,.webm,.mov,.mkv");
 by("tlImageAdd").onclick=()=>pickMedia("image/*,.png,.jpg,.webp,.gif,.psd");
 function updateTools(){
- const c=find(),splitAt=frame(position);by("tlEffects").disabled=!!ymDocument||focusLocked()||position>=maxTime-1/fps;by("tlAudioAdd").disabled=!!ymDocument;
+ const c=find(),splitAt=frame(position);by("tlEffects").disabled=!!ymDocument||focusLocked()||position>=maxTime-1/fps;by("tlLight").disabled=!!ymDocument||focusLocked()||layerLocked(layer)||position>=maxTime-1/fps;by("tlAudioAdd").disabled=!!ymDocument;
  by("tlRippleDelete").disabled=!c||!!ymDocument||!!presetEdit||!!groupFocus||groupSelection.size>1||!!c.groupPath?.length||layerClipLocked(c);by("tlCopy").disabled=!c;by("tlPaste").disabled=(!clipClipboard&&!groupClipboard)||position>=maxTime-1/fps;
  by("tlSplit").disabled=!c||groupSelection.size>1||layerClipLocked(c)||c.kind==="unsupported"||Object.keys(c.ymAnim||{}).length>0||Object.keys(c.workspaceAnimation||{}).length>0||Object.keys(c.workspaceEffects||{}).some(k=>k!=="captionStyle")||splitAt<=c.start+1/fps/2||splitAt>=c.start+c.length-1/fps/2;
  by("srtSave").disabled=!clips.some(c=>c.kind==="text");by("ymLink").disabled=!clips.some(c=>c.asset&&!assets.get(c.asset)?.url);by("tlLayer").disabled=layerCount>=512;
  by("tlZoomValue").textContent=Math.round(px/60*100)+"%";refreshGroupTools();by("tlKeyframes").disabled=!keyframeEditable(c);mobileQuickRefresh();
 }
-function cloneItem(c){return {...c,...(c.portrait?{portrait:effectCopy(c.portrait)}:{}),...(c.groupPath?.length?{groupPath:effectCopy(c.groupPath)}:{}),...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{}),props:{...props(c)},ymAnim:{...c.ymAnim},workspaceAnimation:effectCopy(c.workspaceAnimation||{}),workspaceEffects:effectCopy(c.workspaceEffects||{})};}
+function cloneItem(c){return {...c,...(c.portrait?{portrait:effectCopy(c.portrait)}:{}),...(c.groupPath?.length?{groupPath:effectCopy(c.groupPath)}:{}),...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{}),...(c.kind==="light"?{light:lightSettings(c)}:{}),...(c.material?{material:TokieMaterials.normalize(c.material)}:{}),props:{...props(c)},ymAnim:{...c.ymAnim},workspaceAnimation:effectCopy(c.workspaceAnimation||{}),workspaceEffects:effectCopy(c.workspaceEffects||{})};}
 function copyClip(){const c=find();if(!c)return;if(groupSelection.size>1){copyGroupSelection();return;}groupClipboard=null;clipClipboard=cloneItem(c);delete clipClipboard.groupPath;/* Keep source assets available for history restoration. */updateTools();note("コピー: "+(c.name||c.text));}
 function pasteClip(){if(focusLocked()||layerLocked(layer))return;if(groupClipboard){pasteGroupSelection(false);return;}if(!clipClipboard||position>=maxTime-1/fps)return;const c=clipClipboard;if(c.asset&&!assets.has(c.asset)){note("コピー元の素材は利用できません");return;}const before=beginNormalHistory();stopClock();const d={...cloneItem(c),...focusMembership()};d.id=++id;d.start=bounded(frame(position),0,maxTime-1/fps);d.length=Math.min(c.length,maxTime-d.start);d.layer=layer;clips.push(d);selected=d.id;finishNormalHistory(before,"アイテム貼り付け");enter();render();show();}
-function splitClip(){const c=find();if(!c||by("tlSplit").disabled)return;const before=beginNormalHistory();stopClock();const at=frame(position),left=at-c.start,right=c.length-left,d=cloneItem(c);d.id=++id;d.start=at;d.length=right;if(["video","audio","particle"].includes(d.kind))d.offset+=left;c.length=left;clips.push(d);selected=d.id;finishNormalHistory(before,"アイテム分割");render();show();}
+function splitClip(){const c=find();if(!c||by("tlSplit").disabled)return;const before=beginNormalHistory();stopClock();const at=frame(position),left=at-c.start,right=c.length-left,d=cloneItem(c);d.id=++id;d.start=at;d.length=right;if(["video","audio","particle","light"].includes(d.kind))d.offset+=left;c.length=left;clips.push(d);selected=d.id;finishNormalHistory(before,"アイテム分割");render();show();}
 function nextTimelineEditPoint(points,position,dir,rate){
  const eps=.5/rate;
  if(dir<0)return points.filter(x=>x<position-eps).at(-1)??0;
@@ -1633,10 +1754,11 @@ by("tlLayer").onclick=()=>{if(layerCount>=512)return;const before=beginNormalHis
 
 by("tlFiles").onchange=e=>{addFiles([...e.target.files],layer,position);e.target.value="";};
 by("tlEffects").onclick=()=>addEmptyEffectItem();
+by("tlLight").onclick=()=>{if(ymDocument||focusLocked()||layerLocked(layer)||position>=maxTime-1/fps)return;const before=beginNormalHistory();stopClock();const c=add("light",TokieLights.types.point,null,position,5,layer);c.light=TokieLights.create("point");c.props=defaults("light");wsActive="light";finishNormalHistory(before,"光源アイテム追加");enter();render();show();note("光源アイテムを追加しました。");};
 by("tlText").onclick=()=>{if(focusLocked()||layerLocked(layer))return;const val=prompt("追加するテキスト","字幕");if(val===null||!val.trim())return;const before=beginNormalHistory();stopClock();const c=add("text",val,null,position,5,layer);c.ymType="TextItem";c.ymNew=!!ymDocument;c.props=defaults("text");finishNormalHistory(before,"字幕追加");enter();render();show();};
 by("tlDelete").onclick=remove;
 by("tlRippleDelete").onclick=rippleDelete;
-by("tlDuplicate").onclick=()=>{const c=find();if(focusLocked())return;if(groupSelection.size>1){pasteGroupSelection(true);return;}if(!c||layerClipLocked(c)||c.start+c.length>=maxTime)return;const before=beginNormalHistory();stopClock();const d=add(c.kind,c.text,c.asset,c.start+c.length,c.length,c.layer);d.offset=c.offset;d.props={...props(c)};d.ymAnim={...c.ymAnim};d.workspaceAnimation=effectCopy(c.workspaceAnimation||{});d.workspaceEffects=effectCopy(c.workspaceEffects||{});if(c.characterId)d.characterId=c.characterId;if(c.portrait)d.portrait=effectCopy(c.portrait);if(c.kind==="psd")d.psdLayers=effectCopy(c.psdLayers||{});if(c.kind==="particle")d.particle=particleSettings(c);d.name=c.name;d.ymType=c.ymType;d.ymPath=c.ymPath;finishNormalHistory(before,"アイテム複製");render();show();};
+by("tlDuplicate").onclick=()=>{const c=find();if(focusLocked())return;if(groupSelection.size>1){pasteGroupSelection(true);return;}if(!c||layerClipLocked(c)||c.start+c.length>=maxTime)return;const before=beginNormalHistory();stopClock();const d=add(c.kind,c.text,c.asset,c.start+c.length,c.length,c.layer);d.offset=c.offset;d.props={...props(c)};d.ymAnim={...c.ymAnim};d.workspaceAnimation=effectCopy(c.workspaceAnimation||{});d.workspaceEffects=effectCopy(c.workspaceEffects||{});if(c.characterId)d.characterId=c.characterId;if(c.portrait)d.portrait=effectCopy(c.portrait);if(c.kind==="psd")d.psdLayers=effectCopy(c.psdLayers||{});if(c.kind==="particle")d.particle=particleSettings(c);if(c.kind==="light")d.light=lightSettings(c);if(c.material)d.material=TokieMaterials.normalize(c.material);d.name=c.name;d.ymType=c.ymType;d.ymPath=c.ymPath;finishNormalHistory(before,"アイテム複製");render();show();};
 by("tlPlay").onclick=toggle;by("tlStop").onclick=()=>{stopClock();setPosition(0);};by("tlSource").onclick=leave;
 // Keep the visible playhead at the same screen X; recover an off-screen playhead.
 function playheadZoomOffset(time,oldZoom,newZoom,scrollLeft,visibleWidth){
@@ -1709,6 +1831,7 @@ function reportYm(){
 }
 function releaseAll(){
  timelineMarkers.length=0;layerSettings.clear();
+ if(lightCanvas){disposePreviewCanvas(lightCanvas);lightCanvas=null;}lightDrawKey=null;resetObjectLights();
  projectCamera=TokieCamera.defaultFrame();cameraKeys=[];cameraView=TokieCamera.defaultView();cameraEffects=[];refreshProjectCamera();
  wsAssetSelected=null;wsAssetPage=0;wsAssetCache="";pauseResult=null;pauseManual=[];groupSelection.clear();groupFocus=null;groupClipboard=null;resetAudio();resetExtraMedia();for(const el of textNodes.values())el.remove();textNodes.clear();for(const node of attachedBurnNodes.values())node.plane.remove();attachedBurnNodes.clear();for(const node of particleNodes.values())disposePreviewCanvas(node.canvas);particleNodes.clear();psdGeneration++;for(const node of portraitNodes.values())disposePreviewCanvas(node.canvas);portraitNodes.clear();for(const node of psdNodes.values())disposePreviewCanvas(node.canvas);psdNodes.clear();psdSelection=null;stopClock();pvideo.pause();pvideo.removeAttribute("src");pvideo.load();pimage.removeAttribute("src");activeAsset=null;activeClip=null;
  for(const a of assets.values())if(a.url)URL.revokeObjectURL(a.url);
@@ -1737,14 +1860,14 @@ function nativeValidate(doc){
   const out={id:a.id,kind:a.kind,path:a.name,duration:a.duration,url:null,...(a.mouthEnvelope!==undefined?{mouthEnvelope:TokiePortrait.validateEnvelope(a.mouthEnvelope)}:{}),...(a.kind==="psd"?{psdMeta:effectCopy(a.psdMeta)}:{})};byAsset.set(a.id,out);return out;
  });
  const nativeItems=doc.items.map(c=>{
-  nativeObject(c,["id","kind","text","name","asset","start","length","offset","fadeIn","fadeOut","layer","props","animation","effects","psdLayers","particle","groupPath","characterId","portrait"],"item");unique(c.id);
-  if(!["text","image","video","psd","particle","audio"].includes(c.kind))throw Error("未対応アイテムは独自形式に変換できません。");
+  nativeObject(c,["id","kind","text","name","asset","start","length","offset","fadeIn","fadeOut","layer","props","animation","effects","psdLayers","particle","light","material","groupPath","characterId","portrait"],"item");unique(c.id);
+  if(!["text","image","video","psd","particle","audio","light"].includes(c.kind))throw Error("未対応アイテムは独自形式に変換できません。");
   if(c.characterId!==undefined&&!TokieCharacters.validId(c.characterId))throw Error("キャラクターID不正");
   nativeString(c.text,5000,"text");nativeString(c.name,1024,"name");validateCodeNumber(c.start,"start",0,maxTime);validateCodeNumber(c.length,"length",1/doc.fps-1e-9,maxTime);if(c.start+c.length>maxTime+1e-8)throw Error("アイテムが最大時間を超えています。");
   validateCodeNumber(c.layer,"layer",0,doc.layerCount-1,true);validateCodeNumber(c.offset,"offset",0,1e7);for(const k of ["fadeIn","fadeOut"])validateCodeNumber(c[k],k,0,c.length);
-  const a=byAsset.get(c.asset);if(["text","particle"].includes(c.kind)?c.asset!==null:!a||a.kind!==c.kind)throw Error("素材参照が不正です。");if(["video","audio"].includes(c.kind)&&c.offset+c.length>a.duration+.05)throw Error("素材の長さを超えています。");
+  const a=byAsset.get(c.asset);if(["text","particle","light"].includes(c.kind)?c.asset!==null:!a||a.kind!==c.kind)throw Error("素材参照が不正です。");if(["video","audio"].includes(c.kind)&&c.offset+c.length>a.duration+.05)throw Error("素材の長さを超えています。");
   const portrait=c.portrait!==undefined?TokiePortrait.validate(c.portrait,c.kind,a?.psdMeta):null;if(portrait&&!c.characterId)throw Error("立ち絵にはキャラクターIDが必要");
-  if(c.kind==="psd")psdValidateSettings(c.psdLayers||{},a.psdMeta);else if(c.psdLayers!==undefined)throw Error("psdLayers はPSD専用です。");if(c.kind==="particle")EnvironmentParticles.normalize(c.particle);else if(c.particle!==undefined)throw Error("particle はパーティクル専用です。");const d=defaults(c.kind);nativeObject(c.props,Object.keys(d),"props");
+  if(c.kind==="psd")psdValidateSettings(c.psdLayers||{},a.psdMeta);else if(c.psdLayers!==undefined)throw Error("psdLayers はPSD専用です。");if(c.kind==="particle")EnvironmentParticles.normalize(c.particle);else if(c.particle!==undefined)throw Error("particle はパーティクル専用です。");if(c.kind==="light"){nativeObject(c.light,["lightType","props","keys"],"light");nativeObject(c.light.props,Object.keys(TokieLights.schema(c.light.lightType)),"light.props");lightSettings(c);}else if(c.light!==undefined)throw Error("light は光源専用です。");if(c.material!==undefined){if(!TokieMaterials.supported(c.kind))throw Error("材質は映像素材専用です。");TokieMaterials.normalize(c.material);}const d=defaults(c.kind);nativeObject(c.props,Object.keys(d),"props");
   const filtered={};for(const [k,v] of Object.entries(c.props)){if(k==="visible"||k==="muted"){if(typeof v!=="boolean")throw Error(k+" が不正です。");}else if(k==="volume")validateCodeNumber(v,k,0,100);else if(k==="pan")validateCodeNumber(v,k,-100,100);else filtered[k]=v;}
   validateCodeProps(filtered,"props");const p={...d,...c.props};
   if(!c.animation||!c.effects)throw Error("animation / effects が必要です。");validateWorkspaceAnimation(c.animation);validateWorkspaceEffects(c.effects);if(Object.keys(c.effects).some(k=>TokieAudio.isAudioEffect(k))&&!audioItem(c))throw Error("音声エフェクトは音声・動画専用です。");if((c.effects.subtitle||c.effects.captionStyle)&&c.kind!=="text")throw Error("実況字幕はテキスト専用です。");if(c.effects.attached&&!attachedTarget(c))throw Error("素材エフェクトの対象が不正です。");
@@ -1752,7 +1875,7 @@ function nativeValidate(doc){
   if(c.kind!=="text"&&c.animation.fontSize)throw Error("fontSizeはテキスト専用です。");
    if(!["audio","video"].includes(c.kind)&&(c.animation.volume||c.animation.pan||p.pan!==0))throw Error("音声設定は音声・動画専用です。");
    if(c.kind==="audio"&&(Object.keys(c.animation).some(k=>!["volume","pan"].includes(k))))throw Error("音声アイテムは音量・パンのみアニメーション対応です。");
-  return {id:c.id,kind:c.kind,...(portrait?{portrait}:{}),...(c.characterId?{characterId:c.characterId}:{}),text:c.text,name:c.name,asset:c.asset,start:c.start,length:c.length,offset:c.offset,fadeIn:c.fadeIn,fadeOut:c.fadeOut,layer:c.layer,props:p,workspaceAnimation:effectCopy(c.animation),workspaceEffects:effectCopy(c.effects),...(c.groupPath!==undefined?{groupPath:GroupCore.validatePath(c.groupPath)}:{}),...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{}),ymType:({text:"TextItem",image:"ImageItem",video:"VideoItem"})[c.kind],ymNew:false,ymAnim:{}};
+  return {id:c.id,kind:c.kind,...(portrait?{portrait}:{}),...(c.characterId?{characterId:c.characterId}:{}),text:c.text,name:c.name,asset:c.asset,start:c.start,length:c.length,offset:c.offset,fadeIn:c.fadeIn,fadeOut:c.fadeOut,layer:c.layer,props:p,workspaceAnimation:effectCopy(c.animation),workspaceEffects:effectCopy(c.effects),...(c.groupPath!==undefined?{groupPath:GroupCore.validatePath(c.groupPath)}:{}),...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{}),...(c.kind==="light"?{light:lightSettings(c)}:{}),...(c.material?{material:TokieMaterials.normalize(c.material)}:{}),ymType:({text:"TextItem",image:"ImageItem",video:"VideoItem"})[c.kind],ymNew:false,ymAnim:{}};
  });
  if(nativeItems.some(c=>c.groupPath?.length))GroupCore.validate(nativeItems);
  return {name:doc.name,fps:doc.fps,width:doc.width,height:doc.height,layerCount:doc.layerCount,position:doc.position,assets:nativeAssets,items:nativeItems,maxId:Math.max(0,...ids),camera,cameraKeys,cameraView,cameraEffects};
@@ -1762,7 +1885,7 @@ function nativeSnapshot(){
  const doc={schema:nativeSchema,name:ymDocument?basename(ymDocument.name).replace(/\.ymmp$/i,""):nativeName,fps,width:projectWidth,height:projectHeight,layerCount,position,assets:list.map(a=>({id:a.id,kind:a.kind,name:basename(a.path||clips.find(c=>c.asset===a.id)?.name||clips.find(c=>c.asset===a.id)?.text||"素材"),duration:a.duration,...(a.mouthEnvelope?{mouthEnvelope:[...a.mouthEnvelope]}:{}),...(a.kind==="psd"?{psdMeta:effectCopy(a.psdMeta)}:{})})),items:clips.map(c=>{
   const animation=effectCopy(c.workspaceAnimation||{});
   for(const [k,a] of Object.entries(c.ymAnim||{})){if(animation[k])continue;animation[k]={easing:"linear",values:a.Values.map(v=>v.Value)};}
-  return {id:c.id,kind:c.kind,...(c.portrait?{portrait:effectCopy(c.portrait)}:{}),...(c.characterId?{characterId:c.characterId}:{}),text:String(c.text??""),name:String(c.name||c.text||""),asset:c.asset??null,start:c.start,length:c.length,offset:c.offset||0,fadeIn:c.fadeIn||0,fadeOut:c.fadeOut||0,layer:c.layer,props:{...props(c)},animation,effects:effectCopy(c.workspaceEffects||{}),...(c.groupPath?.length?{groupPath:effectCopy(c.groupPath)}:{}),...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{})};
+  return {id:c.id,kind:c.kind,...(c.portrait?{portrait:effectCopy(c.portrait)}:{}),...(c.characterId?{characterId:c.characterId}:{}),text:String(c.text??""),name:String(c.name||c.text||""),asset:c.asset??null,start:c.start,length:c.length,offset:c.offset||0,fadeIn:c.fadeIn||0,fadeOut:c.fadeOut||0,layer:c.layer,props:{...props(c)},animation,effects:effectCopy(c.workspaceEffects||{}),...(c.groupPath?.length?{groupPath:effectCopy(c.groupPath)}:{}),...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{}),...(c.kind==="light"?{light:lightSettings(c)}:{}),...(c.material?{material:TokieMaterials.normalize(c.material)}:{})};
  })};
  if(!ymDocument&&TokieCamera.frameActive(projectCamera))doc.camera=TokieCamera.frame(projectCamera);
  if(!ymDocument&&cameraKeys.length)doc.cameraKeys=TokieCamera.keyframes(cameraKeys);
@@ -2300,7 +2423,7 @@ function planCodeEdits(source){
   if(!targets.length)throw Error((i+1)+"件目の条件に合うアイテムがありません。");
   let replaced=0;
   for(const c of targets){
-   const next=planned.get(c)||{...c,...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{}),props:{...props(c)},workspaceAnimation:effectCopy(c.workspaceAnimation||{}),workspaceEffects:effectCopy(c.workspaceEffects||{})};
+   const next=planned.get(c)||{...c,...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{}),...(c.kind==="light"?{light:lightSettings(c)}:{}),...(c.material?{material:TokieMaterials.normalize(c.material)}:{}),props:{...props(c)},workspaceAnimation:effectCopy(c.workspaceAnimation||{}),workspaceEffects:effectCopy(c.workspaceEffects||{})};
    if(set.replaceText!==undefined){const {find,replace}=set.replaceText;if(!String(next.text??"").includes(find))continue;next.text=String(next.text).split(find).join(replace);if(next.text.length>5000)throw Error((i+1)+"件目の置換後テキストが5000文字を超えます。");replaced++;}
    else {
     for(const k of ["start","length","layer","text","name","offset","fadeIn","fadeOut"])if(set[k]!==undefined)next[k]=set[k];
@@ -2328,8 +2451,8 @@ function countSubtitleOverlaps(items){
  return overlaps;
 }
 const codeHistoryFields=["id","kind","text","name","asset","start","length","layer","offset","fadeIn","fadeOut","characterId"];
-function snapshotCodeClip(c){const state={};if(c.groupPath?.length)state.groupPath=effectCopy(c.groupPath);for(const k of codeHistoryFields)state[k]=c[k];if(c.portrait)state.portrait=effectCopy(c.portrait);state.props=c.props?{...c.props}:c.props;state.workspaceAnimation=effectCopy(c.workspaceAnimation||{});state.workspaceEffects=effectCopy(c.workspaceEffects||{});if(c.kind==="psd")state.psdLayers=effectCopy(c.psdLayers||{});if(c.kind==="particle")state.particle=particleSettings(c);return state;}
-function restoreCodeClip(c,state){if(state.groupPath?.length)c.groupPath=effectCopy(state.groupPath);else delete c.groupPath;for(const k of codeHistoryFields)c[k]=state[k];if(state.portrait)c.portrait=effectCopy(state.portrait);else delete c.portrait;c.props=state.props?{...state.props}:state.props;c.workspaceAnimation=effectCopy(state.workspaceAnimation||{});c.workspaceEffects=effectCopy(state.workspaceEffects||{});if(c.kind==="psd")c.psdLayers=effectCopy(state.psdLayers||{});if(c.kind==="particle")c.particle=EnvironmentParticles.normalize(state.particle);psdSelection=null;}
+function snapshotCodeClip(c){const state={};if(c.groupPath?.length)state.groupPath=effectCopy(c.groupPath);for(const k of codeHistoryFields)state[k]=c[k];if(c.portrait)state.portrait=effectCopy(c.portrait);state.props=c.props?{...c.props}:c.props;state.workspaceAnimation=effectCopy(c.workspaceAnimation||{});state.workspaceEffects=effectCopy(c.workspaceEffects||{});if(c.kind==="psd")state.psdLayers=effectCopy(c.psdLayers||{});if(c.kind==="particle")state.particle=particleSettings(c);if(c.kind==="light")state.light=lightSettings(c);if(c.material)state.material=TokieMaterials.normalize(c.material);return state;}
+function restoreCodeClip(c,state){if(state.groupPath?.length)c.groupPath=effectCopy(state.groupPath);else delete c.groupPath;for(const k of codeHistoryFields)c[k]=state[k];if(state.portrait)c.portrait=effectCopy(state.portrait);else delete c.portrait;c.props=state.props?{...state.props}:state.props;c.workspaceAnimation=effectCopy(state.workspaceAnimation||{});c.workspaceEffects=effectCopy(state.workspaceEffects||{});if(c.kind==="psd")c.psdLayers=effectCopy(state.psdLayers||{});if(c.kind==="particle")c.particle=EnvironmentParticles.normalize(state.particle);if(c.kind==="light")c.light=lightSettings(state);else delete c.light;if(state.material)c.material=TokieMaterials.normalize(state.material);else delete c.material;psdSelection=null;}
 function sameCodeClip(c,state){return JSON.stringify(snapshotCodeClip(c))===JSON.stringify(state);}
 function sameCodeClipOrder(ids){return clips.length===ids.length&&clips.every((c,i)=>c.id===ids[i]);}
 const CODE_HISTORY_LIMIT=20,CODE_HISTORY_BYTES=16*1024*1024;
@@ -2532,7 +2655,7 @@ by("pythonRun").onclick=()=>{
   try{
     const snapshot={sceneIndex,fps,width:projectWidth,height:projectHeight,layerCount,position,duration:total(),items:[]};
     if(by("pythonScene").checked){
-      snapshot.items=clips.map(c=>({id:c.id,kind:c.kind,type:c.ymType,text:c.kind==="text"?c.text:undefined,start:c.start,length:c.length,layer:c.layer,offset:c.offset,fadeIn:c.fadeIn,fadeOut:c.fadeOut,props:{...props(c)},animation:effectCopy(c.workspaceAnimation||{}),effects:effectCopy(c.workspaceEffects||{}),...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{}),psdMeta:effectCopy(assets.get(c.asset)?.psdMeta||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{})}));
+      snapshot.items=clips.map(c=>({id:c.id,kind:c.kind,type:c.ymType,text:c.kind==="text"?c.text:undefined,start:c.start,length:c.length,layer:c.layer,offset:c.offset,fadeIn:c.fadeIn,fadeOut:c.fadeOut,props:{...props(c)},animation:effectCopy(c.workspaceAnimation||{}),effects:effectCopy(c.workspaceEffects||{}),...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{}),psdMeta:effectCopy(assets.get(c.asset)?.psdMeta||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{}),...(c.kind==="light"?{light:lightSettings(c)}:{}),...(c.material?{material:TokieMaterials.normalize(c.material)}:{})}));
     }
     if(by("pythonAnalysis").checked && analysisResult) snapshot.analysis=analysisResult.data;
     const data=JSON.stringify(snapshot);
@@ -2713,7 +2836,7 @@ by("analysisRun").onclick=async()=>{
  }
 };
 function analysisTimeline(){
- return {schema:"tokie-timeline/1",timeBase:"timeline-seconds",sceneIndex,fps,width:projectWidth,height:projectHeight,layerCount,duration:total(),items:clips.map(c=>({id:c.id,kind:c.kind,type:c.ymType||null,text:c.kind==="text"?c.text:undefined,start:c.start,length:c.length,layer:c.layer,offset:c.offset,fadeIn:c.fadeIn||0,fadeOut:c.fadeOut||0,props:{...props(c)},animation:effectCopy(c.workspaceAnimation||{}),effects:effectCopy(c.workspaceEffects||{}),...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{}),psdMeta:effectCopy(assets.get(c.asset)?.psdMeta||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{})}))};
+ return {schema:"tokie-timeline/1",timeBase:"timeline-seconds",sceneIndex,fps,width:projectWidth,height:projectHeight,layerCount,duration:total(),items:clips.map(c=>({id:c.id,kind:c.kind,type:c.ymType||null,text:c.kind==="text"?c.text:undefined,start:c.start,length:c.length,layer:c.layer,offset:c.offset,fadeIn:c.fadeIn||0,fadeOut:c.fadeOut||0,props:{...props(c)},animation:effectCopy(c.workspaceAnimation||{}),effects:effectCopy(c.workspaceEffects||{}),...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{}),psdMeta:effectCopy(assets.get(c.asset)?.psdMeta||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{}),...(c.kind==="light"?{light:lightSettings(c)}:{}),...(c.material?{material:TokieMaterials.normalize(c.material)}:{})}))};
 }
 by("analysisZip").onclick=async()=>{
  if(analysisJob||by("analysisZip").disabled)return;
@@ -3370,7 +3493,7 @@ function validateWorkspaceEffects(value){
   if(k==="shake")validateCodeNumber(v.amplitude,"shake.amplitude",0,150);else validateCodeNumber(v.minimum,"blink.minimum",.3,1);
  }
 }
-function workspacePreviewOnly(c){return !!c.portrait||c.kind==="particle"||workspace3D(c)||!!props(c).pan||!!c.workspaceAnimation?.volume||!!c.workspaceAnimation?.pan||Object.values(c.workspaceAnimation||{}).some(t=>t.easing!=="linear")||Object.keys(c.workspaceEffects||{}).length>0;}
+function workspacePreviewOnly(c){return !!c.portrait||!!c.material||["particle","light"].includes(c.kind)||workspace3D(c)||!!props(c).pan||!!c.workspaceAnimation?.volume||!!c.workspaceAnimation?.pan||Object.values(c.workspaceAnimation||{}).some(t=>t.easing!=="linear")||Object.keys(c.workspaceEffects||{}).length>0;}
 function mergeWorkspaceSettings(c,set){
  if(c.kind==="unsupported"||c.ymType==="VoiceItem")throw Error("VoiceItem・未対応アイテムの追加エフェクトは未対応です。");
  if(c.kind==="audio"&&(Object.keys(set.effects||{}).some(k=>!TokieAudio.isAudioEffect(k))||Object.keys(set.animation||{}).some(k=>!["volume","pan"].includes(k))))throw Error("音声は音量・パン・音声エフェクトのみ対応です。");
@@ -3621,7 +3744,7 @@ by("presetInsert").onclick=()=>presetTask(async()=>{
   pd.close();presetStatus("選択字幕へ適用しました。");return;
  }
  const state=await hydratePreset(r);let plan;
- try{if([...assets.values(),...state.assets].reduce((n,a)=>n+(a.psd?.pixels||0),0)>48000000)throw Error("PSD総画素数上限");plan=PresetCore.insertPlan(state,clips,{mode,position,layerCount,nextId:id,fps,maxTime});}catch(e){for(const a of state.assets)URL.revokeObjectURL(a.url);throw e;}
+ try{if([...assets.values(),...state.assets].reduce((n,a)=>n+(a.psd?.pixels||0),0)>48000000)throw Error("PSD総画素数上限");plan=PresetCore.insertPlan(state,clips,{mode,position,layerCount,nextId:id,fps,maxTime});const itemIds=new Map(state.items.map((c,i)=>[c.id,plan.items[i].id]));for(const c of plan.items)if(c.kind==="light")c.light=TokieLights.remapTargets(lightSettings(c),itemIds,false);}catch(e){for(const a of state.assets)URL.revokeObjectURL(a.url);throw e;}
  if((plan.shift&&clips.some(layerClipLocked))||plan.items.some(c=>layerLocked(c.layer))){for(const a of state.assets)URL.revokeObjectURL(a.url);throw Error("ロック中のレイヤーまたはグループがあるため挿入できません。");}
  const beforeIds=clips.map(c=>c.id),before=plan.shift?clips.map(clip=>({clip,state:snapshotCodeClip(clip)})):[],beforeLayerCount=layerCount,beforeSelected=selected,beforeLayer=layer;
  stopClock();groupSelection.clear();groupFocus=null;for(const a of plan.assets)assets.set(a.id,a);for(const c of clips)c.start+=plan.shift;
@@ -3981,7 +4104,7 @@ function pasteGroupSelection(duplicate){
  if(focusLocked())return;const src=duplicate?groupSelected():groupClipboard;if(!src?.length||src.some(c=>c.asset&&!assets.has(c.asset)||layerLocked(c.layer))||duplicate&&src.some(layerClipLocked)){note("素材未接続またはロック中");return;}
  const b=GroupCore.bounds(src),at=duplicate?b.end:frame(position),dt=at-b.start;
  if(at<0||b.end+dt>maxTime+1e-8){note("時間上限");return;}
- groupTransaction(()=>{const list=GroupCore.remap(src.map(cloneItem),groupId);groupSelection.clear();groupFocus=null;for(const c of list){c.id=++id;c.start+=dt;clips.push(c);groupSelection.add(c.id);}selected=list[0].id;},"グループを複製しました");
+ groupTransaction(()=>{const list=GroupCore.remap(src.map(cloneItem),groupId),itemIds=new Map();groupSelection.clear();groupFocus=null;for(const c of list){itemIds.set(c.id,++id);c.id=id;c.start+=dt;clips.push(c);groupSelection.add(c.id);}for(const c of list)if(c.kind==="light")c.light=TokieLights.remapTargets(lightSettings(c),itemIds,true);selected=list[0].id;},"グループを複製しました");
 }
 function removeGroupSelection(){
  const list=groupSelected();if(!list.length||list.some(layerClipLocked))return;
@@ -4017,14 +4140,14 @@ by("groupPreset").onclick=async()=>{if(presetBusy)return;presetBusy=true;by("gro
  }catch(e){by("groupStatus").textContent=e.message;}finally{presetBusy=false;by("groupPreset").disabled=false;}};
 
 /* Workspace UI: existing controls stay mounted and retain their handlers. */
-const wsTabs=[["basic","基本"],["visual","描画"],["text","字幕"],["sound","音声"],["effects","効果"],["motion","動き"],["parts","素材内部"]],wsSections=new Map(),wsButtons=new Map();
+const wsTabs=[["basic","基本"],["light","光源"],["material","材質"],["visual","描画"],["text","字幕"],["sound","音声"],["effects","効果"],["motion","動き"],["parts","素材内部"]],wsSections=new Map(),wsButtons=new Map();
 let wsActive="basic",wsContext="";
 function refreshWorkspaceInspector(c){
  const multi=groupSelection.size>1,locked=c&&layerClipLocked(c),showGroup=!!c&&(multi||locked),g=c?visibleGroup(c)||GroupCore.path(c).at(-1):null;
  by("wsGroupInspector").hidden=!showGroup;
  if(showGroup){by("ipEmpty").hidden=true;by("wsGroupTitle").textContent=g?g.name:groupSelection.size+"アイテム選択中";by("wsGroupDescription").textContent=groupSelection.size+"アイテム"+(locked?" / ロック中":"")+"\n個別設定はAlt＋クリック、グループ全体の設定は下のボタンから。";by("wsGroupSettings").hidden=!g;by("wsGroupCreate").hidden=!!ymDocument||!multi||!!locked;}
  const visible=!!c&&!multi&&!locked;by("wsInspectorTabs").hidden=!visible;if(!visible)return;
- const available=wsTabs.filter(([k])=>(wsSections.get(k)||[]).some(el=>!el.hidden)).map(([k])=>k);
+ const available=wsTabs.filter(([k])=>(c.kind!=="light"||["basic","light"].includes(k))&&(wsSections.get(k)||[]).some(el=>!el.hidden)).map(([k])=>k);
  if(!available.includes(wsActive))wsActive=available[0]||"basic";
  for(const [k,button] of wsButtons){button.hidden=!available.includes(k);button.setAttribute("aria-pressed",String(k===wsActive));}
  for(const [k,sections] of wsSections)for(const el of sections)el.classList.toggle("wsTabFiltered",k!==wsActive);
@@ -4038,7 +4161,7 @@ function setupWorkspaceChrome(){
  document.addEventListener("pointerdown",e=>{for(const m of menus)if(!m.contains(e.target))m.open=false;});
  document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!document.querySelector("dialog[open]"))for(const m of menus)if(m.open){m.open=false;m.querySelector("summary").focus();}});
  const direct=[...ipForm.children].filter(el=>el.classList.contains("ipGroup")),base=direct.find(el=>el.querySelector("summary")?.textContent==="基本設定"),visual=direct.find(el=>el.querySelector("summary")?.textContent==="描画");
- for(const [k,sections] of [["basic",[base]],["visual",[visual,spatialGroup]],["text",[by("ipText"),subtitleGroup,captionStyleGroup]],["sound",[by("ipAudio")]],["effects",[effectGroup,particleGroup]],["motion",[fadeGroup,motionGroup]],["parts",[psdGroup]]])wsSections.set(k,sections.filter(Boolean));
+ for(const [k,sections] of [["basic",[base]],["light",[lightGroup]],["material",[materialGroup]],["visual",[visual,spatialGroup]],["text",[by("ipText"),subtitleGroup,captionStyleGroup]],["sound",[by("ipAudio")]],["effects",[effectGroup,particleGroup]],["motion",[fadeGroup,motionGroup]],["parts",[psdGroup]]])wsSections.set(k,sections.filter(Boolean));
  for(const [k,label] of wsTabs){const b=document.createElement("button");b.type="button";b.textContent=label;b.setAttribute("aria-pressed",String(k===wsActive));b.onclick=()=>{wsActive=k;refreshWorkspaceInspector(find());by("wsInspectorTabs").parentElement.querySelector(".ipBody").scrollTop=0;};by("wsInspectorTabs").append(b);wsButtons.set(k,b);}
  by("wsGroupSettings").onclick=()=>by("tlGroupEdit").click();by("wsGroupCreate").onclick=()=>by("tlGroupMake").click();by("wsUndo").onclick=()=>applyCodeHistory("undo");by("wsRedo").onclick=()=>applyCodeHistory("redo");
  function grip(key,cssVar,vertical,initial,min,max){
@@ -4061,11 +4184,11 @@ function setupWorkspaceChrome(){
 }
 
 /* Professional workspace: local media inventory and focused transport. No new media storage format. */
-const wsMediaKinds={video:"動画",image:"画像",audio:"音声",psd:"PSD",text:"字幕",particle:"効果",unsupported:"未対応"};
-const wsGlyphs={video:'<rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-4v12l-5-4"/>',image:'<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 6-6 4 4 3-3 5 5"/>',audio:'<path d="M3 12h2m2-5v10m3-14v18m3-16v14m3-10v6m3-3h2"/>',psd:'<path d="m12 3 9 5-9 5-9-5 9-5zm-9 9 9 5 9-5m-18 4 9 5 9-5"/>',text:'<path d="M4 5h16M12 5v14M8 19h8"/>',particle:'<path d="m12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z"/>',unsupported:'<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3h.01"/>',folder:'<path d="M3 6h7l2 2h9v12H3z"/>',save:'<path d="M4 3h13l3 3v15H4zM8 3v7h8V3M8 21v-7h8v7"/>',group:'<rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 2"/><rect x="7" y="7" width="10" height="10" rx="1"/>',pause:'<path d="M4 12h3m2-5v10m3-14v18m3-16v14m3-7h2"/>'};
+const wsMediaKinds={video:"動画",image:"画像",audio:"音声",psd:"PSD",text:"字幕",particle:"効果",light:"光源",unsupported:"未対応"};
+const wsGlyphs={light:'<path d="M9 18h6m-5 3h4M8 15a7 7 0 1 1 8 0l-1 2H9z"/>',video:'<rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-4v12l-5-4"/>',image:'<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 6-6 4 4 3-3 5 5"/>',audio:'<path d="M3 12h2m2-5v10m3-14v18m3-16v14m3-10v6m3-3h2"/>',psd:'<path d="m12 3 9 5-9 5-9-5 9-5zm-9 9 9 5 9-5m-18 4 9 5 9-5"/>',text:'<path d="M4 5h16M12 5v14M8 19h8"/>',particle:'<path d="m12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z"/>',unsupported:'<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3h.01"/>',folder:'<path d="M3 6h7l2 2h9v12H3z"/>',save:'<path d="M4 3h13l3 3v15H4zM8 3v7h8V3M8 21v-7h8v7"/>',group:'<rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 2"/><rect x="7" y="7" width="10" height="10" rx="1"/>',pause:'<path d="M4 12h3m2-5v10m3-14v18m3-16v14m3-7h2"/>'};
 function wsIcon(kind){const el=document.createElementNS("http://www.w3.org/2000/svg","svg");el.setAttribute("viewBox","0 0 24 24");el.setAttribute("fill","none");el.setAttribute("stroke","currentColor");el.setAttribute("stroke-width","1.6");el.setAttribute("stroke-linecap","round");el.setAttribute("stroke-linejoin","round");el.setAttribute("aria-hidden","true");el.innerHTML=wsGlyphs[kind]||wsGlyphs.unsupported;return el;}
 let wsAssetSelected=null,wsAssetPage=0,wsAssetCache="",wsDockVisible=true,wsFocus=false;
-function decorateClip(el,c){const label=document.createElement("span"),name=document.createElement("span");label.className="wsClipLabel";name.className="wsClipName";name.textContent=c.name||c.text||wsMediaKinds[c.kind]||"素材";label.append(wsIcon(c.kind),name);if(c.length*px>=155){const duration=document.createElement("small");duration.textContent=fmt(c.length).replace(/^00:/,"");label.append(duration);}decorateAudioWave(el,c);el.append(label);}
+function decorateClip(el,c){if(c.kind==="light"){el.style.background="#8d7132";el.style.borderColor="#e3b958";}const label=document.createElement("span"),name=document.createElement("span");label.className="wsClipLabel";name.className="wsClipName";name.textContent=c.name||c.text||wsMediaKinds[c.kind]||"素材";label.append(wsIcon(c.kind),name);if(c.length*px>=155){const duration=document.createElement("small");duration.textContent=fmt(c.length).replace(/^00:/,"");label.append(duration);}decorateAudioWave(el,c);el.append(label);}
 function refreshTransport(duration=total()){const seek=by("wsTimelineSeek");seek.max=String(Math.max(duration,1/fps));seek.value=String(Math.min(duration,position));seek.disabled=duration<=0;by("wsTimecode").textContent=fmt(position);by("wsDuration").textContent=fmt(duration);by("wsPreviewZoom").value=by("zoom").value;seek.style.setProperty("--ws-played",Math.min(100,duration?position/duration*100:0)+"%");}
 function wsSelectedAsset(){return assets.get(wsAssetSelected);}
 function wsAssetButtons(){const a=wsSelectedAsset();by("wsAssetInsert").disabled=!a?.url||!!ymDocument||focusLocked()||layerLocked(layer)||nativeBusy||presetBusy||mediaLoading>0||position>=maxTime-1/fps||clips.length>=10000;by("wsAssetLocate").disabled=!a||!clips.some(c=>c.asset===a.id&&(!groupFocus||GroupCore.path(c).some(g=>g.id===groupFocus)));by("wsImportMedia").disabled=focusLocked()||layerLocked(layer)||nativeBusy||presetBusy||mediaLoading>0;}
@@ -4214,7 +4337,7 @@ function setupTimelineTouch(){
   if(!groupSelection.has(c.id))groupSelection.clear();
   const snapHead=position;stopClock();select(c);const members=groupSelected();if(members.some(layerClipLocked))return false;
   enter();if(position<c.start||position>=c.start+c.length){position=c.start;updateHead();}show();
-  const media=["video","audio"].includes(c.kind),limit=media?assets.get(c.asset)?.duration:Infinity;
+  const media=["video","audio","light"].includes(c.kind),limit=c.kind==="light"?1e7:media?assets.get(c.asset)?.duration:Infinity;
   const edge=members.length>1||t.el.classList.contains("groupNest")?"move":t.edge||"move";
   if(edge!=="move"&&media&&(!Number.isFinite(limit)||limit<=0)){note("素材の再リンク後に伸縮できます");return false;}
   const previews=[...stage.querySelectorAll(".tlclip")].filter(n=>groupSelection.has(Number(n.dataset.id)));
@@ -4272,9 +4395,9 @@ function setupMobileWorkspace(){
  }
  const addDialog=document.createElement("dialog");addDialog.id="wsMobileAddDialog";addDialog.className="codeDialog";addDialog.setAttribute("aria-labelledby","mobAddTitle");
  addDialog.innerHTML='<div class="codeHead"><strong id="mobAddTitle">アイテムを追加</strong><button type="button" id="mobAddClose">閉じる</button></div><div class="codeBody wsMobileAddGrid"></div>';document.body.append(addDialog);
- const commands=[["tlVideoAdd","動画"],["tlImageAdd","画像・PSD"],["tlAudioAdd","音声・BGM"],["tlText","テキスト"],["tlEffects","エフェクトアイテム"],["tlLayer","レイヤー"],["presetOpen","プリセット"],["nativeNew","新規プロジェクト"]];
+ const commands=[["tlVideoAdd","動画"],["tlImageAdd","画像・PSD"],["tlAudioAdd","音声・BGM"],["tlText","テキスト"],["tlEffects","エフェクトアイテム"],["tlLight","光源アイテム"],["tlLayer","レイヤー"],["presetOpen","プリセット"],["nativeNew","新規プロジェクト"]];
  const addGrid=addDialog.querySelector(".wsMobileAddGrid");
- const choices=commands.map(([id,label])=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.onclick=()=>{if(by(id).disabled)return;addDialog.close();const prev=selected;by(id).click();if((id==="tlEffects"||id==="tlText")&&selected!==prev&&find())openPanel("settings");};addGrid.append(b);return [id,b];});
+ const choices=commands.map(([id,label])=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.onclick=()=>{if(by(id).disabled)return;addDialog.close();const prev=selected;by(id).click();if((id==="tlEffects"||id==="tlText"||id==="tlLight")&&selected!==prev&&find())openPanel("settings");};addGrid.append(b);return [id,b];});
  function openPanel(name){
   mobilePanel=mobileQuery.matches?name:"";document.body.dataset.mobilePanel=mobilePanel;
   shade.hidden=!mobilePanel;by("mobAssets").setAttribute("aria-pressed",String(mobilePanel==="assets"));by("mobSettings").setAttribute("aria-pressed",String(mobilePanel==="settings"));
@@ -4365,7 +4488,7 @@ function setupMobileQuickAccess(bar,openPanel){
  by("mobShortcutApply").onclick=()=>{saved=mobileShortcutSelection(draft,allowed,defaults);try{localStorage.setItem(storageKey,JSON.stringify(saved));}catch{note("ショートカットは今回の表示にのみ反映されました。");}showQuick();refresh();config.close();};
  more.onclick=()=>{openPanel("");refresh();menu.showModal();};
  const settings=by("mobSettings"),originalSettings=settings.onclick;
- settings.onclick=()=>{const c=find();if(c&&groupSelection.size<=1&&!layerClipLocked(c)&&mobilePanel!=="settings"){wsActive=c.kind==="text"?"text":c.kind==="audio"?"sound":c.kind==="particle"?"effects":"basic";refreshWorkspaceInspector(c);}originalSettings();};
+ settings.onclick=()=>{const c=find();if(c&&groupSelection.size<=1&&!layerClipLocked(c)&&mobilePanel!=="settings"){wsActive=c.kind==="text"?"text":c.kind==="audio"?"sound":c.kind==="particle"?"effects":c.kind==="light"?"light":"basic";refreshWorkspaceInspector(c);}originalSettings();};
  let lastKey="";
  function refresh(){
   if(!mobileQuery.matches){if(menu.open)menu.close();if(config.open)config.close();return;}
@@ -4443,7 +4566,7 @@ function createTokieConsole(){
 const tokieConsole=createTokieConsole();
 function tokieQueryItem(c){
  const a=assets.get(c.asset);
- return {id:c.id,kind:c.kind,type:c.ymType||null,name:String(c.name||c.text||""),text:c.kind==="text"?String(c.text??""):undefined,assetId:c.asset??null,assetName:a?basename(a.file?.name||a.name||a.path||"素材"):null,linked:!!a?.url,start:c.start,length:c.length,layer:c.layer,offset:c.offset||0,fadeIn:c.fadeIn||0,fadeOut:c.fadeOut||0,props:{...props(c)},animation:effectCopy(c.workspaceAnimation||{}),legacyAnimation:effectCopy(c.ymAnim||{}),effects:effectCopy(c.workspaceEffects||{}),groupPath:effectCopy(c.groupPath||[]),...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{})};
+ return {id:c.id,kind:c.kind,type:c.ymType||null,name:String(c.name||c.text||""),text:c.kind==="text"?String(c.text??""):undefined,assetId:c.asset??null,assetName:a?basename(a.file?.name||a.name||a.path||"素材"):null,linked:!!a?.url,start:c.start,length:c.length,layer:c.layer,offset:c.offset||0,fadeIn:c.fadeIn||0,fadeOut:c.fadeOut||0,props:{...props(c)},animation:effectCopy(c.workspaceAnimation||{}),legacyAnimation:effectCopy(c.ymAnim||{}),effects:effectCopy(c.workspaceEffects||{}),groupPath:effectCopy(c.groupPath||[]),...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{}),...(c.kind==="light"?{light:lightSettings(c)}:{}),...(c.material?{material:TokieMaterials.normalize(c.material)}:{})};
 }
 function tokieQueryProject(){return {schema:"tokie-project-info/1",name:ymDocument?basename(ymDocument.name):nativeName,mode:ymDocument?"ymmp":presetEdit?"preset":"native",sceneIndex,fps,width:projectWidth,height:projectHeight,layerCount,position,duration:total(),itemCount:clips.length,selectedId:selected??null};}
 function tokiePreviewEdit(source){
@@ -4488,6 +4611,8 @@ function runTokieCommand(source){
  if(name==="project"){tokieConsole.result(source,tokieQueryProject());return true;}
  if(name==="timeline"){tokieConsole.result(source,{...tokieQueryProject(),schema:"tokie-timeline-query/1",timeBase:"timeline-seconds",items:clips.map(tokieQueryItem)});return true;}
  if(name==="get"){tokieConsole.result(source,tokieQueryItem(target()));return true;}
+ if(name==="material"){const c=target(),field=args[1];let next;if(field==="preset"){next=TokieMaterials.preset(args[2]);}else if(field==="clear"){if(args[2]!=="true")throw Error("解除は clear true を指定してください。");next=null;}else next=TokieMaterials.normalize({...c.material,[field]:TokieMaterials.commandValue(field,args[2])});commitMaterial(c,next);tokieConsole.result(source,tokieQueryItem(c));return true;}
+ if(["light","lightkey","lightclear"].includes(name)){const c=target();if(c.kind!=="light")throw Error("光源アイテムを指定してください。");const item=lightSettings(c),field=args[1];let next;if(name==="light"){next=TokieLights.create(item.lightType,{...item.props,[field]:TokieLights.commandValue(item.lightType,field,args[2])},item.keys||[]);}else{const local=TokieCommands.number(args[2],0,c.length);if(local>=c.length)throw Error("キー時刻はアイテム終了前までです。");const time=Math.round((local+(c.offset||0))*1e6)/1e6;if(name==="lightkey")next=TokieLights.putKey(item,{field,time,value:TokieLights.commandValue(item.lightType,field,args[3]),ease:args[4]||"linear"});else{if(!TokieLights.keyFields(item.lightType).includes(field))throw Error("未対応のキー項目です。");next=TokieLights.removeKey(item,field,time);}}commitLight(c,next,"CLI 光源編集");tokieConsole.result(source,tokieQueryItem(c));return true;}
  if(name==="batch"){return applyCodeText(TokieCommands.batch(args,tokieCommandItems(),selected,maxTime),true);}
  if(name==="find"){const found=TokieCommands.findItems(tokieCommandItems(),args[0],args[1]);tokieConsole.result(source,{count:found.length,items:found.slice(0,100),truncated:found.length>100});return true;}
  if(name==="inspect"){const items=clips.map(c=>({id:c.id,kind:c.kind,start:c.start,length:c.length,linked:!!assets.get(c.asset)?.url,locked:layerClipLocked(c)}));tokieConsole.result(source,{...tokieQueryProject(),diagnostics:TokieCommands.inspect(items)});return true;}
@@ -4700,6 +4825,7 @@ function setupCommandLine(){
 function keyframeEditable(c){return !!c&&(supportedSpatial(c)||audioItem(c))&&!ymDocument&&groupSelection.size===1&&!layerClipLocked(c)&&c.length>=2/fps;}
 function decorateKeyframeMarkers(el,c){
  const positions=new Set();
+ if(c.kind==="light")for(const k of c.light.keys||[]){const local=k.time-(c.offset||0);if(local>=0&&local<c.length)positions.add(local/motionDuration(c,fps));}
  for(const track of Object.values(c.workspaceAnimation||{})){
   try{for(const p of TokieKeyframes.points(track,0))positions.add(p.t);}catch{}
  }
@@ -4881,7 +5007,7 @@ function setupOfflineFrames(){
 
 function setupRenderExport(){
  const d=document.createElement("dialog");d.className="codeDialog";d.id="renderDialog";
- d.innerHTML='<div class="codeHead"><strong>動画書き出し — FFmpeg</strong><button id="renderClose" type="button">閉じる</button></div><div class="codeBody"><p>PC / Linux用のオフライン書き出し。時描のプロジェクトを保存して、同名の素材を1フォルダに揃え、CLIで出力します。ローカル版では下の開始ボタンから直接出力できます。公開版はCLI利用のみ。</p><label class="ipField">レンダラー<select id="renderBackend"><option value="ffmpeg">従来FFmpeg/Pillow</option><option value="browser">Chromiumプレビュー試験版（粒子・PSD・カメラ）</option></select></label><label class="ipField">出力形式<select id="renderFormat"><option value="mp4">MP4 (H.264 / AAC)</option><option value="webm">WebM (VP9 / Opus)</option></select></label><label class="ipField">出力FPS<input id="renderFps" type="number" min="1" max="120" step="any"></label><label class="ipField">画質<select id="renderQuality"><option value="fast">高速・軽量</option><option value="standard" selected>標準</option><option value="high">高画質</option></select></label><label class="ipField">出力範囲<select id="renderRange"><option value="all">全体</option><option value="custom">指定区間</option></select></label><div id="renderRangeFields" hidden><label class="ipField">開始秒<input id="renderFrom" type="number" min="0" step="any" value="0"></label><label class="ipField">終了秒<input id="renderTo" type="number" min="0" step="any"></label><button id="renderSetFrom" type="button">現在位置を開始に設定</button><button id="renderSetTo" type="button">現在位置を終了に設定</button></div><p id="renderEstimate" role="status"></p><pre id="renderCommand" style="white-space:pre-wrap"></pre><p>従来方式の字幕にはPillowと日本語対応フォントの指定が必要。Chromium試験版は既存プレビューの粒子・燃焼・PSD・字幕・3Dを描画。Python PlaywrightとChromium、PSD使用時はag-psd 30.2.0のbundle.js指定が必要。音声は従来FFmpeg方式の制約があります。従来方式も選択可能です。</p><button id="renderSave" type="button">書き出し用プロジェクトを保存</button><button id="renderCopy" type="button">コマンドをコピー</button><hr><p id="renderLocalHint">直接書き出しはローカル版専用です。</p><button id="renderStart" type="button" disabled>書き出し開始</button><button id="renderCancel" type="button" disabled>中断</button><progress id="renderProgress" max="1" value="0" style="width:100%"></progress><p id="renderJobStatus" role="status"></p><a id="renderDownload" hidden download>完成動画を保存</a><button id="renderDiscard" type="button" disabled>ジョブと一時ファイルを削除</button><p id="renderStatus" role="status"></p><a href="https://github.com/ShigureRune/TokieEditor/blob/main/README.md" target="_blank" rel="noopener noreferrer">CLI利用手順</a></div>';document.body.append(d);
+ d.innerHTML='<div class="codeHead"><strong>動画書き出し — FFmpeg</strong><button id="renderClose" type="button">閉じる</button></div><div class="codeBody"><p>PC / Linux用のオフライン書き出し。時描のプロジェクトを保存して、同名の素材を1フォルダに揃え、CLIで出力します。ローカル版では下の開始ボタンから直接出力できます。公開版はCLI利用のみ。</p><label class="ipField">レンダラー<select id="renderBackend"><option value="ffmpeg">従来FFmpeg/Pillow</option><option value="browser">Chromiumプレビュー試験版（粒子・PSD・カメラ・光源）</option></select></label><label class="ipField">出力形式<select id="renderFormat"><option value="mp4">MP4 (H.264 / AAC)</option><option value="webm">WebM (VP9 / Opus)</option></select></label><label class="ipField">出力FPS<input id="renderFps" type="number" min="1" max="120" step="any"></label><label class="ipField">画質<select id="renderQuality"><option value="fast">高速・軽量</option><option value="standard" selected>標準</option><option value="high">高画質</option></select></label><label class="ipField">出力範囲<select id="renderRange"><option value="all">全体</option><option value="custom">指定区間</option></select></label><div id="renderRangeFields" hidden><label class="ipField">開始秒<input id="renderFrom" type="number" min="0" step="any" value="0"></label><label class="ipField">終了秒<input id="renderTo" type="number" min="0" step="any"></label><button id="renderSetFrom" type="button">現在位置を開始に設定</button><button id="renderSetTo" type="button">現在位置を終了に設定</button></div><p id="renderEstimate" role="status"></p><pre id="renderCommand" style="white-space:pre-wrap"></pre><p>従来方式の字幕にはPillowと日本語対応フォントの指定が必要。Chromium試験版は既存プレビューの粒子・燃焼・PSD・字幕・3Dを描画。Python PlaywrightとChromium、PSD使用時はag-psd 30.2.0のbundle.js指定が必要。音声は従来FFmpeg方式の制約があります。従来方式も選択可能です。</p><button id="renderSave" type="button">書き出し用プロジェクトを保存</button><button id="renderCopy" type="button">コマンドをコピー</button><hr><p id="renderLocalHint">直接書き出しはローカル版専用です。</p><button id="renderStart" type="button" disabled>書き出し開始</button><button id="renderCancel" type="button" disabled>中断</button><progress id="renderProgress" max="1" value="0" style="width:100%"></progress><p id="renderJobStatus" role="status"></p><a id="renderDownload" hidden download>完成動画を保存</a><button id="renderDiscard" type="button" disabled>ジョブと一時ファイルを削除</button><p id="renderStatus" role="status"></p><a href="https://github.com/ShigureRune/TokieEditor/blob/main/README.md" target="_blank" rel="noopener noreferrer">CLI利用手順</a></div>';document.body.append(d);
  const local=location.origin==="http://127.0.0.1:8765"&&!new URLSearchParams(location.search).has("offlineRender");
  let enabled=false,job=null,uploading=false,polling=false,phaseSample=null;
  const jobStatus=by("renderJobStatus"),progress=by("renderProgress");
@@ -4942,10 +5068,10 @@ function setupRenderExport(){
  };
  by("renderCancel").onclick=async()=>{if(!job||uploading)return;try{job=await api("cancel",{token:job.token});display();poll();}catch(e){jobStatus.textContent=e.message;}};
  by("renderDiscard").onclick=async()=>{if(!terminal(job))return;try{await api("discard",{token:job.token});job=null;progress.max=1;progress.value=0;jobStatus.textContent="一時ファイルを削除しました。";controls();}catch(e){jobStatus.textContent=e.message;}};
- function renderOptions(){const rate=Number(by("renderFps").value),quality=by("renderQuality").value;if(!Number.isFinite(rate)||rate<1||rate>120)throw Error("FPSは1〜120です。");if(!["fast","standard","high"].includes(quality))throw Error("画質設定が不正");const frames=Math.ceil(total()*rate-1e-8);if(frames<1)throw Error("タイムラインにアイテムが必要です。");if(by("renderRange").value==="all")return {fps:rate,quality};const from=by("renderFrom").value,to=by("renderTo").value,start=Number(from),end=Number(to);if(!from.trim()||!to.trim()||!Number.isFinite(start)||!Number.isFinite(end)||start<0||start>=end||end>frames/rate+1e-8||Math.round(end*rate)<=Math.round(start*rate))throw Error("出力範囲を1フレーム以上の有効な区間にしてください。");return {fps:rate,quality,start,end};}
+ function renderOptions(){if(clips.some(c=>c.kind==="light"||c.material)&&by("renderBackend").value!=="browser")throw Error("光源・材質付きプロジェクトはChromium書き出し専用です。");const rate=Number(by("renderFps").value),quality=by("renderQuality").value;if(!Number.isFinite(rate)||rate<1||rate>120)throw Error("FPSは1〜120です。");if(!["fast","standard","high"].includes(quality))throw Error("画質設定が不正");const frames=Math.ceil(total()*rate-1e-8);if(frames<1)throw Error("タイムラインにアイテムが必要です。");if(by("renderRange").value==="all")return {fps:rate,quality};const from=by("renderFrom").value,to=by("renderTo").value,start=Number(from),end=Number(to);if(!from.trim()||!to.trim()||!Number.isFinite(start)||!Number.isFinite(end)||start<0||start>=end||end>frames/rate+1e-8||Math.round(end*rate)<=Math.round(start*rate))throw Error("出力範囲を1フレーム以上の有効な区間にしてください。");return {fps:rate,quality,start,end};}
  function command(){const o=renderOptions();if(hasProjectCamera()&&by("renderBackend").value!=="browser")throw Error("独立カメラはChromium書き出しを選択してください。");return "python scripts/"+(by("renderBackend").value==="browser"?"render_browser.py":"render_project.py")+" render-project.tkie --media-dir media --output output."+by("renderFormat").value+" --fps "+o.fps+" --quality "+o.quality+(o.start!==undefined?" --start "+o.start+" --end "+o.end:"");}
  function refresh(){by("renderRangeFields").hidden=by("renderRange").value!=="custom";try{const o=renderOptions(),n=o.start===undefined?Math.ceil(total()*o.fps-1e-8):Math.round(o.end*o.fps)-Math.round(o.start*o.fps);by("renderCommand").textContent=command();by("renderEstimate").textContent=n+"フレーム / 約 "+(n/o.fps).toFixed(2)+"秒（"+projectWidth+"×"+projectHeight+"）";by("renderStatus").textContent="";}catch(e){by("renderCommand").textContent="";by("renderEstimate").textContent="";by("renderStatus").textContent=e.message;}}
- by("renderOpen").onclick=()=>{if(ymDocument||presetEdit){note("通常の時描プロジェクトで利用してください。");return;}stopClock();if(!job&&!uploading){if(hasProjectCamera())by("renderBackend").value="browser";by("renderFps").value=String(Math.min(120,fps));by("renderTo").value=String(total());by("renderFrom").value="0";}refresh();d.showModal();capability();};
+ by("renderOpen").onclick=()=>{if(ymDocument||presetEdit){note("通常の時描プロジェクトで利用してください。");return;}stopClock();if(!job&&!uploading){if(hasProjectCamera()||clips.some(c=>c.kind==="light"||c.material))by("renderBackend").value="browser";by("renderFps").value=String(Math.min(120,fps));by("renderTo").value=String(total());by("renderFrom").value="0";}refresh();d.showModal();capability();};
  by("renderClose").onclick=()=>d.close();by("renderFormat").onchange=refresh;by("renderBackend").onchange=refresh;by("renderFps").oninput=refresh;by("renderQuality").onchange=by("renderRange").onchange=refresh;by("renderFrom").oninput=by("renderTo").oninput=refresh;by("renderSetFrom").onclick=()=>{by("renderFrom").value=String(position);refresh();};by("renderSetTo").onclick=()=>{by("renderTo").value=String(position);refresh();};
  by("renderCopy").onclick=async()=>{try{await navigator.clipboard.writeText(command());by("renderStatus").textContent="コピーしました。";}catch(e){by("renderStatus").textContent=e.message;}};
  by("renderSave").onclick=()=>{try{if(ymDocument||presetEdit||nativeBusy||mediaLoading||presetBusy)throw Error("現在は保存できません。");const doc=nativeSnapshot();const blob=new Blob([JSON.stringify(doc,null,2)],{type:"application/json"});if(blob.size>32*1024*1024)throw Error("プロジェクトが大きすぎます。");const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="render-project.tkie";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);by("renderStatus").textContent="素材本体は別途mediaフォルダに保管してください。";}catch(e){by("renderStatus").textContent=e.message;}};

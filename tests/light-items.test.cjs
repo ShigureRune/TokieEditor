@@ -1,0 +1,142 @@
+const test=require("node:test"),assert=require("node:assert/strict"),l=require("../engine/tokie-lights.js");
+test("all six types expose valid common properties",()=>{
+ assert.equal(Object.keys(l.types).length,6);
+ for(const type of Object.keys(l.types)){
+  const item=l.create(type,{color:"#FF0088",intensity:250,enabled:false});
+  assert.equal(item.props.color,"#ff0088");
+  assert.equal(item.props.intensity,250);
+  assert.equal(item.props.enabled,false);
+  assert.deepEqual(l.normalize(type,item.props),item.props);
+ }
+});
+test("type-specific settings and bounded values",()=>{
+ assert.equal(l.create("spot",{range:800,angle:60}).props.angle,60);
+ assert.equal(l.create("mirrorBall",{dotCount:128,spinSpeed:-45,colorMode:"rainbow"}).props.dotCount,128);
+ assert.equal(l.create("area",{width:400,height:100}).props.width,400);
+ assert.throws(()=>l.create("ambient",{range:50}));
+ assert.throws(()=>l.create("spot",{angle:180}));
+ assert.throws(()=>l.create("mirrorBall",{dotCount:1.5}));
+ assert.throws(()=>l.create("point",{color:"red"}));
+ assert.throws(()=>l.create("point",{intensity:NaN}));
+ assert.throws(()=>l.create("constructor"));
+});
+test("switch type preserves shared settings but not incompatible properties",()=>{
+ const old=l.create("spot",{color:"#ff0000",intensity:50,range:100,angle:30});
+ const next=l.switchType(old,"mirrorBall");
+ assert.equal(next.props.color,"#ff0000");
+ assert.equal(next.props.intensity,50);
+ assert.equal(next.props.range,100);
+ assert.equal(next.props.angle,undefined);
+ assert.equal(next.props.dotCount,64);
+ assert.equal(old.props.angle,30);
+});
+
+test("timeline and project hooks connect independent light items",()=>{
+ const h=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ for(const marker of ['engine/tokie-lights.js','id="tlLight"','add("light",TokieLights.types.point,null','lightDraft(by("lightType").value)','state.light=lightSettings(c)','c.light=lightSettings(state)','d.light=lightSettings(c)','nativeObject(c.light,["lightType","props","keys"],"light")','{light:lightSettings(c)}','["tlLight","光源アイテム"]','["light",[lightGroup]]'])assert.ok(h.includes(marker),marker);
+ for(const m of h.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi))if(!/\bsrc\s*=/.test(m[1])&&!/\btype\s*=\s*["'](?:application\/json|module)/i.test(m[1]))assert.doesNotThrow(()=>new Function(m[2]));
+});
+
+const render=require("../engine/tokie-light-render.js");
+function fakeCanvas(){
+ const calls=[],ctx={calls,save(){calls.push("save");},restore(){calls.push("restore");}};
+ for(const k of ["clearRect","fillRect","beginPath","moveTo","arc","closePath","clip","translate","rotate","scale"])ctx[k]=(...v)=>calls.push([k,...v]);
+ for(const k of ["createRadialGradient","createLinearGradient"])ctx[k]=(...v)=>{calls.push([k,...v]);return {addColorStop:(...a)=>calls.push(["stop",...a])};};
+ return ctx;
+}
+test("all six light types produce bounded drawing commands",()=>{
+ for(const type of Object.keys(l.types)){
+  const ctx=fakeCanvas();render.draw(ctx,[{item:l.create(type),time:1}],960,540,1920);
+  assert.ok(ctx.calls.some(x=>Array.isArray(x)&&x[0]==="fillRect"),type);
+  assert.equal(ctx.calls.filter(x=>x==="save").length,ctx.calls.filter(x=>x==="restore").length);
+  assert.equal(ctx.calls.some(x=>Array.isArray(x)&&x.some(v=>typeof v==="number"&&!Number.isFinite(v))),false);
+ }
+});
+test("disabled and zero-strength lights do not draw; brightness is monotonic",()=>{
+ const ctx=fakeCanvas();render.draw(ctx,[{item:l.create("point",{enabled:false}),time:0},{item:l.create("ambient",{intensity:0}),time:0}],960,540,1920);
+ assert.equal(ctx.calls.some(x=>Array.isArray(x)&&x[0]==="fillRect"),false);
+ assert.equal(render.strength(0),0);assert.ok(render.strength(100)>render.strength(50));
+});
+test("mirror ball is deterministic, changes with time, and honors the dot budget",()=>{
+ const item=l.create("mirrorBall",{dotCount:512,spinSpeed:30,colorMode:"rainbow"});
+ const a=fakeCanvas(),b=fakeCanvas(),c=fakeCanvas();
+ assert.equal(render.drawOne(a,item,1,960,540,.5,8),8);
+ render.drawOne(b,item,1,960,540,.5,8);render.drawOne(c,item,2,960,540,.5,8);
+ assert.deepEqual(a.calls,b.calls);assert.notDeepEqual(a.calls,c.calls);
+ const many=fakeCanvas();render.draw(many,Array.from({length:20},()=>({item,time:0})),960,540,1920);
+ assert.equal(many.calls.filter(x=>Array.isArray(x)&&x[0]==="createRadialGradient").length,1024);
+});
+test("renderer connected to preview and browser export",()=>{
+ const fs=require("node:fs"),path=require("node:path"),h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+ assert.ok(h.includes("TokieLightRender.draw(ctx,sceneLights,w,h,projectWidth)"));
+ assert.ok(h.includes("drawLights(active);"));assert.ok(h.includes("mix-blend-mode:screen"));
+ assert.ok(fs.readFileSync(path.join(__dirname,"../scripts/render_browser.py"),"utf8").includes('c.pop("light",None)'));
+});
+
+test("light keys interpolate independently with color and hold",()=>{
+ let item=l.create("spot",{intensity:0,color:"#000000"});
+ item=l.putKey(item,{field:"intensity",time:2,value:200,ease:"smooth"});
+ item=l.putKey(item,{field:"intensity",time:4,value:0,ease:"linear"});
+ item=l.putKey(item,{field:"color",time:2,value:"#ffffff",ease:"linear"});
+ item=l.putKey(item,{field:"enabled",time:1,value:false,ease:"hold"});
+ assert.equal(l.sample(item,1).props.intensity,100);
+ assert.equal(l.sample(item,1).props.color,"#808080");
+ assert.equal(l.sample(item,.5).props.enabled,true);
+ assert.equal(l.sample(item,1).props.enabled,false);
+ assert.equal(l.sample(item,3).props.intensity,100);
+ assert.equal(l.sample(item,4).props.intensity,0);
+ assert.equal(l.sample(item,5).props.color,"#ffffff");
+ const next=l.removeKey(item,"color",2);assert.equal(l.sample(next,3).props.color,"#000000");
+ assert.equal(l.switchType(item,"ambient").keys.length,4);
+ assert.throws(()=>l.putKey(item,{field:"angle",time:2,value:180,ease:"linear"}));
+ assert.throws(()=>l.putKey(item,{field:"angle",time:-1,value:30,ease:"linear"}));
+ assert.throws(()=>l.keys("spot",[item.keys[0],item.keys[0]]));
+ assert.equal(l.commandValue("spot","intensity","200"),200);
+ assert.equal(l.commandValue("spot","color","#ABCDEF"),"#abcdef");
+ assert.equal(l.commandValue("spot","enabled","false"),false);
+ assert.throws(()=>l.commandValue("spot","intensity","Infinity"));
+});
+test("light key CLI syntax",()=>{
+ const cli=require("../engine/tokie-commands.js");
+ assert.equal(cli.parse("/light @s intensity 150").name,"light");
+ assert.equal(cli.parse("/lightkey #3 color 2 #ff0088 smooth").args[3],"#ff0088");
+ assert.equal(cli.parse("/lightclear #3 color 2").name,"lightclear");
+ assert.equal(cli.findItems([{id:3,kind:"light"}],"light").length,1);
+ assert.throws(()=>cli.parse("/lightkey #3 color"));
+});
+
+test("object lighting supports explicit IDs, depth falloff, cone and RGB accumulation",()=>{
+ const point=l.create("point",{targetMode:"selected",targetIds:"3, 7,3",x:0,y:0,z:0,range:100,intensity:100,color:"#ff0000"});
+ assert.equal(point.props.targetIds,"3,7");
+ assert.equal(render.affects(point,3),true);assert.equal(render.affects(point,1),false);
+ assert.throws(()=>l.create("point",{targetIds:"1,abc"}));
+ const rows=[{item:point,time:0}],center={x:0,y:0,z:0};
+ const near=render.objectLight(rows,3,center),far=render.objectLight(rows,3,{...center,z:50});
+ assert.ok(near[0]>far[0]&&far[0]>0);assert.deepEqual(near.slice(1),[0,0]);
+ assert.deepEqual(render.objectLight(rows,3,{...center,z:101}),[0,0,0]);
+ assert.deepEqual(render.objectLight(rows,1,center),[0,0,0]);
+ const spot=l.create("spot",{targetMode:"items",z:0,rotationX:90,range:100,angle:45});
+ assert.ok(render.atPoint({item:spot,time:0},{x:0,y:0,z:30})[0]>0);
+ assert.deepEqual(render.atPoint({item:spot,time:0},{x:0,y:30,z:0}),[0,0,0]);
+ assert.ok(render.objectLight([...rows,...rows],3,center)[0]>near[0]);
+ assert.equal(l.switchType(point,"ambient").props.targetIds,"3,7");
+ assert.equal(l.keyFields("point").includes("targetIds"),false);
+});
+test("individual filters are applied before existing scope composition and reset on project switch",()=>{
+ const h=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ for(const marker of ['drawLights(active);drawAudio(active);','applyObjectLight(el,c,groupLook)','feComponentTransfer','prepareObjectLights(lights,active)','resetObjectLights();','timelineMarkers.length=0;layerSettings.clear();'])assert.ok(h.includes(marker),marker);
+});
+
+test("copy and preset light targets follow new item IDs without accidental external binding",()=>{
+ const item=l.create("point",{targetMode:"selected",targetIds:"3,7,12"},[{field:"intensity",time:1,value:150,ease:"linear"}]);
+ const map=new Map([[3,101],[7,102]]);
+ assert.equal(l.remapTargets(item,map,true).props.targetIds,"101,102,12");
+ const preset=l.remapTargets(item,map,false);
+ assert.equal(preset.props.targetIds,"101,102");
+ assert.equal(item.props.targetIds,"3,7,12");assert.deepEqual(preset.keys,item.keys);
+ assert.equal(l.remapTargets(item,new Map(),false).props.targetIds,"");
+ const h=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ assert.equal(h.split('const media=["video","audio","light"].includes(c.kind),limit=c.kind==="light"?1e7:').length,3);
+ assert.ok(h.includes("TokieLights.remapTargets(lightSettings(c),itemIds,true)"));
+ assert.ok(h.includes("TokieLights.remapTargets(lightSettings(c),itemIds,false)"));
+});

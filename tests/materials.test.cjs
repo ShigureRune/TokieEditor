@@ -1,0 +1,54 @@
+
+const test=require("node:test"),assert=require("node:assert/strict"),m=require("../engine/tokie-materials.js"),cli=require("../engine/tokie-commands.js");
+test("material presets and validation",()=>{
+ for(const key of Object.keys(m.names)){const p=m.preset(key);assert.deepEqual(m.normalize(p),p);}
+ assert.equal(m.preset("glass").transmission,65);
+ assert.equal(m.preset("metal").metallic,90);
+ assert.throws(()=>m.normalize({roughness:101}));assert.throws(()=>m.normalize({emissionColor:"red"}));assert.throws(()=>m.normalize({unknown:1}));
+ assert.throws(()=>m.normalize({receiveLight:"true"}));assert.throws(()=>m.preset("constructor"));
+});
+test("legacy lighting stays identical; materials change response and preserve source alpha",()=>{
+ assert.deepEqual(m.appearance(null,[.25,0,1]),{slope:[.75,1,0],intercept:[.25,0,1],opacity:1});
+ const glass=m.appearance(m.preset("glass"),[.6,.6,.6]);assert.equal(glass.opacity,.35);
+ const matte=m.appearance(m.preset("matte"),[.6,.6,.6]),metal=m.appearance(m.preset("metal"),[.6,.6,.6]);assert.notDeepEqual(matte,metal);
+ const off=m.appearance(m.normalize({receiveLight:false}),[1,1,1]);assert.deepEqual(off.intercept,[0,0,0]);
+ const glow=m.appearance(m.preset("emissive"),[0,0,0]);assert.ok(glow.intercept[2]>0);
+ for(const name of Object.keys(m.names)){const a=m.appearance(m.preset(name),[1,1,1]);assert.ok([...a.slope,...a.intercept,a.opacity].every(v=>v>=0&&v<=1));}
+});
+test("material commands and integrated save/restore/export hooks",()=>{
+ assert.equal(cli.parse("/material @s preset glass").name,"material");
+ assert.equal(m.commandValue("roughness","20"),20);assert.equal(m.commandValue("receiveLight","false"),false);
+ assert.throws(()=>m.commandValue("metallic","NaN"));
+ const fs=require("node:fs"),path=require("node:path"),h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+ for(const marker of ['engine/tokie-materials.js','["material",[materialGroup]]','materialRefresh(c);','TokieMaterials.appearance(c.material,rgb)','state.material=TokieMaterials.normalize(c.material)','c.material=TokieMaterials.normalize(state.material)','d.material=TokieMaterials.normalize(c.material)','"light","material","groupPath"','material:TokieMaterials.normalize(c.material)'])assert.ok(h.includes(marker),marker);
+ for(const m of h.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi))if(!/\bsrc\s*=/.test(m[1])&&!/\btype\s*=\s*["'](?:application\/json|module)/i.test(m[1]))assert.doesNotThrow(()=>new Function(m[2]));
+ assert.ok(fs.readFileSync(path.join(__dirname,"../scripts/render_browser.py"),"utf8").includes('c.pop("material",None)'));
+ assert.ok(fs.readFileSync(path.join(__dirname,"../scripts/render_project.py"),"utf8").includes("material requires Chromium browser renderer"));
+});
+
+const lights=require("../engine/tokie-lights.js"),lr=require("../engine/tokie-light-render.js");
+test("shadow follows the dominant eligible light and respects targets",()=>{
+ const pt={x:50,y:0,z:0};
+ const make=(props)=>({item:lights.create("point",{targetMode:"items",x:0,y:0,z:0,range:200,shadows:true,...props}),time:0});
+ const row=make({shadowDistance:40,shadowSoftness:12,shadowStrength:80});
+ const s=lr.shadowFor([row],3,pt);
+ assert.equal(s.x,40);assert.equal(s.y,0);assert.equal(s.blur,12);assert.ok(s.alpha>0&&s.alpha<1);
+ assert.equal(lr.shadowFor([make({shadows:false})],3,pt),null);
+ assert.equal(lr.shadowFor([make({targetMode:"selected",targetIds:"7"})],3,pt),null);
+ assert.equal(lr.shadowFor([make({range:10})],3,pt),null);
+ assert.equal(lr.shadowFor([make({targetMode:"scene"})],3,pt),null);
+ assert.equal(lr.shadowFor([row,make({x:100,intensity:1000,shadowStrength:100,shadowDistance:60})],3,pt).x,-60);
+ const local=lr.localShadow(s,90,200);
+ assert.ok(Math.abs(local.x)<1e-8);assert.equal(local.y,-20);assert.equal(local.blur,6);
+ assert.equal(lights.keyFields("point").includes("shadowSoftness"),true);
+ assert.equal(lights.schema("ambient").shadows,undefined);
+});
+test("mirror is opt-in, validates settings and preserves old material defaults",()=>{
+ assert.equal(m.reflection(m.preset("metal")),null);
+ assert.equal(m.reflection(null),null);
+ assert.deepEqual(m.reflection(m.normalize({reflectionStrength:50,reflectionGap:12,reflectionFade:100})),{opacity:.5,gap:12,farOpacity:0});
+ assert.equal(m.normalize({}).castShadow,false);assert.throws(()=>m.normalize({reflectionGap:201}));
+ assert.equal(m.commandValue("castShadow","true"),true);
+ const h=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ for(const marker of ['applyMaterialExtras(el,c,groupLook)','removeProperty("-webkit-box-reflect")','TokieLightRender.shadowFor(objectLightRows,c.id,point)','drop-shadow(','TokieMaterials.reflection(p)','setProperty("-webkit-box-reflect"'])assert.ok(h.includes(marker),marker);
+});
