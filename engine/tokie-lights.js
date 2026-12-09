@@ -31,7 +31,7 @@ function normalize(type,props={}){
   if(r.kind==="boolean"&&typeof value!=="boolean")throw Error(key+" は真偽値です。");
   if(r.kind==="color"&&(typeof value!=="string"||!/^#[0-9a-f]{6}$/i.test(value)))throw Error("色は #RRGGBB 形式です。");
   if(r.kind==="select"&&!r.values.includes(value))throw Error(key+" の選択肢が不正です。");
-  if(r.kind==="ids"){if(typeof value!=="string"||value.length>2048)throw Error("対象IDが不正です。");const ids=value.trim()?value.split(",").map(x=>x.trim()):[];if(ids.length>64||ids.some(x=>!/^\\d+$/.test(x)||!Number.isSafeInteger(Number(x))||Number(x)<1))throw Error("対象は64件以内の正のアイテムIDです。");out[key]=[...new Set(ids.map(Number))].join(",");continue;}
+  if(r.kind==="ids"){if(typeof value!=="string"||value.length>2048)throw Error("対象IDが不正です。");const ids=value.trim()?value.split(",").map(x=>x.trim()):[];if(ids.length>64||ids.some(x=>!/^\d+$/.test(x)||!Number.isSafeInteger(Number(x))||Number(x)<1))throw Error("対象は64件以内の正のアイテムIDです。");out[key]=[...new Set(ids.map(Number))].join(",");continue;}
   out[key]=r.kind==="color"?value.toLowerCase():value;
  }
  return out;
