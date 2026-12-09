@@ -117,5 +117,58 @@ function setup({dialog,open,close,file,host,status,capture,onCapture,canOpen}){
   }catch(e){if(token===revision)message(e.message);}finally{if(token===revision){busy=false;capture.disabled=false;file.disabled=false;}}
  };
 }
-const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+// Experimental fixed-camera timeline renderer: one WebGL context, separate
+// transparent surfaces for the existing timeline composition, not shared depth.
+function timelinePose(p,width,height){
+ if(!p||![p.x,p.y,p.z,p.rx,p.ry,p.rz,p.scale,width,height].every(Number.isFinite)||p.scale<=0||width<=0||height<=0)throw Error("モデル変形が不正です。");
+ const rad=Math.PI/180,ratio=Math.min(1,1280/Math.max(width,height));
+ return {position:[p.x,p.y,p.z],rotation:[p.rx*rad,p.ry*rad,p.rz*rad],scale:p.scale,
+  width:Math.max(1,Math.round(width*ratio)),height:Math.max(1,Math.round(height*ratio)),extent:256,
+  camera:{left:-width/2,right:width/2,top:height/2,bottom:-height/2,near:1,far:10000,z:2000}};
+}
+function timelineRenderer({host,onChange,onError}){
+ const nodes=new Map();let renderer=null,pending=0,revision=0;
+ function remove(id,node){nodes.delete(id);node.loaded?.dispose();node.canvas.width=node.canvas.height=1;node.canvas.remove();}
+ function clear(){revision++;for(const [id,n] of nodes)remove(id,n);if(renderer){renderer.dispose();renderer.forceContextLoss();renderer=null;}}
+ function start(n,file){
+  if(n.loading||n.loaded||n.error||pending>=4)return;
+  n.loading=true;pending++;const token=revision;
+  void (async()=>{let loaded=null;try{
+   loaded=await loadModel(file);
+   if(token!==revision||nodes.get(n.id)!==n)return;
+   const {T,model,min,max}=loaded,fit=modelFit(min,max,256);
+   const scene=new T.Scene(),pivot=new T.Group(),centered=new T.Group();
+   centered.scale.setScalar(fit.scale);centered.position.set(...fit.offset);centered.add(model);pivot.add(centered);scene.add(pivot);
+   // Temporary neutral studio lighting, not timeline light items.
+   scene.add(new T.HemisphereLight(0xffffff,0xaaaaaa,2));
+   const light=new T.DirectionalLight(0xffffff,2);light.position.set(3,5,4);scene.add(light);
+   const camera=new T.OrthographicCamera(-1,1,1,-1,1,10000);camera.position.z=2000;
+   n.loaded=loaded;n.scene=scene;n.pivot=pivot;n.camera=camera;loaded=null;
+  }catch(e){if(token===revision&&nodes.get(n.id)===n){n.error=true;onError(n.id,e);}}
+  finally{loaded?.dispose();n.loading=false;pending--;onChange();}})();
+ }
+ function draw(rows,width,height){
+  const keep=new Set(rows.map(r=>r.id));
+  for(const [id,n] of nodes)if(!keep.has(id))remove(id,n);
+  for(const row of rows){
+   let n=nodes.get(row.id);
+   if(n&&n.file!==row.file){remove(row.id,n);n=null;}
+   if(!n){const canvas=document.createElement("canvas");canvas.className="tokieModelPlane";canvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";host.append(canvas);n={id:row.id,file:row.file,canvas};nodes.set(row.id,n);}
+   n.canvas.style.zIndex=String(row.order);n.canvas.style.opacity=String(row.opacity);
+   start(n,row.file);if(!n.loaded||n.error)continue;
+   try{
+    const v=timelinePose(row.pose,width,height),key=JSON.stringify(v);
+    if(n.key===key)continue;
+    if(!renderer){renderer=new n.loaded.T.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true});renderer.setPixelRatio(1);renderer.setClearColor(0,0);}
+    const {camera,pivot,canvas}=n;
+    Object.assign(camera,{left:v.camera.left,right:v.camera.right,top:v.camera.top,bottom:v.camera.bottom,near:v.camera.near,far:v.camera.far});camera.position.set(0,0,v.camera.z);camera.updateProjectionMatrix();
+    pivot.position.set(...v.position);pivot.rotation.set(...v.rotation,"ZYX");pivot.scale.setScalar(v.scale);
+    renderer.setSize(v.width,v.height,false);renderer.render(n.scene,camera);
+    canvas.width=v.width;canvas.height=v.height;const ctx=canvas.getContext("2d");if(!ctx)throw Error("モデル描画面を作成できません。");ctx.drawImage(renderer.domElement,0,0);n.key=key;
+   }catch(e){n.error=true;n.canvas.width=n.canvas.height=1;onError(n.id,e);}
+  }
+ }
+ return {draw,clear};
+}
+const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);

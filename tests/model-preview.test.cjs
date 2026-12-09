@@ -67,3 +67,20 @@ test("model metadata validates identity and exact bounding dimensions",async()=>
  await assert.rejects(verifyAsset({size:20},meta),/一致/);
  for(const name of ["render_project.py","render_browser.py","render_jobs.py"])assert.ok(fs.readFileSync(path.join(__dirname,"../scripts",name),"utf8").includes("GLB rendering is not implemented"));
 });
+
+test("timeline model poses use world axes and fixed pixel-unit orthographic camera",()=>{
+ const {timelinePose}=require("../engine/tokie-model-preview.js");
+ const c=require("../engine/tokie-camera.js");
+ const pose=c.legacyPoseToWorld({x:30,y:-50,z:100,rx:-90,ry:45,rz:-180,scale:1.5});
+ const v=timelinePose(pose,1920,1080);
+ assert.deepEqual(v.position,[30,50,100]);
+ assert.deepEqual(v.rotation,[Math.PI/2,Math.PI/4,Math.PI]);
+ assert.equal(v.scale,1.5);
+ assert.deepEqual(v.camera,{left:-960,right:960,top:540,bottom:-540,near:1,far:10000,z:2000});
+ assert.equal(v.extent,256);assert.equal(v.width,1280);assert.equal(v.height,720);
+ assert.throws(()=>timelinePose({...pose,scale:0},1920,1080));
+ const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+ assert.ok(html.includes("drawModels(active,depthOrder||new Map())"));
+ assert.ok(html.includes("modelTimeline?.clear();modelTimeline=null;"));
+ assert.ok(html.includes("TokieCamera.legacyPoseToWorld({x:g.x,y:g.y"));
+});
