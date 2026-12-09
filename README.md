@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.33.5 — Plugin System Update**
+**v0.34.0 — 3D Engine Update: Spatial Tools**
 
 時間を描き、映像を創る。
 
@@ -36,6 +36,10 @@ Linux のゆっくり音声は公式 Linux SDK の共有ライブラリを引数
 ```
 
 手元でビルドする場合は Python 3.9 以上を用意し、`python -m pip install pyinstaller -r scripts/requirements-desktop.txt` の後にリポジトリのルートで `pyinstaller --clean tokieeditor.spec` を実行します。Windows 用 `.exe` は Windows 上、Linux 用実行ファイルは Linux 上でビルドします。
+
+## v0.34.0: 3D Engine Update — Spatial Tools
+
+インスペクターの3D Engine / 空間座標に7種のプリセット（手前、奥、斜め、Y軸半回転、Y軸1回転、接近、X軸ゆらぎ）と現在位置の描画順一覧を追加。プリセットは時描プロジェクトの単一選択・ロックなしを対象とし、既存のprops/animation検証・確認・Undo/Redoを使用。静的設定はアニメーションがある場合拒否、アニメーション上書きは明示確認。3D初期化もコード編集・履歴経路へ統合。Z順は再生時刻の値を1アイテム1回計算し、-4000〜1000に丸めずクランプして中心Z→レイヤー→ID順。従来通りパーティクル混在時はレイヤー順。診断は現在位置のみ、最大200件、描画候補（未リンクPSD等を含む可能性あり）。保存形式・固定焦点距離・CSS変換・オフラインレンダラーは変更なし。自由カメラ、WebGL、GLB/glTF、照明・影、実機・画素一致検証は対象外。Releaseタグなし。
 
 ## v0.33.1–0.33.5: Plugin System Update（統合）
 
