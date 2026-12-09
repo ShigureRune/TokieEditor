@@ -39,3 +39,16 @@ test("shared loader rejects invalid GLB before importing WebGL dependencies",asy
  await assert.rejects(loadModel({name:"bad.glb",size:20,arrayBuffer:async()=>new ArrayBuffer(20)}),/ヘッダー/);
  await assert.rejects(loadModel({name:"bad.png",size:20,arrayBuffer:async()=>new ArrayBuffer(20)}),/glb/);
 });
+
+test("GLB media registration retains original data and blocks unsupported timeline insertion",async()=>{
+ const {inspectAsset}=require("../engine/tokie-model-preview.js");
+ await assert.rejects(inspectAsset({name:"bad.glb",size:20,arrayBuffer:async()=>new ArrayBuffer(20)}),/ヘッダー/);
+ const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+ assert.ok(html.includes('pickMedia("video/*,image/*,audio/*,.psd,.glb")'));
+ assert.ok(html.includes('kind:"model",path:file.name,duration:5,modelMeta,file,url:URL.createObjectURL(file)'));
+ assert.ok(html.includes("await TokieModelPreview.inspectAsset(file)"));
+ assert.ok(html.includes('!a?.url||a.kind==="model"'));
+ assert.ok(html.includes('if(a?.kind==="model"){note('));
+ assert.ok(html.includes("used+file.size>128*1024*1024"));
+ assert.ok(html.includes('value="model">3Dモデル'));
+});

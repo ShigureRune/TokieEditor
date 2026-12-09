@@ -51,6 +51,14 @@ async function loadModel(f){
   return {T,model:loaded.scene,min,max,dispose};
  }catch(e){dispose();throw e;}
 }
+// Inventory retains the source File, not a live WebGL scene or a rasterized preview.
+async function inspectAsset(file){
+ const loaded=await loadModel(file);
+ try{
+  const {min,max}=loaded,fit=modelFit(min,max);
+  return {min:[...min],max:[...max],dimensions:fit.dimensions};
+ }finally{loaded.dispose();}
+}
 function setup({dialog,open,close,file,host,status,capture,onCapture,canOpen}){
  let session=null,revision=0,busy=false,modelName="";
  function release(){revision++;busy=false;capture.disabled=true;file.disabled=false;file.value="";const s=session;session=null;if(!s)return;s.renderer.setAnimationLoop(null);s.controls.dispose();s.dispose();s.renderer.dispose();s.renderer.forceContextLoss();s.renderer.domElement.remove();}
@@ -95,5 +103,5 @@ function setup({dialog,open,close,file,host,status,capture,onCapture,canOpen}){
   }catch(e){if(token===revision)message(e.message);}finally{if(token===revision){busy=false;capture.disabled=false;file.disabled=false;}}
  };
 }
-const api={validate,modelFit,loadModel,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={validate,modelFit,loadModel,inspectAsset,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);

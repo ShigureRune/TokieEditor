@@ -224,7 +224,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <dialog id="fontDialog" class="fontDialog" aria-labelledby="fontTitle"><div class="fontHead"><strong id="fontTitle">フォント管理</strong><button id="fontClose">閉じる</button></div><div class="fontContent"><p>現在のシーンが指定するフォントを確認します。未検出の場合はPCのフォントを照合するか、使用権のあるファイルを手動登録してください。ファイルはブラウザ内だけで使用し、送信しません。</p><div id="fontList" class="fontList"></div><div class="fontFields"><label>登録先フォント名<input id="fontTarget" list="fontNames" placeholder="例：けいふぉんと" maxlength="200"></label><label>書体<select id="fontVariant"><option value="400 normal">標準</option><option value="700 normal">太字</option><option value="400 italic">斜体</option><option value="700 italic">太字斜体</option></select></label></div><datalist id="fontNames"></datalist><div id="fontSample" class="fontSample">字幕プレビュー　日本語 ABC 123</div></div><div class="fontActions"><button id="fontDetect">PCのフォントを照合</button><button id="fontImport">フォントファイルを登録</button><input id="fontFile" type="file" accept=".ttf,.otf,.woff,.woff2" hidden><button id="fontRemove">選択した登録書体を解除</button></div><div id="fontStatus" class="fontStatus" role="status" aria-live="polite"></div></dialog><div id="ymReport" class="ymReport" role="status" hidden></div><main class="panel">
 <div class="editorTop"><aside id="wsMediaDock" class="wsMediaDock" aria-label="プロジェクト素材">
 <div class="wsDockHead"><strong>プロジェクト素材</strong><span id="wsAssetCount" class="wsCount">0</span><button id="wsImportMedia" type="button" class="wsIconButton" title="素材を読み込む" aria-label="素材を読み込む">+</button></div>
-<div class="wsDockTools"><input id="wsAssetSearch" type="search" placeholder="素材を検索" aria-label="素材を検索"><select id="wsAssetKind" aria-label="素材の種類"><option value="all">すべて</option><option value="video">動画</option><option value="image">画像</option><option value="audio">音声</option><option value="psd">PSD</option></select></div>
+<div class="wsDockTools"><input id="wsAssetSearch" type="search" placeholder="素材を検索" aria-label="素材を検索"><select id="wsAssetKind" aria-label="素材の種類"><option value="all">すべて</option><option value="video">動画</option><option value="image">画像</option><option value="audio">音声</option><option value="psd">PSD</option><option value="model">3Dモデル</option></select></div>
 <div id="wsAssetList" class="wsAssetList" aria-label="素材一覧"></div>
 <div class="wsDockFoot"><button id="wsAssetInsert" type="button" disabled>再生位置に追加</button><button id="wsAssetLocate" type="button" disabled>選択位置を表示</button></div></aside><div class="previewColumn">
 <div class="panelhead"><strong>プレビュー</strong><span id="wsPreviewMode" class="wsBadge">素材</span><span class="wsSpacer"></span><button type="button" id="wsProjectSize" class="wsBadge" title="プロジェクトの画面サイズ設定" aria-label="プロジェクトの画面サイズ設定">1920 × 1080</button><span id="sourceInfo" class="version">1920 × 1080</span></div>
@@ -1676,9 +1676,23 @@ function metadata(a){return new Promise((resolve,reject)=>{const el=document.cre
 let mediaLoading=0;
 async function addFiles(files,track,start){
  if(presetBusy||nativeBusy||mediaLoading||focusLocked()||layerLocked(track))return;mediaLoading++;try{
- stopClock();enter();let at=start,fail=[];const token=psdGeneration;
+ stopClock();enter();let at=start,fail=[],models=0;const token=psdGeneration;
  for(const file of files){
   if(token!==psdGeneration)return;
+  if(/\.glb$/i.test(file.name)){
+   if(ymDocument||presetEdit){fail.push(file.name+"（通常の独自プロジェクト専用）");continue;}
+   try{
+    const used=[...assets.values()].filter(a=>a.kind==="model").reduce((n,a)=>n+(a.file?.size||0),0);
+    if(assets.size>=10000||used+file.size>128*1024*1024)throw Error("GLB素材の総容量上限128MiB、素材数上限10000");
+    note("GLB解析中: "+file.name);
+    const modelMeta=await TokieModelPreview.inspectAsset(file);
+    if(token!==psdGeneration)return;
+    if(ymDocument||presetEdit||focusLocked()||layerLocked(track))throw Error("編集状態が変わりました。");
+    const a={id:++id,kind:"model",path:file.name,duration:5,modelMeta,file,url:URL.createObjectURL(file)};
+    assets.set(a.id,a);wsAssetSelected=a.id;models++;
+   }catch(e){fail.push(file.name+"（"+e.message+"）");}
+   continue;
+  }
   if(/\.psd$/i.test(file.name)){if(ymDocument){fail.push(file.name+"（独自プロジェクト専用）");continue;}if(at>=maxTime)continue;try{note("PSD解析中: "+file.name);const psd=await decodePsd(file);if(token!==psdGeneration)return;const sum=[...assets.values()].reduce((n,a)=>n+(a.psd?.pixels||0),0);if(sum+psd.pixels>48000000)throw Error("PSD総画素数上限4800万");const a={id:++id,kind:"psd",path:file.name,duration:5,psdMeta:psd.meta,psd,file,url:URL.createObjectURL(file)};const before=beginNormalHistory();assets.set(a.id,a);const c=add("psd",file.name,a.id,at,5,track);c.psdLayers={};at+=c.length;finishNormalHistory(before,"PSD素材追加");}catch(e){fail.push(file.name+"（"+e.message+"）");}continue;}
   const kind=file.type.startsWith("audio/")||/\.(mp3|wav|ogg|m4a|aac|flac|opus)$/i.test(file.name)?"audio":file.type.startsWith("video/")||/\.(mp4|webm|mov|m4v|mkv|avi|ogv)$/i.test(file.name)?"video":file.type.startsWith("image/")||/\.(png|jpe?g|webp|gif|avif|bmp|svg)$/i.test(file.name)?"image":null;
   if(!kind||at>=maxTime||kind==="audio"&&ymDocument){fail.push(file.name);continue;}
@@ -1686,7 +1700,7 @@ async function addFiles(files,track,start){
   try{if(kind==="video"||kind==="audio")a.duration=await metadata(a);if(token!==psdGeneration){URL.revokeObjectURL(a.url);return;}a.file=file;const before=beginNormalHistory();assets.set(a.id,a);const c=add(kind,file.name,a.id,at,a.duration,track);at+=c.length;finishNormalHistory(before,"素材追加");}
   catch{URL.revokeObjectURL(a.url);fail.push(file.name);}
  }
- render();setPosition(start);reportYm();if(fail.length)note("読み込めなかった素材: "+fail.join("、"));
+ render();setPosition(start);reportYm();if(models||fail.length)note([models?models+"件のGLB素材を登録（セッション内・タイムライン配置未対応）":"",fail.length?"読み込めなかった素材: "+fail.join("、"):""].filter(Boolean).join(" / "));
  }finally{mediaLoading--;wsAssetButtons();}
 }
 // Conservative ripple deletion: remove one ungrouped item, shift all later items equally.
@@ -1744,7 +1758,7 @@ let clipClipboard=null;
 const playIcons={play:"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"m7 4 13 8-13 8z\" fill=\"currentColor\" stroke=\"none\"/></svg>",pause:"<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"M8 4v16m8-16v16\" stroke-width=\"4\"/></svg>"};
 function setPlayIcon(on){const el=by("tlPlay");el.innerHTML=on?playIcons.pause:playIcons.play;el.title=on?"一時停止 (Space)":"再生 (Space)";el.setAttribute("aria-label",el.title);}
 function pickMedia(accept){by("tlFiles").accept=accept;by("tlFiles").click();}
-by("tlMedia").onclick=()=>pickMedia("video/*,image/*,audio/*,.psd");
+by("tlMedia").onclick=()=>pickMedia("video/*,image/*,audio/*,.psd,.glb");
 by("tlAudioAdd").onclick=()=>pickMedia("audio/*,.wav,.mp3,.ogg,.m4a,.flac");
 by("tlVideoAdd").onclick=()=>pickMedia("video/*,.mp4,.webm,.mov,.mkv");
 by("tlImageAdd").onclick=()=>pickMedia("image/*,.png,.jpg,.webp,.gif,.psd");
@@ -4223,14 +4237,14 @@ function setupWorkspaceChrome(){
 }
 
 /* Professional workspace: local media inventory and focused transport. No new media storage format. */
-const wsMediaKinds={video:"動画",image:"画像",audio:"音声",psd:"PSD",text:"字幕",particle:"効果",light:"光源",camera:"カメラ",unsupported:"未対応"};
-const wsGlyphs={camera:'<rect x="3" y="5" width="13" height="14" rx="1"/><path d="m16 10 5-4v12l-5-4"/>',light:'<path d="M9 18h6m-5 3h4M8 15a7 7 0 1 1 8 0l-1 2H9z"/>',video:'<rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-4v12l-5-4"/>',image:'<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 6-6 4 4 3-3 5 5"/>',audio:'<path d="M3 12h2m2-5v10m3-14v18m3-16v14m3-10v6m3-3h2"/>',psd:'<path d="m12 3 9 5-9 5-9-5 9-5zm-9 9 9 5 9-5m-18 4 9 5 9-5"/>',text:'<path d="M4 5h16M12 5v14M8 19h8"/>',particle:'<path d="m12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z"/>',unsupported:'<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3h.01"/>',folder:'<path d="M3 6h7l2 2h9v12H3z"/>',save:'<path d="M4 3h13l3 3v15H4zM8 3v7h8V3M8 21v-7h8v7"/>',group:'<rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 2"/><rect x="7" y="7" width="10" height="10" rx="1"/>',pause:'<path d="M4 12h3m2-5v10m3-14v18m3-16v14m3-7h2"/>'};
+const wsMediaKinds={model:"3Dモデル",video:"動画",image:"画像",audio:"音声",psd:"PSD",text:"字幕",particle:"効果",light:"光源",camera:"カメラ",unsupported:"未対応"};
+const wsGlyphs={model:'<path d="m12 3 9 5v8l-9 5-9-5V8zm0 10 9-5m-9 5-9-5m9 5v8"/>',camera:'<rect x="3" y="5" width="13" height="14" rx="1"/><path d="m16 10 5-4v12l-5-4"/>',light:'<path d="M9 18h6m-5 3h4M8 15a7 7 0 1 1 8 0l-1 2H9z"/>',video:'<rect x="3" y="5" width="13" height="14" rx="2"/><path d="m16 10 5-4v12l-5-4"/>',image:'<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 6-6 4 4 3-3 5 5"/>',audio:'<path d="M3 12h2m2-5v10m3-14v18m3-16v14m3-10v6m3-3h2"/>',psd:'<path d="m12 3 9 5-9 5-9-5 9-5zm-9 9 9 5 9-5m-18 4 9 5 9-5"/>',text:'<path d="M4 5h16M12 5v14M8 19h8"/>',particle:'<path d="m12 2 2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z"/>',unsupported:'<circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3h.01"/>',folder:'<path d="M3 6h7l2 2h9v12H3z"/>',save:'<path d="M4 3h13l3 3v15H4zM8 3v7h8V3M8 21v-7h8v7"/>',group:'<rect x="3" y="3" width="18" height="18" rx="2" stroke-dasharray="3 2"/><rect x="7" y="7" width="10" height="10" rx="1"/>',pause:'<path d="M4 12h3m2-5v10m3-14v18m3-16v14m3-7h2"/>'};
 function wsIcon(kind){const el=document.createElementNS("http://www.w3.org/2000/svg","svg");el.setAttribute("viewBox","0 0 24 24");el.setAttribute("fill","none");el.setAttribute("stroke","currentColor");el.setAttribute("stroke-width","1.6");el.setAttribute("stroke-linecap","round");el.setAttribute("stroke-linejoin","round");el.setAttribute("aria-hidden","true");el.innerHTML=wsGlyphs[kind]||wsGlyphs.unsupported;return el;}
 let wsAssetSelected=null,wsAssetPage=0,wsAssetCache="",wsDockVisible=true,wsFocus=false;
 function decorateClip(el,c){if(c.kind==="camera"){el.style.background="#51418b";el.style.borderColor="#ad9af8";}if(c.kind==="light"){el.style.background="#8d7132";el.style.borderColor="#e3b958";}const label=document.createElement("span"),name=document.createElement("span");label.className="wsClipLabel";name.className="wsClipName";name.textContent=c.name||c.text||wsMediaKinds[c.kind]||"素材";label.append(wsIcon(c.kind),name);if(c.length*px>=155){const duration=document.createElement("small");duration.textContent=fmt(c.length).replace(/^00:/,"");label.append(duration);}decorateAudioWave(el,c);el.append(label);}
 function refreshTransport(duration=total()){const seek=by("wsTimelineSeek");seek.max=String(Math.max(duration,1/fps));seek.value=String(Math.min(duration,position));seek.disabled=duration<=0;by("wsTimecode").textContent=fmt(position);by("wsDuration").textContent=fmt(duration);by("wsPreviewZoom").value=by("zoom").value;seek.style.setProperty("--ws-played",Math.min(100,duration?position/duration*100:0)+"%");}
 function wsSelectedAsset(){return assets.get(wsAssetSelected);}
-function wsAssetButtons(){const a=wsSelectedAsset();by("wsAssetInsert").disabled=!a?.url||!!ymDocument||focusLocked()||layerLocked(layer)||nativeBusy||presetBusy||mediaLoading>0||position>=maxTime-1/fps||clips.length>=10000;by("wsAssetLocate").disabled=!a||!clips.some(c=>c.asset===a.id&&(!groupFocus||GroupCore.path(c).some(g=>g.id===groupFocus)));by("wsImportMedia").disabled=focusLocked()||layerLocked(layer)||nativeBusy||presetBusy||mediaLoading>0;}
+function wsAssetButtons(){const a=wsSelectedAsset();by("wsAssetInsert").disabled=!a?.url||a.kind==="model"||!!ymDocument||focusLocked()||layerLocked(layer)||nativeBusy||presetBusy||mediaLoading>0||position>=maxTime-1/fps||clips.length>=10000;by("wsAssetInsert").title=a?.kind==="model"?"GLBのタイムライン直接配置は準備中です。":"";by("wsAssetLocate").disabled=!a||!clips.some(c=>c.asset===a.id&&(!groupFocus||GroupCore.path(c).some(g=>g.id===groupFocus)));by("wsImportMedia").disabled=focusLocked()||layerLocked(layer)||nativeBusy||presetBusy||mediaLoading>0;}
 function refreshMediaDock(force=false){
  const list=by("wsAssetList"),q=by("wsAssetSearch").value.trim().toLowerCase(),kind=by("wsAssetKind").value,all=[...assets.values()],matches=all.filter(a=>(kind==="all"||a.kind===kind)&&String(a.path||a.name||"素材").toLowerCase().includes(q));
  if(!assets.has(wsAssetSelected))wsAssetSelected=null;
@@ -4242,13 +4256,13 @@ function refreshMediaDock(force=false){
  for(const a of matches.slice(wsAssetPage*100,wsAssetPage*100+100)){
   const b=document.createElement("button"),thumb=document.createElement("span"),info=document.createElement("span"),name=document.createElement("strong"),meta=document.createElement("small");b.type="button";b.className="wsAssetRow";b.dataset.kind=a.kind;b.dataset.asset=String(a.id);b.setAttribute("aria-pressed",String(a.id===wsAssetSelected));
   thumb.className="wsAssetThumb";if(a.kind==="image"&&a.url){const im=document.createElement("img");im.src=a.url;im.alt="";im.loading="lazy";im.onerror=()=>thumb.replaceChildren(wsIcon(a.kind));thumb.append(im);}else thumb.append(wsIcon(a.kind));
-  info.className="wsAssetInfo";name.textContent=String(a.path||a.name||"素材").split(/[\\/]/).pop();meta.textContent=(wsMediaKinds[a.kind]||a.kind)+(a.url?("video audio".includes(a.kind)?" · "+fmt(a.duration):""):" · 未接続")+" · "+(usage.get(a.id)||0)+"件使用";
+  info.className="wsAssetInfo";name.textContent=String(a.path||a.name||"素材").split(/[\\/]/).pop();meta.textContent=(wsMediaKinds[a.kind]||a.kind)+(a.url?("video audio".includes(a.kind)?" · "+fmt(a.duration):""):" · 未接続")+" · "+(a.kind==="model"?"一時登録・配置準備中":(usage.get(a.id)||0)+"件使用");
   b.title=name.textContent;info.append(name,meta);b.append(thumb,info);b.onclick=()=>{wsAssetSelected=a.id;for(const row of list.querySelectorAll(".wsAssetRow"))row.setAttribute("aria-pressed",String(row.dataset.asset===String(a.id)));wsAssetButtons();};b.ondblclick=()=>insertDockAsset(a.id);list.append(b);
  }
  if(maxPage){const nav=document.createElement("div");nav.className="wsAssetPages";for(const [delta,label] of [[-1,"前へ"],[1,"次へ"]]){const b=document.createElement("button");b.type="button";b.textContent=label;b.disabled=wsAssetPage+delta<0||wsAssetPage+delta>maxPage;b.onclick=()=>{wsAssetPage+=delta;refreshMediaDock(true);};nav.append(b);}const n=document.createElement("span");n.textContent=(wsAssetPage+1)+" / "+(maxPage+1);nav.insertBefore(n,nav.lastChild);list.append(nav);}
 }
 function insertDockAsset(assetId){
- const a=assets.get(assetId);if(!a?.url||ymDocument||focusLocked()||layerLocked(layer)||nativeBusy||presetBusy||mediaLoading||clips.length>=10000||position>=maxTime-1/fps)return;
+ const a=assets.get(assetId);if(a?.kind==="model"){note("GLBのタイムライン直接配置は準備中です。");return;}if(!a?.url||ymDocument||focusLocked()||layerLocked(layer)||nativeBusy||presetBusy||mediaLoading||clips.length>=10000||position>=maxTime-1/fps)return;
  const length=["video","audio"].includes(a.kind)?a.duration:5;
  if(!Number.isFinite(length)||length<1/fps)return;
  const before=groupState();stopClock();const c=add(a.kind,String(a.path||a.name||"素材").split(/[\\/]/).pop(),a.id,position,length,layer);if(a.kind==="psd")c.psdLayers={};props(c);groupSelection.clear();groupSelection.add(c.id);const after=groupState();pushCodeHistory({groupEdit:true,before,after,label:"既存素材追加"});refreshCodeHistoryButtons();enter();render();show();reportYm();note("既存素材を追加しました");
