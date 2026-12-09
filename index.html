@@ -1003,8 +1003,9 @@ function drawPortraits(active,order){
   if(n.key!==key){const ctx=canvas.getContext("2d");ctx.clearRect(0,0,cw,ch);
    if(atlas){for(const col of [0,1+pose.mouth,pose.blink?5:4])ctx.drawImage(img,col*w,expression*h,w,h,0,0,cw,ch);}
    else ctx.drawImage(img,0,0,cw,ch);
-   n.key=key;
+   n.key=key;n.planeRevision=(n.planeRevision||0)+1;
   }
+  n.planeSize=[w,h];
   canvas.style.width=w*fit/projectWidth*100+"%";canvas.style.height=h*fit/projectHeight*100+"%";canvas.style.zIndex=String(order.get(c.id)||1);applyLook(canvas,c);
  }
 }
@@ -1083,8 +1084,9 @@ function drawPsd(active,order){
   if(node.asset!==p||node.signature!==signature||animated&&node.time!==t){
    const ctx=canvas.getContext("2d");ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,w,h);ctx.setTransform(w/p.meta.width,0,0,h/p.meta.height,0,0);
    for(let i=p.layers.length-1;i>=0;i--){const l=p.layers[i],pose=psdLayerPose(l,settings[l.id],t);if(Object.hasOwn(portraitVisibility,l.id)?!portraitVisibility[l.id]:!pose.visible)continue;const cx=l.left+l.canvas.width/2+pose.x,cy=l.top+l.canvas.height/2+pose.y;ctx.save();ctx.globalAlpha=l.alpha*pose.opacity;ctx.translate(cx,cy);ctx.rotate(pose.angle);ctx.drawImage(l.canvas,-l.canvas.width/2,-l.canvas.height/2);ctx.restore();}
-   node.asset=p;node.signature=signature;node.time=t;
+   node.asset=p;node.signature=signature;node.time=t;node.planeRevision=(node.planeRevision||0)+1;
   }
+  node.planeSize=[p.meta.width,p.meta.height];
   canvas.style.width=(p.meta.width*fit/projectWidth*100)+"%";canvas.style.height=(p.meta.height*fit/projectHeight*100)+"%";canvas.style.zIndex=String(order.get(c.id)||1);applyLook(canvas,c);
  }
 }
@@ -1488,6 +1490,15 @@ function drawModels(active,order){
    const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraItemSettings(scoped):TokieCamera.defaultItem();
    rows.push({id:c.id,kind:"caption",caption:spec,captionKey:JSON.stringify(spec),pose,rig,opacity:1,lights:[],order:order.get(c.id)});
   }
+  // Preserve the existing compositor, including expression, blink and mouth poses.
+  const portraits=active.filter(c=>(c.kind==="psd"||c.kind==="image"&&c.portrait)&&!c.material&&!readLayerSettings(c.layer).hidden&&!objectLightTargets.has(c.id)&&!Object.keys(c.workspaceEffects||{}).length&&order.has(c.id)).slice(-4);
+  for(const c of portraits){
+   const node=(c.kind==="psd"?psdNodes:portraitNodes).get(c.id),g=spatialGroupLook(c);
+   if(!node||!TokieModelPreview.canvasPlaneReady(node.canvas,node.planeSize,node.planeRevision)||g.opacity!==100||c.fadeIn||c.fadeOut)continue;
+   const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
+   const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraItemSettings(scoped):TokieCamera.defaultItem();
+   rows.push({id:c.id,kind:"canvas",source:node.canvas,sourceSize:node.planeSize,sourceKey:JSON.stringify([node.planeSize,node.canvas.width,node.canvas.height]),sourceRevision:node.planeRevision,pose,rig,opacity:1,lights:[],order:order.get(c.id)});
+  }
  }
  return modelTimeline.draw(rows,projectWidth,projectHeight);
 }
@@ -1511,6 +1522,7 @@ function showFrame(){
   pvideo.style.visibility=visual?.kind==="video"&&planeIds.has(visual.id)?"hidden":"";
   for(const [id,node] of extraMediaNodes)node.el.style.visibility=planeIds.has(id)?"hidden":"";
   for(const [id,el] of textNodes)el.style.visibility=planeIds.has(id)?"hidden":"";
+  for(const nodes of [psdNodes,portraitNodes])for(const [id,node] of nodes)node.canvas.style.visibility=planeIds.has(id)?"hidden":"";
  }
  if(!asset){activeAsset=null;activeClip=null;unloadPreviewVideo(pvideo);pimage.removeAttribute("src");pvideo.hidden=true;pimage.hidden=true;finishPlanes();applyLowerLayerScopes(active,scopes,null);return;}
  if(asset.kind==="image"){applyLook(pimage,visual);

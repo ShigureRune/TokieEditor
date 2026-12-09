@@ -241,3 +241,27 @@ test("caption plane layout preserves center anchor and project-pixel sizing",()=
  assert.ok(renderer.includes('n.loaded.projectSized?n.loaded.imageSize'));
  assert.ok(renderer.includes('n.captionKey!==row.captionKey'));
 });
+
+test("PSD and portrait planes borrow the composed canvas and track content revisions",()=>{
+ const {canvasPlaneReady,imagePlaneSize}=require("../engine/tokie-model-preview.js");
+ const canvas={tagName:"CANVAS",width:640,height:1280},size=[1000,2000];
+ assert.equal(canvasPlaneReady(canvas,size,1),true);
+ assert.deepEqual(imagePlaneSize(...size,1920,1080),[540,1080]);
+ for(const source of [null,{...canvas,width:0},{...canvas,height:4097},{...canvas,width:4096,height:4096},{...canvas,tagName:"IMG"}])assert.equal(canvasPlaneReady(source,size,1),false);
+ for(const rev of [0,-1,NaN,1.5])assert.equal(canvasPlaneReady(canvas,size,rev),false);
+ assert.equal(canvasPlaneReady(canvas,[0,100],1),false);
+ assert.equal(canvasPlaneReady(canvas,[100],1),false);
+ const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+ assert.ok(html.includes("node.planeRevision=(node.planeRevision||0)+1"));
+ assert.ok(html.includes("n.planeRevision=(n.planeRevision||0)+1"));
+ assert.ok(html.includes("sourceRevision:node.planeRevision"));
+ assert.ok(html.includes('for(const nodes of [psdNodes,portraitNodes])for(const [id,node] of nodes)node.canvas.style.visibility=planeIds.has(id)?"hidden":""'));
+ const renderer=fs.readFileSync(path.join(__dirname,"../engine/tokie-model-preview.js"),"utf8");
+ assert.ok(renderer.includes("n.sourceRevision!==row.sourceRevision"));
+ assert.ok(renderer.includes("row.sourceRevision??0"));
+ assert.ok(renderer.includes("n.sourceKey!==row.sourceKey"));
+ const loader=renderer.slice(renderer.indexOf("async function loadCanvasPlane"),renderer.indexOf("function timelineRenderer"));
+ assert.ok(loader.includes("new T.CanvasTexture(source)"));
+ assert.ok(loader.includes('imageAlphaSettings("blend")'));
+ assert.ok(!loader.includes("source.width="));
+});
