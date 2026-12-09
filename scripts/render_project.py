@@ -22,6 +22,8 @@ def f(v):
 def load_project(doc, root, width=None, height=None, fps=None):
     if doc.get("schema") != "tokie-project/1":
         raise ValueError("unsupported project schema")
+    if "camera" in doc or "cameraKeys" in doc:
+        raise ValueError("independent camera requires Chromium browser renderer")
     pw, ph = (number(doc[k], 2, 4096, k) for k in ("width", "height"))
     w, h = pw if width is None else width, ph if height is None else height
     if any(type(x) is not int or not 2 <= x <= 4096 or x % 2 for x in (w,h)) or w*ph != h*pw:

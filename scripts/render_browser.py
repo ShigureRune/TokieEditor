@@ -36,6 +36,8 @@ def audio_project(doc, media, directory, fps):
     # Keep the actual preview audio policy: top image/video supplies video audio.
     # Visual settings are rendered by Chromium, not evaluated again in FFmpeg.
     d=copy.deepcopy(doc)
+    d.pop("camera",None)  # Visual camera is handled by Chromium.
+    d.pop("cameraKeys",None)
     for c in d["items"]:
         k=c["kind"];visible=c["props"].get("visible",True)
         if k in ("audio","video"):
