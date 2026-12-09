@@ -1445,7 +1445,7 @@ function show(){
 }
 let modelTimeline=null;
 function drawModels(active,order){
- const list=active.filter(c=>c.kind==="model"&&assets.get(c.asset)?.file&&assets.get(c.asset)?.url);
+ const list=active.filter(c=>c.kind==="model"&&!readLayerSettings(c.layer).hidden&&assets.get(c.asset)?.file&&assets.get(c.asset)?.url);
  if(!list.length){modelTimeline?.clear();modelTimeline=null;return;}
  if(!modelTimeline)modelTimeline=TokieModelPreview.timelineRenderer({host:overlay,onChange:()=>{if(projectMode&&!playing)show();},onError:(id,e)=>{note("GLB描画失敗（"+id+"）: "+e.message);}});
  // Bound memory/CPU during the experimental renderer. Highest layers take priority.

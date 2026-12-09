@@ -127,6 +127,29 @@ function timelinePose(p,width,height,rig={projection:"orthographic",x:0,y:0,z:20
   width:Math.max(1,Math.round(width*ratio)),height:Math.max(1,Math.round(height*ratio)),extent:256,
   camera:{left:-width/2,right:width/2,top:height/2,bottom:-height/2,near:1,far:10000,z:rig.z,projection:rig.projection,position:[rig.x,rig.y,rig.z],rotation:[rig.rotationX*rad,rig.rotationY*rad,rig.rotationZ*rad],zoom:rig.zoom/100,fov:rig.fov,aspect:width/height}};
 }
+// Conservative batching: a DOM layer between models, a different camera or
+// lighting, or compositing opacity must never be swallowed by a shared pass.
+function sharedModelPasses(rows){
+ const result=[];
+ for(const row of [...rows].sort((a,b)=>a.order-b.order)){
+  const eligible=row.opaque===true&&row.opacity===1;
+  const signature=eligible?JSON.stringify([row.camera,row.lights||[]]):null;
+  const last=result.at(-1),previous=last?.rows.at(-1);
+  if(signature!==null&&last?.signature===signature&&previous.order+1===row.order)last.rows.push(row);
+  else result.push({signature,rows:[row]});
+ }
+ return result.map(p=>p.rows);
+}
+function shareableModel(model,T){
+ let safe=true;
+ model.traverse(o=>{
+  if(o.isLight||o.isSprite||o.isLine||o.isPoints)safe=false;
+  if(o.isMesh)for(const m of (Array.isArray(o.material)?o.material:[o.material])){
+   if(!m||m.transparent||m.opacity!==1||m.transmission>0||!m.depthTest||!m.depthWrite||m.blending!==T.NormalBlending)safe=false;
+  }
+ });
+ return safe;
+}
 function timelineRenderer({host,onChange,onError}){
  const nodes=new Map();let renderer=null,pending=0,revision=0;
  function remove(id,node){nodes.delete(id);node.loaded?.dispose();node.canvas.width=node.canvas.height=1;node.canvas.remove();}
@@ -145,22 +168,21 @@ function timelineRenderer({host,onChange,onError}){
    const light=new T.DirectionalLight(0xffffff,2);light.position.set(3,5,4);scene.add(light);
    const cameras={orthographic:new T.OrthographicCamera(-1,1,1,-1,1,10000),perspective:new T.PerspectiveCamera(45,1,1,10000)};
    const extraLights=new T.Group();scene.add(extraLights);
-   n.loaded=loaded;n.scene=scene;n.pivot=pivot;n.cameras=cameras;n.extraLights=extraLights;loaded=null;
+   n.opaque=shareableModel(model,T);n.loaded=loaded;n.scene=scene;n.pivot=pivot;n.cameras=cameras;n.extraLights=extraLights;loaded=null;
   }catch(e){if(token===revision&&nodes.get(n.id)===n){n.error=true;onError(n.id,e);}}
   finally{loaded?.dispose();n.loading=false;pending--;onChange();}})();
  }
  function draw(rows,width,height){
-  const keep=new Set(rows.map(r=>r.id));
+  const ready=[],keep=new Set(rows.map(r=>r.id));
   for(const [id,n] of nodes)if(!keep.has(id))remove(id,n);
   for(const row of rows){
    let n=nodes.get(row.id);
    if(n&&n.file!==row.file){remove(row.id,n);n=null;}
    if(!n){const canvas=document.createElement("canvas");canvas.className="tokieModelPlane";canvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";host.append(canvas);n={id:row.id,file:row.file,canvas};nodes.set(row.id,n);}
-   n.canvas.style.zIndex=String(row.order);n.canvas.style.opacity=String(row.opacity);
+   n.canvas.style.zIndex=String(row.order);n.canvas.style.opacity=String(row.opacity);n.canvas.hidden=false;
    start(n,row.file);if(!n.loaded||n.error)continue;
    try{
     const v=timelinePose(row.pose,width,height,row.rig),lights=row.lights||[],lightKey=JSON.stringify([lights,v.position]),key=JSON.stringify([v,lights]);
-    if(n.key===key)continue;
     if(!renderer){renderer=new n.loaded.T.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true});renderer.setPixelRatio(1);renderer.setClearColor(0,0);}
     const {pivot,canvas}=n,rig=v.camera,camera=n.cameras[rig.projection];
     if(rig.projection==="orthographic")Object.assign(camera,{left:rig.left,right:rig.right,top:rig.top,bottom:rig.bottom});
@@ -183,12 +205,27 @@ function timelineRenderer({host,onChange,onError}){
      }
      n.lightKey=lightKey;
     }
-    renderer.setSize(v.width,v.height,false);renderer.render(n.scene,camera);
-    canvas.width=v.width;canvas.height=v.height;const ctx=canvas.getContext("2d");if(!ctx)throw Error("モデル描画面を作成できません。");ctx.drawImage(renderer.domElement,0,0);n.key=key;
+    ready.push({id:row.id,order:row.order,opacity:row.opacity,opaque:n.opaque,camera:rig,lights,node:n,view:camera,v,key});
    }catch(e){n.error=true;n.canvas.width=n.canvas.height=1;onError(n.id,e);}
+  }
+  for(const pass of sharedModelPasses(ready)){
+   const first=pass[0],n=first.node,canvas=n.canvas,v=first.v,scene=n.scene;
+   const signature=JSON.stringify(pass.map(r=>[r.id,r.key]));
+   for(const r of pass.slice(1)){r.node.canvas.hidden=true;r.node.key=null;}
+   if(n.key===signature)continue;
+   // Every pivot is already expressed in the same world coordinates. The
+   // first scene's identical lighting applies to the whole batch.
+   const moved=[];
+   try{
+    for(const r of pass.slice(1)){moved.push(r.node);scene.add(r.node.pivot);}
+    renderer.setSize(v.width,v.height,false);renderer.render(scene,first.view);
+    canvas.width=v.width;canvas.height=v.height;const ctx=canvas.getContext("2d");if(!ctx)throw Error("モデル描画面を作成できません。");ctx.drawImage(renderer.domElement,0,0);n.key=signature;
+   }catch(e){
+    for(const r of pass){r.node.error=true;r.node.key=null;r.node.canvas.width=r.node.canvas.height=1;onError(r.id,e);}
+   }finally{for(const other of moved)other.scene.add(other.pivot);}
   }
  }
  return {draw,clear};
 }
-const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,shareableModel,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);

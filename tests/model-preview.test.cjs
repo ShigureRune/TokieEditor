@@ -135,3 +135,24 @@ test("model lights preserve the no-light baseline and share planar scope and att
  assert.ok(renderer.includes("n.extraLights.clear()"));
  assert.ok(renderer.includes("new T.HemisphereLight(0xffffff,0xaaaaaa,2)"));
 });
+
+test("shared model passes keep camera, lighting, DOM ordering and transparency boundaries",()=>{
+ const {sharedModelPasses,shareableModel}=require("../engine/tokie-model-preview.js");
+ const camera={projection:"orthographic",position:[0,0,2000]},base={camera,lights:[],opacity:1,opaque:true};
+ const row=(id,order,other={})=>({...base,id,order,...other});
+ const ids=rows=>sharedModelPasses(rows).map(p=>p.map(r=>r.id));
+ assert.deepEqual(ids([row(2,2),row(1,1),row(3,3)]),[[1,2,3]]);
+ assert.deepEqual(ids([row(1,1),row(2,3)]),[[1],[2]]);
+ assert.deepEqual(ids([row(1,1),row(2,2,{camera:{...camera,projection:"perspective"}}),row(3,3)]),[[1],[2],[3]]);
+ assert.deepEqual(ids([row(1,1),row(2,2,{lights:[{gain:.5}]}),row(3,3)]),[[1],[2],[3]]);
+ assert.deepEqual(ids([row(1,1),row(2,2,{opacity:.5}),row(3,3)]),[[1],[2],[3]]);
+ assert.deepEqual(ids([row(1,1),row(2,2,{opaque:false}),row(3,3),row(4,4)]),[[1],[2],[3,4]]);
+ const T={NormalBlending:1},material={transparent:false,opacity:1,transmission:0,depthTest:true,depthWrite:true,blending:1};
+ const model=(...objects)=>({traverse:fn=>objects.forEach(fn)});
+ assert.equal(shareableModel(model({isMesh:true,material}),T),true);
+ for(const change of [{transparent:true},{opacity:.5},{transmission:1},{depthTest:false},{depthWrite:false},{blending:2}])assert.equal(shareableModel(model({isMesh:true,material:{...material,...change}}),T),false);
+ assert.equal(shareableModel(model({isMesh:true,material},{isLight:true}),T),false);
+ const renderer=fs.readFileSync(path.join(__dirname,"../engine/tokie-model-preview.js"),"utf8");
+ assert.ok(renderer.includes("scene.add(r.node.pivot)"));
+ assert.ok(renderer.includes("finally{for(const other of moved)other.scene.add(other.pivot);}"));
+});
