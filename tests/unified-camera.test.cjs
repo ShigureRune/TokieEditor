@@ -76,3 +76,18 @@ test("inspector coordinate adapter is reversible and leaves legacy projects unch
  assert.ok(html.includes("TokieCamera.inspectorValue(k,raw,world)"));
  assert.ok(html.includes("TokieCamera.inspectorValue(k,bounded(n,Number(el.min),Number(el.max)),worldInspector(c))"));
 });
+
+test("Y-up keyframe edits preserve stored legacy values, timing and interpolation",()=>{
+ const k=require("../engine/timeline-keyframes.js");
+ const track={easing:"segments",start:50,segments:[{end:.5,value:-100,control:[.42,0,.58,1]},{end:1,value:200}]};
+ const points=k.points(track,0);
+ assert.deepEqual(points.map(p=>c.inspectorValue("y",p.value,true)),[-50,100,-200]);
+ const changed=k.upsert(points,.5,c.inspectorValue("y",150,true),.5);
+ assert.deepEqual(changed,{easing:"segments",start:50,segments:[{end:.5,value:-150,control:[.42,0,.58,1]},{end:1,value:200}]});
+ assert.equal(track.segments[0].value,-100);
+ assert.equal(c.inspectorValue("y",150,false),150);
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ assert.ok(html.includes("keyframeValue(c,key,input)"));
+ assert.ok(html.includes("keyframeValue(c,field.value,evaluated(c,field.value,c.start+local))"));
+ assert.ok(html.includes("TokieKeyframes.upsert(points,t,p.value,d.t)"));
+});

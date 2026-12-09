@@ -5487,10 +5487,11 @@ function setupTimelineKeyframes(){
  let clipId=null,chosen=null,shownTime="",points=[],pointDrag=null,suppressClick=false;
  const current=()=>clips.find(c=>c.id===clipId),seconds=(c,t)=>t*motionDuration(c,fps);
  const format=n=>String(Number(n.toFixed(8)));
+ const keyframeValue=(c,key,n)=>TokieCamera.inspectorValue(key,n,worldInspector(c));
  function valid(){const c=current();if(!c||find()?.id!==c.id||!keyframeEditable(c)||nativeBusy||presetBusy||mediaLoading||pauseBusy||dragging||analysisJob||pythonWorker)throw Error("現在はこのアイテムを編集できません。");return c;}
  function enable(ok){by("keyframeAdd").disabled=by("keyframeAtPlayhead").disabled=!ok;by("keyframeUpdate").disabled=!ok||chosen===null;by("keyframeDelete").disabled=!ok||chosen===null||chosen===0||chosen===1;time.disabled=value.disabled=!ok;easing.disabled=!ok||chosen===null||chosen===0;}
  function selectPoint(c,p){
-  chosen=p.t;shownTime=format(seconds(c,p.t));time.value=shownTime;value.value=format(p.value);
+  chosen=p.t;shownTime=format(seconds(c,p.t));time.value=shownTime;value.value=format(keyframeValue(c,field.value,p.value));
   stopClock();setPosition(c.start+seconds(c,p.t));refresh(false);
  }
  function refresh(reset=true){
@@ -5498,14 +5499,15 @@ function setupTimelineKeyframes(){
   try{
    const c=valid(),key=field.value,track=c.workspaceAnimation?.[key];
    if(c.ymAnim?.[key])throw Error("元YMMPアニメーションは詳細設定で確認してください。");
+   for(const opt of field.options){opt.textContent=worldInspector(c)?({y:"Y位置（上 +）",rotation:"Z軸回転（Y-up）",rotationX:"X軸回転（Y-up）"})[opt.value]||labels[opt.value]:labels[opt.value];}
    points=TokieKeyframes.points(track,props(c)[key]??0);
    by("keyframeTarget").textContent="#"+c.id+" "+(c.name||c.text||c.kind)+" / "+fmt(c.start)+" – "+fmt(c.start+c.length);
    time.max=format(motionDuration(c,fps));value.min=String(workspaceLimits[key][0]);value.max=String(workspaceLimits[key][1]);
-   if(reset){chosen=null;shownTime="";const local=bounded(position-c.start,0,motionDuration(c,fps));time.value=format(local);value.value=format(evaluated(c,key,c.start+local));}
+   if(reset){chosen=null;shownTime="";const local=bounded(position-c.start,0,motionDuration(c,fps));time.value=format(local);value.value=format(keyframeValue(c,key,evaluated(c,key,c.start+local)));}
    easing.value=TokieKeyframes.mode(points.find(p=>p.t===chosen)?.control);
    for(const p of points){
-    const b=document.createElement("button");b.type="button";b.className="wsKeyframePoint";b.style.left=(p.t*100)+"%";b.textContent="◆";b.title=format(seconds(c,p.t))+"秒 / "+format(p.value);b.setAttribute("aria-label",b.title);b.setAttribute("aria-pressed",String(p.t===chosen));b.onclick=()=>selectPoint(c,p);b.dataset.t=String(p.t);if(p.t!==0&&p.t!==1)b.classList.add("wsKeyframeMovable");strip.append(b);
-    const row=document.createElement("button");row.type="button";row.textContent=format(seconds(c,p.t))+" s   |   "+format(p.value)+(p.t===0?"":" / "+({linear:"直線",in:"加速",out:"減速",inOut:"加減速",custom:"ベジェ"})[TokieKeyframes.mode(p.control)]);row.setAttribute("aria-pressed",String(p.t===chosen));row.onclick=()=>selectPoint(c,p);list.append(row);
+    const b=document.createElement("button");b.type="button";b.className="wsKeyframePoint";b.style.left=(p.t*100)+"%";b.textContent="◆";b.title=format(seconds(c,p.t))+"秒 / "+format(keyframeValue(c,key,p.value));b.setAttribute("aria-label",b.title);b.setAttribute("aria-pressed",String(p.t===chosen));b.onclick=()=>selectPoint(c,p);b.dataset.t=String(p.t);if(p.t!==0&&p.t!==1)b.classList.add("wsKeyframeMovable");strip.append(b);
+    const row=document.createElement("button");row.type="button";row.textContent=format(seconds(c,p.t))+" s   |   "+format(keyframeValue(c,key,p.value))+(p.t===0?"":" / "+({linear:"直線",in:"加速",out:"減速",inOut:"加減速",custom:"ベジェ"})[TokieKeyframes.mode(p.control)]);row.setAttribute("aria-pressed",String(p.t===chosen));row.onclick=()=>selectPoint(c,p);list.append(row);
    }
    status.textContent=track?points.length+"点 / 区間別補間":"未設定：開始・終了の基準点を表示しています。";enable(true);
   }catch(e){points=[];chosen=null;status.textContent=e.message;enable(false);}
@@ -5522,7 +5524,8 @@ function setupTimelineKeyframes(){
    else{
     if(time.value.trim()===""||value.value.trim()==="")throw Error("時刻と値を入力してください。");
     const t=mode==="update"&&chosen!==null&&time.value===shownTime?chosen:TokieKeyframes.normalized(Number(time.value),c.length,fps);
-    track=TokieKeyframes.upsert(points,t,Number(value.value),mode==="update"?chosen:null);
+    const input=Number(value.value);if(!Number.isFinite(input))throw Error("値を確認してください。");
+    track=TokieKeyframes.upsert(points,t,keyframeValue(c,key,input),mode==="update"?chosen:null);
     if(mode==="update"&&t!==0&&easing.value!=="custom")track=TokieKeyframes.withMode(TokieKeyframes.points(track,0),t,easing.value);
    }
    commit(c,key,track);
@@ -5535,7 +5538,7 @@ function setupTimelineKeyframes(){
  };
  by("audioKeyOpen").onclick=()=>{const c=find();if(!audioItem(c)||!keyframeEditable(c))return;field.value="volume";by("tlKeyframes").click();};
  by("keyframeClose").onclick=()=>dialog.close();field.onchange=()=>refresh();
- by("keyframeAtPlayhead").onclick=()=>{try{const c=valid();chosen=null;shownTime="";const local=bounded(position-c.start,0,motionDuration(c,fps));time.value=format(local);value.value=format(evaluated(c,field.value,c.start+local));refresh(false);}catch(e){status.textContent=e.message;}};
+ by("keyframeAtPlayhead").onclick=()=>{try{const c=valid();chosen=null;shownTime="";const local=bounded(position-c.start,0,motionDuration(c,fps));time.value=format(local);value.value=format(keyframeValue(c,field.value,evaluated(c,field.value,c.start+local)));refresh(false);}catch(e){status.textContent=e.message;}};
  strip.addEventListener("pointerdown",e=>{
   suppressClick=false;
   const b=e.target.closest(".wsKeyframeMovable");if(!b||!e.isPrimary||e.button!==0)return;
