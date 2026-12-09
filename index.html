@@ -795,7 +795,7 @@ function refreshInspector(c){
  if(hide){refreshWorkspaceInspector(c);return;}
  const p=props(c);psdRefresh(c);particleRefresh(c);lightRefresh(c);cameraItemRefresh(c);materialRefresh(c);refreshAttachedBurnControls(c);refreshSubtitleControls(c);refreshCaptionStyle(c);refreshVisualFilters(c);
  if(c.kind==="text")by("ipFontStatus").textContent=fontState(p).label;
- effectGroup.hidden=["audio","unsupported","light","camera"].includes(c.kind)||c.ymType==="VoiceItem";spatialGroup.hidden=effectGroup.hidden;motionGroup.hidden=effectGroup.hidden;by("spatialReset").disabled=effectGroup.hidden;by("spatialApply").disabled=effectGroup.hidden||!!ymDocument;by("spatialInfo").textContent=(workspace3D(c)?"3D有効（YMMP保存非対応）":"2D表示 / Z・X軸・Y軸回転で3Dを有効化")+(worldInspector(c)?"。描画設定はY+上。詳細JSON・数式・編集コード・一括編集は移行前の従来座標。":"。X/Y位置とZ軸回転は従来の描画設定を使用。");by("motionApply").disabled=false;by("motionClear").disabled=false;motionRefresh(c);by("effectEdit").disabled=effectGroup.hidden;
+ effectGroup.hidden=["audio","unsupported","light","camera"].includes(c.kind)||c.ymType==="VoiceItem";spatialGroup.hidden=effectGroup.hidden;motionGroup.hidden=effectGroup.hidden;by("spatialReset").disabled=effectGroup.hidden;by("spatialApply").disabled=effectGroup.hidden||!!ymDocument;by("spatialInfo").textContent=(workspace3D(c)?"3D有効（YMMP保存非対応）":"2D表示 / Z・X軸・Y軸回転で3Dを有効化")+(worldInspector(c)?"。描画設定はY+上。詳細JSON・数式・編集コードは移行前の従来座標。":"。X/Y位置とZ軸回転は従来の描画設定を使用。");by("motionApply").disabled=false;by("motionClear").disabled=false;motionRefresh(c);by("effectEdit").disabled=effectGroup.hidden;
  const particleType=c.kind==="particle"?particleSettings(c).type:null;
  by("effectInfo").textContent=particleType===null?Object.keys(c.workspaceAnimation||{}).length+" アニメーション / "+Object.keys(c.workspaceEffects||{}).length+" エフェクト"+(workspacePreviewOnly(c)?"（YMMP保存非対応）":""):particleType==="none"?"エフェクト未設定":EnvironmentParticles.names[particleType];
  by("effectEdit").textContent=particleType&&particleType!=="none"?"＋ エフェクトを変更":"＋ エフェクトを追加";by("effectRemove").hidden=!particleType||particleType==="none";
@@ -4044,7 +4044,7 @@ function applyGroupHistory(direction,entry){
  try{const undo=direction==="undo",current=undo?entry.after:entry.before,target=undo?entry.before:entry.after;if(!pauseMatches(current)||current.layerCount!==undefined&&current.layerCount!==layerCount||target.items.some(x=>x.state.asset!=null&&!assets.has(x.state.asset)))throw Error("状態または素材が変わったため履歴操作を中止しました。");installGroupState(target);advanceCodeHistory(codeHistory,direction,entry);refreshCodeHistoryButtons();note(undo?"グループ操作を取り消しました":"グループ操作をやり直しました");}catch(e){note(e.message);}
 }
 // Pure planner: validate the complete selection before writing any item.
-function planBatchEdit(items,selectedIds,field,value,rate,timeLimit,tracks){
+function planBatchEdit(items,selectedIds,field,value,rate,timeLimit,tracks,world=false){
  const ids=new Set(selectedIds),selected=items.filter(c=>ids.has(c.id));
  if(selected.length<2||selected.length!==ids.size)throw Error("2件以上の有効なアイテムを選択してください。");
  if(typeof value!=="number"||!Number.isFinite(value))throw Error("有限の数値を指定してください。");
@@ -4052,6 +4052,8 @@ function planBatchEdit(items,selectedIds,field,value,rate,timeLimit,tracks){
  const timeline=field==="time"||field==="layer";
  if(!timeline&&!Object.hasOwn(limits,field))throw Error("未対応の設定です。");
  if(!timeline&&(value<limits[field][0]||value>limits[field][1]))throw Error("設定範囲: "+limits[field].join("〜"));
+ // The batch input is Y-up in new projects; the stored planar properties are still Y-down.
+ if(world&&field==="y")value=-value||0;
  if(field==="layer"&&!Number.isInteger(value))throw Error("レイヤー移動は整数で指定してください。");
  if(field==="time"&&(!Number.isFinite(rate)||rate<=0))throw Error("FPSが不正です。");
  const dt=field==="time"?Math.round(value*rate)/rate:0,groups=new Set(selected.flatMap(c=>(c.groupPath||[]).map(g=>g.id)));
@@ -4079,7 +4081,7 @@ function batchEditBlocked(){return !!ymDocument||!!presetEdit||!!groupFocus||nat
 function batchEditPlan(){
  const live=groupSelected();if(batchEditBlocked()||live.length!==batchEditSelection.length||live.some((c,i)=>c!==batchEditSelection[i]))throw Error("選択または編集状態が変わりました。一覧を開き直してください。");
  const raw=by("batchEditValue").value;if(!raw.trim())throw Error("値を入力してください。");
- const plans=planBatchEdit(clips,live.map(c=>c.id),by("batchEditField").value,Number(raw),fps,maxTime,layerCount);if(live.some(layerClipLocked)||lockedLayerMove(plans))throw Error("ロックされたレイヤーがあります。");return plans;
+ const plans=planBatchEdit(clips,live.map(c=>c.id),by("batchEditField").value,Number(raw),fps,maxTime,layerCount,initialOrthographic&&!ymDocument);if(live.some(layerClipLocked)||lockedLayerMove(plans))throw Error("ロックされたレイヤーがあります。");return plans;
 }
 function refreshBatchEdit(){
  try{const plans=batchEditPlan();by("batchEditApply").disabled=!plans.length;by("batchEditStatus").textContent=plans.length?plans.length+"件のアイテムを変更します。":"変更はありません。";}
@@ -4088,7 +4090,7 @@ function refreshBatchEdit(){
 function setupBatchEdit(){
  const dialog=by("batchEditDialog");
  by("tlBatchEdit").onclick=()=>{
-  if(batchEditBlocked()||groupSelected().length<2)return;stopClock();batchEditSelection=groupSelected();by("batchEditCount").textContent=batchEditSelection.length+"件選択中";by("batchEditField").value="time";by("batchEditValue").value="0";refreshBatchEdit();dialog.showModal();
+  if(batchEditBlocked()||groupSelected().length<2)return;stopClock();batchEditSelection=groupSelected();by("batchEditField").querySelector('option[value="y"]').textContent=initialOrthographic?"Y座標を設定（上 +）":"Y座標を設定（従来・下 +）";by("batchEditCount").textContent=batchEditSelection.length+"件選択中";by("batchEditField").value="time";by("batchEditValue").value="0";refreshBatchEdit();dialog.showModal();
  };
  by("batchEditClose").onclick=()=>dialog.close();
  by("batchEditField").onchange=refreshBatchEdit;by("batchEditValue").oninput=refreshBatchEdit;

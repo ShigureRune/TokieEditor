@@ -8,3 +8,18 @@ test("relative moves preserve spacing and reject overflow",()=>{const x=items();
 test("settings validate all selected items before mutation",()=>{const x=items();assert.deepEqual(plan(x,[1,2],"opacity",75,60,100,12),[{id:1,props:{opacity:75}},{id:2,props:{opacity:75}}]);assert.equal(plan(x,[1,2],"opacity",50,60,100,12).length,0);assert.throws(()=>plan(x,[1,2],"fontSize",32,60,100,12));x[1].workspaceAnimation={opacity:{}};assert.throws(()=>plan(x,[1,2],"opacity",75,60,100,12));assert.equal(x[0].props.opacity,50);});
 test("group completeness and locks",()=>{const g={id:"g"},x=[item(1,"text",2,0,{groupPath:[g]}),item(2,"image",4,1),item(3,"image",6,1,{groupPath:[g]})];assert.throws(()=>plan(x,[1,2],"time",1,60,100,12));assert.equal(plan(x,[1,2,3],"time",1,60,100,12).length,3);g.locked=true;assert.throws(()=>plan(x,[1,2,3],"time",1,60,100,12));});
 test("menu paths and shared undo integration",()=>{for(const id of ["tlBatchEdit","wsMenuBatchEdit","batchEditDialog"])assert.ok(html.includes('id="'+id+'"'));assert.ok(html.includes('["tlBatchEdit","複数アイテム一括編集"]'));assert.ok(html.includes('finishNormalHistory(before,"複数アイテム一括編集")'));});
+
+test("Y-up batch edit reflects input once, preserves legacy projects and detects no-ops",()=>{
+ const x=items();x[0].props.y=-120;x[1].props.y=0;
+ assert.deepEqual(plan(x,[1,2],"y",120,60,100,12,true),[{id:2,props:{y:-120}}]);
+ assert.deepEqual(plan(x,[1,2],"y",-100,60,100,12,true),[{id:1,props:{y:100}},{id:2,props:{y:100}}]);
+ assert.deepEqual(plan(x,[1,2],"y",120,60,100,12),[{id:1,props:{y:120}},{id:2,props:{y:120}}]);
+ assert.deepEqual(plan(x,[1,2],"x",120,60,100,12,true),plan(x,[1,2],"x",120,60,100,12));
+ assert.deepEqual(plan(x,[1,2],"time",1,60,100,12,true),plan(x,[1,2],"time",1,60,100,12));
+ assert.deepEqual(plan(x,[1,2],"y",0,60,100,12,true),[{id:1,props:{y:0}}]);
+ assert.throws(()=>plan(x,[1,2],"y",2161,60,100,12,true));
+ x[1].workspaceAnimation={y:{}};assert.throws(()=>plan(x,[1,2],"y",120,60,100,12,true));
+ assert.equal(x[0].props.y,-120);assert.equal(x[1].props.y,0);
+ assert.ok(html.includes('fps,maxTime,layerCount,initialOrthographic&&!ymDocument)'));
+ assert.ok(html.includes('Y座標を設定（上 +）'));
+});
