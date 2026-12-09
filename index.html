@@ -861,9 +861,9 @@ function applyLook(el,c){
  let cameraHidden=false;
  const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden);
  if((scoped||(!ymDocument&&initialOrthographic&&!cameraView.enabled&&workspace3D(c)))&&supportedSpatial(c)){
-  const v={x:groupLook.x,y:groupLook.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:groupLook.rotation,scale:groupLook.scale/100},rig=scoped?cameraItemSettings(scoped):TokieCamera.defaultItem(),d=TokieCamera.itemViewPoint(v,rig).distance;
+  const v={x:groupLook.x,y:groupLook.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:groupLook.rotation,scale:groupLook.scale/100},rig=scoped?cameraItemSettings(scoped):TokieCamera.defaultItem(),world=TokieCamera.legacyPoseToWorld(v),d=TokieCamera.worldItemViewPoint(world,rig).distance;
   cameraHidden=d<1||d>10000;
-  el.style.left="50%";el.style.top="50%";el.style.transform=cameraHidden?"none":TokieCamera.itemTransform(v,rig,ax,ay,projectWidth,projectHeight);
+  el.style.left="50%";el.style.top="50%";el.style.transform=cameraHidden?"none":TokieCamera.worldItemTransform(world,rig,ax,ay,projectWidth,projectHeight);
  }else if(cameraView.enabled&&supportedSpatial(c)){
   const v={x:groupLook.x,y:groupLook.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:groupLook.rotation,scale:groupLook.scale/100};
   cameraHidden=TokieCamera.viewPoint(v,cameraView,projectWidth).distance<=TokieCamera.focal(projectWidth)*.01;
@@ -1842,8 +1842,8 @@ function reportYm(){
  by("ymLink").disabled=!missing;by("analysisYmmp").disabled=!ymDocument;by("ymInfo").textContent=fps+"fps・"+projectWidth+"×"+projectHeight+"・"+layerCount+"レイヤー";by("wsProjectTitle").textContent=ymDocument?ymDocument.name:nativeName;refreshMediaDock();
 }
 function releaseAll(){
- initialOrthographic=false;
  timelineMarkers.length=0;layerSettings.clear();
+ initialOrthographic=false;
  resetObjectLights();
  projectCamera=TokieCamera.defaultFrame();cameraKeys=[];cameraView=TokieCamera.defaultView();cameraEffects=[];refreshProjectCamera();
  wsAssetSelected=null;wsAssetPage=0;wsAssetCache="";pauseResult=null;pauseManual=[];groupSelection.clear();groupFocus=null;groupClipboard=null;resetAudio();resetExtraMedia();for(const el of textNodes.values())el.remove();textNodes.clear();for(const node of attachedBurnNodes.values())node.plane.remove();attachedBurnNodes.clear();for(const node of particleNodes.values())disposePreviewCanvas(node.canvas);particleNodes.clear();psdGeneration++;for(const node of portraitNodes.values())disposePreviewCanvas(node.canvas);portraitNodes.clear();for(const node of psdNodes.values())disposePreviewCanvas(node.canvas);psdNodes.clear();psdSelection=null;stopClock();pvideo.pause();pvideo.removeAttribute("src");pvideo.load();pimage.removeAttribute("src");activeAsset=null;activeClip=null;

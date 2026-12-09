@@ -45,3 +45,18 @@ test("temporary overlap rule chooses nearest eligible layer, then newest ID",()=
  assert.equal(c.itemFor(rows,1,5),null);
  assert.equal(c.itemFor(rows,1,2,l=>l===2).id,3);
 });
+
+test("unified world pose adapter preserves legacy rendering and reflects Y, X/Z rotation",()=>{
+ const legacy={x:40,y:20,z:100,rx:15,ry:25,rz:-30,scale:1.25};
+ const world=c.legacyPoseToWorld(legacy);
+ assert.deepEqual(world,{x:40,y:-20,z:100,rx:-15,ry:25,rz:30,scale:1.25});
+ assert.deepEqual(c.worldPoseToLegacy(world),legacy);
+ for(const projection of ["orthographic","perspective"]){
+  const rig={...c.defaultItem(),projection,x:10,y:30,rotationX:12,rotationY:24,rotationZ:36};
+  const old=c.itemViewPoint(legacy,rig),now=c.worldItemViewPoint(world,rig);
+  assert.deepEqual(now,{x:old.x,y:-old.y,distance:old.distance});
+  assert.equal(c.worldItemTransform(world,rig,25,75,1920,1080),c.itemTransform(legacy,rig,25,75,1920,1080));
+ }
+ assert.deepEqual(c.worldItemViewPoint({x:0,y:100,z:0},c.defaultItem()),{x:0,y:100,distance:2000});
+ assert.throws(()=>c.legacyPoseToWorld({...legacy,scale:NaN}));
+});

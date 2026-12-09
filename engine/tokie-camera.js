@@ -173,6 +173,15 @@ function itemTransform(point,value,ax,ay,width,height){
  "rotateX("+(-r.x)+"deg) rotateY("+(-r.y)+"deg) rotateZ("+(-r.z)+"deg) translate3d("+px(-c.x)+","+px(c.y)+","+px(-c.z)+") "+
  "translate3d("+px(point.x)+","+px(point.y)+","+px(point.z)+") rotateZ("+point.rz+"deg) rotateY("+point.ry+"deg) rotateX("+point.rx+"deg) scale("+point.scale+")";
 }
-return Object.freeze({itemLimits,defaultItem,cameraItem,itemFor,itemViewPoint,itemTransform,fixedCamera,fixedProjectPoint,legacyToWorld:reflectY,worldToLegacy:reflectY,legacyRotationToWorld:reflectYRotation,worldRotationToLegacy:reflectYRotation,scopedCameraCandidates,effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
+// Unified-world pose boundary: CSS still consumes legacy Y-down planar transforms.
+function reflectPose(p){
+ const pos=reflectY(p),rot=reflectYRotation({x:p.rx,y:p.ry,z:p.rz});
+ if(!Number.isFinite(p.scale))throw Error("素材変形が不正です。");
+ return {...pos,rx:rot.x,ry:rot.y,rz:rot.z,scale:p.scale};
+}
+function worldItemViewPoint(point,value){return reflectYView(itemViewPoint(reflectY(point),value));}
+function reflectYView(p){return {x:p.x,y:-p.y||0,distance:p.distance};}
+function worldItemTransform(p,value,ax,ay,width,height){return itemTransform(reflectPose(p),value,ax,ay,width,height);}
+return Object.freeze({legacyPoseToWorld:reflectPose,worldPoseToLegacy:reflectPose,worldItemViewPoint,worldItemTransform,itemLimits,defaultItem,cameraItem,itemFor,itemViewPoint,itemTransform,fixedCamera,fixedProjectPoint,legacyToWorld:reflectY,worldToLegacy:reflectY,legacyRotationToWorld:reflectYRotation,worldRotationToLegacy:reflectYRotation,scopedCameraCandidates,effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieCamera;
