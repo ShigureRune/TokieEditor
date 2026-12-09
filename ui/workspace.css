@@ -389,3 +389,9 @@ body:not(.wsPortrait) .inspector .ipSliderRow>.ipSlider::-webkit-slider-thumb{ap
 body:not(.wsPortrait) .inspector .ipSliderRow>.ipSlider::-moz-range-thumb{width:11px;height:18px;background:#777a80;border:1px solid #93969b;border-radius:0}
 body:not(.wsPortrait) .inspector .ipSliderRow>.ipSliderReset{width:23px;min-height:23px;padding:0;background:#303237;border:1px solid #44474c}
 body:not(.wsPortrait) .inspector .ipField select,body:not(.wsPortrait) .inspector .ipField input:not([type=number]):not([type=checkbox]):not([type=range]){min-height:24px;padding:2px 4px;box-sizing:border-box}
+
+/* Clip geometry must match time even for subpixel durations at low zoom. */
+.tlclip{min-width:0;padding-inline:0;border-inline:0;box-shadow:inset 1px 0 #ffffff46,inset -1px 0 #ffffff26;}
+.tlclip .wsClipLabel{padding-inline:5px;overflow:hidden;}
+.wsPortrait[data-mobile-mode="edit"] .tlclip{padding-inline:0;}
+.tlclip.tlCollision{outline:2px solid #f47777;outline-offset:-2px;opacity:.65;}
