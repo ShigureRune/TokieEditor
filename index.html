@@ -1726,8 +1726,10 @@ function drawModels(active,order){
   // Preserve source identity across frames (preset blobs may lack a filename).
   if(a.modelPreviewFile?.source!==a.file)a.modelPreviewFile={source:a.file,file:a.file instanceof File&&a.file.name===a.path?a.file:new File([a.file],a.path)};
   const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem();
-  const lights=readLayerSettings(c.layer).hidden?[]:TokieLightRender.modelLights(objectLightRows,c.id,{x:g.x,y:g.y,z:pose.z},c.layer);
-  return {id:c.id,file:a.modelPreviewFile.file,pose,rig,opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights,order:order.get(c.id)||1};
+  const lightTarget=!readLayerSettings(c.layer).hidden;
+  const hasTimelineLights=lightTarget&&objectLightRows.slice(0,16).some(row=>TokieLightRender.affectsRow(row,c.id,c.layer));
+  const lights=lightTarget?TokieLightRender.modelLights(objectLightRows,c.id,{x:g.x,y:g.y,z:pose.z},c.layer):[];
+  return {id:c.id,file:a.modelPreviewFile.file,pose,rig,opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights,hasTimelineLights,order:order.get(c.id)||1};
  });
  // Keep the original CSS path for noneligible media, including lighting,
  // material filters, animation effects and older project cameras.
