@@ -232,6 +232,11 @@ class LightBrowserTests(unittest.TestCase):
                         lightCanvas(enabled) {
                             rows = [{...row, exposure: enabled ? exposure : []}];
                         },
+                        mirrorBall() {
+                            const mirror = {...exposure[0], z:30, range:150, direction:[1,0,1],
+                                shape:[4,64,512]};
+                            rows = [{...row, exposure:[mirror]}];
+                        },
                         async video() {
                             const video = document.createElement("video");
                             const file = await (await fetch("fixture.webm")).blob();
@@ -298,6 +303,11 @@ class LightBrowserTests(unittest.TestCase):
                 self.assertGreater(r, 17)
                 self.assertEqual((g, b, a), (128, 221, 255))
                 self.assertEqual(page.evaluate("surfaceTest.pixel(1, 1)"), [0, 0, 0, 0])
+                page.evaluate("surfaceTest.mirrorBall()")
+                page.wait_for_function("surfaceTest.draw()")
+                mirror = page.evaluate("surfaceTest.pixel(32, 32)")
+                self.assertGreater(mirror[0], 17)
+                self.assertEqual(mirror[1:], [128, 221, 255])
                 page.evaluate("surfaceTest.lightCanvas(false)")
                 page.wait_for_function("surfaceTest.draw()")
                 page.evaluate("surfaceTest.lose()")

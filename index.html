@@ -1713,7 +1713,7 @@ function planeExposure(c){
 function planePBRSettings(c,exposure){
  if(!c.material)return null;
  const p=TokieMaterials.normalize(c.material);
- if(p.transmission||p.castShadow||p.reflectionStrength||!exposure||exposure.some(e=>e.shape[0]===3))return null;
+ if(p.transmission||p.castShadow||p.reflectionStrength||!exposure||exposure.some(e=>e.shape[0]===3||e.shape[0]===4))return null;
  return p;
 }
 function drawModels(active,order){
