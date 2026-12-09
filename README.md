@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.34.2 — Independent Camera**
+**v0.34.3 — Camera Keyframes**
 
 時間を描き、映像を創る。
 
@@ -36,6 +36,10 @@ Linux のゆっくり音声は公式 Linux SDK の共有ライブラリを引数
 ```
 
 手元でビルドする場合は Python 3.9 以上を用意し、`python -m pip install pyinstaller -r scripts/requirements-desktop.txt` の後にリポジトリのルートで `pyinstaller --clean tokieeditor.spec` を実行します。Windows 用 `.exe` は Windows 上、Linux 用実行ファイルは Linux 上でビルドします。
+
+## v0.34.3: Camera Keyframes
+
+独立画面カメラに最大128キー、秒単位（追加時はプロジェクトFPSにスナップ）の時刻、X/Y/Zoom/Roll、直線・smoothstep・保持補間を追加。区間の補間は始点キーで指定。最初のキー以前・最後のキー以後は端の値を保持。Rollは指定値間を数値補間（最短回転ではない）。カメラ管理画面で現在位置取得、追加・同時刻更新、選択、ジャンプ、削除、全解除。キーが存在する間は静的設定の適用を無効化。cameraKeysは任意のトップレベル配列として保存・自動保存・全体テンプレート・本編復帰に保持、選択素材キャプチャから除外。Chromium方式は各フレームで評価。従来FFmpegはカメラ設定付きデータを拒否。旧版では新しい設定を開けない場合あり。キーは絶対時刻でアイテムのリップル編集・トリムには追従しない。アイテムUndo履歴、タイムライン上のカメラ専用レーン、真の3D視点、実機・書き出し画素一致は未対応/未検証。v0.34.2の既存テストの依存注入・初期化順を修正。Releaseタグなし。
 
 ## v0.34.2: Independent Camera
 
