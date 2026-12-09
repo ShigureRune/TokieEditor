@@ -48,6 +48,25 @@ function sample(base,keys,time){
  return Object.fromEntries(Object.keys(frameLimits).map(k=>[k,a.frame[k]+(b.frame[k]-a.frame[k])*u]));
 }
 function putKey(rows,key){const next=keyframes([key])[0];return keyframes([...keyframes(rows).filter(k=>k.time!==next.time),next].sort((a,b)=>a.time-b.time));}
-return Object.freeze({limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey});
+function defaultView(){return {enabled:false,yaw:0,pitch:0,fov:30};}
+function view(v){
+ if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).length!==4||Object.keys(v).some(k=>!["enabled","yaw","pitch","fov"].includes(k))||typeof v.enabled!=="boolean")throw Error("3D視点の設定が不正です。");
+ return {enabled:v.enabled,yaw:checked(v.yaw,"Yaw",[-30,30]),pitch:checked(v.pitch,"Pitch",[-30,30]),fov:checked(v.fov,"FOV",[15,90])};
+}
+function focal(width){if(!Number.isFinite(width)||width<=0)throw Error("画面幅が不正です。");return Math.max(2000,2*width);}
+function viewPoint(point,rig,width){
+ const v=view(rig),f=focal(width),z=Math.max(-4000,Math.min(1000,point.z)),x=point.x,y=point.y;
+ if(![x,y,z,point.z].every(Number.isFinite))throw Error("3D座標が不正です。");
+ if(!v.enabled)return {x,y,z,distance:f-z};
+ const a=-v.yaw*Math.PI/180,d=-v.pitch*Math.PI/180,dx=x*Math.cos(a)+(z-f)*Math.sin(a),dz=-x*Math.sin(a)+(z-f)*Math.cos(a),dy=y*Math.cos(d)-dz*Math.sin(d),q=y*Math.sin(d)+dz*Math.cos(d);
+ return {x:dx,y:dy,z:f+q,distance:-q};
+}
+function viewTransform(point,rig,ax,ay,width){
+ const v=view(rig),f=focal(width),u=100/width,px=n=>(n*u)+"cqw";
+ if(!v.enabled)throw Error("3D視点が無効です。");
+ const gain=width/(2*Math.tan(v.fov*Math.PI/360))/f;
+ return "translate("+(-ax)+"%,"+(-ay)+"%) perspective("+px(f)+") scale("+gain+") translateZ("+px(f)+") rotateX("+(-v.pitch)+"deg) rotateY("+(-v.yaw)+"deg) translateZ("+px(-f)+") translate3d("+px(point.x)+","+px(point.y)+","+px(Math.max(-4000,Math.min(1000,point.z)))+") rotateZ("+point.rz+"deg) rotateY("+point.ry+"deg) rotateX("+point.rx+"deg) scale("+point.scale+")";
+}
+return Object.freeze({limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieCamera;

@@ -29,7 +29,7 @@ function capture(doc,ids,name){
  if(doc.items.some(c=>!items.includes(c)&&(c.groupPath||[]).some(g=>groups.has(g.id))))throw Error("グループ全体を選択してください");
  const used=new Set(items.map(c=>c.asset).filter(a=>a!==null&&a!==undefined)),assets=doc.assets.filter(a=>used.has(a.id)),origin=all?0:Math.min(...items.map(c=>c.start));
  if(assets.length!==used.size)throw Error("素材参照が不正");
- const result={...copy(doc),name:name.trim(),position:0,assets:copy(assets),items:items.map(c=>({...copy(c),start:Math.max(0,c.start-origin)}))};if(!all){delete result.camera;delete result.cameraKeys;}return result;
+ const result={...copy(doc),name:name.trim(),position:0,assets:copy(assets),items:items.map(c=>({...copy(c),start:Math.max(0,c.start-origin)}))};if(!all){delete result.camera;delete result.cameraKeys;delete result.cameraView;}return result;
 }
 return Object.freeze({captions,replacement,capture});
 })();
