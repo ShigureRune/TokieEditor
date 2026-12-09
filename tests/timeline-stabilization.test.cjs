@@ -1,0 +1,7 @@
+const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+const a=html.indexOf("function nextTimelineEditPoint("),b=html.indexOf("function editPoint(",a);
+const next=new Function(html.slice(a,b)+"return nextTimelineEditPoint;")();
+test("marker navigation never jumps backward on next at end",()=>{const p=[0,5,10,20];assert.equal(next(p,10,1,60),20);assert.equal(next(p,20,1,60),20);assert.equal(next(p,25,1,60),25);assert.equal(next(p,20,-1,60),10);assert.equal(next(p,0,-1,60),0);});
+test("voice placement checks both destination tracks",()=>{const a=html.indexOf("function voiceLayersLocked("),b=html.indexOf("function layerManagementBlocked(",a);const locked=new Function("layerLocked",html.slice(a,b)+"return voiceLayersLocked;")(n=>n===2);assert.equal(locked({audio:1,caption:2},true),true);assert.equal(locked({audio:1,caption:2},false),false);assert.equal(locked({audio:2,caption:3},false),true);});
+test("integration guards remain in all newly covered paths",()=>{assert.match(html,/function insertDockAsset\(assetId\)\{[^]*?focusLocked\(\)\|\|layerLocked\(layer\)/);assert.ok(html.includes("plan.items.some(c=>layerLocked(c.layer))"));assert.ok(html.includes("voiceLayersLocked(tracks,captionWanted)"));assert.ok(html.includes("voiceLayersLocked(row.tracks,row.profile.caption)"));assert.ok(html.includes("pyodide/v0.29.4/full"));});
