@@ -95,15 +95,32 @@ function atPoint(row,point){
  }
  return c.map(v=>v/255*a*gain);
 }
-function objectLight(rows,id,point){
- let out=[0,0,0];for(const row of rows.slice(0,16)){if(!affects(row.item,id))continue;const v=atPoint(row,point);out=out.map((a,i)=>1-(1-a)*(1-v[i]));}return out;
+// Match the existing lower-layer effect rule: higher layer number acts on lower numbers.
+function appliesToLayer(sourceLayer,targetLayer){
+ return Number.isInteger(sourceLayer)&&Number.isInteger(targetLayer)&&sourceLayer>targetLayer;
+}
+function scopedRows(rows,targetLayer){
+ return rows.filter(row=>appliesToLayer(row.layer,targetLayer));
+}
+function affectsRow(row,id,targetLayer){
+ if(targetLayer!==undefined&&!appliesToLayer(row.layer,targetLayer))return false;
+ return row.item.props.targetMode==="scene"?targetLayer!==undefined:affects(row.item,id);
+}
+function objectLight(rows,id,point,targetLayer){
+ let out=[0,0,0];for(const row of rows.slice(0,16)){
+  if(!affectsRow(row,id,targetLayer))continue;
+  // Legacy screen mode is now sampled at the item's center on the light plane.
+  // It cannot tint an unrelated foreground item or the empty background.
+  const v=atPoint(row,row.item.props.targetMode==="scene"?{...point,z:row.item.props.z||0}:point);
+  out=out.map((a,i)=>1-(1-a)*(1-v[i]));
+ }return out;
 }
 // Pick a single dominant shadow-casting light for a bounded silhouette approximation.
-function shadowFor(rows,id,point){
+function shadowFor(rows,id,point,targetLayer){
  let best=null;
  for(const row of rows.slice(0,16)){
   const p=row.item.props,type=row.item.lightType;
-  if(!p.shadows||!p.enabled||!affects(row.item,id)||!["point","spot","directional","area"].includes(type))continue;
+  if(!p.shadows||!p.enabled||p.targetMode==="scene"||!affectsRow(row,id,targetLayer)||!["point","spot","directional","area"].includes(type))continue;
   const alpha=Math.max(...atPoint(row,point))*p.shadowStrength/100;
   if(alpha<=1e-6||best&&alpha<=best.alpha)continue;
   const d=type==="directional"?direction3(p):[point.x-p.x,point.y-p.y,point.z-p.z];
@@ -117,6 +134,6 @@ function localShadow(shadow,rotation,scale){
  const r=rotation*radians,k=Math.max(.01,scale/100),c=Math.cos(r),s=Math.sin(r);
  return {x:(shadow.x*c+shadow.y*s)/k,y:(-shadow.x*s+shadow.y*c)/k,blur:shadow.blur/k,alpha:shadow.alpha};
 }
-return Object.freeze({draw,drawOne,strength,axis,direction3,affects,atPoint,objectLight,shadowFor,localShadow});
+return Object.freeze({draw,drawOne,strength,axis,direction3,affects,affectsRow,appliesToLayer,scopedRows,atPoint,objectLight,shadowFor,localShadow});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;
