@@ -150,19 +150,56 @@ function shareableModel(model,T){
  });
  return safe;
 }
+// Limit the initial planar migration to static, fully opaque local images.
+function staticImageFormat(bytes){
+ const b=new Uint8Array(bytes);
+ if(b.length>=3&&b[0]===255&&b[1]===216&&b[2]===255)return "jpeg";
+ if(b.length<20||![137,80,78,71,13,10,26,10].every((n,i)=>b[i]===n))return null;
+ const d=new DataView(b.buffer,b.byteOffset,b.byteLength);
+ for(let i=8;i+12<=b.length;){
+  const n=d.getUint32(i),type=d.getUint32(i+4);
+  if(n>b.length-i-12||type===0x6163544c)return null; // acTL: animated PNG
+  if(type===0x49454e44)return n===0?"png":null;
+  i+=12+n;
+ }
+ return null;
+}
+function imagePlaneSize(sw,sh,width,height){
+ if(![sw,sh,width,height].every(n=>Number.isFinite(n)&&n>0))throw Error("画像サイズが不正です。");
+ const fit=Math.min(width/sw,height/sh);return [sw*fit,sh*fit];
+}
+async function loadImagePlane(file,url){
+ if(!file||file.size>32*1024*1024||typeof url!=="string"||!url.startsWith("blob:")||!staticImageFormat(await file.arrayBuffer()))return null;
+ const image=new Image();image.src=url;await image.decode();
+ const w=image.naturalWidth,h=image.naturalHeight;
+ if(!w||!h||w>4096||h>4096||w*h>4194304)return null;
+ const source=document.createElement("canvas");source.width=w;source.height=h;
+ const ctx=source.getContext("2d",{willReadFrequently:true});if(!ctx)return null;
+ ctx.drawImage(image,0,0);
+ const data=ctx.getImageData(0,0,w,h).data;
+ for(let i=3;i<data.length;i+=4)if(data[i]!==255){source.width=source.height=1;return null;}
+ const T=await import("three"),texture=new T.CanvasTexture(source);
+ texture.colorSpace=T.SRGBColorSpace;
+ const geometry=new T.PlaneGeometry(1,1),material=new T.MeshBasicMaterial({map:texture,side:T.DoubleSide,toneMapped:false});
+ const model=new T.Mesh(geometry,material);
+ return {T,model,imageSize:[w,h],dispose(){geometry.dispose();material.dispose();texture.dispose();source.width=source.height=1;}};
+}
 function timelineRenderer({host,onChange,onError}){
- const nodes=new Map();let renderer=null,pending=0,revision=0;
+ const nodes=new Map();let renderer=null,pending=0,revision=0,serial=0;
  function remove(id,node){nodes.delete(id);node.loaded?.dispose();node.canvas.width=node.canvas.height=1;node.canvas.remove();}
  function clear(){revision++;for(const [id,n] of nodes)remove(id,n);if(renderer){renderer.dispose();renderer.forceContextLoss();renderer=null;}}
- function start(n,file){
-  if(n.loading||n.loaded||n.error||pending>=4)return;
+ function start(n,row){
+  if(n.loading||n.loaded||n.error||n.unsupported||pending>=4)return;
   n.loading=true;pending++;const token=revision;
   void (async()=>{let loaded=null;try{
-   loaded=await loadModel(file);
+   loaded=row.kind==="image"?await loadImagePlane(row.file,row.url):await loadModel(row.file);
    if(token!==revision||nodes.get(n.id)!==n)return;
-   const {T,model,min,max}=loaded,fit=modelFit(min,max,256);
+   if(!loaded){n.unsupported=true;return;}
+   const {T,model,min,max}=loaded;
    const scene=new T.Scene(),pivot=new T.Group(),centered=new T.Group();
-   centered.scale.setScalar(fit.scale);centered.position.set(...fit.offset);centered.add(model);pivot.add(centered);scene.add(pivot);
+   if(loaded.imageSize)n.imagePlane=centered;
+   else{const fit=modelFit(min,max,256);centered.scale.setScalar(fit.scale);centered.position.set(...fit.offset);}
+   centered.add(model);pivot.add(centered);scene.add(pivot);
    // Preserve the existing studio baseline for all models, even with no eligible light.
    scene.add(new T.HemisphereLight(0xffffff,0xaaaaaa,2));
    const light=new T.DirectionalLight(0xffffff,2);light.position.set(3,5,4);scene.add(light);
@@ -173,14 +210,14 @@ function timelineRenderer({host,onChange,onError}){
   finally{loaded?.dispose();n.loading=false;pending--;onChange();}})();
  }
  function draw(rows,width,height){
-  const ready=[],keep=new Set(rows.map(r=>r.id));
+  const ready=[],rendered=new Set(),keep=new Set(rows.map(r=>r.id));
   for(const [id,n] of nodes)if(!keep.has(id))remove(id,n);
   for(const row of rows){
    let n=nodes.get(row.id);
-   if(n&&n.file!==row.file){remove(row.id,n);n=null;}
-   if(!n){const canvas=document.createElement("canvas");canvas.className="tokieModelPlane";canvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";host.append(canvas);n={id:row.id,file:row.file,canvas};nodes.set(row.id,n);}
+   if(n&&(n.file!==row.file||n.kind!==row.kind||n.url!==row.url)){remove(row.id,n);n=null;}
+   if(!n){const canvas=document.createElement("canvas");canvas.className="tokieModelPlane";canvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";host.append(canvas);n={id:row.id,file:row.file,kind:row.kind,url:row.url,canvas,serial:++serial};nodes.set(row.id,n);}
    n.canvas.style.zIndex=String(row.order);n.canvas.style.opacity=String(row.opacity);n.canvas.hidden=false;
-   start(n,row.file);if(!n.loaded||n.error)continue;
+   start(n,row);if(!n.loaded||n.error)continue;
    try{
     const v=timelinePose(row.pose,width,height,row.rig),lights=row.lights||[],lightKey=JSON.stringify([lights,v.position]),key=JSON.stringify([v,lights]);
     if(!renderer){renderer=new n.loaded.T.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true});renderer.setPixelRatio(1);renderer.setClearColor(0,0);}
@@ -191,6 +228,7 @@ function timelineRenderer({host,onChange,onError}){
     // ZYX camera pose has inverse Rx(-x) Ry(-y) Rz(-z), matching planar camera math.
     camera.position.set(...rig.position);camera.rotation.set(...rig.rotation,"ZYX");camera.updateProjectionMatrix();
     pivot.position.set(...v.position);pivot.rotation.set(...v.rotation,"ZYX");pivot.scale.setScalar(v.scale);
+    if(n.imagePlane){const [w,h]=imagePlaneSize(...n.loaded.imageSize,width,height);n.imagePlane.scale.set(w,h,1);}
     if(n.lightKey!==lightKey){
      n.extraLights.clear();
      const T=n.loaded.T;
@@ -210,22 +248,23 @@ function timelineRenderer({host,onChange,onError}){
   }
   for(const pass of sharedModelPasses(ready)){
    const first=pass[0],n=first.node,canvas=n.canvas,v=first.v,scene=n.scene;
-   const signature=JSON.stringify(pass.map(r=>[r.id,r.key]));
+   const signature=JSON.stringify(pass.map(r=>[r.id,r.node.serial,r.key]));
    for(const r of pass.slice(1)){r.node.canvas.hidden=true;r.node.key=null;}
-   if(n.key===signature)continue;
+   if(n.key===signature){for(const r of pass)rendered.add(r.id);continue;}
    // Every pivot is already expressed in the same world coordinates. The
    // first scene's identical lighting applies to the whole batch.
    const moved=[];
    try{
     for(const r of pass.slice(1)){moved.push(r.node);scene.add(r.node.pivot);}
     renderer.setSize(v.width,v.height,false);renderer.render(scene,first.view);
-    canvas.width=v.width;canvas.height=v.height;const ctx=canvas.getContext("2d");if(!ctx)throw Error("モデル描画面を作成できません。");ctx.drawImage(renderer.domElement,0,0);n.key=signature;
+    canvas.width=v.width;canvas.height=v.height;const ctx=canvas.getContext("2d");if(!ctx)throw Error("モデル描画面を作成できません。");ctx.drawImage(renderer.domElement,0,0);n.key=signature;for(const r of pass)rendered.add(r.id);
    }catch(e){
     for(const r of pass){r.node.error=true;r.node.key=null;r.node.canvas.width=r.node.canvas.height=1;onError(r.id,e);}
    }finally{for(const other of moved)other.scene.add(other.pivot);}
   }
+  return rendered;
  }
  return {draw,clear};
 }
-const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,shareableModel,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,shareableModel,staticImageFormat,imagePlaneSize,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);

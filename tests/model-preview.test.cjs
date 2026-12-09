@@ -156,3 +156,25 @@ test("shared model passes keep camera, lighting, DOM ordering and transparency b
  assert.ok(renderer.includes("scene.add(r.node.pivot)"));
  assert.ok(renderer.includes("finally{for(const other of moved)other.scene.add(other.pivot);}"));
 });
+
+test("static image plane eligibility and contain fit preserve native aspect ratio",()=>{
+ const {staticImageFormat,imagePlaneSize}=require("../engine/tokie-model-preview.js");
+ const bytes=(...chunks)=>Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]),...chunks]);
+ const chunk=(type,body=Buffer.alloc(0))=>{const header=Buffer.alloc(8);header.writeUInt32BE(body.length);header.write(type,4);return Buffer.concat([header,body,Buffer.alloc(4)]);};
+ assert.equal(staticImageFormat(bytes(chunk("IHDR",Buffer.alloc(13)),chunk("IEND"))),"png");
+ assert.equal(staticImageFormat(bytes(chunk("acTL",Buffer.alloc(8)),chunk("IEND"))),null);
+ assert.equal(staticImageFormat(bytes(chunk("IHDR",Buffer.alloc(13)))),null);
+ assert.equal(staticImageFormat(Uint8Array.of(255,216,255)),"jpeg");
+ assert.equal(staticImageFormat(Buffer.from("GIF89a")),null);
+ assert.deepEqual(imagePlaneSize(1920,1080,1920,1080),[1920,1080]);
+ assert.deepEqual(imagePlaneSize(100,200,1920,1080),[540,1080]);
+ assert.deepEqual(imagePlaneSize(200,100,1000,1000),[1000,500]);
+ assert.throws(()=>imagePlaneSize(0,100,1920,1080));
+ const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+ assert.ok(html.includes('planeIds.has(visual.id)?"hidden":""'));
+ assert.ok(html.includes('!objectLightTargets.has(c.id)'));
+ const renderer=fs.readFileSync(path.join(__dirname,"../engine/tokie-model-preview.js"),"utf8");
+ assert.ok(renderer.includes('if(data[i]!==255)'));
+ assert.ok(renderer.includes('r.node.serial,r.key'));
+ assert.ok(renderer.includes('return rendered;'));
+});
