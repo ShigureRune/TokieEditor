@@ -30,6 +30,14 @@ class LightBrowserTests(unittest.TestCase):
                    items=[dict(id=2, kind="image", asset=1, text="Tile", name="Tile",
                                start=.25, length=.75, offset=0, layer=0, fadeIn=0, fadeOut=0,
                                props={"visible": True}, animation={}, effects={})])
+        camera = dict(projection="orthographic", x=0, y=0, z=2000,
+                      rotationX=0, rotationY=0, rotationZ=0, zoom=100, fov=45)
+        for item_id, start, bounds in [(3, .5, {"near": 2100}), (4, .75, {"far": 1900})]:
+            doc["items"].append(dict(id=item_id, kind="camera", asset=None,
+                                     text="Camera", name="Camera", start=start, length=.25,
+                                     offset=0, layer=1, fadeIn=0, fadeOut=0,
+                                     props={"visible": True}, animation={}, effects={},
+                                     cameraItem={**camera, **bounds}))
 
         def route_static(route):
             if not route.request.url.startswith(browser.ORIGIN + "/"):
@@ -54,6 +62,11 @@ class LightBrowserTests(unittest.TestCase):
                 self.assertEqual(page.locator("#tlImage").evaluate("el => el.style.visibility"), "hidden")
                 rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
                 self.assertEqual(rgb.getpixel((32, 32)), (37, 108, 192))
+                for time in (.5, .75):
+                    page.evaluate("time => TokieOfflineFrames.frameAt(time)", time)
+                    self.assertEqual(page.locator("#tlImage").evaluate("el => el.style.visibility"), "hidden")
+                    rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
+                    self.assertEqual(rgb.getpixel((32, 32)), (0, 0, 0))
                 page.evaluate("TokieOfflineFrames.frameAt(0)")
                 rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
                 self.assertEqual(rgb.getpixel((32, 32)), (0, 0, 0))

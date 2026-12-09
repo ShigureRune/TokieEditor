@@ -122,10 +122,12 @@ function setup({dialog,open,close,file,host,status,capture,onCapture,canOpen}){
 function timelinePose(p,width,height,rig={projection:"orthographic",x:0,y:0,z:2000,rotationX:0,rotationY:0,rotationZ:0,zoom:100,fov:45}){
  if(!p||![p.x,p.y,p.z,p.rx,p.ry,p.rz,p.scale,width,height].every(Number.isFinite)||p.scale<=0||width<=0||height<=0)throw Error("モデル変形が不正です。");
  if(!rig||!["orthographic","perspective"].includes(rig.projection)||![rig.x,rig.y,rig.z,rig.rotationX,rig.rotationY,rig.rotationZ,rig.zoom,rig.fov].every(Number.isFinite)||rig.zoom<10||rig.zoom>400||rig.fov<15||rig.fov>90)throw Error("モデルカメラ設定が不正です。");
+ const {near=1,far=10000}=rig;
+ if(![near,far].every(Number.isFinite)||near<=0||far<=near)throw Error("カメラの描画範囲が不正です。");
  const rad=Math.PI/180,ratio=Math.min(1,1280/Math.max(width,height));
  return {position:[p.x,p.y,p.z],rotation:[p.rx*rad,p.ry*rad,p.rz*rad],scale:p.scale,
   width:Math.max(1,Math.round(width*ratio)),height:Math.max(1,Math.round(height*ratio)),extent:256,
-  camera:{left:-width/2,right:width/2,top:height/2,bottom:-height/2,near:1,far:10000,z:rig.z,projection:rig.projection,position:[rig.x,rig.y,rig.z],rotation:[rig.rotationX*rad,rig.rotationY*rad,rig.rotationZ*rad],zoom:rig.zoom/100,fov:rig.fov,aspect:width/height}};
+  camera:{left:-width/2,right:width/2,top:height/2,bottom:-height/2,near,far,z:rig.z,projection:rig.projection,position:[rig.x,rig.y,rig.z],rotation:[rig.rotationX*rad,rig.rotationY*rad,rig.rotationZ*rad],zoom:rig.zoom/100,fov:rig.fov,aspect:width/height}};
 }
 // Conservative batching: a DOM layer between models, a different camera or
 // lighting, or compositing opacity must never be swallowed by a shared pass.

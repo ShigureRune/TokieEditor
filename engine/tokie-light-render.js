@@ -181,7 +181,8 @@ function exposureMap(rows,id,pose,layer,w,h){
  return data;
 }
 function emitterProjection(point,view,width,height){
- if(point.distance<1||point.distance>10000)return null;
+ const {near=1,far=10000}=view;
+ if(point.distance<near||point.distance>far)return null;
  const k=view.zoom/100*(view.projection==="perspective"?height/(2*Math.tan(view.fov*radians/2))/point.distance:1);
  return {x:width/2+point.x*k,y:height/2+point.y*k,scale:k};
 }

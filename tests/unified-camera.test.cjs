@@ -36,6 +36,12 @@ test("ordinary camera pose, Y-up motion and independent projections",()=>{
  assert.ok(!c.itemTransform(v,rig,50,50,1920,1080).includes("perspective("));
  assert.ok(c.itemTransform(v,{...rig,projection:"perspective"},50,50,1920,1080).includes("perspective("));
  assert.throws(()=>c.cameraItem({...rig,fov:0}));assert.throws(()=>c.cameraItem({...rig,projection:"invalid"}));
+ const {near,far,...legacy}=rig;
+ assert.deepEqual(c.cameraItem(legacy),rig);
+ assert.equal(c.cameraItem({...rig,near:250}).near,250);
+ assert.throws(()=>c.cameraItem({...rig,near:far}));
+ assert.throws(()=>c.cameraItem({...rig,far:null}));
+ assert.throws(()=>c.cameraItem({...rig,unknown:1}));
 });
 test("temporary overlap rule chooses nearest eligible layer, then newest ID",()=>{
  const row=(id,layer)=>({id,layer,kind:"camera",start:2,length:3});

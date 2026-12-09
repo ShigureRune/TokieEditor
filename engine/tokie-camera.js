@@ -145,11 +145,18 @@ function scopedCameraCandidates(items,targetLayer,time,isHidden=()=>false){
   Number.isFinite(c.start)&&Number.isFinite(c.length)&&c.length>0&&time>=c.start&&time<c.start+c.length&&
   c.props?.visible!==false&&!isHidden(c.layer));
 }
-const itemLimits=Object.freeze({x:[-10000,10000],y:[-10000,10000],z:[-10000,10000],rotationX:[-360,360],rotationY:[-360,360],rotationZ:[-360,360],zoom:[10,400],fov:[15,90]});
-function defaultItem(){return {projection:"orthographic",x:0,y:0,z:2000,rotationX:0,rotationY:0,rotationZ:0,zoom:100,fov:45};}
+const itemLimits=Object.freeze({x:[-10000,10000],y:[-10000,10000],z:[-10000,10000],rotationX:[-360,360],rotationY:[-360,360],rotationZ:[-360,360],zoom:[10,400],fov:[15,90],near:[0.01,100000],far:[0.02,100000]});
+function defaultItem(){return {projection:"orthographic",x:0,y:0,z:2000,rotationX:0,rotationY:0,rotationZ:0,zoom:100,fov:45,near:1,far:10000};}
 function cameraItem(v){
- if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).length!==9||!["orthographic","perspective"].includes(v.projection))throw Error("カメラアイテム設定が不正です。");
- return {projection:v.projection,...Object.fromEntries(Object.entries(itemLimits).map(([k,range])=>[k,checked(v[k],k,range)]))};
+ if(!v||typeof v!=="object"||Array.isArray(v)||!["orthographic","perspective"].includes(v.projection)||Object.keys(v).some(k=>k!=="projection"&&!Object.hasOwn(itemLimits,k)))throw Error("カメラアイテム設定が不正です。");
+ const result={projection:v.projection};
+ const defaults={near:1,far:10000};
+ for(const [key,range] of Object.entries(itemLimits)){
+  const value=Object.hasOwn(v,key)?v[key]:defaults[key];
+  result[key]=checked(value,key,range);
+ }
+ if(result.near>=result.far)throw Error("Near は Far より小さくしてください。");
+ return result;
 }
 // Temporary deterministic overlap rule: closest eligible layer, then largest item ID.
 function itemFor(items,targetLayer,time,isHidden){

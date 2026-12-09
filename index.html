@@ -804,7 +804,7 @@ by("particleReset").onclick=()=>{const c=find();if(c?.kind!=="particle")return;s
 
 const cameraItemGroup=document.createElement("details");cameraItemGroup.className="ipGroup";cameraItemGroup.open=true;cameraItemGroup.hidden=true;
 cameraItemGroup.innerHTML='<summary>カメラ設定</summary><div class="ipGrid"><label class="ipField ipWide">投影方式<select id="cameraItemProjection"><option value="orthographic">平行投影</option><option value="perspective">透視投影</option></select></label><div class="ipGrid ipWide" id="cameraItemFields"></div><div id="cameraItemStatus" class="ipHint ipWide">自動反映 / Y+ 上 / 下位レイヤーのみ</div></div>';lightGroup.after(cameraItemGroup);
-for(const [k,range] of Object.entries(TokieCamera.itemLimits)){const label=document.createElement("label"),input=document.createElement("input");label.className="ipField";label.textContent=({x:"X",y:"Y（上が正）",z:"Z",rotationX:"X回転",rotationY:"Y回転",rotationZ:"Z回転",zoom:"拡大率 (%)",fov:"FOV（垂直）"})[k];input.type="number";input.min=range[0];input.max=range[1];input.step="any";input.dataset.cameraItemField=k;label.append(input);by("cameraItemFields").append(label);}
+for(const [k,range] of Object.entries(TokieCamera.itemLimits)){const label=document.createElement("label"),input=document.createElement("input");label.className="ipField";label.textContent=({x:"X",y:"Y（上が正）",z:"Z",rotationX:"X回転",rotationY:"Y回転",rotationZ:"Z回転",zoom:"拡大率 (%)",fov:"FOV（垂直）",near:"Near（手前）",far:"Far（奥）"})[k];input.type="number";input.min=range[0];input.max=range[1];input.step="any";input.dataset.cameraItemField=k;label.append(input);by("cameraItemFields").append(label);}
 // Camera previews are separate from committed project data and history.
 let cameraItemPreview=null;
 function cameraItemSettings(c){return TokieCamera.cameraItem(c.cameraItem);}
@@ -1019,7 +1019,7 @@ function applyLook(el,c){
  const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden);
  if((scoped||(!ymDocument&&initialOrthographic&&!cameraView.enabled&&workspace3D(c)))&&supportedSpatial(c)){
   const v={x:groupLook.x,y:groupLook.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:groupLook.rotation,scale:groupLook.scale/100},rig=scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem(),world=TokieCamera.legacyPoseToWorld(v),d=TokieCamera.worldItemViewPoint(world,rig).distance;
-  cameraHidden=d<1||d>10000;
+  cameraHidden=d<rig.near||d>rig.far;
   el.style.left="50%";el.style.top="50%";el.style.transform=cameraHidden?"none":TokieCamera.worldItemTransform(world,rig,ax,ay,projectWidth,projectHeight);
  }else if(cameraView.enabled&&supportedSpatial(c)){
   const v={x:groupLook.x,y:groupLook.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:groupLook.rotation,scale:groupLook.scale/100};
