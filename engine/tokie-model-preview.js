@@ -257,10 +257,14 @@ async function loadCanvasPlane(source,size){
  return {T,model,imageSize:[...size],canvasTexture:texture,dispose(){geometry.dispose();material.dispose();texture.dispose();}};
 }
 function timelineRenderer({host,onChange,onError}){
- const nodes=new Map();let renderer=null,pending=0,revision=0,serial=0,frameSerial=0;
+ const nodes=new Map();
+ const planeStyle="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";
+ let renderer=null,scene=null,directKey=null,pending=0,revision=0,serial=0,frameSerial=0;
  function remove(id,node){nodes.delete(id);node.loaded?.dispose();node.canvas.width=node.canvas.height=1;node.canvas.remove();}
- function clear(){revision++;for(const [id,n] of nodes)remove(id,n);renderer?.dispose();renderer=null;}
+ function clear(){revision++;for(const [id,n] of nodes)remove(id,n);renderer?.dispose();renderer=null;scene=null;directKey=null;}
  function invalidateSurface(){
+  directKey=null;
+  renderer.canvas.hidden=true;
   for(const n of nodes.values())n.key=null;
   onChange();
  }
@@ -272,16 +276,11 @@ function timelineRenderer({host,onChange,onError}){
    if(token!==revision||nodes.get(n.id)!==n)return;
    if(!loaded){n.unsupported=true;return;}
    const {T,model,min,max}=loaded;
-   const scene=new T.Scene(),pivot=new T.Group(),centered=new T.Group();
+   const pivot=new T.Group(),centered=new T.Group();
    if(loaded.imageSize)n.imagePlane=centered;
    else{const fit=modelFit(min,max,256);centered.scale.setScalar(fit.scale);centered.position.set(...fit.offset);}
-   centered.add(model);pivot.add(centered);scene.add(pivot);
-   // Preserve the existing studio baseline for all models, even with no eligible light.
-   scene.add(new T.HemisphereLight(0xffffff,0xaaaaaa,2));
-   const light=new T.DirectionalLight(0xffffff,2);light.position.set(3,5,4);scene.add(light);
-   const cameras={orthographic:new T.OrthographicCamera(-1,1,1,-1,1,10000),perspective:new T.PerspectiveCamera(45,1,1,10000)};
-   const extraLights=new T.Group();scene.add(extraLights);
-   n.opaque=shareableModel(model,T);n.loaded=loaded;n.scene=scene;n.pivot=pivot;n.cameras=cameras;n.extraLights=extraLights;loaded=null;
+   centered.add(model);pivot.add(centered);
+   n.opaque=shareableModel(model,T);n.loaded=loaded;n.pivot=pivot;n.extraLights=new T.Group();loaded=null;
   }catch(e){if(token===revision&&nodes.get(n.id)===n){n.error=true;onError(n.id,e);}}
   finally{loaded?.dispose();n.loading=false;pending--;onChange();}})();
  }
@@ -291,18 +290,20 @@ function timelineRenderer({host,onChange,onError}){
   for(const row of rows){
    let n=nodes.get(row.id);
    if(n&&(n.file!==row.file||n.kind!==row.kind||n.url!==row.url||n.video!==row.video||n.videoSize!==row.videoSize||n.captionKey!==row.captionKey||n.source!==row.source||n.sourceKey!==row.sourceKey)){remove(row.id,n);n=null;}
-   if(!n){const canvas=document.createElement("canvas");canvas.className="tokieModelPlane";canvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";host.append(canvas);n={id:row.id,file:row.file,kind:row.kind,url:row.url,video:row.video,videoSize:row.videoSize,captionKey:row.captionKey,source:row.source,sourceKey:row.sourceKey,canvas,serial:++serial};nodes.set(row.id,n);}
-   n.canvas.style.zIndex=String(row.order);n.canvas.style.opacity=String(row.opacity);n.canvas.hidden=false;
+   if(!n){const canvas=document.createElement("canvas");canvas.className="tokieModelPlane";canvas.style.cssText=planeStyle;host.append(canvas);n={id:row.id,file:row.file,kind:row.kind,url:row.url,video:row.video,videoSize:row.videoSize,captionKey:row.captionKey,source:row.source,sourceKey:row.sourceKey,canvas,serial:++serial};nodes.set(row.id,n);}
+   n.canvas.style.zIndex=String(row.order);n.canvas.style.opacity=String(row.opacity);n.canvas.hidden=true;
    start(n,row);if(!n.loaded||n.error)continue;
    try{
     const v=timelinePose(row.pose,width,height,row.rig),lights=row.lights||[],lightKey=JSON.stringify([lights,v.position]),key=JSON.stringify([v,lights,row.kind==="video"?frame:0,row.sourceRevision??0]);
-    if(!renderer)renderer=root.TokieRendererCore.create(n.loaded.T,invalidateSurface);
-    const {pivot,canvas}=n,rig=v.camera,camera=n.cameras[rig.projection];
-    if(rig.projection==="orthographic")Object.assign(camera,{left:rig.left,right:rig.right,top:rig.top,bottom:rig.bottom});
-    else Object.assign(camera,{fov:rig.fov,aspect:rig.aspect});
-    camera.near=rig.near;camera.far=rig.far;camera.zoom=rig.zoom;
-    // ZYX camera pose has inverse Rx(-x) Ry(-y) Rz(-z), matching planar camera math.
-    camera.position.set(...rig.position);camera.rotation.set(...rig.rotation,"ZYX");camera.updateProjectionMatrix();
+    if(!renderer){
+     scene=root.TokieRendererScene.create(n.loaded.T);
+     renderer=root.TokieRendererCore.create(n.loaded.T,invalidateSurface);
+     renderer.canvas.style.cssText=planeStyle;
+     renderer.canvas.hidden=true;
+     renderer.canvas.setAttribute("aria-hidden","true");
+     host.append(renderer.canvas);
+    }
+    const {pivot}=n;
     pivot.position.set(...v.position);pivot.rotation.set(...v.rotation,"ZYX");pivot.scale.setScalar(v.scale);
     if(n.imagePlane){const [w,h]=n.loaded.projectSized?n.loaded.imageSize:imagePlaneSize(...n.loaded.imageSize,width,height);n.imagePlane.scale.set(w,h,1);}
     if(n.loaded.videoTexture)n.loaded.videoTexture.needsUpdate=true;
@@ -321,28 +322,39 @@ function timelineRenderer({host,onChange,onError}){
      }
      n.lightKey=lightKey;
     }
-    ready.push({id:row.id,order:row.order,opacity:row.opacity,opaque:n.opaque,camera:rig,lights,node:n,view:camera,v,key});
+    ready.push({id:row.id,order:row.order,opacity:row.opacity,opaque:n.opaque,camera:v.camera,lights,node:n,v,key});
    }catch(e){n.error=true;n.canvas.width=n.canvas.height=1;onError(n.id,e);}
   }
-  for(const pass of sharedModelPasses(ready)){
-   const first=pass[0],n=first.node,canvas=n.canvas,v=first.v,scene=n.scene;
+  if(!renderer)return rendered;
+  renderer.canvas.hidden=true;
+  if(!renderer.available())return rendered;
+  const passes=sharedModelPasses(ready);
+  const direct=passes.length===1;
+  if(!direct)directKey=null;
+  for(const pass of passes){
+   const first=pass[0],n=first.node,canvas=n.canvas,v=first.v;
    const signature=JSON.stringify(pass.map(r=>[r.id,r.node.serial,r.key]));
-   if(!renderer.available()){
-    for(const r of pass){r.node.canvas.hidden=true;r.node.key=null;}
-    continue;
-   }
-   for(const r of pass.slice(1)){r.node.canvas.hidden=true;r.node.key=null;}
-   if(n.key===signature){for(const r of pass)rendered.add(r.id);continue;}
-   // Every pivot is already expressed in the same world coordinates. The
-   // first scene's identical lighting applies to the whole batch.
-   const moved=[];
    try{
-    for(const r of pass.slice(1)){moved.push(r.node);scene.add(r.node.pivot);}
-    if(!renderer.render(scene,first.view,v.width,v.height)){canvas.hidden=true;n.key=null;continue;}
-    canvas.width=v.width;canvas.height=v.height;const ctx=canvas.getContext("2d");if(!ctx)throw Error("モデル描画面を作成できません。");ctx.drawImage(renderer.canvas,0,0);n.key=signature;for(const r of pass)rendered.add(r.id);
+    if(direct){
+     if(directKey!==signature&&!scene.render(renderer,pass))continue;
+     directKey=signature;
+     renderer.canvas.style.zIndex=String(first.order);
+     renderer.canvas.style.opacity=String(first.opacity);
+     renderer.canvas.hidden=false;
+    }else{
+     if(n.key!==signature){
+      if(!scene.render(renderer,pass))continue;
+      canvas.width=v.width;canvas.height=v.height;
+      const ctx=canvas.getContext("2d");if(!ctx)throw Error("モデル描画面を作成できません。");
+      ctx.drawImage(renderer.canvas,0,0);
+      n.key=signature;
+     }
+     canvas.hidden=false;
+    }
+    for(const r of pass)rendered.add(r.id);
    }catch(e){
     for(const r of pass){r.node.error=true;r.node.key=null;r.node.canvas.width=r.node.canvas.height=1;onError(r.id,e);}
-   }finally{for(const other of moved)other.scene.add(other.pivot);}
+   }
   }
   return rendered;
  }

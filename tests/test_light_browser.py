@@ -63,18 +63,43 @@ class LightBrowserTests(unittest.TestCase):
                     const row = {id: 1, kind: "canvas", source, sourceSize: [64, 64],
                         sourceRevision: 1, pose: {x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, scale: 1},
                         rig: TokieCamera.defaultItem(), order: 1, opacity: 1};
-                    let error;
+                    let error, rows = [row];
                     const timeline = TokieModelPreview.timelineRenderer({
                         host, onChange: () => {}, onError: (_, e) => {error = e;}
                     });
                     window.surfaceTest = {
                         draw() {
-                            const drawn = timeline.draw([row], 64, 64);
+                            const drawn = timeline.draw(rows, 64, 64);
                             if (error) throw error;
-                            return drawn.has(1);
+                            return rows.every(item => drawn.has(item.id));
                         },
                         pixel(x, y) {
-                            return [...host.firstChild.getContext("2d").getImageData(x, y, 1, 1).data];
+                            const rgba = new Uint8Array(4);
+                            gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+                            return [...rgba];
+                        },
+                        split() {
+                            rows = [row, {...row, id: 2, order: 2, opacity: 0.5}];
+                        },
+                        snapshots() {
+                            return [...host.children].filter(canvas => !canvas.hidden).map(canvas =>
+                                [...canvas.getContext("2d").getImageData(32, 32, 1, 1).data]);
+                        },
+                        async depth() {
+                            async function image(id, order, z, color) {
+                                const canvas = document.createElement("canvas");
+                                canvas.width = canvas.height = 8;
+                                const ctx = canvas.getContext("2d");
+                                ctx.fillStyle = color;
+                                ctx.fillRect(0, 0, 8, 8);
+                                const file = await new Promise(resolve => canvas.toBlob(resolve));
+                                return {...row, id, order, kind: "image", file,
+                                    url: URL.createObjectURL(file), pose: {...row.pose, z}};
+                            }
+                            rows = await Promise.all([
+                                image(3, 1, 20, "#ff0000"),
+                                image(4, 2, 0, "#0000ff")
+                            ]);
                         },
                         lose() {
                             return new Promise(resolve => {
@@ -95,6 +120,13 @@ class LightBrowserTests(unittest.TestCase):
                 page.evaluate("surfaceTest.restore()")
                 page.wait_for_function("surfaceTest.draw()")
                 self.assertEqual(page.evaluate("surfaceTest.pixel(32, 32)"), [17, 128, 221, 255])
+                page.evaluate("surfaceTest.split()")
+                page.wait_for_function("surfaceTest.draw()")
+                self.assertEqual(page.evaluate("surfaceTest.snapshots()"), [[17, 128, 221, 255]] * 2)
+                page.evaluate("surfaceTest.depth()")
+                page.wait_for_function("surfaceTest.draw()")
+                # The nearer red plane wins even though blue is on a higher timeline layer.
+                self.assertEqual(page.evaluate("surfaceTest.pixel(32, 32)"), [255, 0, 0, 255])
                 self.assertEqual(page.evaluate("surfaceTest.clear()"), 0)
             finally:
                 instance.close()

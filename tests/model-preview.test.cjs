@@ -134,7 +134,8 @@ test("model lights preserve the no-light baseline and share planar scope and att
  assert.ok(html.includes("TokieLightRender.modelLights(objectLightRows,c.id"));
  const renderer=fs.readFileSync(path.join(__dirname,"../engine/tokie-model-preview.js"),"utf8");
  assert.ok(renderer.includes("n.extraLights.clear()"));
- assert.ok(renderer.includes("new T.HemisphereLight(0xffffff,0xaaaaaa,2)"));
+ const scene=fs.readFileSync(path.join(__dirname,"../engine/renderer/scene.js"),"utf8");
+ assert.ok(scene.includes("new THREE.HemisphereLight(0xffffff, 0xaaaaaa, 2)"));
 });
 
 test("shared model passes keep camera, lighting, DOM ordering and transparency boundaries",()=>{
@@ -153,9 +154,6 @@ test("shared model passes keep camera, lighting, DOM ordering and transparency b
  assert.equal(shareableModel(model({isMesh:true,material}),T),true);
  for(const change of [{transparent:true},{opacity:.5},{transmission:1},{depthTest:false},{depthWrite:false},{blending:2}])assert.equal(shareableModel(model({isMesh:true,material:{...material,...change}}),T),false);
  assert.equal(shareableModel(model({isMesh:true,material},{isLight:true}),T),false);
- const renderer=fs.readFileSync(path.join(__dirname,"../engine/tokie-model-preview.js"),"utf8");
- assert.ok(renderer.includes("scene.add(r.node.pivot)"));
- assert.ok(renderer.includes("finally{for(const other of moved)other.scene.add(other.pivot);}"));
 });
 
 test("static image plane eligibility and contain fit preserve native aspect ratio",()=>{
