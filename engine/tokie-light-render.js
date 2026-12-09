@@ -98,6 +98,25 @@ function atPoint(row,point){
 function objectLight(rows,id,point){
  let out=[0,0,0];for(const row of rows.slice(0,16)){if(!affects(row.item,id))continue;const v=atPoint(row,point);out=out.map((a,i)=>1-(1-a)*(1-v[i]));}return out;
 }
-return Object.freeze({draw,drawOne,strength,axis,direction3,affects,atPoint,objectLight});
+// Pick a single dominant shadow-casting light for a bounded silhouette approximation.
+function shadowFor(rows,id,point){
+ let best=null;
+ for(const row of rows.slice(0,16)){
+  const p=row.item.props,type=row.item.lightType;
+  if(!p.shadows||!p.enabled||!affects(row.item,id)||!["point","spot","directional","area"].includes(type))continue;
+  const alpha=Math.max(...atPoint(row,point))*p.shadowStrength/100;
+  if(alpha<=1e-6||best&&alpha<=best.alpha)continue;
+  const d=type==="directional"?direction3(p):[point.x-p.x,point.y-p.y,point.z-p.z];
+  const len=Math.hypot(...d),k=len>1e-6?p.shadowDistance/len:0;
+  best={x:d[0]*k,y:d[1]*k,blur:p.shadowSoftness,alpha:clamp(alpha,0,1)};
+ }
+ return best;
+}
+function localShadow(shadow,rotation,scale){
+ if(!shadow)return null;
+ const r=rotation*radians,k=Math.max(.01,scale/100),c=Math.cos(r),s=Math.sin(r);
+ return {x:(shadow.x*c+shadow.y*s)/k,y:(-shadow.x*s+shadow.y*c)/k,blur:shadow.blur/k,alpha:shadow.alpha};
+}
+return Object.freeze({draw,drawOne,strength,axis,direction3,affects,atPoint,objectLight,shadowFor,localShadow});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;
