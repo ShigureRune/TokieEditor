@@ -623,7 +623,7 @@ const particleGroup=document.createElement("details");particleGroup.className="i
 const particleLabels={count:"粒子数",speed:"落下速度 px/s（負で上昇）",wind:"風 px/s",size:"サイズ px",opacity:"粒子の不透明度 %",turbulence:"揺らぎ px",seed:"乱数シード",density:"霧の濃さ %",softness:"柔らかさ %",spread:"拡散幅 px",sourceX:"発生源 X %",sourceY:"発生源 Y %",lifetime:"寿命 秒",spin:"回転速度 °/s",flutter:"ひらひら %",glow:"発光 %",blinkHz:"点滅 Hz",roam:"移動範囲 px",loop:"ループ（0=単発 / 1=連続）",gravity:"重力 px/s²（負で上昇）",depth:"Z方向の飛散 px",crackTime:"ヒビ先行時間 %",shape:"破片形状（0=不規則 / 1=直角）",sourceWidth:"粒子化範囲の幅 px",sourceHeight:"粒子化範囲の高さ px",direction:"進行方向（0=上から / 1=下から / 2=左から / 3=右から / 4=ランダム）",stagger:"発生時間差 %",flameHeight:"炎の高さ px",flameIntensity:"炎の強さ %",emberAmount:"火の粉の割合 %",applyBelow:"適用範囲（1=下位全体 / 0=演出のみ）"};
 particleGroup.innerHTML='<summary>エフェクト詳細設定</summary><div class="ipGrid"><label class="ipField ipWide">種類<select id="particleType">'+[["環境","environment"],["演出","effect"],["砕け散り","shatter"],["粒子化","dissolve"],["旧互換","legacy"]].map(([label,category])=>'<optgroup label="'+label+'">'+Object.entries(EnvironmentParticles.names).filter(([k])=>EnvironmentParticles.particleCategory(k)===category).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join("")+'</optgroup>').join("")+'</select></label>'+Object.entries(EnvironmentParticles.allLimits).map(([k,[lo,hi,step]])=>'<label class="ipField">'+particleLabels[k]+'<input type="number" id="particle_'+k+'" min="'+lo+'" max="'+hi+'" step="'+step+'"></label>').join("")+'<label class="ipField">色<input type="color" id="particleColor"></label><label class="ipField" id="particleFlameRow">炎の色<input type="color" id="particleFlameColor"></label><button type="button" id="particleApply" class="ipWide">エフェクト設定を適用</button><button type="button" id="particleReset" class="ipWide">プリセットに戻す</button><div id="particleStatus" class="ipHint ipWide"></div></div>';effectGroup.after(particleGroup);
 const lightGroup=document.createElement("details");lightGroup.className="ipGroup";lightGroup.open=true;lightGroup.hidden=true;
-lightGroup.innerHTML='<summary>光源設定</summary><div class="ipGrid"><label class="ipField ipWide">光源タイプ<select id="lightType"></select></label><div id="lightFields" class="ipGrid ipWide"></div><button id="lightApply" type="button" class="ipWide">光源設定を適用</button><label class="ipField">キー対象<select id="lightKeyField"></select></label><label class="ipField">補間<select id="lightKeyEase"><option value="linear">直線</option><option value="smooth">滑らか</option><option value="hold">保持</option></select></label><button id="lightKeyAdd" type="button" class="ipWide">◆ 現在位置にキー追加（上の入力値）</button><label class="ipField ipWide">登録済みキー<select id="lightKeyList"></select></label><button id="lightKeyDelete" type="button">選択キー削除</button><button id="lightKeyLoad" type="button">現在の評価値を入力欄へ</button><div id="lightStatus" class="ipHint ipWide" role="status">画面合成 / 個別照射（中心点の3D距離・最大16光源・64素材／落ち影は個別照射のみ）</div></div>';particleGroup.after(lightGroup);
+lightGroup.innerHTML='<summary>光源設定</summary><div class="ipGrid"><label class="ipField ipWide">光源タイプ<select id="lightType"></select></label><div id="lightFields" class="ipGrid ipWide"></div><button id="lightApply" type="button" class="ipWide">光源設定を適用</button><label class="ipField">キー対象<select id="lightKeyField"></select></label><label class="ipField">補間<select id="lightKeyEase"><option value="linear">直線</option><option value="smooth">滑らか</option><option value="hold">保持</option></select></label><button id="lightKeyAdd" type="button" class="ipWide">◆ 現在位置にキー追加（上の入力値）</button><label class="ipField ipWide">登録済みキー<select id="lightKeyList"></select></label><button id="lightKeyDelete" type="button">選択キー削除</button><button id="lightKeyLoad" type="button">現在の評価値を入力欄へ</button><div id="lightStatus" class="ipHint ipWide" role="status">自身より下位のレイヤーのみ照射（中心点近似・最大16光源・64素材／落ち影は個別照射のみ）</div></div>';particleGroup.after(lightGroup);
 for(const [type,label] of Object.entries(TokieLights.types))by("lightType").append(new Option(label,type));
 function lightSettings(c){return TokieLights.create(c.light.lightType,c.light.props,c.light.keys||[]);}
 function lightControls(item){
@@ -631,7 +631,7 @@ function lightControls(item){
  for(const [key,rule] of Object.entries(TokieLights.schema(item.lightType))){
   const label=document.createElement("label");label.className="ipField";label.textContent=rule.label;
   const input=document.createElement(rule.kind==="select"?"select":"input");input.dataset.lightProp=key;
-  if(rule.kind==="select"){for(const v of rule.values)input.append(new Option(({single:"単色",multi:"多色",rainbow:"虹色",scene:"画面全体（従来）",items:"全映像アイテム（3D距離）",selected:"指定IDのみ（3D距離）"})[v]||v,v));}
+  if(rule.kind==="select"){for(const v of rule.values)input.append(new Option(({single:"単色",multi:"多色",rainbow:"虹色",scene:"下位素材（画面位置・近似）",items:"下位素材（3D距離）",selected:"下位素材の指定ID（3D距離）"})[v]||v,v));}
   else{input.type=rule.kind==="boolean"?"checkbox":rule.kind==="ids"?"text":rule.kind;if(rule.kind==="ids")input.placeholder="例: 3, 7, 12";if(rule.kind==="number"){input.min=rule.min;input.max=rule.max;input.step=rule.step;}}
   if(rule.kind==="boolean")input.checked=item.props[key];else input.value=String(item.props[key]);
   label.append(input);host.append(label);
@@ -639,7 +639,7 @@ function lightControls(item){
  const mode=host.querySelector('[data-light-prop="targetMode"]'),ids=host.querySelector('[data-light-prop="targetIds"]');const toggle=()=>{ids.parentElement.hidden=mode.value!=="selected";};mode.onchange=toggle;toggle();
 }
 function lightDraft(type){const values={};for(const input of by("lightFields").querySelectorAll("[data-light-prop]")){const rule=TokieLights.schema(type)[input.dataset.lightProp];if(rule)values[input.dataset.lightProp]=rule.kind==="boolean"?input.checked:rule.kind==="number"?(input.value.trim()===""?NaN:Number(input.value)):input.value;}return TokieLights.create(type,values);}
-function lightRefresh(c){lightGroup.hidden=c.kind!=="light";if(!lightGroup.hidden){lightControls(lightSettings(c));lightKeyControls(c);by("lightStatus").textContent="画面合成 / 個別照射（中心点の3D距離・最大16光源・64素材／落ち影は個別照射のみ）";}}
+function lightRefresh(c){lightGroup.hidden=c.kind!=="light";if(!lightGroup.hidden){lightControls(lightSettings(c));lightKeyControls(c);by("lightStatus").textContent="自身より下位のレイヤーのみ照射（中心点近似・最大16光源・64素材／落ち影は個別照射のみ）";}}
 by("lightType").onchange=()=>{const c=find();if(c?.kind!=="light")return;try{lightControls(TokieLights.switchType(lightSettings(c),by("lightType").value));lightKeyControls(c);}catch(e){by("lightStatus").textContent=e.message;}};
 by("lightApply").onclick=()=>{const c=find();if(c?.kind!=="light"||layerClipLocked(c)||groupSelection.size>1)return;try{const draft=lightDraft(by("lightType").value),next=TokieLights.create(draft.lightType,draft.props,TokieLights.switchType(lightSettings(c),draft.lightType).keys||[]),old=TokieLights.types[c.light.lightType],before=beginNormalHistory();stopClock();c.light=next;if(c.text===old)c.text=TokieLights.types[next.lightType];if(c.name===old)c.name=TokieLights.types[next.lightType];finishNormalHistory(before,"光源設定変更");render();show();by("lightStatus").textContent="光源設定を適用しました";}catch(e){by("lightStatus").textContent=e.message;}};
 function lightKeyControls(c){
@@ -1254,19 +1254,19 @@ function applyLowerLayerScopes(active,scopes,visual){
 }
 
 // Scene overlay plus alpha-preserving, center-sampled per-object lighting.
-let lightCanvas=null,lightDrawKey=null,objectLightRows=[],objectLightTargets=new Set(),objectLightDefs=null;
+let objectLightRows=[],objectLightTargets=new Set(),objectLightDefs=null;
 const objectLightFilters=new Map(),lightNS="http://www.w3.org/2000/svg";
 function resetObjectLights(){
  objectLightRows=[];objectLightTargets.clear();objectLightFilters.clear();objectLightDefs?.remove();objectLightDefs=null;
 }
 function prepareObjectLights(rows,active){
- objectLightRows=rows.filter(v=>v.item.props.targetMode!=="scene");
- objectLightTargets=new Set(active.filter(c=>["image","video","text","psd"].includes(c.kind)&&!readLayerSettings(c.layer).hidden&&(c.material||objectLightRows.some(v=>TokieLightRender.affects(v.item,c.id)))).slice(0,64).map(c=>c.id));
+ objectLightRows=rows;
+ objectLightTargets=new Set(active.filter(c=>["image","video","text","psd","particle"].includes(c.kind)&&!readLayerSettings(c.layer).hidden&&(c.material||objectLightRows.some(v=>TokieLightRender.affectsRow(v,c.id,c.layer)))).slice(0,64).map(c=>c.id));
  for(const [id,f] of objectLightFilters)if(!objectLightTargets.has(id)){f.filter.remove();objectLightFilters.delete(id);}
 }
 function applyObjectLight(el,c,look){
  if(!objectLightTargets.has(c.id))return;
- const rgb=TokieLightRender.objectLight(objectLightRows,c.id,{x:look.x,y:look.y,z:evaluated(c,"z")});
+ const rgb=TokieLightRender.objectLight(objectLightRows,c.id,{x:look.x,y:look.y,z:evaluated(c,"z")},c.layer);
  if(!c.material&&!rgb.some(v=>v>1e-6))return;
  const response=TokieMaterials.appearance(c.material,rgb);
  if(!objectLightDefs){
@@ -1289,7 +1289,7 @@ function applyMaterialExtras(el,c,look){
  const p=c.material,unit=100/projectWidth;
  if(p.castShadow&&p.receiveLight){
   const point={x:look.x,y:look.y,z:evaluated(c,"z")};
-  const shadow=TokieLightRender.localShadow(TokieLightRender.shadowFor(objectLightRows,c.id,point),look.rotation,look.scale);
+  const shadow=TokieLightRender.localShadow(TokieLightRender.shadowFor(objectLightRows,c.id,point,c.layer),look.rotation,look.scale);
   if(shadow){const base=el.style.filter;el.style.filter=(base&&base!=="none"?base+" ":"")+"drop-shadow("+(shadow.x*unit)+"cqw "+(shadow.y*unit)+"cqw "+(shadow.blur*unit)+"cqw rgba(0,0,0,"+shadow.alpha+"))";}
  }
  const mirror=TokieMaterials.reflection(p);
@@ -1300,15 +1300,9 @@ function drawLights(active){
   const time=Math.max(0,position-c.start)+(c.offset||0),local=position-c.start,item=TokieLights.sample(lightSettings(c),time);
   const fade=Math.min(1,c.fadeIn>0?local/c.fadeIn:1,c.fadeOut>0?(c.length-local)/c.fadeOut:1);
   item.props.intensity*=Math.max(0,fade);
-  return {item,time:item.lightType==="mirrorBall"?time:0};
+  return {item,layer:c.layer,time:item.lightType==="mirrorBall"?time:0};
  }).filter(v=>v.item.props.enabled&&v.item.props.intensity>0).slice(0,16);
- prepareObjectLights(lights,active);const sceneLights=lights.filter(v=>v.item.props.targetMode==="scene");
- if(!sceneLights.length){if(lightCanvas){disposePreviewCanvas(lightCanvas);lightCanvas=null;}lightDrawKey=null;return;}
- if(!lightCanvas){lightCanvas=document.createElement("canvas");lightCanvas.id="lightPreviewPlane";lightCanvas.setAttribute("aria-hidden","true");lightCanvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:2147483647;mix-blend-mode:screen";overlay.append(lightCanvas);}
- const ratio=Math.min(1,960/Math.max(projectWidth,projectHeight)),w=Math.max(1,Math.round(projectWidth*ratio)),h=Math.max(1,Math.round(projectHeight*ratio));
- if(lightCanvas.width!==w||lightCanvas.height!==h){lightCanvas.width=w;lightCanvas.height=h;lightDrawKey=null;}
- const key=JSON.stringify([projectWidth,projectHeight,sceneLights]);
- if(key!==lightDrawKey){const ctx=lightCanvas.getContext("2d");if(ctx){TokieLightRender.draw(ctx,sceneLights,w,h,projectWidth);lightDrawKey=key;}}
+ prepareObjectLights(lights,active);
 }
 const particleNodes=new Map();
 function drawParticles(active,order){
@@ -1836,7 +1830,7 @@ function reportYm(){
 }
 function releaseAll(){
  timelineMarkers.length=0;layerSettings.clear();
- if(lightCanvas){disposePreviewCanvas(lightCanvas);lightCanvas=null;}lightDrawKey=null;resetObjectLights();
+ resetObjectLights();
  projectCamera=TokieCamera.defaultFrame();cameraKeys=[];cameraView=TokieCamera.defaultView();cameraEffects=[];refreshProjectCamera();
  wsAssetSelected=null;wsAssetPage=0;wsAssetCache="";pauseResult=null;pauseManual=[];groupSelection.clear();groupFocus=null;groupClipboard=null;resetAudio();resetExtraMedia();for(const el of textNodes.values())el.remove();textNodes.clear();for(const node of attachedBurnNodes.values())node.plane.remove();attachedBurnNodes.clear();for(const node of particleNodes.values())disposePreviewCanvas(node.canvas);particleNodes.clear();psdGeneration++;for(const node of portraitNodes.values())disposePreviewCanvas(node.canvas);portraitNodes.clear();for(const node of psdNodes.values())disposePreviewCanvas(node.canvas);psdNodes.clear();psdSelection=null;stopClock();pvideo.pause();pvideo.removeAttribute("src");pvideo.load();pimage.removeAttribute("src");activeAsset=null;activeClip=null;
  for(const a of assets.values())if(a.url)URL.revokeObjectURL(a.url);
