@@ -31,7 +31,7 @@
       camera.updateProjectionMatrix();
 
       // Use studio lights only as a fallback; otherwise they flatten scoped timeline lighting.
-      const hasTimelineLights=pass.some(row=>row.lights?.length);
+      const hasTimelineLights=pass.some(row=>row.hasTimelineLights);
       fill.visible = key.visible = !first.pbr&&!hasTimelineLights;
       objects.add(first.node.extraLights);
       for (const {node} of pass) objects.add(node.pivot);
