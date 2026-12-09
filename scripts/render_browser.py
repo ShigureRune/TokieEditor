@@ -11,7 +11,7 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit, unquote
 from render_project import load_project, plan, f
-from render_options import codec_options, range_options, frame_range, add_cli_options
+from render_options import codec_options, range_options, frame_range, add_cli_options, validate_camera_fields
 
 ROOT=Path(__file__).resolve().parent.parent
 ORIGIN="http://127.0.0.1:8765"
@@ -115,6 +115,7 @@ def render(doc,media,output,fps=None,ag_psd=None,executable=None,quality="standa
     output=output.resolve()
     if output.exists() or output.suffix.lower() not in (".mp4",".webm"):raise ValueError("choose a new MP4/WebM output")
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):raise ValueError("FFmpeg/ffprobe required")
+    validate_camera_fields(doc)
     paths=media_paths(doc,media)
     with tempfile.TemporaryDirectory(prefix="tokie-browser-",dir=output.parent) as tmp:
         directory=Path(tmp)

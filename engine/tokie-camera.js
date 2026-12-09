@@ -1,4 +1,4 @@
-/* Static camera bake for compatible planar scenes; no independent camera object. */
+/* Camera helpers: static bake, independent framing, keyframes and planar perspective. */
 const TokieCamera=(()=>{
 "use strict";
 const limits=Object.freeze({x:[-3840,3840],y:[-2160,2160],z:[-1000,1000],roll:[-180,180]});
@@ -40,12 +40,16 @@ function keyframes(rows){
  let prev=-1;return rows.map(k=>{if(!k||typeof k!=="object"||Array.isArray(k)||Object.keys(k).length!==3||Object.keys(k).some(x=>!["time","frame","ease"].includes(x))||!keyEasings.includes(k.ease))throw Error("キーフレーム形式が不正です。");const time=checked(k.time,"時間",[0,14400]);if(time<=prev)throw Error("時間は重複なしの昇順です。");prev=time;return {time,frame:frame(k.frame),ease:k.ease};});
 }
 function sample(base,keys,time){
+ if(!Number.isFinite(time))throw Error("カメラ評価時刻が不正です。");
  if(!keys.length)return frame(base);
  if(time<=keys[0].time)return frame(keys[0].frame);
  if(time>=keys.at(-1).time)return frame(keys.at(-1).frame);
- const i=keys.findIndex(k=>k.time>time),a=keys[i-1],b=keys[i];let u=(time-a.time)/(b.time-a.time);
- if(a.ease==="hold")u=0;else if(a.ease==="smooth")u=u*u*(3-2*u);
- return Object.fromEntries(Object.keys(frameLimits).map(k=>[k,a.frame[k]+(b.frame[k]-a.frame[k])*u]));
+ let lo=0,hi=keys.length-1;
+ while(hi-lo>1){const mid=(lo+hi)>>>1;if(keys[mid].time<=time)lo=mid;else hi=mid;}
+ const a=keys[lo],b=keys[hi];if(time===a.time||a.ease==="hold")return frame(a.frame);
+ let u=Math.max(0,Math.min(1,(time-a.time)/(b.time-a.time)));
+ if(a.ease==="smooth")u=u*u*(3-2*u);
+ return Object.fromEntries(Object.keys(frameLimits).map(k=>{const [min,max]=frameLimits[k];return [k,Math.max(min,Math.min(max,a.frame[k]+(b.frame[k]-a.frame[k])*u))];}));
 }
 function putKey(rows,key){const next=keyframes([key])[0];return keyframes([...keyframes(rows).filter(k=>k.time!==next.time),next].sort((a,b)=>a.time-b.time));}
 function defaultView(){return {enabled:false,yaw:0,pitch:0,fov:30};}

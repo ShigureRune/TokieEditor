@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.34.4 — 3D View & FOV**
+**v0.34.5 — 3D Engine Stabilization**
 
 時間を描き、映像を創る。
 
@@ -36,6 +36,10 @@ Linux のゆっくり音声は公式 Linux SDK の共有ライブラリを引数
 ```
 
 手元でビルドする場合は Python 3.9 以上を用意し、`python -m pip install pyinstaller -r scripts/requirements-desktop.txt` の後にリポジトリのルートで `pyinstaller --clean tokieeditor.spec` を実行します。Windows 用 `.exe` は Windows 上、Linux 用実行ファイルは Linux 上でビルドします。
+
+## v0.34.5: 3D Engine Stabilization
+
+画面カメラのキーフレーム探索を二分探索（最大128件）へ変更。キー時刻の値をそのまま返し、補間値を定義範囲に保ち、非有限時刻を拒否。合成ステージ自身を幅単位(cqw)の基準とし、縦横画面や出力サイズでの投影・字幕サイズの基準を統一。カメラ設定の変更時のみCSS transformを書き込み。Chromium CLI・ローカル書き出し受付でもcamera/cameraKeys/cameraViewの項目・数値範囲・昇順・補間・件数を先に検証し、従来FFmpegでは明示拒否。音声投影ではカメラ設定を取り除くが元ドキュメントは保持。回帰テストを拡充。新しい保存項目はなし。実機・Chromium画素比較、3Dモデル、自由XYZ視点、厳密な深度・近面処理、視点キーフレーム・カメラUndoは未対応または未検証。Releaseタグなし。
 
 ## v0.34.4: 3D View & FOV（試験版）
 

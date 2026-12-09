@@ -17,6 +17,24 @@ class JobsTests(unittest.TestCase):
         for name in ("../a.png","CON.png","a/b.png","a:foo"):
             x=fixture();x["project"]["assets"][0]["name"]=name
             with self.assertRaises(ValueError):j.validate(x)
+    def test_camera_preflight(self):
+        x=fixture()
+        frame={"x":0,"y":0,"zoom":100,"roll":0}
+        x["project"].update(camera=frame,cameraKeys=[{"time":0,"frame":frame,"ease":"hold"}],
+                            cameraView={"enabled":True,"yaw":10,"pitch":0,"fov":60})
+        with self.assertRaisesRegex(ValueError,"Chromium"):j.validate(x)
+        x["backend"]="browser"
+        self.assertEqual(j.validate(x)[1],10)
+        for field,bad in (
+            ("camera",None),("camera",{**frame,"zoom":True}),("camera",{**frame,"x":float("nan")}),
+            ("cameraKeys",[{"time":1,"frame":frame,"ease":"linear"}]*2),
+            ("cameraKeys",[{"time":i,"frame":frame,"ease":"linear"} for i in range(129)]),
+            ("cameraKeys",[{"time":0,"frame":frame,"ease":"invalid"}]),
+            ("cameraView",{"enabled":1,"yaw":0,"pitch":0,"fov":45}),
+            ("cameraView",{"enabled":True,"yaw":31,"pitch":0,"fov":45}),
+        ):
+            copy={**x,"project":{**x["project"],field:bad}}
+            with self.subTest(field=field),self.assertRaises(ValueError):j.validate(copy)
     def test_upload_and_cancel(self):
         manager=j.JobManager()
         with patch.object(j.shutil,"which",return_value="/fake"):

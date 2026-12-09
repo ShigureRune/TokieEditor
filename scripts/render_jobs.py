@@ -11,7 +11,7 @@ import sys
 import tempfile
 import threading
 from pathlib import Path
-from render_options import codec_options, frame_range
+from render_options import codec_options, frame_range, CAMERA_FIELDS, validate_camera_fields
 
 MAX_MEDIA=512*1024*1024
 MAX_FILE=256*1024*1024
@@ -23,7 +23,8 @@ def validate(payload):
     doc=payload["project"]
     if not isinstance(doc,dict) or doc.get("schema")!="tokie-project/1":raise ValueError("invalid project")
     if payload["backend"] not in ("ffmpeg","browser") or payload["format"] not in ("mp4","webm"):raise ValueError("invalid output")
-    if ("camera" in doc or "cameraKeys" in doc or "cameraView" in doc) and payload["backend"]!="browser":raise ValueError("independent camera requires Chromium browser renderer")
+    validate_camera_fields(doc)
+    if any(key in doc for key in CAMERA_FIELDS) and payload["backend"]!="browser":raise ValueError("independent camera requires Chromium browser renderer")
     rate=payload["fps"]
     if type(rate) not in (int,float) or not math.isfinite(rate) or not 1<=rate<=120:raise ValueError("invalid FPS")
     w,h=doc.get("width"),doc.get("height")
