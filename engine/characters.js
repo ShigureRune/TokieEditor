@@ -49,6 +49,7 @@ const fields=Object.freeze([
  ["wrap","自動折返し","checkbox",false],["maxWidth","最大字幕幅","number",1600,1,16384],
  ["lineHeight","行間 %","number",100,10,500],["letterSpacing","文字間 px","number",0,-1000,1000],...captionFields
 ].map(Object.freeze));
+function searchProfiles(list,query){const q=String(query||"").trim().toLocaleLowerCase("ja");return [...list].filter(p=>!q||[p.name,p.group,p.provider,p.voiceId].some(v=>String(v).toLocaleLowerCase("ja").includes(q))).sort((a,b)=>a.group.localeCompare(b.group,"ja")||a.name.localeCompare(b.name,"ja"));}
 function validId(id){return typeof id==="string"&&/^char-[a-f0-9]{32}$/.test(id);}
 function defaults(id){if(!validId(id))throw Error("キャラクターID不正");return {id,...Object.fromEntries(fields.map(([k,l,t,v])=>[k,v]))};}
 function normalize(p){
@@ -74,6 +75,6 @@ function decode(doc){
 function encode(list){return {schema,characters:decode({schema,characters:list})};}
 function layers(p,current){const audio=p.audioLayer<0?current:p.audioLayer,caption=p.captionLayer<0?audio+1:p.captionLayer;if(!Number.isInteger(audio)||audio<0||audio>511||(p.caption&&(caption>511||caption===audio)))throw Error("音声・字幕レイヤーを確認してください");return {audio,caption};}
 function subtitle(p){return {font:p.font,fontSize:p.fontSize,color:p.textColor,strokeColor:p.strokeColor,strokeWidth:p.strokeWidth,bold:p.bold,x:p.x,y:p.y,wrap:p.wrap,maxWidth:p.maxWidth,lineHeight:p.lineHeight??100,letterSpacing:p.letterSpacing??0};}
-return Object.freeze({schema,storageKey,fields,validId,defaults,normalize,decode,encode,layers,subtitle,captionFields,captionStyle,decoration,captionPresets,presetStyle,fitSize});
+return Object.freeze({schema,storageKey,fields,searchProfiles,validId,defaults,normalize,decode,encode,layers,subtitle,captionFields,captionStyle,decoration,captionPresets,presetStyle,fitSize});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieCharacters;
