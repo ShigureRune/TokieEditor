@@ -106,4 +106,68 @@ class LightBrowserTests(unittest.TestCase):
                 self.assertGreater(red(frame,80,45),180)
                 self.assertGreater(red(frame,120,45),180)
 
+    def test_camera_projection_switch_and_z_scale(self):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        from PIL import Image,ImageDraw
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            img=Image.new("RGBA",(160,90),(0,0,0,0))
+            ImageDraw.Draw(img).rectangle((70,35,89,54),fill=(240,240,240,255))
+            img.save(root/"tile.png")
+
+            def item(i,kind,layer,start,length,props,**extra):
+                return dict(id=i,kind=kind,text=kind,name=kind,
+                    asset=1 if kind=="image" else None,start=start,length=length,
+                    layer=layer,offset=0,fadeIn=0,fadeOut=0,
+                    props={"visible":True,**props},animation={},effects={},**extra)
+
+            rig=dict(x=0,y=0,z=200,rotationX=0,rotationY=0,rotationZ=0,
+                zoom=100,fov=45)
+            doc={"schema":"tokie-project/1","name":"Projection smoke",
+                "width":160,"height":90,"fps":4,"layerCount":3,"position":0,
+                "assets":[{"id":1,"kind":"image","name":"tile.png","duration":.75}],
+                "items":[
+                    item(2,"image",0,0,.75,{"x":-40,"z":0}),
+                    item(3,"image",1,0,.75,{"x":40,"z":100}),
+                    item(4,"camera",2,0,.25,{},cameraItem={**rig,"projection":"orthographic"}),
+                    item(5,"camera",2,.25,.25,{},cameraItem={**rig,"projection":"perspective"}),
+                    item(6,"camera",2,.5,.25,{},cameraItem={**rig,"projection":"orthographic"})
+                ]}
+            original=copy.deepcopy(doc)
+            project=browser.audio_project(doc,root,root,4)
+            path=browser.capture(doc,browser.media_paths(doc,root),project,root)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),
+                "-f","rawvideo","-pix_fmt","rgb24","-"])
+            frame_size=160*90*3
+            self.assertEqual(len(raw),3*frame_size)
+
+            def bounds(frame,left,right):
+                points=[(x,y) for y in range(90) for x in range(left,right)
+                    if raw[frame*frame_size+(y*160+x)*3]>160]
+                self.assertTrue(points,"projected tile must remain visible")
+                xs,ys=zip(*points)
+                return min(xs),min(ys),max(xs),max(ys)
+
+            def size(b):
+                return b[2]-b[0]+1,b[3]-b[1]+1
+
+            ortho=[bounds(0,0,80),bounds(0,80,160)]
+            perspective=[bounds(1,0,80),bounds(1,80,160)]
+            restored=[bounds(2,0,80),bounds(2,80,160)]
+            for b in ortho:
+                for dimension in size(b):
+                    self.assertLessEqual(abs(dimension-20),2)
+            for a,b in zip(ortho,restored):
+                self.assertTrue(all(abs(x-y)<=1 for x,y in zip(a,b)))
+            # At 45 degrees vertical FOV the focal length is about 109 px.
+            # The tiles lie 200 and 100 units from the perspective camera.
+            for dimension in size(perspective[0]):
+                self.assertLessEqual(abs(dimension-11),2)
+            for dimension in size(perspective[1]):
+                self.assertLessEqual(abs(dimension-22),2)
+            self.assertEqual(doc,original)
+
 if __name__=="__main__":unittest.main()
