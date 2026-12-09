@@ -117,7 +117,7 @@ function effectLanes(rows){
  for(const v of ordered){let lane=ends.findIndex(end=>end<=v.start);if(lane<0)lane=ends.length;ends[lane]=v.end;out.push({...v,lane});}
  return out;
 }
-// Unified camera foundation. Editor coordinates: +X right, +Y down, +Z towards viewer.
+// Unified camera foundation. Unified world coordinates: +X right, +Y up, +Z towards viewer.
 // The existing renderer remains unchanged until normal camera items and legacy migration are integrated.
 function fixedCamera(width,height){
  if(![width,height].every(n=>Number.isFinite(n)&&n>0))throw Error("画面サイズが不正です。");
@@ -130,12 +130,12 @@ function finitePoint(p){
 }
 function fixedProjectPoint(point,width,height){
  const c=fixedCamera(width,height),p=finitePoint(point),distance=c.z-p.z;
- return {x:width/2+p.x,y:height/2+p.y,distance,visible:distance>=c.near&&distance<=c.far&&Math.abs(p.x)<=width/2&&Math.abs(p.y)<=height/2};
+ return {x:width/2+p.x,y:height/2-p.y,distance,visible:distance>=c.near&&distance<=c.far&&Math.abs(p.x)<=width/2&&Math.abs(p.y)<=height/2};
 }
-// Reflect the Y coordinate when crossing into a Y-up renderer; no X/Z reversal.
-function toYUp(point){const p=finitePoint(point);return {x:p.x,y:-p.y||0,z:p.z};}
+// Legacy Y-down / CSS boundary only. Unified world and Three.js both use Y-up.
+function reflectY(point){const p=finitePoint(point);return {x:p.x,y:-p.y||0,z:p.z};}
 // For the same Euler multiplication order, reflection reverses X and Z axial rotations.
-function toYUpRotation(rotation){
+function reflectYRotation(rotation){
  const r=finitePoint(rotation);return {x:-r.x||0,y:r.y,z:-r.z||0};
 }
 // Return eligible cameras only; overlapping-camera priority is intentionally not chosen yet.
@@ -145,6 +145,6 @@ function scopedCameraCandidates(items,targetLayer,time,isHidden=()=>false){
   Number.isFinite(c.start)&&Number.isFinite(c.length)&&c.length>0&&time>=c.start&&time<c.start+c.length&&
   c.props?.visible!==false&&!isHidden(c.layer));
 }
-return Object.freeze({fixedCamera,fixedProjectPoint,toYUp,toYUpRotation,scopedCameraCandidates,effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
+return Object.freeze({fixedCamera,fixedProjectPoint,legacyToWorld:reflectY,worldToLegacy:reflectY,legacyRotationToWorld:reflectYRotation,worldRotationToLegacy:reflectYRotation,scopedCameraCandidates,effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieCamera;
