@@ -102,7 +102,7 @@ function effectOffset(v,time){
  if(v.type==="quake"){x=.65*x+.35*Math.sin(angle);y=.65*y+.35*Math.cos(angle);}
  if(v.type==="pulse"){x=y=roll=0;zoom=(1-Math.cos(angle))/2;}
  if(v.type==="sway"){x=Math.sin(angle);y=Math.sin(angle*.5);roll=Math.sin(angle);zoom=0;}
- return {x:x*v.x*gain,y:y*v.y*gain,roll:roll*v.roll*gain,zoom:zoom*v.zoom*gain};
+ return {x:x*v.x*gain||0,y:y*v.y*gain||0,roll:roll*v.roll*gain||0,zoom:zoom*v.zoom*gain||0};
 }
 function compositeEffects(base,rows,time){
  const v=frame(base);if(!Number.isFinite(time))throw Error("カメラ評価時刻が不正です。");
@@ -110,6 +110,13 @@ function compositeEffects(base,rows,time){
  for(const [k,[min,max]] of Object.entries(frameLimits))v[k]=Math.max(min,Math.min(max,v[k]));
  return v;
 }
-return Object.freeze({limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
+// Assign overlapping intervals to separate rows without changing effect order or data.
+function effectLanes(rows){
+ const ordered=effects(rows).map((v,index)=>({index,start:v.start,end:v.start+v.duration})).sort((a,b)=>a.start-b.start||a.index-b.index);
+ const ends=[],out=[];
+ for(const v of ordered){let lane=ends.findIndex(end=>end<=v.start);if(lane<0)lane=ends.length;ends[lane]=v.end;out.push({...v,lane});}
+ return out;
+}
+return Object.freeze({effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieCamera;

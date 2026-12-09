@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.34.6 — Camera Effects Engine**
+**v0.34.7 — Camera Timeline Lanes**
 
 時間を描き、映像を創る。
 
@@ -36,6 +36,10 @@ Linux のゆっくり音声は公式 Linux SDK の共有ライブラリを引数
 ```
 
 手元でビルドする場合は Python 3.9 以上を用意し、`python -m pip install pyinstaller -r scripts/requirements-desktop.txt` の後にリポジトリのルートで `pyinstaller --clean tokieeditor.spec` を実行します。Windows 用 `.exe` は Windows 上、Linux 用実行ファイルは Linux 上でビルドします。
+
+## v0.34.7: Camera Timeline Lanes
+
+通常の時描プロジェクトで時間ルーラー直下に「カメラ」「カメラFX」を追加。キーはダイヤ、エフェクトは開始/長さに対応する区間バー、無効は薄い破線。重複区間は最初の空き段へ並べ、素材レイヤーの番号・ロック・並びは変更しない。ラベルで管理画面、キー/バーをクリックまたはタップすると該当設定を選択、空白はシーク。ズーム時は位置/幅を再計算し、キー/エフェクトの管理画面からの変更に追従。タイムライン表示範囲にはカメラ設定時刻を含めるが、映像の長さは従来通り素材で決まる。直接ドラッグ・伸縮、カメラUndo、実機確認は未対応。保存形式変更なし。v0.34.6のゼロ振幅時に負のゼロが出るCI失敗を修正。Releaseタグなし。
 
 ## v0.34.6: Camera Effects Engine
 

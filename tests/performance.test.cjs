@@ -78,8 +78,8 @@ test("timeline zoom geometry preserves existing clip nodes and labels",()=>{
 test("zoom uses existing nodes with safe fallback and retains structural rendering",()=>{
  const src=html.slice(html.indexOf("function zoomTimeline("),html.indexOf("function render(){",html.indexOf("function zoomTimeline(")));
  const entries=[{el:{},clip:{}},{el:{},clip:{}}];let resized=[],renders=0,rulers=0,heads=0;
- const factory=new Function("timelineRuler","dragging","scrub","timelineEntries","render","updateTimelineRuler","timelineGeometry","sizeTimelineClip","updateHead",src+";return zoomTimeline;");
- const zoom=(connected,dragging,scrub)=>factory({isConnected:connected},dragging,scrub,entries,()=>renders++,()=>rulers++,()=>({}),(...x)=>resized.push(x),()=>heads++);
+ const factory=new Function("timelineRuler","dragging","scrub","timelineEntries","render","updateTimelineRuler","timelineGeometry","sizeTimelineClip","updateHead","resizeCameraLanes",src+";return zoomTimeline;");
+ const zoom=(connected,dragging,scrub)=>factory({isConnected:connected},dragging,scrub,entries,()=>renders++,()=>rulers++,()=>({}),(...x)=>resized.push(x),()=>heads++,()=>{});
  zoom(true,false,false)();assert.equal(resized.length,2);assert.equal(resized[0][0],entries[0].el);assert.equal(renders,0);assert.equal(rulers,1);assert.equal(heads,1);
  zoom(false,false,false)();zoom(true,true,false)();zoom(true,false,true)();assert.equal(renders,3);assert.equal(resized.length,2);
  assert.ok(html.includes("stage.replaceChildren();lanes.length=0;timelineEntries=[]"));

@@ -354,3 +354,15 @@ button,select,textarea,input:not([type=range]):not([type=radio]),dialog{border-r
 /* Timeline markers occupy the ruler's bottom edge, not the preview. */
 .tlMarker{position:absolute;bottom:0;height:14px;line-height:14px;max-width:100px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-left:2px solid var(--marker-color);background:#24272e;color:var(--marker-color);font-size:10px;padding:0 3px;pointer-events:none;z-index:4;}
 #markerSelect{width:100%;min-height:96px;}
+
+/* Dedicated camera rows are not numbered media tracks. */
+.tlrow.cameraLane .tllabel{background:#252e3a;border-color:#58677c;color:#b9d4ff}
+.cameraLane .tllane{background-color:#232b36;cursor:crosshair}
+.cameraLaneLabel{border:0;background:transparent;color:inherit;padding:2px 0;font:inherit;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
+.cameraLaneKey,.cameraLaneEffect{position:absolute;top:3px;bottom:3px;height:auto;min-width:0;padding:0 4px;border-radius:0;border:1px solid #9ab4d6;background:#394e69;color:#e7f0ff;font-size:11px;cursor:pointer;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;z-index:2}
+.cameraLaneKey{width:18px;transform:translateX(-50%);background:transparent;border:0;color:#ecc477;padding:0;font-size:15px}
+.cameraLaneEffect{text-align:left;border-left:3px solid #91bde9}
+.cameraLaneEffect.cameraLaneDisabled{opacity:.45;border-style:dashed}
+.cameraLaneKey:focus-visible,.cameraLaneEffect:focus-visible,.cameraLaneLabel:focus-visible{outline:2px solid #e8e3d5;outline-offset:-2px}
+.wsPortrait .cameraLaneLabel{font-size:10px;white-space:normal;overflow-wrap:anywhere}
+.wsPortrait .cameraLaneKey{width:26px;font-size:20px}
