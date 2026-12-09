@@ -125,6 +125,7 @@ test("model lights preserve the no-light baseline and share planar scope and att
  assert.deepEqual(r.modelLights([row],7,point,2),[]);
  assert.deepEqual(r.modelLights([row],7,point,3),[]);
  assert.deepEqual(r.modelLights([row],7,{x:200,y:0,z:0},1),[]);
+  assert.equal(r.affectsRow(row,7,1),true); // Scope persists when the model moves out of range.
  assert.deepEqual(r.modelLights([make("ambient",{enabled:false})],7,point,1),[]);
  assert.deepEqual(r.modelLights([make("ambient",{intensity:0})],7,point,1),[]);
  const selected=make("ambient",{targetMode:"selected",targetIds:"8"});
@@ -152,6 +153,7 @@ test("shared model passes keep camera, lighting, DOM ordering and transparency b
  assert.deepEqual(ids([row(1,1),row(2,3)]),[[1],[2]]);
  assert.deepEqual(ids([row(1,1),row(2,2,{camera:{...camera,projection:"perspective"}}),row(3,3)]),[[1],[2],[3]]);
  assert.deepEqual(ids([row(1,1),row(2,2,{lights:[{gain:.5}]}),row(3,3)]),[[1],[2],[3]]);
+  assert.deepEqual(ids([row(1,1,{hasTimelineLights:true}),row(2,2)]),[[1],[2]]);
  assert.deepEqual(ids([row(1,1),row(2,2,{opacity:.5}),row(3,3)]),[[1],[2],[3]]);
  assert.deepEqual(ids([row(1,1),row(2,2,{opaque:false}),row(3,3),row(4,4)]),[[1],[2],[3,4]]);
  const T={NormalBlending:1},material={transparent:false,opacity:1,transmission:0,depthTest:true,depthWrite:true,blending:1};
