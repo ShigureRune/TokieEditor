@@ -1751,25 +1751,27 @@ function drawModels(active,order){
   }
   // Canvas2D text is an approximation of DOM typography. Restrict the
   // experimental path to simple single-line center-anchored native text.
-  const captions=active.filter(c=>c.kind==="text"&&supportedSpatial(c)&&!c.material&&!readLayerSettings(c.layer).hidden&&!Object.keys(c.workspaceEffects||{}).length&&order.has(c.id)).slice(-4);
+  const captions=active.filter(c=>c.kind==="text"&&supportedSpatial(c)&&!readLayerSettings(c.layer).hidden&&!Object.keys(c.workspaceEffects||{}).length&&order.has(c.id)).slice(-4);
   for(const c of captions){
    const q=props(c),g=spatialGroupLook(c),text=String(c.text),[ax,ay]=anchor(q.basePoint);
    if(ax!==50||ay!==50||q.wrap||q.underline||q.strike||q.letterSpacing!==0||g.opacity!==100||c.fadeIn||c.fadeOut||!text.trim()||text.length>600||/[\r\n\t]/.test(text)||!fontState(q).good||document.fonts?.status==="loading")continue;
-   const exposure=planeExposure(c);if(!exposure)continue;
+   const exposure=c.material?.receiveLight===false?[]:planeExposure(c),pbr=planePBRSettings(c,exposure);
+   if(!exposure||c.material&&!pbr)continue;
    const size=evaluated(c,"fontSize"),spec={text,size,lineHeight:q.lineHeight/100,stroke:q.strokeWidth,strokeColor:q.strokeColor,color:q.color,font:(q.italic?"italic ":"normal ")+(q.bold?"700 ":"400 ")+size+"px "+fontFamily(q)};
    const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
    const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem();
-   rows.push({id:c.id,kind:"caption",caption:spec,captionKey:JSON.stringify(spec),pose,rig,opacity:1,lights:[],exposure,order:order.get(c.id)});
+   rows.push({id:c.id,kind:"caption",caption:spec,captionKey:JSON.stringify(spec),pose,rig,opacity:1,lights:[],exposure,pbr,order:order.get(c.id)});
   }
   // Preserve the existing compositor, including expression, blink and mouth poses.
-  const portraits=active.filter(c=>(c.kind==="psd"||c.kind==="image"&&c.portrait)&&!c.material&&!readLayerSettings(c.layer).hidden&&!Object.keys(c.workspaceEffects||{}).length&&order.has(c.id)).slice(-4);
+  const portraits=active.filter(c=>(c.kind==="psd"||c.kind==="image"&&c.portrait)&&!readLayerSettings(c.layer).hidden&&!Object.keys(c.workspaceEffects||{}).length&&order.has(c.id)).slice(-4);
   for(const c of portraits){
    const node=(c.kind==="psd"?psdNodes:portraitNodes).get(c.id),g=spatialGroupLook(c);
    if(!node||!TokieModelPreview.canvasPlaneReady(node.canvas,node.planeSize,node.planeRevision)||g.opacity!==100||c.fadeIn||c.fadeOut)continue;
-   const exposure=planeExposure(c);if(!exposure)continue;
+   const exposure=c.material?.receiveLight===false?[]:planeExposure(c),pbr=planePBRSettings(c,exposure);
+   if(!exposure||c.material&&!pbr)continue;
    const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
    const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem();
-   rows.push({id:c.id,kind:"canvas",source:node.canvas,sourceSize:node.planeSize,sourceKey:JSON.stringify([node.planeSize,node.canvas.width,node.canvas.height]),sourceRevision:node.planeRevision,pose,rig,opacity:1,lights:[],exposure,order:order.get(c.id)});
+   rows.push({id:c.id,kind:"canvas",source:node.canvas,sourceSize:node.planeSize,sourceKey:JSON.stringify([node.planeSize,node.canvas.width,node.canvas.height]),sourceRevision:node.planeRevision,pose,rig,opacity:1,lights:[],exposure,pbr,order:order.get(c.id)});
   }
   for(const row of objectLightRows.filter(lightHasEmitter)){
    const p=row.item.props,camera=TokieCamera.itemFor(clips,row.layer,position,l=>readLayerSettings(l).hidden),rig=camera?cameraRenderSettings(camera):TokieCamera.defaultItem();
