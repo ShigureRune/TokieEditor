@@ -350,3 +350,7 @@ button,select,textarea,input:not([type=range]):not([type=radio]),dialog{border-r
 .tlrow.layerLocked .tllabel{border-left:3px solid #d9ad65;}
 .tlrow.layerLocked .tlclip{cursor:not-allowed;}
 .tllabel>span:first-of-type{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}
+
+/* Timeline markers occupy the ruler's bottom edge, not the preview. */
+.tlMarker{position:absolute;bottom:0;height:14px;line-height:14px;max-width:100px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-left:2px solid var(--marker-color);background:#24272e;color:var(--marker-color);font-size:10px;padding:0 3px;pointer-events:none;z-index:4;}
+#markerSelect{width:100%;min-height:96px;}
