@@ -264,3 +264,9 @@ test("PSD and portrait planes borrow the composed canvas and track content revis
  assert.ok(loader.includes('imageAlphaSettings("blend")'));
  assert.ok(!loader.includes("source.width="));
 });
+
+test("PBR passes isolate scoped native lights from other materials",()=>{
+ const {sharedModelPasses}=require("../engine/tokie-model-preview.js");
+ const row=(id,pbr=false)=>({id,order:id,opaque:true,opacity:1,pbr,camera:{projection:"orthographic"},lights:[]});
+ assert.deepEqual(sharedModelPasses([row(1),row(2,true),row(3)]).map(p=>p.map(r=>r.id)),[[1],[2],[3]]);
+});

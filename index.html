@@ -306,14 +306,14 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-spatial.js?rev=0.34.7"></script>
 <script type="importmap">{"imports":{"three":"./engine/vendor/three-r170/build/three.module.min.js","three/addons/":"./engine/vendor/three-r170/examples/jsm/"}}</script>
 <script src="engine/renderer/core.js"></script>
-<script src="engine/renderer/scene.js"></script>
-<script src="engine/renderer/lighting.js"></script>
-<script src="engine/tokie-model-preview.js"></script>
+<script src="engine/renderer/scene.js?rev=83"></script>
+<script src="engine/renderer/lighting.js?rev=83"></script>
+<script src="engine/tokie-model-preview.js?rev=83"></script>
 <script src="engine/tokie-modeling.js"></script>
 <script src="engine/tokie-camera.js?rev=0.34.7"></script>
 <script src="engine/tokie-lights.js"></script>
 <script src="engine/tokie-light-render.js?rev=70"></script>
-<script src="engine/tokie-materials.js"></script>
+<script src="engine/tokie-materials.js?rev=82"></script>
 <script src="engine/environment-particles.js?rev=0.34.7"></script>
 <script src="engine/subtitle-effects.js?rev=0.34.7"></script>
 <script src="engine/preset-core.js?rev=0.34.7"></script>
@@ -769,7 +769,7 @@ by("lightKeyAdd").onclick=()=>{const c=find();try{if(c?.kind!=="light"||by("ligh
 by("lightKeyDelete").onclick=()=>{const c=find();try{const k=c?.light?.keys?.[Number(by("lightKeyList").value)];if(!k)throw Error("キーを選択してください。");commitLight(c,TokieLights.removeKey(lightSettings(c),k.field,k.time),"光源キー削除");}catch(e){by("lightStatus").textContent=e.message;}};
 by("lightKeyLoad").onclick=()=>{const c=find();try{lightControls(TokieLights.sample(lightSettings(c),lightSourceTime(c)));}catch(e){by("lightStatus").textContent=e.message;}};
 const materialGroup=document.createElement("details");materialGroup.className="ipGroup";materialGroup.open=true;materialGroup.hidden=true;
-materialGroup.innerHTML='<summary>マテリアル設定</summary><div class="ipGrid"><label class="ipField ipWide">プリセット<select id="materialPreset"></select></label><div id="materialFields" class="ipGrid ipWide"></div><button id="materialApply" type="button" class="ipWide">材質を適用</button><button id="materialRemove" type="button" class="ipWide">材質を解除</button><div id="materialStatus" class="ipHint ipWide" role="status">平面の近似材質。落ち影は個別照射の光源側と素材側で有効化。鏡像は素材自身の上下反転（Chromium向け）。実反射・屈折・遮蔽は未対応。</div></div>';lightGroup.after(materialGroup);
+materialGroup.innerHTML='<summary>マテリアル設定</summary><div class="ipGrid"><label class="ipField ipWide">プリセット<select id="materialPreset"></select></label><div id="materialFields" class="ipGrid ipWide"></div><button id="materialApply" type="button" class="ipWide">材質を適用</button><button id="materialRemove" type="button" class="ipWide">材質を解除</button><div id="materialStatus" class="ipHint ipWide" role="status">対応する画像・動画はPBR試験描画。粗さ・金属感・反射感で光沢を調整。透過・落ち影・鏡像などは従来の近似。環境反射・屈折は未対応。</div></div>';lightGroup.after(materialGroup);
 for(const [key,label] of Object.entries(TokieMaterials.names))by("materialPreset").append(new Option(label,key));
 function materialControls(p){
  const host=by("materialFields");host.replaceChildren();
@@ -786,7 +786,7 @@ function materialRefresh(c){
  materialGroup.hidden=!!ymDocument||!TokieMaterials.supported(c.kind)||c.ymType==="VoiceItem";
  if(materialGroup.hidden)return;
  by("materialPreset").value=c.material?"custom":"matte";materialControls(c.material?TokieMaterials.normalize(c.material):TokieMaterials.preset("matte"));
- by("materialRemove").disabled=!c.material;by("materialStatus").textContent=c.material?"材質設定あり（近似表現・落ち影は光源側も有効化）":"材質未設定（従来描画）";
+ by("materialRemove").disabled=!c.material;by("materialStatus").textContent=c.material?"材質設定あり（対応画像・動画はPBR試験描画、透過・落ち影・鏡像等は従来近似）":"材質未設定（従来描画）";
 }
 function commitMaterial(c,next){
  if(!c||!TokieMaterials.supported(c.kind)||c.ymType==="VoiceItem"||ymDocument||layerClipLocked(c)||nativeBusy||presetBusy||mediaLoading||pauseBusy||dragging)throw Error("材質を編集できません。");
@@ -1708,6 +1708,14 @@ function planeExposure(c){
    gain:TokieLightRender.strength(p.intensity),falloff:Math.max(.1,p.falloff??1),direction,shape};
  });
 }
+// Explicit material opt-in. Preserve unsupported old reflection/transmission
+// effects instead of silently dropping them during the PBR transition.
+function planePBRSettings(c,exposure){
+ if(!c.material)return null;
+ const p=TokieMaterials.normalize(c.material);
+ if(p.transmission||p.castShadow||p.reflectionStrength||!exposure||exposure.some(e=>e.shape[0]===3))return null;
+ return p;
+}
 function drawModels(active,order){
  const list=active.filter(c=>c.kind==="model"&&!readLayerSettings(c.layer).hidden&&assets.get(c.asset)?.file&&assets.get(c.asset)?.url);
  // Bound memory/CPU during the experimental renderer. Highest layers take priority.
@@ -1724,16 +1732,16 @@ function drawModels(active,order){
  // Keep the original CSS path for noneligible media, including lighting,
  // material filters, animation effects and older project cameras.
  if(useThreePlanes(active)){
-  const eligible=active.filter(c=>["image","video"].includes(c.kind)&&!c.portrait&&!c.material&&!readLayerSettings(c.layer).hidden&&!Object.keys(c.workspaceEffects||{}).length&&assets.get(c.asset)?.file&&assets.get(c.asset)?.url&&order.has(c.id));
+  const eligible=active.filter(c=>["image","video"].includes(c.kind)&&!c.portrait&&!readLayerSettings(c.layer).hidden&&!Object.keys(c.workspaceEffects||{}).length&&assets.get(c.asset)?.file&&assets.get(c.asset)?.url&&order.has(c.id));
   const images=eligible.filter(c=>c.kind==="image").slice(-4),videos=eligible.filter(c=>c.kind==="video").slice(-2);
   for(const c of [...images,...videos]){
    const a=assets.get(c.asset),g=spatialGroupLook(c);
    if(g.opacity!==100||c.fadeIn||c.fadeOut)continue;
-   const exposure=planeExposure(c);
-   if(!exposure)continue;
+   const exposure=c.material?.receiveLight===false?[]:planeExposure(c),pbr=planePBRSettings(c,exposure);
+   if(!exposure||c.material&&!pbr)continue;
    const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
    const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem();
-   const row={id:c.id,kind:c.kind,file:a.file,url:a.url,pose,rig,opacity:1,lights:[],exposure,order:order.get(c.id)};
+   const row={id:c.id,kind:c.kind,file:a.file,url:a.url,pose,rig,opacity:1,lights:[],exposure,pbr,order:order.get(c.id)};
    if(c.kind==="video"){
     const el=activeClip===c&&activeAsset===a?pvideo:extraMediaNodes.get(c.id)?.el;
     if(!TokieModelPreview.videoFrameReady(el,a.url,c.offset+position-c.start,playing?.22:.035))continue;
