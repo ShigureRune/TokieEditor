@@ -29,13 +29,15 @@ class LightBrowserTests(unittest.TestCase):
                     start=start,length=length,layer=layer,offset=0,fadeIn=0,fadeOut=0,
                     props=props,animation={},effects={},**extra)
             doc={"schema":"tokie-project/1","name":"Light smoke","width":160,"height":90,"fps":4,
-                "layerCount":4,"position":0,"assets":[{"id":1,"kind":"image","name":"tile.png","duration":1.5}],
+                "layerCount":5,"position":0,"assets":[{"id":1,"kind":"image","name":"tile.png","duration":1.5}],
                 "items":[
                     clip(2,"image",0,1.5,0,{"x":-42,"visible":True}),
                     clip(3,"image",0,1.5,1,{"visible":True},material={"castShadow":True,"reflectionStrength":40,"reflectionFade":100}),
                     clip(4,"light",.25,.75,2,{"visible":True},light={"lightType":"ambient",
                         "props":{"targetMode":"selected","targetIds":"3","color":"#ff0000","intensity":0},
                         "keys":[{"field":"intensity","time":.25,"value":500,"ease":"linear"}]}),
+                    clip(6,"image",0,1.5,3,{"x":0,"y":-25,"visible":True}),
+                    clip(7,"image",0,1.5,4,{"x":0,"y":25,"visible":True}),
                     clip(5,"light",1,.5,3,{"visible":True},light={"lightType":"point",
                         "props":{"targetMode":"scene","x":0,"y":0,"range":160,"intensity":100,"color":"#0000ff"}})
                 ]}
@@ -60,6 +62,9 @@ class LightBrowserTests(unittest.TestCase):
             self.assertTrue(all(abs(a-b)<8 for a,b in zip(rgb(3,80,45),target)))
             self.assertGreater(rgb(4,80,45)[2],baseline[2]+20)
             self.assertLess(abs(rgb(4,80,45)[0]-baseline[0]),8)
+            for y in (20,70):
+                self.assertGreater(rgb(0,80,y)[0],25)
+                self.assertTrue(all(abs(a-b)<8 for a,b in zip(rgb(4,80,y),rgb(0,80,y))))
             # Exercise final mux/codec path, not just the intermediate lossless frames.
             output=root/"light.mp4"
             browser.render(doc,root,output,fps=4)
