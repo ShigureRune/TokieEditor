@@ -4,7 +4,7 @@ const TokieLights=(()=>{
 const types=Object.freeze({point:"ポイントライト",spot:"スポットライト",directional:"ディレクショナルライト",area:"エリアライト",ambient:"アンビエントライト",mirrorBall:"ミラーボールライト"});
 const num=(label,value,min,max,step=1)=>Object.freeze({label,value,min,max,step,kind:"number"});
 const choice=(label,value,values)=>Object.freeze({label,value,values:Object.freeze(values),kind:"select"});
-const common=Object.freeze({enabled:Object.freeze({label:"有効",value:true,kind:"boolean"}),color:Object.freeze({label:"色",value:"#ffffff",kind:"color"}),intensity:num("明るさ",100,0,1000)});
+const common=Object.freeze({enabled:Object.freeze({label:"有効",value:true,kind:"boolean"}),color:Object.freeze({label:"色",value:"#ffffff",kind:"color"}),intensity:num("明るさ",100,0,1000),targetMode:choice("照射対象","scene",["scene","items","selected"]),targetIds:Object.freeze({label:"対象アイテムID（カンマ区切り）",value:"",kind:"ids"})});
 const pos={x:num("X",0,-3840,3840),y:num("Y",0,-2160,2160),z:num("Z",500,-4000,4000)};
 const rot={rotationX:num("X回転",0,-360,360),rotationY:num("Y回転",0,-360,360),rotationZ:num("Z回転",0,-360,360)};
 const range={range:num("照射範囲",600,1,10000),falloff:num("減衰",2,0,8,.1)};
@@ -31,12 +31,13 @@ function normalize(type,props={}){
   if(r.kind==="boolean"&&typeof value!=="boolean")throw Error(key+" は真偽値です。");
   if(r.kind==="color"&&(typeof value!=="string"||!/^#[0-9a-f]{6}$/i.test(value)))throw Error("色は #RRGGBB 形式です。");
   if(r.kind==="select"&&!r.values.includes(value))throw Error(key+" の選択肢が不正です。");
+  if(r.kind==="ids"){if(typeof value!=="string"||value.length>2048)throw Error("対象IDが不正です。");const ids=value.trim()?value.split(",").map(x=>x.trim()):[];if(ids.length>64||ids.some(x=>!/^\\d+$/.test(x)||!Number.isSafeInteger(Number(x))||Number(x)<1))throw Error("対象は64件以内の正のアイテムIDです。");out[key]=[...new Set(ids.map(Number))].join(",");continue;}
   out[key]=r.kind==="color"?value.toLowerCase():value;
  }
  return out;
 }
 const easings=Object.freeze(["linear","smooth","hold"]);
-function keyFields(type){return Object.keys(schema(type)).filter(k=>!["spinSpeed","colorSpeed"].includes(k));}
+function keyFields(type){return Object.keys(schema(type)).filter(k=>!["spinSpeed","colorSpeed","targetMode","targetIds"].includes(k));}
 function keys(type,rows=[]){
  if(!Array.isArray(rows)||rows.length>128)throw Error("光源キーは128件以内です。");
  const allowed=keyFields(type),seen=new Set();
