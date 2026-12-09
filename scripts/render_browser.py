@@ -40,6 +40,7 @@ def audio_project(doc, media, directory, fps):
     d.pop("cameraKeys",None)
     d.pop("cameraView",None)
     d.pop("cameraEffects",None)
+    d.pop("initialProjection",None)  # Visual projection is handled by Chromium.
     for c in d["items"]:
         c.pop("material",None)  # Chromium renders material appearance.
         k=c["kind"];visible=c["props"].get("visible",True)

@@ -22,6 +22,13 @@ def f(v):
 def load_project(doc, root, width=None, height=None, fps=None):
     if doc.get("schema") != "tokie-project/1":
         raise ValueError("unsupported project schema")
+    if "initialProjection" in doc:
+        if doc["initialProjection"] != "orthographic":
+            raise ValueError("invalid initial projection")
+        if any(isinstance(c,dict) and c.get("kind") in ("text","image","video","psd","particle")
+               and any(c.get("props",{}).get(k,0)!=0 or k in c.get("animation",{})
+                       for k in ("z","rotationX","rotationY")) for c in doc.get("items",[])):
+            raise ValueError("orthographic 3D requires Chromium browser renderer")
     if "cameraView" in doc or "cameraEffects" in doc:
         raise ValueError("3D view requires Chromium browser renderer")
     if "camera" in doc or "cameraKeys" in doc:

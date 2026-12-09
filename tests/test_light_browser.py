@@ -170,4 +170,41 @@ class LightBrowserTests(unittest.TestCase):
                 self.assertLessEqual(abs(dimension-22),2)
             self.assertEqual(doc,original)
 
+    def test_fixed_initial_camera_without_camera_item(self):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        from PIL import Image,ImageDraw
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            img=Image.new("RGBA",(160,90),(0,0,0,0))
+            ImageDraw.Draw(img).rectangle((70,35,89,54),fill=(240,240,240,255))
+            img.save(root/"tile.png")
+            def tile(i,layer,x,z):
+                return dict(id=i,kind="image",text="tile",name="tile",asset=1,
+                    start=0,length=.5,layer=layer,offset=0,fadeIn=0,fadeOut=0,
+                    props={"visible":True,"x":x,"z":z},animation={},effects={})
+            doc={"schema":"tokie-project/1","name":"Fixed camera smoke",
+                "initialProjection":"orthographic","width":160,"height":90,
+                "fps":4,"layerCount":2,"position":0,
+                "assets":[{"id":1,"kind":"image","name":"tile.png","duration":.5}],
+                "items":[tile(2,0,-40,-1000),tile(3,1,40,1000)]}
+            original=copy.deepcopy(doc)
+            project=browser.audio_project(doc,root,root,4)
+            path=browser.capture(doc,browser.media_paths(doc,root),project,root)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),
+                "-f","rawvideo","-pix_fmt","rgb24","-"])
+            self.assertEqual(len(raw),2*160*90*3)
+            for frame in range(2):
+                for cx in (40,120):
+                    points=[(x,y) for y in range(90) for x in range(cx-30,cx+30)
+                        if raw[(frame*160*90+y*160+x)*3]>160]
+                    self.assertTrue(points)
+                    xs,ys=zip(*points)
+                    self.assertLessEqual(abs(max(xs)-min(xs)+1-20),2)
+                    self.assertLessEqual(abs(max(ys)-min(ys)+1-20),2)
+                    self.assertLessEqual(abs((min(xs)+max(xs))/2-cx),1)
+            self.assertEqual(doc,original)
+
 if __name__=="__main__":unittest.main()
