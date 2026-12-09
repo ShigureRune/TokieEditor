@@ -41,6 +41,7 @@ def audio_project(doc, media, directory, fps):
     d.pop("cameraView",None)
     d.pop("cameraEffects",None)
     for c in d["items"]:
+        c.pop("material",None)  # Chromium renders material appearance.
         k=c["kind"];visible=c["props"].get("visible",True)
         if k in ("audio","video"):
             if c.get("groupPath"):raise ValueError("grouped audio/video audio unsupported")
