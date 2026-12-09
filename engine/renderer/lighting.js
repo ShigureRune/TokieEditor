@@ -81,6 +81,22 @@
               : step(angle, shape.y);
           } else if (shape.x == 2.0) {
             gain *= abs(dot(tokieWorldNormal, direction.xyz));
+          } else if (shape.x == 4.0) {
+            float planeRadius = sqrt(max(0.0, source.w * source.w - delta.z * delta.z));
+            float rotation = atan(direction.y, direction.x);
+            vec3 coverage = vec3(0.0);
+            int dots = int(shape.z);
+            for (int dotIndex = 0; dotIndex < 128; ++dotIndex) {
+              if (dotIndex >= dots) break;
+              float q = (float(dotIndex) + 0.5) / max(1.0, shape.z);
+              float angle = float(dotIndex) * 2.39996323 + rotation;
+              vec2 center = vec2(cos(angle), sin(angle)) * planeRadius * sqrt(q);
+              float hit = max(0.0, 1.0 - length(delta.xy - center) / max(0.001, shape.y));
+              float dotGain = gain * hit * pow(1.0 - q, max(0.1, direction.w) * 0.5);
+              coverage = 1.0 - (1.0 - coverage) * (1.0 - tokieLightColors[i] * dotGain);
+            }
+            remaining *= 1.0 - coverage;
+            continue;
           }
           remaining *= 1.0 - tokieLightColors[i] * gain;
         }

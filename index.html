@@ -1688,8 +1688,8 @@ function useThreePlanes(active){
 }
 function planeExposure(c){
  const rows=objectLightRows.filter(row=>TokieLightRender.affectsRow(row,c.id,c.layer));
- if(rows.some(row=>row.item.lightType==="mirrorBall"))return null;
- return rows.map(({item:{props:p,lightType}})=>{
+ return rows.map(row=>{
+  const {item:{props:p,lightType}}=row;
   let direction=[0,0,0],shape=[0,0,0];
   if(lightType==="spot"||lightType==="directional"){
    const [x,y,z]=TokieLightRender.direction3(p);
@@ -1699,6 +1699,10 @@ function planeExposure(c){
    const angle=TokieLightRender.axis(p)-Math.PI/2;
    direction=[Math.cos(angle),-Math.sin(angle),0];
    shape=[3,p.width/2,p.height/2];
+  }else if(lightType==="mirrorBall"){
+   const angle=-TokieLightRender.axis(p)-row.time*p.spinSpeed*Math.PI/180;
+   direction=[Math.cos(angle),Math.sin(angle),0];
+   shape=[4,p.dotSize,p.dotCount];
   }
   return {x:p.x??0,y:-(p.y??0),z:p.z??0,range:p.range??0,color:p.color,
    gain:TokieLightRender.strength(p.intensity),falloff:Math.max(.1,p.falloff??1),direction,shape};
