@@ -202,3 +202,24 @@ test("image alpha modes keep cutout holes depth-safe and soft alpha in separate 
  assert.deepEqual(ids([row(1,opaque),row(2,blend),row(3,opaque)]),[[1],[2],[3]]);
  assert.deepEqual(ids([row(1,opaque),{...row(2,cutout),opacity:.5},row(3,opaque)]),[[1],[2],[3]]);
 });
+
+test("video planes use ready current source frames and retain the existing decoder",()=>{
+ const {videoFrameReady}=require("../engine/tokie-model-preview.js");
+ const url="blob:local-video",video={tagName:"VIDEO",currentSrc:url,readyState:2,seeking:false,duration:10,currentTime:2,videoWidth:1920,videoHeight:1080};
+ assert.equal(videoFrameReady(video,url,2,.035),true);
+ assert.equal(videoFrameReady(video,url,2.1,.035),false);
+ assert.equal(videoFrameReady(video,url,2.1,.22),true);
+ assert.equal(videoFrameReady({...video,currentTime:10},url,11,.035),true);
+ for(const changed of [{currentSrc:"blob:old"},{seeking:true},{readyState:1},{duration:NaN},{videoWidth:0},{videoWidth:4096,videoHeight:4096},{currentTime:NaN}])
+  assert.equal(videoFrameReady({...video,...changed},url,2,.035),false);
+ assert.equal(videoFrameReady(video,"https://example.test/a.mp4",2,.035),false);
+ assert.equal(videoFrameReady(null,url,2,.035),false);
+ const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+ assert.ok(html.includes('activeClip===c&&activeAsset===a?pvideo:extraMediaNodes.get(c.id)?.el'));
+ assert.ok(html.includes('pvideo.style.visibility=visual?.kind==="video"&&planeIds.has(visual.id)?"hidden":""'));
+ assert.ok(html.includes('if(!playing&&!pvideo.paused)pvideo.pause();finishPlanes();'));
+ const renderer=fs.readFileSync(path.join(__dirname,"../engine/tokie-model-preview.js"),"utf8");
+ assert.ok(renderer.includes("new T.VideoTexture(video)"));
+ assert.ok(renderer.includes("n.loaded.videoTexture.needsUpdate=true"));
+ assert.ok(renderer.includes('row.kind==="video"?frame:0'));
+});

@@ -1459,16 +1459,23 @@ function drawModels(active,order){
   const lights=readLayerSettings(c.layer).hidden?[]:TokieLightRender.modelLights(objectLightRows,c.id,{x:g.x,y:g.y,z:pose.z},c.layer);
   return {id:c.id,file:a.modelPreviewFile.file,pose,rig,opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights,order:order.get(c.id)||1};
  });
- // Keep the original CSS path for all noneligible images, including lighting,
- // material filters, animation effects, alpha and older project cameras.
+ // Keep the original CSS path for noneligible media, including lighting,
+ // material filters, animation effects and older project cameras.
  if(initialOrthographic&&!ymDocument&&!cameraView.enabled&&!active.some(c=>c.kind==="particle"||c.workspaceEffects?.burn||c.workspaceEffects?.attached)){
-  const images=active.filter(c=>c.kind==="image"&&!c.portrait&&!c.material&&!readLayerSettings(c.layer).hidden&&!objectLightTargets.has(c.id)&&!Object.keys(c.workspaceEffects||{}).length&&assets.get(c.asset)?.file&&assets.get(c.asset)?.url&&order.has(c.id)).slice(-4);
-  for(const c of images){
+  const eligible=active.filter(c=>["image","video"].includes(c.kind)&&!c.portrait&&!c.material&&!readLayerSettings(c.layer).hidden&&!objectLightTargets.has(c.id)&&!Object.keys(c.workspaceEffects||{}).length&&assets.get(c.asset)?.file&&assets.get(c.asset)?.url&&order.has(c.id));
+  const images=eligible.filter(c=>c.kind==="image").slice(-4),videos=eligible.filter(c=>c.kind==="video").slice(-2);
+  for(const c of [...images,...videos]){
    const a=assets.get(c.asset),g=spatialGroupLook(c);
    if(g.opacity!==100||c.fadeIn||c.fadeOut)continue;
    const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
    const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraItemSettings(scoped):TokieCamera.defaultItem();
-   rows.push({id:c.id,kind:"image",file:a.file,url:a.url,pose,rig,opacity:1,lights:[],order:order.get(c.id)});
+   const row={id:c.id,kind:c.kind,file:a.file,url:a.url,pose,rig,opacity:1,lights:[],order:order.get(c.id)};
+   if(c.kind==="video"){
+    const el=activeClip===c&&activeAsset===a?pvideo:extraMediaNodes.get(c.id)?.el;
+    if(!TokieModelPreview.videoFrameReady(el,a.url,c.offset+position-c.start,playing?.22:.035))continue;
+    row.video=el;row.videoSize=el.videoWidth+"x"+el.videoHeight;
+   }
+   rows.push(row);
   }
  }
  return modelTimeline.draw(rows,projectWidth,projectHeight);
@@ -1485,13 +1492,17 @@ function showFrame(){
  const visible=active.filter(c=>c.kind==="text"||c.kind==="psd"||c.kind==="particle"||c.kind==="model"||c.portrait||media.includes(c));
  const depthOrder=stackMode?new Map(TokieSpatial.depthRows(visible,depthMode&&!scopedCameraActive&&!active.some(c=>c.kind==="particle"),cameraDepth,!cameraView.enabled).map((c,i)=>[c.id,i+1])):null;
  caption.style.display=stackMode?"contents":"";pvideo.style.zIndex=stackMode&&visual?String(depthOrder.get(visual.id)||0):"";pimage.style.zIndex=pvideo.style.zIndex;
- drawText(active,depthOrder);drawPortraits(active,depthOrder||new Map());drawPsd(active,depthOrder||new Map());drawParticles(active,depthOrder||new Map());const planeIds=drawModels(active,depthOrder||new Map());drawExtraMedia(media,visual,depthOrder||new Map());
- // DOM images remain loaded as fallback; hide only after a successful WebGL pass.
- pimage.style.visibility=visual&&planeIds.has(visual.id)?"hidden":"";
- for(const [id,node] of extraMediaNodes)node.el.style.visibility=planeIds.has(id)?"hidden":"";
- if(!asset){activeAsset=null;activeClip=null;unloadPreviewVideo(pvideo);pimage.removeAttribute("src");pvideo.hidden=true;pimage.hidden=true;applyLowerLayerScopes(active,scopes,null);return;}
+ drawText(active,depthOrder);drawPortraits(active,depthOrder||new Map());drawPsd(active,depthOrder||new Map());drawParticles(active,depthOrder||new Map());drawExtraMedia(media,visual,depthOrder||new Map());
+ // Render after the existing video source/seek/play operations, never before.
+ function finishPlanes(){
+  const planeIds=drawModels(active,depthOrder||new Map());
+  pimage.style.visibility=visual?.kind==="image"&&planeIds.has(visual.id)?"hidden":"";
+  pvideo.style.visibility=visual?.kind==="video"&&planeIds.has(visual.id)?"hidden":"";
+  for(const [id,node] of extraMediaNodes)node.el.style.visibility=planeIds.has(id)?"hidden":"";
+ }
+ if(!asset){activeAsset=null;activeClip=null;unloadPreviewVideo(pvideo);pimage.removeAttribute("src");pvideo.hidden=true;pimage.hidden=true;finishPlanes();applyLowerLayerScopes(active,scopes,null);return;}
  if(asset.kind==="image"){applyLook(pimage,visual);
-  unloadPreviewVideo(pvideo);pvideo.hidden=true;if(activeAsset!==asset||pimage.getAttribute("src")!==asset.url){pimage.src=asset.url;activeAsset=asset;}pimage.hidden=false;activeClip=visual;applyLowerLayerScopes(active,scopes,visual);return;
+  unloadPreviewVideo(pvideo);pvideo.hidden=true;if(activeAsset!==asset||pimage.getAttribute("src")!==asset.url){pimage.src=asset.url;activeAsset=asset;}pimage.hidden=false;activeClip=visual;finishPlanes();applyLowerLayerScopes(active,scopes,visual);return;
  }
  pimage.hidden=true;pimage.removeAttribute("src");pvideo.hidden=false;applyLook(pvideo,visual);applyAudioLook(pvideo,visual);
  const t=visual.offset+position-visual.start;
@@ -1500,7 +1511,7 @@ function showFrame(){
  else if(offlinePreview){if(!playing||Math.abs(pvideo.currentTime-t)>.22)seekMedia(t);}
  else seekMedia(t,playing?.22:.035);
  if(playing)requestVideoPlay(pvideo);
- if(!playing&&!pvideo.paused)pvideo.pause();applyLowerLayerScopes(active,scopes,visual);
+ if(!playing&&!pvideo.paused)pvideo.pause();finishPlanes();applyLowerLayerScopes(active,scopes,visual);
 }
 pvideo.addEventListener("loadedmetadata",()=>{if(activeAsset?.kind!=="video"||!projectMode)return;if(offlinePreview){seekMedia(pendingSeek);if(playing)pvideo.play().catch(()=>{});}else show();});
 pimage.addEventListener("load",()=>{if(projectMode&&!playing)show();});pvideo.addEventListener("seeked",()=>{if(projectMode&&!playing)show();});pvideo.addEventListener("loadeddata",()=>{if(projectMode&&!playing)show();});
@@ -1898,7 +1909,7 @@ function reportYm(){
 function releaseAll(){
  timelineMarkers.length=0;layerSettings.clear();
  initialOrthographic=false;
- modelTimeline?.clear();modelTimeline=null;pimage.style.visibility="";
+ modelTimeline?.clear();modelTimeline=null;pimage.style.visibility="";pvideo.style.visibility="";
  resetObjectLights();
  projectCamera=TokieCamera.defaultFrame();cameraKeys=[];cameraView=TokieCamera.defaultView();cameraEffects=[];refreshProjectCamera();
  wsAssetSelected=null;wsAssetPage=0;wsAssetCache="";pauseResult=null;pauseManual=[];groupSelection.clear();groupFocus=null;groupClipboard=null;resetAudio();resetExtraMedia();for(const el of textNodes.values())el.remove();textNodes.clear();for(const node of attachedBurnNodes.values())node.plane.remove();attachedBurnNodes.clear();for(const node of particleNodes.values())disposePreviewCanvas(node.canvas);particleNodes.clear();psdGeneration++;for(const node of portraitNodes.values())disposePreviewCanvas(node.canvas);portraitNodes.clear();for(const node of psdNodes.values())disposePreviewCanvas(node.canvas);psdNodes.clear();psdSelection=null;stopClock();pvideo.pause();pvideo.removeAttribute("src");pvideo.load();pimage.removeAttribute("src");activeAsset=null;activeClip=null;
