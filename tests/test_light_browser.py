@@ -71,4 +71,39 @@ class LightBrowserTests(unittest.TestCase):
             self.assertGreater(output.stat().st_size,0)
             self.assertEqual(doc,original)
 
+    def test_camera_item_scoped_projection(self):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        from PIL import Image,ImageDraw
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            img=Image.new("RGBA",(160,90),(0,0,0,0))
+            ImageDraw.Draw(img).rectangle((74,39,85,50),fill=(240,240,240,255))
+            img.save(root/"tile.png")
+            def clip(i,kind,layer,x=0,**extra):
+                return dict(id=i,kind=kind,text=kind,name=kind,asset=1 if kind=="image" else None,
+                    start=.25 if kind=="camera" else 0,length=.5 if kind=="camera" else 1,
+                    layer=layer,offset=0,fadeIn=0,fadeOut=0,props={"x":x,"visible":True},
+                    animation={},effects={},**extra)
+            doc={"schema":"tokie-project/1","name":"Camera smoke","width":160,"height":90,"fps":4,
+                "layerCount":3,"position":0,"assets":[{"id":1,"kind":"image","name":"tile.png","duration":1}],
+                "items":[clip(2,"image",0,-40),clip(3,"image",1,0),clip(4,"image",2,40),
+                    clip(5,"camera",1,cameraItem={"projection":"orthographic","x":20,"y":10,"z":2000,
+                        "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45})]}
+            project=browser.audio_project(doc,root,root,4)
+            path=browser.capture(doc,browser.media_paths(doc,root),project,root)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-f","rawvideo","-pix_fmt","rgb24","-"])
+            def red(frame,x,y):
+                return raw[(frame*160*90+y*160+x)*3]
+            self.assertGreater(red(0,40,45),180)
+            self.assertGreater(red(1,20,55),180)
+            self.assertLess(red(1,40,45),80)
+            self.assertGreater(red(2,20,55),180)
+            self.assertGreater(red(3,40,45),180)
+            for frame in range(4):
+                self.assertGreater(red(frame,80,45),180)
+                self.assertGreater(red(frame,120,45),180)
+
 if __name__=="__main__":unittest.main()
