@@ -71,6 +71,45 @@ function viewTransform(point,rig,ax,ay,width){
  const gain=width/(2*Math.tan(v.fov*Math.PI/360))/f;
  return "translate("+(-ax)+"%,"+(-ay)+"%) perspective("+px(f)+") scale("+gain+") translateZ("+px(f)+") rotateX("+(-v.pitch)+"deg) rotateY("+(-v.yaw)+"deg) translateZ("+px(-f)+") translate3d("+px(point.x)+","+px(point.y)+","+px(Math.max(-4000,Math.min(1000,point.z)))+") rotateZ("+point.rz+"deg) rotateY("+point.ry+"deg) rotateX("+point.rx+"deg) scale("+point.scale+")";
 }
-return Object.freeze({limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform});
+const effectNames=Object.freeze({shake:"カメラシェイク",quake:"地震",handheld:"手持ちカメラ",impact:"衝撃",pulse:"ズームパルス",sway:"スウェイ"});
+const effectLimits=Object.freeze({start:[0,14400],duration:[.001,14400],x:[0,1000],y:[0,1000],roll:[0,45],zoom:[0,100],frequency:[.1,30],fadeIn:[0,14400],fadeOut:[0,14400],seed:[0,2147483647]});
+function effect(v){
+ const fields=["type","enabled",...Object.keys(effectLimits)];
+ if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).length!==fields.length||Object.keys(v).some(k=>!fields.includes(k))||!Object.hasOwn(effectNames,v.type)||typeof v.enabled!=="boolean")throw Error("カメラエフェクト形式が不正です。");
+ const out={type:v.type,enabled:v.enabled,...Object.fromEntries(Object.entries(effectLimits).map(([k,range])=>[k,checked(v[k],k,range)]))};
+ if(!Number.isInteger(out.seed)||out.start+out.duration>14400+1e-8||out.fadeIn+out.fadeOut>out.duration+1e-8)throw Error("カメラエフェクトの時間またはシードが不正です。");
+ return out;
+}
+function effects(rows){if(!Array.isArray(rows)||rows.length>64)throw Error("カメラエフェクトは64件以内です。");return rows.map(effect);}
+function effectPreset(type,start=0){
+ const values={shake:[40,30,2,3,8,2],quake:[80,100,4,5,6,3],handheld:[14,10,1.5,1,1.2,5],impact:[120,80,5,8,10,.6],pulse:[0,0,0,12,1.5,3],sway:[28,6,4,0,.6,4]};
+ if(!Object.hasOwn(values,type))throw Error("未対応のカメラエフェクト");
+ const [x,y,roll,zoom,frequency,duration]=values[type],d=Math.min(duration,14400-start);
+ return effect({type,enabled:true,start,duration:d,x,y,roll,zoom,frequency,fadeIn:type==="impact"?0:Math.min(.2,d/4),fadeOut:Math.min(.3,d/4),seed:1});
+}
+function hash(seed,i,channel){
+ let n=(seed^Math.imul(i,0x9e3779b1)^Math.imul(channel+1,0x85ebca6b))|0;
+ n=Math.imul(n^(n>>>16),0x7feb352d);n=Math.imul(n^(n>>>15),0x846ca68b);return ((n^(n>>>16))>>>0)/4294967295*2-1;
+}
+function noise(seed,t,channel){const i=Math.floor(t),u=t-i,q=u*u*(3-2*u),a=hash(seed,i,channel);return a+(hash(seed,i+1,channel)-a)*q;}
+function effectOffset(v,time){
+ const zero={x:0,y:0,roll:0,zoom:0},t=time-v.start;
+ if(!v.enabled||t<0||t>=v.duration)return zero;
+ let gain=Math.min(1,v.fadeIn?t/v.fadeIn:1,v.fadeOut?(v.duration-t)/v.fadeOut:1);
+ if(v.type==="impact")gain*=Math.exp(-5*t/v.duration);
+ const phase=t*v.frequency,angle=phase*2*Math.PI;
+ let x=noise(v.seed,phase,0),y=noise(v.seed,phase,1),roll=noise(v.seed,phase,2),zoom=noise(v.seed,phase,3);
+ if(v.type==="quake"){x=.65*x+.35*Math.sin(angle);y=.65*y+.35*Math.cos(angle);}
+ if(v.type==="pulse"){x=y=roll=0;zoom=(1-Math.cos(angle))/2;}
+ if(v.type==="sway"){x=Math.sin(angle);y=Math.sin(angle*.5);roll=Math.sin(angle);zoom=0;}
+ return {x:x*v.x*gain,y:y*v.y*gain,roll:roll*v.roll*gain,zoom:zoom*v.zoom*gain};
+}
+function compositeEffects(base,rows,time){
+ const v=frame(base);if(!Number.isFinite(time))throw Error("カメラ評価時刻が不正です。");
+ for(const row of rows){const delta=effectOffset(row,time);for(const k of Object.keys(frameLimits))v[k]+=delta[k];}
+ for(const [k,[min,max]] of Object.entries(frameLimits))v[k]=Math.max(min,Math.min(max,v[k]));
+ return v;
+}
+return Object.freeze({limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieCamera;

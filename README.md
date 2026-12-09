@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.34.5 — 3D Engine Stabilization**
+**v0.34.6 — Camera Effects Engine**
 
 時間を描き、映像を創る。
 
@@ -36,6 +36,10 @@ Linux のゆっくり音声は公式 Linux SDK の共有ライブラリを引数
 ```
 
 手元でビルドする場合は Python 3.9 以上を用意し、`python -m pip install pyinstaller -r scripts/requirements-desktop.txt` の後にリポジトリのルートで `pyinstaller --clean tokieeditor.spec` を実行します。Windows 用 `.exe` は Windows 上、Linux 用実行ファイルは Linux 上でビルドします。
+
+## v0.34.6: Camera Effects Engine
+
+PCツール／スマホその他→追加・素材→カメラエフェクト。シェイク、地震、手持ち、衝撃、ズームパルス、スウェイの6種。最大64区間。開始・長さ、X/Y振幅、Roll、ズーム振幅（%ポイント）、周波数、フェードイン/アウト、整数シード、有効/無効。時間依存のシード付き補間ノイズまたは周期関数を使い、既存の画面カメラとキーフレームにオフセットを加算（範囲内に制限）。衝撃は指数減衰、パルスはズームのみ、スウェイは周期移動/回転。素材座標・音声は変更しない。同じ時刻と設定で同じ値、FPS非依存。区間は開始以上/終了未満、重複可。管理画面で追加、更新、削除、開始位置ジャンプ、プリセット。任意cameraEffectsを.tkie・自動保存・全体テンプレート・本編復帰に保持、選択素材には含めない。Chromium出力経路・Python事前検証、従来FFmpeg拒否。画面端は黒が見える場合あり。専用レーン、Undo、レンズ歪み、モーションブラー、実機/画素比較は未対応または未検証。Releaseタグなし。
 
 ## v0.34.5: 3D Engine Stabilization
 
