@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.34.7 — Camera Timeline Lanes**
+**v0.34.8 — Camera Timeline Lanes**
 
 時間を描き、映像を創る。
 
@@ -101,7 +101,7 @@ CLI例（IDは実際のアイテムIDに変更）:
 
 Chromium画素とMP4出力の回帰テスト: Playwright、Chromium、FFmpeg、Pillowを導入し、`python -m unittest discover -s tests -p 'test_light_browser.py'` を実行してください。CIでは依存関係を必須にします。Releaseタグはこの段階では作成しません。
 
-## v0.34.7: Camera Timeline Lanes
+## v0.34.8: Camera Timeline Lanes
 
 通常の時描プロジェクトで時間ルーラー直下に「カメラ」「カメラFX」を追加。キーはダイヤ、エフェクトは開始/長さに対応する区間バー、無効は薄い破線。重複区間は最初の空き段へ並べ、素材レイヤーの番号・ロック・並びは変更しない。ラベルで管理画面、キー/バーをクリックまたはタップすると該当設定を選択、空白はシーク。ズーム時は位置/幅を再計算し、キー/エフェクトの管理画面からの変更に追従。タイムライン表示範囲にはカメラ設定時刻を含めるが、映像の長さは従来通り素材で決まる。直接ドラッグ・伸縮、カメラUndo、実機確認は未対応。保存形式変更なし。v0.34.6のゼロ振幅時に負のゼロが出るCI失敗を修正。Releaseタグなし。
 
