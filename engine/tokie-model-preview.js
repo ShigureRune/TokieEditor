@@ -348,7 +348,10 @@ function timelineRenderer({host,onChange,onError}){
      const T=n.loaded.T;
      if(row.pbr)root.TokieRendererLighting.addPlanePBRLights(T,n.extraLights,row.pbr.receiveLight?row.exposure||[]:[]);
      else for(const entry of lights){
-      const color=new T.Color().setRGB(...entry.color),intensity=2.5*(entry.sourceGain??entry.gain);
+      const color=new T.Color().setRGB(...entry.color);
+      // GLB models are fitted to 256 editor units; compensate point/spot intensity for inverse-square falloff.
+      const positional=entry.type==="point"||entry.type==="spot";
+      const intensity=2.5*(entry.sourceGain??entry.gain)*(positional?256*256:1);
       if(entry.type==="point"&&entry.range>0){
        const light=new T.PointLight(color,intensity,entry.range,entry.decay);
        light.position.set(...entry.position);n.extraLights.add(light);
