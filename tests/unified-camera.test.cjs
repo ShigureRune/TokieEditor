@@ -91,3 +91,23 @@ test("Y-up keyframe edits preserve stored legacy values, timing and interpolatio
  assert.ok(html.includes("keyframeValue(c,field.value,evaluated(c,field.value,c.start+local))"));
  assert.ok(html.includes("TokieKeyframes.upsert(points,t,p.value,d.t)"));
 });
+
+test("motion editor reflects value and velocity samples without changing stored easing or time",()=>{
+ const key="y",display=n=>c.inspectorValue(key,n,true);
+ const values=[-50,150],control=[.42,0,.58,1];
+ const shown=values.map(display);
+ assert.deepEqual(shown,[50,-150]);
+ assert.deepEqual(shown.map(display),values);
+ for(const t of [0,.25,.5,.75,1]){
+  const v=values[0]+(values[1]-values[0])*t;
+  assert.equal(display(v),shown[0]+(shown[1]-shown[0])*t);
+ }
+ assert.equal(display(200),-200);
+ assert.deepEqual(control,[.42,0,.58,1]);
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ assert.ok(html.includes("values:values.map(v=>motionDisplayValue(key,v))"));
+ assert.ok(html.includes("display(formula?formulaAt(track,t):advancedVelocity(track,t))"));
+ assert.ok(html.includes("v:display(seg.speed[j])"));
+ assert.ok(html.includes("value=motionDisplayValue(by(\"motionField\").value,g.max-"));
+ assert.ok(html.includes("詳細JSON・数式入力・生成する編集コードは従来座標"));
+});
