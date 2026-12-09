@@ -153,3 +153,19 @@ test("light layer scope matches effects, including scene and selected modes",()=
  assert.ok(render.shadowFor([row],3,pt,1));assert.equal(render.shadowFor([row],3,pt,2),null);assert.equal(render.shadowFor([row],3,pt,3),null);
  assert.deepEqual(render.scopedRows([{layer:1},{layer:2},{layer:3}],2),[{layer:3}]);
 });
+
+test("unlit and out-of-scope materials retain the same baseline appearance",()=>{
+ const materials=require("../engine/tokie-materials.js"),pt={x:0,y:0,z:0};
+ const row=(props,layer=2)=>({item:l.create("ambient",{targetMode:"items",intensity:100,...props}),time:0,layer});
+ const cases=[[],[row({},1)],[row({},0)],[row({targetMode:"selected",targetIds:"7"})],[row({enabled:false})],[row({intensity:0})],
+  [{item:l.create("point",{targetMode:"items",x:500,y:0,z:0,range:100}),time:0,layer:2}]];
+ for(const material of [null,materials.preset("matte"),materials.preset("emissive"),materials.preset("glass")]){
+  const baseline=materials.appearance(material,[0,0,0]);
+  for(const rows of cases){
+   const light=render.objectLight(rows,3,pt,1);
+   assert.deepEqual(light,[0,0,0]);assert.deepEqual(materials.appearance(material,light),baseline);
+   assert.equal(render.shadowFor(rows,3,pt,1),null);
+  }
+ }
+ assert.deepEqual(materials.appearance(null,[0,0,0]),{slope:[1,1,1],intercept:[0,0,0],opacity:1});
+});
