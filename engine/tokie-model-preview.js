@@ -134,7 +134,7 @@ function timelinePose(p,width,height,rig={projection:"orthographic",x:0,y:0,z:20
 function sharedModelPasses(rows){
  const result=[];
  for(const row of [...rows].sort((a,b)=>a.order-b.order)){
-  const eligible=row.opaque===true&&row.opacity===1;
+  const eligible=row.opaque===true&&row.opacity===1&&!row.pbr;
   const signature=eligible?JSON.stringify([row.camera,row.lights||[]]):null;
   const last=result.at(-1),previous=last?.rows.at(-1);
   if(signature!==null&&last?.signature===signature&&previous.order+1===row.order)last.rows.push(row);
@@ -266,7 +266,7 @@ function timelineRenderer({host,onChange,onError}){
  const nodes=new Map(),loading=new Set();
  const planeStyle="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";
  let renderer=null,scene=null,emitterTexture=null,directKey=null,pending=0,revision=0,serial=0,frameSerial=0;
- function remove(id,node){nodes.delete(id);node.loaded?.dispose();node.canvas.width=node.canvas.height=1;node.canvas.remove();}
+ function remove(id,node){nodes.delete(id);node.pbrMaterial?.dispose();node.loaded?.dispose();node.canvas.width=node.canvas.height=1;node.canvas.remove();}
  function clear(){
   revision++;
   for(const [id,n] of nodes)remove(id,n);
@@ -312,7 +312,7 @@ function timelineRenderer({host,onChange,onError}){
    n.canvas.style.zIndex=String(row.order);n.canvas.style.opacity=String(row.opacity);n.canvas.hidden=true;
    start(n,row);if(!n.loaded||n.error)continue;
    try{
-    const v=timelinePose(row.pose,width,height,row.rig),lights=row.lights||[],lightKey=JSON.stringify([lights,v.position]),key=JSON.stringify([v,lights,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure]);
+    const v=timelinePose(row.pose,width,height,row.rig),lights=row.lights||[],lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight]),key=JSON.stringify([v,lights,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr]);
     if(!renderer){
      scene=root.TokieRendererScene.create(n.loaded.T);
      renderer=root.TokieRendererCore.create(n.loaded.T,invalidateSurface);
@@ -329,13 +329,25 @@ function timelineRenderer({host,onChange,onError}){
      n.loaded.model.material.opacity=row.emitter.opacity;
     }
     if(n.imagePlane){const [w,h]=n.loaded.projectSized?n.loaded.imageSize:imagePlaneSize(...n.loaded.imageSize,width,height);n.imagePlane.scale.set(w,h,1);}
-    n.loaded.setExposure?.(row.exposure||[]);
+    if(n.imagePlane&&n.loaded.setExposure){
+     const mesh=n.loaded.model;
+     n.baseMaterial??=mesh.material;
+     if(row.pbr){
+      n.pbrMaterial??=root.TokieRendererLighting.planePBR(n.loaded.T,n.baseMaterial);
+      root.TokieRendererLighting.updatePlanePBR(n.pbrMaterial,row.pbr);
+      mesh.material=n.pbrMaterial;
+     }else{
+      mesh.material=n.baseMaterial;
+      n.loaded.setExposure(row.exposure||[]);
+     }
+    }
     if(n.loaded.videoTexture)n.loaded.videoTexture.needsUpdate=true;
     if(n.loaded.canvasTexture&&n.sourceRevision!==row.sourceRevision){n.loaded.canvasTexture.needsUpdate=true;n.sourceRevision=row.sourceRevision;}
     if(n.lightKey!==lightKey){
      n.extraLights.clear();
      const T=n.loaded.T;
-     for(const entry of lights){
+     if(row.pbr)root.TokieRendererLighting.addPlanePBRLights(T,n.extraLights,row.pbr.receiveLight?row.exposure||[]:[]);
+     else for(const entry of lights){
       const color=new T.Color().setRGB(...entry.color);
       if(entry.direction){
        const light=new T.DirectionalLight(color,entry.gain);
@@ -346,7 +358,7 @@ function timelineRenderer({host,onChange,onError}){
      }
      n.lightKey=lightKey;
     }
-    ready.push({id:row.id,order:row.order,opacity:row.opacity,opaque:n.opaque,camera:v.camera,lights,node:n,v,key,emitter:n.loaded.emitter});
+    ready.push({id:row.id,order:row.order,opacity:row.opacity,opaque:n.opaque&&!row.pbr,camera:v.camera,lights,node:n,v,key,pbr:!!row.pbr,emitter:n.loaded.emitter});
    }catch(e){n.error=true;n.canvas.width=n.canvas.height=1;onError(n.id,e);}
   }
   if(!renderer)return rendered;

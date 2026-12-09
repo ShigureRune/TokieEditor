@@ -99,5 +99,59 @@
     };
   }
 
-  root.TokieRendererLighting = {emitterTexture, emitter, attachPlaneExposure};
+  // Physical BRDF with an editor-specific neutral base: the video stays visible
+  // without incident lights. Real specular highlights depend on N, L and V.
+  function planePBR(THREE, base) {
+    const material = new THREE.MeshPhysicalMaterial({
+      map: base.map, side: base.side, transparent: base.transparent,
+      alphaTest: base.alphaTest, depthWrite: base.depthWrite, toneMapped: false
+    });
+    material.customProgramCacheKey = () => "tokie-neutral-pbr-r170";
+    material.onBeforeCompile = shader => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <emissivemap_fragment>",
+        "#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb;"
+      );
+    };
+    return material;
+  }
+
+  function updatePlanePBR(material, settings) {
+    material.color.set(settings.color);
+    material.roughness = Math.max(0.04, settings.roughness / 100);
+    material.metalness = settings.metallic / 100;
+    material.specularIntensity = settings.reflectivity / 100;
+    material.emissive.set(settings.emissionColor);
+    material.emissiveIntensity = settings.emission / 100;
+  }
+
+  // Native lights are isolated to one material pass. Artist range is retained
+  // as a smooth cutoff; gain is not a calibrated candela value.
+  function addPlanePBRLights(THREE, group, rows) {
+    for (const row of rows.slice(0, 16)) {
+      const {x,y,z,range,color,gain,direction,shape} = row;
+      if (gain <= 0) continue;
+      const intensity = 2.5 * gain;
+      let light;
+      if (shape[0] === 1) {
+        light = new THREE.SpotLight(color, intensity, range,
+          Math.min(Math.PI / 2, shape[1]), shape[2], 0);
+        light.position.set(x,y,z);
+        light.target.position.set(x+direction[0],y+direction[1],z+direction[2]);
+        group.add(light.target);
+      } else if (shape[0] === 2) {
+        light = new THREE.DirectionalLight(color,intensity);
+        light.position.set(-direction[0]*1000,-direction[1]*1000,-direction[2]*1000);
+        group.add(light.target);
+      } else if (range > 0 && shape[0] === 0) {
+        light = new THREE.PointLight(color,intensity,range,0);
+        light.position.set(x,y,z);
+      } else if (shape[0] === 0) {
+        light = new THREE.AmbientLight(color,gain);
+      }
+      if (light) group.add(light);
+    }
+  }
+
+  root.TokieRendererLighting = {emitterTexture, emitter, attachPlaneExposure, planePBR, updatePlanePBR, addPlanePBRLights};
 })(globalThis);

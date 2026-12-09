@@ -6,7 +6,8 @@
     const scene = new THREE.Scene();
     const objects = new THREE.Group();
     scene.add(objects);
-    scene.add(new THREE.HemisphereLight(0xffffff, 0xaaaaaa, 2));
+    const fill = new THREE.HemisphereLight(0xffffff, 0xaaaaaa, 2);
+    scene.add(fill);
     const key = new THREE.DirectionalLight(0xffffff, 2);
     key.position.set(3, 5, 4);
     scene.add(key);
@@ -29,6 +30,8 @@
       camera.rotation.set(...rig.rotation, "ZYX");
       camera.updateProjectionMatrix();
 
+      // The fixed GLB studio rig must not leak into scoped PBR media.
+      fill.visible = key.visible = !first.pbr;
       objects.add(first.node.extraLights);
       for (const {node} of pass) objects.add(node.pivot);
       try {

@@ -247,6 +247,17 @@ class LightBrowserTests(unittest.TestCase):
                         lightVideo() {
                             rows = [{...rows[0], exposure}];
                         },
+                        pbrVideo(mode) {
+                            const angle = mode === "side" ? Math.PI / 5 : 0;
+                            const pbr = {color:"#ffffff",roughness:22,metallic:0,
+                                reflectivity:100,emissionColor:"#000000",emission:0,
+                                receiveLight:true};
+                            const white = {x:0,y:0,z:30,range:150,color:"#ffffff",
+                                gain:1,falloff:1,direction:[0,0,0],shape:[0,0,0]};
+                            rows = [{...rows[0],pbr,exposure:mode==="off"?[]:[white],
+                                rig:{...row.rig,x:2000*Math.sin(angle),z:2000*Math.cos(angle),
+                                     rotationY:angle*180/Math.PI}}];
+                        },
                         snapshots() {
                             return [...host.children].filter(canvas => !canvas.hidden).map(canvas =>
                                 [...canvas.getContext("2d").getImageData(32, 32, 1, 1).data]);
@@ -310,6 +321,18 @@ class LightBrowserTests(unittest.TestCase):
                 lit = page.evaluate("surfaceTest.pixel(32, 32)")
                 self.assertGreater(lit[0], unlit[0] + 15)
                 self.assertEqual(lit[1:], unlit[1:])
+                page.evaluate('surfaceTest.pbrVideo("off")')
+                page.wait_for_function("surfaceTest.draw()")
+                pbr_off = page.evaluate("surfaceTest.pixel(32, 32)")
+                self.assertTrue(all(abs(a-b)<=2 for a,b in zip(pbr_off,unlit)), (pbr_off,unlit))
+                page.evaluate('surfaceTest.pbrVideo("front")')
+                page.wait_for_function("surfaceTest.draw()")
+                front = page.evaluate("surfaceTest.pixel(32, 32)")
+                page.evaluate('surfaceTest.pbrVideo("side")')
+                page.wait_for_function("surfaceTest.draw()")
+                side = page.evaluate("surfaceTest.pixel(32, 32)")
+                self.assertGreater(front[0],side[0]+5,(front,side))
+                self.assertEqual((front[3],side[3]),(255,255))
                 self.assertEqual(page.evaluate("surfaceTest.clear()"), 0)
             finally:
                 instance.close()
