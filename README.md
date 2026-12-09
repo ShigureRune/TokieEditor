@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.28.0 — History Update (phase 1)**
+**v0.28.1 — Normal Edit History**
 
 時間を描き、映像を創る。
 
@@ -36,6 +36,10 @@ Linux のゆっくり音声は公式 Linux SDK の共有ライブラリを引数
 ```
 
 手元でビルドする場合は Python 3.9 以上を用意し、`python -m pip install pyinstaller -r scripts/requirements-desktop.txt` の後にリポジトリのルートで `pyinstaller --clean tokieeditor.spec` を実行します。Windows 用 `.exe` は Windows 上、Linux 用実行ファイルは Linux 上でビルドします。
+
+## v0.28.1: 通常編集の履歴対応
+
+独自プロジェクトの単体アイテム移動・伸縮（PC/タッチ）、字幕追加、削除、複製、貼り付け、分割、レイヤー追加、インスペクター基本設定変更を既存の20件Undo/Redoに統合。ドラッグ確定時だけ記録し、キャンセルや変更なしでは履歴を増やさない。Ctrl/Cmd+Z、Ctrl/Cmd+Shift+Z、Ctrl/Cmd+Yに対応（入力欄・ダイアログ内を除く）。削除済み素材は復元のため既存素材ライブラリに保持し、プロジェクトを閉じるまで残る場合がある。通常編集の履歴はYMMP互換モード対象外。非同期素材インポート、設定初期化、個別エフェクト操作などは未対応。未記録編集による復元拒否は維持。スナップショット方式のためメモリ実測・長時間編集・実ブラウザ検証は別途必要。
 
 ## v0.28.0: 一括編集履歴の複数段階化（第1段階）
 

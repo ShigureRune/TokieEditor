@@ -1,0 +1,8 @@
+const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+const a=html.indexOf("function beginNormalHistory()"),b=html.indexOf("function groupTransaction(",a);
+assert.ok(a>=0&&b>a);
+function setup(){return new Function("let ymDocument=null,clip={id:1},value=0,layers=12,selected=1,items=[clip],records=[];const groupState=()=>({layerCount:layers,selected,items:items.map(c=>({clip:c,state:{id:c.id,start:value}}))}),pushCodeHistory=e=>records.push(e),refreshCodeHistoryButtons=()=>{};"+html.slice(a,b)+"return {begin:beginNormalHistory,end:finishNormalHistory,records,move:n=>value=n,select:n=>selected=n,clear:()=>items=[],compat:()=>ymDocument={}};")();}
+test("normal history records actual changes, not selection or no-op",()=>{const h=setup();let before=h.begin();h.select(2);assert.equal(h.end(before,"select"),false);before=h.begin();h.move(5);assert.equal(h.end(before,"move"),true);assert.equal(h.records[0].before.items[0].state.start,0);assert.equal(h.records[0].after.items[0].state.start,5);before=h.begin();h.clear();assert.equal(h.end(before,"remove"),true);assert.equal(h.records[1].after.items.length,0);});
+test("compatibility mode does not record normal edits",()=>{const h=setup();h.compat();assert.equal(h.begin(),null);assert.equal(h.end(null,"move"),false);});
+test("normal edit entry points and keyboard shortcuts exist",()=>{for(const label of ["アイテム削除","アイテム分割","アイテム複製","アイテム貼り付け","字幕追加","レイヤー追加","設定変更: ","アイテム移動"])assert.ok(html.includes(label),label);assert.match(html,/if\(key==="z"\|\|key==="y"\)/);assert.match(html,/ev.type==="pointerup"&&clips.includes\(c\)/);});
