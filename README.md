@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.28.1 — Normal Edit History**
+**v0.28.2 — Edit History Panel**
 
 時間を描き、映像を創る。
 
@@ -36,6 +36,10 @@ Linux のゆっくり音声は公式 Linux SDK の共有ライブラリを引数
 ```
 
 手元でビルドする場合は Python 3.9 以上を用意し、`python -m pip install pyinstaller -r scripts/requirements-desktop.txt` の後にリポジトリのルートで `pyinstaller --clean tokieeditor.spec` を実行します。Windows 用 `.exe` は Windows 上、Linux 用実行ファイルは Linux 上でビルドします。
+
+## v0.28.2: 編集履歴パネル
+
+タイムラインの履歴ボタン、編集メニュー、スマホの分析・履歴メニューから履歴一覧を開けます。操作名・記録時刻・現在の状態・Undo/Redo件数を表示。保持範囲内の時点へ順にUndo/Redoして移動します。複数件移動は確認を表示し、既存の状態・素材検証に失敗した時点で停止して移動済み件数を表示します。複数操作の原子的ロールバックは行いません。古い履歴の破棄、上限20件、未記録操作による復元拒否、永続化なしは従来通り。非同期処理中は移動不可。実ブラウザ・スマホ表示・全CIは別途確認が必要です。
 
 ## v0.28.1: 通常編集の履歴対応
 
