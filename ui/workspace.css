@@ -344,3 +344,9 @@ button,select,textarea,input:not([type=range]):not([type=radio]),dialog{border-r
 
 /* Timeline magnetic snap guide, separate from the red playhead. */
 .tlSnapGuide{position:absolute;top:0;bottom:0;width:0;border-left:2px solid #64d8c8;pointer-events:none;z-index:25;}
+
+/* Layer management is timeline-only: never hide output media. */
+.tlrow.layerHidden .tlclip{display:none!important;}
+.tlrow.layerLocked .tllabel{border-left:3px solid #d9ad65;}
+.tlrow.layerLocked .tlclip{cursor:not-allowed;}
+.tllabel>span:first-of-type{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}
