@@ -169,3 +169,14 @@ test("unlit and out-of-scope materials retain the same baseline appearance",()=>
  }
  assert.deepEqual(materials.appearance(null,[0,0,0]),{slope:[1,1,1],intercept:[0,0,0],opacity:1});
 });
+
+test("spatial exposure varies across a plane and respects lower layers",()=>{
+ const rows=[{item:l.create("point",{x:-50,y:0,z:0,range:70,intensity:100}),layer:2,time:0}];
+ const pose={x:0,y:0,z:0,width:200,height:100,scale:1};
+ assert.ok(render.spatialExposure(rows,1,render.surfacePoint(pose,.25,.5),0)[0]>1.5);
+ assert.deepEqual(render.spatialExposure(rows,1,render.surfacePoint(pose,.9,.5),0),[1,1,1]);
+ assert.deepEqual(render.spatialExposure(rows,1,{x:-50,y:0,z:0},2),[1,1,1]);
+ const data=render.exposureMap(rows,1,pose,0,32,32);assert.equal(data.length,4096);assert.equal(data[3],255);
+ assert.equal(render.emitterProjection({x:0,y:0,distance:1500},{zoom:100,projection:"orthographic",fov:45},1920,1080).x,960);
+ assert.equal(render.emitterProjection({x:0,y:0,distance:-1},{zoom:100,projection:"orthographic",fov:45},1920,1080),null);
+});

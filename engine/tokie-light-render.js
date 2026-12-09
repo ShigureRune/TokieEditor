@@ -156,6 +156,35 @@ function localShadow(shadow,rotation,scale){
  const r=rotation*radians,k=Math.max(.01,scale/100),c=Math.cos(r),s=Math.sin(r);
  return {x:(shadow.x*c+shadow.y*s)/k,y:(-shadow.x*s+shadow.y*c)/k,blur:shadow.blur/k,alpha:shadow.alpha};
 }
-return Object.freeze({draw,drawOne,strength,axis,direction3,affects,affectsRow,appliesToLayer,scopedRows,atPoint,objectLight,modelLights,shadowFor,localShadow});
+// Sample the transformed plane in legacy Y-down world coordinates.
+function surfacePoint(p,u,v){
+ const rx=(p.rx||0)*radians,ry=(p.ry||0)*radians,rz=(p.rz||0)*radians;
+ const x=(u-(p.ax??.5))*p.width*p.scale,y=(v-(p.ay??.5))*p.height*p.scale;
+ const y1=y*Math.cos(rx),z1=y*Math.sin(rx),x2=x*Math.cos(ry)+z1*Math.sin(ry),z2=-x*Math.sin(ry)+z1*Math.cos(ry);
+ return {x:p.x+x2*Math.cos(rz)-y1*Math.sin(rz),y:p.y+x2*Math.sin(rz)+y1*Math.cos(rz),z:p.z+z2};
+}
+function spatialExposure(rows,id,point,layer){
+ let out=[0,0,0];
+ for(const row of rows.slice(0,16)){
+  if(!affectsRow(row,id,layer))continue;
+  const v=atPoint(row,point);out=out.map((a,i)=>1-(1-a)*(1-v[i]));
+ }
+ return out.map(v=>1+v);
+}
+function exposureMap(rows,id,pose,layer,w,h){
+ const data=new Uint8ClampedArray(w*h*4);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const gains=spatialExposure(rows,id,surfacePoint(pose,(x+.5)/w,(y+.5)/h),layer),i=(y*w+x)*4;
+  for(let k=0;k<3;k++)data[i+k]=Math.round(gains[k]*127.5);
+  data[i+3]=255;
+ }
+ return data;
+}
+function emitterProjection(point,view,width,height){
+ if(point.distance<1||point.distance>10000)return null;
+ const k=view.zoom/100*(view.projection==="perspective"?height/(2*Math.tan(view.fov*radians/2))/point.distance:1);
+ return {x:width/2+point.x*k,y:height/2+point.y*k,scale:k};
+}
+return Object.freeze({draw,drawOne,strength,axis,direction3,affects,affectsRow,appliesToLayer,scopedRows,atPoint,objectLight,modelLights,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;

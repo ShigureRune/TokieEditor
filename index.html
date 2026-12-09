@@ -309,7 +309,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-modeling.js"></script>
 <script src="engine/tokie-camera.js?rev=0.34.7"></script>
 <script src="engine/tokie-lights.js"></script>
-<script src="engine/tokie-light-render.js"></script>
+<script src="engine/tokie-light-render.js?rev=70"></script>
 <script src="engine/tokie-materials.js"></script>
 <script src="engine/environment-particles.js?rev=0.34.7"></script>
 <script src="engine/subtitle-effects.js?rev=0.34.7"></script>
@@ -467,6 +467,12 @@ function dragWithSnap(initial,edge,dx,dy,limit,media,targets){
  showSnapGuide(hit.target);
  return mobileDragValues(initial,edge,dx,dy,{px,rowH,layerCount,maxTime,fps,limit,media,quant});
 }
+function timelineOverlap(a,b){return a.layer===b.layer?Math.max(0,Math.min(a.start+a.length,b.start+b.length)-Math.max(a.start,b.start)):0;}
+function timelineCollision(plans){
+ const changed=new Map(plans.map(p=>[p.id,p])),old=new Map(clips.map(c=>[c.id,c]));
+ for(const p of plans){const a={...old.get(p.id),...p};for(const c of clips){if(c.id===p.id)continue;const b={...c,...changed.get(c.id)};if(timelineOverlap(a,b)>timelineOverlap(old.get(p.id)||{...a,length:0},c)+1e-7)return true;}}
+ return false;
+}
 const total=()=>clips.reduce((m,c)=>Math.max(m,c.start+c.length),0);
 const find=()=>clips.find(c=>c.id===selected);
 const fmt=t=>{const n=Math.floor(Math.max(0,t)*100+0.0001),p=x=>String(x).padStart(2,"0");return p(Math.floor(n/360000))+":"+p(Math.floor(n/6000)%60)+":"+p(Math.floor(n/100)%60)+"."+p(n%100);};
@@ -537,7 +543,7 @@ function installInspectorSliders(root=ipForm){
    let draftStart=null;
    range.addEventListener("input",()=>{
     const c=find();if(!c||range.disabled||layerClipLocked(c)||groupSelection.size>1)return;
-    if(!key){if(draftStart===null)draftStart=input.value;input.value=range.value;if(input.dataset.cameraItemField)input.dispatchEvent(new Event("input",{bubbles:true}));return;}
+    if(!key){if(draftStart===null)draftStart=input.value;input.value=range.value;if(input.dataset.cameraItemField||input.dataset.lightProp)input.dispatchEvent(new Event("input",{bubbles:true}));return;}
     if(inspectorSliderPreview?.input!==input){
      clearInspectorSliderPreview();
      inspectorSliderPreview={input,clip:c,key,original:input.value,value:null};
@@ -553,7 +559,7 @@ function installInspectorSliders(root=ipForm){
     inspectorSliderPreview=null;
     input.dispatchEvent(new Event("change",{bubbles:true}));syncInspectorSlider(input);
    });
-   range.addEventListener("pointercancel",()=>{if(inspectorSliderPreview?.input===input){clearInspectorSliderPreview();show();}if(draftStart!==null){input.value=draftStart;draftStart=null;syncInspectorSlider(input);if(input.dataset.cameraItemField){cameraItemPreview=null;show();}}});
+   range.addEventListener("pointercancel",()=>{if(inspectorSliderPreview?.input===input){clearInspectorSliderPreview();show();}if(draftStart!==null){input.value=draftStart;draftStart=null;syncInspectorSlider(input);if(input.dataset.cameraItemField){cameraItemPreview=null;show();}if(input.dataset.lightProp){lightPreview=null;show();}}});
    input.addEventListener("input",()=>syncInspectorSlider(input));input.addEventListener("change",()=>syncInspectorSlider(input));
   }
   syncInspectorSlider(input);
@@ -693,25 +699,38 @@ const particleGroup=document.createElement("details");particleGroup.className="i
 const particleLabels={count:"粒子数",speed:"落下速度 px/s（負で上昇）",wind:"風 px/s",size:"サイズ px",opacity:"粒子の不透明度 %",turbulence:"揺らぎ px",seed:"乱数シード",density:"霧の濃さ %",softness:"柔らかさ %",spread:"拡散幅 px",sourceX:"発生源 X %",sourceY:"発生源 Y %",lifetime:"寿命 秒",spin:"回転速度 °/s",flutter:"ひらひら %",glow:"発光 %",blinkHz:"点滅 Hz",roam:"移動範囲 px",loop:"ループ（0=単発 / 1=連続）",gravity:"重力 px/s²（負で上昇）",depth:"Z方向の飛散 px",crackTime:"ヒビ先行時間 %",shape:"破片形状（0=不規則 / 1=直角）",sourceWidth:"粒子化範囲の幅 px",sourceHeight:"粒子化範囲の高さ px",direction:"進行方向（0=上から / 1=下から / 2=左から / 3=右から / 4=ランダム）",stagger:"発生時間差 %",flameHeight:"炎の高さ px",flameIntensity:"炎の強さ %",emberAmount:"火の粉の割合 %",applyBelow:"適用範囲（1=下位全体 / 0=演出のみ）"};
 particleGroup.innerHTML='<summary>エフェクト詳細設定</summary><div class="ipGrid"><label class="ipField ipWide">種類<select id="particleType">'+[["環境","environment"],["演出","effect"],["砕け散り","shatter"],["粒子化","dissolve"],["旧互換","legacy"]].map(([label,category])=>'<optgroup label="'+label+'">'+Object.entries(EnvironmentParticles.names).filter(([k])=>EnvironmentParticles.particleCategory(k)===category).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join("")+'</optgroup>').join("")+'</select></label>'+Object.entries(EnvironmentParticles.allLimits).map(([k,[lo,hi,step]])=>'<label class="ipField">'+particleLabels[k]+'<input type="number" id="particle_'+k+'" min="'+lo+'" max="'+hi+'" step="'+step+'"></label>').join("")+'<label class="ipField">色<input type="color" id="particleColor"></label><label class="ipField" id="particleFlameRow">炎の色<input type="color" id="particleFlameColor"></label><button type="button" id="particleApply" class="ipWide">エフェクト設定を適用</button><button type="button" id="particleReset" class="ipWide">プリセットに戻す</button><div id="particleStatus" class="ipHint ipWide"></div></div>';effectGroup.after(particleGroup);
 const lightGroup=document.createElement("details");lightGroup.className="ipGroup";lightGroup.open=true;lightGroup.hidden=true;
-lightGroup.innerHTML='<summary>光源設定</summary><div class="ipGrid"><label class="ipField ipWide">光源タイプ<select id="lightType"></select></label><div id="lightFields" class="ipGrid ipWide"></div><button id="lightApply" type="button" class="ipWide">光源設定を適用</button><label class="ipField">キー対象<select id="lightKeyField"></select></label><label class="ipField">補間<select id="lightKeyEase"><option value="linear">直線</option><option value="smooth">滑らか</option><option value="hold">保持</option></select></label><button id="lightKeyAdd" type="button" class="ipWide">◆ 現在位置にキー追加（上の入力値）</button><label class="ipField ipWide">登録済みキー<select id="lightKeyList"></select></label><button id="lightKeyDelete" type="button">選択キー削除</button><button id="lightKeyLoad" type="button">現在の評価値を入力欄へ</button><div id="lightStatus" class="ipHint ipWide" role="status">自身より下位のレイヤーのみ照射（中心点近似・最大16光源・64素材／落ち影は個別照射のみ）</div></div>';particleGroup.after(lightGroup);
+lightGroup.innerHTML='<summary>光源設定</summary><div class="ipGrid"><label class="ipField ipWide">光源タイプ<select id="lightType"></select></label><div id="lightFields" class="ipGrid ipWide"></div><label class="ipField">キー対象<select id="lightKeyField"></select></label><label class="ipField">補間<select id="lightKeyEase"><option value="linear">直線</option><option value="smooth">滑らか</option><option value="hold">保持</option></select></label><button id="lightKeyAdd" type="button" class="ipWide">◆ 現在位置にキー追加（上の入力値）</button><label class="ipField ipWide">登録済みキー<select id="lightKeyList"></select></label><button id="lightKeyDelete" type="button">選択キー削除</button><button id="lightKeyLoad" type="button">現在の評価値を入力欄へ</button><div id="lightStatus" class="ipHint ipWide" role="status">自動反映 / 下位レイヤーのみ照射（新規平行投影：空間照明・発光点／材質は従来近似）</div></div>';particleGroup.after(lightGroup);
 for(const [type,label] of Object.entries(TokieLights.types))by("lightType").append(new Option(label,type));
+let lightPreview=null;
 function lightSettings(c){return TokieLights.create(c.light.lightType,c.light.props,c.light.keys||[]);}
 function lightControls(item){
  by("lightType").value=item.lightType;const host=by("lightFields");host.replaceChildren();
  for(const [key,rule] of Object.entries(TokieLights.schema(item.lightType))){
   const label=document.createElement("label");label.className="ipField";label.textContent=rule.label;
   const input=document.createElement(rule.kind==="select"?"select":"input");input.dataset.lightProp=key;
-  if(rule.kind==="select"){for(const v of rule.values)input.append(new Option(({single:"単色",multi:"多色",rainbow:"虹色",scene:"下位素材（画面位置・近似）",items:"下位素材（3D距離）",selected:"下位素材の指定ID（3D距離）"})[v]||v,v));}
+  if(rule.kind==="select"){for(const v of rule.values)input.append(new Option(({single:"単色",multi:"多色",rainbow:"虹色",scene:"下位素材（全対象）",items:"下位素材（3D距離）",selected:"下位素材の指定ID（3D距離）"})[v]||v,v));}
   else{input.type=rule.kind==="boolean"?"checkbox":rule.kind==="ids"?"text":rule.kind;if(rule.kind==="ids")input.placeholder="例: 3, 7, 12";if(rule.kind==="number"){input.min=rule.min;input.max=rule.max;input.step=rule.step;}}
   if(rule.kind==="boolean")input.checked=item.props[key];else input.value=String(item.props[key]);
   label.append(input);host.append(label);
  }
  const mode=host.querySelector('[data-light-prop="targetMode"]'),ids=host.querySelector('[data-light-prop="targetIds"]');const toggle=()=>{ids.parentElement.hidden=mode.value!=="selected";};mode.onchange=toggle;toggle();installInspectorSliders(host);
+ for(const input of host.querySelectorAll("[data-light-prop]")){input.addEventListener("input",()=>lightAutoChange(false));input.addEventListener("change",()=>lightAutoChange(true));}
 }
 function lightDraft(type){const values={};for(const input of by("lightFields").querySelectorAll("[data-light-prop]")){const rule=TokieLights.schema(type)[input.dataset.lightProp];if(rule)values[input.dataset.lightProp]=rule.kind==="boolean"?input.checked:rule.kind==="number"?(input.value.trim()===""?NaN:Number(input.value)):input.value;}return TokieLights.create(type,values);}
-function lightRefresh(c){lightGroup.hidden=c.kind!=="light";if(!lightGroup.hidden){lightControls(lightSettings(c));lightKeyControls(c);by("lightStatus").textContent="自身より下位のレイヤーのみ照射（中心点近似・最大16光源・64素材／落ち影は個別照射のみ）";}}
-by("lightType").onchange=()=>{const c=find();if(c?.kind!=="light")return;try{lightControls(TokieLights.switchType(lightSettings(c),by("lightType").value));lightKeyControls(c);}catch(e){by("lightStatus").textContent=e.message;}};
-by("lightApply").onclick=()=>{const c=find();if(c?.kind!=="light"||layerClipLocked(c)||groupSelection.size>1)return;try{const draft=lightDraft(by("lightType").value),next=TokieLights.create(draft.lightType,draft.props,TokieLights.switchType(lightSettings(c),draft.lightType).keys||[]),old=TokieLights.types[c.light.lightType],before=beginNormalHistory();stopClock();c.light=next;if(c.text===old)c.text=TokieLights.types[next.lightType];if(c.name===old)c.name=TokieLights.types[next.lightType];finishNormalHistory(before,"光源設定変更");render();show();by("lightStatus").textContent="光源設定を適用しました";}catch(e){by("lightStatus").textContent=e.message;}};
+function lightRefresh(c){lightGroup.hidden=c.kind!=="light";if(!lightGroup.hidden){lightControls(lightSettings(c));lightKeyControls(c);by("lightStatus").textContent="自動反映 / 下位レイヤーのみ照射（新規平行投影：空間照明・発光点／材質は従来近似）";}}
+function lightAutoChange(commit){
+ const c=find();if(c?.kind!=="light"||layerClipLocked(c)||groupSelection.size>1||nativeBusy||presetBusy||mediaLoading||pauseBusy||dragging)return;
+ try{
+  const draft=lightDraft(by("lightType").value),next=TokieLights.create(draft.lightType,draft.props,TokieLights.switchType(lightSettings(c),draft.lightType).keys||[]);
+  stopClock();if(position<c.start||position>=c.start+c.length){position=c.start;updateHead();}
+  if(!commit){lightPreview={clip:c,value:next};enter();show();return;}
+  lightPreview=null;const old=TokieLights.types[c.light.lightType],before=beginNormalHistory();c.light=next;
+  if(c.text===old)c.text=TokieLights.types[next.lightType];if(c.name===old)c.name=TokieLights.types[next.lightType];
+  finishNormalHistory(before,"光源設定変更");enter();render();show();
+ }catch(e){lightPreview=null;if(commit)lightRefresh(c);show();by("lightStatus").textContent=e.message;}
+}
+by("lightType").onchange=()=>{const c=find();if(c?.kind!=="light")return;try{lightControls(TokieLights.switchType(lightSettings(c),by("lightType").value));lightAutoChange(true);}catch(e){by("lightStatus").textContent=e.message;}};
+
 function lightKeyControls(c){
  const field=by("lightKeyField"),list=by("lightKeyList"),old=field.value,type=by("lightType").value,valid=type===c.light.lightType;
  field.replaceChildren(...TokieLights.keyFields(type).map(k=>new Option(TokieLights.schema(type)[k].label,k)));if([...field.options].some(o=>o.value===old))field.value=old;
@@ -896,7 +915,7 @@ by("fontRemove").onclick=()=>{const key=fontKey(by("fontTarget").value,by("fontV
 
 function worldInspector(c){return initialOrthographic&&!ymDocument&&supportedSpatial(c);}
 function refreshInspector(c){
- cameraItemPreview=null;clearInspectorSliderPreview();
+ cameraItemPreview=null;lightPreview=null;clearInspectorSliderPreview();
  const hide=!c||groupSelection.size>1||layerClipLocked(c);ipForm.hidden=hide;by("ipEmpty").hidden=!hide;by("ipReset").disabled=hide;
  if(hide){refreshWorkspaceInspector(c);return;}
  const p=props(c);psdRefresh(c);particleRefresh(c);lightRefresh(c);cameraItemRefresh(c);materialRefresh(c);refreshAttachedBurnControls(c);refreshSubtitleControls(c);refreshCaptionStyle(c);refreshVisualFilters(c);
@@ -924,6 +943,7 @@ function changeProp(el){
  if(k==="pan"&&ymDocument){refreshInspector(c);return;}
  if(el.type==="number"&&(el.value.trim()===""||!Number.isFinite(Number(el.value)))){refreshInspector(c);return;}
  const before=beginNormalHistory();stopClock();let n=Number(el.value),layout=false;
+ const oldTiming={start:c.start,length:c.length,layer:c.layer,fadeIn:c.fadeIn,fadeOut:c.fadeOut};
  const limit=["video","audio"].includes(c.kind)?assets.get(c.asset).duration:Infinity;
  if(k==="name"){c.name=el.value.trim()||c.text;layout=true;}
  else if(k==="text"){if(c.kind==="text"){c.text=el.value;layout=true;}}
@@ -935,6 +955,7 @@ function changeProp(el){
  else if(el.type==="number"){if(c.workspaceAnimation?.[k]){note("アニメーションは編集コードで変更または解除してください。");refreshInspector(c);return;}p[k]=TokieCamera.inspectorValue(k,bounded(n,Number(el.min),Number(el.max)),worldInspector(c));if(spatialField(k))motionClipId=null;if(c.ymAnim)delete c.ymAnim[k];}
  else if(["visible","bold","muted","italic","underline","strike"].includes(k)){p[k]=el.value==="true";}
  else {p[k]=el.value;}
+ if(["start","length","layer"].includes(k)){const next={id:c.id,start:c.start,length:c.length,layer:c.layer,fadeIn:c.fadeIn,fadeOut:c.fadeOut};Object.assign(c,oldTiming);if(layerLocked(next.layer)||timelineCollision([next])){refreshInspector(c);note("ロックまたは同一レイヤーの重なりにより設定を変更できません。");return;}Object.assign(c,next);}
  if(position<c.start||position>=c.start+c.length)position=c.start;
  finishNormalHistory(before,"設定変更: "+k);enter();if(layout)render();else{refreshInspector(c);updateHead();}refreshFonts();show();
 }
@@ -1382,10 +1403,11 @@ function applyLowerLayerScopes(active,scopes,visual){
 }
 
 // Scene overlay plus alpha-preserving, center-sampled per-object lighting.
-let objectLightRows=[],objectLightTargets=new Set(),objectLightDefs=null;
+let objectLightRows=[],objectLightTargets=new Set(),objectLightDefs=null,emitterCanvas=null;
+const lightMapCanvas=document.createElement("canvas");
 const objectLightFilters=new Map(),lightNS="http://www.w3.org/2000/svg";
 function resetObjectLights(){
- objectLightRows=[];objectLightTargets.clear();objectLightFilters.clear();objectLightDefs?.remove();objectLightDefs=null;
+ objectLightRows=[];objectLightTargets.clear();objectLightFilters.clear();objectLightDefs?.remove();objectLightDefs=null;emitterCanvas?.remove();emitterCanvas=null;
 }
 function prepareObjectLights(rows,active){
  objectLightRows=rows;
@@ -1395,19 +1417,41 @@ function prepareObjectLights(rows,active){
 function applyObjectLight(el,c,look){
  if(!objectLightTargets.has(c.id))return;
  const rgb=TokieLightRender.objectLight(objectLightRows,c.id,{x:look.x,y:look.y,z:evaluated(c,"z")},c.layer);
- if(!c.material&&!rgb.some(v=>v>1e-6))return;
+ const spatial=initialOrthographic&&!ymDocument&&!c.material;
+ if(!spatial&&!c.material&&!rgb.some(v=>v>1e-6))return;
  const response=TokieMaterials.appearance(c.material,rgb);
  if(!objectLightDefs){
   const svg=document.createElementNS(lightNS,"svg");svg.setAttribute("width","0");svg.setAttribute("height","0");svg.setAttribute("aria-hidden","true");svg.style.cssText="position:absolute;pointer-events:none";
   svg.append(document.createElementNS(lightNS,"defs"));overlay.append(svg);objectLightDefs=svg;
  }
  let f=objectLightFilters.get(c.id);
+ if(f&&f.spatial!==spatial){f.filter.remove();objectLightFilters.delete(c.id);f=null;}
  if(!f){
   const filter=document.createElementNS(lightNS,"filter");filter.id="tokieObjectLight"+c.id;filter.setAttribute("color-interpolation-filters","sRGB");filter.setAttribute("x","-50%");filter.setAttribute("y","-50%");filter.setAttribute("width","200%");filter.setAttribute("height","200%");
   const transfer=document.createElementNS(lightNS,"feComponentTransfer"),channels=["R","G","B"].map(k=>{const node=document.createElementNS(lightNS,"feFunc"+k);node.setAttribute("type","linear");transfer.append(node);return node;});
-  filter.append(transfer);objectLightDefs.firstChild.append(filter);f={filter,channels};objectLightFilters.set(c.id,f);
+  let image=null;
+  if(spatial){
+   filter.setAttribute("x","0%");filter.setAttribute("y","0%");filter.setAttribute("width","100%");filter.setAttribute("height","100%");filter.setAttribute("primitiveUnits","objectBoundingBox");
+   image=document.createElementNS(lightNS,"feImage");for(const [k,v] of Object.entries({x:0,y:0,width:1,height:1,preserveAspectRatio:"none",result:"exposure"}))image.setAttribute(k,String(v));
+   const mul=document.createElementNS(lightNS,"feComposite");for(const [k,v] of Object.entries({in:"SourceGraphic",in2:"exposure",operator:"arithmetic",k1:1,k2:0,k3:0,k4:0,result:"modulated"}))mul.setAttribute(k,String(v));
+   transfer.setAttribute("in","modulated");filter.append(image,mul);
+  }
+  filter.append(transfer);objectLightDefs.firstChild.append(filter);f={filter,channels,spatial,image,key:null};objectLightFilters.set(c.id,f);
  }
- f.channels.forEach((n,i)=>{n.setAttribute("slope",String(response.slope[i]));n.setAttribute("intercept",String(response.intercept[i]));});
+ if(spatial){
+  const rows=objectLightRows.filter(v=>TokieLightRender.affectsRow(v,c.id,c.layer));
+  const baseWidth=overlay.clientWidth||projectWidth,baseHeight=overlay.clientHeight||projectHeight;
+  const size=["image","video"].includes(c.kind)&&!c.portrait?{width:projectWidth,height:projectHeight}:{width:(el.offsetWidth||baseWidth)*projectWidth/baseWidth,height:(el.offsetHeight||baseHeight)*projectHeight/baseHeight};
+  const [ax,ay]=c.kind==="text"?anchor(props(c).basePoint):[50,50];
+  const pose={...size,x:look.x,y:look.y,z:evaluated(c,"z"),scale:look.scale/100,rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:look.rotation,ax:ax/100,ay:ay/100};
+  const key=JSON.stringify([rows,pose,c.layer]);
+  if(f.key!==key){
+   const w=32,h=32;lightMapCanvas.width=w;lightMapCanvas.height=h;const ctx=lightMapCanvas.getContext("2d");if(!ctx)return;
+   const pixels=ctx.createImageData(w,h);pixels.data.set(TokieLightRender.exposureMap(rows,c.id,pose,c.layer,w,h));ctx.putImageData(pixels,0,0);
+   f.image.setAttribute("href",lightMapCanvas.toDataURL("image/png"));f.key=key;
+  }
+  f.channels.forEach(n=>{n.setAttribute("slope","2");n.setAttribute("intercept","0");});
+ }else f.channels.forEach((n,i)=>{n.setAttribute("slope",String(response.slope[i]));n.setAttribute("intercept",String(response.intercept[i]));});
  const base=el.style.filter;el.style.filter=(base&&base!=="none"?base+" ":"")+"url(#"+f.filter.id+")";
 }
 function applyMaterialExtras(el,c,look){
@@ -1425,12 +1469,29 @@ function applyMaterialExtras(el,c,look){
 }
 function drawLights(active){
  const lights=active.filter(c=>c.kind==="light"&&!readLayerSettings(c.layer).hidden).map(c=>{
-  const time=Math.max(0,position-c.start)+(c.offset||0),local=position-c.start,item=TokieLights.sample(lightSettings(c),time);
+  const time=Math.max(0,position-c.start)+(c.offset||0),local=position-c.start,item=TokieLights.sample(!offlinePreview&&lightPreview?.clip===c?lightPreview.value:lightSettings(c),time);
   const fade=Math.min(1,c.fadeIn>0?local/c.fadeIn:1,c.fadeOut>0?(c.length-local)/c.fadeOut:1);
   item.props.intensity*=Math.max(0,fade);
   return {item,layer:c.layer,time:item.lightType==="mirrorBall"?time:0};
  }).filter(v=>v.item.props.enabled&&v.item.props.intensity>0).slice(0,16);
- prepareObjectLights(lights,active);
+ prepareObjectLights(lights,active);drawLightEmitters(lights);
+}
+function drawLightEmitters(rows){
+ if(!initialOrthographic||ymDocument){emitterCanvas?.remove();emitterCanvas=null;return;}
+ const sources=rows.filter(row=>["point","spot","area","mirrorBall"].includes(row.item.lightType));
+ if(!sources.length){emitterCanvas?.remove();emitterCanvas=null;return;}
+ if(!emitterCanvas){emitterCanvas=document.createElement("canvas");emitterCanvas.setAttribute("aria-hidden","true");emitterCanvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1000";overlay.append(emitterCanvas);}
+ const ratio=Math.min(1,1280/projectWidth,1280/projectHeight),w=Math.max(1,Math.round(projectWidth*ratio)),h=Math.max(1,Math.round(projectHeight*ratio));
+ if(emitterCanvas.width!==w||emitterCanvas.height!==h){emitterCanvas.width=w;emitterCanvas.height=h;}
+ const ctx=emitterCanvas.getContext("2d");if(!ctx)return;ctx.clearRect(0,0,w,h);ctx.globalCompositeOperation="lighter";
+ for(const row of sources){
+  const p=row.item.props,camera=TokieCamera.itemFor(clips,row.layer,position,l=>readLayerSettings(l).hidden),rig=camera?cameraRenderSettings(camera):TokieCamera.defaultItem();
+  const q=TokieCamera.itemViewPoint({x:p.x,y:p.y,z:p.z},rig),projected=TokieLightRender.emitterProjection(q,rig,projectWidth,projectHeight);if(!projected)continue;
+  const x=projected.x*ratio,y=projected.y*ratio,a=TokieLightRender.strength(p.intensity),r=Math.max(2,Math.min(28,12*projected.scale*ratio));
+  if(x<-r||y<-r||x>w+r||y>h+r)continue;
+  const g=ctx.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,p.color);g.addColorStop(.18,p.color+"cc");g.addColorStop(1,p.color+"00");ctx.globalAlpha=a;ctx.fillStyle=g;ctx.fillRect(x-r,y-r,2*r,2*r);
+ }
+ ctx.globalAlpha=1;ctx.globalCompositeOperation="source-over";
 }
 const particleNodes=new Map();
 function drawParticles(active,order){
@@ -1842,7 +1903,7 @@ function startDrag(e,c,el){
   next=dragWithSnap(initial,edge,ev.clientX-x,ev.clientY-y,limit,media,targets);
   el.style.left=next.start*px+"px";el.style.width=Math.max(2,next.length*px)+"px";el.style.transform="translateY("+((next.layer-initial.layer)*rowH)+"px)";
  }
- function finish(ev){el.removeEventListener("pointermove",move);el.removeEventListener("pointerup",finish);el.removeEventListener("pointercancel",cancel);el.removeEventListener("lostpointercapture",cancel);dragging=false;showSnapGuide(null);const blocked=ev.type==="pointerup"&&layerLocked(next.layer);if(ev.type==="pointerup"&&clips.includes(c)&&!layerClipLocked(c)&&!blocked){const before=beginNormalHistory();Object.assign(c,next);finishNormalHistory(before,edge==="move"?"アイテム移動":"アイテム伸縮");}render();show();if(blocked)note("移動先のレイヤーがロックされています。");}
+ function finish(ev){el.removeEventListener("pointermove",move);el.removeEventListener("pointerup",finish);el.removeEventListener("pointercancel",cancel);el.removeEventListener("lostpointercapture",cancel);dragging=false;showSnapGuide(null);const collision=ev.type==="pointerup"&&timelineCollision([{id:c.id,...next}]),blocked=ev.type==="pointerup"&&(layerLocked(next.layer)||collision);if(ev.type==="pointerup"&&clips.includes(c)&&!layerClipLocked(c)&&!blocked){const before=beginNormalHistory();Object.assign(c,next);finishNormalHistory(before,edge==="move"?"アイテム移動":"アイテム伸縮");}render();show();if(blocked)note(collision?"同一レイヤーのアイテムと重なるため移動・伸縮を取り消しました。":"移動先のレイヤーがロックされています。");}
  function cancel(ev){finish(ev);}
  el.addEventListener("pointermove",move);el.addEventListener("pointerup",finish);el.addEventListener("pointercancel",cancel);el.addEventListener("lostpointercapture",cancel);
 }
@@ -4325,7 +4386,7 @@ function startGroupDrag(e,c,el,snapHead=position){
  el.setPointerCapture(e.pointerId);
  const previews=[...stage.querySelectorAll(".tlclip")].filter(n=>groupSelection.has(Number(n.dataset.id)));
  function move(ev){const hit=groupSnapDelta(bounds,(ev.clientX-x)/px,targets,px,fps,maxTime,snapEnabled());showSnapGuide(hit.target);next=GroupCore.move(items,hit.value,Math.round((ev.clientY-y)/rowH),maxTime,layerCount);const anchor=next.find(n=>n.id===c.id);if(!anchor)return;for(const n of previews){n.style.transform="translate("+((anchor.start-c.start)*px)+"px,"+((anchor.layer-c.layer)*rowH)+"px)";}}
- function finish(ev){for(const [k,f] of [["pointermove",move],["pointerup",finish],["pointercancel",finish],["lostpointercapture",finish]])el.removeEventListener(k,f);dragging=false;showSnapGuide(null);for(const n of previews)n.style.transform="";if(ev.type==="pointerup"&&next&&!lockedLayerMove(next)&&!items.some(layerClipLocked))groupTransaction(()=>{for(const n of next){const c=clips.find(x=>x.id===n.id);c.start=n.start;c.layer=n.layer;}},"グループを移動しました");else render();}
+ function finish(ev){for(const [k,f] of [["pointermove",move],["pointerup",finish],["pointercancel",finish],["lostpointercapture",finish]])el.removeEventListener(k,f);dragging=false;showSnapGuide(null);for(const n of previews)n.style.transform="";if(ev.type==="pointerup"&&next&&!lockedLayerMove(next)&&!timelineCollision(next)&&!items.some(layerClipLocked))groupTransaction(()=>{for(const n of next){const c=clips.find(x=>x.id===n.id);c.start=n.start;c.layer=n.layer;}},"グループを移動しました");else render();}
  el.addEventListener("pointermove",move);for(const k of ["pointerup","pointercancel","lostpointercapture"])el.addEventListener(k,finish);
 }
 function copyGroupSelection(){const list=groupSelected();if(list.length<2)return;groupClipboard=list.map(cloneItem);clipClipboard=null;updateTools();note(list.length+"アイテムをコピーしました");}
@@ -4592,12 +4653,12 @@ function setupTimelineTouch(){
  function dragEnd(commit){
   const d=drag;drag=null;dragging=false;showSnapGuide(null);if(!d)return;
   for(const n of d.previews){n.classList.remove("dragging");n.style.transform="";}
-  const blocked=commit&&d.next&&(d.members.length>1?lockedLayerMove(d.next):layerLocked(d.next.layer));
+  const collision=commit&&d.next&&timelineCollision(d.members.length>1?d.next:[{id:d.c.id,...d.next}]),blocked=commit&&d.next&&(collision||(d.members.length>1?lockedLayerMove(d.next):layerLocked(d.next.layer)));
   if(commit&&d.next&&d.members.every(c=>clips.includes(c)&&!layerClipLocked(c))&&!blocked){
    if(d.members.length>1){groupTransaction(()=>{for(const n of d.next){const c=clips.find(x=>x.id===n.id);c.start=n.start;c.layer=n.layer;}},"グループを移動しました");return;}
    const before=beginNormalHistory();Object.assign(d.c,d.next);finishNormalHistory(before,d.edge==="move"?"アイテム移動":"アイテム伸縮");
   }
-  render();show();if(blocked)note("移動先のレイヤーがロックされています。");
+  render();show();if(blocked)note(collision?"同一レイヤーのアイテムと重なるため移動・伸縮を取り消しました。":"移動先のレイヤーがロックされています。");
  }
  const controller=createTimelineTouch({
   singleStart:()=>{scrollStart={x:scroller.scrollLeft,y:scroller.scrollTop};},
