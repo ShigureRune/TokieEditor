@@ -26,3 +26,22 @@ test("camera candidates use existing effect layer order and half-open time inter
  assert.deepEqual(c.scopedCameraCandidates(items,1,1.99),[]);
  assert.deepEqual(c.scopedCameraCandidates(items,5,3),[]);
 });
+
+test("ordinary camera pose, Y-up motion and independent projections",()=>{
+ const rig=c.defaultItem();
+ assert.deepEqual(c.itemViewPoint({x:40,y:20,z:0},rig),{x:40,y:20,distance:2000});
+ const moved=c.itemViewPoint({x:40,y:20,z:0},{...rig,x:10,y:15});
+ assert.deepEqual(moved,{x:30,y:35,distance:2000});
+ const v={x:40,y:20,z:0,rx:0,ry:0,rz:0,scale:1};
+ assert.ok(!c.itemTransform(v,rig,50,50,1920,1080).includes("perspective("));
+ assert.ok(c.itemTransform(v,{...rig,projection:"perspective"},50,50,1920,1080).includes("perspective("));
+ assert.throws(()=>c.cameraItem({...rig,fov:0}));assert.throws(()=>c.cameraItem({...rig,projection:"invalid"}));
+});
+test("temporary overlap rule chooses nearest eligible layer, then newest ID",()=>{
+ const row=(id,layer)=>({id,layer,kind:"camera",start:2,length:3});
+ const rows=[row(3,3),row(4,2),row(5,2),row(6,1)];
+ assert.equal(c.itemFor(rows,1,2).id,5);
+ assert.equal(c.itemFor(rows,2,2).id,3);
+ assert.equal(c.itemFor(rows,1,5),null);
+ assert.equal(c.itemFor(rows,1,2,l=>l===2).id,3);
+});
