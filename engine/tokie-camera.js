@@ -204,8 +204,11 @@ function worldEditCommand(command){
   for(const k of fields){
    if(!Object.hasOwn(set.animation,k)||set.animation[k]===null)continue;
    const t=set.animation[k];if(!object(t))throw Error("animation の形式が不正です。");
-   if(["wave","random","formula"].includes(t.easing))throw Error("y-up の波形・乱数・数式の直接指定は未対応です。従来座標を使用してください。");
-   if(t.easing==="segments"||t.easing==="velocityBezier"){
+   if(["wave","random","formula"].includes(t.easing)){
+    const sign=t.polarity===undefined?1:t.polarity;
+    if(sign!==1&&sign!==-1)throw Error("polarity は 1 / -1 です。");
+    set.animation[k]={...t,polarity:-sign,...(t.easing==="formula"?{start:flip(t.start)}:{base:flip(t.base)})};
+   }else if(t.easing==="segments"||t.easing==="velocityBezier"){
     if(!Array.isArray(t.segments))throw Error("segments は配列にしてください。");
     set.animation[k]={...t,start:flip(t.start),segments:t.segments.map(s=>{
      if(!object(s))throw Error("segment が不正です。");

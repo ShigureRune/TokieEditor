@@ -131,7 +131,34 @@ test("explicit world edit commands reflect only coordinate fields and preserve o
  assert.throws(()=>c.worldEditCommand({...old,coordinateSystem:"unknown"}));
  assert.throws(()=>c.worldEditCommand({coordinateSystem:"y-up",set:{props:{y:"100"}}}));
  assert.throws(()=>c.worldEditCommand({coordinateSystem:"y-up",set:{animation:{y:{easing:"formula"}}}}));
+ assert.throws(()=>c.worldEditCommand({coordinateSystem:"y-up",set:{animation:{y:{easing:"wave",base:0,polarity:0}}}}));
  assert.throws(()=>c.worldEditCommand({coordinateSystem:"y-up",add:[]}));
  const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
  assert.ok(html.includes("cmd=TokieCamera.worldEditCommand(cmd)"));
+});
+
+test("reflected wave, seeded random and formula preserve exact motion across time",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ const a=html.indexOf("const effectCopy="),b=html.indexOf("function motionChoice()",a);
+ assert.ok(a>=0&&b>a);
+ const engine=new Function("const bounded=(v,a,b)=>Math.max(a,Math.min(b,v));function validateCodeNumber(v,k,a,b,i=false){if(typeof v!=='number'||!Number.isFinite(v)||v<a||v>b||(i&&!Number.isInteger(v)))throw Error(k);}"+html.slice(a,b)+"return {workspaceValue,validateAdvanced,formulaAt};")();
+ const tracks=[
+  ...["sin","triangle","square","saw"].map(waveform=>({easing:"wave",base:25,amplitude:40,cycles:3,phase:.2,waveform})),
+  ...["hold","linear","smooth"].map(interpolation=>({easing:"random",base:20,amplitude:45,steps:8,seed:12345,interpolation})),
+  ...["value","velocity"].map(space=>({easing:"formula",space,expression:"a+b*sin(2*pi*c*t)",parameters:{a:20,b:30,c:2},start:50}))
+ ];
+ for(const track of tracks){
+  const input={coordinateSystem:"y-up",set:{animation:{y:track}}};
+  const flipped=c.worldEditCommand(input).set.animation.y;
+  assert.equal(flipped.polarity,-1);
+  engine.validateAdvanced(flipped,"y");
+  for(let i=0;i<=100;i++){
+   const t=i/100;
+   assert.ok(Math.abs(engine.workspaceValue(flipped,t,2.5)+engine.workspaceValue(track,t,2.5))<1e-8,track.easing+" "+t);
+   if(track.easing==="formula")assert.ok(Math.abs(engine.formulaAt(flipped,t)+engine.formulaAt(track,t))<1e-8);
+  }
+  assert.equal(track.polarity,undefined);
+  assert.equal(c.worldEditCommand({coordinateSystem:"y-up",set:{animation:{y:flipped}}}).set.animation.y.polarity,1);
+  assert.throws(()=>engine.validateAdvanced({...flipped,polarity:0},"y"));
+ }
 });
