@@ -126,3 +126,17 @@ test("individual filters are applied before existing scope composition and reset
  const h=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
  for(const marker of ['drawLights(active);drawAudio(active);','applyObjectLight(el,c,groupLook)','feComponentTransfer','prepareObjectLights(lights,active)','resetObjectLights();','timelineMarkers.length=0;layerSettings.clear();'])assert.ok(h.includes(marker),marker);
 });
+
+test("copy and preset light targets follow new item IDs without accidental external binding",()=>{
+ const item=l.create("point",{targetMode:"selected",targetIds:"3,7,12"},[{field:"intensity",time:1,value:150,ease:"linear"}]);
+ const map=new Map([[3,101],[7,102]]);
+ assert.equal(l.remapTargets(item,map,true).props.targetIds,"101,102,12");
+ const preset=l.remapTargets(item,map,false);
+ assert.equal(preset.props.targetIds,"101,102");
+ assert.equal(item.props.targetIds,"3,7,12");assert.deepEqual(preset.keys,item.keys);
+ assert.equal(l.remapTargets(item,new Map(),false).props.targetIds,"");
+ const h=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ assert.equal(h.split('const media=["video","audio","light"].includes(c.kind),limit=c.kind==="light"?1e7:').length,3);
+ assert.ok(h.includes("TokieLights.remapTargets(lightSettings(c),itemIds,true)"));
+ assert.ok(h.includes("TokieLights.remapTargets(lightSettings(c),itemIds,false)"));
+});
