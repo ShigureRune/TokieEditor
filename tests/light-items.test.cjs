@@ -149,7 +149,7 @@ test("light layer scope matches effects, including scene and selected modes",()=
   for(const layer of [2,3])assert.deepEqual(render.objectLight([row],3,pt,layer),[0,0,0]);
   if(targetMode==="selected")assert.deepEqual(render.objectLight([row],4,pt,1),[0,0,0]);
  }
- const row={item:l.create("point",{targetMode:"items",shadows:true,range:100}),time:0,layer:2};
+ const row={item:l.create("point",{targetMode:"items",shadows:true,range:100,x:30,y:0,z:0}),time:0,layer:2};
  assert.ok(render.shadowFor([row],3,pt,1));assert.equal(render.shadowFor([row],3,pt,2),null);assert.equal(render.shadowFor([row],3,pt,3),null);
  assert.deepEqual(render.scopedRows([{layer:1},{layer:2},{layer:3}],2),[{layer:3}]);
 });
