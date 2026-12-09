@@ -58,6 +58,46 @@ function draw(ctx,lights,w,h,projectWidth){
   for(const row of lights.slice(0,16)){const item=row.item;if(!item.props.enabled||!item.props.intensity)continue;budget-=drawOne(ctx,item,row.time,w,h,w/projectWidth,budget);}
  }finally{ctx.restore();}
 }
-return Object.freeze({draw,drawOne,strength,axis});
+function direction3(p){
+ const a=(p.rotationZ||0)*radians,b=(p.rotationX||0)*radians,c=(p.rotationY||0)*radians;
+ const x=Math.sin(c)*Math.sin(b),y=Math.cos(b);
+ return [x*Math.cos(a)-y*Math.sin(a),x*Math.sin(a)+y*Math.cos(a),Math.cos(c)*Math.sin(b)];
+}
+function affects(item,id){
+ const p=item.props;return p.targetMode==="items"||p.targetMode==="selected"&&String(p.targetIds||"").split(",").includes(String(id));
+}
+function atPoint(row,point){
+ const p=row.item.props,type=row.item.lightType,c=rgb(p.color),a=strength(p.intensity);
+ if(!p.enabled||a===0)return [0,0,0];
+ if(type==="ambient"||type==="directional")return c.map(v=>v/255*a);
+ const dx=point.x-(p.x||0),dy=point.y-(p.y||0),dz=point.z-(p.z||0),r=p.range,dist=Math.hypot(dx,dy,dz);
+ const decay=d=>Math.pow(clamp(1-d/r,0,1),Math.max(.1,p.falloff));
+ let gain=decay(dist);
+ if(type==="spot"){
+  const d=direction3(p),cos=dist?(dx*d[0]+dy*d[1]+dz*d[2])/dist:1;
+  const half=p.angle*radians/2,angle=Math.acos(clamp(cos,-1,1)),soft=p.softness/100;
+  gain*=angle>half?0:soft?clamp((1-angle/half)/soft,0,1):1;
+ }else if(type==="area"){
+  const rot=axis(p)-Math.PI/2,xx=dx*Math.cos(rot)+dy*Math.sin(rot),yy=-dx*Math.sin(rot)+dy*Math.cos(rot);
+  gain=decay(Math.hypot(Math.max(0,Math.abs(xx)-p.width/2),Math.max(0,Math.abs(yy)-p.height/2),dz));
+ }else if(type==="mirrorBall"){
+  const n=Math.min(128,p.dotCount),base=axis(p)+row.time*p.spinSpeed*radians;
+  const cross=Math.sqrt(Math.max(0,r*r-dz*dz));let result=[0,0,0];
+  if(!cross)return result;
+  for(let j=0;j<n;j++){
+   const i=Math.floor(j*p.dotCount/n),q=(i+.5)/p.dotCount,theta=i*2.399963229728653+base,d=cross*Math.sqrt(q);
+   const hit=Math.max(0,1-Math.hypot(dx-Math.cos(theta)*d,dy-Math.sin(theta)*d)/p.dotSize);
+   if(!hit)continue;
+   const col=p.colorMode==="single"?c:hsv((i*137.508+(p.colorMode==="rainbow"?row.time*p.colorSpeed*60:0))%360).map((v,k)=>v*c[k]/255);
+   const shade=a*hit*decay(Math.abs(dz))*Math.pow(1-q,Math.max(.1,p.falloff)*.5);
+   result=result.map((v,k)=>1-(1-v)*(1-col[k]/255*shade));
+  }return result;
+ }
+ return c.map(v=>v/255*a*gain);
+}
+function objectLight(rows,id,point){
+ let out=[0,0,0];for(const row of rows.slice(0,16)){if(!affects(row.item,id))continue;const v=atPoint(row,point);out=out.map((a,i)=>1-(1-a)*(1-v[i]));}return out;
+}
+return Object.freeze({draw,drawOne,strength,axis,direction3,affects,atPoint,objectLight});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;
