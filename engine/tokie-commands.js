@@ -29,7 +29,8 @@ const specs=Object.freeze({
  preview:["/preview <quoted commands...>","move/setの変更予定を検証してJSON表示",1,100],
  previewjson:["/previewjson <quoted JSON>","JSON編集の変更予定を検証して表示",1,1],
  plugin:["/plugin <list|show|enable|disable|remove|preview|run> [id]","登録済みプラグインを管理・実行",1,2],
- plugininstall:["/plugininstall <quoted JSON>","JSONプラグインを登録（初期状態は無効）",1,1]
+ plugininstall:["/plugininstall <quoted JSON>","JSONプラグインを登録（初期状態は無効）",1,1],
+ camera:["/camera <preview|bake> <x> <y> <z> <roll>","静的なカメラ逆変換の確認・焼き込み",5,5]
 });
 const itemCommands=new Set(["analysis","highlights","pauses","select","move","split","set","get"]);
 const props=["x","y","z","scale","opacity","rotation","rotationX","rotationY","fontSize","color","font","bold","italic","underline","strike","wrap","maxWidth","strokeWidth","strokeColor","lineHeight","letterSpacing","align","basePoint"];

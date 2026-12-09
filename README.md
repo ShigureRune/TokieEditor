@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.34.0 — 3D Engine Update: Spatial Tools**
+**v0.34.1 — 3D Engine Update: Static Camera Bake**
 
 時間を描き、映像を創る。
 
@@ -36,6 +36,10 @@ Linux のゆっくり音声は公式 Linux SDK の共有ライブラリを引数
 ```
 
 手元でビルドする場合は Python 3.9 以上を用意し、`python -m pip install pyinstaller -r scripts/requirements-desktop.txt` の後にリポジトリのルートで `pyinstaller --clean tokieeditor.spec` を実行します。Windows 用 `.exe` は Windows 上、Linux 用実行ファイルは Linux 上でビルドします。
+
+## v0.34.1: 3D Engine Update — Static Camera Bake
+
+PCツール／スマホその他→追加・素材の「3Dカメラ（静的変換）」を追加。X/Y/Z移動とRoll（±180°）の逆変換を現在のシーンの画像・動画・中心アンカー字幕の座標に焼き込み、既存の固定焦点平面描画・保存・Undo/Redo経路を使用する。カメラ座標はX右・Y下・Z手前が正。音声は変更しない。TCLは `/camera preview 100 0 200 15`、`/camera bake 100 0 200 15`。実行は累積、確認付き。最大200映像アイテム、ロック・グループ・アニメーション・エフェクト・PSD・立ち絵・パーティクル・非中心アンカー・範囲外があれば全件拒否。差分表示の既存上限は100件。独立したカメラオブジェクトではなく座標変換ツールであり、自由視点のYaw/Pitch、FOV、カメラキーフレーム、WebGL、GLB/glTFは未対応。保存形式とレンダラーは変更しないが、実動画での画素一致・ブラウザ実機検証は別途必要。Releaseタグなし。
 
 ## v0.34.0: 3D Engine Update — Spatial Tools
 
