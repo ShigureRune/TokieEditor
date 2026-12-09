@@ -33,7 +33,7 @@ test("switch type preserves shared settings but not incompatible properties",()=
 
 test("timeline and project hooks connect independent light items",()=>{
  const h=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
- for(const marker of ['engine/tokie-lights.js','id="tlLight"','add("light",TokieLights.types.point,null','lightDraft(by("lightType").value)','state.light=lightSettings(c)','c.light=lightSettings(state)','d.light=lightSettings(c)','nativeObject(c.light,["lightType","props"],"light")','{light:lightSettings(c)}','["tlLight","光源アイテム"]','["light",[lightGroup]]'])assert.ok(h.includes(marker),marker);
+ for(const marker of ['engine/tokie-lights.js','id="tlLight"','add("light",TokieLights.types.point,null','lightDraft(by("lightType").value)','state.light=lightSettings(c)','c.light=lightSettings(state)','d.light=lightSettings(c)','nativeObject(c.light,["lightType","props","keys"],"light")','{light:lightSettings(c)}','["tlLight","光源アイテム"]','["light",[lightGroup]]'])assert.ok(h.includes(marker),marker);
  for(const m of h.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi))if(!/\bsrc\s*=/.test(m[1])&&!/\btype\s*=\s*["'](?:application\/json|module)/i.test(m[1]))assert.doesNotThrow(()=>new Function(m[2]));
 });
 
@@ -71,4 +71,36 @@ test("renderer connected to preview and browser export",()=>{
  assert.ok(h.includes("TokieLightRender.draw(ctx,lights,w,h,projectWidth)"));
  assert.ok(h.includes("drawLights(active);"));assert.ok(h.includes("mix-blend-mode:screen"));
  assert.ok(fs.readFileSync(path.join(__dirname,"../scripts/render_browser.py"),"utf8").includes('c.pop("light",None)'));
+});
+
+test("light keys interpolate independently with color and hold",()=>{
+ let item=l.create("spot",{intensity:0,color:"#000000"});
+ item=l.putKey(item,{field:"intensity",time:2,value:200,ease:"smooth"});
+ item=l.putKey(item,{field:"intensity",time:4,value:0,ease:"linear"});
+ item=l.putKey(item,{field:"color",time:2,value:"#ffffff",ease:"linear"});
+ item=l.putKey(item,{field:"enabled",time:1,value:false,ease:"hold"});
+ assert.equal(l.sample(item,1).props.intensity,100);
+ assert.equal(l.sample(item,1).props.color,"#808080");
+ assert.equal(l.sample(item,.5).props.enabled,true);
+ assert.equal(l.sample(item,1).props.enabled,false);
+ assert.equal(l.sample(item,3).props.intensity,100);
+ assert.equal(l.sample(item,4).props.intensity,0);
+ assert.equal(l.sample(item,5).props.color,"#ffffff");
+ const next=l.removeKey(item,"color",2);assert.equal(l.sample(next,3).props.color,"#000000");
+ assert.equal(l.switchType(item,"ambient").keys.length,4);
+ assert.throws(()=>l.putKey(item,{field:"angle",time:2,value:180,ease:"linear"}));
+ assert.throws(()=>l.putKey(item,{field:"angle",time:-1,value:30,ease:"linear"}));
+ assert.throws(()=>l.keys("spot",[item.keys[0],item.keys[0]]));
+ assert.equal(l.commandValue("spot","intensity","200"),200);
+ assert.equal(l.commandValue("spot","color","#ABCDEF"),"#abcdef");
+ assert.equal(l.commandValue("spot","enabled","false"),false);
+ assert.throws(()=>l.commandValue("spot","intensity","Infinity"));
+});
+test("light key CLI syntax",()=>{
+ const cli=require("../engine/tokie-commands.js");
+ assert.equal(cli.parse("/light @s intensity 150").name,"light");
+ assert.equal(cli.parse("/lightkey #3 color 2 #ff0088 smooth").args[3],"#ff0088");
+ assert.equal(cli.parse("/lightclear #3 color 2").name,"lightclear");
+ assert.equal(cli.findItems([{id:3,kind:"light"}],"light").length,1);
+ assert.throws(()=>cli.parse("/lightkey #3 color"));
 });
