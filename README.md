@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.29.4 — Timeline Markers**
+**v0.29.5 — Timeline Stabilization**
 
 時間を描き、映像を創る。
 
@@ -36,6 +36,10 @@ Linux のゆっくり音声は公式 Linux SDK の共有ライブラリを引数
 ```
 
 手元でビルドする場合は Python 3.9 以上を用意し、`python -m pip install pyinstaller -r scripts/requirements-desktop.txt` の後にリポジトリのルートで `pyinstaller --clean tokieeditor.spec` を実行します。Windows 用 `.exe` は Windows 上、Linux 用実行ファイルは Linux 上でビルドします。
+
+## v0.29.5: タイムライン統合安定化
+
+前後編集点ジャンプで末尾マーカー到達後に動画終端へ逆戻りする問題を修正。既存素材挿入・プリセット挿入・グループ設定・音声合成と台本一括生成のレイヤーロック確認を追加。複数選択時の削除/複製ボタンのロック表示、PC/タッチのロック先ドロップ拒否メッセージを改善。マーカーは絶対時刻固定、レイヤー設定とマーカーのセッション限定仕様を維持。Pyodideの外部依存バージョンは変更しません。完全なロック保証・永続保存・実機テストは別途必要。Releaseタグは未作成。
 
 ## v0.29.4: タイムラインマーカー
 
