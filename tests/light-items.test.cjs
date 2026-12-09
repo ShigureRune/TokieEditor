@@ -68,7 +68,7 @@ test("mirror ball is deterministic, changes with time, and honors the dot budget
 });
 test("renderer connected to preview and browser export",()=>{
  const fs=require("node:fs"),path=require("node:path"),h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
- assert.ok(h.includes("TokieLightRender.draw(ctx,lights,w,h,projectWidth)"));
+ assert.ok(h.includes("TokieLightRender.draw(ctx,sceneLights,w,h,projectWidth)"));
  assert.ok(h.includes("drawLights(active);"));assert.ok(h.includes("mix-blend-mode:screen"));
  assert.ok(fs.readFileSync(path.join(__dirname,"../scripts/render_browser.py"),"utf8").includes('c.pop("light",None)'));
 });
@@ -103,4 +103,26 @@ test("light key CLI syntax",()=>{
  assert.equal(cli.parse("/lightclear #3 color 2").name,"lightclear");
  assert.equal(cli.findItems([{id:3,kind:"light"}],"light").length,1);
  assert.throws(()=>cli.parse("/lightkey #3 color"));
+});
+
+test("object lighting supports explicit IDs, depth falloff, cone and RGB accumulation",()=>{
+ const point=l.create("point",{targetMode:"selected",targetIds:"3, 7,3",x:0,y:0,z:0,range:100,intensity:100,color:"#ff0000"});
+ assert.equal(point.props.targetIds,"3,7");
+ assert.equal(render.affects(point,3),true);assert.equal(render.affects(point,1),false);
+ assert.throws(()=>l.create("point",{targetIds:"1,abc"}));
+ const rows=[{item:point,time:0}],center={x:0,y:0,z:0};
+ const near=render.objectLight(rows,3,center),far=render.objectLight(rows,3,{...center,z:50});
+ assert.ok(near[0]>far[0]&&far[0]>0);assert.deepEqual(near.slice(1),[0,0]);
+ assert.deepEqual(render.objectLight(rows,3,{...center,z:101}),[0,0,0]);
+ assert.deepEqual(render.objectLight(rows,1,center),[0,0,0]);
+ const spot=l.create("spot",{targetMode:"items",z:0,rotationX:90,range:100,angle:45});
+ assert.ok(render.atPoint({item:spot,time:0},{x:0,y:0,z:30})[0]>0);
+ assert.deepEqual(render.atPoint({item:spot,time:0},{x:0,y:30,z:0}),[0,0,0]);
+ assert.ok(render.objectLight([...rows,...rows],3,center)[0]>near[0]);
+ assert.equal(l.switchType(point,"ambient").props.targetIds,"3,7");
+ assert.equal(l.keyFields("point").includes("targetIds"),false);
+});
+test("individual filters are applied before existing scope composition and reset on project switch",()=>{
+ const h=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ for(const marker of ['drawLights(active);drawAudio(active);','applyObjectLight(el,c,groupLook)','feComponentTransfer','prepareObjectLights(lights,active)','resetObjectLights();','timelineMarkers.length=0;layerSettings.clear();'])assert.ok(h.includes(marker),marker);
 });
