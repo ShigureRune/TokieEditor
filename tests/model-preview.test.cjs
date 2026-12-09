@@ -109,3 +109,29 @@ test("model camera selects the same layer and time scope and inverse Euler order
  const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
  assert.ok(html.includes("pose,rig,opacity:"));
 });
+
+test("model lights preserve the no-light baseline and share planar scope and attenuation",()=>{
+ const r=require("../engine/tokie-light-render.js"),l=require("../engine/tokie-lights.js");
+ const point={x:0,y:0,z:0},make=(type,props={},layer=2,time=0)=>({item:l.create(type,props),layer,time});
+ const row=make("point",{x:0,y:-50,z:0,range:100,falloff:1,targetMode:"items",color:"#ff8000"});
+ const hit=r.modelLights([row],7,point,1);
+ assert.equal(hit.length,1);assert.deepEqual(hit[0].direction,[0,1,0]);
+ const rgb=r.objectLight([row],7,point,1);
+ assert.ok(hit[0].color.every((n,i)=>Math.abs(n*hit[0].gain-rgb[i])<1e-12));
+ assert.deepEqual(r.modelLights([],7,point,1),[]);
+ assert.deepEqual(r.modelLights([row],7,point,2),[]);
+ assert.deepEqual(r.modelLights([row],7,point,3),[]);
+ assert.deepEqual(r.modelLights([row],7,{x:200,y:0,z:0},1),[]);
+ assert.deepEqual(r.modelLights([make("ambient",{enabled:false})],7,point,1),[]);
+ assert.deepEqual(r.modelLights([make("ambient",{intensity:0})],7,point,1),[]);
+ const selected=make("ambient",{targetMode:"selected",targetIds:"8"});
+ assert.deepEqual(r.modelLights([selected],7,point,1),[]);
+ assert.equal(r.modelLights([selected],8,point,1)[0].direction,null);
+ const directional=r.modelLights([make("directional")],7,point,1)[0];
+ assert.ok(Math.abs(directional.direction[0])<1e-12&&directional.direction[1]===1&&Math.abs(directional.direction[2])<1e-12);
+ const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+ assert.ok(html.includes("TokieLightRender.modelLights(objectLightRows,c.id"));
+ const renderer=fs.readFileSync(path.join(__dirname,"../engine/tokie-model-preview.js"),"utf8");
+ assert.ok(renderer.includes("n.extraLights.clear()"));
+ assert.ok(renderer.includes("new T.HemisphereLight(0xffffff,0xaaaaaa,2)"));
+});

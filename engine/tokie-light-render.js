@@ -115,6 +115,28 @@ function objectLight(rows,id,point,targetLayer){
   out=out.map((a,i)=>1-(1-a)*(1-v[i]));
  }return out;
 }
+// Model lights use the same center-sampled coverage as planar items.
+ // Direction is converted from the existing light Y-down convention to world Y-up.
+function modelLights(rows,id,point,targetLayer){
+ const out=[];
+ for(const row of rows.slice(0,16)){
+  if(!affectsRow(row,id,targetLayer))continue;
+  const p=row.item.props,type=row.item.lightType;
+  const rgb=atPoint(row,p.targetMode==="scene"?{...point,z:p.z||0}:point),gain=Math.max(...rgb);
+  if(gain<=1e-6)continue;
+  const color=rgb.map(n=>n/gain);
+  let direction=null;
+  if(type==="directional"){
+   const d=direction3(p);direction=[-d[0],d[1],-d[2]];
+  }else if(type==="point"||type==="spot"||type==="area"){
+   const d=[p.x-point.x,point.y-p.y,p.z-point.z],len=Math.hypot(...d);
+   if(len>1e-6)direction=d.map(n=>n/len||0);
+  }
+  // Ambient and mirror-ball samples, or a coincident source, are uniform fill.
+  out.push({color,gain,direction});
+ }
+ return out;
+}
 // Pick a single dominant shadow-casting light for a bounded silhouette approximation.
 function shadowFor(rows,id,point,targetLayer){
  let best=null;
@@ -134,6 +156,6 @@ function localShadow(shadow,rotation,scale){
  const r=rotation*radians,k=Math.max(.01,scale/100),c=Math.cos(r),s=Math.sin(r);
  return {x:(shadow.x*c+shadow.y*s)/k,y:(-shadow.x*s+shadow.y*c)/k,blur:shadow.blur/k,alpha:shadow.alpha};
 }
-return Object.freeze({draw,drawOne,strength,axis,direction3,affects,affectsRow,appliesToLayer,scopedRows,atPoint,objectLight,shadowFor,localShadow});
+return Object.freeze({draw,drawOne,strength,axis,direction3,affects,affectsRow,appliesToLayer,scopedRows,atPoint,objectLight,modelLights,shadowFor,localShadow});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;
