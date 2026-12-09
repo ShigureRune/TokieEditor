@@ -29,6 +29,11 @@ function plan(items,camera){
  }
  return commands;
 }
-return Object.freeze({limits,normalize,transform,plan});
+const frameLimits=Object.freeze({x:[-3840,3840],y:[-2160,2160],zoom:[10,400],roll:[-180,180]});
+function defaultFrame(){return {x:0,y:0,zoom:100,roll:0};}
+function frame(v){if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).length!==4||Object.keys(v).some(k=>!Object.hasOwn(frameLimits,k)))throw Error("カメラ設定が不正です。");return Object.fromEntries(Object.entries(frameLimits).map(([k,a])=>[k,checked(v[k],k,a)]));}
+function frameActive(value){const v=frame(value);return v.x!==0||v.y!==0||v.zoom!==100||v.roll!==0;}
+function frameTransform(value,w,h){const v=frame(value);if(!Number.isFinite(w)||w<=0||!Number.isFinite(h)||h<=0)throw Error("画面サイズが不正です。");return frameActive(v)?"scale("+(v.zoom/100)+") rotate("+(-v.roll)+"deg) translate("+(-v.x/w*100)+"%,"+(-v.y/h*100)+"%)":"none";}
+return Object.freeze({limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieCamera;
