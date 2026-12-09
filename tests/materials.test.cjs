@@ -50,5 +50,5 @@ test("mirror is opt-in, validates settings and preserves old material defaults",
  assert.equal(m.normalize({}).castShadow,false);assert.throws(()=>m.normalize({reflectionGap:201}));
  assert.equal(m.commandValue("castShadow","true"),true);
  const h=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
- for(const marker of ['applyMaterialExtras(el,c,groupLook)','removeProperty("-webkit-box-reflect")','TokieLightRender.shadowFor(objectLightRows,c.id,point)','drop-shadow(','TokieMaterials.reflection(p)','setProperty("-webkit-box-reflect"'])assert.ok(h.includes(marker),marker);
+ for(const marker of ['applyMaterialExtras(el,c,groupLook)','removeProperty("-webkit-box-reflect")','TokieLightRender.shadowFor(objectLightRows,c.id,point,c.layer)','drop-shadow(','TokieMaterials.reflection(p)','setProperty("-webkit-box-reflect"'])assert.ok(h.includes(marker),marker);
 });
