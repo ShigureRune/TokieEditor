@@ -1,0 +1,11 @@
+const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+const a=html.indexOf("const CODE_HISTORY_LIMIT="),b=html.indexOf("function refreshCodeHistoryButtons()",a);
+assert.ok(a>=0&&b>a);
+function setup(){return new Function("let sceneIndex=0,codeHistory=null;"+html.slice(a,b)+"return {push:pushCodeHistory,advance:(d,e)=>advanceCodeHistory(codeHistory,d,e),get:()=>codeHistory,trim:trimCodeHistory,estimate:estimateHistoryBytes,compact:compactHistoryEntry};")();}
+function item(clip,x){return {clip,state:{id:clip.id,start:x,text:"字幕".repeat(50)}};}
+function entry(c,d,x,y){return {before:{items:[item(c,x),item(d,0)]},after:{items:[item(c,y),item(d,0)]}};}
+test("unchanged states share references within and between consecutive entries",()=>{const h=setup(),c={id:1},d={id:2},e=entry(c,d,0,1),f=entry(c,d,1,2);h.push(e);h.push(f);assert.equal(e.before.items[1].state,e.after.items[1].state);assert.equal(e.after.items[1].state,f.after.items[1].state);assert.equal(e.after.items[0].state,f.before.items[0].state);assert.notEqual(f.before.items[0].state,f.after.items[0].state);assert.equal(f.before.items[0].state.start,1);assert.equal(f.after.items[0].state.start,2);});
+test("different clip identities never share payloads",()=>{const h=setup(),c={id:1},d={id:1},e={before:[item(c,0)],after:[item(d,0)]};h.push(e);assert.notEqual(e.before[0].state,e.after[0].state);});
+test("budget evicts oldest history and oversized edit creates a history boundary",()=>{const h=setup(),c={id:1},d={id:2};h.push(entry(c,d,0,1));h.push(entry(c,d,1,2));const x=h.get(),latest=x.undo;const limit=h.estimate({undoStack:[latest],redoStack:[]});assert.equal(h.trim(x,limit),1);assert.equal(x.undo,latest);assert.equal(x.evicted,1);assert.equal(h.trim(x,1),1);assert.equal(x.undo,undefined);assert.equal(x.estimatedBytes,0);assert.equal(x.evicted,2);});
+test("undo redo move entries without changing estimated size; new edit clears redo",()=>{const h=setup(),c={id:1},d={id:2};h.push(entry(c,d,0,1));h.push(entry(c,d,1,2));const x=h.get(),bytes=x.estimatedBytes;h.advance("undo",x.undo);assert.equal(h.estimate(x),bytes);h.push(entry(c,d,1,3));assert.equal(x.redoStack.length,0);assert.equal(x.estimatedBytes,h.estimate(x));});
