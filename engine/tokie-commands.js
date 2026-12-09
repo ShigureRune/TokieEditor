@@ -1,4 +1,4 @@
-/* Tokie Command Language v1: parse only; never evaluate JavaScript or shell commands. */
+/* Tokie Command Language v2: parse only; never evaluate JavaScript or shell commands. */
 const TokieCommands=(()=>{
 "use strict";
 const specs=Object.freeze({
@@ -22,7 +22,12 @@ const specs=Object.freeze({
  history:["/history","今回のコマンド履歴",0,0],
  batch:["/batch <quoted commands...>","move/setを一括編集（最大100件）",1,100],
  export:["/export analysis","最新の解析結果をJSON出力",1,1],
- clear:["/clear","コンソールログ・出力を消去",0,0]
+ clear:["/clear","コンソールログ・出力を消去",0,0],
+ inspect:["/inspect","現在のシーンの編集診断（読み取り専用）",0,0],
+ find:["/find <kind|all> [keyword]","種類と名前・字幕・素材名による検索",1,2],
+ setkind:["/setkind <kind> <property> <value>","同じ種類のアイテムを一括変更（最大100件）",3,3],
+ preview:["/preview <quoted commands...>","move/setの変更予定を検証してJSON表示",1,100],
+ previewjson:["/previewjson <quoted JSON>","JSON編集の変更予定を検証して表示",1,1]
 });
 const itemCommands=new Set(["analysis","highlights","pauses","select","move","split","set","get"]);
 const props=["x","y","z","scale","opacity","rotation","rotationX","rotationY","fontSize","color","font","bold","italic","underline","strike","wrap","maxWidth","strokeWidth","strokeColor","lineHeight","letterSpacing","align","basePoint"];
@@ -49,8 +54,8 @@ function number(v,min,max,integer=false){
 }
 function parse(source){
  if(typeof source!=="string"||source.length>1000000)throw Error("コマンドが長すぎます。");
- const trimmed=source.trim(),multiline=/^\/batch[ \t]*\r?\n/i.test(trimmed);
- const [head,...args]=multiline?["/batch",...trimmed.split(/\r?\n/).slice(1).map(l=>l.trim()).filter(Boolean)]:tokens(trimmed),name=head?.slice(1).toLowerCase();
+ const trimmed=source.trim(),multiline=trimmed.match(/^\/(batch|preview|previewjson)[ \t]*\r?\n/i);
+ const [head,...args]=multiline?[("/"+multiline[1].toLowerCase()),...(multiline[1].toLowerCase()==="previewjson"?[trimmed.slice(multiline[0].length)]:trimmed.split(/\r?\n/).slice(1).map(l=>l.trim()).filter(Boolean))]:tokens(trimmed),name=head?.slice(1).toLowerCase();
  if(!head?.startsWith("/")||!Object.hasOwn(specs,name))throw Error("不明なコマンドです。/help を確認してください。");
  const [usage,,min,max]=specs[name];if(args.length<min||args.length>max)throw Error("使い方: "+usage);
  return {name,args};
@@ -77,6 +82,32 @@ function batch(args,items,selected,maxTime){
  const commands=args.flatMap((line,i)=>{try{const cmd=parse(line);if(!["move","set"].includes(cmd.name))throw Error("batchはmove/setのみ対応します。");const item=resolve(cmd.args[0],items,selected);return JSON.parse(edit(cmd.name,cmd.args,item.id,maxTime));}catch(e){throw Error((i+1)+"行目: "+e.message);}});
  return JSON.stringify(commands);
 }
+const kinds=["video","audio","image","text","psd","particle","unsupported"];
+function findItems(items,kind,keyword=""){
+ if(kind!=="all"&&!kinds.includes(kind))throw Error("未対応の種類: "+kind);
+ const q=keyword.toLocaleLowerCase("ja");return items.filter(c=>(kind==="all"||c.kind===kind)&&(!q||[c.name,c.text,c.assetName].some(v=>String(v??"").toLocaleLowerCase("ja").includes(q))));
+}
+function setKind(args,items,maxTime){
+ const [kind,key,value]=args;if(!kinds.includes(kind)||kind==="unsupported")throw Error("編集可能な種類を指定してください。");
+ const found=findItems(items,kind);if(!found.length||found.length>100)throw Error("対象は1〜100件にしてください。");
+ return JSON.stringify(found.flatMap(c=>JSON.parse(edit("set",["#"+c.id,key,value],c.id,maxTime))));
+}
+function inspect(items){
+ const counts=Object.fromEntries(kinds.map(k=>[k,0])),missing=[],locked=[];
+ let end=0;
+ for(const c of items){if(Object.hasOwn(counts,c.kind))counts[c.kind]++;if(["video","audio","image","psd"].includes(c.kind)&&!c.linked)missing.push(c.id);if(c.locked)locked.push(c.id);end=Math.max(end,c.start+c.length);}
+ return {itemCount:items.length,counts,duration:end,missingMediaCount:missing.length,missingMediaIds:missing.slice(0,100),lockedCount:locked.length,lockedIds:locked.slice(0,100),idsTruncated:missing.length>100||locked.length>100};
+}
+function previewPlan(plan,read){
+ const keys=["start","length","layer","offset","fadeIn","fadeOut","visible","volume","pan","muted","name","text","props","workspaceAnimation","workspaceEffects","psdLayers","particle"];
+ const changes=plan.plans.slice(0,100).map(([before,after])=>{
+  const a=read(before),b=read(after),diff={};
+  for(const k of keys){if(JSON.stringify(a[k])!==JSON.stringify(b[k]))diff[k]={before:a[k]??null,after:b[k]??null};}
+  return {id:before.id,changes:diff};
+ });
+ const additions=plan.additions.slice(0,100).map(c=>({kind:c.kind||"text",text:c.text,start:c.start,length:c.length,layer:c.layer,props:c.props,particle:c.particle}));
+ return {schema:"tokie-edit-preview/1",applied:false,editCount:plan.plans.length,addCount:plan.additions.length,overlaps:plan.overlaps,maxLayer:plan.maxLayer,changes,additions,truncated:plan.plans.length>100||plan.additions.length>100};
+}
 function suggestions(source,items){
  if(typeof source!=="string"||!source.startsWith("/")||source.includes("\n"))return [];
  const m=source.match(/^\/([a-z]*)$/i);
@@ -89,6 +120,6 @@ function suggestions(source,items){
  if(prop)return [...fields,...props].filter(k=>k.toLowerCase().startsWith(prop[2].toLowerCase())).slice(0,12).map(k=>({value:"/set "+prop[1]+" "+k+" ",label:k,detail:"設定項目"}));
  return [];
 }
-return Object.freeze({specs,parse,resolve,number,edit,batch,suggestions,itemCommands});
+return Object.freeze({specs,parse,resolve,number,edit,batch,suggestions,itemCommands,findItems,setKind,inspect,previewPlan});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieCommands;

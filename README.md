@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.31.5 — Rendering & Export Update**
+**v0.32.5 — AI Control Engine Update**
 
 時間を描き、映像を創る。
 
@@ -36,6 +36,10 @@ Linux のゆっくり音声は公式 Linux SDK の共有ライブラリを引数
 ```
 
 手元でビルドする場合は Python 3.9 以上を用意し、`python -m pip install pyinstaller -r scripts/requirements-desktop.txt` の後にリポジトリのルートで `pyinstaller --clean tokieeditor.spec` を実行します。Windows 用 `.exe` は Windows 上、Linux 用実行ファイルは Linux 上でビルドします。
+
+## v0.32.0–0.32.5: AI Control Engine Update（統合）
+
+TCLに5コマンドを追加（計26）。`/inspect` は現在のシーンの種類別件数・未リンク素材・ロック中アイテム・尺をJSON出力。 `/find text キーワード`（種類 all も可）は名前・字幕・素材名を検索、最大100件表示。 `/setkind text fontSize 56` は種類指定で最大100件を既存の検証・確認・一括Undo経路に渡す。 `/preview "/move #12 10 2" "/set #12 opacity 50"` と `/previewjson`（引用符付きJSONまたは次行以降のJSON）は変更予定の検証・ロック確認・差分出力を行うだけで、編集・履歴登録しない。/preview は /batch と同じ複数行形式にも対応。差分表示は先頭100編集・100追加、100万文字上限。実行は元コマンドを改めて入力し、最新状態で再検証・確認する。AI APIの自動呼び出し・任意コード実行・バックグラウンド操作・自動適用・全シーン横断診断は対象外。既存プロジェクト形式は変更しない。実ブラウザ・端末検証は別途必要。Releaseタグなし。
 
 ## v0.31.0–0.31.5: Rendering & Export Update（統合）
 
