@@ -124,8 +124,8 @@ body.project-mode .controls{display:none}
 .tlToggle{position:relative;display:grid!important;place-items:center;width:26px;height:25px;cursor:pointer;flex:none}.tlToggle input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}.tlToggle span{display:grid;place-items:center;width:24px;height:23px;border:1px solid transparent;border-radius:0;pointer-events:none}.tlToggle input:checked+span{background:#526477;border-color:#7d91a8;color:white}
 .tlTools #tlTime{margin-left:auto;padding:0 7px;font-size:11px;flex:none}
 </style>
-<link rel="stylesheet" href="ui/workspace.css?rev=0.34.7-timeline71">
-<link rel="stylesheet" href="ui/mobile.css?rev=0.34.7">
+<link rel="stylesheet" href="ui/workspace.css?rev=0.34.7-timeline72">
+<link rel="stylesheet" href="ui/mobile.css?rev=0.34.7-timeline72">
 <style>
 /* Critical viewport fallback even when a previous desktop stylesheet is cached. */
 html.wsPortraitRoot{min-width:0!important;width:100%;max-width:100%;height:100%;overflow:hidden;background:#1b1d21}
@@ -4667,7 +4667,7 @@ function setupTimelineTouch(){
   if(Math.hypot(dx,dy)<1&&!d.next)return;
   if(d.members.length>1){
    const hit=groupSnapDelta(d.bounds,dx/px,d.targets,px,fps,maxTime,snapEnabled());showSnapGuide(hit.target);d.next=GroupCore.move(d.members,hit.value,Math.round(dy/rowH),maxTime,layerCount);
-   const a=d.next.find(n=>n.id===d.c.id);if(a)for(const n of d.previews)n.style.transform="translate("+((a.start-d.c.start)*px)+"px,"+((a.layer-d.c.layer)*rowH)+"px)";
+   const a=d.next.find(n=>n.id===d.c.id),collision=timelineCollision(d.next);if(a)for(const n of d.previews){n.classList.toggle("tlCollision",collision);n.style.transform="translate("+((a.start-d.c.start)*px)+"px,"+((a.layer-d.c.layer)*rowH)+"px)";}
   }else{
    d.next=dragWithSnap(d.initial,d.edge,dx,dy,d.limit,d.media,d.targets);
    d.el.classList.toggle("tlCollision",timelineCollision([{id:d.c.id,...d.next}]));
@@ -4676,7 +4676,7 @@ function setupTimelineTouch(){
  }
  function dragEnd(commit){
   const d=drag;drag=null;dragging=false;showSnapGuide(null);if(!d)return;
-  for(const n of d.previews){n.classList.remove("dragging");n.style.transform="";}
+  for(const n of d.previews){n.classList.remove("dragging","tlCollision");n.style.transform="";}
   const collision=commit&&d.next&&timelineCollision(d.members.length>1?d.next:[{id:d.c.id,...d.next}]),blocked=commit&&d.next&&(collision||(d.members.length>1?lockedLayerMove(d.next):layerLocked(d.next.layer)));
   if(commit&&d.next&&d.members.every(c=>clips.includes(c)&&!layerClipLocked(c))&&!blocked){
    if(d.members.length>1){groupTransaction(()=>{for(const n of d.next){const c=clips.find(x=>x.id===n.id);c.start=n.start;c.layer=n.layer;}},"グループを移動しました");return;}

@@ -13,6 +13,34 @@ sys.path.insert(0,str(Path(__file__).resolve().parent.parent/"scripts"))
 import render_browser as browser
 
 class LightBrowserTests(unittest.TestCase):
+    def test_mobile_timeline_clip_width_matches_time(self):
+        if not find_spec("playwright"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright integration test")
+        import re
+        from playwright.sync_api import sync_playwright
+        root=Path(__file__).resolve().parent.parent
+        html=(root/"index.html").read_text(encoding="utf-8")
+        css="\n".join(re.findall(r"<style[^>]*>([\s\S]*?)</style>",html))
+        css+="\n"+(root/"ui/workspace.css").read_text(encoding="utf-8")
+        css+="\n"+(root/"ui/mobile.css").read_text(encoding="utf-8")
+        with sync_playwright() as pw:
+            instance=pw.chromium.launch(headless=True,args=["--no-sandbox"])
+            try:
+                page=instance.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
+                page.set_content('<meta name="viewport" content="width=device-width, initial-scale=1"><style>'+css+'</style><div id="lane" style="position:relative;width:300px;height:48px"><div id="first" class="tlclip audio mobileTrim selected" style="left:0;width:6px"><span class="wsClipLabel"><span class="wsClipName">short clip</span></span><span class="tlhandle left"></span><span class="tlhandle right"></span></div><div id="second" class="tlclip video" style="left:6px;width:20px">next</div></div>')
+                page.evaluate("document.body.className='wsPortrait';document.documentElement.className='wsPortraitRoot'")
+                for mode in ("scroll","edit","multi"):
+                    page.evaluate("(mode)=>document.body.dataset.mobileMode=mode",mode)
+                    for width in (0.5,2,6,12,40):
+                        page.evaluate("(w)=>{document.querySelector('#first').style.width=w+'px';document.querySelector('#second').style.left=w+'px'}",width)
+                        boxes=page.evaluate("()=>{const a=document.querySelector('#first').getBoundingClientRect(),b=document.querySelector('#second').getBoundingClientRect();return [a.width,a.right,b.left]}")
+                        self.assertLessEqual(abs(boxes[0]-width),0.1,(mode,width,boxes))
+                        self.assertLessEqual(boxes[1],boxes[2]+0.1,(mode,width,boxes))
+            finally:
+                instance.close()
+
     def test_light_material_pixel_and_export(self):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
