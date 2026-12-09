@@ -25,3 +25,30 @@ test("material commands and integrated save/restore/export hooks",()=>{
  assert.ok(fs.readFileSync(path.join(__dirname,"../scripts/render_browser.py"),"utf8").includes('c.pop("material",None)'));
  assert.ok(fs.readFileSync(path.join(__dirname,"../scripts/render_project.py"),"utf8").includes("material requires Chromium browser renderer"));
 });
+
+const lights=require("../engine/tokie-lights.js"),lr=require("../engine/tokie-light-render.js");
+test("shadow follows the dominant eligible light and respects targets",()=>{
+ const pt={x:50,y:0,z:0};
+ const make=(props)=>({item:lights.create("point",{targetMode:"items",x:0,y:0,z:0,range:200,shadows:true,...props}),time:0});
+ const row=make({shadowDistance:40,shadowSoftness:12,shadowStrength:80});
+ const s=lr.shadowFor([row],3,pt);
+ assert.equal(s.x,40);assert.equal(s.y,0);assert.equal(s.blur,12);assert.ok(s.alpha>0&&s.alpha<1);
+ assert.equal(lr.shadowFor([make({shadows:false})],3,pt),null);
+ assert.equal(lr.shadowFor([make({targetMode:"selected",targetIds:"7"})],3,pt),null);
+ assert.equal(lr.shadowFor([make({range:10})],3,pt),null);
+ assert.equal(lr.shadowFor([make({targetMode:"scene"})],3,pt),null);
+ assert.equal(lr.shadowFor([row,make({x:100,intensity:1000,shadowStrength:100,shadowDistance:60})],3,pt).x,-60);
+ const local=lr.localShadow(s,90,200);
+ assert.ok(Math.abs(local.x)<1e-8);assert.equal(local.y,-20);assert.equal(local.blur,6);
+ assert.equal(lights.keyFields("point").includes("shadowSoftness"),true);
+ assert.equal(lights.schema("ambient").shadows,undefined);
+});
+test("mirror is opt-in, validates settings and preserves old material defaults",()=>{
+ assert.equal(m.reflection(m.preset("metal")),null);
+ assert.equal(m.reflection(null),null);
+ assert.deepEqual(m.reflection(m.normalize({reflectionStrength:50,reflectionGap:12,reflectionFade:100})),{opacity:.5,gap:12,farOpacity:0});
+ assert.equal(m.normalize({}).castShadow,false);assert.throws(()=>m.normalize({reflectionGap:201}));
+ assert.equal(m.commandValue("castShadow","true"),true);
+ const h=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ for(const marker of ['applyMaterialExtras(el,c,groupLook)','removeProperty("-webkit-box-reflect")','TokieLightRender.shadowFor(objectLightRows,c.id,point)','drop-shadow(','TokieMaterials.reflection(p)','setProperty("-webkit-box-reflect"'])assert.ok(h.includes(marker),marker);
+});
