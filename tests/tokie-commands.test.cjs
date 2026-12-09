@@ -2,8 +2,8 @@ const test=require("node:test"),assert=require("node:assert/strict"),fs=require(
 const api=require("../engine/tokie-commands.js");
 const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
 const items=[{id:12,name:"画像 1",assetName:"IMG1942.mp4",kind:"video"},{id:13,name:"字幕",text:"hello",kind:"text"}];
-test("TCL parses all twenty-one commands and quoted arguments without evaluation",()=>{
- assert.equal(Object.keys(api.specs).length,21);
+test("TCL parses all twenty-six commands and quoted arguments without evaluation",()=>{
+ assert.equal(Object.keys(api.specs).length,26);
  assert.deepEqual(api.parse('/set "画像 1" text "hello world"'),{name:"set",args:["画像 1","text","hello world"]});
  for(const source of ["/unknown","/seek","/help a b",'/set #1 text "bad',"/constructor","/seek 1 2"])assert.throws(()=>api.parse(source));
 });
@@ -110,4 +110,24 @@ test("query and batch dispatch route through structured output and one confirmat
  run("/history");assert.equal(outputs[3].data[0].status,"OK");
  run('/batch "/move #12 2 1" "/set #12 opacity 50"');assert.equal(edits.length,1);assert.equal(edits[0][0].length,2);assert.equal(edits[0][1],true);
  run("/clear");assert.equal(outputs.at(-1),"cleared");
+});
+
+test("AI command queries and bounded bulk edits",()=>{
+ const list=[{id:1,kind:"text",text:"Hello"},{id:2,kind:"text",text:"World"},{id:3,kind:"video",assetName:"HELLO.mp4"}];
+ assert.deepEqual(api.findItems(list,"all","hello").map(c=>c.id),[1,3]);
+ assert.deepEqual(JSON.parse(api.setKind(["text","fontSize","56"],list,3600)).map(c=>c.match.id),[1,2]);
+ assert.throws(()=>api.setKind(["all","fontSize","56"],list,3600));
+ assert.throws(()=>api.setKind(["text","fontSize","56"],Array.from({length:101},(_,id)=>({id:id+1,kind:"text"})),3600));
+ const d=api.inspect([{id:1,kind:"video",start:2,length:3,linked:false,locked:true},{id:2,kind:"text",start:0,length:7}]);
+ assert.equal(d.duration,7);assert.deepEqual(d.missingMediaIds,[1]);assert.deepEqual(d.lockedIds,[1]);
+});
+test("preview parser and differences never apply mutations",()=>{
+ const raw='[{"match":{"id":12},"set":{"start":10}}]';
+ assert.deepEqual(api.parse("/previewjson\n"+raw),{name:"previewjson",args:[raw]});
+ assert.deepEqual(api.parse("/preview\n/move #12 10 2").args,["/move #12 10 2"]);
+ const before={id:12,start:2,props:{opacity:100}},after={...before,start:10,props:{opacity:50}};
+ const plan={plans:[[before,after]],additions:[],overlaps:0,maxLayer:2};
+ const preview=api.previewPlan(plan,c=>c);
+ assert.equal(preview.applied,false);assert.deepEqual(preview.changes[0].changes.start,{before:2,after:10});assert.equal(before.start,2);
+ assert.ok(html.includes("const plan=planCodeEdits(source);"));assert.ok(html.includes("tokieConsole.result(source,tokiePreviewEdit(json))"));
 });
