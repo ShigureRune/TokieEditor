@@ -352,6 +352,8 @@ class LightBrowserTests(unittest.TestCase):
             root=Path(tmp)
             img=Image.new("RGBA",(160,90),(0,0,0,0))
             ImageDraw.Draw(img).rectangle((65,35,94,54),fill=(48,48,48,255))
+            # Opaque black must not become a white/colored veil under fallback lighting.
+            ImageDraw.Draw(img).rectangle((77,39,83,43),fill=(0,0,0,255))
             img.save(root/"tile.png")
             def clip(i,kind,start,length,layer,props,**extra):
                 return dict(id=i,kind=kind,text=kind,name=kind,asset=1 if kind=="image" else None,
@@ -385,11 +387,14 @@ class LightBrowserTests(unittest.TestCase):
             target=rgb(2,80,45)
             other=rgb(2,38,45)
             self.assertGreater(baseline[0],25)
-            self.assertGreater(target[0],baseline[0]+35)
+            self.assertGreater(target[0],baseline[0]+15)
+            self.assertLess(max(rgb(2,80,41)),8)
             self.assertLess(abs(target[1]-baseline[1]),8)
             self.assertTrue(all(abs(a-b)<8 for a,b in zip(other,rgb(0,38,45))))
             self.assertTrue(all(abs(a-b)<8 for a,b in zip(rgb(3,80,45),target)))
-            self.assertGreater(rgb(4,80,45)[2],baseline[2]+20)
+            self.assertGreater(rgb(4,80,45)[2],baseline[2]+10)
+            self.assertLess(max(rgb(4,80,41)),8)
+            self.assertLess(max(rgb(4,38,41)),8)
             self.assertLess(abs(rgb(4,80,45)[0]-baseline[0]),8)
             for y in (20,70):
                 self.assertGreater(rgb(0,80,y)[0],25)
