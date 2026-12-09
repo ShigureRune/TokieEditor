@@ -24,8 +24,15 @@ function registry(storage,api){
  function enable(id,enabled){if(typeof enabled!=="boolean")throw Error("有効状態が不正です。");const rows=list(),row=rows.find(r=>r.plugin.id===id);if(!row)throw Error("プラグインが見つかりません。");row.enabled=enabled;write(rows);}
  function remove(id){const rows=list();if(!rows.some(r=>r.plugin.id===id))throw Error("プラグインが見つかりません。");write(rows.filter(r=>r.plugin.id!==id));}
  function compile(id,items,selected,maxTime){const row=get(id);if(!row.enabled)throw Error("プラグインを有効にしてください。");return api.batch(row.plugin.commands,items,selected,maxTime);}
- return {list,get,install,enable,remove,compile};
+ function replace(p){p=normalize(p,api);const rows=list(),i=rows.findIndex(r=>r.plugin.id===p.id);if(i<0)throw Error("更新対象がありません。");const old=rows[i].plugin.version.split(".").map(Number),next=p.version.split(".").map(Number),diff=next.findIndex((n,j)=>n!==old[j]);if(diff<0||next[diff]<old[diff])throw Error("現在より新しいバージョンを指定してください。");rows[i]={plugin:p,enabled:false};write(rows);}
+ function serialize(id){return JSON.stringify(get(id).plugin,null,2);}
+ return {list,get,install,enable,remove,compile,replace,serialize};
 }
-return Object.freeze({schema,storageKey,parse,normalize,decode,registry});
+const examples=()=>[
+ {schema,id:"soft-opacity",name:"半透明",version:"1.0.0",description:"選択アイテムの不透明度を50%に変更",commands:["/set @s opacity 50"]},
+ {schema,id:"center-image",name:"中央配置",version:"1.0.0",description:"選択アイテムのX・Yを0に変更",commands:["/set @s x 0","/set @s y 0"]},
+ {schema,id:"caption-size",name:"字幕サイズ56",version:"1.0.0",description:"選択字幕の文字サイズを56に変更",commands:["/set @s fontSize 56"]}
+];
+return Object.freeze({schema,storageKey,parse,normalize,decode,registry,examples});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokiePlugins;

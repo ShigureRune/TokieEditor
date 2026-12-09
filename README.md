@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.33.0 — Plugin System Foundation**
+**v0.33.5 — Plugin System Update**
 
 時間を描き、映像を創る。
 
@@ -36,6 +36,10 @@ Linux のゆっくり音声は公式 Linux SDK の共有ライブラリを引数
 ```
 
 手元でビルドする場合は Python 3.9 以上を用意し、`python -m pip install pyinstaller -r scripts/requirements-desktop.txt` の後にリポジトリのルートで `pyinstaller --clean tokieeditor.spec` を実行します。Windows 用 `.exe` は Windows 上、Linux 用実行ファイルは Linux 上でビルドします。
+
+## v0.33.1–0.33.5: Plugin System Update（統合）
+
+PCのツールメニュー／スマホのその他の操作→追加・素材から「プラグイン管理」。一覧、詳細・コマンド確認、有効化・無効化、削除、実行前の差分、確認付き実行をGUIから操作。.tkplugin/.jsonの読み込みは入力欄への展開のみで、自動登録しません。定義を貼り付けて登録可能。登録済みの定義は単体ファイルへ保存可能（有効状態を含めない）。同じIDのGUI更新は数値比較で新しい3桁バージョンのみ許可、確認後に無効へ戻す。TCLの既存登録は重複拒否を維持。3種類のサンプルを追加。既存形式・登録上限・選択中のmove/setのみ・編集検証・履歴・ロックを維持。ファイル読込は256KiB以下かつ定義65536文字以下、ダイアログを閉じたり入力変更した場合は遅延結果を破棄。外部コード、ネットワーク、プラグインマーケット、複数タブ同期、実機検証は対象外。Releaseタグなし。
 
 ## v0.33.0: Plugin System Foundation
 
