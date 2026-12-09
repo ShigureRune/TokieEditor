@@ -68,8 +68,8 @@ test("mirror ball is deterministic, changes with time, and honors the dot budget
 });
 test("renderer connected to preview and browser export",()=>{
  const fs=require("node:fs"),path=require("node:path"),h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
- assert.ok(h.includes("TokieLightRender.draw(ctx,sceneLights,w,h,projectWidth)"));
- assert.ok(h.includes("drawLights(active);"));assert.ok(h.includes("mix-blend-mode:screen"));
+ assert.ok(h.includes("TokieLightRender.affectsRow(v,c.id,c.layer)"));
+ assert.ok(h.includes("drawLights(active);"));assert.ok(!h.includes("lightPreviewPlane"));
  assert.ok(fs.readFileSync(path.join(__dirname,"../scripts/render_browser.py"),"utf8").includes('c.pop("light",None)'));
 });
 
@@ -139,4 +139,17 @@ test("copy and preset light targets follow new item IDs without accidental exter
  assert.equal(h.split('const media=["video","audio","light"].includes(c.kind),limit=c.kind==="light"?1e7:').length,3);
  assert.ok(h.includes("TokieLights.remapTargets(lightSettings(c),itemIds,true)"));
  assert.ok(h.includes("TokieLights.remapTargets(lightSettings(c),itemIds,false)"));
+});
+
+test("light layer scope matches effects, including scene and selected modes",()=>{
+ const pt={x:0,y:0,z:0};
+ for(const targetMode of ["scene","items","selected"]){
+  const row={item:l.create("ambient",{targetMode,targetIds:"3",intensity:100}),time:0,layer:2};
+  assert.ok(render.objectLight([row],3,pt,1)[0]>0);
+  for(const layer of [2,3])assert.deepEqual(render.objectLight([row],3,pt,layer),[0,0,0]);
+  if(targetMode==="selected")assert.deepEqual(render.objectLight([row],4,pt,1),[0,0,0]);
+ }
+ const row={item:l.create("point",{targetMode:"items",shadows:true,range:100}),time:0,layer:2};
+ assert.ok(render.shadowFor([row],3,pt,1));assert.equal(render.shadowFor([row],3,pt,2),null);assert.equal(render.shadowFor([row],3,pt,3),null);
+ assert.deepEqual(render.scopedRows([{layer:1},{layer:2},{layer:3}],2),[{layer:3}]);
 });
