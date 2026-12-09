@@ -30,9 +30,12 @@ const specs=Object.freeze({
  previewjson:["/previewjson <quoted JSON>","JSON編集の変更予定を検証して表示",1,1],
  plugin:["/plugin <list|show|enable|disable|remove|preview|run> [id]","登録済みプラグインを管理・実行",1,2],
  plugininstall:["/plugininstall <quoted JSON>","JSONプラグインを登録（初期状態は無効）",1,1],
- camera:["/camera <preview|bake> <x> <y> <z> <roll>","静的なカメラ逆変換の確認・焼き込み",5,5]
+ camera:["/camera <preview|bake> <x> <y> <z> <roll>","静的なカメラ逆変換の確認・焼き込み",5,5],
+ light:["/light <item> <property> <value>","光源の基本設定を変更",3,3],
+ lightkey:["/lightkey <item> <property> <local-seconds> <value> [linear|smooth|hold]","光源キーを追加・更新（アイテム内秒）",4,5],
+ lightclear:["/lightclear <item> <property> <local-seconds>","光源キーを削除",3,3]
 });
-const itemCommands=new Set(["analysis","highlights","pauses","select","move","split","set","get"]);
+const itemCommands=new Set(["analysis","highlights","pauses","select","move","split","set","get","light","lightkey","lightclear"]);
 const props=["x","y","z","scale","opacity","rotation","rotationX","rotationY","fontSize","color","font","bold","italic","underline","strike","wrap","maxWidth","strokeWidth","strokeColor","lineHeight","letterSpacing","align","basePoint"];
 const fields=["start","length","layer","offset","fadeIn","fadeOut","visible","volume","text","name"];
 const strings=new Set(["color","font","strokeColor","align","basePoint","text","name"]);
@@ -85,13 +88,13 @@ function batch(args,items,selected,maxTime){
  const commands=args.flatMap((line,i)=>{try{const cmd=parse(line);if(!["move","set"].includes(cmd.name))throw Error("batchはmove/setのみ対応します。");const item=resolve(cmd.args[0],items,selected);return JSON.parse(edit(cmd.name,cmd.args,item.id,maxTime));}catch(e){throw Error((i+1)+"行目: "+e.message);}});
  return JSON.stringify(commands);
 }
-const kinds=["video","audio","image","text","psd","particle","unsupported"];
+const kinds=["video","audio","image","text","psd","particle","unsupported","light"];
 function findItems(items,kind,keyword=""){
  if(kind!=="all"&&!kinds.includes(kind))throw Error("未対応の種類: "+kind);
  const q=keyword.toLocaleLowerCase("ja");return items.filter(c=>(kind==="all"||c.kind===kind)&&(!q||[c.name,c.text,c.assetName].some(v=>String(v??"").toLocaleLowerCase("ja").includes(q))));
 }
 function setKind(args,items,maxTime){
- const [kind,key,value]=args;if(!kinds.includes(kind)||kind==="unsupported")throw Error("編集可能な種類を指定してください。");
+ const [kind,key,value]=args;if(!kinds.includes(kind)||["unsupported","light"].includes(kind))throw Error("編集可能な種類を指定してください。");
  const found=findItems(items,kind);if(!found.length||found.length>100)throw Error("対象は1〜100件にしてください。");
  return JSON.stringify(found.flatMap(c=>JSON.parse(edit("set",["#"+c.id,key,value],c.id,maxTime))));
 }
