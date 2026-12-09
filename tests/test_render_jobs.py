@@ -17,6 +17,16 @@ class JobsTests(unittest.TestCase):
         for name in ("../a.png","CON.png","a/b.png","a:foo"):
             x=fixture();x["project"]["assets"][0]["name"]=name
             with self.assertRaises(ValueError):j.validate(x)
+    def test_camera_effect_preflight(self):
+        x=fixture()
+        fx={"type":"shake","enabled":True,"start":0,"duration":1,"x":40,"y":30,"roll":2,"zoom":3,"frequency":8,"fadeIn":.1,"fadeOut":.2,"seed":1}
+        x["project"]["cameraEffects"]=[fx]
+        with self.assertRaisesRegex(ValueError,"Chromium"):j.validate(x)
+        x["backend"]="browser"
+        self.assertEqual(j.validate(x)[1],10)
+        for patch in ({"seed":1.5},{"frequency":0},{"duration":.1},{"type":"unknown"},{"enabled":1},{"start":14400},{"x":float("nan")}):
+            x["project"]["cameraEffects"]=[{**fx,**patch}]
+            with self.subTest(patch=patch),self.assertRaises(ValueError):j.validate(x)
     def test_camera_preflight(self):
         x=fixture()
         frame={"x":0,"y":0,"zoom":100,"roll":0}
