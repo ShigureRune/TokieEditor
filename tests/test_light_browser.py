@@ -152,11 +152,22 @@ class LightBrowserTests(unittest.TestCase):
                 self.fail("Chromium smoke test dependencies are required")
             self.skipTest("optional Playwright integration test")
         from playwright.sync_api import sync_playwright
+        if not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                self.fail("FFmpeg is required for the video fixture")
+            self.skipTest("optional FFmpeg video fixture")
+        video_fixture = subprocess.check_output([
+            "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=0x4466AA:s=16x16:r=4:d=1",
+            "-c:v", "libvpx", "-threads", "1", "-f", "webm", "-"
+        ])
 
         def route_static(route):
             prefix = "http://tokie.test/TokieEditor/"
             if not route.request.url.startswith(prefix):
                 route.abort()
+                return
+            if route.request.url == prefix + "fixture.webm":
+                route.fulfill(body=video_fixture, content_type="video/webm")
                 return
             path = browser.local_static(route.request.url[len(prefix):].split("?", 1)[0])
             if path is None:
@@ -196,6 +207,10 @@ class LightBrowserTests(unittest.TestCase):
                     const row = {id: 1, kind: "canvas", source, sourceSize: [64, 64],
                         sourceRevision: 1, pose: {x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, scale: 1},
                         rig: TokieCamera.defaultItem(), order: 1, opacity: 1};
+                    const exposure = [{
+                        x: 0, y: 0, z: 0, range: 0, color: "#ff0000",
+                        gain: 1, falloff: 1, direction: [0, 0, 0], shape: [0, 0, 0]
+                    }];
                     let error, rows = [row];
                     const timeline = TokieModelPreview.timelineRenderer({
                         host, onChange: () => {}, onError: (_, e) => {error = e;}
@@ -213,6 +228,24 @@ class LightBrowserTests(unittest.TestCase):
                         },
                         split() {
                             rows = [row, {...row, id: 2, order: 2, opacity: 0.5}];
+                        },
+                        lightCanvas(enabled) {
+                            rows = [{...row, exposure: enabled ? exposure : []}];
+                        },
+                        async video() {
+                            const video = document.createElement("video");
+                            const file = await (await fetch("fixture.webm")).blob();
+                            const url = URL.createObjectURL(file);
+                            video.muted = true;
+                            await new Promise((resolve, reject) => {
+                                video.onloadeddata = resolve;
+                                video.onerror = () => reject(Error("Video fixture failed to decode"));
+                                video.src = url;
+                            });
+                            rows = [{...row, kind: "video", id: 5, video, url, videoSize: "16x16"}];
+                        },
+                        lightVideo() {
+                            rows = [{...rows[0], exposure}];
                         },
                         snapshots() {
                             return [...host.children].filter(canvas => !canvas.hidden).map(canvas =>
@@ -248,6 +281,14 @@ class LightBrowserTests(unittest.TestCase):
                 page.wait_for_function("surfaceTest.draw()")
                 self.assertEqual(page.evaluate("surfaceTest.pixel(32, 32)"), [17, 128, 221, 255])
                 self.assertEqual(page.evaluate("surfaceTest.pixel(1, 1)"), [0, 0, 0, 0])
+                page.evaluate("surfaceTest.lightCanvas(true)")
+                page.wait_for_function("surfaceTest.draw()")
+                r, g, b, a = page.evaluate("surfaceTest.pixel(32, 32)")
+                self.assertGreater(r, 17)
+                self.assertEqual((g, b, a), (128, 221, 255))
+                self.assertEqual(page.evaluate("surfaceTest.pixel(1, 1)"), [0, 0, 0, 0])
+                page.evaluate("surfaceTest.lightCanvas(false)")
+                page.wait_for_function("surfaceTest.draw()")
                 page.evaluate("surfaceTest.lose()")
                 page.wait_for_function("!surfaceTest.draw()")
                 page.evaluate("surfaceTest.restore()")
@@ -260,6 +301,15 @@ class LightBrowserTests(unittest.TestCase):
                 page.wait_for_function("surfaceTest.draw()")
                 # The nearer red plane wins even though blue is on a higher timeline layer.
                 self.assertEqual(page.evaluate("surfaceTest.pixel(32, 32)"), [255, 0, 0, 255])
+                page.evaluate("surfaceTest.video()")
+                page.wait_for_function("surfaceTest.draw()")
+                unlit = page.evaluate("surfaceTest.pixel(32, 32)")
+                self.assertGreater(unlit[2], 130)
+                page.evaluate("surfaceTest.lightVideo()")
+                page.wait_for_function("surfaceTest.draw()")
+                lit = page.evaluate("surfaceTest.pixel(32, 32)")
+                self.assertGreater(lit[0], unlit[0] + 15)
+                self.assertEqual(lit[1:], unlit[1:])
                 self.assertEqual(page.evaluate("surfaceTest.clear()"), 0)
             finally:
                 instance.close()

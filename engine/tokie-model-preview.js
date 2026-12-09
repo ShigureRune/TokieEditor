@@ -219,7 +219,8 @@ async function loadVideoPlane(video){
  // as opaque from a single frame; keep its pass independent.
  const geometry=new T.PlaneGeometry(1,1),material=new T.MeshBasicMaterial({map:texture,side:T.DoubleSide,toneMapped:false,...imageAlphaSettings("blend")});
  const model=new T.Mesh(geometry,material);
- return {T,model,imageSize:[video.videoWidth,video.videoHeight],videoTexture:texture,dispose(){geometry.dispose();material.dispose();texture.dispose();}};
+ const setExposure=root.TokieRendererLighting.attachPlaneExposure(T,material);
+ return {T,model,imageSize:[video.videoWidth,video.videoHeight],setExposure,videoTexture:texture,dispose(){geometry.dispose();material.dispose();texture.dispose();}};
 }
 // Single-line, center-anchored caption geometry in project pixel units.
 function captionPlaneLayout(metrics,size,lineHeight,stroke){
@@ -244,7 +245,8 @@ async function loadCaptionPlane(spec){
  texture.colorSpace=T.SRGBColorSpace;
  const geometry=new T.PlaneGeometry(1,1),material=new T.MeshBasicMaterial({map:texture,side:T.DoubleSide,toneMapped:false,...imageAlphaSettings("blend")});
  const model=new T.Mesh(geometry,material);
- return {T,model,imageSize:[layout.width,layout.height],projectSized:true,dispose(){geometry.dispose();material.dispose();texture.dispose();source.width=source.height=1;}};
+ const setExposure=root.TokieRendererLighting.attachPlaneExposure(T,material);
+ return {T,model,imageSize:[layout.width,layout.height],projectSized:true,setExposure,dispose(){geometry.dispose();material.dispose();texture.dispose();source.width=source.height=1;}};
 }
 // Borrow the already composited PSD/portrait canvas; its owner remains the editor.
 function canvasPlaneReady(source,size,revision){
@@ -257,7 +259,8 @@ async function loadCanvasPlane(source,size){
  // A later expression may introduce soft alpha even if the current one does not.
  const geometry=new T.PlaneGeometry(1,1),material=new T.MeshBasicMaterial({map:texture,side:T.DoubleSide,toneMapped:false,...imageAlphaSettings("blend")});
  const model=new T.Mesh(geometry,material);
- return {T,model,imageSize:[...size],canvasTexture:texture,dispose(){geometry.dispose();material.dispose();texture.dispose();}};
+ const setExposure=root.TokieRendererLighting.attachPlaneExposure(T,material);
+ return {T,model,imageSize:[...size],canvasTexture:texture,setExposure,dispose(){geometry.dispose();material.dispose();texture.dispose();}};
 }
 function timelineRenderer({host,onChange,onError}){
  const nodes=new Map(),loading=new Set();

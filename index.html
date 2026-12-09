@@ -1051,14 +1051,14 @@ function cameraDepth(c){
  if(!cameraView.enabled||!supportedSpatial(c))return evaluated(c,"z");
  const g=spatialGroupLook(c);return TokieCamera.viewPoint({x:g.x,y:g.y,z:evaluated(c,"z")},cameraView,projectWidth).z;
 }
-function plainImage(c){return c?.kind==="image"&&!c.portrait&&!c.material;}
+function planeCanDeferExposure(c){return !!c&&!c.material&&["image","video","text","psd"].includes(c.kind);}
 function applyLook(el,c){
  const p=props(c),[ax,ay]=c.kind==="text"?anchor(p.basePoint):[50,50];
  const extra=workspaceVisual(c.workspaceEffects,Math.max(0,position-c.start));
  const groupLook=GroupCore.transform(c,{x:evaluated(c,"x")+extra.dx,y:evaluated(c,"y")+extra.dy,scale:evaluated(c,"scale"),rotation:evaluated(c,"rotation"),opacity:evaluated(c,"opacity")});
  const burn=c.workspaceEffects?.burn;el.style.clipPath=burn&&EnvironmentParticles.burnSourceHidden(burnClipConfig(burn))?EnvironmentParticles.burnClip(Math.max(0,position-c.start),burn.duration,burn.seed,burn.stagger):"none";
  el.style.left=(50+groupLook.x*100/projectWidth)+"%";el.style.top=(50+groupLook.y*100/projectHeight)+"%";el.style.filter=TokieVisualFilters.css(c.workspaceEffects,projectWidth);
- if(!plainImage(c))applyObjectLight(el,c,groupLook);
+ if(!planeCanDeferExposure(c))applyObjectLight(el,c,groupLook);
  applyMaterialExtras(el,c,groupLook);
  el.style.transformOrigin=ax+"% "+ay+"%";
  let cameraHidden=false;
@@ -1686,7 +1686,7 @@ let modelTimeline=null;
 function useThreePlanes(active){
  return initialOrthographic&&!ymDocument&&!cameraView.enabled&&!active.some(c=>c.kind==="particle"||c.workspaceEffects?.burn||c.workspaceEffects?.attached);
 }
-function imageExposure(c){
+function planeExposure(c){
  const rows=objectLightRows.filter(row=>TokieLightRender.affectsRow(row,c.id,c.layer));
  if(rows.some(row=>row.item.lightType==="mirrorBall"))return null;
  return rows.map(({item:{props:p,lightType}})=>{
@@ -1720,12 +1720,12 @@ function drawModels(active,order){
  // Keep the original CSS path for noneligible media, including lighting,
  // material filters, animation effects and older project cameras.
  if(useThreePlanes(active)){
-  const eligible=active.filter(c=>["image","video"].includes(c.kind)&&!c.portrait&&!c.material&&!readLayerSettings(c.layer).hidden&&(c.kind==="image"||!objectLightTargets.has(c.id))&&!Object.keys(c.workspaceEffects||{}).length&&assets.get(c.asset)?.file&&assets.get(c.asset)?.url&&order.has(c.id));
+  const eligible=active.filter(c=>["image","video"].includes(c.kind)&&!c.portrait&&!c.material&&!readLayerSettings(c.layer).hidden&&!Object.keys(c.workspaceEffects||{}).length&&assets.get(c.asset)?.file&&assets.get(c.asset)?.url&&order.has(c.id));
   const images=eligible.filter(c=>c.kind==="image").slice(-4),videos=eligible.filter(c=>c.kind==="video").slice(-2);
   for(const c of [...images,...videos]){
    const a=assets.get(c.asset),g=spatialGroupLook(c);
    if(g.opacity!==100||c.fadeIn||c.fadeOut)continue;
-   const exposure=c.kind==="image"?imageExposure(c):[];
+   const exposure=planeExposure(c);
    if(!exposure)continue;
    const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
    const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem();
@@ -1739,23 +1739,25 @@ function drawModels(active,order){
   }
   // Canvas2D text is an approximation of DOM typography. Restrict the
   // experimental path to simple single-line center-anchored native text.
-  const captions=active.filter(c=>c.kind==="text"&&supportedSpatial(c)&&!c.material&&!readLayerSettings(c.layer).hidden&&!objectLightTargets.has(c.id)&&!Object.keys(c.workspaceEffects||{}).length&&order.has(c.id)).slice(-4);
+  const captions=active.filter(c=>c.kind==="text"&&supportedSpatial(c)&&!c.material&&!readLayerSettings(c.layer).hidden&&!Object.keys(c.workspaceEffects||{}).length&&order.has(c.id)).slice(-4);
   for(const c of captions){
    const q=props(c),g=spatialGroupLook(c),text=String(c.text),[ax,ay]=anchor(q.basePoint);
    if(ax!==50||ay!==50||q.wrap||q.underline||q.strike||q.letterSpacing!==0||g.opacity!==100||c.fadeIn||c.fadeOut||!text.trim()||text.length>600||/[\r\n\t]/.test(text)||!fontState(q).good||document.fonts?.status==="loading")continue;
+   const exposure=planeExposure(c);if(!exposure)continue;
    const size=evaluated(c,"fontSize"),spec={text,size,lineHeight:q.lineHeight/100,stroke:q.strokeWidth,strokeColor:q.strokeColor,color:q.color,font:(q.italic?"italic ":"normal ")+(q.bold?"700 ":"400 ")+size+"px "+fontFamily(q)};
    const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
    const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem();
-   rows.push({id:c.id,kind:"caption",caption:spec,captionKey:JSON.stringify(spec),pose,rig,opacity:1,lights:[],order:order.get(c.id)});
+   rows.push({id:c.id,kind:"caption",caption:spec,captionKey:JSON.stringify(spec),pose,rig,opacity:1,lights:[],exposure,order:order.get(c.id)});
   }
   // Preserve the existing compositor, including expression, blink and mouth poses.
-  const portraits=active.filter(c=>(c.kind==="psd"||c.kind==="image"&&c.portrait)&&!c.material&&!readLayerSettings(c.layer).hidden&&!objectLightTargets.has(c.id)&&!Object.keys(c.workspaceEffects||{}).length&&order.has(c.id)).slice(-4);
+  const portraits=active.filter(c=>(c.kind==="psd"||c.kind==="image"&&c.portrait)&&!c.material&&!readLayerSettings(c.layer).hidden&&!Object.keys(c.workspaceEffects||{}).length&&order.has(c.id)).slice(-4);
   for(const c of portraits){
    const node=(c.kind==="psd"?psdNodes:portraitNodes).get(c.id),g=spatialGroupLook(c);
    if(!node||!TokieModelPreview.canvasPlaneReady(node.canvas,node.planeSize,node.planeRevision)||g.opacity!==100||c.fadeIn||c.fadeOut)continue;
+   const exposure=planeExposure(c);if(!exposure)continue;
    const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
    const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem();
-   rows.push({id:c.id,kind:"canvas",source:node.canvas,sourceSize:node.planeSize,sourceKey:JSON.stringify([node.planeSize,node.canvas.width,node.canvas.height]),sourceRevision:node.planeRevision,pose,rig,opacity:1,lights:[],order:order.get(c.id)});
+   rows.push({id:c.id,kind:"canvas",source:node.canvas,sourceSize:node.planeSize,sourceKey:JSON.stringify([node.planeSize,node.canvas.width,node.canvas.height]),sourceRevision:node.planeRevision,pose,rig,opacity:1,lights:[],exposure,order:order.get(c.id)});
   }
   for(const row of objectLightRows.filter(lightHasEmitter)){
    const p=row.item.props,camera=TokieCamera.itemFor(clips,row.layer,position,l=>readLayerSettings(l).hidden),rig=camera?cameraRenderSettings(camera):TokieCamera.defaultItem();
@@ -1787,13 +1789,14 @@ function showFrame(){
   drawLightEmitters(objectLightRows,planeIds);
   pimage.style.visibility=visual?.kind==="image"&&planeIds.has(visual.id)?"hidden":"";
   pvideo.style.visibility=visual?.kind==="video"&&planeIds.has(visual.id)?"hidden":"";
-  // Only generate the SVG/CPU exposure map when a plain image uses the fallback.
-  if(plainImage(visual)&&!planeIds.has(visual.id))applyObjectLight(pimage,visual,spatialGroupLook(visual));
-  for(const c of media){
-   const el=extraMediaNodes.get(c.id)?.el;if(!el)continue;
-   const drawn=planeIds.has(c.id);el.style.visibility=drawn?"hidden":"";
-   if(!drawn&&plainImage(c))applyObjectLight(el,c,spatialGroupLook(c));
+  // Generate the SVG exposure map only for planes that use the fallback.
+  for(const c of active){
+   if(!planeCanDeferExposure(c)||planeIds.has(c.id)||!objectLightTargets.has(c.id))continue;
+   const el=c===visual?(c.kind==="image"?pimage:pvideo):extraMediaNodes.get(c.id)?.el||
+    textNodes.get(c.id)||psdNodes.get(c.id)?.canvas||portraitNodes.get(c.id)?.canvas;
+   if(el)applyObjectLight(el,c,spatialGroupLook(c));
   }
+  for(const [id,node] of extraMediaNodes)node.el.style.visibility=planeIds.has(id)?"hidden":"";
   for(const [id,el] of textNodes)el.style.visibility=planeIds.has(id)?"hidden":"";
   for(const nodes of [psdNodes,portraitNodes])for(const [id,node] of nodes)node.canvas.style.visibility=planeIds.has(id)?"hidden":"";
  }
