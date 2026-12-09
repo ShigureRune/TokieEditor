@@ -33,6 +33,7 @@ def media_paths(doc, root):
     return paths
 
 def audio_project(doc, media, directory, fps):
+    if any(c["kind"]=="light" for c in doc["items"]):raise ValueError("light item rendering is not implemented yet")
     # Keep the actual preview audio policy: top image/video supplies video audio.
     # Visual settings are rendered by Chromium, not evaluated again in FFmpeg.
     d=copy.deepcopy(doc)
