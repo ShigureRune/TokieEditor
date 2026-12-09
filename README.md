@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.29.5 — Timeline Stabilization**
+**v0.30.5 — Character Engine Update**
 
 時間を描き、映像を創る。
 
@@ -36,6 +36,10 @@ Linux のゆっくり音声は公式 Linux SDK の共有ライブラリを引数
 ```
 
 手元でビルドする場合は Python 3.9 以上を用意し、`python -m pip install pyinstaller -r scripts/requirements-desktop.txt` の後にリポジトリのルートで `pyinstaller --clean tokieeditor.spec` を実行します。Windows 用 `.exe` は Windows 上、Linux 用実行ファイルは Linux 上でビルドします。
+
+## v0.30.0–0.30.5: Character Engine Update（統合）
+
+キャラ設定に名前・グループ・音声エンジン・話者ID検索を追加。立ち絵PNGフォルダは従来の口差分命名と、基本名=閉/.0=中間/.1=開を選択可能（目は基本名=開/.0=閉）。大文字PNG拡張子対応。アトラス/PSDの口パク感度25〜300%、口の固定/自動、まばたきON/OFFと1〜15秒間隔。アトラス表情切り替えをアイテム先頭からの秒数で最大128件、プレビュー・保存・復元に使用。上下動・揺れ・フェード・ポップは既存アニメーションスキーマへ適用し同じ項目の上書き確認。立ち絵変更・紐付け解除・素材追加を履歴に記録し、読み込み完了時のレイヤーロックを確認。既存のプロジェクト形式に任意のportrait.controls/cuesを追加（旧ファイルは読み込み可能、新機能を含むファイルは旧版で拒否される可能性）。preset.ini、母音解析、別サイズパーツ、全YMM4互換、表情のリップル/トリム追従、実機検証は対象外。単一統合PR、Releaseタグなし。
 
 ## v0.29.5: タイムライン統合安定化
 
