@@ -184,6 +184,43 @@ function reflectYView(p){return {x:p.x,y:-p.y||0,distance:p.distance};}
 function worldItemTransform(p,value,ax,ay,width,height){return itemTransform(reflectPose(p),value,ax,ay,width,height);}
 // Inspector values use the same reversible reflection as world poses.
 function inspectorValue(key,value,world){return world&&["y","rotationX","rotation"].includes(key)?(value===0?0:-value):value;}
-return Object.freeze({inspectorValue,legacyPoseToWorld:reflectPose,worldPoseToLegacy:reflectPose,worldItemViewPoint,worldItemTransform,itemLimits,defaultItem,cameraItem,itemFor,itemViewPoint,itemTransform,fixedCamera,fixedProjectPoint,legacyToWorld:reflectY,worldToLegacy:reflectY,legacyRotationToWorld:reflectYRotation,worldRotationToLegacy:reflectYRotation,scopedCameraCandidates,effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
+// Explicit coordinate tag for external edit commands. Untagged commands remain legacy.
+function worldEditCommand(command){
+ if(!command||typeof command!=="object"||Array.isArray(command)||!Object.hasOwn(command,"coordinateSystem"))return command;
+ if(!["y-up","legacy"].includes(command.coordinateSystem))throw Error("coordinateSystem は y-up / legacy です。");
+ const {coordinateSystem,...next}=command;
+ if(coordinateSystem==="legacy")return next;
+ const object=v=>v&&typeof v==="object"&&!Array.isArray(v);
+ if(!object(next.set)||Object.keys(next).some(k=>!["match","set"].includes(k)))throw Error("y-up は match/set 編集専用です。");
+ const set={...next.set};
+ if(Object.keys(set).some(k=>!["props","animation"].includes(k)))throw Error("y-up は props / animation の変更専用です。");
+ const fields=["y","rotationX","rotation"],flip=v=>{
+  if(typeof v!=="number"||!Number.isFinite(v))throw Error("座標は有限の数値にしてください。");
+  return v===0?0:-v;
+ };
+ if(object(set.props)){set.props={...set.props};for(const k of fields)if(Object.hasOwn(set.props,k))set.props[k]=flip(set.props[k]);}
+ if(object(set.animation)){
+  set.animation={...set.animation};
+  for(const k of fields){
+   if(!Object.hasOwn(set.animation,k)||set.animation[k]===null)continue;
+   const t=set.animation[k];if(!object(t))throw Error("animation の形式が不正です。");
+   if(["wave","random","formula"].includes(t.easing))throw Error("y-up の波形・乱数・数式の直接指定は未対応です。従来座標を使用してください。");
+   if(t.easing==="segments"||t.easing==="velocityBezier"){
+    if(!Array.isArray(t.segments))throw Error("segments は配列にしてください。");
+    set.animation[k]={...t,start:flip(t.start),segments:t.segments.map(s=>{
+     if(!object(s))throw Error("segment が不正です。");
+     if(t.easing==="segments")return {...s,value:flip(s.value)};
+     if(!Array.isArray(s.speed))throw Error("speed は配列にしてください。");
+     return {...s,speed:s.speed.map(flip)};
+    })};
+   }else{
+    if(!Array.isArray(t.values))throw Error("values は配列にしてください。");
+    set.animation[k]={...t,values:t.values.map(flip)};
+   }
+  }
+ }
+ return {...next,set};
+}
+return Object.freeze({worldEditCommand,inspectorValue,legacyPoseToWorld:reflectPose,worldPoseToLegacy:reflectPose,worldItemViewPoint,worldItemTransform,itemLimits,defaultItem,cameraItem,itemFor,itemViewPoint,itemTransform,fixedCamera,fixedProjectPoint,legacyToWorld:reflectY,worldToLegacy:reflectY,legacyRotationToWorld:reflectYRotation,worldRotationToLegacy:reflectYRotation,scopedCameraCandidates,effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieCamera;

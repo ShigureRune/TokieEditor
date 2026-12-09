@@ -111,3 +111,27 @@ test("motion editor reflects value and velocity samples without changing stored 
  assert.ok(html.includes("value=motionDisplayValue(by(\"motionField\").value,g.max-"));
  assert.ok(html.includes("詳細JSON・数式入力・生成する編集コードは従来座標"));
 });
+
+test("explicit world edit commands reflect only coordinate fields and preserve old commands",()=>{
+ const old={match:{id:1},set:{props:{y:100,rotation:30,x:20}}};
+ assert.equal(c.worldEditCommand(old),old);
+ assert.deepEqual(c.worldEditCommand({...old,coordinateSystem:"legacy"}),old);
+ assert.deepEqual(c.worldEditCommand({...old,coordinateSystem:"y-up"}),{match:{id:1},set:{props:{y:-100,rotation:-30,x:20}}});
+ assert.equal(old.set.props.y,100);
+ const input={coordinateSystem:"y-up",match:{id:1},set:{animation:{
+  y:{easing:"segments",start:10,segments:[{end:1,value:50,control:[.2,.3,.8,.9]}]},
+  rotationX:{easing:"velocityBezier",start:0,segments:[{end:1,x:[.2,.8],speed:[0,1,-2,3]}]},
+  rotation:{easing:"repeat",values:[10,-20],cycles:3,direction:"pingpong"},
+  x:{easing:"linear",values:[1,2]}}}};
+ const original=JSON.stringify(input),out=c.worldEditCommand(input).set.animation;
+ assert.deepEqual(out.y,{easing:"segments",start:-10,segments:[{end:1,value:-50,control:[.2,.3,.8,.9]}]});
+ assert.deepEqual(out.rotationX.segments[0].speed,[0,-1,2,-3]);
+ assert.deepEqual(out.rotation.values,[-10,20]);assert.deepEqual(out.x.values,[1,2]);
+ assert.equal(JSON.stringify(input),original);
+ assert.throws(()=>c.worldEditCommand({...old,coordinateSystem:"unknown"}));
+ assert.throws(()=>c.worldEditCommand({coordinateSystem:"y-up",set:{props:{y:"100"}}}));
+ assert.throws(()=>c.worldEditCommand({coordinateSystem:"y-up",set:{animation:{y:{easing:"formula"}}}}));
+ assert.throws(()=>c.worldEditCommand({coordinateSystem:"y-up",add:[]}));
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ assert.ok(html.includes("cmd=TokieCamera.worldEditCommand(cmd)"));
+});

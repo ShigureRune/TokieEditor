@@ -211,7 +211,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <button id="analysisZip" class="tokieAnalysisPrimary">相談用ZIPを保存</button><p>ZIPをChatGPTなどに添付し、以下の依頼文をコピーして送ってください。素材本体はZIPに含まれません。分析せずに現在の編集情報だけを保存することもできます。</p><textarea id="analysisPrompt" rows="4" readonly aria-label="AIへの依頼文">添付ZIPのタイムラインと分析結果を確認し、編集の改善案と、時描で使えるJSONコマンドを作成してください。workspace_api.mdに従い、元素材時刻と編集時刻を区別してください。不明な点は推測で編集しないでください。</textarea><div class="tokieAnalysisActions"><button type="button" id="analysisCopyPrompt">依頼文をコピー</button><button type="button" id="analysisToCode">編集コマンドを貼り付ける</button></div>
 </div></dialog>
 <dialog id="codeDialog" class="codeDialog" aria-labelledby="codeTitle"><div class="codeHead"><strong id="codeTitle">コードで一括編集</strong><button id="codeClose" type="button">閉じる</button></div><div class="codeBody"><p>JSONコマンドで現在のシーンのアイテムを一括変更したり、字幕を追加できます。SRT・台本行の取り込み、既存字幕からの書式引継ぎ、文字置換、範囲指定や相対移動に対応。適用前に字幕の重なりを確認でき、直前の一括編集は取り消し・やり直しできます。</p><div class="codeActions" style="justify-content:flex-start;border:0;padding:0"><button id="modeJson" type="button" aria-pressed="true">JSON</button><button id="modePython" type="button" aria-pressed="false">Python</button></div>
-<textarea id="codeEditor" class="codeEditor" spellcheck="false" aria-label="一括編集コマンド"></textarea>
+<p>座標指定：従来のJSONは下向きY+。match/set の props・animation に coordinateSystem: "y-up" をコマンド直下で指定すると上向きY+（波形・乱数・数式の直接指定は従来座標）。</p><textarea id="codeEditor" class="codeEditor" spellcheck="false" aria-label="一括編集コマンド"></textarea>
 <section id="pythonPanel" hidden>
 <p>Pythonで編集コマンドを生成します。初回は外部CDNからPythonランタイムを読み込みます。信頼できるコードだけを実行してください。Workerは画面を直接操作できませんが、ネットワーク等へのアクセスを完全に遮断するサンドボックスではありません。</p>
 <textarea id="pythonEditor" class="codeEditor" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="Python編集コード"></textarea>
@@ -2324,7 +2324,8 @@ function planCodeEdits(source){
  const commands=JSON.parse(source);if(!Array.isArray(commands)||!commands.length)throw Error("1件以上のコマンド配列を入力してください。");
  const planned=new Map(),additions=[];let touched=0,maxLayer=layerCount-1;
  for(let i=0;i<commands.length;i++){
-  const cmd=commands[i];if(!cmd||typeof cmd!=="object"||Array.isArray(cmd))throw Error((i+1)+"件目はオブジェクトにしてください。");
+  let cmd=commands[i];if(!cmd||typeof cmd!=="object"||Array.isArray(cmd))throw Error((i+1)+"件目はオブジェクトにしてください。");
+  if(Object.hasOwn(cmd,"coordinateSystem")){if(cmd.coordinateSystem==="y-up"&&ymDocument)throw Error("YMMP互換編集では従来座標を使用してください。");cmd=TokieCamera.worldEditCommand(cmd);}
   if(cmd.addParticles!==undefined){
    if(ymDocument)throw Error("パーティクルは独自プロジェクト専用です。");
    if(Object.keys(cmd).length!==1||!Array.isArray(cmd.addParticles)||!cmd.addParticles.length||additions.length+cmd.addParticles.length>2000)throw Error("addParticles は1〜2000件の配列です。");
