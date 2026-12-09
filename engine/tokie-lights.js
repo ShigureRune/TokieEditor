@@ -79,6 +79,13 @@ function commandValue(type,field,raw){
  if(rule.kind==="boolean"){if(!["true","false"].includes(raw))throw Error("true / false を指定してください。");value=raw==="true";}
  return normalize(type,{[field]:value})[field];
 }
-return Object.freeze({types,schema,defaults,normalize,create,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings});
+function remapTargets(item,idMap,keepExternal=false){
+ const next=create(item.lightType,item.props,item.keys||[]);
+ if(next.props.targetMode!=="selected")return next;
+ const ids=next.props.targetIds.split(",").filter(Boolean).map(Number).flatMap(id=>idMap.has(id)?[idMap.get(id)]:keepExternal?[id]:[]);
+ next.props.targetIds=normalize(next.lightType,{targetIds:ids.join(",")}).targetIds;
+ return next;
+}
+return Object.freeze({types,schema,defaults,normalize,create,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLights;
