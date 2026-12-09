@@ -1,0 +1,106 @@
+/* Primitive modeling workspace. Model data is independent of the timeline. */
+(function(root){
+"use strict";
+const shapes=Object.freeze(["cube","sphere","cylinder","cone","plane","torus","glassBlock"]);
+const axes=["x","y","z"],limit=128;
+function number(v,min,max,name){if(typeof v!=="number"||!Number.isFinite(v)||v<min||v>max)throw Error(name+" の値が範囲外です。");return v;}
+function normalize(row){
+ if(!row||!shapes.includes(row.shape)||!Number.isSafeInteger(row.id)||row.id<1)throw Error("形状またはIDが不正です。");
+ if(typeof row.name!=="string"||!row.name.trim()||row.name.length>80||!/^#[0-9a-f]{6}$/i.test(row.color))throw Error("名前または色が不正です。");
+ const out={id:row.id,shape:row.shape,name:row.name.trim(),color:row.color.toLowerCase()};
+ for(const [key,min,max] of [["position",-100,100],["rotation",-3600,3600],["scale",.01,100]]){
+  if(!Array.isArray(row[key])||row[key].length!==3)throw Error(key+" が不正です。");
+  out[key]=row[key].map(v=>number(v,min,max,key));
+ }
+ out.roughness=number(row.roughness,0,1,"粗さ");out.metalness=number(row.metalness,0,1,"金属感");out.emission=number(row.emission,0,2,"発光");
+ return out;
+}
+function decode(data){
+ if(!data||data.schema!=="tokie-model/1"||!Array.isArray(data.objects)||data.objects.length>limit)throw Error("モデリングデータが不正です。");
+ const rows=data.objects.map(normalize);if(new Set(rows.map(r=>r.id)).size!==rows.length)throw Error("IDが重複しています。");return rows;
+}
+function fresh(shape,id){const glass=shape==="glassBlock";return normalize({id,shape,name:(glass?"ガラスブロック ":shape+" ")+id,color:glass?"#c8ecff":"#b5b9c2",position:[0,0,0],rotation:[0,0,0],scale:[1,1,1],roughness:glass ? .04 : .65,metalness:0,emission:0});}
+function geometry(T,shape){
+ switch(shape){
+ case "cube":return new T.BoxGeometry(1,1,1);
+ case "sphere":return new T.SphereGeometry(.5,32,16);
+ case "cylinder":return new T.CylinderGeometry(.5,.5,1,32);
+ case "cone":return new T.ConeGeometry(.5,1,32);
+ case "plane":return new T.PlaneGeometry(1,1);
+ case "torus":return new T.TorusGeometry(.35,.15,16,32);
+ case "glassBlock":return new T.BoxGeometry(1,1,1);
+ default:throw Error("未対応の形状");
+ }
+}
+function mount(){
+ const doc=document,dialog=doc.createElement("dialog"),openers=[];
+ dialog.id="modelingDialog";dialog.className="codeDialog";dialog.setAttribute("aria-labelledby","modelingTitle");
+ const node=(tag,attrs={},text="")=>{const e=doc.createElement(tag);for(const [k,v] of Object.entries(attrs))if(k==="className")e.className=v;else if(k==="textContent")e.textContent=v;else e.setAttribute(k,v);if(text)e.textContent=text;return e;};
+ const button=(id,label)=>node("button",{id,type:"button"},label),field=(label,id,type="number")=>{const l=node("label",{},label),i=node("input",{id,type});l.append(i);return l;};
+ const head=node("div",{className:"codeHead"}),title=node("strong",{id:"modelingTitle"},"3Dモデリング"),close=button("modelingClose","閉じる");head.append(title,close);
+ const body=node("div",{className:"codeBody"});body.append(node("p",{},"基本形状を組み合わせてモデルを作成。GLB保存・透過PNG追加ができます。"));
+ const layout=node("div",{style:"display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start"}),preview=node("div",{style:"flex:1 1 240px;min-width:0"}),host=node("div",{id:"modelingHost",style:"width:100%;max-width:420px;aspect-ratio:1;background:#30343b;overflow:hidden"});preview.append(host,node("p",{},"ドラッグで回転・ホイール/ピンチで拡縮"));
+ const controls=node("div",{style:"flex:1 1 230px;min-width:0"}),shape=node("select",{id:"modelingShape"});for(const [v,n] of [["cube","立方体"],["sphere","球体"],["cylinder","円柱"],["cone","円錐"],["plane","平面"],["torus","トーラス"],["glassBlock","デバッグ用ガラスブロック"]])shape.add(new Option(n,v));
+ const shapeLabel=node("label",{},"形状 ");shapeLabel.append(shape);const list=node("select",{id:"modelingObjects",size:"5"}),listLabel=node("label",{className:"ipField"},"オブジェクト");listLabel.append(list);
+ const fields=node("fieldset",{id:"modelingFields"});fields.append(node("legend",{},"選択オブジェクト"),field("名前","modeling-name","text"));
+ for(const [key,label] of [["position","位置"],["rotation","回転（度）"],["scale","拡縮"]]){const group=node("fieldset"),grid=node("div",{className:"ipGrid"});group.append(node("legend",{},label));for(const a of axes)grid.append(field(a.toUpperCase(),`modeling-${key}-${a}`));group.append(grid);fields.append(group);}
+ const props=node("div",{className:"ipGrid"});props.append(field("色","modeling-color","color"),field("粗さ","modeling-roughness"),field("金属感","modeling-metalness"),field("発光","modeling-emission"));fields.append(props,button("modelingApply","変更を適用"));
+ for(const b of [shapeLabel,button("modelingAdd","召喚"),listLabel,button("modelingCopy","複製"),button("modelingRemove","削除"),fields])controls.append(b);
+ layout.append(preview,controls);body.append(layout,node("p",{id:"modelingStatus",role:"status"},"3Dエンジン起動前"));
+ const actions=node("div",{style:"display:flex;gap:6px;flex-wrap:wrap"});for(const [id,label] of [["modelingGLB","GLB保存"],["modelingPNG","透過PNGを追加"],["modelingSave","編集データ保存"],["modelingReset","全消去"]])actions.append(button(id,label));const loadLabel=node("label",{},"編集データ読み込み"),load=node("input",{id:"modelingLoad",type:"file",accept:".json,application/json"});loadLabel.append(load);actions.append(loadLabel);body.append(actions);dialog.append(head,body);doc.body.append(dialog);
+  const addButton=(parent,id)=>{if(!parent)return;const b=button(id,"3Dモデリング");parent.append(b);openers.push(b);};
+  addButton(doc.querySelector('.wsMenu[data-access="t"] .wsMenuItems'),"modelingOpen");
+  const mobileBody=doc.querySelector("#mobMoreDialog .mobMoreBody"),mobileAdd=[...(mobileBody?.querySelectorAll("section")||[])].find(section=>section.querySelector("h3")?.textContent==="追加・素材");
+  addButton(mobileAdd?.querySelector(".wsMobileAddGrid"),"modelingOpenMobile");
+  return {dialog,open:openers,close,host,status:dialog.querySelector("#modelingStatus")};
+}
+function setup({dialog,open,close,host,status,canOpen,onCapture}){
+ const q=id=>dialog.querySelector("#"+id),list=q("modelingObjects"),shape=q("modelingShape"),fields=q("modelingFields");
+ const add=q("modelingAdd"),copy=q("modelingCopy"),remove=q("modelingRemove"),apply=q("modelingApply"),reset=q("modelingReset"),save=q("modelingSave"),load=q("modelingLoad"),glb=q("modelingGLB"),png=q("modelingPNG");
+ let rows=[],selected=null,next=1,s=null,epoch=0,busy=false;
+ const msg=t=>status.textContent=t,current=()=>rows.find(r=>r.id===selected);
+ function setButtons(){const ready=!!s&&!busy,has=!!current();for(const b of [copy,remove,apply])b.disabled=!ready||!has;add.disabled=!ready||rows.length>=limit;for(const b of [save,glb,png])b.disabled=!ready||!rows.length;load.disabled=!ready;reset.disabled=!ready;fields.disabled=!ready||!has;list.disabled=!ready;}
+ function fill(){list.replaceChildren(...rows.map(r=>new Option(r.name,String(r.id))));list.value=selected===null?"":String(selected);const r=current();if(r){for(const k of ["name","color","roughness","metalness","emission"])q("modeling-"+k).value=r[k];for(const k of ["position","rotation","scale"])axes.forEach((a,i)=>q("modeling-"+k+"-"+a).value=r[k][i]);}setButtons();}
+ function disposeMeshes(group){for(const o of [...group.children]){group.remove(o);o.geometry?.dispose();o.material?.dispose();}}
+ function rebuild(){if(!s)return;const {T,group,box}=s;box.visible=false;disposeMeshes(group);
+  for(const r of rows){const material=r.shape==="glassBlock"?new T.MeshPhysicalMaterial({color:r.color,roughness:r.roughness,metalness:r.metalness,transmission:.96,ior:1.5,thickness:.65,clearcoat:1,clearcoatRoughness:.04,transparent:true,depthWrite:false}):new T.MeshStandardMaterial({color:r.color,roughness:r.roughness,metalness:r.metalness,emissive:r.color,emissiveIntensity:r.emission,side:r.shape==="plane"?T.DoubleSide:T.FrontSide});const mesh=new T.Mesh(geometry(T,r.shape),material);mesh.name=r.name;mesh.position.fromArray(r.position);mesh.rotation.set(...r.rotation.map(T.MathUtils.degToRad));mesh.scale.fromArray(r.scale);group.add(mesh);if(r.id===selected){box.setFromObject(mesh);box.visible=true;}}
+  fill();
+ }
+ function release(){epoch++;busy=false;if(s){s.renderer.setAnimationLoop(null);s.controls.dispose();disposeMeshes(s.group);s.box.geometry.dispose();s.box.material.dispose();s.grid.geometry.dispose();s.grid.material.dispose();s.renderer.dispose();s.renderer.forceContextLoss();s=null;}host.replaceChildren();setButtons();}
+ async function start(){
+  const token=++epoch;busy=true;setButtons();msg("3Dエンジン読み込み中…");
+  let renderer=null,controls=null;
+  try{const [T,{OrbitControls},{GLTFExporter}]=await Promise.all([import("three"),import("three/addons/controls/OrbitControls.js"),import("three/addons/exporters/GLTFExporter.js")]);if(token!==epoch)return;
+   const scene=new T.Scene(),group=new T.Group();scene.add(group);
+   const grid=new T.GridHelper(20,20,0x909090,0x505050);grid.position.y=-.51;scene.add(grid);
+   const box=new T.BoxHelper(new T.Object3D(),0xffc44c);box.visible=false;scene.add(box);
+   const camera=new T.PerspectiveCamera(45,1,.01,1000);camera.position.set(4,3,5);
+   renderer=new T.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true});renderer.setPixelRatio(1);renderer.setSize(768,768,false);renderer.setClearColor(0,0);renderer.domElement.style.cssText="display:block;width:100%;height:100%;object-fit:contain;touch-action:none";
+   controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.minDistance=.15;controls.maxDistance=300;controls.update();
+   scene.add(new T.HemisphereLight(0xffffff,0x777788,2));const light=new T.DirectionalLight(0xffffff,3);light.position.set(3,5,4);scene.add(light);
+   s={T,GLTFExporter,scene,group,grid,box,camera,renderer,controls};host.replaceChildren(renderer.domElement);renderer=null;controls=null;
+   rebuild();s.renderer.setAnimationLoop(()=>{if(s){s.controls.update();s.renderer.render(s.scene,s.camera);}});msg("形状を召喚して編集できます。");
+  }catch(e){if(token===epoch){release();msg("3Dエンジン起動失敗: "+e.message);}}
+  finally{controls?.dispose();if(renderer){renderer.dispose();renderer.forceContextLoss();}if(token===epoch){busy=false;setButtons();}}
+ }
+ function edit(fn){if(!s||busy)return;try{fn();rebuild();msg(rows.length+" 個の形状");}catch(e){msg(e.message);}}
+ function values(r){const out={...r};for(const k of ["name","color"])out[k]=q("modeling-"+k).value;for(const k of ["roughness","metalness","emission"])out[k]=q("modeling-"+k).valueAsNumber;for(const k of ["position","rotation","scale"])out[k]=axes.map(a=>q("modeling-"+k+"-"+a).valueAsNumber);return normalize(out);}
+ function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);}
+ for(const opener of (Array.isArray(open)?open:[open]))opener.addEventListener("click",()=>{if(!canOpen()){msg("通常の編集可能なプロジェクトで利用してください。");return;}if(!dialog.open){const parent=opener.closest("dialog");if(parent?.open)parent.close();dialog.showModal();void start();}});
+ close.onclick=()=>dialog.close();dialog.addEventListener("close",release);
+ list.onchange=()=>edit(()=>{selected=Number(list.value)||null;});
+ add.onclick=()=>edit(()=>{if(rows.length>=limit)throw Error("形状は最大128個です。");const r=fresh(shape.value,next++);rows.push(r);selected=r.id;});
+ copy.onclick=()=>edit(()=>{const r=current();if(!r||rows.length>=limit)throw Error("複製できません。");const d=normalize({...r,id:next++,name:r.name.slice(0,75)+" copy",position:[Math.min(100,r.position[0]+.25),...r.position.slice(1)]});rows.push(d);selected=d.id;});
+ remove.onclick=()=>edit(()=>{rows=rows.filter(r=>r.id!==selected);selected=rows[0]?.id??null;});
+ apply.onclick=()=>edit(()=>{const r=current();if(r)rows[rows.indexOf(r)]=values(r);});
+ reset.onclick=()=>edit(()=>{if(rows.length&&!confirm("すべての形状を削除しますか？"))return;rows=[];selected=null;next=1;});
+ save.onclick=()=>{if(s&&!busy&&rows.length)download(new Blob([JSON.stringify({schema:"tokie-model/1",objects:rows},null,2)],{type:"application/json"}),"model.tkiemodel.json");};
+ load.onchange=async()=>{const f=load.files[0];load.value="";if(!f||!s||busy)return;const token=epoch;busy=true;setButtons();try{if(f.size>1024*1024)throw Error("モデルデータは1MiB以下です。");const result=decode(JSON.parse(await f.text()));if(token!==epoch)return;if(rows.length&&!confirm("現在のモデルを置き換えますか？"))return;rows=result;next=Math.max(0,...rows.map(r=>r.id))+1;if(!Number.isSafeInteger(next)||next>=Number.MAX_SAFE_INTEGER){rows=rows.map((r,i)=>({...r,id:i+1}));next=rows.length+1;}selected=rows[0]?.id??null;rebuild();msg("モデルデータを読み込みました。");}catch(e){if(token===epoch)msg(e.message);}finally{if(token===epoch){busy=false;setButtons();}}};
+ async function output(kind){if(!s||busy||!rows.length)return;const local=s,token=epoch;busy=true;setButtons();try{
+  if(kind==="glb"){const bytes=await new local.GLTFExporter().parseAsync(local.group,{binary:true,onlyVisible:true});if(token!==epoch)return;download(new Blob([bytes],{type:"model/gltf-binary"}),"tokie-model.glb");msg("GLBを保存しました。");}
+  else{if(!canOpen())throw Error("タイムラインに追加できません。");local.grid.visible=false;local.box.visible=false;local.renderer.render(local.scene,local.camera);let blob;try{blob=await new Promise((res,rej)=>local.renderer.domElement.toBlob(b=>b?res(b):rej(Error("PNG生成失敗")),"image/png"));}finally{local.grid.visible=true;local.box.visible=!!current();}if(token!==epoch)return;if(!canOpen())throw Error("タイムラインに追加できません。");await onCapture(new File([blob],"tokie-model.png",{type:"image/png"}));if(token===epoch)msg("透過PNGをタイムラインに追加しました。");}
+ }catch(e){if(token===epoch)msg(e.message);}finally{if(token===epoch){busy=false;setButtons();}}}
+ glb.onclick=()=>void output("glb");png.onclick=()=>void output("png");fill();
+}
+const api={shapes,normalize,decode,fresh,geometry,mount,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModeling=api;
+})(globalThis);
