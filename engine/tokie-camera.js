@@ -117,6 +117,34 @@ function effectLanes(rows){
  for(const v of ordered){let lane=ends.findIndex(end=>end<=v.start);if(lane<0)lane=ends.length;ends[lane]=v.end;out.push({...v,lane});}
  return out;
 }
-return Object.freeze({effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
+// Unified camera foundation. Editor coordinates: +X right, +Y down, +Z towards viewer.
+// The existing renderer remains unchanged until normal camera items and legacy migration are integrated.
+function fixedCamera(width,height){
+ if(![width,height].every(n=>Number.isFinite(n)&&n>0))throw Error("画面サイズが不正です。");
+ return {projection:"orthographic",x:0,y:0,z:2000,rotationX:0,rotationY:0,rotationZ:0,
+  left:-width/2,right:width/2,top:height/2,bottom:-height/2,near:1,far:10000};
+}
+function finitePoint(p){
+ if(!p||![p.x,p.y,p.z].every(Number.isFinite))throw Error("3D座標が不正です。");
+ return p;
+}
+function fixedProjectPoint(point,width,height){
+ const c=fixedCamera(width,height),p=finitePoint(point),distance=c.z-p.z;
+ return {x:width/2+p.x,y:height/2+p.y,distance,visible:distance>=c.near&&distance<=c.far&&Math.abs(p.x)<=width/2&&Math.abs(p.y)<=height/2};
+}
+// Reflect the Y coordinate when crossing into a Y-up renderer; no X/Z reversal.
+function toYUp(point){const p=finitePoint(point);return {x:p.x,y:-p.y||0,z:p.z};}
+// For the same Euler multiplication order, reflection reverses X and Z axial rotations.
+function toYUpRotation(rotation){
+ const r=finitePoint(rotation);return {x:-r.x||0,y:r.y,z:-r.z||0};
+}
+// Return eligible cameras only; overlapping-camera priority is intentionally not chosen yet.
+function scopedCameraCandidates(items,targetLayer,time,isHidden=()=>false){
+ if(!Number.isInteger(targetLayer)||!Number.isFinite(time))throw Error("カメラ評価条件が不正です。");
+ return items.filter(c=>c.kind==="camera"&&Number.isInteger(c.layer)&&c.layer>targetLayer&&
+  Number.isFinite(c.start)&&Number.isFinite(c.length)&&c.length>0&&time>=c.start&&time<c.start+c.length&&
+  c.props?.visible!==false&&!isHidden(c.layer));
+}
+return Object.freeze({fixedCamera,fixedProjectPoint,toYUp,toYUpRotation,scopedCameraCandidates,effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieCamera;
