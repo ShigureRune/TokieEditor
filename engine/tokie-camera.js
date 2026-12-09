@@ -145,6 +145,34 @@ function scopedCameraCandidates(items,targetLayer,time,isHidden=()=>false){
   Number.isFinite(c.start)&&Number.isFinite(c.length)&&c.length>0&&time>=c.start&&time<c.start+c.length&&
   c.props?.visible!==false&&!isHidden(c.layer));
 }
-return Object.freeze({fixedCamera,fixedProjectPoint,legacyToWorld:reflectY,worldToLegacy:reflectY,legacyRotationToWorld:reflectYRotation,worldRotationToLegacy:reflectYRotation,scopedCameraCandidates,effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
+const itemLimits=Object.freeze({x:[-10000,10000],y:[-10000,10000],z:[-10000,10000],rotationX:[-360,360],rotationY:[-360,360],rotationZ:[-360,360],zoom:[10,400],fov:[15,90]});
+function defaultItem(){return {projection:"orthographic",x:0,y:0,z:2000,rotationX:0,rotationY:0,rotationZ:0,zoom:100,fov:45};}
+function cameraItem(v){
+ if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).length!==9||!["orthographic","perspective"].includes(v.projection))throw Error("カメラアイテム設定が不正です。");
+ return {projection:v.projection,...Object.fromEntries(Object.entries(itemLimits).map(([k,range])=>[k,checked(v[k],k,range)]))};
+}
+// Temporary deterministic overlap rule: closest eligible layer, then largest item ID.
+function itemFor(items,targetLayer,time,isHidden){
+ return scopedCameraCandidates(items,targetLayer,time,isHidden).sort((a,b)=>a.layer-b.layer||b.id-a.id)[0]||null;
+}
+// Convert camera pose into legacy CSS screen coordinates. Input visual points are still legacy Y-down.
+function itemViewPoint(point,value){
+ const p=finitePoint(point),c=cameraItem(value),r=reflectYRotation({x:c.rotationX,y:c.rotationY,z:c.rotationZ}),rad=Math.PI/180;
+ const x=p.x-c.x,y=p.y+c.y,z=p.z-c.z;
+ const a=-r.z*rad,b=-r.y*rad,d=-r.x*rad;
+ const x1=x*Math.cos(a)-y*Math.sin(a),y1=x*Math.sin(a)+y*Math.cos(a);
+ const x2=x1*Math.cos(b)+z*Math.sin(b),z2=-x1*Math.sin(b)+z*Math.cos(b);
+ return {x:x2,y:y1*Math.cos(d)-z2*Math.sin(d),distance:-(y1*Math.sin(d)+z2*Math.cos(d))};
+}
+function itemTransform(point,value,ax,ay,width,height){
+ const c=cameraItem(value);fixedCamera(width,height);finitePoint(point);
+ if(![point.rx,point.ry,point.rz,point.scale,ax,ay].every(Number.isFinite))throw Error("素材変形が不正です。");
+ const px=n=>n*100/width+"cqw",r=reflectYRotation({x:c.rotationX,y:c.rotationY,z:c.rotationZ}),f=height/(2*Math.tan(c.fov*Math.PI/360));
+ return "translate("+(-ax)+"%,"+(-ay)+"%) scale("+c.zoom/100+") "+
+ (c.projection==="perspective"?"perspective("+px(f)+") translateZ("+px(f)+") ":"")+
+ "rotateX("+(-r.x)+"deg) rotateY("+(-r.y)+"deg) rotateZ("+(-r.z)+"deg) translate3d("+px(-c.x)+","+px(c.y)+","+px(-c.z)+") "+
+ "translate3d("+px(point.x)+","+px(point.y)+","+px(point.z)+") rotateZ("+point.rz+"deg) rotateY("+point.ry+"deg) rotateX("+point.rx+"deg) scale("+point.scale+")";
+}
+return Object.freeze({itemLimits,defaultItem,cameraItem,itemFor,itemViewPoint,itemTransform,fixedCamera,fixedProjectPoint,legacyToWorld:reflectY,worldToLegacy:reflectY,legacyRotationToWorld:reflectYRotation,worldRotationToLegacy:reflectYRotation,scopedCameraCandidates,effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieCamera;
