@@ -133,9 +133,9 @@ test("model lights preserve the no-light baseline and share planar scope and att
  assert.equal(r.modelLights([selected],8,point,1)[0].direction,null);
  const directional=r.modelLights([make("directional")],7,point,1)[0];
  assert.ok(Math.abs(directional.direction[0])<1e-12&&directional.direction[1]===1&&Math.abs(directional.direction[2])<1e-12);
- const spot=r.modelLights([make("spot",{x:0,y:0,z:10,range:80,angle:36,softness:30})],7,point,1)[0];
+ const spot=r.modelLights([make("spot",{x:0,y:-10,z:0,range:80,angle:36,softness:30})],7,point,1)[0];
  assert.equal(spot.type,"spot");assert.equal(spot.cone,Math.PI/10);assert.equal(spot.penumbra,.3);
- assert.deepEqual(spot.position,[0,0,10]);assert.deepEqual(spot.aim,[0,-1,0]);
+ assert.deepEqual(spot.position,[0,10,0]);assert.deepEqual(spot.aim,[0,-1,0]);
  const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
  assert.ok(html.includes("TokieLightRender.modelLights(objectLightRows,c.id"));
  const renderer=fs.readFileSync(path.join(__dirname,"../engine/tokie-model-preview.js"),"utf8");
