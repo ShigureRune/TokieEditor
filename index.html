@@ -327,7 +327,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/portraits.js?rev=0.35.0"></script>
 <script src="engine/tokie-commands.js?rev=0.35.0"></script>
 <script src="engine/tokie-plugins.js?rev=0.35.0-mc1"></script>
-<script src="engine/minecraft-ui-importer.js?rev=1"></script>
+<script src="engine/minecraft-ui-importer.js?rev=2"></script>
 <script src="engine/tokie-spatial.js?rev=0.35.0"></script>
 <script type="importmap">{"imports":{"three":"./engine/vendor/three-r170/build/three.module.min.js?rev=0.34.8","three/addons/":"./engine/vendor/three-r170/examples/jsm/"}}</script>
 <script src="engine/renderer/core.js?rev=shadow1"></script>
@@ -5477,7 +5477,7 @@ function setupCameraBake(){
 function openMinecraftUIImporter(){
  const blocked=()=>!!ymDocument||!!presetEdit||nativeBusy||presetBusy||mediaLoading||pauseBusy||recoveryBusy||dragging||!!analysisJob||!!pythonWorker||focusLocked()||layerLocked(layer);
  if(blocked())throw Error("通常の編集可能なプロジェクトで実行してください。");
- TokieMinecraftUI.open({blocked,insert:async file=>{if(blocked())throw Error("編集状態が変わりました。");await addFiles([file],layer,position);}});
+ TokieMinecraftUI.open({blocked,insert:async file=>{if(blocked())throw Error("編集状態が変わりました。");const count=clips.length;await addFiles([file],layer,position);if(clips.length<=count)throw Error("素材を追加できませんでした。タイムラインの空き・音源形式を確認してください。");}});
 }
 function setupPluginManager(){
  const d=by("pluginManagerDialog"),list=by("pluginManagerList"),draft=by("pluginManagerDraft"),status=by("pluginManagerStatus"),details=by("pluginManagerDetails"),diff=by("pluginManagerDiff"),file=by("pluginManagerFile"),example=by("pluginManagerExample");
