@@ -25,7 +25,7 @@ test("material commands and integrated save/restore/export hooks",()=>{
  assert.equal(m.commandValue("roughness","20"),20);assert.equal(m.commandValue("receiveLight","false"),false);
  assert.throws(()=>m.commandValue("metallic","NaN"));
  const fs=require("node:fs"),path=require("node:path"),h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
- for(const marker of ['engine/tokie-materials.js','["material",[materialGroup]]','materialRefresh(c);','TokieMaterials.appearance(c.material,rgb)','state.material=TokieMaterials.normalize(c.material)','c.material=TokieMaterials.normalize(state.material)','d.material=TokieMaterials.normalize(c.material)','"light","cameraItem","material","groupPath"','material:TokieMaterials.normalize(c.material)'])assert.ok(h.includes(marker),marker);
+ for(const marker of ['engine/tokie-materials.js','["material",[materialGroup]]','materialRefresh(c);','TokieMaterials.appearance(materialRenderSettings(c),rgb)','state.material=TokieMaterials.normalize(c.material)','c.material=TokieMaterials.normalize(state.material)','d.material=TokieMaterials.normalize(c.material)','"light","cameraItem","material","groupPath"','material:TokieMaterials.normalize(c.material)'])assert.ok(h.includes(marker),marker);
  for(const m of h.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi))if(!/\bsrc\s*=/.test(m[1])&&!/\btype\s*=\s*["'](?:application\/json|module|importmap)/i.test(m[1]))assert.doesNotThrow(()=>new Function(m[2]));
  assert.ok(fs.readFileSync(path.join(__dirname,"../scripts/render_browser.py"),"utf8").includes('c.pop("material",None)'));
  assert.ok(fs.readFileSync(path.join(__dirname,"../scripts/render_project.py"),"utf8").includes("material requires Chromium browser renderer"));

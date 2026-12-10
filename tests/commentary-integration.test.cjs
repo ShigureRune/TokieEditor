@@ -5,14 +5,16 @@ function between(a,b){const i=html.indexOf(a),j=html.indexOf(b,i+a.length);if(i<
 function line(s){const i=html.indexOf(s);if(i<0)throw Error("source boundary missing: "+s);return html.slice(i,html.indexOf("\n",i));}
 function block(s){const i=html.indexOf(s);if(i<0)throw Error("source boundary missing: "+s);return html.slice(i,html.indexOf("\n}",i)+2);}
 const declarations=["const defaults=","const effectCopy=","const codePropKeys=","const workspaceLimits=","const advancedNames=","const motionNames=","const motionModes=","const motionFamilies="].map(line).sort((a,b)=>html.indexOf(a)-html.indexOf(b)).join("\n");
-const Camera=require("../engine/tokie-camera.js");
-const validate=new Function("TokieCamera","TokieCharacters","TokiePortrait","GroupCore","TokieAudio","SubtitleEffects","TokieVisualFilters",
- declarations+"\nconst maxTime=14400,nativeSchema='tokie-project/1';\n"+
+const Camera=require("../engine/tokie-camera.js"),Lights=require("../engine/tokie-lights.js"),Materials=require("../engine/tokie-materials.js");
+const Particles=new Function(fs.readFileSync(path.join(__dirname,"../engine/environment-particles.js"),"utf8")+"\nreturn EnvironmentParticles;")();
+const validate=new Function("TokieCamera","TokieCharacters","TokiePortrait","GroupCore","TokieAudio","SubtitleEffects","TokieVisualFilters","TokieLights","TokieMaterials","EnvironmentParticles",
+ declarations+"\nconst maxTime=14400,nativeSchema='tokie-project/1',motionField={add(){}},Option=function(){};\n"+
+ between("const specialAnimationFields=","const motionFamilies=")+
  between("function validateCodeNumber(","function hasCodeTextAnimation(")+
  block("function validateAdvanced(")+"\n"+block("function validateBezier(")+"\n"+
  block("function validateWorkspaceAnimation(")+"\n"+block("function validateWorkspaceEffects(")+"\n"+
  line("function audioItem(")+"\n"+line("function attachedTarget(")+"\n"+
- between("function nativeObject(","function nativeSnapshot(")+"\nreturn nativeValidate;")(Camera,C,P,G,A,E,V);
+ between("function nativeObject(","function nativeSnapshot(")+"\nreturn nativeValidate;")(Camera,C,P,G,A,E,V,Lights,Materials,Particles);
 const id="char-"+"a".repeat(32),profile=C.normalize({id,name:"A",provider:"voicevox",voiceId:"1",pitchPercent:105,outerWidth:3,gradient:true});
 function document(){const voice={id:3,kind:"audio",characterId:id,text:"hello",name:"voice",asset:1,start:1,length:2,offset:0,fadeIn:0,fadeOut:0,layer:1,props:{volume:100},animation:{},effects:{}},subtitle={...voice,id:4,kind:"text",asset:null,layer:2,props:C.subtitle(profile),animation:{},effects:{captionStyle:C.decoration(profile)}},portrait={...voice,id:5,kind:"image",asset:2,start:0,length:5,layer:3,props:{},animation:{},effects:{},portrait:{mode:"atlas",width:40,height:40,expressions:["normal"],expression:0}};
  return {schema:"tokie-project/1",name:"test",width:1920,height:1080,fps:60,layerCount:12,position:0,assets:[{id:1,kind:"audio",name:"a.wav",duration:2,mouthEnvelope:[0,80,80,0]},{id:2,kind:"image",name:"portrait.png",duration:5}],items:[voice,subtitle,portrait]};}
