@@ -160,7 +160,8 @@ test("reflected wave, seeded random and formula preserve exact motion across tim
  const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
  const a=html.indexOf("const effectCopy="),b=html.indexOf("function motionChoice()",a);
  assert.ok(a>=0&&b>a);
- const engine=new Function("const bounded=(v,a,b)=>Math.max(a,Math.min(b,v));function validateCodeNumber(v,k,a,b,i=false){if(typeof v!=='number'||!Number.isFinite(v)||v<a||v>b||(i&&!Number.isInteger(v)))throw Error(k);}"+html.slice(a,b)+"return {workspaceValue,validateAdvanced,formulaAt};")();
+ const fs=require("node:fs"),path=require("node:path"),Particles=new Function(fs.readFileSync(path.join(__dirname,"../engine/environment-particles.js"),"utf8")+"\nreturn EnvironmentParticles;")();
+ const engine=new Function("TokieCamera","TokieLights","TokieMaterials","EnvironmentParticles","const motionField={add(){}},Option=function(){};const bounded=(v,a,b)=>Math.max(a,Math.min(b,v));function validateCodeNumber(v,k,a,b,i=false){if(typeof v!=='number'||!Number.isFinite(v)||v<a||v>b||(i&&!Number.isInteger(v)))throw Error(k);}"+html.slice(a,b)+"return {workspaceValue,validateAdvanced,formulaAt};")(c,require("../engine/tokie-lights.js"),require("../engine/tokie-materials.js"),Particles);
  const tracks=[
   ...["sin","triangle","square","saw"].map(waveform=>({easing:"wave",base:25,amplitude:40,cycles:3,phase:.2,waveform})),
   ...["hold","linear","smooth"].map(interpolation=>({easing:"random",base:20,amplitude:45,steps:8,seed:12345,interpolation})),
