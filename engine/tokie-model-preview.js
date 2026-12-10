@@ -328,12 +328,16 @@ function timelineRenderer({host,onChange,onError}){
      const e=row.emitter,sourceOpacity=e.opacity||0;
      n.loaded.halo.scale.setScalar(e.size*6);
      n.loaded.core.scale.setScalar(e.size*1.35);
+     n.loaded.flare.scale.set(e.size*12,e.size*3,1);
      n.loaded.halo.visible=!!e.visible;
      n.loaded.core.visible=!!e.visible;
+     n.loaded.flare.visible=!!e.visible;
      n.loaded.halo.material.color.set(e.color);
      n.loaded.halo.material.opacity=Math.min(1,sourceOpacity*1.8);
      n.loaded.core.material.color.set(0xffffff);
      n.loaded.core.material.opacity=Math.min(1,sourceOpacity*2.2);
+     n.loaded.flare.material.color.set(e.color);
+     n.loaded.flare.material.opacity=Math.min(1,sourceOpacity*1.25);
      const beam=e.beam||{};
      n.loaded.beam.update(beam.range||0,beam.angle||1,e.color,beam.opacity||0);
     }

@@ -1570,6 +1570,19 @@ function drawLights(active){
  prepareObjectLights(lights,active);
 }
 function lightHasEmitter({item:{props:p}}){return p.emitterVisible&&p.emitterStrength>0;}
+function drawEmitterStreak(ctx,x,y,length,thickness,color,opacity){
+ const line=(angle,span,width,gain)=>{
+  ctx.save();ctx.translate(x,y);ctx.rotate(angle);
+  const g=ctx.createLinearGradient(-span/2,0,span/2,0);
+  g.addColorStop(0,color+"00");g.addColorStop(.28,color+"25");g.addColorStop(.44,color+"99");
+  g.addColorStop(.5,"#ffffff");g.addColorStop(.56,color+"99");g.addColorStop(.72,color+"25");g.addColorStop(1,color+"00");
+  ctx.globalAlpha=opacity*gain;ctx.fillStyle=g;ctx.fillRect(-span/2,-width/2,span,width);ctx.restore();
+ };
+ line(0,length,thickness,1);
+ line(Math.PI/2,length*.34,thickness*.8,.45);
+ line(Math.PI/4,length*.22,thickness*.65,.2);
+ line(-Math.PI/4,length*.22,thickness*.65,.2);
+}
 function drawLightEmitters(rows,drawn){
  if(!initialOrthographic||ymDocument){emitterCanvas?.remove();emitterCanvas=null;return;}
  const sources=rows.filter(row=>(lightHasEmitter(row)||row.item.lightType==="spot")&&!drawn.has(row.id));
@@ -1589,6 +1602,7 @@ function drawLightEmitters(rows,drawn){
    const coreRadius=Math.max(1,r*.7),core=ctx.createRadialGradient(x,y,0,x,y,coreRadius);
    core.addColorStop(0,"#ffffff");core.addColorStop(.22,"#ffffff");core.addColorStop(1,p.color+"00");
    ctx.globalAlpha=Math.min(1,a*p.emitterStrength/100*2.2);ctx.fillStyle=core;ctx.fillRect(x-coreRadius,y-coreRadius,2*coreRadius,2*coreRadius);
+   drawEmitterStreak(ctx,x,y,Math.max(r*18,p.emitterSize*12*projected.scale*ratio),Math.max(1,r*.14),p.color,Math.min(1,a*p.emitterStrength/100*1.4));
   }
   if(row.item.lightType==="spot"&&p.range>0){
    const d=TokieLightRender.direction3(p),end=TokieCamera.itemViewPoint({x:p.x+d[0]*p.range,y:p.y+d[1]*p.range,z:p.z+d[2]*p.range},rig),tip=TokieLightRender.emitterProjection(end,rig,projectWidth,projectHeight);

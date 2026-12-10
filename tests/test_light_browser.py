@@ -42,6 +42,31 @@ class LightBrowserTests(unittest.TestCase):
             self.assertGreater(max(beam),20,beam)
             self.assertLess(max(outside),8,outside)
 
+    def test_point_light_has_camera_aligned_high_beam_streak(self):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            light=dict(id=1,kind="light",text="point",name="point",asset=None,start=0,length=1,
+                layer=0,offset=0,fadeIn=0,fadeOut=0,props={"visible":True},animation={},effects={},
+                light={"lightType":"point","props":{
+                    "x":0,"y":0,"z":0,"range":600,"intensity":1000,"color":"#fff4df",
+                    "emitterVisible":True,"emitterSize":24,"emitterStrength":100,"targetMode":"scene"
+                },"keys":[]})
+            doc={"schema":"tokie-project/1","name":"Point light flare","width":160,"height":90,"fps":1,
+                "initialProjection":"orthographic","layerCount":1,"position":0,"assets":[],"items":[light]}
+            project=browser.audio_project(doc,root,root,1)
+            path=browser.capture(doc,{},project,root)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-frames:v","1","-f","rawvideo","-pix_fmt","rgb24","-"])
+            def pixel(x,y):
+                i=(y*160+x)*3
+                return tuple(raw[i:i+3])
+            core=pixel(80,45);horizontal=pixel(120,45);vertical=pixel(80,5);outside=pixel(8,10)
+            self.assertGreater(min(core),180,core)
+            self.assertGreater(max(horizontal),max(vertical)+12,(horizontal,vertical))
+            self.assertLess(max(outside),8,outside)
     def test_mobile_glass_block_preview_png_and_glb(self):
         try:
             from playwright.sync_api import sync_playwright
