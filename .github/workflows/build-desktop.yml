@@ -10,6 +10,7 @@ on:
       - "codex/**"
       - "feature/glb-model-preview"
       - "feature/debug-glass-block"
+      - "main"
     tags:
       - "v*"
 
