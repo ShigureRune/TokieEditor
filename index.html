@@ -140,7 +140,7 @@ body.project-mode .controls{display:none}
 .tlTools #tlTime{margin-left:auto;padding:0 7px;font-size:11px;flex:none}
 </style>
 <link rel="stylesheet" href="ui/workspace.css?rev=0.34.8-timeline72">
-<link rel="stylesheet" href="ui/mobile.css?rev=0.34.8-timeline72">
+<link rel="stylesheet" href="ui/mobile.css?rev=0.34.8-mobile-inspector">
 <style>
 /* Critical viewport fallback even when a previous desktop stylesheet is cached. */
 html.wsPortraitRoot{min-width:0!important;width:100%;max-width:100%;height:100%;overflow:hidden;background:#1b1d21}
@@ -5059,7 +5059,7 @@ function setupMobileWorkspace(){
  bar.innerHTML='<button type="button" id="mobAdd"><strong>＋</strong><span>追加</span></button><button type="button" id="mobAssets" aria-pressed="false"><strong>▤</strong><span>素材</span></button><button type="button" id="mobSettings" aria-pressed="false"><strong>⚙</strong><span>設定</span></button><button type="button" id="mobMulti" aria-pressed="false"><strong>☑</strong><span>複数選択</span></button><button type="button" id="mobMove" aria-pressed="false"><strong>✥</strong><span>移動・伸縮</span></button>';
  const timelineTools=document.querySelector(".tlbar.tlTools");timelineTools.after(bar);
  const shade=document.createElement("button");shade.id="wsMobileShade";shade.type="button";shade.className="wsMobileOnly";shade.setAttribute("aria-label","パネルを閉じる");shade.hidden=true;document.body.append(shade);
- const inspector=document.querySelector(".inspector"),dock=by("wsMediaDock"),closeButtons=[];
+ const inspector=document.querySelector(".inspector"),dock=by("wsMediaDock"),panel=document.querySelector(".panel"),editorTop=document.querySelector(".editorTop"),timeline=document.querySelector(".timeline"),closeButtons=[];
  for(const [panel,head] of [[inspector,inspector.querySelector(".ipHead")],[dock,dock.querySelector(".wsDockHead")]]){
   const close=document.createElement("button");close.type="button";close.className="wsMobileOnly wsMobileClose";close.textContent="閉じる";close.setAttribute("aria-label","パネルを閉じる");head.append(close);closeButtons.push(close);
  }
@@ -5070,9 +5070,14 @@ function setupMobileWorkspace(){
  const choices=commands.map(([id,label])=>{const b=document.createElement("button");b.type="button";b.textContent=label;b.onclick=()=>{if(by(id).disabled)return;addDialog.close();const prev=selected;by(id).click();if((id==="tlEffects"||id==="tlText"||id==="tlLight"||id==="tlCamera")&&selected!==prev&&find())openPanel("settings");};addGrid.append(b);return [id,b];});
  function openPanel(name){
   mobilePanel=mobileQuery.matches?name:"";document.body.dataset.mobilePanel=mobilePanel;
-  shade.hidden=!mobilePanel;by("mobAssets").setAttribute("aria-pressed",String(mobilePanel==="assets"));by("mobSettings").setAttribute("aria-pressed",String(mobilePanel==="settings"));
-  if(mobileQuery.matches){dock.inert=mobilePanel!=="assets";inspector.inert=mobilePanel!=="settings";}
-  else{dock.inert=false;inspector.inert=false;}
+  shade.hidden=mobilePanel!=="assets";by("mobAssets").setAttribute("aria-pressed",String(mobilePanel==="assets"));by("mobSettings").setAttribute("aria-pressed",String(mobilePanel==="settings"));
+  if(mobileQuery.matches){
+   if(mobilePanel==="settings")panel.insertBefore(inspector,timeline);else editorTop.append(inspector);
+   dock.inert=mobilePanel!=="assets";inspector.inert=mobilePanel!=="settings";
+  }else{
+   if(inspector.parentElement!==editorTop)editorTop.append(inspector);
+   dock.inert=false;inspector.inert=false;
+  }
  }
  function mode(next){mobileMode=next;document.body.dataset.mobileMode=next;by("mobMulti").setAttribute("aria-pressed",String(next==="multi"));by("mobMove").setAttribute("aria-pressed",String(next==="edit"));by("mobMove").querySelector("span").textContent=next==="edit"?"移動中":"移動・伸縮";by("mobMulti").querySelector("span").textContent=next==="multi"?"選択中":"複数選択";if(mobileQuery.matches)note(next==="edit"?"移動モード：アイテムや端をドラッグ":next==="multi"?"複数選択：アイテムをタップ":"スワイプで移動・ピンチで拡縮・長押しでアイテム移動");}
  by("mobAdd").onclick=()=>{openPanel("");for(const [id,b] of choices)b.disabled=by(id).disabled;addDialog.showModal();};

@@ -185,3 +185,14 @@ test("mobile action row and configurable shortcuts live above the timeline, not 
  assert.ok(css.includes(".wsMobileOnly{display:none!important}"));
  assert.ok(css.includes(".wsPortrait .tlTools .mobQuickRow[hidden]"));
 });
+
+
+test("mobile settings replaces the timeline with the in-flow inspector",()=>{
+ assert.ok(html.includes('panel.insertBefore(inspector,timeline)'));
+ assert.ok(html.includes('shade.hidden=mobilePanel!=="assets"'));
+ assert.ok(html.includes('else editorTop.append(inspector)'));
+ assert.ok(css.includes('.wsPortrait[data-mobile-panel="settings"] .timeline{display:none!important}'));
+ assert.ok(css.includes('.wsPortrait[data-mobile-panel="settings"] .inspector{display:flex!important}'));
+ assert.ok(css.includes('.wsPortrait .inspector{display:none!important;position:relative'));
+ assert.ok(html.includes('ui/mobile.css?rev=0.34.8-mobile-inspector'));
+});
