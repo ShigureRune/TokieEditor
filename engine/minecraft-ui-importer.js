@@ -106,24 +106,51 @@ function definitionTextures(path,data){
   if(!safePath(p)||!particlePath.test(p))throw Error("粒子テクスチャ参照が不正です。");return p;
  });
 }
-function motionProfile(path){
+const motionGroups={
+  "flame": "flame copper_fire_flame soul_fire_flame small_flame",
+  "smoke": "smoke large_smoke white_smoke campfire_cosy_smoke campfire_signal_smoke cloud sneeze dragon_breath noxious_gas geyser_poof",
+  "heart": "heart note angry_villager",
+  "portal": "portal enchant nautilus vault_connection",
+  "float": "ambient_entity_effect entity_effect effect instant_effect ash white_ash mycelium spore_blossom_air crimson_spore warped_spore underwater dolphin happy_villager soul sculk_soul glow infested witch firefly glow_squid_ink squid_ink freezing sulfur_cube_goo",
+  "spark": "crit enchanted_hit electric_spark end_rod firework damage_indicator totem_of_undying wax_on wax_off scrape egg_crack composter sculk_charge_pop",
+  "burst": "poof explosion flash geyser_base sweep_attack sonic_boom gust small_gust bubble_pop sculk_charge",
+  "fall": "falling_dust dust_plume dust dust_color_transition snowflake falling_spore_blossom",
+  "leaf": "cherry_leaves orange_poplar_leaves pale_oak_leaves red_poplar_leaves tinted_leaves yellow_poplar_leaves",
+  "drip": "dripping_dripstone_lava dripping_dripstone_water dripping_honey dripping_lava dripping_obsidian_tear dripping_water",
+  "drop": "falling_dripstone_lava falling_dripstone_water falling_honey falling_lava falling_nectar falling_obsidian_tear falling_water rain",
+  "land": "landing_honey landing_lava landing_obsidian_tear",
+  "bubble": "bubble bubble_column_up sulfur_bubbles",
+  "splash": "splash fishing lava spit geyser_plume",
+  "down": "current_down",
+  "reverse": "reverse_portal",
+  "travel": "vibration trail",
+  "wave": "shriek",
+  "orbit": "ominous_spawning trial_spawner_detection trial_spawner_detection_ominous raid_omen trial_omen pause_mob_growth reset_mob_growth"
+};
+const motionNames=Object.fromEntries(Object.entries(motionGroups).flatMap(([motion,names])=>names.split(" ").map(name=>[name,motion])));
+const motionDefaults={"flame":[1,-80,0,100,100],"smoke":[1.2,-100,0,160,160],"heart":[0.8,-130,0,75,75],"portal":[2,-25,0,300,300],"float":[2.5,-35,0,150,150],"spark":[0.8,-35,120,250,250],"burst":[0.7,-30,50,300,300],"fall":[1.7,25,180,130,130],"leaf":[4,45,25,240,240],"drip":[1,0,0,120,120],"drop":[1.4,40,280,120,120],"land":[0.5,0,0,100,100],"bubble":[1.5,-95,0,100,100],"splash":[0.9,-180,400,220,220],"down":[2,100,0,100,100],"reverse":[1.6,-15,0,300,300],"travel":[1.5,-30,0,300,300],"wave":[1.2,-35,0,100,100],"orbit":[2,-45,0,200,200]};
+function motionProfile(path,expanded=true){
  const name=path.match(/^assets\/minecraft\/particles\/([^/]+)\.json$/)?.[1];
- const profiles={flame:{motion:"flame",lifetime:1,speed:-80,gravity:0,spread:100,depth:100},smoke:{motion:"smoke",lifetime:1.2,speed:-100,gravity:0,spread:160,depth:160},heart:{motion:"heart",lifetime:.8,speed:-130,gravity:0,spread:75,depth:75},portal:{motion:"portal",lifetime:2,speed:-25,gravity:0,spread:300,depth:300}};
- return Object.hasOwn(profiles,name)?{...profiles[name]}:{motion:"generic"};
+ if(!Object.hasOwn(motionNames,name)||!expanded&&!["flame","smoke","heart","portal"].includes(name))return {motion:"generic"};
+ const motion=motionNames[name], [lifetime,speed,gravity,spread,depth]=motionDefaults[motion];
+ return {motion,lifetime,speed,gravity,spread,depth,...(["travel","wave"].includes(motion)?{count:1,loop:0}:{}),...(name==="campfire_signal_smoke"?{lifetime:4,spread:80,depth:80}:{}),...(name==="small_flame"?{size:14}:{}),...(name==="small_gust"?{size:16}:{}),...(name==="explosion"||name==="sonic_boom"?{size:96,count:1,loop:0}:{})};
 }
-async function loadDefinition(buffer,rows,row){
+async function loadDefinition(buffer,rows,row,expanded=false){
  const data=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(await extract(buffer,row))),paths=definitionTextures(row.path,data),map=new Map(rows.map(r=>[r.path,r])),frames=[];
  let total=0;
- for(const path of paths){const r=map.get(path);if(!r)throw Error("粒子テクスチャが見つかりません: "+path);const bytes=await extract(buffer,r);const sprite=await spriteFromFile(new Blob([bytes],{type:"image/png"}));total+=sprite.length;if(total>262144)throw Error("粒子フレームの合計サイズ上限");frames.push(sprite);}
- return {sprite:frames[0],spriteFrames:frames,...motionProfile(row.path)};
+ for(const path of paths){const r=map.get(path);if(!r)throw Error("粒子テクスチャが見つかりません: "+path);const bytes=await extract(buffer,r);const sprites=await spritesFromFile(new Blob([bytes],{type:"image/png"}),expanded&&row.path==="assets/minecraft/particles/vibration.json");for(const sprite of sprites){total+=sprite.length;if(total>262144||frames.length>=32)throw Error("粒子フレームの合計サイズ上限");frames.push(sprite);}}
+ return {sprite:frames[0],spriteFrames:frames,...motionProfile(row.path,expanded),...(expanded?{motionVersion:5}:{})};
 }
-async function spriteFromFile(file){
+async function spriteFromFile(file){return (await spritesFromFile(file,false))[0];}
+async function spritesFromFile(file,strip){
  const url=URL.createObjectURL(file);
  try{
   const img=new Image();await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error("粒子画像を読み込めません。"));img.src=url;});
-  if(img.naturalWidth>64||img.naturalHeight>64||!img.naturalWidth||!img.naturalHeight)throw Error("粒子画像は64×64以内の単体スプライトを選択してください。");
-  const c=document.createElement("canvas");c.width=img.naturalWidth;c.height=img.naturalHeight;const ctx=c.getContext("2d");ctx.drawImage(img,0,0);
-  return c.width+"x"+c.height+":"+Array.from(ctx.getImageData(0,0,c.width,c.height).data,x=>x.toString(16).padStart(2,"0")).join("");
+  const w=img.naturalWidth,h=img.naturalHeight,split=strip&&w>0&&w<=64&&h>w&&h%w===0&&h/w<=32,fh=split?w:h;
+  if(w>64||fh>64||!w||!fh)throw Error("粒子画像は64×64以内の単体スプライトを選択してください。");
+  const c=document.createElement("canvas");c.width=w;c.height=fh;const ctx=c.getContext("2d"),frames=[];
+  for(let y=0;y<h;y+=fh){ctx.clearRect(0,0,w,fh);ctx.drawImage(img,0,y,w,fh,0,0,w,fh);frames.push(w+"x"+fh+":"+Array.from(ctx.getImageData(0,0,w,fh).data,x=>x.toString(16).padStart(2,"0")).join(""));}
+  return frames;
  }finally{URL.revokeObjectURL(url);}
 }
 function open({blocked,insert,insertParticle,allowed}){
@@ -154,7 +181,7 @@ function open({blocked,insert,insertParticle,allowed}){
  async function loadIndex(){const token=reset(),f=local?.indexes.get(indexes.value);if(!f)return;try{status.textContent="音源一覧を読み込み中…";const data=JSON.parse(await f.text());if(closed||token!==archiveToken)return;const result=assetIndex(data,local.objects);rows=result.rows;missing=result.missing;fill();}catch(e){if(!closed&&token===archiveToken)status.textContent=e.message;}}
  folder.onchange=()=>{if(!allowed("audio"))return;reset();file.value="";local=null;indexes.hidden=true;indexes.replaceChildren();try{local=assetFolder(folder.files||[]);for(const name of [...local.indexes.keys()].sort((a,b)=>b.localeCompare(a,undefined,{numeric:true})))indexes.append(new Option(name,name));indexes.hidden=false;filter.value="audio";void loadIndex();}catch(e){status.textContent=e.message;}};
  indexes.onchange=loadIndex;search.oninput=filter.onchange=fill;
- select.onchange=async()=>{clear();const token=previewToken,row=rows.find(r=>r.path===select.value);if(!row||!available(row))return;try{if(definitionPath.test(row.path)){status.textContent="粒子定義を読み込み中…";const def=await loadDefinition(buffer,rows,row);if(closed||token!==previewToken||!available(row))return;chosenDefinition={def,name:row.path.split("/").pop().replace(/\.json$/,"")};button.textContent="粒子定義をタイムラインに追加";button.disabled=false;status.textContent=chosenDefinition.name+" / "+def.spriteFrames.length+"枚 / "+(def.motion==="generic"?"汎用モーション":def.motion+" 近似モーション");return;}const bytes=row.file?await extractAsset(row):await extract(buffer,row);if(closed||token!==previewToken||!available(row))return;const sound=oggPath.test(row.path);chosenParticle=particlePath.test(row.path);if(chosenParticle)button.textContent="3Dパーティクルとして追加";chosen=new File([bytes],row.path.replace(/^assets\//,"").replaceAll("/","__"),{type:sound?"audio/ogg":"image/png"});url=URL.createObjectURL(chosen);status.textContent=row.path;if(sound){audio.hidden=false;audio.onloadedmetadata=()=>{if(!closed&&token===previewToken){if(Number.isFinite(audio.duration)&&audio.duration>0){button.disabled=false;status.textContent=row.path+" / "+audio.duration.toFixed(2)+" 秒";}else status.textContent="音源の長さを取得できません。";}};audio.onerror=()=>{if(!closed&&token===previewToken){button.disabled=true;status.textContent="この環境ではOGG音源を再生できません。";}};audio.src=url;}else{preview.hidden=false;preview.src=url;button.disabled=false;}}catch(e){if(!closed&&token===previewToken)status.textContent=e.message;}};
+ select.onchange=async()=>{clear();const token=previewToken,row=rows.find(r=>r.path===select.value);if(!row||!available(row))return;try{if(definitionPath.test(row.path)){status.textContent="粒子定義を読み込み中…";const def=await loadDefinition(buffer,rows,row,allowed("expanded"));if(closed||token!==previewToken||!available(row))return;chosenDefinition={def,name:row.path.split("/").pop().replace(/\.json$/,"")};button.textContent="粒子定義をタイムラインに追加";button.disabled=false;status.textContent=chosenDefinition.name+" / "+def.spriteFrames.length+"枚 / "+(def.motion==="generic"?"汎用モーション":def.motion+" 近似モーション");return;}const bytes=row.file?await extractAsset(row):await extract(buffer,row);if(closed||token!==previewToken||!available(row))return;const sound=oggPath.test(row.path);chosenParticle=particlePath.test(row.path);if(chosenParticle)button.textContent="3Dパーティクルとして追加";chosen=new File([bytes],row.path.replace(/^assets\//,"").replaceAll("/","__"),{type:sound?"audio/ogg":"image/png"});url=URL.createObjectURL(chosen);status.textContent=row.path;if(sound){audio.hidden=false;audio.onloadedmetadata=()=>{if(!closed&&token===previewToken){if(Number.isFinite(audio.duration)&&audio.duration>0){button.disabled=false;status.textContent=row.path+" / "+audio.duration.toFixed(2)+" 秒";}else status.textContent="音源の長さを取得できません。";}};audio.onerror=()=>{if(!closed&&token===previewToken){button.disabled=true;status.textContent="この環境ではOGG音源を再生できません。";}};audio.src=url;}else{preview.hidden=false;preview.src=url;button.disabled=false;}}catch(e){if(!closed&&token===previewToken)status.textContent=e.message;}};
  button.onclick=async()=>{if(adding||(!chosen&&!chosenDefinition)||button.disabled)return;try{if(blocked())throw Error("現在の編集状態では追加できません。");adding=true;button.disabled=true;close.disabled=file.disabled=folder.disabled=indexes.disabled=filter.disabled=search.disabled=select.disabled=true;audio.pause();if(chosenDefinition){if(!allowed("behavior")||!insertParticle)throw Error("Minecraftプラグイン v0.4.0以上を有効にしてください。");await insertParticle(chosenDefinition.def.sprite,chosenDefinition.name,chosenDefinition.def);}else if(chosenParticle){if(!insertParticle)throw Error("本体のパーティクル対応が必要です。");const sprite=await spriteFromFile(chosen);if(blocked())throw Error("編集状態が変わりました。");await insertParticle(sprite,chosen.name);}else await insert(chosen);if(!closed)dialog.close();}catch(e){if(!closed)status.textContent=e.message;}finally{adding=false;if(!closed){button.disabled=!chosen&&!chosenDefinition;close.disabled=file.disabled=folder.disabled=indexes.disabled=filter.disabled=search.disabled=select.disabled=false;}}};
  close.onclick=()=>{if(!adding)dialog.close();};dialog.addEventListener("cancel",e=>{if(adding)e.preventDefault();});dialog.addEventListener("close",()=>{closed=true;archiveToken++;clear();buffer=null;rows=[];local=null;dialog.remove();},{once:true});
  preview.hidden=true;
