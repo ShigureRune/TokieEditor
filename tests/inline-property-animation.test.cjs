@@ -15,7 +15,7 @@ test("per-property animation controls are inline and use existing direct validat
  for(const key of ["x","y","z","rotation","rotationX","rotationY","scale","opacity","fontSize","volume","pan"]){
   assert.ok(html.match(new RegExp('<input[^>]+data-prop="'+key+'"[^>]*>')),key);
  }
- for(const marker of ['button.dataset.motionField=key','input.closest("label").after(button)','row.after(motionGroup)','id="inlineMotionStart"','id="inlineMotionEnd"','by("keyframeField").value=motionField.value','installInlineMotionButtons();refreshInlineMotion(c)'])assert.ok(html.includes(marker),marker);
+ for(const marker of ['button.dataset.motionField=key','row.append(button)','row.after(motionGroup)','id="inlineMotionStart"','id="inlineMotionEnd"','by("keyframeField").value=motionField.value','installInlineMotionButtons();refreshInlineMotion(c)'])assert.ok(html.includes(marker),marker);
  assert.ok(!html.includes('["motion",[fadeGroup,motionGroup]]'));
  const apply=section("function motionGenerate(clear=false,bake=false)","by(\"motionBake\").onclick");
  assert.ok(apply.includes("validateWorkspaceAnimation(animation)"));
@@ -46,4 +46,18 @@ test("inline property eligibility distinguishes visual, text and audio tracks",(
  for(const [kind,key] of [["image","fontSize"],["image","volume"],["audio","x"],["camera","x"],["light","x"],["image","length"]])assert.equal(eligible(c(kind),key),false);
  assert.equal(eligible({kind:"image",length:.001},"x"),false);
  assert.equal(eligible({kind:"image",length:2,locked:true},"x"),false);
+});
+
+test("motion buttons have fixed-width tracks after sliders on desktop and mobile",()=>{
+ for(const marker of [
+ 'body .inspector .ipSliderRow.ipMotionRow:not(.ipColorMotionRow){grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) 56px}',
+ 'body .inspector .ipSliderRow.ipMotionRow:has(>.ipSliderReset:not([hidden])){grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) 23px 56px}',
+ 'body .inspector .ipSliderRow.ipColorMotionRow.ipMotionRow{grid-template-columns:minmax(0,1fr) 56px}',
+ 'width:56px;min-width:0;max-width:56px',
+ 'body.wsPortrait .inspector .ipSliderRow>.ipMotionButton{min-height:44px}',
+ 'body .inspector .ipField:has(>input[type=checkbox]){grid-column:1/-1;display:grid;'
+ ])assert.ok(html.includes(marker),marker);
+ const install=section("function installInlineMotionButtons()","function loadColorMotion(");
+ assert.ok(install.includes("row.append(button)"));
+ assert.ok(!install.includes('input.closest("label").after(button)'));
 });

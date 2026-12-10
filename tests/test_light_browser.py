@@ -13,6 +13,66 @@ sys.path.insert(0,str(Path(__file__).resolve().parent.parent/"scripts"))
 import render_browser as browser
 
 class LightBrowserTests(unittest.TestCase):
+    def test_inspector_motion_buttons_do_not_steal_slider_width(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Playwright is required for the inspector layout test")
+            self.skipTest("optional Chromium inspector layout test")
+        import re
+        root=Path(__file__).resolve().parent.parent
+        head=(root/"index.html").read_text(encoding="utf-8").split("</head>",1)[0]
+        # Preserve the cascade order of the real app styles, including workspace/mobile.
+        styles=[]
+        for match in re.finditer(r'<style\b[^>]*>(.*?)</style>|<link\b[^>]*href="(ui/[^"?]+\.css)(?:\?[^"]*)?"[^>]*>',head,re.S):
+            styles.append(match.group(1) if match.group(1) is not None else (root/match.group(2)).read_text(encoding="utf-8"))
+        self.assertIn("56px","".join(styles))
+        def row(id,reset=False,color=False,active=True):
+            classes="ipSliderRow"+(" ipMotionRow" if active else "")+(" ipColorMotionRow" if color else "")
+            field='<input type="color" value="#ffffff">' if color else '<input type="number" value="100">'
+            slider="" if color else '<input class="ipSlider" type="range" value="50">'
+            reset_btn='<button class="ipSliderReset">↺</button>' if reset else ""
+            motion='<button class="ipMotionButton"'+("" if active else " hidden")+'>色変化 ▾</button>'
+            return f'<div id="{id}" class="{classes}"><label class="ipField">X{field}</label>{slider}{reset_btn}{motion}</div>'
+        fixture=row("light")+row("normal",True)+row("color",color=True)+row("inactive",True,active=False)+'<label id="flag" class="ipField">有効<input type="checkbox" checked></label>'
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path)
+            executable=shutil.which("chromium") if not bundled.is_file() else None
+            try:
+                chromium=pw.chromium.launch(headless=True,executable_path=executable)
+            except Exception as error:
+                if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":raise
+                self.skipTest(f"optional Chromium inspector layout test: {error}")
+            try:
+                for viewport,width,mobile in [(1280,600,False),(1280,340,False),(390,390,True),(320,320,True)]:
+                    with self.subTest(width=width,mobile=mobile):
+                        page=chromium.new_page(viewport={"width":viewport,"height":844})
+                        page.set_content('<meta name="viewport" content="width=device-width, initial-scale=1"><style>'+'\n'.join(styles)+'</style><aside class="inspector" style="position:relative!important;width:'+str(width)+'px!important;max-width:100%;height:600px!important;inset:auto!important"><div class="ipBody"><div class="ipGrid">'+fixture+'</div></div></aside>')
+                        if mobile:
+                            page.evaluate("document.body.className='wsPortrait';document.body.dataset.mobilePanel='settings';document.documentElement.className='wsPortraitRoot'")
+                        boxes=page.evaluate("""() => {
+                            const rect=e=>{const r=e.getBoundingClientRect();return {left:r.left,right:r.right,width:r.width,height:r.height}};
+                            return Object.fromEntries(["light","normal","color","inactive","flag"].map(id=>{
+                                const el=document.getElementById(id);
+                                return [id,{row:rect(el),field:rect(el.querySelector("label")||el),children:[...el.querySelectorAll(":scope > input,:scope > button")].map(rect)}];
+                            }));
+                        }""")
+                        for id in ("light","normal"):
+                            r=boxes[id];slider=r["children"][0];button=r["children"][-1]
+                            self.assertAlmostEqual(button["width"],56,delta=1)
+                            self.assertGreaterEqual(slider["width"],60)
+                            self.assertGreaterEqual(slider["left"],r["field"]["right"]-.5)
+                            self.assertGreaterEqual(button["left"],slider["right"]-.5)
+                            self.assertLessEqual(button["right"],r["row"]["right"]+1)
+                            if mobile:self.assertGreaterEqual(button["height"],44)
+                        self.assertAlmostEqual(boxes["color"]["children"][0]["width"],56,delta=1)
+                        self.assertEqual(boxes["inactive"]["children"][-1]["width"],0)
+                        self.assertLessEqual(boxes["flag"]["children"][0]["width"],24)
+                        page.close()
+            finally:
+                chromium.close()
+
     def test_spotlight_high_beam_has_hot_core_and_depth_projected_cone(self):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
