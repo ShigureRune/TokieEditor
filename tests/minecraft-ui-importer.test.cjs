@@ -28,3 +28,5 @@ test("asset folder resolves hashes, rejects traversal and reports missing object
  assert.equal(r.missing,1);assert.equal(r.rows.length,1);assert.equal(r.rows[0].path,"assets/minecraft/sounds/random/click.ogg");assert.deepEqual(Buffer.from(await mc.extractAsset(r.rows[0])),bytes);
  assert.throws(()=>mc.assetFolder([obj]));assert.throws(()=>mc.assetIndex({},f.objects));
 });
+
+test("particle PNG paths are indexed",()=>{const b=archive("assets/minecraft/textures/particle/flame.png");assert.equal(mc.index(b).length,1);});

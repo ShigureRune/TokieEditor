@@ -9,3 +9,7 @@
 GUIはPNGのみ。旧アトラスの切り出し、HUD編集、フォント、Bedrock、ZIP64は未対応。DeflateにはDecompressionStream (deflate-raw) が必要。JARコード実行・外部通信なし。アーカイブ128MiB、PNG8MiB、4096×4096以内、OGG64MiB、インデックス16MiB以内。ゲーム素材は同梱しない。
 
 テスト: `node --test tests/minecraft-ui-importer.test.cjs tests/tokie-plugins.test.cjs`。
+
+## v0.3.0: 3D Billboard particles
+
+JAR/ZIPの `assets/<namespace>/textures/particle/` から単体PNG（64×64以内）を選択し、3Dパーティクルとして追加。RGBAを粒子設定に保存し、プロジェクトの保存・Undo経路を再利用。粒子ごとにXYZ・寿命・重力・拡散を決定論的に計算し、カメラ投影後に正面向きの画像を描画する。平行投影/透視投影・独立カメラに対応する設計。粒子間の奥行き順のみ（他の3D物体とのピクセル単位の遮蔽なし）。アトラス・particle JSONのアニメーション・Minecraft固有挙動の再現・FFmpeg直接書き出しは未対応。ブラウザ描画/書き出し実機未検証。

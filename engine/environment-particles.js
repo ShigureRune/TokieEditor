@@ -56,6 +56,8 @@ const effectDefs={
  dissolveRebuild:["粒子の再集合",260,4,95,"#c0eeff",420,3],
  dissolveBurn:["燃焼・灰化（下から）",240,5,95,"#99918a",260,4]
 };
+const billboardType="minecraftBillboard",defaultSprite="1x1:ffffffff";
+presets[billboardType]={count:80,size:28,opacity:100,color:"#ffffff",seed:1,spread:300,depth:300,lifetime:2,gravity:80,wind:0,speed:-90,loop:1,sprite:defaultSprite};names[billboardType]="Minecraft 3D ビルボード";
 const isEffect=t=>Object.hasOwn(effectDefs,t);
 const isShatter=t=>typeof t==="string"&&t.startsWith("shatter")&&isEffect(t);
 const isDissolve=t=>typeof t==="string"&&t.startsWith("dissolve")&&isEffect(t);
@@ -407,18 +409,19 @@ const extras={
  petals:{spin:[-720,720,5],flutter:[0,100,1]},
  fireflies:{glow:[0,100,1],blinkHz:[0,8,.05],roam:[0,500,1]}
 };
-function limitsFor(type){return isEffect(type)?effectLimits(type):{...limits,...(Object.hasOwn(extras,type)?extras[type]:{})};}
+function limitsFor(type){if(type===billboardType)return {count:[1,400,1],size:[.5,600,.5],opacity:[0,100,1],spread:[0,1500,1],depth:[0,1500,1],lifetime:[.1,30,.1],gravity:[-1500,1500,5],wind:[-2000,2000,5],speed:[-2000,2000,1],seed:[0,4294967295,1],loop:[0,1,1]};return isEffect(type)?effectLimits(type):{...limits,...(Object.hasOwn(extras,type)?extras[type]:{})};}
 const allLimits={...limits,...extras.mist,...extras.smoke,...extras.petals,...extras.fireflies,...shatterLimits,...dissolveLimits,...burnLimits,size:[.5,600,.5],loop:[0,1,1]};
-function cost(type){if(type==="dissolveBurn")return 12;if(isDissolve(type))return ["dissolveSmoke","dissolveLight","dissolveRebuild"].includes(type)?8:4;if(isShatter(type))return 12;if(isEffect(type))return ["explosion","flame","aura","vignette","lightPillar"].includes(type)?12:4;return type==="mist"||type==="smoke"?12:type==="fireflies"?4:1;}
+function cost(type){if(type===billboardType)return 4;if(type==="dissolveBurn")return 12;if(isDissolve(type))return ["dissolveSmoke","dissolveLight","dissolveRebuild"].includes(type)?8:4;if(isShatter(type))return 12;if(isEffect(type))return ["explosion","flame","aura","vignette","lightPillar"].includes(type)?12:4;return type==="mist"||type==="smoke"?12:type==="fireflies"?4:1;}
 function normalize(input={},base){
  if(!input||typeof input!=="object"||Array.isArray(input))throw Error("particle は設定オブジェクトです。");
  const type=input.type===undefined?(base?.type??"snow"):input.type;if(type==="none"){if(Object.keys(input).some(k=>k!=="type"))throw Error("未設定エフェクトには追加設定を指定できません。");return {type:"none"};}if(typeof type!=="string"||!Object.hasOwn(presets,type))throw Error("粒子の種類が不正です。");
  const spec=limitsFor(type);
- for(const k of Object.keys(input))if(k!=="type"&&k!=="color"&&!(type==="dissolveBurn"&&k==="flameColor")&&!Object.hasOwn(spec,k))throw Error("この種類では使えない粒子設定: "+k);
+ for(const k of Object.keys(input))if(k!=="type"&&k!=="color"&&!(type===billboardType&&k==="sprite")&&!(type==="dissolveBurn"&&k==="flameColor")&&!Object.hasOwn(spec,k))throw Error("この種類では使えない粒子設定: "+k);
  const p={type,...presets[type],...(base?.type===type?base:{}),...input};
  for(const [k,[lo,hi]] of Object.entries(spec))if(typeof p[k]!=="number"||!Number.isFinite(p[k])||p[k]<lo||p[k]>hi||(["count","seed","loop","shape","direction","applyBelow"].includes(k)&&!Number.isInteger(p[k])))throw Error(k+" は "+lo+"〜"+hi+" の範囲で指定してください。");
  if(typeof p.color!=="string"||!/^#[0-9a-f]{6}$/i.test(p.color))throw Error("color は #RRGGBB 形式です。");
  if(type==="dissolveBurn"&&(typeof p.flameColor!=="string"||!/^#[0-9a-f]{6}$/i.test(p.flameColor)))throw Error("flameColor は #RRGGBB 形式です。");
+ if(type===billboardType)parseSprite(p.sprite);
  return p;
 }
 function random(seed,index,channel){let h=(seed^Math.imul(index+1,0x9e3779b1)^Math.imul(channel+1,0x85ebca6b))>>>0;h=Math.imul(h^(h>>>16),0x7feb352d);h=Math.imul(h^(h>>>15),0x846ca68b);return ((h^(h>>>16))>>>0)/4294967296;}
@@ -445,7 +448,40 @@ function softDisc(ctx,x,y,r,color,softness){
  gradient.addColorStop(0,color);if(inner>0)gradient.addColorStop(inner,color);
  gradient.addColorStop(1,color+"00");ctx.fillStyle=gradient;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();
 }
+function parseSprite(value){
+ if(typeof value!=="string"||value.length>32780)throw Error("粒子画像の形式が不正です。");
+ const m=/^([1-9]\d?)x([1-9]\d?):([a-f0-9]+)$/.exec(value);
+ if(!m||+m[1]>64||+m[2]>64||m[3].length!==+m[1]*+m[2]*8)throw Error("粒子画像は64×64以内のRGBA形式です。");
+ return {width:+m[1],height:+m[2],hex:m[3]};
+}
+function billboardPose(p,i,t){
+ const r=k=>random(p.seed,i,k),age=p.loop?wrap(t+r(0)*p.lifetime,p.lifetime):t;
+ if(age<0||age>=p.lifetime)return null;
+ const u=age/p.lifetime,angle=r(1)*Math.PI*2,z=r(2)*2-1,rad=Math.sqrt(1-z*z),distance=p.spread*(.25+.75*r(3))*u;
+ return {x:Math.cos(angle)*rad*distance+p.wind*age,y:Math.sin(angle)*rad*distance+p.speed*age+.5*p.gravity*age*age,z:z*p.depth*u,size:p.size*(.65+.7*r(4)),alpha:p.opacity/100*Math.min(1,u*10,(1-u)*5)};
+}
+function billboardRows(p,t,count,project,origin={x:0,y:0,z:0,scale:1}){
+ const rows=[];
+ for(let i=0;i<Math.min(count,p.count);i++){const q=billboardPose(p,i,t);if(!q||q.alpha<=0)continue;const k=origin.scale,point={x:origin.x+q.x*k,y:origin.y+q.y*k,z:origin.z+q.z*k},v=project(point);if(!v||!Number.isFinite(v.scale)||v.scale<=0)continue;rows.push({...v,size:q.size*k*v.scale,alpha:q.alpha,index:i});}
+ return rows.sort((a,b)=>b.distance-a.distance||a.index-b.index);
+}
+const spriteCache=new Map();
+function spriteCanvas(ctx,p){
+ const key=p.sprite+"|"+p.color;if(spriteCache.has(key))return spriteCache.get(key);
+ const {width,height,hex}=parseSprite(p.sprite),canvas=ctx.canvas.ownerDocument.createElement("canvas");canvas.width=width;canvas.height=height;
+ const c=canvas.getContext("2d"),data=c.createImageData(width,height),tint=[1,3,5].map(i=>parseInt(p.color.slice(i,i+2),16)/255);
+ for(let i=0;i<data.data.length;i++)data.data[i]=Math.round(parseInt(hex.slice(i*2,i*2+2),16)*(i%4===3?1:tint[i%4]));
+ c.putImageData(data,0,0);if(spriteCache.size>=16)spriteCache.delete(spriteCache.keys().next().value);spriteCache.set(key,canvas);return canvas;
+}
+function drawBillboards(ctx,p,t,w,h,count,project,origin){
+ ctx.clearRect(0,0,w,h);if(!count)return;
+ const sprite=spriteCanvas(ctx,p),rows=billboardRows(p,t,count,project,origin);
+ ctx.save();ctx.imageSmoothingEnabled=false;
+ for(const q of rows){const size=q.size,sw=size*sprite.width/Math.max(sprite.width,sprite.height),sh=size*sprite.height/Math.max(sprite.width,sprite.height);if(q.x+sw<0||q.x-sw>w||q.y+sh<0||q.y-sh>h)continue;ctx.globalAlpha=q.alpha;ctx.drawImage(sprite,q.x-sw/2,q.y-sh/2,sw,sh);}
+ ctx.restore();
+}
 function draw(ctx,p,t,w,h,count=p.count){
+ if(p.type===billboardType)return drawBillboards(ctx,p,t,w,h,count,v=>({x:w/2+v.x*h/1080,y:h/2+v.y*h/1080,scale:h/1080,distance:2000-v.z}));
  if(p.type==="none"){ctx.clearRect(0,0,w,h);return;}
  if(isEffect(p.type))return drawEffect(ctx,p,t,w,h,Math.min(count,p.count));
  ctx.clearRect(0,0,w,h);ctx.save();ctx.fillStyle=p.color;ctx.strokeStyle=p.color;ctx.lineCap="round";
@@ -460,5 +496,5 @@ function draw(ctx,p,t,w,h,count=p.count){
  }
  ctx.restore();
 }
-return Object.freeze({names:Object.freeze(names),limits:Object.freeze(limits),allLimits:Object.freeze(allLimits),limitsFor,cost,normalize,sample,draw,isEffect,isShatter,isDissolve,particleCategory,shardMesh,shardPose,dissolvePose,burnProgress,burnEdge,burnClip,burnPose,drawBurn,expandAlphaMask,clipParts,normalizeClip,clipEnabled,clipComposite,burnSourceHidden,drawAttachedPass});
+return Object.freeze({names:Object.freeze(names),limits:Object.freeze(limits),allLimits:Object.freeze(allLimits),limitsFor,cost,normalize,sample,draw,isEffect,isShatter,isDissolve,particleCategory,shardMesh,shardPose,dissolvePose,burnProgress,burnEdge,burnClip,burnPose,drawBurn,expandAlphaMask,clipParts,normalizeClip,clipEnabled,clipComposite,burnSourceHidden,drawAttachedPass,billboardType,parseSprite,billboardPose,billboardRows,drawBillboards});
 })();

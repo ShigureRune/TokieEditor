@@ -1,9 +1,9 @@
 {
   "schema": "tokie-plugin/1",
   "id": "minecraft-ui-importer",
-  "name": "Minecraft UI / Audio Importer",
-  "version": "0.2.0",
-  "description": "ローカルJAR・ZIPのGUI画像とOGG音源、Minecraft assetsフォルダの音源を時描に追加します。",
+  "name": "Minecraft UI / Audio / Particle Importer",
+  "version": "0.3.0",
+  "description": "ローカルのMinecraft GUI画像・音源・3Dビルボード粒子を時描に追加します。",
   "commands": [],
   "builtin": "minecraft-ui-importer"
 }
