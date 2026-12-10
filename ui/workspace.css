@@ -395,3 +395,7 @@ body:not(.wsPortrait) .inspector .ipField select,body:not(.wsPortrait) .inspecto
 .tlclip .wsClipLabel{padding-inline:5px;overflow:hidden;}
 .wsPortrait[data-mobile-mode="edit"] .tlclip{padding-inline:0;}
 .tlclip.tlCollision{outline:2px solid #f47777;outline-offset:-2px;opacity:.65;}
+
+.inspector .ipAxisGroup{min-width:0;margin:0;padding:4px 6px;border:1px solid #353941;background:#17191d}
+.inspector .ipAxisGroup legend{padding:0 4px;color:#aeb6c4;font-size:10px}
+.inspector .ipAxisGroup>.ipGrid{padding:2px 0 0;gap:3px 5px}

@@ -52,6 +52,7 @@ function mount(){
   addButton(doc.querySelector('.wsMenu[data-access="t"] .wsMenuItems'),"modelingOpen");
   const mobileBody=doc.querySelector("#mobMoreDialog .mobMoreBody"),mobileAdd=[...(mobileBody?.querySelectorAll("section")||[])].find(section=>section.querySelector("h3")?.textContent==="追加・素材");
   addButton(mobileAdd?.querySelector(".wsMobileAddGrid"),"modelingOpenMobile");
+  addButton(doc.querySelector("#wsMobileAddDialog .wsMobileAddGrid"),"modelingOpenAdd");
   return {dialog,open:openers,close,host,status:dialog.querySelector("#modelingStatus")};
 }
 function glassMaterial(T,r){return new T.MeshPhysicalMaterial({color:r.color,roughness:Math.max(.04,r.roughness),metalness:r.metalness,transmission:1,ior:1.5,thickness:.65,clearcoat:1,clearcoatRoughness:.04,emissive:r.color,emissiveIntensity:r.emission});}

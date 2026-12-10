@@ -2,7 +2,7 @@
 (function (root) {
   "use strict";
 
-  function emitterTexture(THREE) {
+  function emitterTexture(THREE, core) {
     const size = 64;
     const data = new Uint8Array(size * size * 4);
     for (let y = 0; y < size; y++) {
@@ -10,7 +10,10 @@
         const radius = 2 * Math.hypot(x + 0.5 - size / 2, y + 0.5 - size / 2) / size;
         const i = (y * size + x) * 4;
         data.fill(255, i, i + 3);
-        data[i + 3] = Math.round(255 * Math.max(0, 1 - radius) ** 2);
+        const alpha = core
+          ? Math.exp(-radius * radius * 110)
+          : 0.42 * Math.exp(-radius * radius * 5.5);
+        data[i + 3] = Math.round(255 * alpha);
       }
     }
     const texture = new THREE.DataTexture(data, size, size);
@@ -19,11 +22,56 @@
     return texture;
   }
 
-  function emitter(THREE, texture) {
-    const material = new THREE.SpriteMaterial({
-      map: texture, transparent: true, depthWrite: false, toneMapped: false
+  function spotBeam(THREE) {
+    const segments = 40, rings = 18, positions = [], colors = [], indices = [];
+    for (let ring = 0; ring <= rings; ring++) {
+      const t = 0.025 + 0.975 * ring / rings, alpha = 0.55 * Math.pow(1 - t, 1.35);
+      for (let segment = 0; segment <= segments; segment++) {
+        const a = segment / segments * Math.PI * 2;
+        positions.push(Math.cos(a) * t, -t, Math.sin(a) * t);
+        colors.push(1, 1, 1, alpha);
+      }
+    }
+    for (let ring = 0; ring < rings; ring++) for (let segment = 0; segment < segments; segment++) {
+      const a = ring * (segments + 1) + segment, b = a + segments + 1;
+      indices.push(a, b, a + 1, a + 1, b, b + 1);
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 4));
+    geometry.setIndex(indices);
+    const material = new THREE.MeshBasicMaterial({
+      color: 0xffffff, vertexColors: true, transparent: true, opacity: 0.9,
+      depthTest: true, depthWrite: false, side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending, toneMapped: false
     });
-    return {T: THREE, model: new THREE.Sprite(material), emitter: true, dispose: () => material.dispose()};
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.frustumCulled = false;
+    return {mesh, update(range, angle, color, strength) {
+      const radius = range * Math.tan(THREE.MathUtils.degToRad(angle / 2));
+      mesh.scale.set(radius, range, radius);
+      mesh.visible = range > 0 && strength > 0;
+      material.color.set(color);
+      material.opacity = Math.min(1, strength * 1.25);
+    }, dispose() {geometry.dispose(); material.dispose();}};
+  }
+
+  function emitter(THREE) {
+    const haloTexture = emitterTexture(THREE, false), coreTexture = emitterTexture(THREE, true);
+    const haloMaterial = new THREE.SpriteMaterial({
+      map: haloTexture, transparent: true, depthWrite: false,
+      blending: THREE.AdditiveBlending, toneMapped: false, color: 0xffffff
+    });
+    const coreMaterial = new THREE.SpriteMaterial({
+      map: coreTexture, transparent: true, depthWrite: false,
+      blending: THREE.AdditiveBlending, toneMapped: false, color: 0xffffff
+    });
+    const model = new THREE.Group(), halo = new THREE.Sprite(haloMaterial), core = new THREE.Sprite(coreMaterial);
+    const beam = spotBeam(THREE);
+    model.add(beam.mesh, halo, core);
+    return {T: THREE, model, halo, core, beam, emitter: true, dispose() {
+      haloMaterial.dispose(); coreMaterial.dispose(); haloTexture.dispose(); coreTexture.dispose(); beam.dispose();
+    }};
   }
 
   // Neutral base plus colored exposure in linear RGB. A light never adds white
@@ -171,5 +219,5 @@
     }
   }
 
-  root.TokieRendererLighting = {emitterTexture, emitter, attachPlaneExposure, planePBR, updatePlanePBR, addPlanePBRLights};
+  root.TokieRendererLighting = {emitter, attachPlaneExposure, planePBR, updatePlanePBR, addPlanePBRLights};
 })(globalThis);

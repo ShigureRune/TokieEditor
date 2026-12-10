@@ -268,12 +268,11 @@ async function loadCanvasPlane(source,size){
 function timelineRenderer({host,onChange,onError}){
  const nodes=new Map(),loading=new Set();
  const planeStyle="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";
- let renderer=null,scene=null,emitterTexture=null,directKey=null,pending=0,revision=0,serial=0,frameSerial=0;
+ let renderer=null,scene=null,directKey=null,pending=0,revision=0,serial=0,frameSerial=0;
  function remove(id,node){nodes.delete(id);node.pbrMaterial?.dispose();node.loaded?.dispose();node.canvas.width=node.canvas.height=1;node.canvas.remove();}
  function clear(){
   revision++;
   for(const [id,n] of nodes)remove(id,n);
-  emitterTexture?.dispose();emitterTexture=null;
   renderer?.dispose();renderer=null;scene=null;directKey=null;
  }
  function invalidateSurface(){
@@ -289,8 +288,7 @@ function timelineRenderer({host,onChange,onError}){
    if(row.kind==="emitter"){
     const T=await import("three");
     if(token!==revision||nodes.get(n.id)!==n)return;
-    emitterTexture??=root.TokieRendererLighting.emitterTexture(T);
-    loaded=root.TokieRendererLighting.emitter(T,emitterTexture);
+    loaded=root.TokieRendererLighting.emitter(T);
    }else loaded=row.kind==="canvas"?await loadCanvasPlane(row.source,row.sourceSize):row.kind==="caption"?await loadCaptionPlane(row.caption):row.kind==="video"?await loadVideoPlane(row.video):row.kind==="image"?await loadImagePlane(row.file,row.url):await loadModel(row.file);
    if(token!==revision||nodes.get(n.id)!==n)return;
    if(!loaded){n.unsupported=true;return;}
@@ -327,9 +325,17 @@ function timelineRenderer({host,onChange,onError}){
     const {pivot}=n;
     pivot.position.set(...v.position);pivot.rotation.set(...v.rotation,"ZYX");pivot.scale.setScalar(v.scale);
     if(n.loaded.emitter){
-     n.loaded.model.scale.set(row.emitter.size,row.emitter.size,1);
-     n.loaded.model.material.color.set(row.emitter.color);
-     n.loaded.model.material.opacity=row.emitter.opacity;
+     const e=row.emitter,sourceOpacity=e.opacity||0;
+     n.loaded.halo.scale.setScalar(e.size*6);
+     n.loaded.core.scale.setScalar(e.size*1.35);
+     n.loaded.halo.visible=!!e.visible;
+     n.loaded.core.visible=!!e.visible;
+     n.loaded.halo.material.color.set(e.color);
+     n.loaded.halo.material.opacity=Math.min(1,sourceOpacity*1.8);
+     n.loaded.core.material.color.set(0xffffff);
+     n.loaded.core.material.opacity=Math.min(1,sourceOpacity*2.2);
+     const beam=e.beam||{};
+     n.loaded.beam.update(beam.range||0,beam.angle||1,e.color,beam.opacity||0);
     }
     if(n.imagePlane){const [w,h]=n.loaded.projectSized?n.loaded.imageSize:imagePlaneSize(...n.loaded.imageSize,width,height);n.imagePlane.scale.set(w,h,1);}
     if(n.imagePlane&&n.loaded.setExposure){
