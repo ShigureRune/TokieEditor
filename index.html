@@ -319,6 +319,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/timeline-keyframes.js?rev=0.34.8"></script>
 <script src="engine/visual-filters.js?rev=0.34.8"></script>
 <script src="engine/audio-engine.js?rev=0.34.8"></script>
+<script src="engine/tokie-proxy.js?rev=1"></script>
 <script src="engine/speech-engine.js?rev=0.34.8"></script>
 <script src="engine/commentary.js?rev=0.34.8"></script>
 <script src="engine/workflow.js?rev=0.34.8"></script>
@@ -442,6 +443,19 @@ let id=0, selected=null, layer=0, px=60, position=0, playing=false, raf=0, last=
 let perfMeasure=null,previewLimit=0,previewDrawAt=0;
 const pendingVideoPlays=new WeakMap();
 const offlinePreview=location.origin==="http://127.0.0.1:8765"&&new URLSearchParams(location.search).get("offlineRender")==="1";
+const previewProxies=TokieProxy.manager();
+try{previewProxies.setEnabled(localStorage.getItem("tokie.previewProxy")!=="off");}catch{}
+function previewSource(a){return previewProxies.url(a,offlinePreview);}
+function proxyChanged(){if(projectMode&&!playing&&!document.hidden)show();}
+function observePreviewProxies(media){
+ if(offlinePreview)return;
+ previewProxies.observe(media.map(c=>assets.get(c.asset)),()=>projectMode&&!playing&&!document.hidden&&!dragging&&!scrub,proxyChanged);
+ const a=assets.get(media.at(-1)?.asset),state=previewProxies.state(a);
+ const label=state==="ready"?"本編プレビュー / プロキシ":state==="building"?"本編プレビュー / プロキシ生成中":state==="failed"?"本編プレビュー / 元素材（プロキシ利用不可）":"本編プレビュー";
+ const status=by("wsPreviewStatus");if(status.textContent!==label)status.textContent=label;
+}
+function proxyMediaError(a,el){if(!offlinePreview&&a&&previewSource(a)!==a.url&&el.getAttribute("src")===previewSource(a)){previewProxies.fail(a);show();}}
+document.addEventListener("visibilitychange",()=>{if(document.hidden)previewProxies.cancel();});
 const mobileQuery={get matches(){return window.aiwPortraitMatches();}};
 let rowH=mobileQuery.matches?48:34,labelW=mobileQuery.matches?58:132,mobileMode="scroll",mobilePanel="",mobileQuickRefresh=()=>{},mobileGestureReset=()=>{};
 const maxTime=14400;let fps=60,layerCount=12,projectWidth=1920,projectHeight=1080,ymDocument=null,sceneIndex=0,sceneCache=new Map(),codeHistory=null,nativeName="Untitled",nativeBusy=false,initialOrthographic=true;
@@ -526,7 +540,7 @@ const fmt=t=>{const n=Math.floor(Math.max(0,t)*100+0.0001),p=x=>String(x).padSta
 function note(msg){const el=by("tlStatus");el.textContent=msg;el.title=msg;}
 function stopClock(){const wasPlaying=playing;playing=false;cancelAnimationFrame(raf);void audioRouter.suspend();pvideo.pause();for(const node of audioNodes.values())node.el.pause();for(const node of extraMediaNodes.values())if(node.el.tagName==="VIDEO")node.el.pause();setPlayIcon(false);if(wasPlaying)updateHead();}
 function enter(){screen.dataset.projectWidth=projectWidth;screen.dataset.projectHeight=projectHeight;by("wsPreviewMode").textContent="本編";by("wsTransport").hidden=false;by("wsPreviewStatus").textContent="本編プレビュー";by("wsProjectSize").textContent=projectWidth+" × "+projectHeight;by("sourceInfo").hidden=true;resize();if(projectMode)return;projectMode=true;video.pause();screen.classList.add("project");document.body.classList.add("project-mode");previewFrame.hidden=false;refreshProjectCamera();}
-function leave(){delete screen.dataset.projectWidth;delete screen.dataset.projectHeight;by("wsPreviewMode").textContent="素材";by("wsTransport").hidden=true;by("wsPreviewStatus").textContent="素材プレビュー";by("sourceInfo").hidden=false;resize();stopClock();projectMode=false;screen.classList.remove("project");document.body.classList.remove("project-mode");previewFrame.hidden=true;}
+function leave(){previewProxies.cancel();delete screen.dataset.projectWidth;delete screen.dataset.projectHeight;by("wsPreviewMode").textContent="素材";by("wsTransport").hidden=true;by("wsPreviewStatus").textContent="素材プレビュー";by("sourceInfo").hidden=false;resize();stopClock();projectMode=false;screen.classList.remove("project");document.body.classList.remove("project-mode");previewFrame.hidden=true;}
 // Interactive video seeks are coalesced while a previous seek is pending.
 function requestVideoSeek(el,target,tolerance){
  if(el.readyState<1||!Number.isFinite(el.duration)||!Number.isFinite(target))return false;
@@ -1505,12 +1519,14 @@ function drawExtraMedia(media,primary,order){
   const asset=assets.get(c.asset);let node=extraMediaNodes.get(c.id);
   if(!node){const el=document.createElement(asset.kind==="video"?"video":"img");if(asset.kind==="video"){el.playsInline=true;el.preload="metadata";el.muted=true;
    el.addEventListener("loadedmetadata",()=>{if(extraMediaNodes.get(c.id)!==node||!projectMode)return;if(offlinePreview){if(Number.isFinite(el.duration))el.currentTime=Math.max(0,Math.min(el.duration,node.time||0));if(playing)el.play().catch(()=>{});}else show();});
+   el.addEventListener("error",()=>{if(extraMediaNodes.get(c.id)===node)proxyMediaError(node.asset,el);});
    el.addEventListener("seeked",()=>{if(!offlinePreview&&!playing&&projectMode&&extraMediaNodes.get(c.id)===node)show();});
    el.addEventListener("loadeddata",()=>{if(!offlinePreview&&!playing&&projectMode&&extraMediaNodes.get(c.id)===node)show();});
   }else el.alt="";overlay.append(el);node={el,asset:null,time:0};extraMediaNodes.set(c.id,node);}
   const el=node.el,t=c.offset+position-c.start;
   node.time=t;
-  if(node.asset!==asset||el.getAttribute("src")!==asset.url){node.asset=asset;pendingVideoPlays.delete(el);el.src=asset.url;if(asset.kind==="video")el.load();}
+  const source=previewSource(asset);
+  if(node.asset!==asset||el.getAttribute("src")!==source){node.asset=asset;pendingVideoPlays.delete(el);el.src=source;if(asset.kind==="video")el.load();}
   if(asset.kind==="video"){
    // Preserve the previous audio policy: only the top media clip supplies audio.
    el.muted=true;
@@ -1843,12 +1859,12 @@ function applyAudioLook(el,c){
  const p=props(c),level=TokieAudio.gain(evaluated(c,"volume"),GroupCore.volume(c),position-c.start,c.length,c.fadeIn,c.fadeOut);
  audioRouter.apply(el,level,ymDocument?0:evaluated(c,"pan"),p.muted,ymDocument?null:c.workspaceEffects);
 }
-function drawAudio(active){
- const list=active.filter(c=>c.kind==="audio"&&assets.get(c.asset)?.url),keep=new Set(list.map(c=>c.id));
+function drawAudio(active,proxyClip=null){
+ const list=active.filter(c=>c.kind==="audio"&&assets.get(c.asset)?.url);if(proxyClip)list.push(proxyClip);const keep=new Set(list.map(c=>c.id));
  for(const [key,n] of audioNodes)if(!keep.has(key)){n.el.pause();audioRouter.release(n.el);n.el.removeAttribute("src");n.el.load();audioNodes.delete(key);}
  for(const c of list){
   const a=assets.get(c.asset);let n=audioNodes.get(c.id);
-  if(!n){const el=document.createElement("audio");el.preload="metadata";n={el,url:null,t:0};audioNodes.set(c.id,n);el.onloadedmetadata=()=>{if(Number.isFinite(el.duration))el.currentTime=bounded(n.t,0,el.duration);if(playing)el.play().catch(()=>{});};}
+  if(!n){const el=document.createElement("audio");el.preload="metadata";n={el,url:null,t:0};audioNodes.set(c.id,n);el.onerror=()=>{if(c.kind==="video"&&audioNodes.get(c.id)===n&&previewSource(assets.get(c.asset))!==assets.get(c.asset)?.url){previewProxies.fail(assets.get(c.asset));show();}};el.onloadedmetadata=()=>{if(Number.isFinite(el.duration))el.currentTime=bounded(n.t,0,el.duration);if(playing)el.play().catch(()=>{});};}
   const el=n.el,p=props(c),elapsed=position-c.start,fade=Math.min(c.fadeIn?bounded(elapsed/c.fadeIn,0,1):1,c.fadeOut?bounded((c.length-elapsed)/c.fadeOut,0,1):1);
   n.t=c.offset+elapsed;applyAudioLook(el,c);
   if(n.url!==a.url){n.url=a.url;el.src=a.url;el.load();}
@@ -1973,8 +1989,12 @@ function drawModels(active,order){
 function showFrame(){
  refreshProjectCamera();
  const active=clips.filter(c=>position>=c.start&&position<c.start+c.length&&props(c).visible).sort((a,b)=>a.layer-b.layer||a.id-b.id);
- drawLights(active);drawAudio(active);
+ drawLights(active);
  const media=active.filter(c=>["image","video"].includes(c.kind)&&!c.portrait&&assets.get(c.asset)?.url),visual=media.at(-1), asset=visual?assets.get(visual.asset):null;
+ observePreviewProxies(media);
+ const proxyActive=asset?.kind==="video"&&previewSource(asset)!==asset.url;
+ // The proxy is video-only; original audio retains the existing volume/pan/effects.
+ drawAudio(active,proxyActive?visual:null);
  const scopes=lowerBurnScopes(active,position,particleRenderSettings);
  const scopedCameraActive=active.some(c=>c.kind==="camera"&&!readLayerSettings(c.layer).hidden);const depthMode=cameraView.enabled||active.some(c=>supportedSpatial(c)&&workspace3D(c));
  // Center-depth sorting for planar objects, not a per-pixel Z buffer.
@@ -2004,15 +2024,17 @@ function showFrame(){
  if(asset.kind==="image"){applyLook(pimage,visual);
   unloadPreviewVideo(pvideo);pvideo.hidden=true;if(activeAsset!==asset||pimage.getAttribute("src")!==asset.url){pimage.src=asset.url;activeAsset=asset;}pimage.hidden=false;activeClip=visual;finishPlanes();applyLowerLayerScopes(active,scopes,visual);return;
  }
- pimage.hidden=true;pimage.removeAttribute("src");pvideo.hidden=false;applyLook(pvideo,visual);applyAudioLook(pvideo,visual);
+ pimage.hidden=true;pimage.removeAttribute("src");pvideo.hidden=false;applyLook(pvideo,visual);if(proxyActive)audioRouter.apply(pvideo,0,0,true,null);else applyAudioLook(pvideo,visual);
  const t=visual.offset+position-visual.start;
- if(activeAsset!==asset||pvideo.getAttribute("src")!==asset.url){pvideo.pause();pendingVideoPlays.delete(pvideo);activeAsset=asset;activeClip=visual;pendingSeek=t;pvideo.src=asset.url;pvideo.load();}
+ const source=previewSource(asset);
+ if(activeAsset!==asset||(proxyActive?pvideo.getAttribute("src")!==source:pvideo.getAttribute("src")!==asset.url)){pvideo.pause();pendingVideoPlays.delete(pvideo);activeAsset=asset;activeClip=visual;pendingSeek=t;pvideo.src=source;pvideo.load();}
  else if(activeClip!==visual){activeClip=visual;seekMedia(t);}
  else if(offlinePreview){if(!playing||Math.abs(pvideo.currentTime-t)>.22)seekMedia(t);}
  else seekMedia(t,playing?.22:.035);
  if(playing)requestVideoPlay(pvideo);
  if(!playing&&!pvideo.paused)pvideo.pause();finishPlanes();applyLowerLayerScopes(active,scopes,visual);
 }
+pvideo.addEventListener("error",()=>proxyMediaError(activeAsset,pvideo));
 pvideo.addEventListener("loadedmetadata",()=>{if(activeAsset?.kind!=="video"||!projectMode)return;if(offlinePreview){seekMedia(pendingSeek);if(playing)pvideo.play().catch(()=>{});}else show();});
 pimage.addEventListener("load",()=>{if(projectMode&&!playing)show();});pvideo.addEventListener("seeked",()=>{if(projectMode&&!playing)show();});pvideo.addEventListener("loadeddata",()=>{if(projectMode&&!playing)show();});
 function updateHead(duration=total()){
@@ -2414,6 +2436,7 @@ function reportYm(){
  by("ymLink").disabled=!missing;by("analysisYmmp").disabled=!ymDocument;by("ymInfo").textContent=fps+"fps・"+projectWidth+"×"+projectHeight+"・"+layerCount+"レイヤー";by("wsProjectTitle").textContent=ymDocument?ymDocument.name:nativeName;refreshMediaDock();
 }
 function releaseAll(){
+ previewProxies.clear();
  timelineMarkers.length=0;layerSettings.clear();
  initialOrthographic=false;
  modelTimeline?.clear();modelTimeline=null;pimage.style.visibility="";pvideo.style.visibility="";
@@ -5587,10 +5610,11 @@ function decorateAudioWave(el,c){
 function setupPerformance(){
  if(offlinePreview)return;
  const d=document.createElement("dialog");d.id="wsPerformanceDialog";d.className="codeDialog";
- d.innerHTML='<div class="codeHead"><strong>パフォーマンス・省電力</strong><button type="button" id="wsPerfClose">閉じる</button></div><div class="codeBody"><label><input type="checkbox" id="wsPerfPauseHidden" checked>非表示時に素材・本編プレビューを一時停止</label><p>復帰後は手動で再生します。解析・書き出し・エンジン導入処理は停止しません。音声ルーターは本編停止時に休止します。</p><label class="ipField">本編プレビュー描画頻度<select id="wsPerfRate"><option value="0">通常（画面の更新頻度）</option><option value="30">省電力（目安30fps）</option><option value="15">低負荷（目安15fps）</option></select></label><p>プレビューだけの描画間隔です。プロジェクトFPS・書き出しは変更しません。動画デコード自体のFPSは制限しません。</p><button type="button" id="wsPerfPlayback">本編を再生・停止</button><button type="button" id="wsPerfClearCache">再生成可能なキャッシュを削除</button><p>波形・数式・フォント判定のキャッシュのみ削除します。素材・プロジェクト・履歴・プリセットは保持します。波形は必要に応じて再解析してください。</p><button type="button" id="wsPerfMeasure">5秒間の本編描画を計測</button><p id="wsPerfStatus" role="status">計測前</p><pre id="wsPerfResults" style="white-space:pre-wrap"></pre><p>描画呼び出し回数とJavaScriptの処理時間を計測します。実表示FPS、CPU/GPU使用率、消費電力ではありません。JSヒープは対応ブラウザのみ表示します。常時監視は行いません。</p></div>';
+ d.innerHTML='<div class="codeHead"><strong>パフォーマンス・省電力</strong><button type="button" id="wsPerfClose">閉じる</button></div><div class="codeBody"><label><input type="checkbox" id="wsPerfPauseHidden" checked>非表示時に素材・本編プレビューを一時停止</label><p>復帰後は手動で再生します。解析・書き出し・エンジン導入処理は停止しません。音声ルーターは本編停止時に休止します。</p><label class="ipField">本編プレビュー描画頻度<select id="wsPerfRate"><option value="0">通常（画面の更新頻度）</option><option value="30">省電力（目安30fps）</option><option value="15">低負荷（目安15fps）</option></select></label><p>プレビューだけの描画間隔です。プロジェクトFPS・書き出しは変更しません。動画デコード自体のFPSは制限しません。</p><label><input type="checkbox" id="wsPerfProxy" checked>高解像度動画の自動プロキシ（最大720p相当・60fps）</label><p>停止中の表示素材から順に端末内で生成します。再生開始時は生成を中断し、停止後に再試行します。3分超の動画・非対応形式は元素材を使います。音声と書き出しは元素材を使用します。</p><button type="button" id="wsPerfPlayback">本編を再生・停止</button><button type="button" id="wsPerfClearCache">再生成可能なキャッシュを削除</button><p>波形・数式・フォント判定・一時プロキシのキャッシュを削除します。素材・プロジェクト・履歴・プリセットは保持します。波形は必要に応じて再解析してください。</p><button type="button" id="wsPerfMeasure">5秒間の本編描画を計測</button><p id="wsPerfStatus" role="status">計測前</p><pre id="wsPerfResults" style="white-space:pre-wrap"></pre><p>描画呼び出し回数とJavaScriptの処理時間を計測します。実表示FPS、CPU/GPU使用率、消費電力ではありません。JSヒープは対応ブラウザのみ表示します。常時監視は行いません。</p></div>';
  document.body.append(d);
  const checkbox=by("wsPerfPauseHidden"),status=by("wsPerfStatus"),result=by("wsPerfResults"),measure=by("wsPerfMeasure");
  try{checkbox.checked=localStorage.getItem("tokie.pauseHiddenPreview")!=="off";}catch{}
+ const proxy=by("wsPerfProxy");proxy.checked=previewProxies.enabled();proxy.onchange=()=>{previewProxies.setEnabled(proxy.checked);try{localStorage.setItem("tokie.previewProxy",proxy.checked?"on":"off");}catch{}if(projectMode)show();};
  const rate=by("wsPerfRate");try{const saved=Number(localStorage.getItem("tokie.previewRate"));if([0,15,30].includes(saved))previewLimit=saved;}catch{}rate.value=String(previewLimit);
  rate.onchange=()=>{const value=Number(rate.value);previewLimit=[0,15,30].includes(value)?value:0;previewDrawAt=performance.now();try{localStorage.setItem("tokie.previewRate",String(previewLimit));}catch{}};
  by("wsPerfPlayback").onclick=()=>{toggle();if(!perfMeasure)result.textContent=state();};
@@ -5616,7 +5640,7 @@ function setupPerformance(){
  }
  by("wsPerfClearCache").onclick=()=>{
   if(playing||audioWaveBusy||perfMeasure||nativeBusy||presetBusy||mediaLoading){status.textContent="再生・計測・素材処理を停止してから実行してください。";return;}
-  audioWaves=new WeakMap();waveWindows=new WeakMap();formulaCache.clear();fontProbeCache.clear();
+  audioWaves=new WeakMap();waveWindows=new WeakMap();formulaCache.clear();fontProbeCache.clear();previewProxies.clear();
   render();refreshInspector(find());result.textContent=state();status.textContent="再生成可能なキャッシュを削除しました。";
  };
  measure.onclick=()=>{if(perfMeasure||document.hidden)return;result.textContent=state();status.textContent="計測中…";measure.disabled=true;perfMeasure={start:performance.now(),count:0,sum:0,max:0,videoSeeks:0,seekDeferred:0,videoPlays:0};timer=setTimeout(()=>finish(true),5000);};
