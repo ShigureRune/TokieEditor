@@ -42,6 +42,29 @@ class LightBrowserTests(unittest.TestCase):
             self.assertGreater(max(beam),20,beam)
             self.assertLess(max(outside),8,outside)
 
+    def test_side_on_spotlight_does_not_draw_a_visible_cone_in_empty_space(self):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            doc={"schema":"tokie-project/1","name":"Side-on spotlight","width":160,"height":90,"fps":1,
+                "initialProjection":"orthographic","layerCount":2,"position":0,"assets":[],"items":[
+                    dict(id=1,kind="light",text="Spot",name="Spot",asset=None,start=0,length=1,layer=1,
+                         offset=0,fadeIn=0,fadeOut=0,props={"visible":True},animation={},effects={},
+                         light={"lightType":"spot","props":{"x":0,"y":-20,"z":0,
+                             "rotationX":0,"rotationY":0,"rotationZ":0,"range":50,"angle":45,
+                             "intensity":300,"color":"#fff2dd","emitterVisible":True,
+                             "emitterSize":16,"emitterStrength":100,"targetMode":"scene"},"keys":[]})]}
+            project=browser.audio_project(doc,root,root,1)
+            path=browser.capture(doc,{},project,root)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-frames:v","1","-f","rawvideo","-pix_fmt","rgb24","-"])
+            self.assertEqual(len(raw),160*90*3)
+            # A spotlight aimed along the canvas must not paint a triangle
+            # into empty space; material illumination is evaluated separately.
+            self.assertLess(max(raw),8)
+
     def test_point_light_has_camera_starburst_highlights(self):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
