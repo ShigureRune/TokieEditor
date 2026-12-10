@@ -66,6 +66,15 @@ test("mirror ball is deterministic, changes with time, and honors the dot budget
  const many=fakeCanvas();render.draw(many,Array.from({length:20},()=>({item,time:0})),960,540,1920);
  assert.equal(many.calls.filter(x=>Array.isArray(x)&&x[0]==="createRadialGradient").length,1024);
 });
+test("scene spotlight maps only its XY cone across a 2D image plane",()=>{
+ const spot=l.create("spot",{x:0,y:-40,z:500,range:140,angle:30,softness:0,intensity:800,targetMode:"scene"});
+ const row={item:spot,layer:1,time:0},plane={width:160,height:90,x:0,y:0,z:0,scale:1,rx:0,ry:0,rz:0,ax:.5,ay:.5};
+ const inside=render.spatialExposure([row],2,render.surfacePoint(plane,.515625,.515625),0);
+ const outside=render.spatialExposure([row],2,render.surfacePoint(plane,.765625,.515625),0);
+ assert.ok(inside[0]>1.4,inside);assert.deepEqual(outside,[1,1,1]);
+ const selected=l.create("spot",{x:0,y:-40,z:500,range:140,angle:30,softness:0,intensity:800,targetMode:"selected",targetIds:"2"});
+ assert.deepEqual(render.spatialExposure([{item:selected,layer:1,time:0}],2,render.surfacePoint(plane,.515625,.515625),0),[1,1,1]);
+});
 test("spotlight starburst appears only inside its camera-facing cone",()=>{
  const origin={x:0,y:0,distance:100};
  assert.equal(render.facesCamera(origin,{x:0,y:0,distance:99},30),true);
@@ -77,6 +86,8 @@ test("spotlight starburst appears only inside its camera-facing cone",()=>{
 test("renderer connected to preview and browser export",()=>{
  const fs=require("node:fs"),path=require("node:path"),h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
  assert.ok(h.includes("TokieLightRender.affectsRow(v,c.id,c.layer)"));
+ assert.ok(h.includes("const spatial=initialOrthographic&&!ymDocument;"));
+ assert.ok(h.includes("c.material?.receiveLight===false?[]:objectLightRows.filter"));
  assert.ok(h.includes("p.emitterStrength>0&&(row.item.lightType!==\"spot\"||spotFacesCamera(p,rig))"));
  assert.ok(require("node:fs").readFileSync(require("node:path").join(__dirname,"../engine/renderer/lighting.js"),"utf8").includes("const t = ring / rings, alpha"));
  assert.ok(h.includes("drawLights(active);"));assert.ok(!h.includes("lightPreviewPlane"));

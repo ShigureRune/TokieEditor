@@ -1509,8 +1509,8 @@ function prepareObjectLights(rows,active){
 }
 function applyObjectLight(el,c,look){
  if(!objectLightTargets.has(c.id))return;
- const rgb=TokieLightRender.objectLight(objectLightRows,c.id,{x:look.x,y:look.y,z:evaluated(c,"z")},c.layer);
- const spatial=initialOrthographic&&!ymDocument&&!c.material;
+ const spatial=initialOrthographic&&!ymDocument;
+ const rgb=spatial?[0,0,0]:TokieLightRender.objectLight(objectLightRows,c.id,{x:look.x,y:look.y,z:evaluated(c,"z")},c.layer);
  if(!spatial&&!c.material&&!rgb.some(v=>v>1e-6))return;
  const response=TokieMaterials.appearance(c.material,rgb);
  if(!objectLightDefs){
@@ -1532,7 +1532,7 @@ function applyObjectLight(el,c,look){
   filter.append(transfer);objectLightDefs.firstChild.append(filter);f={filter,channels,spatial,image,key:null};objectLightFilters.set(c.id,f);
  }
  if(spatial){
-  const rows=objectLightRows.filter(v=>TokieLightRender.affectsRow(v,c.id,c.layer));
+  const rows=c.material?.receiveLight===false?[]:objectLightRows.filter(v=>TokieLightRender.affectsRow(v,c.id,c.layer));
   const baseWidth=overlay.clientWidth||projectWidth,baseHeight=overlay.clientHeight||projectHeight;
   const size=["image","video"].includes(c.kind)&&!c.portrait?{width:projectWidth,height:projectHeight}:{width:(el.offsetWidth||baseWidth)*projectWidth/baseWidth,height:(el.offsetHeight||baseHeight)*projectHeight/baseHeight};
   const [ax,ay]=c.kind==="text"?anchor(props(c).basePoint):[50,50];
@@ -1543,7 +1543,7 @@ function applyObjectLight(el,c,look){
    const pixels=ctx.createImageData(w,h);pixels.data.set(TokieLightRender.exposureMap(rows,c.id,pose,c.layer,w,h));ctx.putImageData(pixels,0,0);
    f.image.setAttribute("href",lightMapCanvas.toDataURL("image/png"));f.key=key;
   }
-  f.channels.forEach(n=>{n.setAttribute("slope","2");n.setAttribute("intercept","0");});
+  f.channels.forEach((n,i)=>{n.setAttribute("slope",String(response.slope[i]*2));n.setAttribute("intercept",String(response.intercept[i]));});
  }else f.channels.forEach((n,i)=>{n.setAttribute("slope",String(response.slope[i]));n.setAttribute("intercept",String(response.intercept[i]));});
  const base=el.style.filter;el.style.filter=(base&&base!=="none"?base+" ":"")+"url(#"+f.filter.id+")";
 }

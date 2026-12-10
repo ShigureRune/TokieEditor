@@ -171,7 +171,10 @@ function spatialExposure(rows,id,point,layer){
  let out=[0,0,0];
  for(const row of rows.slice(0,16)){
   if(!affectsRow(row,id,layer))continue;
-  const v=atPoint(row,point);out=out.map((a,i)=>1-(1-a)*(1-v[i]));
+  // Scene lights keep the legacy 2D compositor's light-plane depth, but their
+  // XY falloff and spotlight cone are still evaluated for every plane pixel.
+  const sample=row.item.props.targetMode==="scene"?{...point,z:row.item.props.z||0}:point;
+  const v=atPoint(row,sample);out=out.map((a,i)=>1-(1-a)*(1-v[i]));
  }
  return out.map(v=>1+v);
 }
