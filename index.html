@@ -104,7 +104,7 @@ body.project-mode .controls{display:none}
 .ipSliderRow>.ipSlider:disabled{cursor:default;opacity:.45}
 /* The desktop workspace has a more specific three-column slider rule.
    Explicit tracks below prevent the animation button from consuming the slider. */
-body .inspector .ipSliderRow.ipMotionRow{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) 56px}
+body .inspector .ipSliderRow.ipMotionRow:not(.ipColorMotionRow){grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) 56px}
 body .inspector .ipSliderRow.ipMotionRow:has(>.ipSliderReset:not([hidden])){grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) 23px 56px}
 body .inspector .ipSliderRow>.ipMotionButton{width:56px;min-width:0;max-width:56px;min-height:24px;box-sizing:border-box;padding:2px 3px;border-radius:0;font-size:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;justify-self:end}
 body.wsPortrait .inspector .ipSliderRow>.ipMotionButton{min-height:44px}
@@ -121,7 +121,7 @@ body.wsPortrait .inspector .ipField>input[type=checkbox]{width:24px;height:24px;
 .ipMotionEndpoints[hidden],.ipMotionValues[hidden]{display:none!important}
 .ipMotionValues>summary{cursor:pointer;font-size:11px;color:#aeb9c8}
 .ipInlineMotion>.ipGrid[hidden]{display:none!important}
-body .inspector .ipSliderRow.ipColorMotionRow{grid-template-columns:minmax(0,1fr)}
+body .inspector .ipSliderRow.ipColorMotionRow:not(.ipMotionRow){grid-template-columns:minmax(0,1fr)}
 body .inspector .ipSliderRow.ipColorMotionRow.ipMotionRow{grid-template-columns:minmax(0,1fr) 56px}
 .ipSliderRow.ipColorMotionRow:has(>.ipField[style*="display: none"]){display:none}
 
