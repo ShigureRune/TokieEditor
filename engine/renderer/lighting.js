@@ -111,18 +111,19 @@
     }};
   }
 
-  // Neutral base plus colored exposure in linear RGB. A light never adds white
-  // to the source and cannot alter its alpha or light a pure black channel.
+  // Neutral base plus colored exposure in linear RGB, except for scoped spotlights.
+  // Illumination cannot alter alpha or light a pure black channel.
   function attachPlaneExposure(THREE, material) {
     const capacity = 16;
-    const count = {value: 0};
+    const count = {value: 0}, spotlightOnlyExposure = {value: false};
     const sources = Array.from({length: capacity}, () => new THREE.Vector4());
     const colors = Array.from({length: capacity}, () => new THREE.Color());
     const directions = Array.from({length: capacity}, () => new THREE.Vector4());
     const shapes = Array.from({length: capacity}, () => new THREE.Vector4());
-    material.customProgramCacheKey = () => "tokie-plane-exposure-r170";
+    material.customProgramCacheKey = () => "tokie-plane-exposure-spot-r170";
     material.onBeforeCompile = shader => {
       shader.uniforms.tokieLightCount = count;
+      shader.uniforms.tokieSpotlightOnlyExposure = spotlightOnlyExposure;
       shader.uniforms.tokieLightSources = {value: sources};
       shader.uniforms.tokieLightColors = {value: colors};
       shader.uniforms.tokieLightDirections = {value: directions};
@@ -136,6 +137,7 @@
         varying vec3 tokieWorldPosition;
         varying vec3 tokieWorldNormal;
         uniform int tokieLightCount;
+        uniform bool tokieSpotlightOnlyExposure;
         uniform vec4 tokieLightSources[${capacity}];
         uniform vec3 tokieLightColors[${capacity}];
         uniform vec4 tokieLightDirections[${capacity}];
@@ -187,11 +189,14 @@
           }
           remaining *= 1.0 - tokieLightColors[i] * gain;
         }
-        diffuseColor.rgb *= 2.0 - remaining;
+        // Scoped spotlights illuminate only where light reaches the surface.
+        // Without a spotlight, keep the established neutral editing baseline.
+        diffuseColor.rgb *= tokieSpotlightOnlyExposure ? 2.0 * (1.0 - remaining) : 2.0 - remaining;
       `);
     };
     return rows => {
       count.value = Math.min(rows.length, capacity);
+      spotlightOnlyExposure.value = rows.slice(0, capacity).some(row => row.shape[0] === 1 && row.gain > 0);
       for (let i = 0; i < count.value; i++) {
         const {x, y, z, range, color, gain, falloff, direction, shape} = rows[i];
         sources[i].set(x, y, z, range);
@@ -209,17 +214,21 @@
       map: base.map, side: base.side, transparent: base.transparent,
       alphaTest: base.alphaTest, depthWrite: base.depthWrite, toneMapped: false
     });
-    material.customProgramCacheKey = () => "tokie-neutral-pbr-r170";
+    const neutralBase = {value: 1};
+    material.userData.tokieNeutralBase = neutralBase;
+    material.customProgramCacheKey = () => "tokie-neutral-pbr-spot-r170";
     material.onBeforeCompile = shader => {
-      shader.fragmentShader = shader.fragmentShader.replace(
+      shader.uniforms.tokieNeutralBase = neutralBase;
+      shader.fragmentShader = "uniform float tokieNeutralBase;\n" + shader.fragmentShader.replace(
         "#include <emissivemap_fragment>",
-        "#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb;"
+        "#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * tokieNeutralBase;"
       );
     };
     return material;
   }
 
-  function updatePlanePBR(material, settings) {
+  function updatePlanePBR(material, settings, exposure = []) {
+    material.userData.tokieNeutralBase.value = settings.receiveLight && exposure.slice(0,16).some(row => row.shape[0] === 1 && row.gain > 0) ? 0 : 1;
     material.color.set(settings.color);
     material.roughness = Math.max(0.04, settings.roughness / 100);
     material.metalness = settings.metallic / 100;
