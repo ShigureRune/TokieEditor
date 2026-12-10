@@ -37,6 +37,9 @@ class LightBrowserTests(unittest.TestCase):
                 i=(y*160+x)*3
                 return tuple(raw[i:i+3])
             core=pixel(30,25);beam=pixel(30,50);outside=pixel(80,50)
+            bright=[(max(pixel(x,y)),x,y,pixel(x,y)) for y in range(90) for x in range(160)]
+            print("HIGHBEAM brightest",sorted(bright,reverse=True)[:12])
+            print("HIGHBEAM local",[(x,y,pixel(x,y)) for y in range(15,36,5) for x in range(20,41,5)])
             self.assertGreater(min(core),180,core)
             self.assertGreater(max(beam),20,beam)
             self.assertLess(max(outside),8,outside)
@@ -143,6 +146,7 @@ class LightBrowserTests(unittest.TestCase):
                                  light={"lightType": "point", "props": {
                                      "color": "#00ff00", "intensity": 500, "z": -10,
                                      "targetMode": "selected", "targetIds": "999",
+                                     "emitterVisible": False,
                                  }}))
         doc["items"].append(dict(id=8, kind="light", asset=None, text="Exposure", name="Exposure",
                                  start=1, length=.25, offset=0, layer=1, fadeIn=0, fadeOut=0,
