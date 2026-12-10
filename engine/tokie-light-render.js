@@ -190,6 +190,14 @@ function emitterProjection(point,view,width,height){
  const k=view.zoom/100*(view.projection==="perspective"?height/(2*Math.tan(view.fov*radians/2))/point.distance:1);
  return {x:width/2+point.x*k,y:height/2+point.y*k,scale:k};
 }
-return Object.freeze({draw,drawOne,strength,axis,direction3,affects,affectsRow,appliesToLayer,scopedRows,atPoint,objectLight,modelLights,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection});
+function facesCamera(origin,target,angle,perspective=false){
+ const dx=target.x-origin.x,dy=target.y-origin.y,dz=target.distance-origin.distance,lightLength=Math.hypot(dx,dy,dz);
+ if(!lightLength)return false;
+ const cx=perspective?-origin.x:0,cy=perspective?-origin.y:0,cz=-origin.distance,cameraLength=Math.hypot(cx,cy,cz);
+ if(!cameraLength)return false;
+ const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
+ return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
+}
+return Object.freeze({draw,drawOne,strength,axis,direction3,affects,affectsRow,appliesToLayer,scopedRows,atPoint,objectLight,modelLights,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;

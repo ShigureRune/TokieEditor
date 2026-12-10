@@ -331,7 +331,7 @@ function timelineRenderer({host,onChange,onError}){
      n.loaded.flare.scale.setScalar(e.size*6.5);
      n.loaded.halo.visible=!!e.visible;
      n.loaded.core.visible=!!e.visible;
-     n.loaded.flare.visible=!!e.visible;
+     n.loaded.flare.visible=!!e.visible&&(e.beam?.cameraFacing!==false);
      n.loaded.halo.material.color.set(e.color);
      n.loaded.halo.material.opacity=Math.min(1,sourceOpacity*1.8);
      n.loaded.core.material.color.set(0xffffff);

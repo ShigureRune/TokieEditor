@@ -1570,6 +1570,11 @@ function drawLights(active){
  prepareObjectLights(lights,active);
 }
 function lightHasEmitter({item:{props:p}}){return p.emitterVisible&&p.emitterStrength>0;}
+function spotFacesCamera(p,rig){
+ const origin=TokieCamera.itemViewPoint({x:p.x,y:p.y,z:p.z},rig),d=TokieLightRender.direction3(p);
+ const target=TokieCamera.itemViewPoint({x:p.x+d[0],y:p.y+d[1],z:p.z+d[2]},rig);
+ return TokieLightRender.facesCamera(origin,target,p.angle,rig.projection==="perspective");
+}
 function drawEmitterStarburst(ctx,x,y,r,color,opacity){
  const rays=[[Math.PI/4,1,.0028],[-Math.PI/4,1,.0028],[0,.58,.0015],[Math.PI/2,.58,.0015],
   [Math.PI/8,.38,.0011],[-Math.PI/8,.38,.0011],[3*Math.PI/8,.38,.0011],[-3*Math.PI/8,.38,.0011]];
@@ -1601,7 +1606,7 @@ function drawLightEmitters(rows,drawn){
    const coreRadius=Math.max(1,r*.7),core=ctx.createRadialGradient(x,y,0,x,y,coreRadius);
    core.addColorStop(0,"#ffffff");core.addColorStop(.22,"#ffffff");core.addColorStop(1,p.color+"00");
    ctx.globalAlpha=Math.min(1,a*p.emitterStrength/100*2.2);ctx.fillStyle=core;ctx.fillRect(x-coreRadius,y-coreRadius,2*coreRadius,2*coreRadius);
-   drawEmitterStarburst(ctx,x,y,Math.max(r*17,p.emitterSize*10*projected.scale*ratio),p.color,Math.min(1,a*p.emitterStrength/100*1.1));
+   if(row.item.lightType!=="spot"||spotFacesCamera(p,rig))drawEmitterStarburst(ctx,x,y,Math.max(r*17,p.emitterSize*10*projected.scale*ratio),p.color,Math.min(1,a*p.emitterStrength/100*1.1));
   }
   if(row.item.lightType==="spot"&&p.range>0){
    const d=TokieLightRender.direction3(p),end=TokieCamera.itemViewPoint({x:p.x+d[0]*p.range,y:p.y+d[1]*p.range,z:p.z+d[2]*p.range},rig),tip=TokieLightRender.emitterProjection(end,rig,projectWidth,projectHeight);
@@ -1828,7 +1833,7 @@ function drawModels(active,order){
   for(const row of objectLightRows.filter(row=>lightHasEmitter(row)||row.item.lightType==="spot")){
    const p=row.item.props,camera=TokieCamera.itemFor(clips,row.layer,position,l=>readLayerSettings(l).hidden),rig=camera?cameraRenderSettings(camera):TokieCamera.defaultItem();
    const pose=TokieCamera.legacyPoseToWorld({x:p.x,y:p.y,z:p.z,rx:p.rotationX||0,ry:p.rotationY||0,rz:p.rotationZ||0,scale:1});
-   const emitter={visible:lightHasEmitter(row),color:p.color,size:p.emitterSize,opacity:TokieLightRender.strength(p.intensity)*p.emitterStrength/100,beam:row.item.lightType==="spot"?{range:p.range,angle:p.angle,opacity:TokieLightRender.strength(p.intensity)}:null};
+   const emitter={visible:lightHasEmitter(row),color:p.color,size:p.emitterSize,opacity:TokieLightRender.strength(p.intensity)*p.emitterStrength/100,beam:row.item.lightType==="spot"?{range:p.range,angle:p.angle,opacity:TokieLightRender.strength(p.intensity),cameraFacing:spotFacesCamera(p,rig)}:null};
    rows.push({id:row.id,kind:"emitter",pose,rig,emitter,opacity:1,order:1000});
   }
  }

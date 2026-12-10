@@ -66,9 +66,18 @@ test("mirror ball is deterministic, changes with time, and honors the dot budget
  const many=fakeCanvas();render.draw(many,Array.from({length:20},()=>({item,time:0})),960,540,1920);
  assert.equal(many.calls.filter(x=>Array.isArray(x)&&x[0]==="createRadialGradient").length,1024);
 });
+test("spotlight starburst appears only inside its camera-facing cone",()=>{
+ const origin={x:0,y:0,distance:100};
+ assert.equal(render.facesCamera(origin,{x:0,y:0,distance:99},30),true);
+ assert.equal(render.facesCamera(origin,{x:0,y:0,distance:101},30),false);
+ assert.equal(render.facesCamera(origin,{x:Math.sin(Math.PI/6),y:0,distance:100-Math.cos(Math.PI/6)},30),false);
+ assert.equal(render.facesCamera({x:40,y:0,distance:100},{x:39,y:0,distance:99},90,true),true);
+ assert.equal(render.facesCamera(origin,origin,30),false);
+});
 test("renderer connected to preview and browser export",()=>{
  const fs=require("node:fs"),path=require("node:path"),h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
  assert.ok(h.includes("TokieLightRender.affectsRow(v,c.id,c.layer)"));
+ assert.ok(h.includes("if(row.item.lightType!==\"spot\"||spotFacesCamera(p,rig))"));
  assert.ok(h.includes("drawLights(active);"));assert.ok(!h.includes("lightPreviewPlane"));
  assert.ok(fs.readFileSync(path.join(__dirname,"../scripts/render_browser.py"),"utf8").includes('c.pop("light",None)'));
 });
