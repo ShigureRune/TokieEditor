@@ -52,7 +52,7 @@
   function spotBeam(THREE) {
     const segments = 40, rings = 18, positions = [], colors = [], indices = [];
     for (let ring = 0; ring <= rings; ring++) {
-      const t = 0.025 + 0.975 * ring / rings, alpha = 0.55 * Math.pow(1 - t, 1.35);
+      const t = ring / rings, alpha = 0.55 * Math.pow(1 - t, 1.35);
       for (let segment = 0; segment <= segments; segment++) {
         const a = segment / segments * Math.PI * 2;
         positions.push(Math.cos(a) * t, -t, Math.sin(a) * t);

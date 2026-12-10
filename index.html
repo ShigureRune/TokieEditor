@@ -1599,14 +1599,14 @@ function drawLightEmitters(rows,drawn){
   const p=row.item.props,camera=TokieCamera.itemFor(clips,row.layer,position,l=>readLayerSettings(l).hidden),rig=camera?cameraRenderSettings(camera):TokieCamera.defaultItem();
   const q=TokieCamera.itemViewPoint({x:p.x,y:p.y,z:p.z},rig),projected=TokieLightRender.emitterProjection(q,rig,projectWidth,projectHeight);if(!projected)continue;
   const x=projected.x*ratio,y=projected.y*ratio,a=TokieLightRender.strength(p.intensity),r=Math.max(1,p.emitterSize/2*projected.scale*ratio);
-  if(p.emitterVisible&&p.emitterStrength>0){
+  if(p.emitterVisible&&p.emitterStrength>0&&(row.item.lightType!=="spot"||spotFacesCamera(p,rig))){
    const haloRadius=Math.max(r*6,p.emitterSize*3*projected.scale*ratio),halo=ctx.createRadialGradient(x,y,0,x,y,haloRadius);
    halo.addColorStop(0,p.color+"cc");halo.addColorStop(.12,p.color+"88");halo.addColorStop(1,p.color+"00");
    ctx.globalAlpha=Math.min(1,a*p.emitterStrength/100*1.8);ctx.fillStyle=halo;ctx.fillRect(x-haloRadius,y-haloRadius,2*haloRadius,2*haloRadius);
    const coreRadius=Math.max(1,r*.7),core=ctx.createRadialGradient(x,y,0,x,y,coreRadius);
    core.addColorStop(0,"#ffffff");core.addColorStop(.22,"#ffffff");core.addColorStop(1,p.color+"00");
    ctx.globalAlpha=Math.min(1,a*p.emitterStrength/100*2.2);ctx.fillStyle=core;ctx.fillRect(x-coreRadius,y-coreRadius,2*coreRadius,2*coreRadius);
-   if(row.item.lightType!=="spot"||spotFacesCamera(p,rig))drawEmitterStarburst(ctx,x,y,Math.max(r*17,p.emitterSize*10*projected.scale*ratio),p.color,Math.min(1,a*p.emitterStrength/100*1.1));
+   drawEmitterStarburst(ctx,x,y,Math.max(r*17,p.emitterSize*10*projected.scale*ratio),p.color,Math.min(1,a*p.emitterStrength/100*1.1));
   }
   if(row.item.lightType==="spot"&&p.range>0){
    const d=TokieLightRender.direction3(p),end=TokieCamera.itemViewPoint({x:p.x+d[0]*p.range,y:p.y+d[1]*p.range,z:p.z+d[2]*p.range},rig),tip=TokieLightRender.emitterProjection(end,rig,projectWidth,projectHeight);

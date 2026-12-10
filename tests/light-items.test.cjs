@@ -77,7 +77,8 @@ test("spotlight starburst appears only inside its camera-facing cone",()=>{
 test("renderer connected to preview and browser export",()=>{
  const fs=require("node:fs"),path=require("node:path"),h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
  assert.ok(h.includes("TokieLightRender.affectsRow(v,c.id,c.layer)"));
- assert.ok(h.includes("if(row.item.lightType!==\"spot\"||spotFacesCamera(p,rig))"));
+ assert.ok(h.includes("p.emitterStrength>0&&(row.item.lightType!==\"spot\"||spotFacesCamera(p,rig))"));
+ assert.ok(require("node:fs").readFileSync(require("node:path").join(__dirname,"../engine/renderer/lighting.js"),"utf8").includes("const t = ring / rings, alpha"));
  assert.ok(h.includes("drawLights(active);"));assert.ok(!h.includes("lightPreviewPlane"));
  assert.ok(fs.readFileSync(path.join(__dirname,"../scripts/render_browser.py"),"utf8").includes('c.pop("light",None)'));
 });
