@@ -29,11 +29,21 @@ function registry(storage,api){
  function serialize(id){return JSON.stringify(get(id).plugin,null,2);}
  return {list,get,install,enable,remove,compile,replace,serialize};
 }
+// Capabilities are derived from the validated, explicitly enabled local manifest.
+function builtinEnabled(storage,api,id,minimum="0.0.0"){
+ try{
+  const row=registry(storage,api).get(id);
+  if(!row.enabled||row.plugin.builtin!==id)return false;
+  const have=row.plugin.version.split(".").map(Number),need=minimum.split(".").map(Number);
+  for(let i=0;i<3;i++){if(have[i]!==need[i])return have[i]>need[i];}
+  return true;
+ }catch{return false;}
+}
 const examples=()=>[
  {schema,id:"soft-opacity",name:"半透明",version:"1.0.0",description:"選択アイテムの不透明度を50%に変更",commands:["/set @s opacity 50"]},
  {schema,id:"center-image",name:"中央配置",version:"1.0.0",description:"選択アイテムのX・Yを0に変更",commands:["/set @s x 0","/set @s y 0"]},
  {schema,id:"caption-size",name:"字幕サイズ56",version:"1.0.0",description:"選択字幕の文字サイズを56に変更",commands:["/set @s fontSize 56"]}
 ];
-return Object.freeze({schema,storageKey,parse,normalize,decode,registry,examples});
+return Object.freeze({schema,storageKey,parse,normalize,decode,registry,builtinEnabled,examples});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokiePlugins;
