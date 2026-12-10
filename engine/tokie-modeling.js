@@ -32,6 +32,7 @@ function geometry(T,shape){
  default:throw Error("未対応の形状");
  }
 }
+function glassMaterial(T,r){return new T.MeshPhysicalMaterial({color:r.color,roughness:Math.max(.04,r.roughness),metalness:r.metalness,transmission:1,ior:1.5,thickness:.65,clearcoat:1,clearcoatRoughness:.04,emissive:r.color,emissiveIntensity:r.emission});}
 function setup({dialog,open,close,host,status,canOpen,onCapture,onAddModel}){
  const q=id=>dialog.querySelector("#"+id),list=q("modelingObjects"),shape=q("modelingShape"),fields=q("modelingFields");
  const add=q("modelingAdd"),copy=q("modelingCopy"),remove=q("modelingRemove"),apply=q("modelingApply"),reset=q("modelingReset"),save=q("modelingSave"),load=q("modelingLoad"),glb=q("modelingGLB"),png=q("modelingPNG"),timeline=q("modelingTimeline");
@@ -42,7 +43,7 @@ function setup({dialog,open,close,host,status,canOpen,onCapture,onAddModel}){
  function fill(){list.replaceChildren(...rows.map(r=>new Option(r.name,String(r.id))));list.value=selected===null?"":String(selected);const r=current();if(r){for(const k of ["name","color","roughness","metalness","emission"])q("modeling-"+k).value=r[k];for(const k of ["position","rotation","scale"])axes.forEach((a,i)=>q("modeling-"+k+"-"+a).value=r[k][i]);}setButtons();}
  function disposeMeshes(group){for(const o of [...group.children]){group.remove(o);o.geometry?.dispose();o.material?.dispose();}}
  function rebuild(){if(!s)return;const {T,group,box}=s;box.visible=false;disposeMeshes(group);
-  for(const r of rows){const material=r.shape==="glassBlock"?new T.MeshPhysicalMaterial({color:r.color,roughness:Math.max(.12,r.roughness),metalness:r.metalness,transmission:.35,ior:1.5,thickness:.65,clearcoat:1,clearcoatRoughness:.04,transparent:true,opacity:.78,depthWrite:false,emissive:r.color,emissiveIntensity:.12}):new T.MeshStandardMaterial({color:r.color,roughness:r.roughness,metalness:r.metalness,emissive:r.color,emissiveIntensity:r.emission,side:r.shape==="plane"?T.DoubleSide:T.FrontSide});const mesh=new T.Mesh(geometry(T,r.shape),material);mesh.name=r.name;mesh.position.fromArray(r.position);mesh.rotation.set(...r.rotation.map(T.MathUtils.degToRad));mesh.scale.fromArray(r.scale);group.add(mesh);if(r.id===selected){box.setFromObject(mesh);box.visible=true;}}
+  for(const r of rows){const material=r.shape==="glassBlock"?glassMaterial(T,r):new T.MeshStandardMaterial({color:r.color,roughness:r.roughness,metalness:r.metalness,emissive:r.color,emissiveIntensity:r.emission,side:r.shape==="plane"?T.DoubleSide:T.FrontSide});const mesh=new T.Mesh(geometry(T,r.shape),material);mesh.name=r.name;mesh.position.fromArray(r.position);mesh.rotation.set(...r.rotation.map(T.MathUtils.degToRad));mesh.scale.fromArray(r.scale);group.add(mesh);if(r.id===selected){box.setFromObject(mesh);box.visible=true;}}
   fill();
  }
  function release(){epoch++;busy=false;if(s){s.renderer.setAnimationLoop(null);s.controls.dispose();disposeMeshes(s.group);s.box.geometry.dispose();s.box.material.dispose();s.grid.geometry.dispose();s.grid.material.dispose();s.renderer.dispose();s.renderer.forceContextLoss();s=null;}host.replaceChildren();setButtons();}
@@ -81,5 +82,5 @@ function setup({dialog,open,close,host,status,canOpen,onCapture,onAddModel}){
  }catch(e){if(token===epoch)msg(e.message);}finally{if(token===epoch){busy=false;setButtons();}}}
  glb.onclick=()=>void output("glb");timeline.onclick=()=>void output("timeline");png.onclick=()=>void output("png");fill();
 }
-const api={shapes,normalize,decode,fresh,geometry,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModeling=api;
+const api={shapes,normalize,decode,fresh,geometry,glassMaterial,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModeling=api;
 })(globalThis);
