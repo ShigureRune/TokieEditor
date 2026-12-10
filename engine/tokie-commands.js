@@ -8,6 +8,8 @@ const specs=Object.freeze({
  highlights:["/highlights <item>","選択区間の見どころ検索",1,1],
  pauses:["/pauses <item>","選択区間の余韻検索",1,1],
  select:["/select <item>","アイテムを選択",1,1],
+ duplicate:["/duplicate <item>","アイテムを直後に複製（通常履歴）",1,1],
+ delete:["/delete <item>","確認してアイテムを削除（通常履歴・リップルなし）",1,1],
  move:["/move <item> <seconds> <layer>","開始時刻・レイヤー変更",3,3],
  split:["/split <item> <seconds>","指定時刻で分割（通常分割・履歴対象外）",2,2],
  set:["/set <item> <property> <value>","アイテムの設定変更",3,3],
@@ -36,7 +38,7 @@ const specs=Object.freeze({
  lightclear:["/lightclear <item> <property> <local-seconds>","光源キーを削除",3,3],
  material:["/material <item> <property|preset|clear> <value>","素材の材質設定",3,3]
 });
-const itemCommands=new Set(["analysis","highlights","pauses","select","move","split","set","get","light","lightkey","lightclear","material"]);
+const itemCommands=new Set(["analysis","highlights","pauses","select","duplicate","delete","move","split","set","get","light","lightkey","lightclear","material"]);
 const props=["x","y","z","scale","opacity","rotation","rotationX","rotationY","fontSize","color","font","bold","italic","underline","strike","wrap","maxWidth","strokeWidth","strokeColor","lineHeight","letterSpacing","align","basePoint"];
 const fields=["start","length","layer","offset","fadeIn","fadeOut","visible","volume","text","name"];
 const strings=new Set(["color","font","strokeColor","align","basePoint","text","name"]);
