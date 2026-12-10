@@ -22,27 +22,33 @@
     return texture;
   }
 
-  function streakTexture(THREE) {
-    const width = 256, height = 64, data = new Uint8Array(width * height * 4);
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        const nx = 2 * (x + 0.5) / width - 1, ny = 2 * (y + 0.5) / height - 1;
-        const along = Math.max(0, 1 - Math.abs(nx));
-        const horizontal = Math.exp(-ny * ny * 150) * Math.pow(along, 0.7);
-        const core = 0.7 * Math.exp(-ny * ny * 900 - nx * nx * 24);
-        const vertical = 0.34 * Math.exp(-nx * nx * 900) * Math.pow(Math.max(0, 1 - Math.abs(ny)), 0.8);
-        const diagonal = 0.1 * Math.exp(-Math.pow(ny - nx * 0.72, 2) * 240 - Math.abs(nx) * 5)
-          + 0.1 * Math.exp(-Math.pow(ny + nx * 0.72, 2) * 240 - Math.abs(nx) * 5);
-        const i = (y * width + x) * 4;
-        data[i] = data[i + 1] = data[i + 2] = 255;
-        data[i + 3] = Math.round(255 * Math.min(1, horizontal * 0.58 + core + vertical + diagonal));
+  function starburstTexture(THREE) {
+    const size = 256, data = new Uint8Array(size * size * 4);
+    const rays = [
+      [Math.PI / 4, 0.92, 0.0028], [-Math.PI / 4, 0.92, 0.0028],
+      [0, 0.52, 0.0015], [Math.PI / 2, 0.52, 0.0015],
+      [Math.PI / 8, 0.34, 0.0011], [-Math.PI / 8, 0.34, 0.0011],
+      [3 * Math.PI / 8, 0.34, 0.0011], [-3 * Math.PI / 8, 0.34, 0.0011]
+    ];
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const nx = (2 * (x + 0.5) / size - 1) * 1.5, ny = (2 * (y + 0.5) / size - 1) * 1.5;
+      let alpha = 0;
+      for (const [angle, reach, width] of rays) {
+        const along = nx * Math.cos(angle) + ny * Math.sin(angle);
+        const across = -nx * Math.sin(angle) + ny * Math.cos(angle);
+        if (along > 0) alpha += 0.8 * Math.exp(-across * across / width) * Math.exp(-along / reach);
+        else if (along < 0) alpha += 0.8 * Math.exp(-across * across / width) * Math.exp(along / (reach * 0.62));
       }
+      const i = (y * size + x) * 4;
+      data[i] = data[i + 1] = data[i + 2] = 255;
+      data[i + 3] = Math.round(255 * Math.min(0.82, alpha));
     }
-    const texture = new THREE.DataTexture(data, width, height);
+    const texture = new THREE.DataTexture(data, size, size);
     texture.magFilter = texture.minFilter = THREE.LinearFilter;
     texture.needsUpdate = true;
     return texture;
   }
+
   function spotBeam(THREE) {
     const segments = 40, rings = 18, positions = [], colors = [], indices = [];
     for (let ring = 0; ring <= rings; ring++) {
@@ -79,7 +85,7 @@
 
   function emitter(THREE) {
     const haloTexture = emitterTexture(THREE, false), coreTexture = emitterTexture(THREE, true);
-    const flareMap = streakTexture(THREE);
+    const flareMap = starburstTexture(THREE);
     const haloMaterial = new THREE.SpriteMaterial({
       map: haloTexture, transparent: true, depthWrite: false,
       blending: THREE.AdditiveBlending, toneMapped: false, color: 0xffffff

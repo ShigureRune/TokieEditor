@@ -42,7 +42,7 @@ class LightBrowserTests(unittest.TestCase):
             self.assertGreater(max(beam),20,beam)
             self.assertLess(max(outside),8,outside)
 
-    def test_point_light_has_camera_aligned_high_beam_streak(self):
+    def test_point_light_has_camera_starburst_highlights(self):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
                 self.fail("Chromium smoke test dependencies are required")
@@ -63,10 +63,13 @@ class LightBrowserTests(unittest.TestCase):
             def pixel(x,y):
                 i=(y*160+x)*3
                 return tuple(raw[i:i+3])
-            core=pixel(80,45);horizontal=pixel(120,45);vertical=pixel(80,5);outside=pixel(8,10)
+            core=pixel(80,45);diagonal=pixel(112,13);horizontal=pixel(112,45);vertical=pixel(80,13);outside=pixel(8,10)
             self.assertGreater(min(core),180,core)
-            self.assertGreater(max(horizontal),max(vertical)+12,(horizontal,vertical))
+            self.assertGreater(max(diagonal),20,diagonal)
+            self.assertGreater(max(horizontal),12,horizontal)
+            self.assertGreater(max(vertical),12,vertical)
             self.assertLess(max(outside),8,outside)
+
     def test_mobile_glass_block_preview_png_and_glb(self):
         try:
             from playwright.sync_api import sync_playwright

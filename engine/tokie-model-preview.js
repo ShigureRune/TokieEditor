@@ -328,7 +328,7 @@ function timelineRenderer({host,onChange,onError}){
      const e=row.emitter,sourceOpacity=e.opacity||0;
      n.loaded.halo.scale.setScalar(e.size*6);
      n.loaded.core.scale.setScalar(e.size*1.35);
-     n.loaded.flare.scale.set(e.size*12,e.size*3,1);
+     n.loaded.flare.scale.setScalar(e.size*6.5);
      n.loaded.halo.visible=!!e.visible;
      n.loaded.core.visible=!!e.visible;
      n.loaded.flare.visible=!!e.visible;
