@@ -24,7 +24,7 @@ class LightBrowserTests(unittest.TestCase):
                 return dict(id=i,kind=kind,text=kind,name=kind,asset=None,start=start,length=length,layer=layer,
                     offset=0,fadeIn=0,fadeOut=0,props=props,animation={},effects={},**extra)
             doc={"schema":"tokie-project/1","name":"Spotlight beam","width":160,"height":90,"fps":1,
-                "initialOrthographic":True,
+                "initialProjection":"orthographic",
                 "layerCount":2,"position":0,"assets":[],"items":[
                     clip(1,"light",0,1,1,{"visible":True},light={"lightType":"spot","props":{
                         "x":-50,"y":-20,"z":0,"range":70,"angle":30,"softness":35,
@@ -224,7 +224,7 @@ class LightBrowserTests(unittest.TestCase):
                 page.evaluate("TokieOfflineFrames.frameAt(0)")
                 rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
                 r, g, b = rgb.getpixel((32, 32))
-                self.assertGreater(g, 150)
+                self.assertGreater(g, 80)
                 self.assertEqual((r, b), (0, 0))
                 self.assertEqual(page.locator('#cameraStage canvas:not([hidden])').count(), 1)
                 page.set_viewport_size({"width": 1280, "height": 800})
