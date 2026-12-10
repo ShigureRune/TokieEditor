@@ -4,10 +4,10 @@ function section(start,end){const a=html.indexOf(start),b=html.indexOf(end,a);as
 function core(){
  const limits=html.match(/const workspaceLimits=\{[^\n]+\};/)[0];
  return new Function(limits+
- 'const ymDocument=false,advancedNames=new Set(["segments","formula","repeat","random","wave","velocityBezier"]),effectCopy=x=>JSON.parse(JSON.stringify(x));'+
+ 'const validateSpecialAnimationOwner=()=>{};const ymDocument=false,advancedNames=new Set(["segments","formula","repeat","random","wave","velocityBezier"]),effectCopy=x=>JSON.parse(JSON.stringify(x));'+
  'const audioItem=c=>["audio","video"].includes(c?.kind),supportedSpatial=c=>["text","image","video","psd","particle","model"].includes(c?.kind);'+
  'const keyframeEditable=c=>!!c&&!c.locked&&c.length>=2/60&&(audioItem(c)||supportedSpatial(c));'+
- section("function inlineMotionEligible(c,key)","function closeInlineMotion()")+
+ section("function inlineMotionEligible(c,key)","const inlineMotionGrid=")+
  section("function mergeWorkspaceSettings(c,set)","function writeWorkspaceAnimation")+
  'return {inlineMotionEligible,inlineMotionLabel,mergeWorkspaceSettings};')();
 }
