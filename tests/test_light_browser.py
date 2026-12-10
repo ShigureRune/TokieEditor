@@ -496,6 +496,20 @@ class LightBrowserTests(unittest.TestCase):
                         lightVideo() {
                             rows = [{...rows[0], exposure}];
                         },
+                        seekVideo() {
+                            const item=rows[0];
+                            item.video.currentTime=.5;
+                            const state=TokieModelPreview.videoPlaneState(item.video,item.url,.5,.035,false);
+                            rows=[{...item,videoPending:state==="pending",pose:{...item.pose,x:16}}];
+                            return {state,drawn:surfaceTest.draw(),center:surfaceTest.pixel(32,32),
+                                left:surfaceTest.pixel(4,32),right:surfaceTest.pixel(56,32)};
+                        },
+                        finishVideoSeek() {
+                            const item=rows[0];
+                            if(TokieModelPreview.videoPlaneState(item.video,item.url,.5,.035,false)!=="ready")return false;
+                            rows=[{...item,videoPending:false,pose:{...item.pose,x:0}}];
+                            return surfaceTest.draw();
+                        },
                         pbrVideo(mode) {
                             const angle = mode === "side" ? Math.PI / 5 : 0;
                             const pbr = {color:"#ffffff",roughness:22,metallic:0,
@@ -570,6 +584,13 @@ class LightBrowserTests(unittest.TestCase):
                 page.wait_for_function("surfaceTest.draw()")
                 unlit = page.evaluate("surfaceTest.pixel(32, 32)")
                 self.assertGreater(unlit[2], 130)
+                seeking=page.evaluate("surfaceTest.seekVideo()")
+                self.assertEqual(seeking["state"],"pending",seeking)
+                self.assertTrue(seeking["drawn"],seeking)
+                self.assertEqual(seeking["left"][3],0,seeking)
+                self.assertGreater(seeking["right"][2],130,seeking)
+                page.wait_for_function("surfaceTest.finishVideoSeek()")
+                self.assertEqual(page.evaluate("surfaceTest.pixel(32, 32)"),unlit)
                 page.evaluate("surfaceTest.lightVideo()")
                 page.wait_for_function("surfaceTest.draw()")
                 lit = page.evaluate("surfaceTest.pixel(32, 32)")
