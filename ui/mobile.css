@@ -30,8 +30,8 @@
  .wsPortrait .tlscroll{touch-action:none;overscroll-behavior:contain;min-height:0;min-width:0;width:100%;max-width:100%;overflow:auto}
  .wsPortrait .tlrow{height:48px}.wsPortrait .tlruler{height:36px}.wsPortrait .tlrow .tllabel{justify-content:center;padding:0 4px;gap:2px}.wsPortrait .tlrow .tllabel>span:not(.wsTrackCount){display:none}.wsPortrait .wsTrackCount{display:none}.wsPortrait .wsTrackNo{font-size:14px}.wsPortrait .tlruler .tllabel{font-size:10px;overflow:hidden;padding:4px}
  .wsPortrait .tllane{touch-action:none}.wsPortrait .tlruler .tllane{touch-action:none}
- .wsPortrait .tlclip{height:42px;top:3px;font-size:13px;touch-action:none;padding:4px 8px;cursor:pointer}.wsPortrait .wsClipLabel small{display:none}.wsPortrait .wsClipLabel svg{width:16px;height:16px}
- .wsPortrait .tlhandle{width:14px;visibility:hidden}.wsPortrait[data-mobile-mode="edit"] .tlclip{touch-action:none;cursor:grab;padding-inline:16px}.wsPortrait[data-mobile-mode="edit"] .tlhandle{visibility:visible;background:#ffffff24}
+ .wsPortrait .tlclip{height:42px;top:3px;font-size:13px;touch-action:none;padding:4px 0;cursor:pointer}.wsPortrait .wsClipLabel small{display:none}.wsPortrait .wsClipLabel svg{width:16px;height:16px}
+ .wsPortrait .tlhandle{width:14px;visibility:hidden}.wsPortrait[data-mobile-mode="edit"] .tlclip{touch-action:none;cursor:grab;padding-inline:0}.wsPortrait[data-mobile-mode="edit"] .tlhandle{visibility:visible;background:#ffffff24}
  .wsPortrait #ymInfo{display:none}
  .wsPortrait #wsMobileBar{display:grid!important;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;background:#202226;border-bottom:1px solid #404650;flex:none;padding:2px 3px}
  .wsPortrait #wsMobileBar button{display:flex;flex-direction:column;justify-content:center;align-items:center;gap:1px;min-width:0;min-height:44px;padding:2px 0;font-size:10px;border-radius:0;background:transparent;border:1px solid transparent;color:#d9dee8;white-space:nowrap}
@@ -101,7 +101,7 @@
 .wsPortrait .tlscroll,.wsPortrait .tlstage,.wsPortrait .tlrow,.wsPortrait .tlruler,.wsPortrait .tllane,.wsPortrait .tlclip,.wsPortrait .tllabel{touch-action:none;-webkit-user-select:none;user-select:none}
 .wsPortrait .tlclip{-webkit-touch-callout:none}
 .wsPortrait:not([data-mobile-mode="multi"]) .tlclip.mobileTrim .tlhandle{visibility:visible;width:min(14px,35%);background:#ffffff38}
-.wsPortrait:not([data-mobile-mode="multi"]) .tlclip.mobileTrim{padding-inline:14px}
+.wsPortrait:not([data-mobile-mode="multi"]) .tlclip.mobileTrim{padding-inline:0}
 .wsPortrait .tlclip.dragging{outline:2px solid #a8c9ff;outline-offset:-2px;z-index:5;opacity:.9}
 .wsPortrait[data-mobile-mode="multi"] .tlclip .tlhandle{visibility:hidden}
 
@@ -152,3 +152,15 @@
   -webkit-app-region:no-drag;app-region:no-drag;flex-shrink:0;
  }
 }
+
+/* A clip's border box is its exact time interval in every touch mode.
+   Handles overlay the clip; labels are clipped instead of widening it. */
+.wsPortrait .tlclip,
+.wsPortrait[data-mobile-mode="edit"] .tlclip,
+.wsPortrait:not([data-mobile-mode="multi"]) .tlclip.mobileTrim {
+ box-sizing:border-box;min-width:0;padding-inline:0;border-inline-width:0;
+}
+.wsPortrait .tlclip .wsClipLabel{min-width:0;max-width:100%;padding-inline:0;overflow:hidden}
+.wsPortrait .tlclip .wsClipName{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.wsPortrait .tlclip .tlhandle{width:min(14px,35%);max-width:35%}
+.wsPortrait .tlclip.tlCollision{outline:2px solid #f47777;outline-offset:-2px;opacity:.65}

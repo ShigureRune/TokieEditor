@@ -35,11 +35,14 @@ def media_paths(doc, root):
 def audio_project(doc, media, directory, fps):
     # Keep the actual preview audio policy: top image/video supplies video audio.
     # Visual settings are rendered by Chromium, not evaluated again in FFmpeg.
+    if any(c.get("kind")=="model" for c in doc["items"]):raise ValueError("GLB rendering is not implemented")
     d=copy.deepcopy(doc)
     d.pop("camera",None)  # Visual camera is handled by Chromium.
     d.pop("cameraKeys",None)
     d.pop("cameraView",None)
     d.pop("cameraEffects",None)
+    d.pop("initialProjection",None)  # Visual projection is handled by Chromium.
+    d.pop("planarCoordinates",None)  # Visual coordinates are decoded in the actual browser preview.
     for c in d["items"]:
         c.pop("material",None)  # Chromium renders material appearance.
         k=c["kind"];visible=c["props"].get("visible",True)
@@ -51,7 +54,7 @@ def audio_project(doc, media, directory, fps):
         elif k=="image" and not c.get("portrait"):
             c["props"]={"visible":visible};c["animation"]={};c["effects"]={};c.pop("groupPath",None)
         else:
-            c["kind"]="text";c.pop("portrait",None);c.pop("light",None);c["props"]={"visible":False};c["animation"]={};c["effects"]={};c.pop("groupPath",None)
+            c["kind"]="text";c.pop("portrait",None);c.pop("light",None);c.pop("cameraItem",None);c["props"]={"visible":False};c["animation"]={};c["effects"]={};c.pop("groupPath",None)
     # use actual media names for video/audio; image inputs are skipped in final mux.
     return load_project(d,media,fps=fps)
 

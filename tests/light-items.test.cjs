@@ -34,7 +34,7 @@ test("switch type preserves shared settings but not incompatible properties",()=
 test("timeline and project hooks connect independent light items",()=>{
  const h=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
  for(const marker of ['engine/tokie-lights.js','id="tlLight"','add("light",TokieLights.types.point,null','lightDraft(by("lightType").value)','state.light=lightSettings(c)','c.light=lightSettings(state)','d.light=lightSettings(c)','nativeObject(c.light,["lightType","props","keys"],"light")','{light:lightSettings(c)}','["tlLight","光源アイテム"]','["light",[lightGroup]]'])assert.ok(h.includes(marker),marker);
- for(const m of h.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi))if(!/\bsrc\s*=/.test(m[1])&&!/\btype\s*=\s*["'](?:application\/json|importmap|module)/i.test(m[1]))assert.doesNotThrow(()=>new Function(m[2]));
+ for(const m of h.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi))if(!/\bsrc\s*=/.test(m[1])&&!/\btype\s*=\s*["'](?:application\/json|module|importmap)/i.test(m[1]))assert.doesNotThrow(()=>new Function(m[2]));
 });
 
 const render=require("../engine/tokie-light-render.js");
@@ -68,8 +68,8 @@ test("mirror ball is deterministic, changes with time, and honors the dot budget
 });
 test("renderer connected to preview and browser export",()=>{
  const fs=require("node:fs"),path=require("node:path"),h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
- assert.ok(h.includes("TokieLightRender.draw(ctx,sceneLights,w,h,projectWidth)"));
- assert.ok(h.includes("drawLights(active);"));assert.ok(h.includes("mix-blend-mode:screen"));
+ assert.ok(h.includes("TokieLightRender.affectsRow(v,c.id,c.layer)"));
+ assert.ok(h.includes("drawLights(active);"));assert.ok(!h.includes("lightPreviewPlane"));
  assert.ok(fs.readFileSync(path.join(__dirname,"../scripts/render_browser.py"),"utf8").includes('c.pop("light",None)'));
 });
 
@@ -136,7 +136,49 @@ test("copy and preset light targets follow new item IDs without accidental exter
  assert.equal(item.props.targetIds,"3,7,12");assert.deepEqual(preset.keys,item.keys);
  assert.equal(l.remapTargets(item,new Map(),false).props.targetIds,"");
  const h=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
- assert.equal(h.split('const media=["video","audio","light"].includes(c.kind),limit=c.kind==="light"?1e7:').length,3);
+ assert.equal(h.split("const {media,limit}=clipTrimMedia(c);").length,3);
+ const trim=new Function(h.slice(h.indexOf("function clipTrimMedia("),h.indexOf("function add(kind"))+"return clipTrimMedia;")();
+ assert.deepEqual(trim({kind:"light"}),{media:true,limit:1e7});
  assert.ok(h.includes("TokieLights.remapTargets(lightSettings(c),itemIds,true)"));
  assert.ok(h.includes("TokieLights.remapTargets(lightSettings(c),itemIds,false)"));
+});
+
+test("light layer scope matches effects, including scene and selected modes",()=>{
+ const pt={x:0,y:0,z:0};
+ for(const targetMode of ["scene","items","selected"]){
+  const row={item:l.create("ambient",{targetMode,targetIds:"3",intensity:100}),time:0,layer:2};
+  assert.ok(render.objectLight([row],3,pt,1)[0]>0);
+  for(const layer of [2,3])assert.deepEqual(render.objectLight([row],3,pt,layer),[0,0,0]);
+  if(targetMode==="selected")assert.deepEqual(render.objectLight([row],4,pt,1),[0,0,0]);
+ }
+ const row={item:l.create("point",{targetMode:"items",shadows:true,range:100,x:30,y:0,z:0}),time:0,layer:2};
+ assert.ok(render.shadowFor([row],3,pt,1));assert.equal(render.shadowFor([row],3,pt,2),null);assert.equal(render.shadowFor([row],3,pt,3),null);
+ assert.deepEqual(render.scopedRows([{layer:1},{layer:2},{layer:3}],2),[{layer:3}]);
+});
+
+test("unlit and out-of-scope materials retain the same baseline appearance",()=>{
+ const materials=require("../engine/tokie-materials.js"),pt={x:0,y:0,z:0};
+ const row=(props,layer=2)=>({item:l.create("ambient",{targetMode:"items",intensity:100,...props}),time:0,layer});
+ const cases=[[],[row({},1)],[row({},0)],[row({targetMode:"selected",targetIds:"7"})],[row({enabled:false})],[row({intensity:0})],
+  [{item:l.create("point",{targetMode:"items",x:500,y:0,z:0,range:100}),time:0,layer:2}]];
+ for(const material of [null,materials.preset("matte"),materials.preset("emissive"),materials.preset("glass")]){
+  const baseline=materials.appearance(material,[0,0,0]);
+  for(const rows of cases){
+   const light=render.objectLight(rows,3,pt,1);
+   assert.deepEqual(light,[0,0,0]);assert.deepEqual(materials.appearance(material,light),baseline);
+   assert.equal(render.shadowFor(rows,3,pt,1),null);
+  }
+ }
+ assert.deepEqual(materials.appearance(null,[0,0,0]),{slope:[1,1,1],intercept:[0,0,0],opacity:1});
+});
+
+test("spatial exposure varies across a plane and respects lower layers",()=>{
+ const rows=[{item:l.create("point",{x:-50,y:0,z:0,range:70,intensity:100}),layer:2,time:0}];
+ const pose={x:0,y:0,z:0,width:200,height:100,scale:1};
+ assert.ok(render.spatialExposure(rows,1,render.surfacePoint(pose,.25,.5),0)[0]>1.5);
+ assert.deepEqual(render.spatialExposure(rows,1,render.surfacePoint(pose,.9,.5),0),[1,1,1]);
+ assert.deepEqual(render.spatialExposure(rows,1,{x:-50,y:0,z:0},2),[1,1,1]);
+ const data=render.exposureMap(rows,1,pose,0,32,32);assert.equal(data.length,4096);assert.equal(data[3],255);
+ assert.equal(render.emitterProjection({x:0,y:0,distance:1500},{zoom:100,projection:"orthographic",fov:45},1920,1080).x,960);
+ assert.equal(render.emitterProjection({x:0,y:0,distance:-1},{zoom:100,projection:"orthographic",fov:45},1920,1080),null);
 });

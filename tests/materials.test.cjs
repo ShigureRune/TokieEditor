@@ -7,21 +7,26 @@ test("material presets and validation",()=>{
  assert.throws(()=>m.normalize({roughness:101}));assert.throws(()=>m.normalize({emissionColor:"red"}));assert.throws(()=>m.normalize({unknown:1}));
  assert.throws(()=>m.normalize({receiveLight:"true"}));assert.throws(()=>m.preset("constructor"));
 });
-test("legacy lighting stays identical; materials change response and preserve source alpha",()=>{
- assert.deepEqual(m.appearance(null,[.25,0,1]),{slope:[.75,1,0],intercept:[.25,0,1],opacity:1});
+test("fallback illumination multiplies RGB without lifting black; material response and alpha are preserved",()=>{
+ assert.deepEqual(m.appearance(null,[.25,0,1]),{slope:[1.25,1,2],intercept:[0,0,0],opacity:1});
  const glass=m.appearance(m.preset("glass"),[.6,.6,.6]);assert.equal(glass.opacity,.35);
  const matte=m.appearance(m.preset("matte"),[.6,.6,.6]),metal=m.appearance(m.preset("metal"),[.6,.6,.6]);assert.notDeepEqual(matte,metal);
  const off=m.appearance(m.normalize({receiveLight:false}),[1,1,1]);assert.deepEqual(off.intercept,[0,0,0]);
  const glow=m.appearance(m.preset("emissive"),[0,0,0]);assert.ok(glow.intercept[2]>0);
- for(const name of Object.keys(m.names)){const a=m.appearance(m.preset(name),[1,1,1]);assert.ok([...a.slope,...a.intercept,a.opacity].every(v=>v>=0&&v<=1));}
+ for(const name of Object.keys(m.names)){const a=m.appearance(m.preset(name),[1,1,1]);assert.ok(a.slope.every(v=>v>=0&&v<=2));assert.ok([...a.intercept,a.opacity].every(v=>v>=0&&v<=1));}
+ for(const material of [null,m.preset("matte"),m.preset("metal"),m.normalize({receiveLight:false})]){
+  assert.deepEqual(m.appearance(material,[1,1,1]).intercept,[0,0,0]);
+ }
+ assert.deepEqual(m.appearance(null,[0,0,0]),{slope:[1,1,1],intercept:[0,0,0],opacity:1});
+ assert.deepEqual(m.appearance(m.normalize({receiveLight:false}),[1,1,1]),m.appearance(m.normalize({receiveLight:false}),[0,0,0]));
 });
 test("material commands and integrated save/restore/export hooks",()=>{
  assert.equal(cli.parse("/material @s preset glass").name,"material");
  assert.equal(m.commandValue("roughness","20"),20);assert.equal(m.commandValue("receiveLight","false"),false);
  assert.throws(()=>m.commandValue("metallic","NaN"));
  const fs=require("node:fs"),path=require("node:path"),h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
- for(const marker of ['engine/tokie-materials.js','["material",[materialGroup]]','materialRefresh(c);','TokieMaterials.appearance(c.material,rgb)','state.material=TokieMaterials.normalize(c.material)','c.material=TokieMaterials.normalize(state.material)','d.material=TokieMaterials.normalize(c.material)','"light","material","groupPath"','material:TokieMaterials.normalize(c.material)'])assert.ok(h.includes(marker),marker);
- for(const m of h.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi))if(!/\bsrc\s*=/.test(m[1])&&!/\btype\s*=\s*["'](?:application\/json|importmap|module)/i.test(m[1]))assert.doesNotThrow(()=>new Function(m[2]));
+ for(const marker of ['engine/tokie-materials.js','["material",[materialGroup]]','materialRefresh(c);','TokieMaterials.appearance(c.material,rgb)','state.material=TokieMaterials.normalize(c.material)','c.material=TokieMaterials.normalize(state.material)','d.material=TokieMaterials.normalize(c.material)','"light","cameraItem","material","groupPath"','material:TokieMaterials.normalize(c.material)'])assert.ok(h.includes(marker),marker);
+ for(const m of h.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi))if(!/\bsrc\s*=/.test(m[1])&&!/\btype\s*=\s*["'](?:application\/json|module|importmap)/i.test(m[1]))assert.doesNotThrow(()=>new Function(m[2]));
  assert.ok(fs.readFileSync(path.join(__dirname,"../scripts/render_browser.py"),"utf8").includes('c.pop("material",None)'));
  assert.ok(fs.readFileSync(path.join(__dirname,"../scripts/render_project.py"),"utf8").includes("material requires Chromium browser renderer"));
 });
@@ -50,5 +55,5 @@ test("mirror is opt-in, validates settings and preserves old material defaults",
  assert.equal(m.normalize({}).castShadow,false);assert.throws(()=>m.normalize({reflectionGap:201}));
  assert.equal(m.commandValue("castShadow","true"),true);
  const h=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
- for(const marker of ['applyMaterialExtras(el,c,groupLook)','removeProperty("-webkit-box-reflect")','TokieLightRender.shadowFor(objectLightRows,c.id,point)','drop-shadow(','TokieMaterials.reflection(p)','setProperty("-webkit-box-reflect"'])assert.ok(h.includes(marker),marker);
+ for(const marker of ['applyMaterialExtras(el,c,groupLook)','removeProperty("-webkit-box-reflect")','TokieLightRender.shadowFor(objectLightRows,c.id,point,c.layer)','drop-shadow(','TokieMaterials.reflection(p)','setProperty("-webkit-box-reflect"'])assert.ok(h.includes(marker),marker);
 });

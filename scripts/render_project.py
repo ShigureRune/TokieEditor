@@ -1,5 +1,6 @@
 """Tokie offline renderer v0.23.3: planar rendering and static effects; no network or shell."""
 import argparse
+import copy
 import os
 import json
 import math
@@ -19,9 +20,52 @@ def number(v, lo, hi, label):
 def f(v):
     return format(v, ".9f").rstrip("0").rstrip(".") or "0"
 
+def decode_planar_project(doc):
+    # FFmpeg supports ordinary and segmented tracks only; advanced tracks still
+    # use Chromium. Reflect explicit values before the existing renderer validation.
+    if "planarCoordinates" not in doc:
+        return doc
+    if doc["planarCoordinates"] != "y-up" or doc.get("initialProjection") != "orthographic":
+        raise ValueError("invalid planar coordinates")
+    d=copy.deepcopy(doc)
+    d.pop("planarCoordinates")
+    def flip(v):
+        if type(v) not in (int,float) or not math.isfinite(v):
+            raise ValueError("invalid coordinate")
+        return -v if v else 0
+    for item in d["items"]:
+        props=item["props"]
+        tracks=item.get("animation",{})
+        for key in ("y","rotationX","rotation"):
+            if key in props:props[key]=flip(props[key])
+            if key not in tracks:continue
+            track=tracks[key]
+            if not isinstance(track,dict):raise ValueError("invalid animation")
+            if track.get("easing")=="segments":
+                track["start"]=flip(track["start"])
+                for seg in track["segments"]:seg["value"]=flip(seg["value"])
+            elif track.get("easing") in ("formula","wave","random","repeat","velocityBezier"):
+                raise ValueError("advanced animation requires Chromium browser renderer")
+            else:
+                if not isinstance(track.get("values"),list):raise ValueError("invalid animation values")
+                track["values"]=[flip(v) for v in track["values"]]
+        for group in item.get("groupPath",[]):
+            for key in ("y","rotation"):
+                if key in group:group[key]=flip(group[key])
+    return d
+
 def load_project(doc, root, width=None, height=None, fps=None):
+    if any(c.get("kind")=="model" for c in doc.get("items",[])):raise ValueError("GLB rendering is not implemented")
+    doc=decode_planar_project(doc)
     if doc.get("schema") != "tokie-project/1":
         raise ValueError("unsupported project schema")
+    if "initialProjection" in doc:
+        if doc["initialProjection"] != "orthographic":
+            raise ValueError("invalid initial projection")
+        if any(isinstance(c,dict) and c.get("kind") in ("text","image","video","psd","particle")
+               and any(c.get("props",{}).get(k,0)!=0 or k in c.get("animation",{})
+                       for k in ("z","rotationX","rotationY")) for c in doc.get("items",[])):
+            raise ValueError("orthographic 3D requires Chromium browser renderer")
     if "cameraView" in doc or "cameraEffects" in doc:
         raise ValueError("3D view requires Chromium browser renderer")
     if "camera" in doc or "cameraKeys" in doc:

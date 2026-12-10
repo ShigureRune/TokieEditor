@@ -51,7 +51,7 @@ def write_manifest(version, windows_zip, linux_zip, destination):
     for path in sorted(candidates):
         rel = path.relative_to(ROOT).as_posix()
         allowed = {".js", ".css", ".svg", ".png", ".json"} if path.parent != ROOT else {".html", ".webmanifest", ".js", ".svg"}
-        if path.suffix.lower() not in allowed:
+        if path.suffix.lower() not in allowed and rel != "engine/vendor/three-r170/LICENSE":
             continue
         files.append({"path": rel, "size": path.stat().st_size, "sha256": sha256(path), "url": f"https://raw.githubusercontent.com/ShigureRune/TokieEditor/{quote(tag, safe='')}/{quote(rel, safe='/')}"})
     platforms = {}

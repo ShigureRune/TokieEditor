@@ -95,15 +95,58 @@ function atPoint(row,point){
  }
  return c.map(v=>v/255*a*gain);
 }
-function objectLight(rows,id,point){
- let out=[0,0,0];for(const row of rows.slice(0,16)){if(!affects(row.item,id))continue;const v=atPoint(row,point);out=out.map((a,i)=>1-(1-a)*(1-v[i]));}return out;
+// Match the existing lower-layer effect rule: higher layer number acts on lower numbers.
+function appliesToLayer(sourceLayer,targetLayer){
+ return Number.isInteger(sourceLayer)&&Number.isInteger(targetLayer)&&sourceLayer>targetLayer;
+}
+function scopedRows(rows,targetLayer){
+ return rows.filter(row=>appliesToLayer(row.layer,targetLayer));
+}
+function affectsRow(row,id,targetLayer){
+ if(targetLayer!==undefined&&!appliesToLayer(row.layer,targetLayer))return false;
+ return row.item.props.targetMode==="scene"?targetLayer!==undefined:affects(row.item,id);
+}
+function objectLight(rows,id,point,targetLayer){
+ let out=[0,0,0];for(const row of rows.slice(0,16)){
+  if(!affectsRow(row,id,targetLayer))continue;
+  // Legacy screen mode is now sampled at the item's center on the light plane.
+  // It cannot tint an unrelated foreground item or the empty background.
+  const v=atPoint(row,row.item.props.targetMode==="scene"?{...point,z:row.item.props.z||0}:point);
+  out=out.map((a,i)=>1-(1-a)*(1-v[i]));
+ }return out;
+}
+// Model lights use the same center-sampled coverage as planar items.
+ // Direction is converted from the existing light Y-down convention to world Y-up.
+function modelLights(rows,id,point,targetLayer){
+ const out=[];
+ for(const row of rows.slice(0,16)){
+  if(!affectsRow(row,id,targetLayer))continue;
+  const p=row.item.props,type=row.item.lightType;
+  const rgb=atPoint(row,p.targetMode==="scene"?{...point,z:p.z||0}:point),gain=Math.max(...rgb);
+  if(gain<=1e-6)continue;
+  const color=rgb.map(n=>n/gain);
+  let direction=null;
+  if(type==="directional"){
+   const d=direction3(p);direction=[-d[0],d[1],-d[2]];
+  }else if(type==="point"||type==="spot"||type==="area"){
+   const d=[p.x-point.x,point.y-p.y,p.z-point.z],len=Math.hypot(...d);
+   if(len>1e-6)direction=d.map(n=>n/len||0);
+  }
+  // Ambient and mirror-ball samples, or a coincident source, are uniform fill.
+  const d=direction3(p);
+  out.push({color,gain,direction,type,position:[p.x??0,(-(p.y??0)||0),p.z??0],
+   range:p.range??0,decay:p.falloff??2,sourceGain:strength(p.intensity),
+   cone:type==="spot"?p.angle*radians/2:0,penumbra:type==="spot"?p.softness/100:0,
+   aim:type==="spot"?[d[0],-d[1],d[2]]:null});
+ }
+ return out;
 }
 // Pick a single dominant shadow-casting light for a bounded silhouette approximation.
-function shadowFor(rows,id,point){
+function shadowFor(rows,id,point,targetLayer){
  let best=null;
  for(const row of rows.slice(0,16)){
   const p=row.item.props,type=row.item.lightType;
-  if(!p.shadows||!p.enabled||!affects(row.item,id)||!["point","spot","directional","area"].includes(type))continue;
+  if(!p.shadows||!p.enabled||p.targetMode==="scene"||!affectsRow(row,id,targetLayer)||!["point","spot","directional","area"].includes(type))continue;
   const alpha=Math.max(...atPoint(row,point))*p.shadowStrength/100;
   if(alpha<=1e-6||best&&alpha<=best.alpha)continue;
   const d=type==="directional"?direction3(p):[point.x-p.x,point.y-p.y,point.z-p.z];
@@ -117,6 +160,36 @@ function localShadow(shadow,rotation,scale){
  const r=rotation*radians,k=Math.max(.01,scale/100),c=Math.cos(r),s=Math.sin(r);
  return {x:(shadow.x*c+shadow.y*s)/k,y:(-shadow.x*s+shadow.y*c)/k,blur:shadow.blur/k,alpha:shadow.alpha};
 }
-return Object.freeze({draw,drawOne,strength,axis,direction3,affects,atPoint,objectLight,shadowFor,localShadow});
+// Sample the transformed plane in legacy Y-down world coordinates.
+function surfacePoint(p,u,v){
+ const rx=(p.rx||0)*radians,ry=(p.ry||0)*radians,rz=(p.rz||0)*radians;
+ const x=(u-(p.ax??.5))*p.width*p.scale,y=(v-(p.ay??.5))*p.height*p.scale;
+ const y1=y*Math.cos(rx),z1=y*Math.sin(rx),x2=x*Math.cos(ry)+z1*Math.sin(ry),z2=-x*Math.sin(ry)+z1*Math.cos(ry);
+ return {x:p.x+x2*Math.cos(rz)-y1*Math.sin(rz),y:p.y+x2*Math.sin(rz)+y1*Math.cos(rz),z:p.z+z2};
+}
+function spatialExposure(rows,id,point,layer){
+ let out=[0,0,0];
+ for(const row of rows.slice(0,16)){
+  if(!affectsRow(row,id,layer))continue;
+  const v=atPoint(row,point);out=out.map((a,i)=>1-(1-a)*(1-v[i]));
+ }
+ return out.map(v=>1+v);
+}
+function exposureMap(rows,id,pose,layer,w,h){
+ const data=new Uint8ClampedArray(w*h*4);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const gains=spatialExposure(rows,id,surfacePoint(pose,(x+.5)/w,(y+.5)/h),layer),i=(y*w+x)*4;
+  for(let k=0;k<3;k++)data[i+k]=Math.round(gains[k]*127.5);
+  data[i+3]=255;
+ }
+ return data;
+}
+function emitterProjection(point,view,width,height){
+ const {near=1,far=10000}=view;
+ if(point.distance<near||point.distance>far)return null;
+ const k=view.zoom/100*(view.projection==="perspective"?height/(2*Math.tan(view.fov*radians/2))/point.distance:1);
+ return {x:width/2+point.x*k,y:height/2+point.y*k,scale:k};
+}
+return Object.freeze({draw,drawOne,strength,axis,direction3,affects,affectsRow,appliesToLayer,scopedRows,atPoint,objectLight,modelLights,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;

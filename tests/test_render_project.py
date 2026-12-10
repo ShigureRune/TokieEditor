@@ -65,4 +65,20 @@ class RenderTests(unittest.TestCase):
             self.assertLess(centroid(raw[:frame]),70)
             self.assertGreater(centroid(raw[-frame:]),90)
 
+    def test_y_up_file_coordinates_decode_without_mutation(self):
+        with tempfile.TemporaryDirectory() as t:
+            d=Path(t);doc=self.fixture(d)
+            doc["initialProjection"]="orthographic"
+            doc["items"].append({"id":3,"kind":"text","asset":None,"start":0,"length":1,"layer":1,"text":"test","props":{"y":20,"rotation":30},"animation":{"y":{"easing":"segments","start":10,"segments":[{"end":1,"value":30}]}},"effects":{}})
+            tagged=json.loads(json.dumps(doc))
+            tagged["planarCoordinates"]="y-up"
+            item=tagged["items"][1]
+            item["props"].update(y=-20,rotation=-30)
+            item["animation"]["y"]={"easing":"segments","start":-10,"segments":[{"end":1,"value":-30}]}
+            before=json.dumps(tagged)
+            self.assertEqual(r.decode_planar_project(tagged),doc)
+            self.assertEqual(r.load_project(tagged,d),r.load_project(doc,d))
+            self.assertEqual(json.dumps(tagged),before)
+            with self.assertRaises(ValueError):r.decode_planar_project({**tagged,"planarCoordinates":"invalid"})
+
 if __name__=="__main__":unittest.main()

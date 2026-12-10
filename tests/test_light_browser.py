@@ -74,10 +74,372 @@ class LightBrowserTests(unittest.TestCase):
                 document=json.loads(glb[20:20+json_length].decode("utf-8").rstrip("\0"))
                 self.assertIn("KHR_materials_transmission",document["extensionsUsed"])
                 material=document["materials"][0]["extensions"]
-                self.assertAlmostEqual(material["KHR_materials_transmission"]["transmissionFactor"],.96,places=2)
+                self.assertAlmostEqual(material["KHR_materials_transmission"]["transmissionFactor"],1.0,places=2)
                 self.assertAlmostEqual(material.get("KHR_materials_ior",{}).get("ior",1.5),1.5,places=2)
             finally:
                 chromium.close()
+
+    def test_offline_frame_waits_for_three_plane_without_model(self):
+        if not find_spec("playwright"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                self.fail("Chromium integration test dependencies are required")
+            self.skipTest("optional Playwright integration test")
+        from io import BytesIO
+        from PIL import Image
+        from playwright.sync_api import sync_playwright
+
+        image = BytesIO()
+        Image.new("RGB", (64, 64), (37, 108, 192)).save(image, format="PNG")
+        doc = dict(schema="tokie-project/1", name="Three frame", width=64, height=64,
+                   fps=4, layerCount=3, position=0, initialProjection="orthographic",
+                   assets=[dict(id=1, kind="image", name="tile.png", duration=1)],
+                   items=[dict(id=2, kind="image", asset=1, text="Tile", name="Tile",
+                               start=.25, length=1.75, offset=0, layer=0, fadeIn=0, fadeOut=0,
+                               props={"visible": True}, animation={}, effects={})])
+        camera = dict(projection="orthographic", x=0, y=0, z=2000,
+                      rotationX=0, rotationY=0, rotationZ=0, zoom=100, fov=45)
+        keys = [
+            dict(time=0, frame=camera, ease="linear"),
+            dict(time=.125, frame={**camera, "x": 16}, ease="linear"),
+        ]
+        for item_id, start, settings in [(3, .5, {"near": 2100}), (4, .75, {"far": 1900}),
+                                         (5, .25, {"keys": keys}), (6, 0, {})]:
+            doc["items"].append(dict(id=item_id, kind="camera", asset=None,
+                                     text="Camera", name="Camera", start=start, length=.25,
+                                     offset=0, layer=2, fadeIn=0, fadeOut=0,
+                                     props={"visible": True}, animation={}, effects={},
+                                     cameraItem={**camera, **settings}))
+        doc["items"].append(dict(id=7, kind="light", asset=None, text="Light", name="Light",
+                                 start=0, length=.5, offset=0, layer=1, fadeIn=0, fadeOut=0,
+                                 props={"visible": True}, animation={}, effects={},
+                                 light={"lightType": "point", "props": {
+                                     "color": "#00ff00", "intensity": 500, "z": -10,
+                                     "targetMode": "selected", "targetIds": "999",
+                                 }}))
+        doc["items"].append(dict(id=8, kind="light", asset=None, text="Exposure", name="Exposure",
+                                 start=1, length=.25, offset=0, layer=1, fadeIn=0, fadeOut=0,
+                                 props={"visible": True}, animation={}, effects={},
+                                 light={"lightType": "point", "props": {
+                                     "color": "#ff0000", "intensity": 1000, "z": 4, "range": 24,
+                                     "targetMode": "selected", "targetIds": "2", "emitterVisible": False,
+                                 }}))
+        doc["items"].append({**doc["items"][0], "id": 9, "layer": 2, "start": 1,
+                             "length": .25, "props": {"visible": True, "x": 8, "z": 1, "scale": 10}})
+        exposure_item = doc["items"][-2]
+        for item_id, time, light_type, extra in [
+            (10, 1.25, "spot", {"z": 12, "range": 50, "rotationX": -90, "angle": 40,
+                                "emitterVisible": False}),
+            (11, 1.50, "directional", {"rotationX": -90}),
+            (12, 1.75, "area", {"z": 4, "range": 24, "width": 8, "height": 8,
+                                "emitterVisible": False}),
+        ]:
+            doc["items"].append({**exposure_item, "id": item_id, "start": time, "light": {
+                "lightType": light_type, "props": {
+                    "color": "#ff0000", "intensity": 1000, "targetMode": "selected",
+                    "targetIds": "2", **extra
+                }
+            }})
+
+        def route_static(route):
+            if not route.request.url.startswith(browser.ORIGIN + "/"):
+                route.abort()
+                return
+            relative = route.request.url[len(browser.ORIGIN):].split("?", 1)[0]
+            if relative == "/__render_media/1":
+                route.fulfill(body=image.getvalue(), content_type="image/png")
+            elif path := browser.local_static(relative):
+                route.fulfill(path=str(path))
+            else:
+                route.abort()
+
+        with sync_playwright() as pw:
+            instance = pw.chromium.launch(args=["--enable-unsafe-swiftshader"])
+            try:
+                page = instance.new_page(viewport={"width": 64, "height": 64}, service_workers="block")
+                page.route("**/*", route_static)
+                page.goto(browser.ORIGIN + "/?offlineRender=1")
+                page.evaluate("doc => TokieOfflineFrames.init(doc, 64, 64)", doc)
+                page.evaluate("TokieOfflineFrames.frameAt(0.25)")
+                self.assertEqual(page.locator("#tlImage").evaluate("el => el.style.visibility"), "hidden")
+                rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
+                self.assertEqual(rgb.getpixel((32, 32)), (37, 108, 192))
+                self.assertEqual(rgb.getpixel((56, 32)), (37, 108, 192))
+                page.evaluate("TokieOfflineFrames.frameAt(0.375)")
+                rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
+                self.assertEqual(rgb.getpixel((56, 32)), (0, 0, 0))
+                self.assertEqual(rgb.getpixel((32, 32)), (37, 108, 192))
+                for time in (.5, .75):
+                    page.evaluate("time => TokieOfflineFrames.frameAt(time)", time)
+                    self.assertEqual(page.locator("#tlImage").evaluate("el => el.style.visibility"), "hidden")
+                    rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
+                    self.assertEqual(rgb.getpixel((32, 32)), (0, 0, 0))
+                page.evaluate("TokieOfflineFrames.frameAt(1)")
+                self.assertEqual(page.locator("#cameraStage img").evaluate_all(
+                    "images => images.map(el => el.style.visibility)"), ["hidden", "hidden"])
+                rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
+                r, g, b = rgb.getpixel((32, 32))
+                self.assertGreater(r, 44)
+                self.assertEqual((g, b), (108, 192))
+                self.assertEqual(rgb.getpixel((40, 32)), (37, 108, 192))
+                self.assertEqual(rgb.getpixel((2, 32)), (37, 108, 192))
+                for time in (1.25, 1.5, 1.75):
+                    page.evaluate("time => TokieOfflineFrames.frameAt(time)", time)
+                    self.assertEqual(page.locator("#tlImage").evaluate("el => el.style.visibility"), "hidden")
+                    rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
+                    r, g, b = rgb.getpixel((32, 32))
+                    self.assertGreater(r, 44)
+                    self.assertEqual((g, b), (108, 192))
+                    if time != 1.5:
+                        self.assertEqual(rgb.getpixel((2, 32)), (37, 108, 192))
+                page.evaluate("TokieOfflineFrames.frameAt(0)")
+                rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
+                r, g, b = rgb.getpixel((32, 32))
+                self.assertGreater(g, 150)
+                self.assertEqual((r, b), (0, 0))
+                self.assertEqual(page.locator('#cameraStage canvas:not([hidden])').count(), 1)
+                page.set_viewport_size({"width": 1280, "height": 800})
+                page.evaluate("TokieOfflineFrames.frameAt(0.25)")
+                page.locator('.tlclip.camera[data-id="5"]').focus()
+                x_input = page.locator('[data-camera-item-field="x"]')
+                x_input.fill("12")
+                x_input.press("Tab")
+                rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
+                self.assertEqual(rgb.getpixel((56, 32)), (0, 0, 0))
+                page.locator("#wsUndo").click()
+                page.evaluate("TokieOfflineFrames.frameAt(0.25)")
+                rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
+                self.assertEqual(rgb.getpixel((56, 32)), (37, 108, 192))
+            finally:
+                instance.close()
+
+    def test_three_timeline_surface_pixels_and_context_recovery(self):
+        if not find_spec("playwright"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright integration test")
+        from playwright.sync_api import sync_playwright
+        if not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                self.fail("FFmpeg is required for the video fixture")
+            self.skipTest("optional FFmpeg video fixture")
+        video_fixture = subprocess.check_output([
+            "ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=0x4466AA:s=16x16:r=4:d=1",
+            "-c:v", "libvpx", "-threads", "1", "-f", "webm", "-"
+        ])
+
+        def route_static(route):
+            prefix = "http://tokie.test/TokieEditor/"
+            if not route.request.url.startswith(prefix):
+                route.abort()
+                return
+            if route.request.url == prefix + "fixture.webm":
+                route.fulfill(body=video_fixture, content_type="video/webm")
+                return
+            path = browser.local_static(route.request.url[len(prefix):].split("?", 1)[0])
+            if path is None:
+                route.abort()
+                return
+            route.fulfill(path=str(path))
+
+        with sync_playwright() as pw:
+            instance = pw.chromium.launch(args=["--enable-unsafe-swiftshader"])
+            try:
+                page = instance.new_page(service_workers="block")
+                page.route("**/*", route_static)
+                page.goto("http://tokie.test/TokieEditor/")
+                page.evaluate("""async () => {
+                    const T = await import("three");
+                    if (T.REVISION !== "170") throw Error("Unexpected Three.js revision");
+                    await Promise.all([
+                        import("three/addons/controls/OrbitControls.js"),
+                        import("three/addons/loaders/GLTFLoader.js"),
+                        import("three/addons/exporters/GLTFExporter.js")
+                    ]);
+                    const source = document.createElement("canvas");
+                    source.width = source.height = 64;
+                    const ctx = source.getContext("2d");
+                    ctx.fillStyle = "rgb(17, 128, 221)";
+                    ctx.fillRect(16, 16, 32, 32);
+                    const host = document.createElement("div");
+                    document.body.append(host);
+                    let gl, loseContext;
+                    const create = TokieRendererCore.create;
+                    TokieRendererCore.create = (...args) => {
+                        const surface = create(...args);
+                        gl = surface.canvas.getContext("webgl2");
+                        loseContext = gl.getExtension("WEBGL_lose_context");
+                        return surface;
+                    };
+                    const row = {id: 1, kind: "canvas", source, sourceSize: [64, 64],
+                        sourceRevision: 1, pose: {x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0, scale: 1},
+                        rig: TokieCamera.defaultItem(), order: 1, opacity: 1};
+                    const exposure = [{
+                        x: 0, y: 0, z: 0, range: 0, color: "#ff0000",
+                        gain: 1, falloff: 1, direction: [0, 0, 0], shape: [0, 0, 0]
+                    }];
+                    let error, rows = [row];
+                    const timeline = TokieModelPreview.timelineRenderer({
+                        host, onChange: () => {}, onError: (_, e) => {error = e;}
+                    });
+                    window.surfaceTest = {
+                        draw() {
+                            const drawn = timeline.draw(rows, 64, 64);
+                            if (error) throw error;
+                            return rows.every(item => drawn.has(item.id));
+                        },
+                        pixel(x, y) {
+                            const rgba = new Uint8Array(4);
+                            gl.readPixels(x, y, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+                            return [...rgba];
+                        },
+                        split() {
+                            rows = [row, {...row, id: 2, order: 2, opacity: 0.5}];
+                        },
+                        lightCanvas(enabled) {
+                            rows = [{...row, exposure: enabled ? exposure : []}];
+                        },
+                        mirrorBall() {
+                            const mirror = {...exposure[0], z:30, range:150, direction:[1,0,1],
+                                shape:[4,64,512]};
+                            rows = [{...row, exposure:[mirror]}];
+                        },
+                        async video() {
+                            const video = document.createElement("video");
+                            const file = await (await fetch("fixture.webm")).blob();
+                            const url = URL.createObjectURL(file);
+                            video.muted = true;
+                            await new Promise((resolve, reject) => {
+                                video.onloadeddata = resolve;
+                                video.onerror = () => reject(Error("Video fixture failed to decode"));
+                                video.src = url;
+                            });
+                            rows = [{...row, kind: "video", id: 5, video, url, videoSize: "16x16"}];
+                        },
+                        lightVideo() {
+                            rows = [{...rows[0], exposure}];
+                        },
+                        pbrVideo(mode) {
+                            const angle = mode === "side" ? Math.PI / 5 : 0;
+                            const pbr = {color:"#ffffff",roughness:22,metallic:0,
+                                reflectivity:100,emissionColor:"#000000",emission:0,
+                                receiveLight:true};
+                            const white = {x:0,y:0,z:30,range:150,color:"#ffffff",
+                                gain:1,falloff:1,direction:[0,0,0],shape:[0,0,0]};
+                            rows = [{...rows[0],pbr,exposure:mode==="off"?[]:[white],
+                                rig:{...row.rig,x:2000*Math.sin(angle),z:2000*Math.cos(angle),
+                                     rotationY:angle*180/Math.PI}}];
+                        },
+                        snapshots() {
+                            return [...host.children].filter(canvas => !canvas.hidden).map(canvas =>
+                                [...canvas.getContext("2d").getImageData(32, 32, 1, 1).data]);
+                        },
+                        async depth() {
+                            async function image(id, order, z, color) {
+                                const canvas = document.createElement("canvas");
+                                canvas.width = canvas.height = 8;
+                                const ctx = canvas.getContext("2d");
+                                ctx.fillStyle = color;
+                                ctx.fillRect(0, 0, 8, 8);
+                                const file = await new Promise(resolve => canvas.toBlob(resolve));
+                                return {...row, id, order, kind: "image", file,
+                                    url: URL.createObjectURL(file), pose: {...row.pose, z}};
+                            }
+                            rows = await Promise.all([
+                                image(3, 1, 20, "#ff0000"),
+                                image(4, 2, 0, "#0000ff")
+                            ]);
+                        },
+                        lose() {
+                            return new Promise(resolve => {
+                                gl.canvas.addEventListener("webglcontextlost", resolve, {once: true});
+                                loseContext.loseContext();
+                            });
+                        },
+                        restore() {loseContext.restoreContext();},
+                        clear() {timeline.clear(); return host.childElementCount;}
+                    };
+                    surfaceTest.draw();
+                }""")
+                page.wait_for_function("surfaceTest.draw()")
+                self.assertEqual(page.evaluate("surfaceTest.pixel(32, 32)"), [17, 128, 221, 255])
+                self.assertEqual(page.evaluate("surfaceTest.pixel(1, 1)"), [0, 0, 0, 0])
+                page.evaluate("surfaceTest.lightCanvas(true)")
+                page.wait_for_function("surfaceTest.draw()")
+                r, g, b, a = page.evaluate("surfaceTest.pixel(32, 32)")
+                self.assertGreater(r, 17)
+                self.assertEqual((g, b, a), (128, 221, 255))
+                self.assertEqual(page.evaluate("surfaceTest.pixel(1, 1)"), [0, 0, 0, 0])
+                page.evaluate("surfaceTest.mirrorBall()")
+                page.wait_for_function("surfaceTest.draw()")
+                mirror = page.evaluate("surfaceTest.pixel(32, 32)")
+                self.assertGreater(mirror[0], 17)
+                self.assertEqual(mirror[1:], [128, 221, 255])
+                page.evaluate("surfaceTest.lightCanvas(false)")
+                page.wait_for_function("surfaceTest.draw()")
+                page.evaluate("surfaceTest.lose()")
+                page.wait_for_function("!surfaceTest.draw()")
+                page.evaluate("surfaceTest.restore()")
+                page.wait_for_function("surfaceTest.draw()")
+                self.assertEqual(page.evaluate("surfaceTest.pixel(32, 32)"), [17, 128, 221, 255])
+                page.evaluate("surfaceTest.split()")
+                page.wait_for_function("surfaceTest.draw()")
+                self.assertEqual(page.evaluate("surfaceTest.snapshots()"), [[17, 128, 221, 255]] * 2)
+                page.evaluate("surfaceTest.depth()")
+                page.wait_for_function("surfaceTest.draw()")
+                # The nearer red plane wins even though blue is on a higher timeline layer.
+                self.assertEqual(page.evaluate("surfaceTest.pixel(32, 32)"), [255, 0, 0, 255])
+                page.evaluate("surfaceTest.video()")
+                page.wait_for_function("surfaceTest.draw()")
+                unlit = page.evaluate("surfaceTest.pixel(32, 32)")
+                self.assertGreater(unlit[2], 130)
+                page.evaluate("surfaceTest.lightVideo()")
+                page.wait_for_function("surfaceTest.draw()")
+                lit = page.evaluate("surfaceTest.pixel(32, 32)")
+                self.assertGreater(lit[0], unlit[0] + 15)
+                self.assertEqual(lit[1:], unlit[1:])
+                page.evaluate('surfaceTest.pbrVideo("off")')
+                page.wait_for_function("surfaceTest.draw()")
+                pbr_off = page.evaluate("surfaceTest.pixel(32, 32)")
+                self.assertTrue(all(abs(a-b)<=2 for a,b in zip(pbr_off,unlit)), (pbr_off,unlit))
+                page.evaluate('surfaceTest.pbrVideo("front")')
+                page.wait_for_function("surfaceTest.draw()")
+                front = page.evaluate("surfaceTest.pixel(32, 32)")
+                page.evaluate('surfaceTest.pbrVideo("side")')
+                page.wait_for_function("surfaceTest.draw()")
+                side = page.evaluate("surfaceTest.pixel(32, 32)")
+                self.assertGreater(front[0],side[0]+5,(front,side))
+                self.assertEqual((front[3],side[3]),(255,255))
+                self.assertEqual(page.evaluate("surfaceTest.clear()"), 0)
+            finally:
+                instance.close()
+
+    def test_mobile_timeline_clip_width_matches_time(self):
+        if not find_spec("playwright"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright integration test")
+        import re
+        from playwright.sync_api import sync_playwright
+        root=Path(__file__).resolve().parent.parent
+        html=(root/"index.html").read_text(encoding="utf-8")
+        css="\n".join(re.findall(r"<style[^>]*>([\s\S]*?)</style>",html))
+        css+="\n"+(root/"ui/workspace.css").read_text(encoding="utf-8")
+        css+="\n"+(root/"ui/mobile.css").read_text(encoding="utf-8")
+        with sync_playwright() as pw:
+            instance=pw.chromium.launch(headless=True,args=["--no-sandbox"])
+            try:
+                page=instance.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
+                page.set_content('<meta name="viewport" content="width=device-width, initial-scale=1"><style>'+css+'</style><div id="lane" style="position:relative;width:300px;height:48px"><div id="first" class="tlclip audio mobileTrim selected" style="left:0;width:6px"><span class="wsClipLabel"><span class="wsClipName">short clip</span></span><span class="tlhandle left"></span><span class="tlhandle right"></span></div><div id="second" class="tlclip video" style="left:6px;width:20px">next</div></div>')
+                page.evaluate("document.body.className='wsPortrait';document.documentElement.className='wsPortraitRoot'")
+                for mode in ("scroll","edit","multi"):
+                    page.evaluate("(mode)=>document.body.dataset.mobileMode=mode",mode)
+                    for width in (0.5,2,6,12,40):
+                        page.evaluate("(w)=>{document.querySelector('#first').style.width=w+'px';document.querySelector('#second').style.left=w+'px'}",width)
+                        boxes=page.evaluate("()=>{const a=document.querySelector('#first').getBoundingClientRect(),b=document.querySelector('#second').getBoundingClientRect();return [a.width,a.right,b.left]}")
+                        self.assertLessEqual(abs(boxes[0]-width),0.1,(mode,width,boxes))
+                        self.assertLessEqual(boxes[1],boxes[2]+0.1,(mode,width,boxes))
+            finally:
+                instance.close()
 
     def test_light_material_pixel_and_export(self):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):
@@ -89,19 +451,23 @@ class LightBrowserTests(unittest.TestCase):
             root=Path(tmp)
             img=Image.new("RGBA",(160,90),(0,0,0,0))
             ImageDraw.Draw(img).rectangle((65,35,94,54),fill=(48,48,48,255))
+            # Opaque black must not become a white/colored veil under fallback lighting.
+            ImageDraw.Draw(img).rectangle((77,39,83,43),fill=(0,0,0,255))
             img.save(root/"tile.png")
             def clip(i,kind,start,length,layer,props,**extra):
                 return dict(id=i,kind=kind,text=kind,name=kind,asset=1 if kind=="image" else None,
                     start=start,length=length,layer=layer,offset=0,fadeIn=0,fadeOut=0,
                     props=props,animation={},effects={},**extra)
             doc={"schema":"tokie-project/1","name":"Light smoke","width":160,"height":90,"fps":4,
-                "layerCount":4,"position":0,"assets":[{"id":1,"kind":"image","name":"tile.png","duration":1.5}],
+                "layerCount":5,"position":0,"assets":[{"id":1,"kind":"image","name":"tile.png","duration":1.5}],
                 "items":[
                     clip(2,"image",0,1.5,0,{"x":-42,"visible":True}),
                     clip(3,"image",0,1.5,1,{"visible":True},material={"castShadow":True,"reflectionStrength":40,"reflectionFade":100}),
                     clip(4,"light",.25,.75,2,{"visible":True},light={"lightType":"ambient",
                         "props":{"targetMode":"selected","targetIds":"3","color":"#ff0000","intensity":0},
                         "keys":[{"field":"intensity","time":.25,"value":500,"ease":"linear"}]}),
+                    clip(6,"image",0,1.5,3,{"x":0,"y":-25,"visible":True}),
+                    clip(7,"image",0,1.5,4,{"x":0,"y":25,"visible":True}),
                     clip(5,"light",1,.5,3,{"visible":True},light={"lightType":"point",
                         "props":{"targetMode":"scene","x":0,"y":0,"range":160,"intensity":100,"color":"#0000ff"}})
                 ]}
@@ -120,16 +486,255 @@ class LightBrowserTests(unittest.TestCase):
             target=rgb(2,80,45)
             other=rgb(2,38,45)
             self.assertGreater(baseline[0],25)
-            self.assertGreater(target[0],baseline[0]+35)
+            self.assertGreater(target[0],baseline[0]+15)
+            self.assertLess(max(rgb(2,80,41)),8)
             self.assertLess(abs(target[1]-baseline[1]),8)
             self.assertTrue(all(abs(a-b)<8 for a,b in zip(other,rgb(0,38,45))))
             self.assertTrue(all(abs(a-b)<8 for a,b in zip(rgb(3,80,45),target)))
-            self.assertGreater(rgb(4,80,45)[2],baseline[2]+20)
+            self.assertGreater(rgb(4,80,45)[2],baseline[2]+10)
+            self.assertLess(max(rgb(4,80,41)),8)
+            self.assertLess(max(rgb(4,38,41)),8)
             self.assertLess(abs(rgb(4,80,45)[0]-baseline[0]),8)
+            for y in (20,70):
+                self.assertGreater(rgb(0,80,y)[0],25)
+                self.assertTrue(all(abs(a-b)<8 for a,b in zip(rgb(4,80,y),rgb(0,80,y))))
             # Exercise final mux/codec path, not just the intermediate lossless frames.
             output=root/"light.mp4"
             browser.render(doc,root,output,fps=4)
             self.assertGreater(output.stat().st_size,0)
             self.assertEqual(doc,original)
 
+    def test_camera_item_scoped_projection(self):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        from PIL import Image,ImageDraw
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            img=Image.new("RGBA",(160,90),(0,0,0,0))
+            ImageDraw.Draw(img).rectangle((74,39,85,50),fill=(240,240,240,255))
+            img.save(root/"tile.png")
+            def clip(i,kind,layer,x=0,**extra):
+                return dict(id=i,kind=kind,text=kind,name=kind,asset=1 if kind=="image" else None,
+                    start=.25 if kind=="camera" else 0,length=.5 if kind=="camera" else 1,
+                    layer=layer,offset=0,fadeIn=0,fadeOut=0,props={"x":x,"visible":True},
+                    animation={},effects={},**extra)
+            doc={"schema":"tokie-project/1","name":"Camera smoke","width":160,"height":90,"fps":4,
+                "layerCount":3,"position":0,"assets":[{"id":1,"kind":"image","name":"tile.png","duration":1}],
+                "items":[clip(2,"image",0,-40),clip(3,"image",1,0),clip(4,"image",2,40),
+                    clip(5,"camera",1,cameraItem={"projection":"orthographic","x":20,"y":10,"z":2000,
+                        "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45})]}
+            project=browser.audio_project(doc,root,root,4)
+            path=browser.capture(doc,browser.media_paths(doc,root),project,root)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-f","rawvideo","-pix_fmt","rgb24","-"])
+            def red(frame,x,y):
+                return raw[(frame*160*90+y*160+x)*3]
+            self.assertGreater(red(0,40,45),180)
+            self.assertGreater(red(1,20,55),180)
+            self.assertLess(red(1,40,45),80)
+            self.assertGreater(red(2,20,55),180)
+            self.assertGreater(red(3,40,45),180)
+            for frame in range(4):
+                self.assertGreater(red(frame,80,45),180)
+                self.assertGreater(red(frame,120,45),180)
+
+    def test_camera_projection_switch_and_z_scale(self):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        from PIL import Image,ImageDraw
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            img=Image.new("RGBA",(160,90),(0,0,0,0))
+            ImageDraw.Draw(img).rectangle((70,35,89,54),fill=(240,240,240,255))
+            img.save(root/"tile.png")
+
+            def item(i,kind,layer,start,length,props,**extra):
+                return dict(id=i,kind=kind,text=kind,name=kind,
+                    asset=1 if kind=="image" else None,start=start,length=length,
+                    layer=layer,offset=0,fadeIn=0,fadeOut=0,
+                    props={"visible":True,**props},animation={},effects={},**extra)
+
+            rig=dict(x=0,y=0,z=200,rotationX=0,rotationY=0,rotationZ=0,
+                zoom=100,fov=45)
+            doc={"schema":"tokie-project/1","name":"Projection smoke",
+                "width":160,"height":90,"fps":4,"layerCount":3,"position":0,
+                "assets":[{"id":1,"kind":"image","name":"tile.png","duration":.75}],
+                "items":[
+                    item(2,"image",0,0,.75,{"x":-40,"z":0}),
+                    item(3,"image",1,0,.75,{"x":40,"z":100}),
+                    item(4,"camera",2,0,.25,{},cameraItem={**rig,"projection":"orthographic"}),
+                    item(5,"camera",2,.25,.25,{},cameraItem={**rig,"projection":"perspective"}),
+                    item(6,"camera",2,.5,.25,{},cameraItem={**rig,"projection":"orthographic"})
+                ]}
+            original=copy.deepcopy(doc)
+            project=browser.audio_project(doc,root,root,4)
+            path=browser.capture(doc,browser.media_paths(doc,root),project,root)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),
+                "-f","rawvideo","-pix_fmt","rgb24","-"])
+            frame_size=160*90*3
+            self.assertEqual(len(raw),3*frame_size)
+
+            def bounds(frame,left,right):
+                points=[(x,y) for y in range(90) for x in range(left,right)
+                    if raw[frame*frame_size+(y*160+x)*3]>160]
+                self.assertTrue(points,"projected tile must remain visible")
+                xs,ys=zip(*points)
+                return min(xs),min(ys),max(xs),max(ys)
+
+            def size(b):
+                return b[2]-b[0]+1,b[3]-b[1]+1
+
+            ortho=[bounds(0,0,80),bounds(0,80,160)]
+            perspective=[bounds(1,0,80),bounds(1,80,160)]
+            restored=[bounds(2,0,80),bounds(2,80,160)]
+            for b in ortho:
+                for dimension in size(b):
+                    self.assertLessEqual(abs(dimension-20),2)
+            for a,b in zip(ortho,restored):
+                self.assertTrue(all(abs(x-y)<=1 for x,y in zip(a,b)))
+            # At 45 degrees vertical FOV the focal length is about 109 px.
+            # The tiles lie 200 and 100 units from the perspective camera.
+            for dimension in size(perspective[0]):
+                self.assertLessEqual(abs(dimension-11),2)
+            for dimension in size(perspective[1]):
+                self.assertLessEqual(abs(dimension-22),2)
+            self.assertEqual(doc,original)
+
+    def test_fixed_initial_camera_without_camera_item(self):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        from PIL import Image,ImageDraw
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            img=Image.new("RGBA",(160,90),(0,0,0,0))
+            ImageDraw.Draw(img).rectangle((70,35,89,54),fill=(240,240,240,255))
+            img.save(root/"tile.png")
+            def tile(i,layer,x,z):
+                return dict(id=i,kind="image",text="tile",name="tile",asset=1,
+                    start=0,length=.5,layer=layer,offset=0,fadeIn=0,fadeOut=0,
+                    props={"visible":True,"x":x,"y":10,"z":z},animation={},effects={})
+            doc={"schema":"tokie-project/1","name":"Fixed camera smoke",
+                "initialProjection":"orthographic","planarCoordinates":"y-up","width":160,"height":90,
+                "fps":4,"layerCount":2,"position":0,
+                "assets":[{"id":1,"kind":"image","name":"tile.png","duration":.5}],
+                "items":[tile(2,0,-40,-1000),tile(3,1,40,1000)]}
+            original=copy.deepcopy(doc)
+            project=browser.audio_project(doc,root,root,4)
+            path=browser.capture(doc,browser.media_paths(doc,root),project,root)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),
+                "-f","rawvideo","-pix_fmt","rgb24","-"])
+            self.assertEqual(len(raw),2*160*90*3)
+            for frame in range(2):
+                for cx in (40,120):
+                    points=[(x,y) for y in range(90) for x in range(cx-30,cx+30)
+                        if raw[(frame*160*90+y*160+x)*3]>160]
+                    self.assertTrue(points)
+                    xs,ys=zip(*points)
+                    self.assertLessEqual(abs(max(xs)-min(xs)+1-20),2)
+                    self.assertLessEqual(abs(max(ys)-min(ys)+1-20),2)
+                    self.assertLessEqual(abs((min(xs)+max(xs))/2-cx),1)
+                    self.assertLessEqual(abs((min(ys)+max(ys))/2-34.5),1)
+            self.assertEqual(doc,original)
+
 if __name__=="__main__":unittest.main()
+
+
+class RefractionBrowserTests(unittest.TestCase):
+    def test_transmissive_glb_bends_opaque_timeline_backdrop(self):
+        if not find_spec("playwright"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                self.fail("Chromium refraction test dependencies are required")
+            self.skipTest("optional Playwright integration test")
+        from io import BytesIO
+        from PIL import Image
+        from playwright.sync_api import sync_playwright
+
+        def route_static(route):
+            prefix = "http://tokie.test/TokieEditor/"
+            if not route.request.url.startswith(prefix):
+                route.abort()
+                return
+            path = browser.local_static(route.request.url[len(prefix):].split("?", 1)[0])
+            if path is None:
+                route.abort()
+                return
+            route.fulfill(path=str(path))
+
+        with sync_playwright() as pw:
+            instance = pw.chromium.launch(args=["--enable-unsafe-swiftshader"])
+            try:
+                page = instance.new_page(viewport={"width": 96, "height": 96}, service_workers="block")
+                page.route("**/*", route_static)
+                page.goto("http://tokie.test/TokieEditor/")
+                page.wait_for_function("window.TokieModelPreview && window.TokieRendererCore")
+                setup = page.evaluate("""async () => {
+                    const T = await import("three");
+                    const {GLTFExporter} = await import("three/addons/exporters/GLTFExporter.js");
+                    const gltfScene = new T.Scene();
+                    const glass = new T.Mesh(new T.BoxGeometry(1, 1, 1),
+                        new T.MeshPhysicalMaterial({color:0xffffff,roughness:.04,transmission:1,
+                            ior:1.5,thickness:.65,clearcoat:1,clearcoatRoughness:.04}));
+                    glass.rotation.y = Math.PI / 5;
+                    gltfScene.add(glass);
+                    const bytes = await new GLTFExporter().parseAsync(gltfScene,{binary:true});
+                    const modelFile = new File([bytes],"refractive.glb",{type:"model/gltf-binary"});
+                    const source = document.createElement("canvas");
+                    source.width = source.height = 64;
+                    const ctx = source.getContext("2d");
+                    ctx.fillStyle = "#ff0000";ctx.fillRect(0,0,32,64);
+                    ctx.fillStyle = "#0000ff";ctx.fillRect(32,0,32,64);
+                    const imageBlob = await new Promise(resolve => source.toBlob(resolve,"image/png"));
+                    const imageFile = new File([imageBlob],"backdrop.png",{type:"image/png"});
+                    const rig = TokieCamera.defaultItem();
+                    const pose = {x:0,y:0,z:0,rx:0,ry:0,rz:0,scale:.15};
+                    const rows = [
+                        {id:501,kind:"image",file:imageFile,url:URL.createObjectURL(imageFile),
+                            pose:{...pose,z:-80,scale:4},rig,opacity:1,order:1,lights:[],hasTimelineLights:true},
+                        {id:502,kind:"model",file:modelFile,pose,rig,opacity:1,order:2,lights:[],hasTimelineLights:true}
+                    ];
+                    const host = document.createElement("div");
+                    host.id = "refractionTestHost";
+                    host.style.cssText = "position:fixed;left:0;top:0;width:64px;height:64px;z-index:999999";
+                    document.body.append(host);
+                    const timeline = TokieModelPreview.timelineRenderer({
+                        host,onChange:()=>{},onError:(_,e)=>{throw e;}
+                    });
+                    window.__refractionTest = {timeline,rows,host};
+                    timeline.draw([rows[0]],64,64);
+                    await timeline.settle();
+                    timeline.draw([rows[0]],64,64);
+                    await new Promise(requestAnimationFrame);
+                    return {backdropReady:true};
+                }""")
+                self.assertTrue(setup["backdropReady"])
+                backdrop = Image.open(BytesIO(page.locator("#refractionTestHost").screenshot())).convert("RGB")
+                result = page.evaluate("""async () => {
+                    const {timeline,rows,host} = window.__refractionTest;
+                    timeline.draw(rows,64,64);
+                    await timeline.settle();
+                    const drawn = timeline.draw(rows,64,64);
+                    await new Promise(requestAnimationFrame);
+                    return {drawn:[...drawn],canvasCount:host.querySelectorAll("canvas:not([hidden])").length};
+                }""")
+                self.assertEqual(set(result["drawn"]), {501, 502})
+                self.assertEqual(result["canvasCount"], 1)
+                refracted = Image.open(BytesIO(page.locator("#refractionTestHost").screenshot())).convert("RGB")
+
+                def red_blue_boundary(image):
+                    scores=[]
+                    for x in range(20,45):
+                        red,_,blue=image.getpixel((x,32))
+                        scores.append(blue-red)
+                    return min(range(20,45),key=lambda i:abs(scores[i-20])),scores
+
+                backdrop_edge,backdrop_scores=red_blue_boundary(backdrop)
+                glass_edge,glass_scores=red_blue_boundary(refracted)
+                self.assertGreater(abs(glass_edge-backdrop_edge),1,
+                    f"background edge did not bend: backdrop={backdrop_edge}/{backdrop_scores}, glass={glass_edge}/{glass_scores}")
+            finally:
+                instance.close()

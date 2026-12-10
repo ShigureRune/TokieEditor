@@ -10,7 +10,7 @@ test("zero fade and disabled axis are canonical positive zero",()=>{
  for(const type of Object.keys(c.effectNames)){const v=c.effectPreset(type);for(const key of ["x","y","roll","zoom"])assert.ok(!Object.is(c.effectOffset({...v,x:0,y:0,roll:0,zoom:0},.1)[key],-0));}
  assert.deepEqual(c.effectOffset(c.effectPreset("shake"),0),{x:0,y:0,roll:0,zoom:0});
 });
-test("camera rows are separately rendered, resized and handled by mobile",()=>{
+test("legacy camera rows are rendered only when needed and handled by mobile",()=>{
  const h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");for(const s of ["renderCameraLanes();","resizeCameraLanes();",'t.kind==="cameraButton"','cameraLaneOpen(t.cameraKind,t.index)','list.dispatchEvent(new Event("change"))',"cameraEffects.map(v=>v.start+v.duration+10)"])assert.ok(h.includes(s),s);
- const src=h.slice(h.indexOf("function renderCameraLanes(){"),h.indexOf("// Zoom only changes geometry"));assert.ok(!src.includes("lanes.push"));assert.ok(!src.includes("clips.push"));assert.ok(src.includes("if(ymDocument||presetEdit)return"));
+ const src=h.slice(h.indexOf("function renderCameraLanes(){"),h.indexOf("// Zoom only changes geometry"));assert.ok(!src.includes("lanes.push"));assert.ok(!src.includes("clips.push"));assert.ok(src.includes("if(ymDocument||presetEdit||(!cameraKeys.length&&!cameraEffects.length))return;"));assert.ok(src.includes('cameraKeys.length?row("key","カメラ"):null'));assert.ok(src.includes("Math.max(0,...placements.map(p=>p.lane+1))"));
 });

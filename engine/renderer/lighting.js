@@ -1,0 +1,175 @@
+/* Depth-tested, camera-facing emissive geometry for positional light sources. */
+(function (root) {
+  "use strict";
+
+  function emitterTexture(THREE) {
+    const size = 64;
+    const data = new Uint8Array(size * size * 4);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const radius = 2 * Math.hypot(x + 0.5 - size / 2, y + 0.5 - size / 2) / size;
+        const i = (y * size + x) * 4;
+        data.fill(255, i, i + 3);
+        data[i + 3] = Math.round(255 * Math.max(0, 1 - radius) ** 2);
+      }
+    }
+    const texture = new THREE.DataTexture(data, size, size);
+    texture.magFilter = texture.minFilter = THREE.LinearFilter;
+    texture.needsUpdate = true;
+    return texture;
+  }
+
+  function emitter(THREE, texture) {
+    const material = new THREE.SpriteMaterial({
+      map: texture, transparent: true, depthWrite: false, toneMapped: false
+    });
+    return {T: THREE, model: new THREE.Sprite(material), emitter: true, dispose: () => material.dispose()};
+  }
+
+  // Neutral base plus colored exposure in linear RGB. A light never adds white
+  // to the source and cannot alter its alpha or light a pure black channel.
+  function attachPlaneExposure(THREE, material) {
+    const capacity = 16;
+    const count = {value: 0};
+    const sources = Array.from({length: capacity}, () => new THREE.Vector4());
+    const colors = Array.from({length: capacity}, () => new THREE.Color());
+    const directions = Array.from({length: capacity}, () => new THREE.Vector4());
+    const shapes = Array.from({length: capacity}, () => new THREE.Vector4());
+    material.customProgramCacheKey = () => "tokie-plane-exposure-r170";
+    material.onBeforeCompile = shader => {
+      shader.uniforms.tokieLightCount = count;
+      shader.uniforms.tokieLightSources = {value: sources};
+      shader.uniforms.tokieLightColors = {value: colors};
+      shader.uniforms.tokieLightDirections = {value: directions};
+      shader.uniforms.tokieLightShapes = {value: shapes};
+      shader.vertexShader = "varying vec3 tokieWorldPosition;\nvarying vec3 tokieWorldNormal;\n" + shader.vertexShader.replace(
+        "#include <project_vertex>",
+        "tokieWorldPosition = (modelMatrix * vec4(transformed, 1.0)).xyz;\n" +
+        "tokieWorldNormal = normalize(cross(modelMatrix[0].xyz, modelMatrix[1].xyz));\n#include <project_vertex>"
+      );
+      shader.fragmentShader = `
+        varying vec3 tokieWorldPosition;
+        varying vec3 tokieWorldNormal;
+        uniform int tokieLightCount;
+        uniform vec4 tokieLightSources[${capacity}];
+        uniform vec3 tokieLightColors[${capacity}];
+        uniform vec4 tokieLightDirections[${capacity}];
+        uniform vec4 tokieLightShapes[${capacity}];
+      ` + shader.fragmentShader.replace("#include <color_fragment>", `
+        #include <color_fragment>
+        vec3 remaining = vec3(1.0);
+        for (int i = 0; i < ${capacity}; ++i) {
+          if (i >= tokieLightCount) break;
+          vec4 source = tokieLightSources[i];
+          vec4 direction = tokieLightDirections[i];
+          vec4 shape = tokieLightShapes[i];
+          vec3 delta = tokieWorldPosition - source.xyz;
+          float radialDistance = length(delta);
+          if (shape.x == 3.0) {
+            vec2 across = vec2(dot(delta.xy, direction.xy),
+                               dot(delta.xy, vec2(-direction.y, direction.x)));
+            vec2 edge = max(vec2(0.0), abs(across) - shape.yz);
+            radialDistance = length(vec3(edge, delta.z));
+          }
+          float gain = source.w > 0.0
+            ? pow(max(0.0, 1.0 - radialDistance / source.w), direction.w)
+            : 1.0;
+          if (shape.x == 1.0 && radialDistance > 0.000001) {
+            float angle = acos(clamp(dot(delta / radialDistance, direction.xyz), -1.0, 1.0));
+            gain *= shape.z > 0.0
+              ? clamp((1.0 - angle / shape.y) / shape.z, 0.0, 1.0)
+              : step(angle, shape.y);
+          } else if (shape.x == 2.0) {
+            gain *= abs(dot(tokieWorldNormal, direction.xyz));
+          } else if (shape.x == 4.0) {
+            float planeRadius = sqrt(max(0.0, source.w * source.w - delta.z * delta.z));
+            float rotation = atan(direction.y, direction.x);
+            vec3 coverage = vec3(0.0);
+            int totalDots = max(1, int(shape.z));
+            int dots = min(totalDots, 128);
+            for (int dotIndex = 0; dotIndex < 128; ++dotIndex) {
+              if (dotIndex >= dots) break;
+              int dotNumber = dotIndex * totalDots / dots;
+              float q = (float(dotNumber) + 0.5) / float(totalDots);
+              float angle = float(dotNumber) * 2.39996323 + rotation;
+              vec2 center = vec2(cos(angle), sin(angle)) * planeRadius * sqrt(q);
+              float hit = max(0.0, 1.0 - length(delta.xy - center) / max(0.001, shape.y));
+              float dotGain = gain * hit * pow(1.0 - q, max(0.1, direction.w) * 0.5);
+              coverage = 1.0 - (1.0 - coverage) * (1.0 - tokieLightColors[i] * dotGain);
+            }
+            remaining *= 1.0 - coverage;
+            continue;
+          }
+          remaining *= 1.0 - tokieLightColors[i] * gain;
+        }
+        diffuseColor.rgb *= 2.0 - remaining;
+      `);
+    };
+    return rows => {
+      count.value = Math.min(rows.length, capacity);
+      for (let i = 0; i < count.value; i++) {
+        const {x, y, z, range, color, gain, falloff, direction, shape} = rows[i];
+        sources[i].set(x, y, z, range);
+        colors[i].set(color).multiplyScalar(gain);
+        directions[i].set(...direction, falloff);
+        shapes[i].set(...shape, 0);
+      }
+    };
+  }
+
+  // Physical BRDF with an editor-specific neutral base: the video stays visible
+  // without incident lights. Real specular highlights depend on N, L and V.
+  function planePBR(THREE, base) {
+    const material = new THREE.MeshPhysicalMaterial({
+      map: base.map, side: base.side, transparent: base.transparent,
+      alphaTest: base.alphaTest, depthWrite: base.depthWrite, toneMapped: false
+    });
+    material.customProgramCacheKey = () => "tokie-neutral-pbr-r170";
+    material.onBeforeCompile = shader => {
+      shader.fragmentShader = shader.fragmentShader.replace(
+        "#include <emissivemap_fragment>",
+        "#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb;"
+      );
+    };
+    return material;
+  }
+
+  function updatePlanePBR(material, settings) {
+    material.color.set(settings.color);
+    material.roughness = Math.max(0.04, settings.roughness / 100);
+    material.metalness = settings.metallic / 100;
+    material.specularIntensity = settings.reflectivity / 100;
+    material.emissive.set(settings.emissionColor);
+    material.emissiveIntensity = settings.emission / 100;
+  }
+
+  // Native lights are isolated to one material pass. Artist range is retained
+  // as a smooth cutoff; gain is not a calibrated candela value.
+  function addPlanePBRLights(THREE, group, rows) {
+    for (const row of rows.slice(0, 16)) {
+      const {x,y,z,range,color,gain,direction,shape} = row;
+      if (gain <= 0) continue;
+      const intensity = 2.5 * gain;
+      let light;
+      if (shape[0] === 1) {
+        light = new THREE.SpotLight(color, intensity, range,
+          Math.min(Math.PI / 2, shape[1]), shape[2], 0);
+        light.position.set(x,y,z);
+        light.target.position.set(x+direction[0],y+direction[1],z+direction[2]);
+        group.add(light.target);
+      } else if (shape[0] === 2) {
+        light = new THREE.DirectionalLight(color,intensity);
+        light.position.set(-direction[0]*1000,-direction[1]*1000,-direction[2]*1000);
+        group.add(light.target);
+      } else if (range > 0 && shape[0] === 0) {
+        light = new THREE.PointLight(color,intensity,range,0);
+        light.position.set(x,y,z);
+      } else if (shape[0] === 0) {
+        light = new THREE.AmbientLight(color,gain);
+      }
+      if (light) group.add(light);
+    }
+  }
+
+  root.TokieRendererLighting = {emitterTexture, emitter, attachPlaneExposure, planePBR, updatePlanePBR, addPlanePBRLights};
+})(globalThis);

@@ -42,13 +42,14 @@ const clamp=x=>Math.max(0,Math.min(1,x));
 const rgb=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255);
 function appearance(material,light){
  if(!Array.isArray(light)||light.length!==3||light.some(v=>!Number.isFinite(v)))throw Error("照射値が不正です。");
- if(!material)return {slope:light.map(v=>1-clamp(v)),intercept:light.map(clamp),opacity:1};
+ // Illumination multiplies source RGB, never adds a white veil to dark pixels.
+ if(!material)return {slope:light.map(v=>1+clamp(v)),intercept:[0,0,0],opacity:1};
  const p=normalize(material),base=rgb(p.color),em=rgb(p.emissionColor),metal=p.metallic/100,rough=p.roughness/100,reflect=p.reflectivity/100,emit=p.emission/100;
  const incident=light.map(v=>p.receiveLight?clamp(v):0);
- // Color transfer preserves source alpha; broad approximate highlight, no scene reflection.
+ // Approximate multiplicative exposure, not PBR. Only explicit material emission may lift black.
  const gain=incident.map((v,i)=>clamp(v*((1-metal)*.75+reflect*(1-rough)*(.35+.65*metal*base[i]))));
- const intercept=gain.map((v,i)=>1-(1-v)*(1-em[i]*emit));
- return {slope:base.map((v,i)=>v*(1-intercept[i])),intercept,opacity:1-p.transmission/100};
+ const intercept=em.map(v=>v*emit);
+ return {slope:base.map((v,i)=>v*(1+gain[i])*(1-intercept[i])),intercept,opacity:1-p.transmission/100};
 }
 function reflection(material){
  if(!material||!material.reflectionStrength)return null;

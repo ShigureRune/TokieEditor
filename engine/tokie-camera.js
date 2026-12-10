@@ -35,22 +35,26 @@ function frame(v){if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).l
 function frameActive(value){const v=frame(value);return v.x!==0||v.y!==0||v.zoom!==100||v.roll!==0;}
 function frameTransform(value,w,h){const v=frame(value);if(!Number.isFinite(w)||w<=0||!Number.isFinite(h)||h<=0)throw Error("画面サイズが不正です。");return frameActive(v)?"scale("+(v.zoom/100)+") rotate("+(-v.roll)+"deg) translate("+(-v.x/w*100)+"%,"+(-v.y/h*100)+"%)":"none";}
 const keyEasings=Object.freeze(["linear","smooth","hold"]);
-function keyframes(rows){
+function readKeys(rows,readFrame){
  if(!Array.isArray(rows)||rows.length>128)throw Error("カメラキーフレームは128件以内です。");
- let prev=-1;return rows.map(k=>{if(!k||typeof k!=="object"||Array.isArray(k)||Object.keys(k).length!==3||Object.keys(k).some(x=>!["time","frame","ease"].includes(x))||!keyEasings.includes(k.ease))throw Error("キーフレーム形式が不正です。");const time=checked(k.time,"時間",[0,14400]);if(time<=prev)throw Error("時間は重複なしの昇順です。");prev=time;return {time,frame:frame(k.frame),ease:k.ease};});
+ let prev=-1;return rows.map(k=>{if(!k||typeof k!=="object"||Array.isArray(k)||Object.keys(k).length!==3||Object.keys(k).some(x=>!["time","frame","ease"].includes(x))||!keyEasings.includes(k.ease))throw Error("キーフレーム形式が不正です。");const time=checked(k.time,"時間",[0,14400]);if(time<=prev)throw Error("時間は重複なしの昇順です。");prev=time;return {time,frame:readFrame(k.frame),ease:k.ease};});
 }
-function sample(base,keys,time){
+function keyframes(rows){return readKeys(rows,frame);}
+function sampleKeys(base,keys,time,readFrame,ranges){
  if(!Number.isFinite(time))throw Error("カメラ評価時刻が不正です。");
- if(!keys.length)return frame(base);
- if(time<=keys[0].time)return frame(keys[0].frame);
- if(time>=keys.at(-1).time)return frame(keys.at(-1).frame);
+ if(!keys.length)return readFrame(base);
+ if(time<=keys[0].time)return readFrame(keys[0].frame);
+ if(time>=keys.at(-1).time)return readFrame(keys.at(-1).frame);
  let lo=0,hi=keys.length-1;
  while(hi-lo>1){const mid=(lo+hi)>>>1;if(keys[mid].time<=time)lo=mid;else hi=mid;}
- const a=keys[lo],b=keys[hi];if(time===a.time||a.ease==="hold")return frame(a.frame);
+ const a=keys[lo],b=keys[hi];if(time===a.time||a.ease==="hold")return readFrame(a.frame);
  let u=Math.max(0,Math.min(1,(time-a.time)/(b.time-a.time)));
  if(a.ease==="smooth")u=u*u*(3-2*u);
- return Object.fromEntries(Object.keys(frameLimits).map(k=>{const [min,max]=frameLimits[k];return [k,Math.max(min,Math.min(max,a.frame[k]+(b.frame[k]-a.frame[k])*u))];}));
+ const result=readFrame(a.frame);
+ for(const [k,[min,max]] of Object.entries(ranges))result[k]=Math.max(min,Math.min(max,a.frame[k]+(b.frame[k]-a.frame[k])*u));
+ return result;
 }
+function sample(base,keys,time){return sampleKeys(base,keys,time,frame,frameLimits);}
 function putKey(rows,key){const next=keyframes([key])[0];return keyframes([...keyframes(rows).filter(k=>k.time!==next.time),next].sort((a,b)=>a.time-b.time));}
 function defaultView(){return {enabled:false,yaw:0,pitch:0,fov:30};}
 function view(v){
@@ -117,6 +121,157 @@ function effectLanes(rows){
  for(const v of ordered){let lane=ends.findIndex(end=>end<=v.start);if(lane<0)lane=ends.length;ends[lane]=v.end;out.push({...v,lane});}
  return out;
 }
-return Object.freeze({effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
+// Unified camera foundation. Unified world coordinates: +X right, +Y up, +Z towards viewer.
+// The existing renderer remains unchanged until normal camera items and legacy migration are integrated.
+function fixedCamera(width,height){
+ if(![width,height].every(n=>Number.isFinite(n)&&n>0))throw Error("画面サイズが不正です。");
+ return {projection:"orthographic",x:0,y:0,z:2000,rotationX:0,rotationY:0,rotationZ:0,
+  left:-width/2,right:width/2,top:height/2,bottom:-height/2,near:1,far:10000};
+}
+function finitePoint(p){
+ if(!p||![p.x,p.y,p.z].every(Number.isFinite))throw Error("3D座標が不正です。");
+ return p;
+}
+function fixedProjectPoint(point,width,height){
+ const c=fixedCamera(width,height),p=finitePoint(point),distance=c.z-p.z;
+ return {x:width/2+p.x,y:height/2-p.y,distance,visible:distance>=c.near&&distance<=c.far&&Math.abs(p.x)<=width/2&&Math.abs(p.y)<=height/2};
+}
+// Legacy Y-down / CSS boundary only. Unified world and Three.js both use Y-up.
+function reflectY(point){const p=finitePoint(point);return {x:p.x,y:-p.y||0,z:p.z};}
+// For the same Euler multiplication order, reflection reverses X and Z axial rotations.
+function reflectYRotation(rotation){
+ const r=finitePoint(rotation);return {x:-r.x||0,y:r.y,z:-r.z||0};
+}
+// Return eligible cameras only; overlapping-camera priority is intentionally not chosen yet.
+function scopedCameraCandidates(items,targetLayer,time,isHidden=()=>false){
+ if(!Number.isInteger(targetLayer)||!Number.isFinite(time))throw Error("カメラ評価条件が不正です。");
+ return items.filter(c=>c.kind==="camera"&&Number.isInteger(c.layer)&&c.layer>targetLayer&&
+  Number.isFinite(c.start)&&Number.isFinite(c.length)&&c.length>0&&time>=c.start&&time<c.start+c.length&&
+  c.props?.visible!==false&&!isHidden(c.layer));
+}
+const itemLimits=Object.freeze({x:[-10000,10000],y:[-10000,10000],z:[-10000,10000],rotationX:[-360,360],rotationY:[-360,360],rotationZ:[-360,360],zoom:[10,400],fov:[15,90],near:[0.01,100000],far:[0.02,100000]});
+function defaultItem(){return {projection:"orthographic",x:0,y:0,z:2000,rotationX:0,rotationY:0,rotationZ:0,zoom:100,fov:45,near:1,far:10000};}
+function itemPose(v){
+ if(!v||typeof v!=="object"||Array.isArray(v)||!["orthographic","perspective"].includes(v.projection)||Object.keys(v).some(k=>k!=="projection"&&!Object.hasOwn(itemLimits,k)))throw Error("カメラアイテム設定が不正です。");
+ const result={projection:v.projection};
+ const defaults={near:1,far:10000};
+ for(const [key,range] of Object.entries(itemLimits)){
+  const value=Object.hasOwn(v,key)?v[key]:defaults[key];
+  result[key]=checked(value,key,range);
+ }
+ if(result.near>=result.far)throw Error("Near は Far より小さくしてください。");
+ return result;
+}
+function cameraItem(v){
+ if(!v||!Object.hasOwn(v,"keys"))return itemPose(v);
+ const {keys,...pose}=v;
+ return {...itemPose(pose),keys:readKeys(keys,itemPose)};
+}
+function sampleItem(settings,time){
+ const {keys=[],...pose}=settings;
+ return sampleKeys(pose,keys,time,itemPose,itemLimits);
+}
+// Temporary deterministic overlap rule: closest eligible layer, then largest item ID.
+function itemFor(items,targetLayer,time,isHidden){
+ return scopedCameraCandidates(items,targetLayer,time,isHidden).sort((a,b)=>a.layer-b.layer||b.id-a.id)[0]||null;
+}
+// Convert camera pose into legacy CSS screen coordinates. Input visual points are still legacy Y-down.
+function itemViewPoint(point,value){
+ const p=finitePoint(point),c=itemPose(value),r=reflectYRotation({x:c.rotationX,y:c.rotationY,z:c.rotationZ}),rad=Math.PI/180;
+ const x=p.x-c.x,y=p.y+c.y,z=p.z-c.z;
+ const a=-r.z*rad,b=-r.y*rad,d=-r.x*rad;
+ const x1=x*Math.cos(a)-y*Math.sin(a),y1=x*Math.sin(a)+y*Math.cos(a);
+ const x2=x1*Math.cos(b)+z*Math.sin(b),z2=-x1*Math.sin(b)+z*Math.cos(b);
+ return {x:x2,y:y1*Math.cos(d)-z2*Math.sin(d),distance:-(y1*Math.sin(d)+z2*Math.cos(d))};
+}
+function itemTransform(point,value,ax,ay,width,height){
+ const c=itemPose(value);fixedCamera(width,height);finitePoint(point);
+ if(![point.rx,point.ry,point.rz,point.scale,ax,ay].every(Number.isFinite))throw Error("素材変形が不正です。");
+ const px=n=>n*100/width+"cqw",r=reflectYRotation({x:c.rotationX,y:c.rotationY,z:c.rotationZ}),f=height/(2*Math.tan(c.fov*Math.PI/360));
+ return "translate("+(-ax)+"%,"+(-ay)+"%) scale("+c.zoom/100+") "+
+ (c.projection==="perspective"?"perspective("+px(f)+") translateZ("+px(f)+") ":"")+
+ "rotateX("+(-r.x)+"deg) rotateY("+(-r.y)+"deg) rotateZ("+(-r.z)+"deg) translate3d("+px(-c.x)+","+px(c.y)+","+px(-c.z)+") "+
+ "translate3d("+px(point.x)+","+px(point.y)+","+px(point.z)+") rotateZ("+point.rz+"deg) rotateY("+point.ry+"deg) rotateX("+point.rx+"deg) scale("+point.scale+")";
+}
+// Unified-world pose boundary: CSS still consumes legacy Y-down planar transforms.
+function reflectPose(p){
+ const pos=reflectY(p),rot=reflectYRotation({x:p.rx,y:p.ry,z:p.rz});
+ if(!Number.isFinite(p.scale))throw Error("素材変形が不正です。");
+ return {...pos,rx:rot.x,ry:rot.y,rz:rot.z,scale:p.scale};
+}
+function worldItemViewPoint(point,value){return reflectYView(itemViewPoint(reflectY(point),value));}
+function reflectYView(p){return {x:p.x,y:-p.y||0,distance:p.distance};}
+function worldItemTransform(p,value,ax,ay,width,height){return itemTransform(reflectPose(p),value,ax,ay,width,height);}
+// Inspector values use the same reversible reflection as world poses.
+function inspectorValue(key,value,world){return world&&["y","rotationX","rotation"].includes(key)?(value===0?0:-value):value;}
+// Explicit coordinate tag for external edit commands. Untagged commands remain legacy.
+function worldEditCommand(command){
+ if(!command||typeof command!=="object"||Array.isArray(command)||!Object.hasOwn(command,"coordinateSystem"))return command;
+ if(!["y-up","legacy"].includes(command.coordinateSystem))throw Error("coordinateSystem は y-up / legacy です。");
+ const {coordinateSystem,...next}=command;
+ if(coordinateSystem==="legacy")return next;
+ const object=v=>v&&typeof v==="object"&&!Array.isArray(v);
+ if(!object(next.set)||Object.keys(next).some(k=>!["match","set"].includes(k)))throw Error("y-up は match/set 編集専用です。");
+ const set={...next.set};
+ if(Object.keys(set).some(k=>!["props","animation"].includes(k)))throw Error("y-up は props / animation の変更専用です。");
+ const fields=["y","rotationX","rotation"],flip=v=>{
+  if(typeof v!=="number"||!Number.isFinite(v))throw Error("座標は有限の数値にしてください。");
+  return v===0?0:-v;
+ };
+ if(object(set.props)){set.props={...set.props};for(const k of fields)if(Object.hasOwn(set.props,k))set.props[k]=flip(set.props[k]);}
+ if(object(set.animation)){
+  set.animation={...set.animation};
+  for(const k of fields){
+   if(!Object.hasOwn(set.animation,k)||set.animation[k]===null)continue;
+   const t=set.animation[k];if(!object(t))throw Error("animation の形式が不正です。");
+   if(["wave","random","formula"].includes(t.easing)){
+    const sign=t.polarity===undefined?1:t.polarity;
+    if(sign!==1&&sign!==-1)throw Error("polarity は 1 / -1 です。");
+    set.animation[k]={...t,polarity:-sign,...(t.easing==="formula"?{start:flip(t.start)}:{base:flip(t.base)})};
+   }else if(t.easing==="segments"||t.easing==="velocityBezier"){
+    if(!Array.isArray(t.segments))throw Error("segments は配列にしてください。");
+    set.animation[k]={...t,start:flip(t.start),segments:t.segments.map(s=>{
+     if(!object(s))throw Error("segment が不正です。");
+     if(t.easing==="segments")return {...s,value:flip(s.value)};
+     if(!Array.isArray(s.speed))throw Error("speed は配列にしてください。");
+     return {...s,speed:s.speed.map(flip)};
+    })};
+   }else{
+    if(!Array.isArray(t.values))throw Error("values は配列にしてください。");
+    set.animation[k]={...t,values:t.values.map(flip)};
+   }
+  }
+ }
+ return {...next,set};
+}
+// File boundary only. Camera/light/material-specific fields keep their own coordinate conventions.
+function reflectPlanarProject(doc){
+ if(!doc||!Array.isArray(doc.items))throw Error("アイテム配列が不正です。");
+ const object=v=>v&&typeof v==="object"&&!Array.isArray(v);
+ const reflect=(props,animation)=>worldEditCommand({coordinateSystem:"y-up",set:{props,animation}}).set;
+ return {...doc,items:doc.items.map(item=>{
+  if(!object(item))throw Error("アイテムが不正です。");
+  const next={...item,...reflect(item.props,item.animation)};
+  if(item.groupPath!==undefined){
+   if(!Array.isArray(item.groupPath))throw Error("グループ形式が不正です。");
+   next.groupPath=item.groupPath.map(g=>{
+    if(!object(g))throw Error("グループ形式が不正です。");
+    return reflect(g,undefined).props;
+   });
+  }
+  return next;
+ })};
+}
+function encodePlanarProject(doc){
+ if(doc.planarCoordinates!==undefined)throw Error("座標形式は変換済みです。");
+ return {...reflectPlanarProject(doc),planarCoordinates:"y-up"};
+}
+function decodePlanarProject(doc){
+ if(!Object.hasOwn(doc,"planarCoordinates"))return doc;
+ if(doc.planarCoordinates!=="y-up"||doc.initialProjection!=="orthographic")throw Error("保存座標形式が不正です。");
+ const {planarCoordinates,...rest}=doc;
+ return reflectPlanarProject(rest);
+}
+return Object.freeze({encodePlanarProject,decodePlanarProject,worldEditCommand,inspectorValue,legacyPoseToWorld:reflectPose,worldPoseToLegacy:reflectPose,worldItemViewPoint,worldItemTransform,itemLimits,defaultItem,cameraItem,sampleItem,itemFor,itemViewPoint,itemTransform,fixedCamera,fixedProjectPoint,legacyToWorld:reflectY,worldToLegacy:reflectY,legacyRotationToWorld:reflectYRotation,worldRotationToLegacy:reflectYRotation,scopedCameraCandidates,effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieCamera;
