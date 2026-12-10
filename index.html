@@ -316,7 +316,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/templates.js?rev=0.34.8"></script>
 <script src="engine/characters.js?rev=0.34.8"></script>
 <script src="engine/portraits.js?rev=0.34.8"></script>
-<script src="engine/tokie-commands.js?rev=0.34.8"></script>
+<script src="engine/tokie-commands.js?rev=0.34.8-tcl35"></script>
 <script src="engine/tokie-plugins.js?rev=0.34.8"></script>
 <script src="engine/tokie-spatial.js?rev=0.34.8"></script>
 <script type="importmap">{"imports":{"three":"./engine/vendor/three-r170/build/three.module.min.js?rev=0.34.8","three/addons/":"./engine/vendor/three-r170/examples/jsm/"}}</script>
@@ -5308,6 +5308,18 @@ function runTokieCommand(source){
  if(name==="items"){showCommandReference("アイテム一覧",tokieCommandItems().map(c=>"#"+c.id+"  ["+c.kind+"]  "+(c.name||c.text||c.assetName||"名称なし")+(c.assetName?"  ("+c.assetName+")":"")));return true;}
  if(name==="move"||name==="set"){const c=target();return applyCodeText(TokieCommands.edit(name,args,c.id,maxTime),true);}
  if(name==="select"){const c=target();stopClock();select(c);seek(c.start);scroller.scrollTop=Math.max(0,c.layer*rowH-rowH);return true;}
+ if(name==="duplicate"){
+  const c=target();if(GroupCore.path(c).length)throw Error("グループ内アイテムの複製は未対応です。");if(layerClipLocked(c))throw Error("ロック中のアイテムは複製できません。");
+  const at=Math.ceil((c.start+c.length)*fps-1e-7)/fps;if(c.start+c.length>=maxTime||at>=maxTime||!canPlaceClip(at,c.length,c.layer))throw Error("同じレイヤーの直後に複製できる空きがありません。");
+  const before=clips.length;select(c,true);by("tlDuplicate").click();if(clips.length!==before+1)throw Error("アイテムを複製できませんでした。");
+  tokieConsole.result(source,tokieQueryItem(clips.at(-1)));return true;
+ }
+ if(name==="delete"){
+  const c=target();if(GroupCore.path(c).length)throw Error("グループ内アイテムの削除は未対応です。");if(layerClipLocked(c))throw Error("ロック中のアイテムは削除できません。");
+  if(!confirm("#"+c.id+" を削除しますか？ リップル削除は行わず、通常のUndo/Redo対象です。"))return false;
+  const before=clips.length;select(c,true);by("tlDelete").click();if(clips.length!==before-1)throw Error("アイテムを削除できませんでした。");
+  tokieConsole.result(source,{deletedId:c.id,ripple:false,undoable:true});return true;
+ }
  if(name==="seek"){seek(TokieCommands.number(args[0],0,maxTime));note("再生位置: "+fmt(position));return true;}
  if(name==="split"){
   const c=target(),at=frame(TokieCommands.number(args[1],0,maxTime));
