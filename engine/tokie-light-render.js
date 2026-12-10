@@ -109,20 +109,19 @@ function affectsRow(row,id,targetLayer){
 function objectLight(rows,id,point,targetLayer){
  let out=[0,0,0];for(const row of rows.slice(0,16)){
   if(!affectsRow(row,id,targetLayer))continue;
-  // Legacy screen mode is now sampled at the item's center on the light plane.
-  // It cannot tint an unrelated foreground item or the empty background.
-  const v=atPoint(row,row.item.props.targetMode==="scene"?{...point,z:row.item.props.z||0}:point);
+  // Preserve true XYZ distance and cone evaluation for scene lights.
+  const v=atPoint(row,point);
   out=out.map((a,i)=>1-(1-a)*(1-v[i]));
  }return out;
 }
-// Model lights use the same center-sampled coverage as planar items.
+// Model lights use the same XYZ coverage as planar items.
  // Direction is converted from the existing light Y-down convention to world Y-up.
 function modelLights(rows,id,point,targetLayer){
  const out=[];
  for(const row of rows.slice(0,16)){
   if(!affectsRow(row,id,targetLayer))continue;
   const p=row.item.props,type=row.item.lightType;
-  const rgb=atPoint(row,p.targetMode==="scene"?{...point,z:p.z||0}:point),gain=Math.max(...rgb);
+  const rgb=atPoint(row,point),gain=Math.max(...rgb);
   if(gain<=1e-6)continue;
   const color=rgb.map(n=>n/gain);
   let direction=null;
@@ -171,10 +170,7 @@ function spatialExposure(rows,id,point,layer){
  let out=[0,0,0];
  for(const row of rows.slice(0,16)){
   if(!affectsRow(row,id,layer))continue;
-  // Scene lights keep the legacy 2D compositor's light-plane depth, but their
-  // XY falloff and spotlight cone are still evaluated for every plane pixel.
-  const sample=row.item.props.targetMode==="scene"?{...point,z:row.item.props.z||0}:point;
-  const v=atPoint(row,sample);out=out.map((a,i)=>1-(1-a)*(1-v[i]));
+  const v=atPoint(row,point);out=out.map((a,i)=>1-(1-a)*(1-v[i]));
  }
  return out.map(v=>1+v);
 }

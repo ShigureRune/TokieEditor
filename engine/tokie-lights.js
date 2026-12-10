@@ -15,7 +15,7 @@ const emitter={
 };
 const fields=Object.freeze({
  point:Object.freeze({...pos,...range,...emitter}),
- spot:Object.freeze({...pos,...rot,...range,...emitter,angle:num("照射角度",45,1,179),softness:num("境界のぼかし",20,0,100)}),
+ spot:Object.freeze({...pos,z:num("Z",0,-4000,4000),...rot,...range,...emitter,angle:num("照射角度",45,1,179),softness:num("境界のぼかし",20,0,100)}),
  directional:Object.freeze({...rot}),
  area:Object.freeze({...pos,...rot,...range,...emitter,width:num("幅",320,1,10000),height:num("高さ",180,1,10000)}),
  ambient:Object.freeze({}),

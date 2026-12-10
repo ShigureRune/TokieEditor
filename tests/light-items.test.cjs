@@ -11,6 +11,8 @@ test("all six types expose valid common properties",()=>{
 });
 test("type-specific settings and bounded values",()=>{
  assert.equal(l.create("spot",{range:800,angle:60}).props.angle,60);
+ assert.equal(l.create("spot").props.z,0);
+ assert.equal(l.create("point").props.z,500);
  assert.equal(l.create("mirrorBall",{dotCount:128,spinSpeed:-45,colorMode:"rainbow"}).props.dotCount,128);
  assert.equal(l.create("area",{width:400,height:100}).props.width,400);
  assert.throws(()=>l.create("ambient",{range:50}));
@@ -66,14 +68,20 @@ test("mirror ball is deterministic, changes with time, and honors the dot budget
  const many=fakeCanvas();render.draw(many,Array.from({length:20},()=>({item,time:0})),960,540,1920);
  assert.equal(many.calls.filter(x=>Array.isArray(x)&&x[0]==="createRadialGradient").length,1024);
 });
-test("scene spotlight maps only its XY cone across a 2D image plane",()=>{
- const spot=l.create("spot",{x:0,y:-40,z:500,range:140,angle:30,softness:0,intensity:800,targetMode:"scene"});
+test("spotlight 2D coverage stays per-pixel and honors XYZ range",()=>{
+ const spot=l.create("spot",{x:0,y:-40,z:0,range:140,angle:30,softness:0,intensity:800,targetMode:"scene"});
  const row={item:spot,layer:1,time:0},plane={width:160,height:90,x:0,y:0,z:0,scale:1,rx:0,ry:0,rz:0,ax:.5,ay:.5};
  const inside=render.spatialExposure([row],2,render.surfacePoint(plane,.515625,.515625),0);
  const outside=render.spatialExposure([row],2,render.surfacePoint(plane,.765625,.515625),0);
  assert.ok(inside[0]>1.4,inside);assert.deepEqual(outside,[1,1,1]);
+ const outOfRange=l.create("spot",{x:0,y:-40,z:500,range:140,angle:30,softness:0,intensity:800,targetMode:"scene"});
+ const point=render.surfacePoint(plane,.515625,.515625);
+ assert.deepEqual(render.spatialExposure([{item:outOfRange,layer:1,time:0}],2,point,0),[1,1,1]);
+ const sceneRow={item:outOfRange,layer:1,time:0},planePoint={x:0,y:-40,z:0};
+ assert.deepEqual(render.objectLight([sceneRow],2,planePoint,0),[0,0,0]);
+ assert.deepEqual(render.modelLights([sceneRow],2,planePoint,0),[]);
  const selected=l.create("spot",{x:0,y:-40,z:500,range:140,angle:30,softness:0,intensity:800,targetMode:"selected",targetIds:"2"});
- assert.deepEqual(render.spatialExposure([{item:selected,layer:1,time:0}],2,render.surfacePoint(plane,.515625,.515625),0),[1,1,1]);
+ assert.deepEqual(render.spatialExposure([{item:selected,layer:1,time:0}],2,point,0),[1,1,1]);
 });
 test("spotlight starburst appears only inside its camera-facing cone",()=>{
  const origin={x:0,y:0,distance:100};
