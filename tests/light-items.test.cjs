@@ -73,15 +73,26 @@ test("spotlight 2D coverage stays per-pixel and honors XYZ range",()=>{
  const row={item:spot,layer:1,time:0},plane={width:160,height:90,x:0,y:0,z:0,scale:1,rx:0,ry:0,rz:0,ax:.5,ay:.5};
  const inside=render.spatialExposure([row],2,render.surfacePoint(plane,.515625,.515625),0);
  const outside=render.spatialExposure([row],2,render.surfacePoint(plane,.765625,.515625),0);
- assert.ok(inside[0]>1.4,inside);assert.deepEqual(outside,[1,1,1]);
+ assert.ok(inside[0]>.8,inside);assert.deepEqual(outside,[0,0,0]);
  const outOfRange=l.create("spot",{x:0,y:-40,z:500,range:140,angle:30,softness:0,intensity:800,targetMode:"scene"});
  const point=render.surfacePoint(plane,.515625,.515625);
- assert.deepEqual(render.spatialExposure([{item:outOfRange,layer:1,time:0}],2,point,0),[1,1,1]);
+ assert.deepEqual(render.spatialExposure([{item:outOfRange,layer:1,time:0}],2,point,0),[0,0,0]);
  const sceneRow={item:outOfRange,layer:1,time:0},planePoint={x:0,y:-40,z:0};
  assert.deepEqual(render.objectLight([sceneRow],2,planePoint,0),[0,0,0]);
  assert.deepEqual(render.modelLights([sceneRow],2,planePoint,0),[]);
  const selected=l.create("spot",{x:0,y:-40,z:500,range:140,angle:30,softness:0,intensity:800,targetMode:"selected",targetIds:"2"});
- assert.deepEqual(render.spatialExposure([{item:selected,layer:1,time:0}],2,point,0),[1,1,1]);
+ assert.deepEqual(render.spatialExposure([{item:selected,layer:1,time:0}],2,point,0),[0,0,0]);
+ assert.deepEqual(render.spatialExposure([{item:selected,layer:1,time:0}],3,point,0),[1,1,1]);
+ assert.deepEqual(render.spatialExposure([row],2,point,1),[1,1,1]);
+ for(const extra of [{enabled:false},{intensity:0}]){
+  const item=l.create("spot",extra);
+  assert.deepEqual(render.spatialExposure([{item,layer:1,time:0}],2,point,0),[1,1,1]);
+ }
+ const ambient={item:l.create("ambient",{intensity:100}),layer:1,time:0};
+ const mixed=render.spatialExposure([row,ambient],2,render.surfacePoint(plane,.765625,.515625),0);
+ assert.ok(mixed.every(v=>v>1&&v<1.3),mixed);
+ const map=render.exposureMap([row],2,plane,0,32,32),off=(16*32+24)*4;
+ assert.deepEqual([...map.slice(off,off+4)],[0,0,0,255]);
 });
 test("spotlight starburst appears only inside its camera-facing cone",()=>{
  const origin={x:0,y:0,distance:100};
