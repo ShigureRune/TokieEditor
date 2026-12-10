@@ -27,7 +27,7 @@ class LightBrowserTests(unittest.TestCase):
                 "initialProjection":"orthographic",
                 "layerCount":2,"position":0,"assets":[],"items":[
                     clip(1,"light",0,1,1,{"visible":True},light={"lightType":"spot","props":{
-                        "x":-50,"y":-20,"z":0,"range":70,"angle":30,"softness":35,
+                        "x":-50,"y":-20,"z":0,"rotationX":80,"range":70,"angle":30,"softness":35,
                         "intensity":300,"color":"#fff2dd","emitterVisible":True,
                         "emitterSize":16,"emitterStrength":100,"targetMode":"scene"},"keys":[]})
                 ]}
@@ -37,7 +37,7 @@ class LightBrowserTests(unittest.TestCase):
             def pixel(x,y):
                 i=(y*160+x)*3
                 return tuple(raw[i:i+3])
-            core=pixel(30,25);beam=pixel(30,50);outside=pixel(80,50)
+            core=pixel(30,25);beam=pixel(30,31);outside=pixel(80,50)
             self.assertGreater(min(core),180,core)
             self.assertGreater(max(beam),20,beam)
             self.assertLess(max(outside),8,outside)
@@ -527,7 +527,7 @@ class LightBrowserTests(unittest.TestCase):
                     clip(6,"image",0,1.5,3,{"x":0,"y":-25,"visible":True}),
                     clip(7,"image",0,1.5,4,{"x":0,"y":25,"visible":True}),
                     clip(5,"light",1,.5,3,{"visible":True},light={"lightType":"point",
-                        "props":{"targetMode":"scene","x":0,"y":0,"range":160,"intensity":100,"color":"#0000ff"}})
+                        "props":{"targetMode":"scene","x":0,"y":0,"z":0,"range":160,"intensity":100,"color":"#0000ff"}})
                 ]}
             original=copy.deepcopy(doc)
             project=browser.audio_project(doc,root,root,4)

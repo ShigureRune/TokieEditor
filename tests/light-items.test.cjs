@@ -96,7 +96,9 @@ test("renderer connected to preview and browser export",()=>{
  assert.ok(h.includes("TokieLightRender.affectsRow(v,c.id,c.layer)"));
  assert.ok(h.includes("const spatial=initialOrthographic&&!ymDocument;"));
  assert.ok(h.includes("c.material?.receiveLight===false?[]:objectLightRows.filter"));
- assert.ok(h.includes("p.emitterStrength>0&&(row.item.lightType!==\"spot\"||spotFacesCamera(p,rig))"));
+ assert.ok(h.includes("if(p.emitterVisible&&p.emitterStrength>0){"));
+ assert.ok(h.includes('if(row.item.lightType!=="spot"||spotFacingCamera)drawEmitterStarburst'));
+ assert.ok(h.includes('if(row.item.lightType==="spot"&&p.range>0&&spotFacingCamera)'));
  assert.ok(require("node:fs").readFileSync(require("node:path").join(__dirname,"../engine/renderer/lighting.js"),"utf8").includes("const t = ring / rings, alpha"));
  assert.ok(h.includes("drawLights(active);"));assert.ok(!h.includes("lightPreviewPlane"));
  assert.ok(fs.readFileSync(path.join(__dirname,"../scripts/render_browser.py"),"utf8").includes('c.pop("light",None)'));
