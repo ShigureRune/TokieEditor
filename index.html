@@ -332,7 +332,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/renderer/core.js?rev=shadow1"></script>
 <script src="engine/renderer/scene.js?rev=shadow1"></script>
 <script src="engine/renderer/lighting.js?rev=shadow1"></script>
-<script src="engine/tokie-model-preview.js?rev=shadow1"></script>
+<script src="engine/tokie-model-preview.js?rev=stable-seek1"></script>
 <script src="engine/tokie-modeling.js?rev=0.34.8-timeline-glb"></script>
 <script src="engine/tokie-camera.js?rev=0.34.8"></script>
 <script src="engine/tokie-lights.js"></script>
@@ -1930,8 +1930,9 @@ function drawModels(active,order){
    const row={id:c.id,kind:c.kind,file:a.file,url:a.url,pose,rig,opacity:1,lights:[],exposure,pbr,...shadowParticipation(c),order:order.get(c.id)};
    if(c.kind==="video"){
     const el=activeClip===c&&activeAsset===a?pvideo:extraMediaNodes.get(c.id)?.el;
-    if(!TokieModelPreview.videoFrameReady(el,a.url,c.offset+position-c.start,playing?.22:.035))continue;
-    row.video=el;row.videoSize=el.videoWidth+"x"+el.videoHeight;
+    const state=TokieModelPreview.videoPlaneState(el,a.url,c.offset+position-c.start,playing?.22:.035,offlinePreview);
+    if(state==="unavailable")continue;
+    row.video=el;row.videoSize=el.videoWidth+"x"+el.videoHeight;row.videoPending=state==="pending";
    }
    rows.push(row);
   }
