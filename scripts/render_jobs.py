@@ -110,7 +110,11 @@ class JobManager:
     def run(self,j):
         script="render_browser.py" if j["backend"]=="browser" else "render_project.py"
         out=j["root"]/("output."+j["format"])
-        cmd=[sys.executable,str(ROOT/script),str(j["root"]/"project.tkie"),"--media-dir",str(j["root"]/"media"),"--output",str(out),"--fps",str(j["rate"])]
+        if getattr(sys,"frozen",False):
+            cmd=[sys.executable,"--render-worker","browser" if j["backend"]=="browser" else "ffmpeg"]
+        else:
+            cmd=[sys.executable,str(ROOT/script)]
+        cmd.extend([str(j["root"]/"project.tkie"),"--media-dir",str(j["root"]/"media"),"--output",str(out),"--fps",str(j["rate"])])
         cmd.extend(["--quality",j["quality"]])
         if j["start"] is not None:cmd.extend(["--start",str(j["start"]),"--end",str(j["end"])])
         keys=("ag_psd","chromium") if j["backend"]=="browser" else ("font","bold_font")

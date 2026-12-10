@@ -12,6 +12,7 @@ import urllib.error
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from render_jobs import JobManager, MAX_DOC, MAX_FILE
+from tokie_mcp_bridge import TokieMcpBridge, BridgeError, MAX_JSON as MCP_MAX_JSON, MAX_MEDIA as MCP_MAX_MEDIA, MAX_OUTPUT as MCP_MAX_OUTPUT
 from voicevox_manager import VoicevoxManager
 from update_manager import UpdateManager
 from build_info import APP_VERSION
@@ -64,6 +65,7 @@ def static_file(raw, asset_root=ROOT):
 
 def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, render_options=None, open_browser=True):
     jobs=JobManager(render_options) if render_options is not None else None
+    mcp_bridge = TokieMcpBridge()
     voicevox_manager = VoicevoxManager()
     updates = UpdateManager(ROOT)
     linux_voices = linux_voices or {}
@@ -82,6 +84,21 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
             self.wfile.write(data)
         def send_json(self, status, obj):
             self.send_data(status, json.dumps(obj, ensure_ascii=False).encode("utf-8"), "application/json; charset=utf-8")
+        def send_file(self, status, path, typ):
+            path = Path(path)
+            self.send_response(status)
+            self.send_header("Content-Type", typ)
+            self.send_header("Content-Length", str(path.stat().st_size))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.end_headers()
+            with path.open("rb") as source:
+                while True:
+                    chunk = source.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
         def do_GET(self):
             if not self.allowed_host():
                 self.send_json(403, {"error": "host"})
@@ -142,6 +159,8 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
                 typ += "; charset=utf-8"
             self.send_data(200, p.read_bytes(), typ)
         def do_POST(self):
+            if self.path.startswith("/api/mcp/"):
+                self.mcp_post();return
             if self.path.startswith("/api/render/"):
                 self.render_post();return
             manager_routes = {"/api/voicevox/manage/install", "/api/voicevox/manage/cancel", "/api/voicevox/manage/start", "/api/voicevox/manage/stop"}
@@ -252,6 +271,70 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
                 self.send_json(200,result)
             except (ValueError,TypeError,KeyError,OSError,RuntimeError) as exc:
                 self.send_json(400,{"error":str(exc)[:500]})
+        def mcp_json(self, maximum=MCP_MAX_JSON):
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= maximum or self.headers.get_content_type() != "application/json":
+                raise BridgeError("MCP要求のサイズまたは形式が不正です。")
+            payload = json.loads(self.rfile.read(size))
+            if not isinstance(payload, dict):
+                raise BridgeError("MCP要求はJSONオブジェクトにしてください。")
+            return payload
+        def mcp_page_request(self):
+            return self.allowed_host() and self.headers.get("Origin") == ORIGIN
+        def mcp_post(self):
+            if not self.allowed_host():
+                self.send_json(403, {"error": "host"});return
+            try:
+                if self.path == "/api/mcp/blob":
+                    if not mcp_bridge.authorized(self.headers.get("Authorization")) or self.headers.get_content_type() != "application/octet-stream":
+                        raise BridgeError("Tokie MCP認証に失敗しました。")
+                    size = int(self.headers.get("Content-Length", "0"))
+                    if not 0 < size <= MCP_MAX_MEDIA:
+                        raise BridgeError("素材は1〜256MiBの範囲で指定してください。")
+                    result = mcp_bridge.store_blob(self.headers.get("X-Tokie-Mcp-Filename", ""), self.headers.get("X-Tokie-Mcp-Mime", "application/octet-stream"), size, self.rfile)
+                    self.send_json(200, result);return
+                if self.path == "/api/mcp/call":
+                    if not mcp_bridge.authorized(self.headers.get("Authorization")):
+                        raise BridgeError("Tokie MCP認証に失敗しました。")
+                    payload = self.mcp_json()
+                    if set(payload) != {"tool", "arguments"}:
+                        raise BridgeError("Tokie MCP要求の項目が不正です。")
+                    result = mcp_bridge.submit(payload["tool"], payload["arguments"])
+                    self.send_json(200, result);return
+                if self.path == "/api/mcp/output":
+                    if not self.mcp_page_request() or self.headers.get_content_type() != "application/octet-stream":
+                        raise BridgeError("MCP出力要求のOriginまたは形式が不正です。")
+                    size = int(self.headers.get("Content-Length", "0"))
+                    if not 0 < size <= MCP_MAX_OUTPUT:
+                        raise BridgeError("動画書き出しサイズを確認してください。")
+                    result = mcp_bridge.save_output(self.headers.get("X-Tokie-Mcp-Session", ""), self.headers.get("X-Tokie-Mcp-Filename", ""), size, self.rfile)
+                    self.send_json(200, result);return
+                if self.path not in {"/api/mcp/session", "/api/mcp/heartbeat", "/api/mcp/next", "/api/mcp/complete", "/api/mcp/blob/read"} or not self.mcp_page_request():
+                    raise BridgeError("MCPページ要求のOriginまたはルートが不正です。")
+                payload = self.mcp_json()
+                if self.path == "/api/mcp/session":
+                    if payload:
+                        raise BridgeError("MCPセッション要求が不正です。")
+                    result = {"sessionId": mcp_bridge.register()}
+                elif self.path in {"/api/mcp/heartbeat", "/api/mcp/next"}:
+                    if set(payload) != {"sessionId", "focused", "visible"} or type(payload["focused"]) is not bool or type(payload["visible"]) is not bool:
+                        raise BridgeError("MCPセッション情報が不正です。")
+                    if self.path.endswith("/next"):
+                        result = {"request": mcp_bridge.next_request(payload["sessionId"], payload["focused"], payload["visible"])}
+                    else:
+                        result = mcp_bridge.heartbeat(payload["sessionId"], payload["focused"], payload["visible"])
+                elif self.path == "/api/mcp/complete":
+                    if set(payload) - {"sessionId", "requestId", "result", "error"} or not {"sessionId", "requestId"} <= set(payload) or ("error" in payload and not isinstance(payload["error"], str)):
+                        raise BridgeError("MCP応答の項目が不正です。")
+                    result = mcp_bridge.complete(payload["sessionId"], payload["requestId"], payload.get("result"), payload.get("error"))
+                else:
+                    if set(payload) != {"sessionId", "blobId"}:
+                        raise BridgeError("MCP素材要求の項目が不正です。")
+                    blob = mcp_bridge.blob_for_session(payload["sessionId"], payload["blobId"])
+                    self.send_file(200, blob["path"], blob["mime"]);return
+                self.send_json(200, result)
+            except (ValueError, TypeError, KeyError, OSError, json.JSONDecodeError) as exc:
+                self.send_json(400, {"error": str(exc)[:500]})
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     url = ORIGIN + "/"
     print(url, flush=True)
@@ -265,8 +348,23 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
         server.server_close()
         if jobs:jobs.close()
         voicevox_manager.close()
+        mcp_bridge.close()
 
 if __name__ == "__main__":
+    if len(sys.argv) > 1 and sys.argv[1] == "--render-worker":
+        if len(sys.argv) < 3 or sys.argv[2] not in {"ffmpeg", "browser"}:
+            sys.stderr.write("Tokie render worker requires 'ffmpeg' or 'browser'.\n")
+            raise SystemExit(2)
+        backend = sys.argv[2]
+        if backend == "browser":
+            from render_browser import main as render_main
+            script_name = "render_browser.py"
+        else:
+            from render_project import main as render_main
+            script_name = "render_project.py"
+        sys.argv = [script_name, *sys.argv[3:]]
+        render_main()
+        raise SystemExit(0)
     parser = argparse.ArgumentParser()
     parser.add_argument("--aquestalk", type=Path)
     parser.add_argument("--reimu", default="れいむ")
@@ -277,8 +375,14 @@ if __name__ == "__main__":
     parser.add_argument("--dictionary", type=Path)
     parser.add_argument("--no-browser", action="store_true", help="start the local server without opening a browser")
     parser.add_argument("--render", action="store_true", help="enable local GUI render jobs")
+    parser.add_argument("--no-render", action="store_true", help="disable local GUI render jobs in the desktop build")
+    parser.add_argument("--mcp", action="store_true", help="run the local MCP stdio server for Codex")
     for key in ("font","bold-font","ag-psd","chromium"):parser.add_argument("--"+key,type=Path)
     args = parser.parse_args()
+    if args.mcp:
+        from tokie_mcp_server import run_stdio
+        run_stdio()
+        raise SystemExit(0)
     exe = args.aquestalk.resolve() if args.aquestalk else None
     if exe and (not exe.is_file() or exe.name.lower() != "aquestalkplayer.exe"):
         parser.error("select installed AquesTalkPlayer.exe")
@@ -291,4 +395,5 @@ if __name__ == "__main__":
         parser.error("converter and dictionary must be supplied together")
     if args.converter and (not args.converter.is_file() or not args.dictionary.is_dir()):
         parser.error("converter or dictionary not found")
-    serve(exe, {"reimu": args.reimu, "marisa": args.marisa}, linux_voices, args.converter, args.dictionary, {k:getattr(args,k) for k in ("font","bold_font","ag_psd","chromium")} if args.render else None, not args.no_browser)
+    render_enabled = not args.no_render and (args.render or getattr(sys, "frozen", False))
+    serve(exe, {"reimu": args.reimu, "marisa": args.marisa}, linux_voices, args.converter, args.dictionary, {k:getattr(args,k) for k in ("font","bold_font","ag_psd","chromium")} if render_enabled else None, not args.no_browser)

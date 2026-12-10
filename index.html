@@ -326,6 +326,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/characters.js?rev=0.34.8"></script>
 <script src="engine/portraits.js?rev=0.34.8"></script>
 <script src="engine/tokie-commands.js?rev=0.34.8"></script>
+<script src="engine/tokie-mcp-client.js?rev=0.1.0"></script>
 <script src="engine/tokie-plugins.js?rev=0.34.8"></script>
 <script src="engine/tokie-spatial.js?rev=0.34.8"></script>
 <script type="importmap">{"imports":{"three":"./engine/vendor/three-r170/build/three.module.min.js?rev=0.34.8","three/addons/":"./engine/vendor/three-r170/examples/jsm/"}}</script>
@@ -5770,6 +5771,33 @@ function setupRenderExport(){
  by("renderClose").onclick=()=>d.close();by("renderFormat").onchange=refresh;by("renderBackend").onchange=refresh;by("renderFps").oninput=refresh;by("renderQuality").onchange=by("renderRange").onchange=refresh;by("renderFrom").oninput=by("renderTo").oninput=refresh;by("renderSetFrom").onclick=()=>{by("renderFrom").value=String(position);refresh();};by("renderSetTo").onclick=()=>{by("renderTo").value=String(position);refresh();};
  by("renderCopy").onclick=async()=>{try{await navigator.clipboard.writeText(command());by("renderStatus").textContent="コピーしました。";}catch(e){by("renderStatus").textContent=e.message;}};
  by("renderSave").onclick=()=>{try{if(ymDocument||presetEdit||nativeBusy||mediaLoading||presetBusy)throw Error("現在は保存できません。");const doc=nativeSnapshot();const blob=new Blob([JSON.stringify(doc,null,2)],{type:"application/json"});if(blob.size>32*1024*1024)throw Error("プロジェクトが大きすぎます。");const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="render-project.tkie";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);by("renderStatus").textContent="素材本体は別途mediaフォルダに保管してください。";}catch(e){by("renderStatus").textContent=e.message;}};
+ globalThis.TokieMcpRenderVideo=async options=>{
+  if(!local)throw Error("動画のローカル書き出しはデスクトップ版専用です。");
+  if(ymDocument||presetEdit||nativeBusy||mediaLoading||presetBusy)throw Error("通常の時描プロジェクトで、素材読込などが終わってから書き出してください。");
+  if(job&&terminal(job)){await api("discard",{token:job.token});job=null;display();}
+  if(job||uploading)throw Error("別の書き出しジョブが実行中です。");
+  const format=options.format||"mp4",quality=options.quality||"standard",fpsValue=options.fps===undefined?Math.min(60,fps):Number(options.fps);
+  if(!["mp4","webm"].includes(format)||!["fast","standard","high"].includes(quality)||!Number.isFinite(fpsValue)||fpsValue<1||fpsValue>120)throw Error("出力形式・画質・FPSを確認してください。");
+  const needsBrowser=hasProjectCamera()||clips.some(c=>c.kind==="light"||c.material);
+  let backend=options.backend||"auto";if(backend==="auto")backend=needsBrowser?"browser":"ffmpeg";
+  if(!["ffmpeg","browser"].includes(backend))throw Error("レンダラーを確認してください。");
+  const filename=options.filename||("TokieExport_"+new Date().toISOString().replace(/[:.]/g,"-")+"."+format);
+  if(typeof filename!=="string"||filename.length>120||/[\\/\x00-\x1f]/.test(filename)||!filename.toLowerCase().endsWith("."+format))throw Error("出力ファイル名または拡張子が不正です。");
+  if(!d.open)by("renderOpen").click();
+  by("renderBackend").value=backend;by("renderFormat").value=format;by("renderFps").value=String(fpsValue);by("renderQuality").value=quality;by("renderRange").value="all";refresh();
+  await capability();if(!enabled)throw Error("ローカル書き出しが無効です。TokieEditorを --render 付きで起動してください。");
+  await by("renderStart").onclick();
+  if(!job)throw Error(jobStatus.textContent||"書き出しを開始できませんでした。");
+  const finished=await new Promise((resolve,reject)=>{
+   const started=Date.now(),timer=setInterval(()=>{
+    if(terminal(job)){clearInterval(timer);job.state==="done"?resolve({...job}):reject(Error(job.error||"動画書き出しに失敗しました。"));}
+    else if(Date.now()-started>1100000){clearInterval(timer);reject(Error("動画書き出しがタイムアウトしました。"));}
+   },500);
+  });
+  const response=await fetch("/api/render/download/"+encodeURIComponent(finished.token),{cache:"no-store",credentials:"omit",redirect:"error"});
+  if(!response.ok)throw Error("書き出し動画を取得できませんでした。");
+  return {videoBlob:await response.blob(),filename,format,fps:fpsValue,durationSeconds:finished.frames/fpsValue,width:projectWidth,height:projectHeight};
+ };
 }
 function setupCharacterProfiles(onSelect,connectedVoices=()=>[]){
  const select=by("speechCharacter"),open=by("characterOpen"),d=document.createElement("dialog");
@@ -6276,6 +6304,21 @@ setupTimelineMarkers();
 setupOfflineFrames();
 setupPerformance();
 setupRecovery();
+const tokieMcpPreviews=new Map();
+const tokieMcpFingerprint=()=>{const snapshot=nativeSnapshot();delete snapshot.position;return JSON.stringify(snapshot);};
+globalThis.TokieMcpClient?.setup({
+ tokie_status:async()=>{let rendererAvailable=false;try{const response=await fetch("/api/render/capabilities",{cache:"no-store",credentials:"omit"});rendererAvailable=response.ok&&(await response.json()).enabled===true;}catch{}return {connected:true,rendererAvailable,project:tokieQueryProject()};},
+ tokie_project:()=>{const document=nativeSnapshot();return {...tokieQueryProject(),assets:document.assets,camera:document.camera??null,cameraKeys:document.cameraKeys??[],cameraView:document.cameraView??null,cameraEffects:document.cameraEffects??[]};},
+ tokie_list_items:args=>{const kind=args.kind||"all",keyword=(args.keyword||"").toLocaleLowerCase("ja"),offset=args.offset||0,limit=args.limit||100;const found=clips.filter(c=>(kind==="all"||c.kind===kind)&&(!keyword||[c.name,c.text,assets.get(c.asset)?.path].some(v=>String(v??"").toLocaleLowerCase("ja").includes(keyword))));return {total:found.length,offset,limit,items:found.slice(offset,offset+limit).map(tokieQueryItem),truncated:offset+limit<found.length};},
+ tokie_get_item:args=>{const c=clips.find(item=>item.id===args.id);if(!c)throw Error("指定IDのアイテムが見つかりません。");return tokieQueryItem(c);},
+ tokie_preview_edit:args=>{const editJson=args.edit_json;if(typeof editJson!=="string")throw Error("edit_jsonを指定してください。");const preview=tokiePreviewEdit(editJson),previewId=crypto.randomUUID();tokieMcpPreviews.set(previewId,{editJson,fingerprint:tokieMcpFingerprint(),created:Date.now()});while(tokieMcpPreviews.size>24)tokieMcpPreviews.delete(tokieMcpPreviews.keys().next().value);return {...preview,preview_id:previewId,expires_in_seconds:300};},
+ tokie_apply_edit:args=>{const record=tokieMcpPreviews.get(args.preview_id);if(!record||Date.now()-record.created>300000){tokieMcpPreviews.delete(args.preview_id);throw Error("有効なプレビューがありません。もう一度tokie_preview_editを実行してください。");}if(record.fingerprint!==tokieMcpFingerprint()){tokieMcpPreviews.delete(args.preview_id);throw Error("プレビュー後にプロジェクトが変わりました。再確認してください。");}if(!applyCodeText(record.editJson,false))throw Error(by("codeStatus").textContent||"編集を適用できませんでした。");tokieMcpPreviews.delete(args.preview_id);return {applied:true,project:tokieQueryProject(),itemCount:clips.length};},
+ tokie_import_media:async(file,args)=>{const start=args.start_seconds===undefined?position:Number(args.start_seconds),track=args.layer===undefined?layer:Number(args.layer);if(!Number.isFinite(start)||start<0||start>=maxTime)throw Error("追加位置を確認してください。");if(!Number.isInteger(track)||track<0||track>=layerCount)throw Error("追加先のレイヤー番号を確認してください。");if(nativeBusy||presetBusy||mediaLoading||focusLocked()||layerLocked(track))throw Error("現在のプロジェクト状態またはレイヤーロックのため素材を追加できません。");const count=clips.length;await addFiles([file],track,start);if(clips.length!==count+1)throw Error("素材をタイムラインに追加できませんでした。");const item=clips.at(-1);return {item:tokieQueryItem(item),project:tokieQueryProject()};},
+ tokie_set_playhead:args=>{const seconds=TokieCommands.number(String(args.seconds),0,maxTime);runTokieCommand("/seek "+seconds);return {position,project:tokieQueryProject()};},
+ tokie_undo:()=>{runTokieCommand("/undo");return {ok:true,project:tokieQueryProject()};},
+ tokie_redo:()=>{runTokieCommand("/redo");return {ok:true,project:tokieQueryProject()};},
+ tokie_render_video:args=>{if(typeof globalThis.TokieMcpRenderVideo!=="function")throw Error("ローカル書き出しを初期化できません。");return globalThis.TokieMcpRenderVideo(args);}
+});
 })();
 
 </script>

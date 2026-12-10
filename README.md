@@ -36,6 +36,8 @@ PBR第1段階：新規平行投影プロジェクトで画像・動画・単行�
 
 ## Windows / Linux デスクトップ実行ファイル
 
+Codexから起動中のTokieを操作して編集・書き出しするローカルMCP連携は[セットアップ手順](docs/tokie-mcp.md)を参照してください。MCPはデスクトップ版専用です。
+
 開発中の小規模更新はmain・Web版へ随時反映し、デスクトップ版の公開Releaseは複数の変更をまとめて作成します。PRのCI検証は維持します。タグはまとめて公開する時点で作成します。
 
 GitHub Actions の「Build desktop app」を手動実行するか、`v*` タグを push すると、Windows 用 `TokieEditor.exe` と Linux 用 `TokieEditor` を別々にビルドします。成果物は Actions の実行ページからダウンロードできます。Linux 版は実行権限を付けて起動してください。初回起動時にローカル編集画面をブラウザで開きます。終了するときは実行ウィンドウを閉じます。
