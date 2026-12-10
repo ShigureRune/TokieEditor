@@ -1206,7 +1206,7 @@ function applyLook(el,c){
  const extra=workspaceVisual(c.workspaceEffects,Math.max(0,position-c.start));
  const groupLook=GroupCore.transform(c,{x:evaluated(c,"x")+extra.dx,y:evaluated(c,"y")+extra.dy,scale:evaluated(c,"scale"),rotation:evaluated(c,"rotation"),opacity:evaluated(c,"opacity")});
  const burn=c.workspaceEffects?.burn;el.style.clipPath=burn&&EnvironmentParticles.burnSourceHidden(burnClipConfig(burn))?EnvironmentParticles.burnClip(Math.max(0,position-c.start),burn.duration,burn.seed,burn.stagger):"none";
- el.style.left=(50+groupLook.x*100/projectWidth)+"%";el.style.top=(50+groupLook.y*100/projectHeight)+"%";el.style.filter=TokieVisualFilters.css(c.workspaceEffects,projectWidth);
+ el.style.removeProperty("-webkit-box-reflect");el.style.left=(50+groupLook.x*100/projectWidth)+"%";el.style.top=(50+groupLook.y*100/projectHeight)+"%";el.style.filter=TokieVisualFilters.css(c.workspaceEffects,projectWidth);
  if(!planeCanDeferExposure(c))applyObjectLight(el,c,groupLook);
  if(!planeCanDeferExposure(c))applyMaterialExtras(el,c,groupLook);
  el.style.transformOrigin=ax+"% "+ay+"%";
