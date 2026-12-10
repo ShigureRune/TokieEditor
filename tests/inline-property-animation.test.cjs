@@ -50,7 +50,7 @@ test("inline property eligibility distinguishes visual, text and audio tracks",(
 
 test("motion buttons have fixed-width tracks after sliders on desktop and mobile",()=>{
  for(const marker of [
- 'body .inspector .ipSliderRow.ipMotionRow{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) 56px}',
+ 'body .inspector .ipSliderRow.ipMotionRow:not(.ipColorMotionRow){grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) 56px}',
  'body .inspector .ipSliderRow.ipMotionRow:has(>.ipSliderReset:not([hidden])){grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) 23px 56px}',
  'body .inspector .ipSliderRow.ipColorMotionRow.ipMotionRow{grid-template-columns:minmax(0,1fr) 56px}',
  'width:56px;min-width:0;max-width:56px',
