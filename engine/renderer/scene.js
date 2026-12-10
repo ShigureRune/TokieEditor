@@ -33,7 +33,7 @@
       // Use studio lights only as a fallback; otherwise they flatten scoped timeline lighting.
       const hasTimelineLights=pass.some(row=>row.hasTimelineLights);
       fill.visible = key.visible = !first.pbr&&!hasTimelineLights;
-      objects.add(first.node.extraLights);
+      for (const {node} of pass) objects.add(node.extraLights);
       for (const {node} of pass) objects.add(node.pivot);
       try {
         return surface.render(scene, camera, v.width, v.height);
