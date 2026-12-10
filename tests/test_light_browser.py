@@ -576,3 +576,81 @@ class LightBrowserTests(unittest.TestCase):
             self.assertEqual(doc,original)
 
 if __name__=="__main__":unittest.main()
+
+
+class RefractionBrowserTests(unittest.TestCase):
+    def test_transmissive_glb_refracts_opaque_timeline_backdrop(self):
+        if not find_spec("playwright"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                self.fail("Chromium refraction test dependencies are required")
+            self.skipTest("optional Playwright integration test")
+        from io import BytesIO
+        from PIL import Image
+        from playwright.sync_api import sync_playwright
+
+        def route_static(route):
+            prefix = "http://tokie.test/TokieEditor/"
+            if not route.request.url.startswith(prefix):
+                route.abort()
+                return
+            path = browser.local_static(route.request.url[len(prefix):].split("?", 1)[0])
+            if path is None:
+                route.abort()
+                return
+            route.fulfill(path=str(path))
+
+        with sync_playwright() as pw:
+            instance = pw.chromium.launch(args=["--enable-unsafe-swiftshader"])
+            try:
+                page = instance.new_page(viewport={"width": 96, "height": 96}, service_workers="block")
+                page.route("**/*", route_static)
+                page.goto("http://tokie.test/TokieEditor/")
+                page.wait_for_function("window.TokieModelPreview && window.TokieRendererCore")
+                result = page.evaluate("""async () => {
+                    const T = await import("three");
+                    const {GLTFExporter} = await import("three/addons/exporters/GLTFExporter.js");
+                    const gltfScene = new T.Scene();
+                    const glass = new T.Mesh(new T.BoxGeometry(1, 1, 1),
+                        new T.MeshPhysicalMaterial({color:0xffffff,roughness:.02,transmission:1,
+                            ior:1.5,thickness:.8}));
+                    gltfScene.add(glass);
+                    const bytes = await new GLTFExporter().parseAsync(gltfScene,{binary:true});
+                    const modelFile = new File([bytes],"refractive.glb",{type:"model/gltf-binary"});
+                    const source = document.createElement("canvas");
+                    source.width = source.height = 64;
+                    const ctx = source.getContext("2d");
+                    ctx.fillStyle = "#ff0000";ctx.fillRect(0,0,32,64);
+                    ctx.fillStyle = "#0000ff";ctx.fillRect(32,0,32,64);
+                    const imageBlob = await new Promise(resolve => source.toBlob(resolve,"image/png"));
+                    const imageFile = new File([imageBlob],"backdrop.png",{type:"image/png"});
+                    const rig = TokieCamera.defaultItem();
+                    const pose = {x:0,y:0,z:0,rx:0,ry:0,rz:0,scale:.15};
+                    const rows = [
+                        {id:501,kind:"image",file:imageFile,url:URL.createObjectURL(imageFile),
+                            pose:{...pose,z:-80},rig,opacity:1,order:1,lights:[]},
+                        {id:502,kind:"model",file:modelFile,pose,rig,opacity:1,order:2,lights:[]}
+                    ];
+                    const host = document.createElement("div");
+                    host.id = "refractionTestHost";
+                    host.style.cssText = "position:fixed;left:0;top:0;width:64px;height:64px;z-index:999999";
+                    document.body.append(host);
+                    let error = null;
+                    const timeline = TokieModelPreview.timelineRenderer({
+                        host,onChange:()=>{},onError:(_,e)=>{error=e;}
+                    });
+                    timeline.draw(rows,64,64);
+                    await timeline.settle();
+                    const drawn = timeline.draw(rows,64,64);
+                    await new Promise(requestAnimationFrame);
+                    if(error)throw error;
+                    return {drawn:[...drawn],canvasCount:host.querySelectorAll("canvas:not([hidden])").length};
+                }""")
+                self.assertEqual(set(result["drawn"]), {501, 502})
+                self.assertEqual(result["canvasCount"], 1)
+                image = Image.open(BytesIO(page.locator("#refractionTestHost").screenshot())).convert("RGB")
+                left = image.getpixel((20, 32))
+                right = image.getpixel((44, 32))
+                self.assertGreater(left[0], left[2] + 25, left)
+                self.assertGreater(right[2], right[0] + 25, right)
+            finally:
+                instance.close()
