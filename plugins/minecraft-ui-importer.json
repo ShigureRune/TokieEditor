@@ -2,8 +2,8 @@
   "schema": "tokie-plugin/1",
   "id": "minecraft-ui-importer",
   "name": "Minecraft UI / Audio / Particle / Item Importer",
-  "version": "0.7.0",
-  "description": "Minecraft GUI・音源・3D粒子・非ブロック系アイテム読み込みと、映像素材へのエンチャント光沢。",
+  "version": "0.8.0",
+  "description": "Minecraft GUI・音源・3D粒子・非ブロック系アイテム読み込みと、ローカルJARの本体グリントを使う光沢エフェクト。",
   "commands": [],
   "builtin": "minecraft-ui-importer"
 }

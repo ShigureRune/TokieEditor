@@ -9,13 +9,15 @@ const itemModelPath=/^assets\/[a-z0-9_.-]+\/models\/item\/(?:[a-z0-9_.-]+\/)*[a-
 const itemTexturePath=/^assets\/[a-z0-9_.-]+\/textures\/item\/(?:[a-z0-9_.-]+\/)*[a-z0-9_.-]+\.png$/;
 const blockStatePath=/^assets\/[a-z0-9_.-]+\/blockstates\/(?:[a-z0-9_.-]+\/)*[a-z0-9_.-]+\.json$/;
 const itemJson=p=>itemDefPath.test(p)||itemModelPath.test(p)||blockStatePath.test(p);
+const glintPaths=Object.freeze({item:"assets/minecraft/textures/misc/enchanted_glint_item.png",armor:"assets/minecraft/textures/misc/enchanted_glint_armor.png",legacy:"assets/minecraft/textures/misc/enchanted_item_glint.png"});
+const glintPath=p=>Object.values(glintPaths).includes(p);
 const particlePath=/^assets\/[a-z0-9_.-]+\/textures\/particle\/(?:[a-z0-9_.-]+\/)*[a-z0-9_.-]+\.png$/;
 const oggPath=/^assets\/[a-z0-9_.-]+\/sounds\/(?:[a-z0-9_.-]+\/)*[a-z0-9_.-]+\.ogg$/;
 const logicalAudio=/^[a-z0-9_.-]+\/sounds\/(?:[a-z0-9_.-]+\/)*[a-z0-9_.-]+\.ogg$/;
 const safePath=p=>!p.split("/").some(x=>x==="."||x==="..");
 const fail=()=>{throw Error("ZIP/JAR形式が不正、または未対応です。");};
 function ascii(bytes){return Array.from(bytes,b=>String.fromCharCode(b)).join("");}
-function index(buffer){
+function index(buffer,includeGlint=false){
  const b=new Uint8Array(buffer),v=new DataView(buffer),n=b.length;
  if(n<22||n>MAX_ARCHIVE)fail();
  let e=-1;
@@ -30,7 +32,7 @@ function index(buffer){
   if(next>e||disk)fail();
   const path=ascii(b.subarray(at+46,at+46+nl));at=next;
   const audio=oggPath.test(path),definition=definitionPath.test(path)||itemJson(path),max=definition?65536:audio?MAX_AUDIO:MAX_PNG;
-  if((!audio&&!definition&&!pngPath.test(path)&&!particlePath.test(path)&&!itemTexturePath.test(path))||!safePath(path))continue;
+  if((!audio&&!definition&&!pngPath.test(path)&&!particlePath.test(path)&&!itemTexturePath.test(path)&&!(includeGlint&&glintPath(path)))||!safePath(path))continue;
   if(seen.has(path))fail();seen.add(path);
   if(flags&0x2041||![0,8].includes(method)||raw<(definition?2:audio?27:33)||raw>max||packed>max||offset+30>start)continue;
   if(rows.length>=10000)throw Error("素材数上限10000");
@@ -225,6 +227,21 @@ async function loadItem(buffer,rows,row){
  const mesh=itemMesh(canvas.width,canvas.height,ctx.getImageData(0,0,canvas.width,canvas.height).data),png=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error("プレビュー生成失敗")),"image/png")),name=row.path.replace(/^assets\//,"").replaceAll("/","__").replace(/\.json$/,"");
  return {png,file:new File([itemGLB(mesh)],name+".glb",{type:"model/gltf-binary"})};
 }
+async function readGlintTexture(file,kind){
+ if(!file||file.size>MAX_ARCHIVE||!Object.hasOwn(glintPaths,kind))throw Error("JAR/ZIPとグリント種類を選択してください。");
+ const buffer=await file.arrayBuffer(),rows=index(buffer,true);
+ const row=rows.find(r=>r.path===glintPaths[kind])||(kind==="item"?rows.find(r=>r.path===glintPaths.legacy):null);
+ if(!row)throw Error("JARに指定のグリント画像がありません。");
+ const bytes=await extract(buffer,row),url=URL.createObjectURL(new Blob([bytes],{type:"image/png"}));
+ try{
+  const img=new Image();await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error("グリント画像の読み込みに失敗しました。"));img.src=url;});
+  const w=img.naturalWidth,h=img.naturalHeight;
+  if(!w||!h||w>128||h>128)throw Error("グリント画像は128×128以内です。");
+  const canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;const ctx=canvas.getContext("2d");ctx.drawImage(img,0,0);
+  const data=ctx.getImageData(0,0,w,h).data;
+  return {kind:row.path===glintPaths.legacy?"legacy":kind,width:w,height:h,rgba:Array.from(data,v=>v.toString(16).padStart(2,"0")).join("")};
+ }finally{URL.revokeObjectURL(url);}
+}
 function open({blocked,insert,insertParticle,insertItem,allowed}){
  if(!allowed?.("ui"))throw Error("Minecraftプラグインを有効にしてください。");
  const available=row=>allowed("ui")&&(itemDefPath.test(row.path)?allowed("item")&&!blockItems.has(row.path):itemJson(row.path)||itemTexturePath.test(row.path)?false:oggPath.test(row.path)?allowed("audio"):definitionPath.test(row.path)?allowed("behavior"):particlePath.test(row.path)?allowed("particle"):true);
@@ -259,6 +276,6 @@ function open({blocked,insert,insertParticle,insertItem,allowed}){
  preview.hidden=true;
  dialog.showModal();
 }
-return Object.freeze({index,extract,crc32,validateOgg,assetFolder,assetIndex,extractAsset,definitionTextures,motionProfile,itemCandidates,itemLayers,itemMesh,itemGLB,open});
+return Object.freeze({index,extract,crc32,validateOgg,assetFolder,assetIndex,extractAsset,definitionTextures,motionProfile,itemCandidates,itemLayers,itemMesh,itemGLB,readGlintTexture,glintPaths,open});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMinecraftUI;
