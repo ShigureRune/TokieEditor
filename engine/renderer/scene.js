@@ -34,12 +34,15 @@
       const hasTimelineLights=pass.some(row=>row.hasTimelineLights);
       fill.visible = key.visible = !first.pbr&&!hasTimelineLights;
       const shadowId = first.shadowId;
-      const borrowed = [], temporary = [];
+      const borrowed = [], temporary = [], hiddenNodes = [];
       // Separate compositing passes still share eligible shadow geometry. Borrow
       // the original pivot (including skinning) but hide its color/depth output.
       function mark(row, proxy) {
         row.node.pivot.traverse(mesh => {
-          if (!mesh.isMesh) return;
+          if (!mesh.isMesh) {
+            if (proxy && (mesh.isLight || mesh.isSprite || mesh.isLine || mesh.isPoints)) {hiddenNodes.push([mesh,mesh.visible]);mesh.visible=false;}
+            return;
+          }
           const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
           const old = {mesh, material:mesh.material, cast:mesh.castShadow, receive:mesh.receiveShadow};
           borrowed.push(old);
@@ -49,7 +52,7 @@
           if (proxy) {
             const hidden = materials.map(m => {
               const replacement = new THREE.MeshBasicMaterial({
-                map:m.map || null, alphaMap:m.alphaMap || null,
+                map:m.map || null, alphaMap:m.alphaMap || null, opacity:m.opacity ?? 1,
                 alphaTest:Math.max(m.alphaTest || 0,m.transparent ? .5 : 0),
                 side:THREE.DoubleSide, colorWrite:false,depthWrite:false
               });
@@ -60,7 +63,7 @@
         });
       }
       try {
-        for (const row of pass) {objects.add(row.node.extraLights);objects.add(row.node.pivot);mark(row,false);}
+        for (const row of pass) {objects.add(row.node.extraLights);objects.add(row.node.pivot);if(shadowId != null)mark(row,false);}
         if (shadowId != null) for (const row of casters) {
           if (pass.includes(row) || !row.shadowCaster || !row.shadowScope?.includes(shadowId)) continue;
           objects.add(row.node.pivot);mark(row,true);
@@ -68,6 +71,7 @@
         return surface.render(scene, camera, v.width, v.height);
       } finally {
         for (const {mesh,material,cast,receive} of borrowed) {mesh.material=material;mesh.castShadow=cast;mesh.receiveShadow=receive;}
+        for (const [node,visible] of hiddenNodes) node.visible=visible;
         for (const material of temporary) material.dispose();
         objects.clear();
       }
