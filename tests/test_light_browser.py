@@ -579,7 +579,7 @@ if __name__=="__main__":unittest.main()
 
 
 class RefractionBrowserTests(unittest.TestCase):
-    def test_transmissive_glb_refracts_opaque_timeline_backdrop(self):
+    def test_transmissive_glb_bends_opaque_timeline_backdrop(self):
         if not find_spec("playwright"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
                 self.fail("Chromium refraction test dependencies are required")
@@ -606,13 +606,14 @@ class RefractionBrowserTests(unittest.TestCase):
                 page.route("**/*", route_static)
                 page.goto("http://tokie.test/TokieEditor/")
                 page.wait_for_function("window.TokieModelPreview && window.TokieRendererCore")
-                result = page.evaluate("""async () => {
+                setup = page.evaluate("""async () => {
                     const T = await import("three");
                     const {GLTFExporter} = await import("three/addons/exporters/GLTFExporter.js");
                     const gltfScene = new T.Scene();
-                    const glass = new T.Mesh(new T.BoxGeometry(1, 1, .08),
-                        new T.MeshPhysicalMaterial({color:0xffffff,roughness:.02,transmission:1,
-                            ior:1.5,thickness:.08}));
+                    const glass = new T.Mesh(new T.BoxGeometry(1, 1, 1),
+                        new T.MeshPhysicalMaterial({color:0xffffff,roughness:.04,transmission:1,
+                            ior:1.5,thickness:.65,clearcoat:1,clearcoatRoughness:.04}));
+                    glass.rotation.y = Math.PI / 5;
                     gltfScene.add(glass);
                     const bytes = await new GLTFExporter().parseAsync(gltfScene,{binary:true});
                     const modelFile = new File([bytes],"refractive.glb",{type:"model/gltf-binary"});
@@ -627,30 +628,47 @@ class RefractionBrowserTests(unittest.TestCase):
                     const pose = {x:0,y:0,z:0,rx:0,ry:0,rz:0,scale:.15};
                     const rows = [
                         {id:501,kind:"image",file:imageFile,url:URL.createObjectURL(imageFile),
-                            pose:{...pose,z:-80,scale:4},rig,opacity:1,order:1,lights:[]},
-                        {id:502,kind:"model",file:modelFile,pose,rig,opacity:1,order:2,lights:[]}
+                            pose:{...pose,z:-80,scale:4},rig,opacity:1,order:1,lights:[],hasTimelineLights:true},
+                        {id:502,kind:"model",file:modelFile,pose,rig,opacity:1,order:2,lights:[],hasTimelineLights:true}
                     ];
                     const host = document.createElement("div");
                     host.id = "refractionTestHost";
                     host.style.cssText = "position:fixed;left:0;top:0;width:64px;height:64px;z-index:999999";
                     document.body.append(host);
-                    let error = null;
                     const timeline = TokieModelPreview.timelineRenderer({
-                        host,onChange:()=>{},onError:(_,e)=>{error=e;}
+                        host,onChange:()=>{},onError:(_,e)=>{throw e;}
                     });
+                    window.__refractionTest = {timeline,rows,host};
+                    timeline.draw([rows[0]],64,64);
+                    await timeline.settle();
+                    timeline.draw([rows[0]],64,64);
+                    await new Promise(requestAnimationFrame);
+                    return {backdropReady:true};
+                }""")
+                self.assertTrue(setup["backdropReady"])
+                backdrop = Image.open(BytesIO(page.locator("#refractionTestHost").screenshot())).convert("RGB")
+                result = page.evaluate("""async () => {
+                    const {timeline,rows,host} = window.__refractionTest;
                     timeline.draw(rows,64,64);
                     await timeline.settle();
                     const drawn = timeline.draw(rows,64,64);
                     await new Promise(requestAnimationFrame);
-                    if(error)throw error;
                     return {drawn:[...drawn],canvasCount:host.querySelectorAll("canvas:not([hidden])").length};
                 }""")
                 self.assertEqual(set(result["drawn"]), {501, 502})
                 self.assertEqual(result["canvasCount"], 1)
-                image = Image.open(BytesIO(page.locator("#refractionTestHost").screenshot())).convert("RGB")
-                left = image.getpixel((20, 32))
-                right = image.getpixel((44, 32))
-                self.assertGreater(left[0], left[2] + 25, left)
-                self.assertGreater(right[2], right[0] + 25, right)
+                refracted = Image.open(BytesIO(page.locator("#refractionTestHost").screenshot())).convert("RGB")
+
+                def red_blue_boundary(image):
+                    scores=[]
+                    for x in range(20,45):
+                        red,_,blue=image.getpixel((x,32))
+                        scores.append(blue-red)
+                    return min(range(20,45),key=lambda i:abs(scores[i-20])),scores
+
+                backdrop_edge,backdrop_scores=red_blue_boundary(backdrop)
+                glass_edge,glass_scores=red_blue_boundary(refracted)
+                self.assertGreater(abs(glass_edge-backdrop_edge),1,
+                    f"background edge did not bend: backdrop={backdrop_edge}/{backdrop_scores}, glass={glass_edge}/{glass_scores}")
             finally:
                 instance.close()
