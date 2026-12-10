@@ -145,7 +145,7 @@ test("model lights preserve the no-light baseline and share planar scope and att
 });
 
 test("shared model passes keep camera, lighting, DOM ordering and transparency boundaries",()=>{
- const {sharedModelPasses,shareableModel}=require("../engine/tokie-model-preview.js");
+ const {sharedModelPasses,hasTransmission,shareableModel}=require("../engine/tokie-model-preview.js");
  const camera={projection:"orthographic",position:[0,0,2000]},base={camera,lights:[],opacity:1,opaque:true};
  const row=(id,order,other={})=>({...base,id,order,...other});
  const ids=rows=>sharedModelPasses(rows).map(p=>p.map(r=>r.id));
@@ -154,6 +154,11 @@ test("shared model passes keep camera, lighting, DOM ordering and transparency b
  assert.deepEqual(ids([row(1,1),row(2,2,{camera:{...camera,projection:"perspective"}}),row(3,3)]),[[1],[2],[3]]);
  assert.deepEqual(ids([row(1,1),row(2,2,{lights:[{gain:.5}]}),row(3,3)]),[[1],[2],[3]]);
   assert.deepEqual(ids([row(1,1,{hasTimelineLights:true}),row(2,2)]),[[1],[2]]);
+  const backdrop=row(1,1,{kind:"image"}),glass=row(2,2,{kind:"model",opaque:false,transmissive:true});
+  assert.deepEqual(ids([backdrop,glass]),[[1,2]]);
+  assert.deepEqual(ids([backdrop,row(2,3,{kind:"model",opaque:false,transmissive:true})]),[[1],[2]]);
+  assert.equal(hasTransmission(model({isMesh:true,material:{transmission:.95}})),true);
+  assert.equal(hasTransmission(model({isMesh:true,material:{transmission:0}})),false);
  assert.deepEqual(ids([row(1,1),row(2,2,{opacity:.5}),row(3,3)]),[[1],[2],[3]]);
  assert.deepEqual(ids([row(1,1),row(2,2,{opaque:false}),row(3,3),row(4,4)]),[[1],[2],[3,4]]);
  const T={NormalBlending:1},material={transparent:false,opacity:1,transmission:0,depthTest:true,depthWrite:true,blending:1};
