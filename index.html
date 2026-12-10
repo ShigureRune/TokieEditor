@@ -112,6 +112,10 @@ body.project-mode .controls{display:none}
 .ipMotionEndpoints input{width:100%;min-width:0;box-sizing:border-box}
 .ipMotionEndpoints[hidden],.ipMotionValues[hidden]{display:none!important}
 .ipMotionValues>summary{cursor:pointer;font-size:11px;color:#aeb9c8}
+.ipInlineMotion>.ipGrid[hidden]{display:none!important}
+.ipSliderRow.ipColorMotionRow{grid-template-columns:minmax(0,1fr) auto}
+.ipSliderRow.ipColorMotionRow:has(>.ipField[style*="display: none"]){display:none}
+
 
 .ipType{color:#a8c9ff;font-size:11px;padding:0 0 6px;overflow-wrap:anywhere}
 .ipHint{font-size:11px;color:#999;margin:4px 2px}
@@ -562,7 +566,7 @@ function clearInspectorSliderPreview(){
  if(previous.input.isConnected){previous.input.value=previous.original;syncInspectorSlider(previous.input);}
 }
 function installInspectorSliders(root=ipForm){
- for(const input of root.querySelectorAll('input[type="number"][data-prop],input[type="number"][data-camera-item-field],input[type="number"][data-light-prop],input[type="number"][data-material-prop]')){
+ for(const input of root.querySelectorAll('input[type="number"][data-prop],input[type="number"][data-camera-item-field],input[type="number"][data-light-prop],input[type="number"][data-material-prop],input[type="number"][data-particle-prop]')){
   if(input.min===""||input.max==="")continue;
   if(!inspectorSliders.has(input)){
    const label=input.parentElement;if(!label?.matches("label.ipField"))continue;
@@ -747,7 +751,7 @@ for(const [type,label] of Object.entries(TokieLights.types))by("lightType").appe
 let lightPreview=null;
 function lightSettings(c){return TokieLights.create(c.light.lightType,c.light.props,c.light.keys||[]);}
 function lightControls(item){
- by("lightType").value=item.lightType;const host=by("lightFields");host.replaceChildren();
+ by("lightType").value=item.lightType;const host=by("lightFields");if(host.contains(motionGroup))ipForm.append(motionGroup);host.replaceChildren();
  const fieldGroups=[
   ["基本",["enabled","color","intensity"]],["照射対象",["targetMode","targetIds"]],
   ["位置",["x","y","z"]],["向き",["rotationX","rotationY","rotationZ"]],
@@ -770,6 +774,7 @@ function lightControls(item){
  for(const {fieldset,grid} of groups.values())if(grid.childElementCount)host.append(fieldset);
  const mode=host.querySelector('[data-light-prop="targetMode"]'),ids=host.querySelector('[data-light-prop="targetIds"]');const toggle=()=>{ids.parentElement.hidden=mode.value!=="selected";};mode.onchange=toggle;toggle();installInspectorSliders(host);
  for(const input of host.querySelectorAll("[data-light-prop]")){input.addEventListener("input",()=>lightAutoChange(false));input.addEventListener("change",()=>lightAutoChange(true));}
+ installInlineMotionButtons();refreshInlineMotion(find());
 }
 function lightDraft(type){const values={};for(const input of by("lightFields").querySelectorAll("[data-light-prop]")){const rule=TokieLights.schema(type)[input.dataset.lightProp];if(rule)values[input.dataset.lightProp]=rule.kind==="boolean"?input.checked:rule.kind==="number"?(input.value.trim()===""?NaN:Number(input.value)):input.value;}return TokieLights.create(type,values);}
 function lightRefresh(c){lightGroup.hidden=c.kind!=="light";if(!lightGroup.hidden){lightControls(lightSettings(c));lightKeyControls(c);by("lightStatus").textContent="設定値は変更時に自動反映。照射対象と範囲は下位レイヤーに適用。";}}
@@ -779,7 +784,7 @@ function lightAutoChange(commit){
   const draft=lightDraft(by("lightType").value),next=TokieLights.create(draft.lightType,draft.props,TokieLights.switchType(lightSettings(c),draft.lightType).keys||[]);
   stopClock();if(position<c.start||position>=c.start+c.length){position=c.start;updateHead();}
   if(!commit){lightPreview={clip:c,value:next};enter();show();return;}
-  lightPreview=null;const old=TokieLights.types[c.light.lightType],before=beginNormalHistory();c.light=next;
+  lightPreview=null;const old=TokieLights.types[c.light.lightType],before=beginNormalHistory();c.light=next;pruneSpecialAnimation(c,"light");
   if(c.text===old)c.text=TokieLights.types[next.lightType];if(c.name===old)c.name=TokieLights.types[next.lightType];
   finishNormalHistory(before,"光源設定変更");enter();render();show();
  }catch(e){lightPreview=null;if(commit)lightRefresh(c);show();by("lightStatus").textContent=e.message;}
@@ -794,7 +799,7 @@ function lightKeyControls(c){
 }
 function commitLight(c,next,label){
  if(c?.kind!=="light"||ymDocument||layerClipLocked(c)||nativeBusy||presetBusy||mediaLoading||pauseBusy||dragging)throw Error("光源を編集できません。");
- const before=beginNormalHistory();stopClock();c.light=next;finishNormalHistory(before,label);render();show();
+ const before=beginNormalHistory();stopClock();c.light=next;pruneSpecialAnimation(c,"light");finishNormalHistory(before,label);render();show();
 }
 function lightSourceTime(c){if(position<c.start||position>=c.start+c.length)throw Error("再生位置を光源アイテム内に移動してください。");return Math.round((position-c.start+(c.offset||0))*1e6)/1e6;}
 by("lightKeyAdd").onclick=()=>{const c=find();try{if(c?.kind!=="light"||by("lightType").value!==c.light.lightType)throw Error("光源タイプを先に適用してください。");const field=by("lightKeyField").value,time=lightSourceTime(c),value=lightDraft(c.light.lightType).props[field];commitLight(c,TokieLights.putKey(lightSettings(c),{field,time,value,ease:by("lightKeyEase").value}),"光源キー追加");}catch(e){by("lightStatus").textContent=e.message;}};
@@ -804,7 +809,7 @@ const materialGroup=document.createElement("details");materialGroup.className="i
 materialGroup.innerHTML='<summary>マテリアル設定</summary><div class="ipGrid"><label class="ipField ipWide">プリセット<select id="materialPreset"></select></label><div id="materialFields" class="ipGrid ipWide"></div><button id="materialApply" type="button" class="ipWide">材質を適用</button><button id="materialRemove" type="button" class="ipWide">材質を解除</button><div id="materialStatus" class="ipHint ipWide" role="status">対応する画像・動画はPBR試験描画。粗さ・金属感・反射感で光沢を調整。透過・落ち影・鏡像などは従来の近似。環境反射・屈折は未対応。</div></div>';lightGroup.after(materialGroup);
 for(const [key,label] of Object.entries(TokieMaterials.names))by("materialPreset").append(new Option(label,key));
 function materialControls(p){
- const host=by("materialFields");host.replaceChildren();
+ const host=by("materialFields");if(host.contains(motionGroup))ipForm.append(motionGroup);host.replaceChildren();
  for(const [key,rule] of Object.entries(TokieMaterials.schema)){
   const label=document.createElement("label");label.className="ipField";label.textContent=rule.label;
   const input=document.createElement("input");input.dataset.materialProp=key;input.type=rule.kind==="boolean"?"checkbox":rule.kind;
@@ -812,28 +817,28 @@ function materialControls(p){
   if(rule.kind==="boolean")input.checked=p[key];else input.value=String(p[key]);
   label.append(input);host.append(label);
  }
- installInspectorSliders(host);
+ installInspectorSliders(host);installInlineMotionButtons();refreshInlineMotion(find());
 }
 function materialRefresh(c){
  materialGroup.hidden=!!ymDocument||!TokieMaterials.supported(c.kind)||c.ymType==="VoiceItem";
  if(materialGroup.hidden)return;
  by("materialPreset").value=c.material?"custom":"matte";materialControls(c.material?TokieMaterials.normalize(c.material):TokieMaterials.preset("matte"));
- by("materialRemove").disabled=!c.material;by("materialStatus").textContent=(c.material?"材質設定あり":"材質未設定（従来描画）")+"。入力欄を変更後、「材質を適用」で確定します。画像・動画のPBRは試験描画です。透過・落ち影・鏡像などは従来近似。";
+ by("materialRemove").disabled=!c.material;by("materialStatus").textContent=(c.material?"材質設定あり":"材質未設定（アニメーションは材質適用後に利用可能）")+"。入力欄を変更後、「材質を適用」で確定します。画像・動画のPBRは試験描画です。透過・落ち影・鏡像などは従来近似。";
 }
 function commitMaterial(c,next){
  if(!c||!TokieMaterials.supported(c.kind)||c.ymType==="VoiceItem"||ymDocument||layerClipLocked(c)||nativeBusy||presetBusy||mediaLoading||pauseBusy||dragging)throw Error("材質を編集できません。");
- const before=beginNormalHistory();stopClock();if(next===null)delete c.material;else c.material=TokieMaterials.normalize(next);
+ const before=beginNormalHistory();stopClock();if(next===null)delete c.material;else c.material=TokieMaterials.normalize(next);pruneSpecialAnimation(c,"material");
  finishNormalHistory(before,"材質設定変更");render();show();
 }
 by("materialPreset").onchange=()=>materialControls(TokieMaterials.preset(by("materialPreset").value));
 by("materialApply").onclick=()=>{try{if(groupSelection.size!==1)throw Error("アイテムを1件選択してください。");const p={};for(const input of by("materialFields").querySelectorAll("[data-material-prop]")){const k=input.dataset.materialProp,r=TokieMaterials.schema[k];p[k]=r.kind==="boolean"?input.checked:r.kind==="number"?(input.value.trim()===""?NaN:Number(input.value)):input.value;}commitMaterial(find(),p);}catch(e){by("materialStatus").textContent=e.message;}};
 by("materialRemove").onclick=()=>{try{if(groupSelection.size!==1)throw Error("アイテムを1件選択してください。");commitMaterial(find(),null);}catch(e){by("materialStatus").textContent=e.message;}};
 function particleSettings(c){return EnvironmentParticles.normalize(c.particle||{});}
-function particleControls(p){by("particleType").value=p.type;const spec=EnvironmentParticles.limitsFor(p.type);for(const k of Object.keys(EnvironmentParticles.allLimits)){const el=by("particle_"+k),enabled=Object.hasOwn(spec,k);el.parentElement.style.display=enabled?"":"none";el.disabled=!enabled;if(enabled){const [lo,hi,step]=spec[k];el.min=String(lo);el.max=String(hi);el.step=String(step);el.value=String(p[k]);}}by("particleColor").value=p.color;by("particleFlameRow").style.display=p.type==="dissolveBurn"?"":"none";by("particleFlameColor").value=p.flameColor||"#ff7824";}
+function particleControls(p){by("particleType").value=p.type;const spec=EnvironmentParticles.limitsFor(p.type);for(const k of Object.keys(EnvironmentParticles.allLimits)){const el=by("particle_"+k),enabled=Object.hasOwn(spec,k);el.parentElement.style.display=enabled?"":"none";el.parentElement.hidden=!enabled;el.disabled=!enabled;el.dataset.particleProp=k;if(enabled){const [lo,hi,step]=spec[k];el.min=String(lo);el.max=String(hi);el.step=String(step);el.value=String(p[k]);}}by("particleColor").value=p.color;by("particleFlameRow").style.display=p.type==="dissolveBurn"?"":"none";by("particleFlameColor").value=p.flameColor||"#ff7824";by("particleColor").dataset.particleProp="color";by("particleFlameColor").dataset.particleProp="flameColor";by("particleFlameRow").hidden=p.type!=="dissolveBurn";installInspectorSliders(particleGroup);installInlineMotionButtons();refreshInlineMotion(find());}
 function particleRefresh(c){particleGroup.hidden=c.kind!=="particle"||particleSettings(c).type==="none";if(particleGroup.hidden)return;particleControls(particleSettings(c));by("particleStatus").textContent="値を変更した後に「設定を適用」を押してください。1080p基準 / 最大6アイテム・描画予算2400（種類別 1〜12 / 粒子） / 3D破砕は奥行き投影・最大200片";}
 by("particleType").onchange=()=>particleControls(EnvironmentParticles.normalize({type:by("particleType").value}));
-by("particleApply").onclick=()=>{const c=find();if(c?.kind!=="particle")return;try{const p={type:by("particleType").value,color:by("particleColor").value};for(const k of Object.keys(EnvironmentParticles.limitsFor(p.type))){const raw=by("particle_"+k).value;p[k]=raw.trim()===""?NaN:Number(raw);}if(p.type==="dissolveBurn")p.flameColor=by("particleFlameColor").value;const next=EnvironmentParticles.normalize(p),oldName=EnvironmentParticles.names[particleSettings(c).type];stopClock();c.particle=next;if(c.text===oldName&&(!c.name||c.name===oldName)){c.text=EnvironmentParticles.names[next.type];if(c.name)c.name=c.text;render();}if(position<c.start||position>=c.start+c.length)setPosition(c.start);show();by("particleStatus").textContent="適用しました。";}catch(e){by("particleStatus").textContent=e.message;}};
-by("particleReset").onclick=()=>{const c=find();if(c?.kind!=="particle")return;stopClock();c.particle=EnvironmentParticles.normalize({type:particleSettings(c).type});particleRefresh(c);show();};
+by("particleApply").onclick=()=>{const c=find();if(c?.kind!=="particle")return;try{const p={type:by("particleType").value,color:by("particleColor").value};for(const k of Object.keys(EnvironmentParticles.limitsFor(p.type))){const raw=by("particle_"+k).value;p[k]=raw.trim()===""?NaN:Number(raw);}if(p.type==="dissolveBurn")p.flameColor=by("particleFlameColor").value;const next=EnvironmentParticles.normalize(p),oldName=EnvironmentParticles.names[particleSettings(c).type];const before=beginNormalHistory();stopClock();c.particle=next;pruneSpecialAnimation(c,"particle");finishNormalHistory(before,"粒子設定変更");if(c.text===oldName&&(!c.name||c.name===oldName)){c.text=EnvironmentParticles.names[next.type];if(c.name)c.name=c.text;render();}if(position<c.start||position>=c.start+c.length)setPosition(c.start);show();by("particleStatus").textContent="適用しました。";}catch(e){by("particleStatus").textContent=e.message;}};
+by("particleReset").onclick=()=>{const c=find();if(c?.kind!=="particle")return;const before=beginNormalHistory();stopClock();c.particle=EnvironmentParticles.normalize({type:particleSettings(c).type});for(const key of Object.keys(c.workspaceAnimation||{}))if(key.startsWith("particle."))delete c.workspaceAnimation[key];finishNormalHistory(before,"粒子設定初期化");particleRefresh(c);show();};
 
 const cameraItemGroup=document.createElement("details");cameraItemGroup.className="ipGroup";cameraItemGroup.open=true;cameraItemGroup.hidden=true;
 cameraItemGroup.innerHTML='<summary>カメラ設定</summary><div class="ipGrid"><label class="ipField ipWide">投影方式<select id="cameraItemProjection"><option value="orthographic">平行投影</option><option value="perspective">透視投影</option></select></label><div class="ipGrid ipWide" id="cameraItemFields"></div><fieldset class="ipAxisGroup ipWide"><legend>キーフレーム</legend><div class="ipGrid"><label class="ipField ipWide">登録済みカメラキー<select id="cameraItemKeys"></select></label><label class="ipField">補間<select id="cameraItemEase"><option value="linear">直線</option><option value="smooth">滑らか</option><option value="hold">保持</option></select></label><button type="button" id="cameraItemPutKey">現在位置にキーを設定</button><button type="button" id="cameraItemDeleteKey">現在位置のキーを削除</button></div></fieldset><div id="cameraItemStatus" class="ipHint ipWide">設定値は変更時に自動反映。Y+ 上、下位レイヤーに適用。</div></div>';lightGroup.after(cameraItemGroup);
@@ -851,13 +856,13 @@ function cameraKeyTime(c,at=position){
 function cameraRenderSettings(c){
  if(!offlinePreview&&cameraItemPreview?.clip===c)return cameraItemPreview.value;
  const time=cameraKeyTime(c),saved=c.cameraItem,cached=cameraItemSamples.get(saved);
- if(cached?.time===time)return cached.value;
- const value=TokieCamera.sampleItem(cameraItemSettings(c),time);
- cameraItemSamples.set(saved,{time,value});
+ if(cached?.time===time&&cached.tracks===c.workspaceAnimation)return cached.value;
+ const value=sampleSpecialAnimation(c,"camera",TokieCamera.sampleItem(cameraItemSettings(c),time));
+ cameraItemSamples.set(saved,{time,tracks:c.workspaceAnimation,value});
  return value;
 }
 function syncCameraItemFields(c){
- const v=cameraRenderSettings(c);by("cameraItemProjection").value=v.projection;
+ const v=TokieCamera.sampleItem(cameraItemSettings(c),cameraKeyTime(c));by("cameraItemProjection").value=v.projection;
  for(const input of by("cameraItemFields").querySelectorAll("[data-camera-item-field]")){input.value=v[input.dataset.cameraItemField];input.disabled=input.dataset.cameraItemField==="fov"&&v.projection==="orthographic";}
  const time=cameraKeyTime(c),key=c.cameraItem.keys?.find(k=>k.time===time);
  by("cameraItemKeys").value=key?String(time):"";
@@ -939,28 +944,33 @@ const motionValueSummary=document.createElement("summary");motionValueSummary.te
 motionValuesLabel.before(motionEndpoints,motionValueDetails);motionValueDetails.append(motionValueSummary,motionValuesLabel);
 const inlineMotionStatus=document.createElement("div");inlineMotionStatus.className="ipHint ipWide";inlineMotionStatus.id="inlineMotionStatus";inlineMotionStatus.setAttribute("role","status");by("motionClear").after(inlineMotionStatus);
 by("motionApply").textContent="この項目に適用";by("motionClear").textContent="移動なし（解除）";
-motionKeyframes.onclick=()=>{by("keyframeField").value=motionField.value;by("tlKeyframes").click();};
+motionKeyframes.onclick=()=>{const key=motionField.value;if(specialAnimationFields.has(key)){try{const c=find(),old=c.workspaceAnimation?.[key];const draft=old?TokieKeyframes.track(TokieKeyframes.points(old,animationBase(c,key))):TokieKeyframes.track(TokieKeyframes.points(null,animationBase(c,key)));by("motionFamily").value="segments";advancedWrite(draft);motionGraph();}catch(e){inlineMotionStatus.textContent=e.message+"（区間補間を選ぶと新規設定できます）";}return;}by("keyframeField").value=motionField.value;by("tlKeyframes").click();};
 function inlineMotionEligible(c,key){
+ if(key.includes("."))return !!c&&!ymDocument&&c.ymType!=="VoiceItem"&&groupSelection.size===1&&!layerClipLocked(c)&&c.length>=2/fps&&!!specialAnimationRule(c,key);
  return keyframeEditable(c)&&Object.hasOwn(workspaceLimits,key)&&(["volume","pan"].includes(key)?audioItem(c):supportedSpatial(c)&&(key!=="fontSize"||c.kind==="text"));
 }
 function inlineMotionLabel(track){
  if(!track)return "なし";
  const mode=track.easing||"linear";
- return ({linear:"直線",step:"瞬間",hold:"保持",bezier:"ベジェ",velocityBezier:"速度",segments:"キー",repeat:"反復",wave:"波形",random:"乱数",formula:"数式"})[mode]||"緩急";
+ return ({linear:"直線",step:"瞬間",hold:"保持",bezier:"ベジェ",velocityBezier:"速度",segments:"キー",repeat:"反復",wave:"波形",random:"乱数",formula:"数式",color:"色変化"})[mode]||"緩急";
 }
+const inlineMotionGrid=motionGroup.querySelector(".ipGrid");
+const colorMotionPanel=document.createElement("div");colorMotionPanel.className="ipGrid";colorMotionPanel.hidden=true;
+colorMotionPanel.innerHTML='<div id="colorMotionTitle" class="ipHint ipWide"></div><label class="ipField">開始色<input type="color" id="colorMotionStart"></label><label class="ipField">終了色<input type="color" id="colorMotionEnd"></label><label class="ipField ipWide">補間<select id="colorMotionMode"><option value="linear">直線</option><option value="smooth">加減速</option><option value="hold">瞬間切替</option></select></label><button type="button" id="colorMotionApply" class="ipWide">この項目に適用</button><button type="button" id="colorMotionClear" class="ipWide">移動なし（解除）</button><div id="colorMotionStatus" class="ipHint ipWide" role="status"></div>';motionGroup.append(colorMotionPanel);
 function closeInlineMotion(){
  inlineMotionTarget=null;motionGroup.hidden=true;motionGroup.open=false;inlineMotionStatus.textContent="";
 }
 function refreshInlineMotion(c){
+ for(const [key,item] of inlineMotionButtons)if(!item.input.isConnected)inlineMotionButtons.delete(key);
  if(inlineMotionTarget&&(!c||inlineMotionTarget.id!==c.id||!inlineMotionEligible(c,inlineMotionTarget.key)))closeInlineMotion();
  for(const [key,{button,row,input}] of inlineMotionButtons){
-  const eligible=inlineMotionEligible(c,key)&&!input.closest("label")?.hidden;
+  const eligible=inlineMotionEligible(c,key)&&!input.closest("label")?.hidden&&input.closest("label")?.style.display!=="none";
   button.hidden=!eligible;row.classList.toggle("ipMotionRow",eligible);
   const track=c?.workspaceAnimation?.[key],open=eligible&&inlineMotionTarget?.id===c.id&&inlineMotionTarget.key===key;
   button.textContent=inlineMotionLabel(track)+" ▾";button.dataset.active=String(!!track);
   button.setAttribute("aria-expanded",String(!!open));button.setAttribute("aria-label",key+" アニメーション "+inlineMotionLabel(track));
  }
- if(inlineMotionTarget){motionGroup.hidden=false;motionGroup.open=true;motionKeyframes.disabled=!keyframeEditable(c);motionRefresh(c);}
+ if(inlineMotionTarget){const entry=inlineMotionButtons.get(inlineMotionTarget.key);if(!entry||entry.button.hidden){closeInlineMotion();return;}if(motionGroup.previousElementSibling!==entry.row)entry.row.after(motionGroup);motionGroup.hidden=false;motionGroup.open=true;const color=specialAnimationFields.get(inlineMotionTarget.key)==="color";inlineMotionGrid.hidden=color;colorMotionPanel.hidden=!color;if(!color){motionKeyframes.disabled=false;motionRefresh(c);}else if(motionClipId!==c.id){loadColorMotion(c,inlineMotionTarget.key);}}
 }
 function openInlineMotion(c,key,row){
  if(!inlineMotionEligible(c,key))return;
@@ -968,18 +978,40 @@ function openInlineMotion(c,key,row){
  inlineMotionTarget={id:c.id,key};row.after(motionGroup);
  motionField.value=key;inlineMotionTitle.textContent=(inlineMotionButtons.get(key)?.input.closest("label")?.firstChild?.textContent||key)+" のアニメーション";
  inlineMotionStatus.textContent="";motionValueDetails.open=false;motionGroup.hidden=false;motionGroup.open=true;
- motionRefresh(c,true);refreshInlineMotion(c);
+ const color=specialAnimationFields.get(key)==="color";inlineMotionGrid.hidden=color;colorMotionPanel.hidden=!color;
+ if(color)loadColorMotion(c,key);else motionRefresh(c,true);refreshInlineMotion(c);
 }
 function installInlineMotionButtons(){
- for(const input of ipFields){
-  const key=input.dataset.prop,row=input.closest(".ipSliderRow");
-  if(!Object.hasOwn(workspaceLimits,key)||!row||inlineMotionButtons.has(key))continue;
+ for(const [key,item] of inlineMotionButtons)if(!item.input.isConnected)inlineMotionButtons.delete(key);
+ const specialInputs=[...ipForm.querySelectorAll("input[data-camera-item-field],input[data-light-prop],input[data-material-prop],input[data-particle-prop]")];
+ for(const input of [...ipFields,...specialInputs]){
+  const domain=input.dataset.cameraItemField!==undefined?"camera":input.dataset.lightProp!==undefined?"light":input.dataset.materialProp!==undefined?"material":input.dataset.particleProp!==undefined?"particle":null;
+  const key=domain?domain+"."+(input.dataset.cameraItemField??input.dataset.lightProp??input.dataset.materialProp??input.dataset.particleProp):input.dataset.prop;
+  if((!Object.hasOwn(workspaceLimits,key)&&specialAnimationFields.get(key)!=="color")||inlineMotionButtons.has(key))continue;
+  let row=input.closest(".ipSliderRow");
+  if(!row&&input.type==="color"){const label=input.closest("label");row=document.createElement("div");row.className="ipSliderRow ipColorMotionRow";label.before(row);row.append(label);}
+  if(!row)continue;
   const button=document.createElement("button");button.type="button";button.className="ipMotionButton";button.dataset.motionField=key;button.hidden=true;
   input.closest("label").after(button);
   button.onclick=()=>openInlineMotion(find(),key,row);
   inlineMotionButtons.set(key,{button,row,input});
  }
 }
+function loadColorMotion(c,key){
+ const track=c.workspaceAnimation?.[key],base=specialAnimationBase(c,key);
+ by("colorMotionTitle").textContent=inlineMotionTitle.textContent;by("colorMotionStart").value=track?.values[0]||base;by("colorMotionEnd").value=track?.values[1]||base;by("colorMotionMode").value=track?.mode||"linear";motionClipId=c.id;
+}
+function commitColorMotion(clear){
+ const c=find(),key=inlineMotionTarget?.key;
+ try{
+  if(!key||inlineMotionTarget.id!==c?.id||!inlineMotionEligible(c,key)||specialAnimationFields.get(key)!=="color"||nativeBusy||presetBusy||mediaLoading||pauseBusy||dragging||analysisJob||pythonWorker)throw Error("現在はこの項目を編集できません。");
+  const track=clear?null:{easing:"color",values:[by("colorMotionStart").value,by("colorMotionEnd").value],mode:by("colorMotionMode").value};
+  const animation={[key]:track};validateWorkspaceAnimation(animation);
+  if(!applyCodeText(JSON.stringify([{match:{id:c.id},set:{animation}}]),false))throw Error(by("codeStatus").textContent);
+  by("colorMotionStatus").textContent=clear?"解除しました。":"適用しました（Undo対応）。";
+ }catch(e){by("colorMotionStatus").textContent=e.message;}
+}
+by("colorMotionApply").onclick=()=>commitColorMotion(false);by("colorMotionClear").onclick=()=>commitColorMotion(true);
 function syncInlineMotionEndpoints(advanced){
  motionEndpoints.hidden=motionValueDetails.hidden=advanced;
  if(advanced)return;
@@ -1182,7 +1214,7 @@ function applyLook(el,c){
  }else if(workspace3D(c)&&supportedSpatial(c)){el.style.left="50%";el.style.top="50%";el.style.transform=spatialTransform({x:groupLook.x,y:groupLook.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:groupLook.rotation,scale:groupLook.scale/100},ax,ay,projectWidth);}else el.style.transform="translate("+(-ax)+"%,"+(-ay)+"%) rotate("+groupLook.rotation+"deg) scale("+groupLook.scale/100+")";
  const elapsed=bounded(position-c.start,0,c.length),remaining=bounded(c.start+c.length-position,0,c.length),fadeIn=bounded(number(c.fadeIn,0),0,c.length),fadeOut=bounded(number(c.fadeOut,0),0,c.length);
  const fade=Math.min(fadeIn?bounded(elapsed/fadeIn,0,1):1,fadeOut?bounded(remaining/fadeOut,0,1):1);
- el.style.opacity=String(cameraHidden?0:bounded(groupLook.opacity,0,100)/100*fade*extra.opacity*(c.material&&objectLightTargets.has(c.id)?1-c.material.transmission/100:1));
+ el.style.opacity=String(cameraHidden?0:bounded(groupLook.opacity,0,100)/100*fade*extra.opacity*(c.material&&objectLightTargets.has(c.id)?1-materialRenderSettings(c).transmission/100:1));
 }
 function spatialEditReady(c){
  return !!c&&supportedSpatial(c)&&groupSelection.size===1&&!layerClipLocked(c)&&!nativeBusy&&!presetBusy&&!mediaLoading&&!pauseBusy&&!dragging&&!analysisJob&&!pythonWorker;
@@ -1595,7 +1627,7 @@ function applyObjectLight(el,c,look){
  const spatial=initialOrthographic&&!ymDocument;
  const rgb=spatial?[0,0,0]:TokieLightRender.objectLight(objectLightRows,c.id,{x:look.x,y:look.y,z:evaluated(c,"z")},c.layer);
  if(!spatial&&!c.material&&!rgb.some(v=>v>1e-6))return;
- const response=TokieMaterials.appearance(c.material,rgb);
+ const response=TokieMaterials.appearance(materialRenderSettings(c),rgb);
  if(!objectLightDefs){
   const svg=document.createElementNS(lightNS,"svg");svg.setAttribute("width","0");svg.setAttribute("height","0");svg.setAttribute("aria-hidden","true");svg.style.cssText="position:absolute;pointer-events:none";
   svg.append(document.createElementNS(lightNS,"defs"));overlay.append(svg);objectLightDefs=svg;
@@ -1634,7 +1666,7 @@ function applyMaterialExtras(el,c,look){
  // Reset recycled image/video elements, including when switching to an unconfigured item.
  el.style.removeProperty("-webkit-box-reflect");
  if(!c.material||!objectLightTargets.has(c.id))return;
- const p=c.material,unit=100/projectWidth;
+ const p=materialRenderSettings(c),unit=100/projectWidth;
  if(p.castShadow&&p.receiveLight){
   const point={x:look.x,y:look.y,z:evaluated(c,"z")};
   const shadow=TokieLightRender.localShadow(TokieLightRender.shadowFor(objectLightRows,c.id,point,c.layer),look.rotation,look.scale);
@@ -1645,7 +1677,7 @@ function applyMaterialExtras(el,c,look){
 }
 function drawLights(active){
  const lights=active.filter(c=>c.kind==="light"&&!readLayerSettings(c.layer).hidden).map(c=>{
-  const time=Math.max(0,position-c.start)+(c.offset||0),local=position-c.start,item=TokieLights.sample(!offlinePreview&&lightPreview?.clip===c?lightPreview.value:lightSettings(c),time);
+  const time=Math.max(0,position-c.start)+(c.offset||0),local=position-c.start,sampled=TokieLights.sample(!offlinePreview&&lightPreview?.clip===c?lightPreview.value:lightSettings(c),time),item={...sampled,props:sampleSpecialAnimation(c,"light",sampled.props)};
   const fade=Math.min(1,c.fadeIn>0?local/c.fadeIn:1,c.fadeOut>0?(c.length-local)/c.fadeOut:1);
   item.props.intensity*=Math.max(0,fade);
   return {id:c.id,item,layer:c.layer,time:item.lightType==="mirrorBall"?time:0};
@@ -1708,7 +1740,7 @@ function drawParticles(active,order){
  let budget=2400;
  for(const c of groups){
   let node=particleNodes.get(c.id);if(!node){const canvas=document.createElement("canvas");canvas.className="particlePlane";overlay.append(canvas);node={canvas};particleNodes.set(c.id,node);}
-  const canvas=node.canvas,ratio=Math.min(1,960/Math.max(projectWidth,projectHeight)),w=Math.max(1,Math.round(projectWidth*ratio)),h=Math.max(1,Math.round(projectHeight*ratio)),p=scopedBurnSettings(particleSettings(c),projectWidth,projectHeight),cost=EnvironmentParticles.cost(p.type),n=Math.min(p.count,Math.floor(budget/cost));budget-=n*cost;
+  const canvas=node.canvas,ratio=Math.min(1,960/Math.max(projectWidth,projectHeight)),w=Math.max(1,Math.round(projectWidth*ratio)),h=Math.max(1,Math.round(projectHeight*ratio)),p=scopedBurnSettings(particleRenderSettings(c),projectWidth,projectHeight),cost=EnvironmentParticles.cost(p.type),n=Math.min(p.count,Math.floor(budget/cost));budget-=n*cost;
   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;node.key=null;}
   const t=Math.max(0,position-c.start)+(c.offset||0),key=JSON.stringify([t,n,p]);
   if(node.key!==key){const ctx=canvas.getContext("2d");if(ctx)EnvironmentParticles.draw(ctx,p,t,w,h,n);node.key=key;}
@@ -1851,7 +1883,7 @@ function planeExposure(c){
 // effects instead of silently dropping them during the PBR transition.
 function planePBRSettings(c,exposure){
  if(!c.material)return null;
- const p=TokieMaterials.normalize(c.material);
+ const p=materialRenderSettings(c);
  if(p.transmission||p.castShadow||p.reflectionStrength||!exposure||exposure.some(e=>e.shape[0]===3||e.shape[0]===4))return null;
  return p;
 }
@@ -1930,7 +1962,7 @@ function showFrame(){
  const active=clips.filter(c=>position>=c.start&&position<c.start+c.length&&props(c).visible).sort((a,b)=>a.layer-b.layer||a.id-b.id);
  drawLights(active);drawAudio(active);
  const media=active.filter(c=>["image","video"].includes(c.kind)&&!c.portrait&&assets.get(c.asset)?.url),visual=media.at(-1), asset=visual?assets.get(visual.asset):null;
- const scopes=lowerBurnScopes(active,position,particleSettings);
+ const scopes=lowerBurnScopes(active,position,particleRenderSettings);
  const scopedCameraActive=active.some(c=>c.kind==="camera"&&!readLayerSettings(c.layer).hidden);const depthMode=cameraView.enabled||active.some(c=>supportedSpatial(c)&&workspace3D(c));
  // Center-depth sorting for planar objects, not a per-pixel Z buffer.
  const groups=active.some(c=>c.kind==="psd"&&assets.get(c.asset)?.psd),stackMode=useThreePlanes(active)||depthMode||groups||active.some(c=>c.kind==="model")||active.some(c=>c.portrait)||media.length>1||active.some(c=>c.kind==="particle"||c.workspaceEffects?.burn||c.workspaceEffects?.attached);
@@ -2414,7 +2446,7 @@ function nativeValidate(doc){
   if(c.kind==="psd")psdValidateSettings(c.psdLayers||{},a.psdMeta);else if(c.psdLayers!==undefined)throw Error("psdLayers はPSD専用です。");if(c.kind==="particle")EnvironmentParticles.normalize(c.particle);else if(c.particle!==undefined)throw Error("particle はパーティクル専用です。");if(c.kind==="light"){nativeObject(c.light,["lightType","props","keys"],"light");nativeObject(c.light.props,Object.keys(TokieLights.schema(c.light.lightType)),"light.props");lightSettings(c);}else if(c.light!==undefined)throw Error("light は光源専用です。");if(c.kind==="camera"){cameraItemSettings(c);}else if(c.cameraItem!==undefined)throw Error("cameraItem はカメラ専用です。");if(c.material!==undefined){if(!TokieMaterials.supported(c.kind))throw Error("材質は映像素材専用です。");TokieMaterials.normalize(c.material);}const d=defaults(c.kind);nativeObject(c.props,Object.keys(d),"props");
   const filtered={};for(const [k,v] of Object.entries(c.props)){if(k==="visible"||k==="muted"){if(typeof v!=="boolean")throw Error(k+" が不正です。");}else if(k==="volume")validateCodeNumber(v,k,0,100);else if(k==="pan")validateCodeNumber(v,k,-100,100);else filtered[k]=v;}
   validateCodeProps(filtered,"props");const p={...d,...c.props};
-  if(!c.animation||!c.effects)throw Error("animation / effects が必要です。");validateWorkspaceAnimation(c.animation);validateWorkspaceEffects(c.effects);if(Object.keys(c.effects).some(k=>TokieAudio.isAudioEffect(k))&&!audioItem(c))throw Error("音声エフェクトは音声・動画専用です。");if((c.effects.subtitle||c.effects.captionStyle)&&c.kind!=="text")throw Error("実況字幕はテキスト専用です。");if(c.effects.attached&&!attachedTarget(c))throw Error("素材エフェクトの対象が不正です。");
+  if(!c.animation||!c.effects)throw Error("animation / effects が必要です。");validateWorkspaceAnimation(c.animation);validateSpecialAnimationOwner(c,c.animation);validateWorkspaceEffects(c.effects);if(Object.keys(c.effects).some(k=>TokieAudio.isAudioEffect(k))&&!audioItem(c))throw Error("音声エフェクトは音声・動画専用です。");if((c.effects.subtitle||c.effects.captionStyle)&&c.kind!=="text")throw Error("実況字幕はテキスト専用です。");if(c.effects.attached&&!attachedTarget(c))throw Error("素材エフェクトの対象が不正です。");
   if(Object.values(c.animation).some(v=>v===null)||Object.values(c.effects).some(v=>v===null))throw Error("保存済み設定にnullは使用できません。");
   if(c.kind!=="text"&&c.animation.fontSize)throw Error("fontSizeはテキスト専用です。");
    if(!["audio","video"].includes(c.kind)&&(c.animation.volume||c.animation.pan||p.pan!==0))throw Error("音声設定は音声・動画専用です。");
@@ -2982,7 +3014,7 @@ function planCodeEdits(source){
     if(set.volume!==undefined){if(next.workspaceAnimation?.volume)throw Error("音量のアニメーションを先に解除してください。");next.props.volume=set.volume;}
     if(set.pan!==undefined||set.muted!==undefined){if(!audioItem(next)||ymDocument)throw Error("パン・ミュートの一括編集は時描の音声・動画専用です。");if(set.pan!==undefined){if(next.workspaceAnimation?.pan)throw Error("パンのアニメーションを先に解除してください。");next.props.pan=set.pan;}if(set.muted!==undefined)next.props.muted=set.muted;}
      for(const k of Object.keys(set.props||{}))if(next.workspaceAnimation?.[k])throw Error("アニメーション中の "+k+" は animation で変更するか解除してください。");
-     if(Object.keys(set.props||{}).some(spatialField)&&!supportedSpatial(next))throw Error("このアイテムの追加3D設定は未対応です。");Object.assign(next.props,set.props||{});if(set.particle!==undefined){if(c.kind!=="particle")throw Error("particle はパーティクル専用です。");next.particle=EnvironmentParticles.normalize(set.particle,particleSettings(next));}if(set.psdLayers!==undefined){if(c.kind!=="psd")throw Error("psdLayers はPSD専用です。");if(set.psdLayers===null)next.psdLayers={};else{psdValidateSettings(set.psdLayers,assets.get(c.asset)?.psdMeta,true);for(const [key,v] of Object.entries(set.psdLayers)){if(v===null)delete next.psdLayers[key];else next.psdLayers[key]={...next.psdLayers[key],...v};}psdValidateSettings(next.psdLayers,assets.get(c.asset)?.psdMeta);}}
+     if(Object.keys(set.props||{}).some(spatialField)&&!supportedSpatial(next))throw Error("このアイテムの追加3D設定は未対応です。");Object.assign(next.props,set.props||{});if(set.particle!==undefined){if(c.kind!=="particle")throw Error("particle はパーティクル専用です。");next.particle=EnvironmentParticles.normalize(set.particle,particleSettings(next));pruneSpecialAnimation(next,"particle");}if(set.psdLayers!==undefined){if(c.kind!=="psd")throw Error("psdLayers はPSD専用です。");if(set.psdLayers===null)next.psdLayers={};else{psdValidateSettings(set.psdLayers,assets.get(c.asset)?.psdMeta,true);for(const [key,v] of Object.entries(set.psdLayers)){if(v===null)delete next.psdLayers[key];else next.psdLayers[key]={...next.psdLayers[key],...v};}psdValidateSettings(next.psdLayers,assets.get(c.asset)?.psdMeta);}}
    }
    if(next.length<1/fps)throw Error((i+1)+"件目の変更後の長さは1フレーム以上にしてください。");if(next.start<0||next.start+next.length>maxTime)throw Error((i+1)+"件目の変更後にアイテムが最大時間を超えるか、0秒より前になります。");if(number(next.fadeIn,0)>next.length||number(next.fadeOut,0)>next.length)throw Error((i+1)+"件目のフェード時間がアイテムの長さを超えています。");planned.set(c,next);touched++;
   }
@@ -3535,6 +3567,67 @@ by("benchSave").onclick=()=>{
 const effectCopy=v=>JSON.parse(JSON.stringify(v));
 const workspaceFields={x:"X",y:"Y",scale:"Zoom",rotation:"Rotation",opacity:"Opacity",fontSize:"FontSize"};
 const workspaceLimits={x:[-3840,3840],y:[-2160,2160],z:[-4000,1000],rotationX:[-360,360],rotationY:[-360,360],scale:[1,1000],rotation:[-360,360],opacity:[0,100],fontSize:[8,400],volume:[0,100],pan:[-100,100]};
+// Namespaced tracks share existing persistence, copying and undo.
+const specialAnimationFields=new Map();
+function registerSpecialField(domain,field,rule){
+ if(rule.kind!=="number"&&rule.kind!=="color")return;
+ const key=domain+"."+field,old=specialAnimationFields.get(key);
+ if(rule.kind==="number")workspaceLimits[key]=old?[Math.min(workspaceLimits[key][0],rule.min),Math.max(workspaceLimits[key][1],rule.max)]:[rule.min,rule.max];
+ specialAnimationFields.set(key,rule.kind);
+}
+for(const [field,[min,max]] of Object.entries(TokieCamera.itemLimits))registerSpecialField("camera",field,{kind:"number",min,max});
+for(const type of Object.keys(TokieLights.types))for(const [field,rule] of Object.entries(TokieLights.schema(type)))registerSpecialField("light",field,rule);
+for(const [field,rule] of Object.entries(TokieMaterials.schema))registerSpecialField("material",field,rule);
+for(const type of Object.keys(EnvironmentParticles.names))for(const [field,[min,max]] of Object.entries(EnvironmentParticles.limitsFor(type)))registerSpecialField("particle",field,{kind:"number",min,max});
+for(const field of ["color","flameColor"])registerSpecialField("particle",field,{kind:"color"});
+for(const key of specialAnimationFields.keys())motionField.add(new Option(key,key));
+function specialAnimationRule(c,key){
+ if(!c||!specialAnimationFields.has(key))return null;
+ const [domain,field]=key.split(".");let rule;
+ if(domain==="camera"&&c.kind==="camera"){
+  const range=TokieCamera.itemLimits[field];if(range)rule={kind:"number",min:range[0],max:range[1]};
+ }else if(domain==="light"&&c.kind==="light")rule=TokieLights.schema(c.light.lightType)[field];
+ else if(domain==="material"&&c.material&&TokieMaterials.supported(c.kind))rule=TokieMaterials.schema[field];
+ else if(domain==="particle"&&c.kind==="particle"&&c.particle?.type!=="none"){
+  const type=particleSettings(c).type,range=EnvironmentParticles.limitsFor(type)[field];
+  if(range)rule={kind:"number",min:range[0],max:range[1]};
+  else if(field==="color"||field==="flameColor"&&type==="dissolveBurn")rule={kind:"color"};
+ }
+ return rule&&(rule.kind==="number"||rule.kind==="color")?rule:null;
+}
+function specialAnimationBase(c,key){
+ const [domain,field]=key.split(".");
+ return domain==="camera"?cameraItemSettings(c)[field]:domain==="light"?lightSettings(c).props[field]:domain==="material"?TokieMaterials.normalize(c.material)[field]:particleSettings(c)[field];
+}
+function animationBase(c,key){return specialAnimationFields.has(key)?specialAnimationBase(c,key):props(c)[key]??0;}
+function validateSpecialAnimationOwner(c,tracks){
+ for(const [key,track] of Object.entries(tracks||{}))if(track!==null&&specialAnimationFields.has(key)&&!specialAnimationRule(c,key))throw Error("このアイテムでは使えないアニメーション: "+key);
+}
+function pruneSpecialAnimation(c,domain){
+ for(const key of Object.keys(c.workspaceAnimation||{}))if(key.startsWith(domain+".")&&!specialAnimationRule(c,key))delete c.workspaceAnimation[key];
+}
+const specialIntegerFields=new Set(["light.dotCount","particle.count","particle.seed","particle.loop","particle.shape","particle.direction","particle.applyBelow"]);
+function sampleColorTrack(track,t){
+ const u=track.mode==="hold"?(t>=1?1:0):track.mode==="smooth"?t*t*(3-2*t):t;
+ return "#"+[1,3,5].map(i=>Math.round(parseInt(track.values[0].slice(i,i+2),16)*(1-u)+parseInt(track.values[1].slice(i,i+2),16)*u).toString(16).padStart(2,"0")).join("");
+}
+function sampleSpecialAnimation(c,domain,base,at=position){
+ const tracks=c.workspaceAnimation||{},prefix=domain+".",duration=motionDuration(c,fps),t=bounded((at-c.start)/duration,0,1);
+ let result=base;
+ for(const [key,track] of Object.entries(tracks)){
+  if(!key.startsWith(prefix))continue;
+  const rule=specialAnimationRule(c,key);if(!rule)continue;
+  const field=key.slice(prefix.length);let value;
+  if(rule.kind==="color")value=sampleColorTrack(track,t);
+  else{value=bounded(workspaceValue(track,t,duration),rule.min,rule.max);if(specialIntegerFields.has(key))value=Math.round(value);}
+  if(result===base)result={...base};result[field]=value;
+ }
+ if(domain==="camera"&&result.near>=result.far){result={...result};result.near=Math.max(.01,Math.min(result.near,result.far-.01));}
+ return result;
+}
+function materialRenderSettings(c){return c.material?sampleSpecialAnimation(c,"material",c.material):null;}
+function particleRenderSettings(c){return sampleSpecialAnimation(c,"particle",particleSettings(c));}
+
 
 const motionFamilies=[["linear","直線移動"],["Sine","緩急1 / Sine"],["Quad","緩急2 / Quad"],["Cubic","緩急3 / Cubic"],["Quart","緩急4 / Quart"],["Quint","緩急5 / Quint"],["Expo","緩急6 / Expo"],["Circ","円弧 / Circ"],["Elastic","バネ / Elastic"],["Back","戻る / Back"],["Bounce","バウンド / Bounce"],["step","瞬間移動（近似）"],["hold","アニメーションなし（先頭値）"],["easeInOut","旧版の滑らかな加減速"],["bezier","ベジェ曲線（カスタム）"],["velocityBezier","速度ベジェ（積分）"],["segments","任意中間点・複数ベジェ"],["repeat","反復移動"],["wave","波形生成"],["random","ランダム移動"],["formula","数式生成（値・速度）"]];
 const advancedNames=new Set(["velocityBezier","segments","repeat","wave","random","formula"]);
@@ -3855,7 +3948,7 @@ function motionRefresh(c,force=false){
  const field=by("motionField");field.querySelector('option[value="fontSize"]').disabled=c.kind!=="text";
  for(const opt of field.options){const labels={y:worldInspector(c)?"Y（上 +）":"Y（従来・下 +）",rotation:worldInspector(c)?"Z軸回転（Y-up）":"Z軸回転（従来）",rotationX:worldInspector(c)?"X軸回転（Y-up）":"X軸回転（従来）"};if(labels[opt.value])opt.textContent=labels[opt.value];}
  if(c.kind!=="text"&&field.value==="fontSize")field.value="x";
- const k=field.value,track=c.workspaceAnimation?.[k],v=props(c)[k]??0,limits=workspaceLimits[k];
+ const k=field.value,track=c.workspaceAnimation?.[k],v=animationBase(c,k),limits=workspaceLimits[k];
  by("motionValues").value=(track?.values||[bounded(v,...limits),bounded(v+motionDisplayValue(k,k==="scale"?30:k==="rotation"?15:k==="opacity"?-30:50,c),...limits)]).map(n=>motionDisplayValue(k,n,c)).join(", ");
  let easing=track?.easing||"linear";if(advancedNames.has(easing)){by("motionFamily").value=easing;advancedWrite(track);by("advancedView").value=easing==="velocityBezier"||(easing==="formula"&&track.space==="velocity")?"speed":"value";motionGraph();return;}const aliases={easeIn:"easeInQuad",easeOut:"easeOutQuad"};easing=aliases[easing]||easing;
  const m=/^ease(InOut|OutIn|In|Out)(Sine|Quad|Cubic|Quart|Quint|Expo|Circ|Elastic|Back|Bounce)$/.exec(easing);
@@ -3894,7 +3987,7 @@ motionGraph();
 
 function advancedWrite(track){by("advancedTrack").value=JSON.stringify(track,null,2);if(track.easing==="formula")formulaSync(track);}
 function advancedDefault(name,preset=""){
- const c=find(),key=by("motionField").value,lim=workspaceLimits[key],base=bounded(c?(props(c)[key]??0):0,...lim),amp=Math.max(0,Math.min(key==="scale"?25:key==="opacity"?25:key==="rotation"?15:100,base-lim[0],lim[1]-base)),end=bounded(base+(key==="scale"?30:key==="opacity"?-30:200),...lim),duration=c?motionDuration(c,fps):1,delta=bounded((end-base)/duration,-20000,20000);
+ const c=find(),key=by("motionField").value,lim=workspaceLimits[key],base=bounded(c?animationBase(c,key):0,...lim),amp=Math.max(0,Math.min(key==="scale"?25:key==="opacity"?25:key==="rotation"?15:100,base-lim[0],lim[1]-base)),end=bounded(base+(key==="scale"?30:key==="opacity"?-30:200),...lim),duration=c?motionDuration(c,fps):1,delta=bounded((end-base)/duration,-20000,20000);
  if(name==="velocityBezier"){
   const x=[1/3,2/3],d=delta||Math.min(100,(lim[1]-base)/duration);
   const speeds=[2.9*d,-.9*d,-.9*d,2.9*d];
@@ -4026,6 +4119,11 @@ function workspaceVisual(effects,time){
 function validateWorkspaceAnimation(value){
  if(value===null)return;if(!value||typeof value!=="object"||Array.isArray(value))throw Error("animation はオブジェクトまたは null にしてください。");
  for(const [k,track] of Object.entries(value)){
+  if(specialAnimationFields.get(k)==="color"){
+   if(track===null)continue;
+   if(!track||typeof track!=="object"||Object.keys(track).some(key=>!["easing","values","mode"].includes(key))||track.easing!=="color"||!["linear","smooth","hold"].includes(track.mode)||!Array.isArray(track.values)||track.values.length!==2||track.values.some(v=>typeof v!=="string"||!/^#[0-9a-f]{6}$/i.test(v)))throw Error("色アニメーションが不正です: "+k);
+   continue;
+  }
   if(!Object.prototype.hasOwnProperty.call(workspaceLimits,k))throw Error("未対応アニメーション: "+k);if(track===null)continue;
   if(track&&advancedNames.has(track.easing)){validateAdvanced(track,k);continue;}
   if(!track||typeof track!=="object"||Array.isArray(track)||Object.keys(track).some(k=>!["values","easing","control"].includes(k)))throw Error("animation."+k+" は values と easing を指定してください。");
@@ -4056,11 +4154,12 @@ function mergeWorkspaceSettings(c,set){
  if(c.kind==="unsupported"||c.ymType==="VoiceItem")throw Error("VoiceItem・未対応アイテムの追加エフェクトは未対応です。");
  if(c.kind==="audio"&&(Object.keys(set.effects||{}).some(k=>!TokieAudio.isAudioEffect(k))||Object.keys(set.animation||{}).some(k=>!["volume","pan"].includes(k))))throw Error("音声は音量・パン・音声エフェクトのみ対応です。");
  if(Object.keys(set.effects||{}).some(k=>TokieAudio.isAudioEffect(k))&&(!audioItem(c)||ymDocument))throw Error("音声エフェクトは時描の音声・動画専用です。");
+ validateSpecialAnimationOwner(c,set.animation);
  if(set.animation===null)c.workspaceAnimation={};
  else if(set.animation!==undefined)for(const [key,track] of Object.entries(set.animation)){
   if(key==="fontSize"&&c.kind!=="text")throw Error("fontSize はテキスト専用です。");
    if(["volume","pan"].includes(key)&&(!audioItem(c)||ymDocument))throw Error("音量・パンのアニメーションは時描の音声・動画専用です。");
-  if(track===null)delete c.workspaceAnimation[key];else if(advancedNames.has(track.easing))c.workspaceAnimation[key]=effectCopy(track);else c.workspaceAnimation[key]={values:[...track.values],easing:track.easing||"linear",...(track.easing==="bezier"?{control:[...track.control]}:{})};
+  if(track===null)delete c.workspaceAnimation[key];else if(advancedNames.has(track.easing)||track.easing==="color")c.workspaceAnimation[key]=effectCopy(track);else c.workspaceAnimation[key]={values:[...track.values],easing:track.easing||"linear",...(track.easing==="bezier"?{control:[...track.control]}:{})};
  }
  if((set.effects?.subtitle||set.effects?.captionStyle)&&c.kind!=="text")throw Error("実況字幕はテキスト専用です。");
  if(set.effects?.attached&&!attachedTarget(c))throw Error("素材エフェクトは動画・画像・PSD・字幕専用です。");
