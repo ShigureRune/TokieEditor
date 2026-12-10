@@ -216,12 +216,12 @@
     });
     const neutralBase = {value: 1};
     material.userData.tokieNeutralBase = neutralBase;
-    material.customProgramCacheKey = () => "tokie-neutral-pbr-spot-r170";
+    material.customProgramCacheKey = () => "tokie-neutral-pbr-shadow-r170";
     material.onBeforeCompile = shader => {
       shader.uniforms.tokieNeutralBase = neutralBase;
-      shader.fragmentShader = "uniform float tokieNeutralBase;\n" + shader.fragmentShader.replace(
+      shader.fragmentShader = "uniform float tokieNeutralBase;\n" + shader.fragmentShader.replace("#include <shadowmap_pars_fragment>", "#include <shadowmap_pars_fragment>\n#include <shadowmask_pars_fragment>").replace(
         "#include <emissivemap_fragment>",
-        "#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * tokieNeutralBase;"
+        "#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * tokieNeutralBase * getShadowMask();"
       );
     };
     return material;
@@ -239,7 +239,34 @@
 
   // Native lights are isolated to one material pass. Artist range is retained
   // as a smooth cutoff; gain is not a calibrated candela value.
-  function addPlanePBRLights(THREE, group, rows) {
+  // At most one native shadow light per isolated receiver pass (point = six faces).
+  function strongestShadow(rows) {
+    return rows.filter(row => row.shadow && row.shadow.id != null && ["point","spot","directional"].includes(row.shadow.type) && (row.sourceGain ?? row.gain) > 0)
+      .sort((a,b) => (b.sourceGain ?? b.gain)*b.shadow.strength - (a.sourceGain ?? a.gain)*a.shadow.strength)[0]?.shadow ?? null;
+  }
+  function configureShadow(light, spec, extent) {
+    if (!spec || !light.shadow) return;
+    light.castShadow = true;
+    const size = light.isPointLight ? 512 : 1024;
+    light.shadow.mapSize.set(size,size);
+    light.shadow.intensity = spec.strength;
+    light.shadow.radius = 1 + spec.softness / 20;
+    light.shadow.bias = -0.0001;
+    light.shadow.normalBias = 0.15;
+    const camera = light.shadow.camera;
+    camera.near = 0.5;
+    camera.far = spec.range > 0 ? Math.max(1,spec.range) : Math.max(3000,extent*3);
+    if (light.isDirectionalLight) {
+      const radius = Math.max(256,extent);
+      Object.assign(camera,{left:-radius,right:radius,top:radius,bottom:-radius});
+    }
+    camera.updateProjectionMatrix();
+  }
+  function clearLights(group) {
+    for (const node of group.children) if (node.isLight) node.shadow?.dispose();
+    group.clear();
+  }
+  function addPlanePBRLights(THREE, group, rows, selectedShadow = null, extent = 1920) {
     for (const row of rows.slice(0, 16)) {
       const {x,y,z,range,color,gain,direction,shape} = row;
       if (gain <= 0) continue;
@@ -261,9 +288,9 @@
       } else if (shape[0] === 0) {
         light = new THREE.AmbientLight(color,gain);
       }
-      if (light) group.add(light);
+      if (light) { if (selectedShadow && row.shadow?.id === selectedShadow.id) configureShadow(light,selectedShadow,extent); group.add(light); }
     }
   }
 
-  root.TokieRendererLighting = {emitter, attachPlaneExposure, planePBR, updatePlanePBR, addPlanePBRLights};
+  root.TokieRendererLighting = {emitter, attachPlaneExposure, planePBR, updatePlanePBR, addPlanePBRLights, strongestShadow, configureShadow, clearLights};
 })(globalThis);

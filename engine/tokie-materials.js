@@ -12,7 +12,7 @@ const schema=Object.freeze({
  emissionColor:{label:"発光色",kind:"color",value:"#ffffff"},
  emission:{label:"発光強度 %",kind:"number",value:0,min:0,max:100},
  receiveLight:{label:"個別照射を受ける",kind:"boolean",value:true},
- castShadow:{label:"落ち影を表示",kind:"boolean",value:false},
+ castShadow:{label:"影を落とす",kind:"boolean",value:true},
  reflectionStrength:{label:"鏡像の不透明度 %",kind:"number",value:0,min:0,max:100},
  reflectionGap:{label:"鏡像との間隔 px",kind:"number",value:0,min:0,max:200},
  reflectionFade:{label:"鏡像のフェード %",kind:"number",value:85,min:0,max:100}

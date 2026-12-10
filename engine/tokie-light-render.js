@@ -116,6 +116,11 @@ function objectLight(rows,id,point,targetLayer){
 }
 // Model lights use the same XYZ coverage as planar items.
  // Direction is converted from the existing light Y-down convention to world Y-up.
+function shadowSpec(row){
+ const p=row.item.props,type=row.item.lightType;
+ if(!p.enabled||!p.shadows||!p.intensity||!p.shadowStrength||!["point","spot","directional","area"].includes(type))return null;
+ return {id:row.id,type,strength:p.shadowStrength/100,softness:p.shadowSoftness,range:p.range||0};
+}
 function modelLights(rows,id,point,targetLayer){
  const out=[];
  for(const row of rows.slice(0,16)){
@@ -136,7 +141,7 @@ function modelLights(rows,id,point,targetLayer){
   out.push({color,gain,direction,type,position:[p.x??0,(-(p.y??0)||0),p.z??0],
    range:p.range??0,decay:p.falloff??2,sourceGain:strength(p.intensity),
    cone:type==="spot"?p.angle*radians/2:0,penumbra:type==="spot"?p.softness/100:0,
-   aim:type==="spot"?[d[0],-d[1],d[2]]:null});
+   aim:type==="spot"?[d[0],-d[1],d[2]]:null,...(shadowSpec(row)?{shadow:shadowSpec(row)}:{})});
  }
  return out;
 }
@@ -145,11 +150,13 @@ function shadowFor(rows,id,point,targetLayer){
  let best=null;
  for(const row of rows.slice(0,16)){
   const p=row.item.props,type=row.item.lightType;
-  if(!p.shadows||!p.enabled||p.targetMode==="scene"||!affectsRow(row,id,targetLayer)||!["point","spot","directional","area"].includes(type))continue;
-  const alpha=Math.max(...atPoint(row,point))*p.shadowStrength/100;
+  if(!shadowSpec(row)||!affectsRow(row,id,targetLayer))continue;
+  const gain=Math.max(...atPoint(row,point));
+  // A visible but weak light should still have a readable legacy silhouette.
+  const alpha=Math.sqrt(gain)*p.shadowStrength/100;
   if(alpha<=1e-6||best&&alpha<=best.alpha)continue;
   const d=type==="directional"?direction3(p):[point.x-p.x,point.y-p.y,point.z-p.z];
-  const len=Math.hypot(...d),k=len>1e-6?p.shadowDistance/len:0;
+  const len=Math.hypot(d[0],d[1]),k=len>1e-6?p.shadowDistance/len:0;
   best={x:d[0]*k,y:d[1]*k,blur:p.shadowSoftness,alpha:clamp(alpha,0,1)};
  }
  return best;
@@ -200,6 +207,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({draw,drawOne,strength,axis,direction3,affects,affectsRow,appliesToLayer,scopedRows,atPoint,objectLight,modelLights,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({draw,drawOne,strength,axis,direction3,affects,affectsRow,appliesToLayer,scopedRows,atPoint,objectLight,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;

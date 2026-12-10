@@ -139,7 +139,7 @@ test("model lights preserve the no-light baseline and share planar scope and att
  const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
  assert.ok(html.includes("TokieLightRender.modelLights(objectLightRows,c.id"));
  const renderer=fs.readFileSync(path.join(__dirname,"../engine/tokie-model-preview.js"),"utf8");
- assert.ok(renderer.includes("n.extraLights.clear()"));
+ assert.ok(renderer.includes("TokieRendererLighting.clearLights(n.extraLights)"));
  const scene=fs.readFileSync(path.join(__dirname,"../engine/renderer/scene.js"),"utf8");
  assert.ok(scene.includes("new THREE.HemisphereLight(0xffffff, 0xaaaaaa, 2)"));
 });
@@ -281,4 +281,12 @@ test("PBR passes isolate scoped native lights from other materials",()=>{
  const {sharedModelPasses}=require("../engine/tokie-model-preview.js");
  const row=(id,pbr=false)=>({id,order:id,opaque:true,opacity:1,pbr,camera:{projection:"orthographic"},lights:[]});
  assert.deepEqual(sharedModelPasses([row(1),row(2,true),row(3)]).map(p=>p.map(r=>r.id)),[[1],[2],[3]]);
+});
+
+test("shadow receivers are isolated while other geometry remains available as casters",()=>{
+ const {sharedModelPasses}=require("../engine/tokie-model-preview.js");
+ const row=id=>({id,order:id,opacity:1,opaque:true,camera:{projection:"orthographic"},lights:[]});
+ assert.deepEqual(sharedModelPasses([row(1),{...row(2),shadowId:9},row(3)]).map(p=>p.map(r=>r.id)),[[1],[2],[3]]);
+ const scene=fs.readFileSync(path.join(__dirname,"../engine/renderer/scene.js"),"utf8");
+ for(const marker of ["row.shadowScope?.includes(shadowId)","colorWrite:false,depthWrite:false","mesh.material=material","material.dispose()"])assert.ok(scene.includes(marker),marker);
 });

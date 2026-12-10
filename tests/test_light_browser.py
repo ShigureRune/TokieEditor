@@ -13,6 +13,61 @@ sys.path.insert(0,str(Path(__file__).resolve().parent.parent/"scripts"))
 import render_browser as browser
 
 class LightBrowserTests(unittest.TestCase):
+    def test_scoped_shadow_projection_across_render_passes(self):
+        if not find_spec("playwright"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Playwright is required for shadow integration")
+            self.skipTest("optional Chromium shadow integration test")
+        from playwright.sync_api import sync_playwright
+        prefix="http://tokie.test/TokieEditor/"
+        def route_static(route):
+            if not route.request.url.startswith(prefix):route.abort();return
+            path=browser.local_static(route.request.url[len(prefix):].split("?",1)[0])
+            if path is None:route.abort();return
+            route.fulfill(path=str(path))
+        with sync_playwright() as pw:
+            instance=pw.chromium.launch(args=["--enable-unsafe-swiftshader"])
+            try:
+                page=instance.new_page(service_workers="block")
+                page.route("**/*",route_static)
+                page.goto(prefix)
+                result=page.evaluate("""async () => {
+                    const T=await import("three");
+                    const surface=TokieRendererCore.create(T,()=>{});
+                    const scene=TokieRendererScene.create(T);
+                    const geometry=new T.PlaneGeometry(100,100);
+                    const receiverMaterial=new T.MeshStandardMaterial({color:0xffffff,side:T.DoubleSide});
+                    const receiverMesh=new T.Mesh(geometry,receiverMaterial);
+                    const receiverPivot=new T.Group();receiverPivot.add(receiverMesh);
+                    const casterGeometry=new T.PlaneGeometry(20,20);
+                    const casterMaterial=new T.MeshBasicMaterial({color:0xff0000,side:T.DoubleSide});
+                    const casterMesh=new T.Mesh(casterGeometry,casterMaterial);
+                    const casterPivot=new T.Group();casterPivot.add(casterMesh);casterPivot.position.set(0,0,20);
+                    const lights=new T.Group();
+                    const light=new T.DirectionalLight(0xffffff,2);
+                    light.position.set(-100,0,100);lights.add(light,light.target);
+                    TokieRendererLighting.configureShadow(light,{strength:1,softness:0,range:0},128);
+                    const camera={projection:"orthographic",left:-64,right:64,top:64,bottom:-64,near:1,far:1000,zoom:1,position:[0,0,200],rotation:[0,0,0]};
+                    const receiver={id:1,node:{pivot:receiverPivot,extraLights:lights},camera,v:{width:128,height:128},pbr:true,shadowId:9,shadowCaster:false,shadowScope:[9]};
+                    const caster={id:2,node:{pivot:casterPivot,extraLights:new T.Group()},shadowCaster:true,shadowScope:[9]};
+                    const pixel=(x,y)=>{const gl=surface.canvas.getContext("webgl2"),p=new Uint8Array(4);gl.readPixels(x,y,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p);return [...p];};
+                    scene.render(surface,[receiver],[caster]);
+                    const shadow=pixel(84,64),outside=pixel(104,64),hidden=pixel(64,64);
+                    caster.shadowScope=[10];
+                    scene.render(surface,[receiver],[caster]);
+                    const excluded=pixel(84,64);
+                    const restored=casterMesh.material===casterMaterial&&!casterMesh.castShadow;
+                    surface.dispose();light.shadow.dispose();geometry.dispose();casterGeometry.dispose();receiverMaterial.dispose();casterMaterial.dispose();
+                    return {shadow,outside,excluded,hidden,restored};
+                }""")
+                self.assertTrue(result["restored"],result)
+                self.assertGreater(result["outside"][0],80,result)
+                self.assertGreater(result["excluded"][0],result["shadow"][0]+30,result)
+                self.assertGreater(result["outside"][0],result["shadow"][0]+30,result)
+                self.assertLess(abs(result["hidden"][0]-result["hidden"][1]),5,result)
+            finally:
+                instance.close()
+
     def test_inspector_motion_buttons_do_not_steal_slider_width(self):
         try:
             from playwright.sync_api import sync_playwright

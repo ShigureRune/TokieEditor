@@ -134,10 +134,10 @@ function timelinePose(p,width,height,rig={projection:"orthographic",x:0,y:0,z:20
 function sharedModelPasses(rows){
  const result=[];
  for(const row of [...rows].sort((a,b)=>a.order-b.order)){
-  const eligible=row.opaque===true&&row.opacity===1&&!row.pbr;
+  const eligible=row.opaque===true&&row.opacity===1&&!row.pbr&&row.shadowId==null;
   const signature=eligible?JSON.stringify([row.camera,row.lights||[],!!row.hasTimelineLights]):null;
   const last=result.at(-1),previous=last?.rows.at(-1);
-  const refractiveBackground=!!row.transmissive&&row.opacity===1&&!row.pbr&&!!last?.rows.length&&previous.order+1===row.order&&last.rows.every(bg=>bg.opaque===true&&bg.opacity===1&&!bg.pbr&&JSON.stringify(bg.camera)===JSON.stringify(row.camera));
+  const refractiveBackground=row.shadowId==null&&!!row.transmissive&&row.opacity===1&&!row.pbr&&!!last?.rows.length&&previous.order+1===row.order&&last.rows.every(bg=>bg.shadowId==null&&bg.opaque===true&&bg.opacity===1&&!bg.pbr&&JSON.stringify(bg.camera)===JSON.stringify(row.camera));
   if(signature!==null&&last?.signature===signature&&previous.order+1===row.order)last.rows.push(row);
   else if(refractiveBackground){last.rows.push(row);last.signature=null;}
   else result.push({signature,rows:[row]});
@@ -269,7 +269,7 @@ function timelineRenderer({host,onChange,onError}){
  const nodes=new Map(),loading=new Set();
  const planeStyle="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";
  let renderer=null,scene=null,directKey=null,pending=0,revision=0,serial=0,frameSerial=0;
- function remove(id,node){nodes.delete(id);node.pbrMaterial?.dispose();node.loaded?.dispose();node.canvas.width=node.canvas.height=1;node.canvas.remove();}
+ function remove(id,node){nodes.delete(id);if(node.extraLights)root.TokieRendererLighting.clearLights(node.extraLights);node.pbrMaterial?.dispose();node.loaded?.dispose();node.canvas.width=node.canvas.height=1;node.canvas.remove();}
  function clear(){
   revision++;
   for(const [id,n] of nodes)remove(id,n);
@@ -313,7 +313,9 @@ function timelineRenderer({host,onChange,onError}){
    n.canvas.style.zIndex=String(row.order);n.canvas.style.opacity=String(row.opacity);n.canvas.hidden=true;
    start(n,row);if(!n.loaded||n.error)continue;
    try{
-    const v=timelinePose(row.pose,width,height,row.rig),lights=row.lights||[],lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight]),key=JSON.stringify([v,lights,!!row.hasTimelineLights,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr]);
+    const v=timelinePose(row.pose,width,height,row.rig),lights=row.lights||[];
+    const shadow=root.TokieRendererLighting.strongestShadow(row.pbr?(row.pbr.receiveLight?row.exposure||[]:[]):lights);
+    const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadow,width,height]),key=JSON.stringify([v,lights,!!row.hasTimelineLights,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope]);
     if(!renderer){
      scene=root.TokieRendererScene.create(n.loaded.T);
      renderer=root.TokieRendererCore.create(n.loaded.T,invalidateSurface);
@@ -357,9 +359,9 @@ function timelineRenderer({host,onChange,onError}){
     if(n.loaded.videoTexture)n.loaded.videoTexture.needsUpdate=true;
     if(n.loaded.canvasTexture&&n.sourceRevision!==row.sourceRevision){n.loaded.canvasTexture.needsUpdate=true;n.sourceRevision=row.sourceRevision;}
     if(n.lightKey!==lightKey){
-     n.extraLights.clear();
+     root.TokieRendererLighting.clearLights(n.extraLights);
      const T=n.loaded.T;
-     if(row.pbr)root.TokieRendererLighting.addPlanePBRLights(T,n.extraLights,row.pbr.receiveLight?row.exposure||[]:[]);
+     if(row.pbr)root.TokieRendererLighting.addPlanePBRLights(T,n.extraLights,row.pbr.receiveLight?row.exposure||[]:[],shadow,Math.max(width,height));
      else for(const entry of lights){
       const color=new T.Color().setRGB(...entry.color);
       // GLB models are fitted to 256 editor units; compensate point/spot intensity for inverse-square falloff.
@@ -367,20 +369,20 @@ function timelineRenderer({host,onChange,onError}){
       const intensity=2.5*(entry.sourceGain??entry.gain)*(positional?256*256:1);
       if(entry.type==="point"&&entry.range>0){
        const light=new T.PointLight(color,intensity,entry.range,entry.decay);
-       light.position.set(...entry.position);n.extraLights.add(light);
+       light.position.set(...entry.position);if(shadow&&entry.shadow?.id===shadow.id)root.TokieRendererLighting.configureShadow(light,shadow,Math.max(width,height));n.extraLights.add(light);
       }else if(entry.type==="spot"&&entry.range>0){
        const light=new T.SpotLight(color,intensity,entry.range,entry.cone,entry.penumbra,entry.decay);
        light.position.set(...entry.position);light.target.position.set(...entry.position.map((p,i)=>p+entry.aim[i]));
-       n.extraLights.add(light,light.target);
+       if(shadow&&entry.shadow?.id===shadow.id)root.TokieRendererLighting.configureShadow(light,shadow,Math.max(width,height));n.extraLights.add(light,light.target);
       }else if(entry.type==="directional"){
        const light=new T.DirectionalLight(color,intensity);
        light.position.set(...v.position.map((p,i)=>p+entry.direction[i]*1000));
-       light.target.position.set(...v.position);n.extraLights.add(light,light.target);
+       light.target.position.set(...v.position);if(shadow&&entry.shadow?.id===shadow.id)root.TokieRendererLighting.configureShadow(light,shadow,Math.max(width,height));n.extraLights.add(light,light.target);
       }else n.extraLights.add(new T.AmbientLight(color,entry.gain));
      }
      n.lightKey=lightKey;
     }
-    ready.push({id:row.id,kind:row.kind,order:row.order,opacity:row.opacity,opaque:n.opaque&&!row.pbr,transmissive:n.transmissive,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,node:n,v,key,pbr:!!row.pbr,emitter:n.loaded.emitter});
+    ready.push({id:row.id,kind:row.kind,order:row.order,opacity:row.opacity,opaque:n.opaque&&!row.pbr,transmissive:n.transmissive,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,node:n,v,key,pbr:!!row.pbr,emitter:n.loaded.emitter,shadowId:shadow?.id,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
    }catch(e){n.error=true;n.canvas.width=n.canvas.height=1;onError(n.id,e);}
   }
   if(!renderer)return rendered;
@@ -404,17 +406,17 @@ function timelineRenderer({host,onChange,onError}){
   if(!direct)directKey=null;
   for(const pass of passes){
    const first=pass[0],n=first.node,canvas=n.canvas,v=first.v;
-   const signature=JSON.stringify(pass.map(r=>[r.id,r.node.serial,r.key]));
+   const signature=JSON.stringify([pass.map(r=>[r.id,r.node.serial,r.key]),first.shadowId==null?null:ready.filter(r=>r.shadowCaster&&r.shadowScope.includes(first.shadowId)).map(r=>[r.id,r.node.serial,r.key])]);
    try{
     if(direct){
-     if(directKey!==signature&&!scene.render(renderer,pass))continue;
+     if(directKey!==signature&&!scene.render(renderer,pass,ready))continue;
      directKey=signature;
      renderer.canvas.style.zIndex=String(first.order);
      renderer.canvas.style.opacity=String(first.opacity);
      renderer.canvas.hidden=false;
     }else{
      if(n.key!==signature){
-      if(!scene.render(renderer,pass))continue;
+      if(!scene.render(renderer,pass,ready))continue;
       canvas.width=v.width;canvas.height=v.height;
       const ctx=canvas.getContext("2d");if(!ctx)throw Error("モデル描画面を作成できません。");
       ctx.drawImage(renderer.canvas,0,0);

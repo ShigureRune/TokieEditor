@@ -41,7 +41,10 @@ test("shadow follows the dominant eligible light and respects targets",()=>{
  assert.equal(lr.shadowFor([make({shadows:false})],3,pt),null);
  assert.equal(lr.shadowFor([make({targetMode:"selected",targetIds:"7"})],3,pt),null);
  assert.equal(lr.shadowFor([make({range:10})],3,pt),null);
- assert.equal(lr.shadowFor([make({targetMode:"scene"})],3,pt),null);
+ assert.ok(lr.shadowFor([{...make({targetMode:"scene"}),layer:2}],3,pt,1));
+ assert.equal(lr.shadowFor([{...make({targetMode:"scene"}),layer:2}],3,pt,2),null);
+ const oblique=lr.shadowFor([make({z:100,shadowDistance:40,range:600})],3,pt);
+ assert.equal(oblique.x,40);assert.ok(oblique.alpha>.1);
  assert.equal(lr.shadowFor([row,make({x:100,intensity:1000,shadowStrength:100,shadowDistance:60})],3,pt).x,-60);
  const local=lr.localShadow(s,90,200);
  assert.ok(Math.abs(local.x)<1e-8);assert.equal(local.y,-20);assert.equal(local.blur,6);
@@ -52,7 +55,7 @@ test("mirror is opt-in, validates settings and preserves old material defaults",
  assert.equal(m.reflection(m.preset("metal")),null);
  assert.equal(m.reflection(null),null);
  assert.deepEqual(m.reflection(m.normalize({reflectionStrength:50,reflectionGap:12,reflectionFade:100})),{opacity:.5,gap:12,farOpacity:0});
- assert.equal(m.normalize({}).castShadow,false);assert.throws(()=>m.normalize({reflectionGap:201}));
+ assert.equal(m.normalize({}).castShadow,true);assert.equal(m.normalize({castShadow:false}).castShadow,false);assert.throws(()=>m.normalize({reflectionGap:201}));
  assert.equal(m.commandValue("castShadow","true"),true);
  const h=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
  for(const marker of ['applyMaterialExtras(el,c,groupLook)','removeProperty("-webkit-box-reflect")','TokieLightRender.shadowFor(objectLightRows,c.id,point,c.layer)','drop-shadow(','TokieMaterials.reflection(p)','setProperty("-webkit-box-reflect"'])assert.ok(h.includes(marker),marker);
