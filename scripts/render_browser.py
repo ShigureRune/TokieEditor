@@ -108,6 +108,8 @@ def capture(doc, paths, project, directory, ag_psd=None, executable=None):
                     page.evaluate("async t=>TokieOfflineFrames.frameAt(t)",n/rate)
                     png=node.screenshot(type="png",animations="allow")
                     encoder.stdin.write(png)
+                    if doc.get("name")=="Spotlight beam":
+                        print("spotlight render state",page.evaluate("""()=>({canvases:[...document.querySelectorAll('#cameraStage canvas')].map(c=>({className:c.className,hidden:c.hidden,width:c.width,height:c.height,style:c.getAttribute('style')})),messages:[...document.querySelectorAll('[role=status]')].map(e=>e.textContent).filter(Boolean)})"""),flush=True)
                     if n%max(1,round(rate))==0:print(f"frames {n+1}/{frames}",flush=True)
                 encoder.stdin.close();encoder.stdin=None
                 if encoder.wait()!=0:raise RuntimeError("browser intermediate failed")
