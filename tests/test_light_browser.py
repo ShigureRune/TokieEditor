@@ -610,9 +610,9 @@ class RefractionBrowserTests(unittest.TestCase):
                     const T = await import("three");
                     const {GLTFExporter} = await import("three/addons/exporters/GLTFExporter.js");
                     const gltfScene = new T.Scene();
-                    const glass = new T.Mesh(new T.BoxGeometry(1, 1, 1),
+                    const glass = new T.Mesh(new T.BoxGeometry(1, 1, .08),
                         new T.MeshPhysicalMaterial({color:0xffffff,roughness:.02,transmission:1,
-                            ior:1.5,thickness:.8}));
+                            ior:1.5,thickness:.08}));
                     gltfScene.add(glass);
                     const bytes = await new GLTFExporter().parseAsync(gltfScene,{binary:true});
                     const modelFile = new File([bytes],"refractive.glb",{type:"model/gltf-binary"});
@@ -627,7 +627,7 @@ class RefractionBrowserTests(unittest.TestCase):
                     const pose = {x:0,y:0,z:0,rx:0,ry:0,rz:0,scale:.15};
                     const rows = [
                         {id:501,kind:"image",file:imageFile,url:URL.createObjectURL(imageFile),
-                            pose:{...pose,z:-80},rig,opacity:1,order:1,lights:[]},
+                            pose:{...pose,z:-80,scale:4},rig,opacity:1,order:1,lights:[]},
                         {id:502,kind:"model",file:modelFile,pose,rig,opacity:1,order:2,lights:[]}
                     ];
                     const host = document.createElement("div");
