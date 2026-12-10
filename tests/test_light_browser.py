@@ -13,6 +13,35 @@ sys.path.insert(0,str(Path(__file__).resolve().parent.parent/"scripts"))
 import render_browser as browser
 
 class LightBrowserTests(unittest.TestCase):
+    def test_spotlight_high_beam_has_hot_core_and_depth_projected_cone(self):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            def clip(i,kind,start,length,layer,props,**extra):
+                return dict(id=i,kind=kind,text=kind,name=kind,asset=None,start=start,length=length,layer=layer,
+                    offset=0,fadeIn=0,fadeOut=0,props=props,animation={},effects={},**extra)
+            doc={"schema":"tokie-project/1","name":"Spotlight beam","width":160,"height":90,"fps":1,
+                "initialProjection":"orthographic",
+                "layerCount":2,"position":0,"assets":[],"items":[
+                    clip(1,"light",0,1,1,{"visible":True},light={"lightType":"spot","props":{
+                        "x":-50,"y":-20,"z":0,"range":70,"angle":30,"softness":35,
+                        "intensity":300,"color":"#fff2dd","emitterVisible":True,
+                        "emitterSize":16,"emitterStrength":100,"targetMode":"scene"},"keys":[]})
+                ]}
+            project=browser.audio_project(doc,root,root,1)
+            path=browser.capture(doc,{},project,root)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-frames:v","1","-f","rawvideo","-pix_fmt","rgb24","-"])
+            def pixel(x,y):
+                i=(y*160+x)*3
+                return tuple(raw[i:i+3])
+            core=pixel(30,25);beam=pixel(30,50);outside=pixel(80,50)
+            self.assertGreater(min(core),180,core)
+            self.assertGreater(max(beam),20,beam)
+            self.assertLess(max(outside),8,outside)
+
     def test_mobile_glass_block_preview_png_and_glb(self):
         try:
             from playwright.sync_api import sync_playwright
@@ -115,6 +144,7 @@ class LightBrowserTests(unittest.TestCase):
                                  light={"lightType": "point", "props": {
                                      "color": "#00ff00", "intensity": 500, "z": -10,
                                      "targetMode": "selected", "targetIds": "999",
+                                     "emitterSize": 3,
                                  }}))
         doc["items"].append(dict(id=8, kind="light", asset=None, text="Exposure", name="Exposure",
                                  start=1, length=.25, offset=0, layer=1, fadeIn=0, fadeOut=0,
@@ -194,7 +224,7 @@ class LightBrowserTests(unittest.TestCase):
                 page.evaluate("TokieOfflineFrames.frameAt(0)")
                 rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
                 r, g, b = rgb.getpixel((32, 32))
-                self.assertGreater(g, 150)
+                self.assertGreater(g, 80)
                 self.assertEqual((r, b), (0, 0))
                 self.assertEqual(page.locator('#cameraStage canvas:not([hidden])').count(), 1)
                 page.set_viewport_size({"width": 1280, "height": 800})

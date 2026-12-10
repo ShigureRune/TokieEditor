@@ -164,3 +164,6 @@
 .wsPortrait .tlclip .wsClipName{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .wsPortrait .tlclip .tlhandle{width:min(14px,35%);max-width:35%}
 .wsPortrait .tlclip.tlCollision{outline:2px solid #f47777;outline-offset:-2px;opacity:.65}
+.wsPortrait .inspector .ipAxisGroup{padding:6px 8px}
+.wsPortrait .inspector .ipAxisGroup legend{font-size:13px}
+.wsPortrait .inspector .ipAxisGroup>.ipGrid{padding:4px 0 0;gap:8px}
