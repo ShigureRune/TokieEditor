@@ -137,11 +137,14 @@ function sharedModelPasses(rows){
   const eligible=row.opaque===true&&row.opacity===1&&!row.pbr;
   const signature=eligible?JSON.stringify([row.camera,row.lights||[],!!row.hasTimelineLights]):null;
   const last=result.at(-1),previous=last?.rows.at(-1);
+  const refractiveBackground=!!row.transmissive&&row.opacity===1&&!row.pbr&&!!last?.rows.length&&previous.order+1===row.order&&last.rows.every(bg=>bg.opaque===true&&bg.opacity===1&&!bg.pbr&&JSON.stringify(bg.camera)===JSON.stringify(row.camera));
   if(signature!==null&&last?.signature===signature&&previous.order+1===row.order)last.rows.push(row);
+  else if(refractiveBackground){last.rows.push(row);last.signature=null;}
   else result.push({signature,rows:[row]});
  }
  return result.map(p=>p.rows);
 }
+function hasTransmission(model){let found=false;model.traverse(o=>{if(o.isMesh)for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m?.transmission>0)found=true;});return found;}
 function shareableModel(model,T){
  let safe=true;
  model.traverse(o=>{
@@ -296,7 +299,7 @@ function timelineRenderer({host,onChange,onError}){
    if(loaded.imageSize)n.imagePlane=centered;
    else if(!loaded.emitter){const fit=modelFit(min,max,256);centered.scale.setScalar(fit.scale);centered.position.set(...fit.offset);}
    centered.add(model);pivot.add(centered);
-   n.opaque=shareableModel(model,T);n.loaded=loaded;n.pivot=pivot;n.extraLights=new T.Group();loaded=null;
+   n.opaque=shareableModel(model,T);n.transmissive=hasTransmission(model);n.loaded=loaded;n.pivot=pivot;n.extraLights=new T.Group();loaded=null;
   }catch(e){if(token===revision&&nodes.get(n.id)===n){n.error=true;onError(n.id,e);}}
   finally{loaded?.dispose();n.loading=false;pending--;onChange();}})();
   loading.add(task);
@@ -367,7 +370,7 @@ function timelineRenderer({host,onChange,onError}){
      }
      n.lightKey=lightKey;
     }
-    ready.push({id:row.id,order:row.order,opacity:row.opacity,opaque:n.opaque&&!row.pbr,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,node:n,v,key,pbr:!!row.pbr,emitter:n.loaded.emitter});
+    ready.push({id:row.id,kind:row.kind,order:row.order,opacity:row.opacity,opaque:n.opaque&&!row.pbr,transmissive:n.transmissive,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,node:n,v,key,pbr:!!row.pbr,emitter:n.loaded.emitter});
    }catch(e){n.error=true;n.canvas.width=n.canvas.height=1;onError(n.id,e);}
   }
   if(!renderer)return rendered;
@@ -375,10 +378,12 @@ function timelineRenderer({host,onChange,onError}){
   if(!renderer.available())return rendered;
   const passes=sharedModelPasses(ready.filter(row=>!row.emitter));
   const opaquePass=passes.length===1&&passes[0].every(row=>row.opaque&&row.opacity===1)?passes[0]:null;
+  const transmissionPasses=passes.filter(pass=>pass.some(row=>row.transmissive)),transmissionPass=transmissionPasses.length===1?transmissionPasses[0]:null;
   const emitterPasses=new Map();
   for(const row of ready.filter(row=>row.emitter)){
    const camera=JSON.stringify(row.camera);
-   if(opaquePass&&camera===JSON.stringify(opaquePass[0].camera))opaquePass.push(row);
+   if(transmissionPass&&camera===JSON.stringify(transmissionPass[0].camera))transmissionPass.push(row);
+   else if(opaquePass&&camera===JSON.stringify(opaquePass[0].camera))opaquePass.push(row);
    else{
     if(!emitterPasses.has(camera))emitterPasses.set(camera,[]);
     emitterPasses.get(camera).push(row);
@@ -419,5 +424,5 @@ function timelineRenderer({host,onChange,onError}){
  }
  return {draw,clear,settle};
 }
-const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,canvasPlaneReady,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,canvasPlaneReady,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);
