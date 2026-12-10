@@ -102,6 +102,17 @@ body.project-mode .controls{display:none}
 .ipSliderRow>.ipSliderReset{min-width:20px;padding:2px 3px;border-radius:0;font-size:11px}
 .ipSliderRow:has(>.ipField[hidden]){display:none}
 .ipSliderRow>.ipSlider:disabled{cursor:default;opacity:.45}
+.ipSliderRow.ipMotionRow{grid-template-columns:minmax(0,1.45fr) auto minmax(24px,.8fr) auto}
+.ipMotionButton{min-width:42px;padding:4px 3px;border-radius:0;font-size:10px;white-space:nowrap}
+.ipMotionButton[data-active="true"]{background:#29435a;color:#a5d5ff;border-color:#6085a7}
+.ipMotionButton[aria-expanded="true"]{outline:1px solid #87b8e8}
+.ipInlineMotion{grid-column:1/-1;min-width:0;margin:0 0 6px;border-left:2px solid #6085a7;padding-left:6px}
+.ipInlineMotion[hidden],.ipInlineMotion>summary{display:none!important}
+.ipMotionEndpoints{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:end;gap:5px}
+.ipMotionEndpoints input{width:100%;min-width:0;box-sizing:border-box}
+.ipMotionEndpoints[hidden],.ipMotionValues[hidden]{display:none!important}
+.ipMotionValues>summary{cursor:pointer;font-size:11px;color:#aeb9c8}
+
 .ipType{color:#a8c9ff;font-size:11px;padding:0 0 6px;overflow-wrap:anywhere}
 .ipHint{font-size:11px;color:#999;margin:4px 2px}
 .screen{container-type:inline-size}
@@ -909,10 +920,82 @@ for(const input of by("cameraItemFields").querySelectorAll("[data-camera-item-fi
  input.addEventListener("change",()=>cameraItemAutoChange(true));
  input.addEventListener("blur",()=>{const c=find();if(c?.kind==="camera"&&(cameraItemPreview?.clip===c||input.value.trim()===""||!input.validity.valid)){cameraItemRefresh(c);show();}});
 }
-const motionGroup=document.createElement("details");motionGroup.className="ipGroup";motionGroup.open=true;
-motionGroup.innerHTML='<summary>アニメーション詳細設定</summary><div class="ipGrid"><label class="ipField">項目<select id="motionField"><option value="x">X</option><option value="y">Y（従来・下 +）</option><option value="z">Z（奥行き）</option><option value="scale">拡大率</option><option value="rotation">Z軸回転（従来）</option><option value="rotationX">X軸回転（従来）</option><option value="rotationY">Y軸回転</option><option value="opacity">透明度</option><option value="fontSize">文字サイズ</option></select></label><label class="ipField">緩急<select id="motionFamily"></select></label><label class="ipField">加減速<select id="motionMode"><option value="In">加速</option><option value="Out">減速</option><option value="InOut">加減速</option><option value="OutIn">減加速</option></select></label><label class="ipField ipWide">値（カンマ区切り、2〜64点）<input id="motionValues" type="text" value="0,100"></label><div id="advancedMotion" class="ipWide" hidden><div class="ipGrid"><label class="ipField ipWide">生成プリセット<select id="advancedPreset"><option value="">選択...</option><option value="rush">高速登場・減速・高速退場（速度）</option><option value="forward">同方向の波状加減速（速度）</option><option value="return">往復（速度）</option><option value="keys">任意時刻の中間点</option><option value="repeat">反復移動</option><option value="wave">正弦波</option><option value="random">ランダム移動</option></select></label><div id="formulaPanel" class="ipWide" hidden><div class="ipGrid"><label class="ipField ipWide">数式（t = 0〜1、ラジアン）<input id="formulaExpression" type="text" maxlength="256" value="a+b*sin(2*pi*c*t)"></label><label class="ipField">モード<select id="formulaSpace"><option value="value">時間 → 値</option><option value="velocity">時間 → 速度</option></select></label><label class="ipField">数式出力の符号<select id="formulaPolarity"><option value="1">通常 (+1)</option><option value="-1">反転 (-1)</option></select></label><label class="ipField">速度モード開始値<input id="formulaStart" type="number" step="any" value="0"></label><label class="ipField">a<input id="formulaA" type="number" step="any" value="0"><input aria-label="a調整" id="formulaARange" type="range" min="-100" max="100" step="0.1"></label><label class="ipField">b<input id="formulaB" type="number" step="any" value="100"><input aria-label="b調整" id="formulaBRange" type="range" min="-100" max="100" step="0.1"></label><label class="ipField">c<input id="formulaC" type="number" step="any" value="1"><input aria-label="c調整" id="formulaCRange" type="range" min="-100" max="100" step="0.1"></label><label class="ipField ipWide">数式プリセット<select id="formulaPreset"><option value="">選択...</option><option value="sin">正弦波（値）</option><option value="damped">減衰振動（値）</option><option value="rush">高速登場・退場（速度）</option><option value="forward">同方向に波状加減速（速度）</option><option value="power">累乗による移動（値）</option></select></label><div class="ipHint ipWide" id="formulaNote"></div></div></div><label class="ipField ipWide">詳細パラメータ（JSON）<textarea id="advancedTrack" rows="10" spellcheck="false" style="width:100%;box-sizing:border-box;font-family:monospace"></textarea></label><label class="ipField ipWide">グラフ<select id="advancedView"><option value="value">時間 → 設定値</option><option value="speed">時間 → 速度（速度モード）</option></select></label><button id="advancedSplit" type="button" class="ipWide">最後の区間を2分割（形状は変化する場合あり）</button><div id="advancedStatus" class="ipHint ipWide" aria-live="polite"></div></div></div><div id="bezierControls" class="ipWide" hidden><div class="ipGrid"><label class="ipField">P1 時間<input id="bezierX1" type="number" min="0" max="1" step="0.01" value="0.25"></label><label class="ipField">P1 値<input id="bezierY1" type="number" min="-1" max="2" step="0.01" value="0.1"></label><label class="ipField">P2 時間<input id="bezierX2" type="number" min="0" max="1" step="0.01" value="0.75"></label><label class="ipField">P2 値<input id="bezierY2" type="number" min="-1" max="2" step="0.01" value="0.9"></label><label class="ipField ipWide">ベジェプリセット<select id="bezierPreset"><option value="">選択...</option><option value="smooth">滑らかな加減速</option><option value="rush">高速登場・減速・高速退場</option><option value="overshoot">行き過ぎて戻る</option><option value="linear">直線</option></select></label></div></div><canvas id="motionGraph" class="ipWide" width="480" height="220" style="width:100%;background:#181818;touch-action:none"></canvas><label class="ipField ipWide">クリップ内の確認位置<input id="motionScrub" type="range" min="0" max="1000" value="500"></label><div class="ipHint ipWide" id="motionSample"></div><div class="ipHint ipWide" id="motionCoordinateNote"></div><button class="ipWide" type="button" id="motionBake" hidden>直線値列に近似変換して編集コードを生成</button><div class="ipHint ipWide" id="motionHint"></div><button class="ipWide" id="motionApply" type="button">編集コードを生成</button><button class="ipWide" id="motionClear" type="button">この項目の追加アニメーションを解除</button></div>';
+const motionGroup=document.createElement("details");motionGroup.className="ipGroup ipInlineMotion";motionGroup.open=true;motionGroup.hidden=true;
+motionGroup.innerHTML='<summary>アニメーション詳細設定</summary><div class="ipGrid"><label class="ipField">項目<select id="motionField"><option value="x">X</option><option value="y">Y（従来・下 +）</option><option value="z">Z（奥行き）</option><option value="scale">拡大率</option><option value="rotation">Z軸回転（従来）</option><option value="rotationX">X軸回転（従来）</option><option value="rotationY">Y軸回転</option><option value="opacity">透明度</option><option value="fontSize">文字サイズ</option></select></label><label class="ipField">緩急<select id="motionFamily"></select></label><label class="ipField">加減速<select id="motionMode"><option value="In">加速</option><option value="Out">減速</option><option value="InOut">加減速</option><option value="OutIn">減加速</option></select></label><label class="ipField ipWide">値（カンマ区切り、2〜64点）<input id="motionValues" type="text" value="0,100"></label><div id="advancedMotion" class="ipWide" hidden><div class="ipGrid"><label class="ipField ipWide">生成プリセット<select id="advancedPreset"><option value="">選択...</option><option value="rush">高速登場・減速・高速退場（速度）</option><option value="forward">同方向の波状加減速（速度）</option><option value="return">往復（速度）</option><option value="keys">任意時刻の中間点</option><option value="repeat">反復移動</option><option value="wave">正弦波</option><option value="random">ランダム移動</option></select></label><div id="formulaPanel" class="ipWide" hidden><div class="ipGrid"><label class="ipField ipWide">数式（t = 0〜1、ラジアン）<input id="formulaExpression" type="text" maxlength="256" value="a+b*sin(2*pi*c*t)"></label><label class="ipField">モード<select id="formulaSpace"><option value="value">時間 → 値</option><option value="velocity">時間 → 速度</option></select></label><label class="ipField">数式出力の符号<select id="formulaPolarity"><option value="1">通常 (+1)</option><option value="-1">反転 (-1)</option></select></label><label class="ipField">速度モード開始値<input id="formulaStart" type="number" step="any" value="0"></label><label class="ipField">a<input id="formulaA" type="number" step="any" value="0"><input aria-label="a調整" id="formulaARange" type="range" min="-100" max="100" step="0.1"></label><label class="ipField">b<input id="formulaB" type="number" step="any" value="100"><input aria-label="b調整" id="formulaBRange" type="range" min="-100" max="100" step="0.1"></label><label class="ipField">c<input id="formulaC" type="number" step="any" value="1"><input aria-label="c調整" id="formulaCRange" type="range" min="-100" max="100" step="0.1"></label><label class="ipField ipWide">数式プリセット<select id="formulaPreset"><option value="">選択...</option><option value="sin">正弦波（値）</option><option value="damped">減衰振動（値）</option><option value="rush">高速登場・退場（速度）</option><option value="forward">同方向に波状加減速（速度）</option><option value="power">累乗による移動（値）</option></select></label><div class="ipHint ipWide" id="formulaNote"></div></div></div><label class="ipField ipWide">詳細パラメータ（JSON）<textarea id="advancedTrack" rows="10" spellcheck="false" style="width:100%;box-sizing:border-box;font-family:monospace"></textarea></label><label class="ipField ipWide">グラフ<select id="advancedView"><option value="value">時間 → 設定値</option><option value="speed">時間 → 速度（速度モード）</option></select></label><button id="advancedSplit" type="button" class="ipWide">最後の区間を2分割（形状は変化する場合あり）</button><div id="advancedStatus" class="ipHint ipWide" aria-live="polite"></div></div></div><div id="bezierControls" class="ipWide" hidden><div class="ipGrid"><label class="ipField">P1 時間<input id="bezierX1" type="number" min="0" max="1" step="0.01" value="0.25"></label><label class="ipField">P1 値<input id="bezierY1" type="number" min="-1" max="2" step="0.01" value="0.1"></label><label class="ipField">P2 時間<input id="bezierX2" type="number" min="0" max="1" step="0.01" value="0.75"></label><label class="ipField">P2 値<input id="bezierY2" type="number" min="-1" max="2" step="0.01" value="0.9"></label><label class="ipField ipWide">ベジェプリセット<select id="bezierPreset"><option value="">選択...</option><option value="smooth">滑らかな加減速</option><option value="rush">高速登場・減速・高速退場</option><option value="overshoot">行き過ぎて戻る</option><option value="linear">直線</option></select></label></div></div><canvas id="motionGraph" class="ipWide" width="480" height="220" style="width:100%;background:#181818;touch-action:none"></canvas><label class="ipField ipWide">クリップ内の確認位置<input id="motionScrub" type="range" min="0" max="1000" value="500"></label><div class="ipHint ipWide" id="motionSample"></div><div class="ipHint ipWide" id="motionCoordinateNote"></div><button class="ipWide" type="button" id="motionBake" hidden>直線値列に近似変換して適用</button><div class="ipHint ipWide" id="motionHint"></div><button class="ipWide" id="motionApply" type="button">この項目に適用</button><button class="ipWide" id="motionClear" type="button">この項目の追加アニメーションを解除</button></div>';
 const motionKeyframes=document.createElement("button");motionKeyframes.id="motionKeyframes";motionKeyframes.type="button";motionKeyframes.className="ipWide";motionKeyframes.textContent="キーフレームを編集…";motionKeyframes.onclick=()=>by("tlKeyframes").click();motionGroup.querySelector(".ipGrid").prepend(motionKeyframes);
 effectGroup.after(motionGroup);
+const inlineMotionButtons=new Map();
+let inlineMotionTarget=null;
+const motionField=by("motionField");
+motionField.parentElement.style.display="none";
+motionField.add(new Option("音量","volume"));motionField.add(new Option("左右パン","pan"));
+const inlineMotionTitle=document.createElement("div");inlineMotionTitle.className="ipHint ipWide";inlineMotionTitle.id="inlineMotionTitle";
+motionGroup.querySelector(".ipGrid").prepend(inlineMotionTitle);
+const motionValuesLabel=by("motionValues").parentElement;
+const motionEndpoints=document.createElement("div");motionEndpoints.className="ipMotionEndpoints ipWide";
+motionEndpoints.innerHTML='<label class="ipField">開始値<input id="inlineMotionStart" type="number" step="any"></label><span aria-hidden="true">→</span><label class="ipField">終了値<input id="inlineMotionEnd" type="number" step="any"></label>';
+const motionValueDetails=document.createElement("details");motionValueDetails.className="ipMotionValues ipWide";
+const motionValueSummary=document.createElement("summary");motionValueSummary.textContent="中間値・複数点";
+motionValuesLabel.before(motionEndpoints,motionValueDetails);motionValueDetails.append(motionValueSummary,motionValuesLabel);
+const inlineMotionStatus=document.createElement("div");inlineMotionStatus.className="ipHint ipWide";inlineMotionStatus.id="inlineMotionStatus";inlineMotionStatus.setAttribute("role","status");by("motionClear").after(inlineMotionStatus);
+by("motionApply").textContent="この項目に適用";by("motionClear").textContent="移動なし（解除）";
+motionKeyframes.onclick=()=>{by("keyframeField").value=motionField.value;by("tlKeyframes").click();};
+function inlineMotionEligible(c,key){
+ return keyframeEditable(c)&&Object.hasOwn(workspaceLimits,key)&&(["volume","pan"].includes(key)?audioItem(c):supportedSpatial(c)&&(key!=="fontSize"||c.kind==="text"));
+}
+function inlineMotionLabel(track){
+ if(!track)return "なし";
+ const mode=track.easing||"linear";
+ return ({linear:"直線",step:"瞬間",hold:"保持",bezier:"ベジェ",velocityBezier:"速度",segments:"キー",repeat:"反復",wave:"波形",random:"乱数",formula:"数式"})[mode]||"緩急";
+}
+function closeInlineMotion(){
+ inlineMotionTarget=null;motionGroup.hidden=true;motionGroup.open=false;inlineMotionStatus.textContent="";
+}
+function refreshInlineMotion(c){
+ if(inlineMotionTarget&&(!c||inlineMotionTarget.id!==c.id||!inlineMotionEligible(c,inlineMotionTarget.key)))closeInlineMotion();
+ for(const [key,{button,row,input}] of inlineMotionButtons){
+  const eligible=inlineMotionEligible(c,key)&&!input.closest("label")?.hidden;
+  button.hidden=!eligible;row.classList.toggle("ipMotionRow",eligible);
+  const track=c?.workspaceAnimation?.[key],open=eligible&&inlineMotionTarget?.id===c.id&&inlineMotionTarget.key===key;
+  button.textContent=inlineMotionLabel(track)+" ▾";button.dataset.active=String(!!track);
+  button.setAttribute("aria-expanded",String(!!open));button.setAttribute("aria-label",key+" アニメーション "+inlineMotionLabel(track));
+ }
+ if(inlineMotionTarget){motionGroup.hidden=false;motionGroup.open=true;motionKeyframes.disabled=!keyframeEditable(c);motionRefresh(c);}
+}
+function openInlineMotion(c,key,row){
+ if(!inlineMotionEligible(c,key))return;
+ if(inlineMotionTarget?.id===c.id&&inlineMotionTarget.key===key){closeInlineMotion();refreshInlineMotion(c);return;}
+ inlineMotionTarget={id:c.id,key};row.after(motionGroup);
+ motionField.value=key;inlineMotionTitle.textContent=(inlineMotionButtons.get(key)?.input.closest("label")?.firstChild?.textContent||key)+" のアニメーション";
+ inlineMotionStatus.textContent="";motionValueDetails.open=false;motionGroup.hidden=false;motionGroup.open=true;
+ motionRefresh(c,true);refreshInlineMotion(c);
+}
+function installInlineMotionButtons(){
+ for(const input of ipFields){
+  const key=input.dataset.prop,row=input.closest(".ipSliderRow");
+  if(!Object.hasOwn(workspaceLimits,key)||!row||inlineMotionButtons.has(key))continue;
+  const button=document.createElement("button");button.type="button";button.className="ipMotionButton";button.dataset.motionField=key;button.hidden=true;
+  input.closest("label").after(button);
+  button.onclick=()=>openInlineMotion(find(),key,row);
+  inlineMotionButtons.set(key,{button,row,input});
+ }
+}
+function syncInlineMotionEndpoints(advanced){
+ motionEndpoints.hidden=motionValueDetails.hidden=advanced;
+ if(advanced)return;
+ const values=by("motionValues").value.split(",").map(v=>v.trim()),key=motionField.value,limits=workspaceLimits[key];
+ if(!limits)return;
+ for(const [id,value] of [["inlineMotionStart",values[0]],["inlineMotionEnd",values.at(-1)]]){
+  const input=by(id);input.min=String(limits[0]);input.max=String(limits[1]);
+  if(document.activeElement!==input)input.value=value??"";
+ }
+}
+for(const [id,end] of [["inlineMotionStart",false],["inlineMotionEnd",true]])by(id).addEventListener("input",()=>{
+ const values=by("motionValues").value.split(",").map(v=>v.trim());
+ if(values.length<2)values.push(values[0]||"");
+ values[end?values.length-1:0]=by(id).value;by("motionValues").value=values.join(", ");motionGraph();
+});
+
 const defaults=kind=>({x:0,y:kind==="text"?400:0,z:0,rotationX:0,rotationY:0,scale:100,rotation:0,opacity:100,visible:true,fontSize:64,color:"#ffffff",bold:true,align:"center",basePoint:"CenterCenter",font:"",italic:false,underline:false,strike:false,lineHeight:100,letterSpacing:0,wrap:false,maxWidth:1920,strokeWidth:0,strokeColor:"#000000",volume:100,muted:false,pan:0});
 function props(c){return c.props||(c.props=defaults(c.kind));}
 
@@ -1006,10 +1089,10 @@ function worldInspector(c){return initialOrthographic&&!ymDocument&&supportedSpa
 function refreshInspector(c){
  cameraItemPreview=null;lightPreview=null;clearInspectorSliderPreview();
  const hide=!c||groupSelection.size>1||layerClipLocked(c);ipForm.hidden=hide;by("ipEmpty").hidden=!hide;by("ipReset").disabled=hide;
- if(hide){refreshWorkspaceInspector(c);return;}
+ if(hide){closeInlineMotion();refreshWorkspaceInspector(c);return;}
  const p=props(c);modelInspectorHint.hidden=c.kind!=="model";psdRefresh(c);particleRefresh(c);lightRefresh(c);cameraItemRefresh(c);materialRefresh(c);refreshAttachedBurnControls(c);refreshSubtitleControls(c);refreshCaptionStyle(c);refreshVisualFilters(c);
  if(c.kind==="text")by("ipFontStatus").textContent=fontState(p).label;
- effectGroup.hidden=["audio","unsupported","light","camera"].includes(c.kind)||c.ymType==="VoiceItem";for(const label of spatialAxisLabels)label.hidden=effectGroup.hidden;spatialGroup.hidden=effectGroup.hidden;motionGroup.hidden=effectGroup.hidden;by("spatialReset").disabled=effectGroup.hidden;by("spatialApply").disabled=effectGroup.hidden||!!ymDocument;by("spatialInfo").textContent=(workspace3D(c)?"3D有効（YMMP保存非対応）":"2D表示 / Z・X軸・Y軸回転で3Dを有効化")+(worldInspector(c)?"。位置Y+上。詳細JSON・数式・編集コードは移行前の従来座標。":"。既存プロジェクトとの座標互換を維持。");by("motionApply").disabled=false;by("motionClear").disabled=false;motionKeyframes.disabled=!keyframeEditable(c);motionRefresh(c);by("effectEdit").disabled=effectGroup.hidden;
+ effectGroup.hidden=["audio","unsupported","light","camera"].includes(c.kind)||c.ymType==="VoiceItem";for(const label of spatialAxisLabels)label.hidden=effectGroup.hidden;spatialGroup.hidden=effectGroup.hidden;by("spatialReset").disabled=effectGroup.hidden;by("spatialApply").disabled=effectGroup.hidden||!!ymDocument;by("spatialInfo").textContent=(workspace3D(c)?"3D有効（YMMP保存非対応）":"2D表示 / Z・X軸・Y軸回転で3Dを有効化")+(worldInspector(c)?"。位置Y+上。詳細JSON・数式・編集コードは移行前の従来座標。":"。既存プロジェクトとの座標互換を維持。");by("motionApply").disabled=false;by("motionClear").disabled=false;motionKeyframes.disabled=!keyframeEditable(c);by("effectEdit").disabled=effectGroup.hidden;
  const particleType=c.kind==="particle"?particleSettings(c).type:null;
  by("effectInfo").textContent=particleType===null?Object.keys(c.workspaceAnimation||{}).length+" アニメーション / "+Object.keys(c.workspaceEffects||{}).length+" エフェクト"+(workspacePreviewOnly(c)?"（YMMP保存非対応）":""):particleType==="none"?"エフェクト未設定":EnvironmentParticles.names[particleType];
  by("effectEdit").textContent=particleType&&particleType!=="none"?"＋ エフェクトを変更":"＋ エフェクトを追加";by("effectRemove").hidden=!particleType||particleType==="none";
@@ -1025,7 +1108,7 @@ function refreshInspector(c){
   const raw=k==="name"?(c.name||c.text):k==="text"?c.text:["layer","start","length","offset","fadeIn","fadeOut"].includes(k)?Number((c[k]??0).toFixed(5)):(spatialField(k)?p[k]??0:p[k]);
   el.value=String(TokieCamera.inspectorValue(k,raw,world));if(k==="fadeIn"||k==="fadeOut")el.max=String(c.length||maxTime);
  }
- installInspectorSliders();refreshWorkspaceInspector(c);
+ installInspectorSliders();installInlineMotionButtons();refreshInlineMotion(c);refreshWorkspaceInspector(c);
 }
 function changeProp(el){
  const c=find();if(!c||layerClipLocked(c)||groupSelection.size>1)return;
@@ -1042,7 +1125,7 @@ function changeProp(el){
  else if(k==="length"){c.length=bounded(frame(n),Math.min(1/fps,limit-c.offset),Math.min(limit-c.offset,maxTime-c.start));c.fadeIn=bounded(number(c.fadeIn,0),0,c.length);c.fadeOut=bounded(number(c.fadeOut,0),0,c.length);layout=true;}
  else if(k==="offset"){if(["video","audio"].includes(c.kind))c.offset=bounded(frame(n),0,Math.max(0,limit-c.length));}
  else if(k==="fadeIn"||k==="fadeOut"){c[k]=bounded(n,0,c.length||maxTime);}
- else if(el.type==="number"){if(c.workspaceAnimation?.[k]){note("アニメーションは編集コードで変更または解除してください。");refreshInspector(c);return;}p[k]=TokieCamera.inspectorValue(k,bounded(n,Number(el.min),Number(el.max)),worldInspector(c));if(spatialField(k))motionClipId=null;if(c.ymAnim)delete c.ymAnim[k];}
+ else if(el.type==="number"){if(c.workspaceAnimation?.[k]){note("アニメーションは数値の右側のボタンで変更または解除してください。");refreshInspector(c);return;}p[k]=TokieCamera.inspectorValue(k,bounded(n,Number(el.min),Number(el.max)),worldInspector(c));if(spatialField(k))motionClipId=null;if(c.ymAnim)delete c.ymAnim[k];}
  else if(["visible","bold","muted","italic","underline","strike"].includes(k)){p[k]=el.value==="true";}
  else {p[k]=el.value;}
  if(["start","length","layer"].includes(k)){const next={id:c.id,start:c.start,length:c.length,layer:c.layer,fadeIn:c.fadeIn,fadeOut:c.fadeOut};Object.assign(c,oldTiming);if(layerLocked(next.layer)||timelineCollision([next])){refreshInspector(c);note("ロックまたは同一レイヤーの重なりにより設定を変更できません。");return;}Object.assign(c,next);}
@@ -3727,7 +3810,7 @@ function motionPlot(c,min,max){
 function motionGraph(){
  const name=motionChoice(),c=by("motionGraph"),ctx=c.getContext("2d"),w=c.width,h=c.height,isBezier=name==="bezier",advanced=advancedNames.has(name);
  by("motionCoordinateNote").textContent=motionReflected()?"Y-up：値・速度表示とグラフ操作は新座標。詳細JSON・数式入力・生成する編集コードは従来座標（符号反転）。":"従来座標、または符号変換のない項目。";
- by("formulaPanel").hidden=name!=="formula";by("formulaPanel").style.display=name==="formula"?"":"none";by("advancedMotion").hidden=!advanced;by("advancedMotion").style.display=advanced?"":"none";by("motionValues").parentElement.style.display=advanced?"none":"";
+ by("formulaPanel").hidden=name!=="formula";by("formulaPanel").style.display=name==="formula"?"":"none";by("advancedMotion").hidden=!advanced;by("advancedMotion").style.display=advanced?"":"none";by("motionValues").parentElement.style.display=advanced?"none":"";syncInlineMotionEndpoints(advanced);
  by("motionMode").disabled=advanced||["linear","step","hold","easeInOut","bezier"].includes(by("motionFamily").value);
  by("bezierControls").hidden=!isBezier;by("bezierControls").style.display=isBezier?"":"none";by("motionBake").hidden=!(isBezier||advanced);by("motionBake").style.display=isBezier||advanced?"":"none";
  by("motionBake").disabled=spatialField(by("motionField").value);
@@ -3783,6 +3866,7 @@ function motionGenerate(clear=false,bake=false){
  const c=find();if(!c)return;
  const key=by("motionField").value;
  try{
+  if(!inlineMotionEligible(c,key)||inlineMotionTarget?.id!==c.id||inlineMotionTarget.key!==key||nativeBusy||presetBusy||mediaLoading||pauseBusy||dragging||analysisJob||pythonWorker)throw Error("現在はこの項目を編集できません。");
   let track=clear?null:motionReadTrack();
   if(bake){
    if(spatialField(key))throw Error("追加3D項目は直線近似してもYMMP保存できません。");
@@ -3797,9 +3881,9 @@ function motionGenerate(clear=false,bake=false){
    if(!confirm("曲線を "+count+" 点の直線移動に近似します。推定最大誤差 "+error.toFixed(3)+"（設定値の単位、1025点で比較）。元の曲線は置き換わります。続けますか？"))return;
   }
   const animation={[key]:track};validateWorkspaceAnimation(animation);
-  by("codeOpen").click();setCodeMode("json");by("codeEditor").value=JSON.stringify([{match:{id:c.id},set:{animation}}],null,2);
-  by("codeStatus").textContent=bake?"近似した直線値列です。確認して適用してください。YMMPの元形式によっては保存できません。":"アニメーション編集コードを確認して適用してください。";
- }catch(e){by("motionHint").textContent=e.message;}
+  if(!applyCodeText(JSON.stringify([{match:{id:c.id},set:{animation}}]),false))throw Error(by("codeStatus").textContent);
+  inlineMotionStatus.textContent=clear?"この項目のアニメーションを解除しました。":bake?"直線近似を適用しました。":"この項目に適用しました（Undo対応）。";
+ }catch(e){inlineMotionStatus.textContent=e.message;}
 }
 by("motionBake").onclick=()=>motionGenerate(false,true);
 for(const [value,label] of motionFamilies){const option=document.createElement("option");option.value=value;option.textContent=label;by("motionFamily").append(option);}
@@ -4641,12 +4725,12 @@ function setupWorkspaceChrome(){
  document.addEventListener("pointerdown",e=>{for(const m of menus)if(!m.contains(e.target))m.open=false;});
  document.addEventListener("keydown",e=>{if(e.key==="Escape"&&!document.querySelector("dialog[open]"))for(const m of menus)if(m.open){m.open=false;m.querySelector("summary").focus();}});
  const direct=[...ipForm.children].filter(el=>el.classList.contains("ipGroup")),base=direct.find(el=>el.querySelector("summary")?.textContent==="基本設定"),visual=direct.find(el=>el.id==="ipTransform");
- for(const [k,sections] of [["basic",[base,cameraItemGroup]],["visual",[visual,spatialGroup]],["light",[lightGroup]],["material",[materialGroup]],["text",[by("ipText"),subtitleGroup,captionStyleGroup]],["sound",[by("ipAudio")]],["parts",[psdGroup]],["effects",[effectGroup,particleGroup]],["motion",[fadeGroup,motionGroup]]]){
+ for(const [k,sections] of [["basic",[base,cameraItemGroup]],["visual",[visual,spatialGroup]],["light",[lightGroup]],["material",[materialGroup]],["text",[by("ipText"),subtitleGroup,captionStyleGroup]],["sound",[by("ipAudio")]],["parts",[psdGroup]],["effects",[effectGroup,particleGroup]],["motion",[fadeGroup]]]){
   wsSections.set(k,sections.filter(Boolean));
   for(const section of sections)if(section)ipForm.append(section);
  }
  // Keep original controls and their handlers; only reorder DOM nodes.
- for(const section of [spatialGroup,fadeGroup,motionGroup,effectGroup,particleGroup,materialGroup,psdGroup,subtitleGroup,captionStyleGroup])section.open=false;
+ for(const section of [spatialGroup,fadeGroup,effectGroup,particleGroup,materialGroup,psdGroup,subtitleGroup,captionStyleGroup])section.open=false;
  by("wsGroupSettings").onclick=()=>by("tlGroupEdit").click();by("wsGroupCreate").onclick=()=>by("tlGroupMake").click();by("wsUndo").onclick=()=>applyCodeHistory("undo");by("wsRedo").onclick=()=>applyCodeHistory("redo");
  function grip(key,cssVar,vertical,initial,min,max){
   const el=by(key),root=document.documentElement;let value=initial;
