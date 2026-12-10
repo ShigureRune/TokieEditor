@@ -329,14 +329,14 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-plugins.js?rev=0.34.8"></script>
 <script src="engine/tokie-spatial.js?rev=0.34.8"></script>
 <script type="importmap">{"imports":{"three":"./engine/vendor/three-r170/build/three.module.min.js?rev=0.34.8","three/addons/":"./engine/vendor/three-r170/examples/jsm/"}}</script>
-<script src="engine/renderer/core.js"></script>
-<script src="engine/renderer/scene.js?rev=83"></script>
-<script src="engine/renderer/lighting.js?rev=83"></script>
-<script src="engine/tokie-model-preview.js?rev=83"></script>
+<script src="engine/renderer/core.js?rev=shadow1"></script>
+<script src="engine/renderer/scene.js?rev=shadow1"></script>
+<script src="engine/renderer/lighting.js?rev=shadow1"></script>
+<script src="engine/tokie-model-preview.js?rev=shadow1"></script>
 <script src="engine/tokie-modeling.js?rev=0.34.8-timeline-glb"></script>
 <script src="engine/tokie-camera.js?rev=0.34.8"></script>
 <script src="engine/tokie-lights.js"></script>
-<script src="engine/tokie-light-render.js?rev=70"></script>
+<script src="engine/tokie-light-render.js?rev=shadow1"></script>
 <script src="engine/tokie-materials.js?rev=82"></script>
 <script src="engine/environment-particles.js?rev=0.34.8"></script>
 <script src="engine/subtitle-effects.js?rev=0.34.8"></script>
@@ -748,7 +748,7 @@ const transformGrid=transformGroup.querySelector(".ipGrid");
 function transformField(key){return transformGroup.querySelector(`[data-prop="${key}"]`)?.closest("label.ipField")||spatialGroup.querySelector(`[data-prop="${key}"]`)?.closest("label.ipField");}
 function transformAxisSet(title,keys){const fieldset=document.createElement("fieldset");fieldset.className="ipAxisGroup ipWide";const legend=document.createElement("legend");legend.textContent=title;const grid=document.createElement("div");grid.className="ipGrid";fieldset.append(legend,grid);for(const key of keys)grid.append(transformField(key));return fieldset;}
 transformGrid.replaceChildren(transformAxisSet("位置",["x","y","z"]),transformAxisSet("回転",["rotationX","rotationY","rotation"]),...(["scale","opacity","visible"].map(transformField)));
-const modelInspectorHint=document.createElement("p");modelInspectorHint.id="modelInspectorHint";modelInspectorHint.className="ipHint ipWide";modelInspectorHint.textContent="GLBモデルの材質編集とX/Y/Z別拡縮は未対応です。拡大率はXYZ均等に適用されます。";transformGrid.append(modelInspectorHint);
+const modelInspectorHint=document.createElement("p");modelInspectorHint.id="modelInspectorHint";modelInspectorHint.className="ipHint ipWide";modelInspectorHint.textContent="GLBモデルは対応する光源の落ち影を自動で使用します。材質編集とX/Y/Z別拡縮は未対応です。";transformGrid.append(modelInspectorHint);
 effectGroup.after(spatialGroup);
 const psdGroup=document.createElement("details");psdGroup.className="ipGroup";psdGroup.open=true;psdGroup.hidden=true;psdGroup.innerHTML="<summary>PSD / レイヤーグループ</summary><div class=\"ipGrid\"><div class=\"ipHint ipWide\" id=\"psdInfo\"></div><label class=\"ipField ipWide\">内部レイヤー<select id=\"psdLayer\"></select></label><label class=\"ipField ipWide\">表示<select id=\"psd_visible\"><option value=\"original\">PSD初期状態</option><option value=\"true\">表示</option><option value=\"false\">非表示</option></select></label><label class=\"ipField \">不透明度 %<input id=\"psd_opacity\" type=\"number\" min=\"0\" max=\"100\" step=\"1\"></label><label class=\"ipField \">X移動 px<input id=\"psd_x\" type=\"number\" min=\"-2000\" max=\"2000\" step=\"1\"></label><label class=\"ipField \">Y移動 px<input id=\"psd_y\" type=\"number\" min=\"-2000\" max=\"2000\" step=\"1\"></label><label class=\"ipField \">揺れ幅 px<input id=\"psd_shake\" type=\"number\" min=\"0\" max=\"150\" step=\"1\"></label><label class=\"ipField \">揺れ Hz<input id=\"psd_hz\" type=\"number\" min=\"0.1\" max=\"12\" step=\"0.1\"></label><label class=\"ipField \">ゆらゆら回転 °<input id=\"psd_sway\" type=\"number\" min=\"0\" max=\"45\" step=\"0.5\"></label><label class=\"ipField \">回転 Hz<input id=\"psd_swayHz\" type=\"number\" min=\"0.1\" max=\"5\" step=\"0.1\"></label><label class=\"ipField ipWide\">瞬き<select id=\"psd_blink\"><option value=\"off\">なし</option><option value=\"hide\">開き目：瞬き中に非表示</option><option value=\"show\">閉じ目：瞬き中のみ表示</option></select></label><label class=\"ipField \">周期 秒<input id=\"psd_period\" type=\"number\" min=\"0.3\" max=\"60\" step=\"0.1\"></label><label class=\"ipField \">閉じる時間 秒<input id=\"psd_closed\" type=\"number\" min=\"0.03\" max=\"2\" step=\"0.01\"></label><label class=\"ipField \">位相 秒<input id=\"psd_phase\" type=\"number\" min=\"-60\" max=\"60\" step=\"0.1\"></label><button id=\"psdApply\" type=\"button\" class=\"ipWide\">このレイヤーに適用</button><button id=\"psdReset\" type=\"button\" class=\"ipWide\">このレイヤーを初期化</button><div class=\"ipHint ipWide\" id=\"psdStatus\"></div></div>";spatialGroup.after(psdGroup);
 const particleGroup=document.createElement("details");particleGroup.className="ipGroup";particleGroup.open=true;particleGroup.hidden=true;
@@ -786,7 +786,7 @@ function lightControls(item){
  installInlineMotionButtons();refreshInlineMotion(find());
 }
 function lightDraft(type){const values={};for(const input of by("lightFields").querySelectorAll("[data-light-prop]")){const rule=TokieLights.schema(type)[input.dataset.lightProp];if(rule)values[input.dataset.lightProp]=rule.kind==="boolean"?input.checked:rule.kind==="number"?(input.value.trim()===""?NaN:Number(input.value)):input.value;}return TokieLights.create(type,values);}
-function lightRefresh(c){lightGroup.hidden=c.kind!=="light";if(!lightGroup.hidden){lightControls(lightSettings(c));lightKeyControls(c);by("lightStatus").textContent="設定値は変更時に自動反映。照射対象と範囲は下位レイヤーに適用。";}}
+function lightRefresh(c){lightGroup.hidden=c.kind!=="light";if(!lightGroup.hidden){lightControls(lightSettings(c));lightKeyControls(c);by("lightStatus").textContent="設定値は自動反映。落ち影は対応光源でONにすると下位素材に適用。3D対応外の素材は簡易影。";}}
 function lightAutoChange(commit){
  const c=find();if(c?.kind!=="light"||layerClipLocked(c)||groupSelection.size>1||nativeBusy||presetBusy||mediaLoading||pauseBusy||dragging)return;
  try{
@@ -1208,7 +1208,7 @@ function applyLook(el,c){
  const burn=c.workspaceEffects?.burn;el.style.clipPath=burn&&EnvironmentParticles.burnSourceHidden(burnClipConfig(burn))?EnvironmentParticles.burnClip(Math.max(0,position-c.start),burn.duration,burn.seed,burn.stagger):"none";
  el.style.left=(50+groupLook.x*100/projectWidth)+"%";el.style.top=(50+groupLook.y*100/projectHeight)+"%";el.style.filter=TokieVisualFilters.css(c.workspaceEffects,projectWidth);
  if(!planeCanDeferExposure(c))applyObjectLight(el,c,groupLook);
- applyMaterialExtras(el,c,groupLook);
+ if(!planeCanDeferExposure(c))applyMaterialExtras(el,c,groupLook);
  el.style.transformOrigin=ax+"% "+ay+"%";
  let cameraHidden=false;
  const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden);
@@ -1674,8 +1674,8 @@ function applyObjectLight(el,c,look){
 function applyMaterialExtras(el,c,look){
  // Reset recycled image/video elements, including when switching to an unconfigured item.
  el.style.removeProperty("-webkit-box-reflect");
- if(!c.material||!objectLightTargets.has(c.id))return;
- const p=materialRenderSettings(c),unit=100/projectWidth;
+ if(!objectLightTargets.has(c.id))return;
+ const p=materialRenderSettings(c)||TokieMaterials.normalize({}),unit=100/projectWidth;
  if(p.castShadow&&p.receiveLight){
   const point={x:look.x,y:look.y,z:evaluated(c,"z")};
   const shadow=TokieLightRender.localShadow(TokieLightRender.shadowFor(objectLightRows,c.id,point,c.layer),look.rotation,look.scale);
@@ -1885,16 +1885,20 @@ function planeExposure(c){
    shape=[4,p.dotSize,p.dotCount];
   }
   return {x:p.x??0,y:-(p.y??0),z:p.z??0,range:p.range??0,color:p.color,
-   gain:TokieLightRender.strength(p.intensity),falloff:Math.max(.1,p.falloff??1),direction,shape};
+   gain:TokieLightRender.strength(p.intensity),falloff:Math.max(.1,p.falloff??1),direction,shape,shadow:TokieLightRender.shadowSpec(row)};
  });
 }
 // Explicit material opt-in. Preserve unsupported old reflection/transmission
 // effects instead of silently dropping them during the PBR transition.
 function planePBRSettings(c,exposure){
- if(!c.material)return null;
- const p=materialRenderSettings(c);
- if(p.transmission||p.castShadow||p.reflectionStrength||!exposure||exposure.some(e=>e.shape[0]===3||e.shape[0]===4))return null;
+ if(!exposure||exposure.some(e=>e.shape[0]===3||e.shape[0]===4))return null;
+ const p=materialRenderSettings(c)||(exposure.some(e=>e.shadow&&["point","spot","directional"].includes(e.shadow.type))?TokieMaterials.normalize({}):null);
+ if(!p||p.transmission||p.reflectionStrength)return null;
  return p;
+}
+function shadowParticipation(c){
+ const p=materialRenderSettings(c);
+ return {shadowCaster:p?.castShadow!==false,shadowScope:objectLightRows.filter(row=>TokieLightRender.shadowSpec(row)&&TokieLightRender.affectsRow(row,c.id,c.layer)).map(row=>row.id)};
 }
 function drawModels(active,order){
  const list=active.filter(c=>c.kind==="model"&&!readLayerSettings(c.layer).hidden&&assets.get(c.asset)?.file&&assets.get(c.asset)?.url);
@@ -1909,7 +1913,7 @@ function drawModels(active,order){
   const lightTarget=!readLayerSettings(c.layer).hidden;
   const hasTimelineLights=lightTarget&&objectLightRows.slice(0,16).some(row=>TokieLightRender.affectsRow(row,c.id,c.layer));
   const lights=lightTarget?TokieLightRender.modelLights(objectLightRows,c.id,{x:g.x,y:g.y,z:pose.z},c.layer):[];
-  return {id:c.id,file:a.modelPreviewFile.file,pose,rig,opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights,hasTimelineLights,order:order.get(c.id)||1};
+  return {id:c.id,file:a.modelPreviewFile.file,pose,rig,opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights,hasTimelineLights,...shadowParticipation(c),order:order.get(c.id)||1};
  });
  // Keep the original CSS path for noneligible media, including lighting,
  // material filters, animation effects and older project cameras.
@@ -1923,7 +1927,7 @@ function drawModels(active,order){
    if(!exposure||c.material&&!pbr)continue;
    const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
    const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem();
-   const row={id:c.id,kind:c.kind,file:a.file,url:a.url,pose,rig,opacity:1,lights:[],exposure,pbr,order:order.get(c.id)};
+   const row={id:c.id,kind:c.kind,file:a.file,url:a.url,pose,rig,opacity:1,lights:[],exposure,pbr,...shadowParticipation(c),order:order.get(c.id)};
    if(c.kind==="video"){
     const el=activeClip===c&&activeAsset===a?pvideo:extraMediaNodes.get(c.id)?.el;
     if(!TokieModelPreview.videoFrameReady(el,a.url,c.offset+position-c.start,playing?.22:.035))continue;
@@ -1942,7 +1946,7 @@ function drawModels(active,order){
    const size=evaluated(c,"fontSize"),spec={text,size,lineHeight:q.lineHeight/100,stroke:q.strokeWidth,strokeColor:q.strokeColor,color:q.color,font:(q.italic?"italic ":"normal ")+(q.bold?"700 ":"400 ")+size+"px "+fontFamily(q)};
    const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
    const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem();
-   rows.push({id:c.id,kind:"caption",caption:spec,captionKey:JSON.stringify(spec),pose,rig,opacity:1,lights:[],exposure,pbr,order:order.get(c.id)});
+   rows.push({id:c.id,kind:"caption",caption:spec,captionKey:JSON.stringify(spec),pose,rig,opacity:1,lights:[],exposure,pbr,...shadowParticipation(c),order:order.get(c.id)});
   }
   // Preserve the existing compositor, including expression, blink and mouth poses.
   const portraits=active.filter(c=>(c.kind==="psd"||c.kind==="image"&&c.portrait)&&!readLayerSettings(c.layer).hidden&&!Object.keys(c.workspaceEffects||{}).length&&order.has(c.id)).slice(-4);
@@ -1953,7 +1957,7 @@ function drawModels(active,order){
    if(!exposure||c.material&&!pbr)continue;
    const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
    const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem();
-   rows.push({id:c.id,kind:"canvas",source:node.canvas,sourceSize:node.planeSize,sourceKey:JSON.stringify([node.planeSize,node.canvas.width,node.canvas.height]),sourceRevision:node.planeRevision,pose,rig,opacity:1,lights:[],exposure,pbr,order:order.get(c.id)});
+   rows.push({id:c.id,kind:"canvas",source:node.canvas,sourceSize:node.planeSize,sourceKey:JSON.stringify([node.planeSize,node.canvas.width,node.canvas.height]),sourceRevision:node.planeRevision,pose,rig,opacity:1,lights:[],exposure,pbr,...shadowParticipation(c),order:order.get(c.id)});
   }
   for(const row of objectLightRows.filter(row=>lightHasEmitter(row)||row.item.lightType==="spot")){
    const p=row.item.props,camera=TokieCamera.itemFor(clips,row.layer,position,l=>readLayerSettings(l).hidden),rig=camera?cameraRenderSettings(camera):TokieCamera.defaultItem();
@@ -1990,7 +1994,7 @@ function showFrame(){
    if(!planeCanDeferExposure(c)||planeIds.has(c.id)||!objectLightTargets.has(c.id))continue;
    const el=c===visual?(c.kind==="image"?pimage:pvideo):extraMediaNodes.get(c.id)?.el||
     textNodes.get(c.id)||psdNodes.get(c.id)?.canvas||portraitNodes.get(c.id)?.canvas;
-   if(el)applyObjectLight(el,c,spatialGroupLook(c));
+   if(el){const look=spatialGroupLook(c);applyObjectLight(el,c,look);applyMaterialExtras(el,c,look);}
   }
   for(const [id,node] of extraMediaNodes)node.el.style.visibility=planeIds.has(id)?"hidden":"";
   for(const [id,el] of textNodes)el.style.visibility=planeIds.has(id)?"hidden":"";
