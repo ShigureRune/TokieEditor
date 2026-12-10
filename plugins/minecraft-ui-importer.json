@@ -2,8 +2,8 @@
   "schema": "tokie-plugin/1",
   "id": "minecraft-ui-importer",
   "name": "Minecraft UI / Audio / Particle Importer",
-  "version": "0.3.0",
-  "description": "ローカルのMinecraft GUI画像・音源・3Dビルボード粒子を時描に追加します。",
+  "version": "0.4.0",
+  "description": "ローカルのMinecraft GUI・音源・3D粒子・粒子定義と近似モーションを時描に追加します。",
   "commands": [],
   "builtin": "minecraft-ui-importer"
 }

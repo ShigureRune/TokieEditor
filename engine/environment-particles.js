@@ -416,12 +416,12 @@ function normalize(input={},base){
  if(!input||typeof input!=="object"||Array.isArray(input))throw Error("particle は設定オブジェクトです。");
  const type=input.type===undefined?(base?.type??"snow"):input.type;if(type==="none"){if(Object.keys(input).some(k=>k!=="type"))throw Error("未設定エフェクトには追加設定を指定できません。");return {type:"none"};}if(typeof type!=="string"||!Object.hasOwn(presets,type))throw Error("粒子の種類が不正です。");
  const spec=limitsFor(type);
- for(const k of Object.keys(input))if(k!=="type"&&k!=="color"&&!(type===billboardType&&k==="sprite")&&!(type==="dissolveBurn"&&k==="flameColor")&&!Object.hasOwn(spec,k))throw Error("この種類では使えない粒子設定: "+k);
+ for(const k of Object.keys(input))if(k!=="type"&&k!=="color"&&!(type===billboardType&&["sprite","spriteFrames","motion"].includes(k))&&!(type==="dissolveBurn"&&k==="flameColor")&&!Object.hasOwn(spec,k))throw Error("この種類では使えない粒子設定: "+k);
  const p={type,...presets[type],...(base?.type===type?base:{}),...input};
  for(const [k,[lo,hi]] of Object.entries(spec))if(typeof p[k]!=="number"||!Number.isFinite(p[k])||p[k]<lo||p[k]>hi||(["count","seed","loop","shape","direction","applyBelow"].includes(k)&&!Number.isInteger(p[k])))throw Error(k+" は "+lo+"〜"+hi+" の範囲で指定してください。");
  if(typeof p.color!=="string"||!/^#[0-9a-f]{6}$/i.test(p.color))throw Error("color は #RRGGBB 形式です。");
  if(type==="dissolveBurn"&&(typeof p.flameColor!=="string"||!/^#[0-9a-f]{6}$/i.test(p.flameColor)))throw Error("flameColor は #RRGGBB 形式です。");
- if(type===billboardType)parseSprite(p.sprite);
+ if(type===billboardType){parseSprite(p.sprite);if(p.motion!==undefined&&!["generic","flame","smoke","heart","portal"].includes(p.motion))throw Error("粒子モーションが不正です。");if(p.spriteFrames!==undefined){if(!Array.isArray(p.spriteFrames)||!p.spriteFrames.length||p.spriteFrames.length>32||p.spriteFrames.reduce((n,s)=>n+(typeof s==="string"?s.length:262145),0)>262144)throw Error("粒子フレームの上限を超えています。");p.spriteFrames.forEach(parseSprite);}}
  return p;
 }
 function random(seed,index,channel){let h=(seed^Math.imul(index+1,0x9e3779b1)^Math.imul(channel+1,0x85ebca6b))>>>0;h=Math.imul(h^(h>>>16),0x7feb352d);h=Math.imul(h^(h>>>15),0x846ca68b);return ((h^(h>>>16))>>>0)/4294967296;}
@@ -458,11 +458,23 @@ function billboardPose(p,i,t){
  const r=k=>random(p.seed,i,k),age=p.loop?wrap(t+r(0)*p.lifetime,p.lifetime):t;
  if(age<0||age>=p.lifetime)return null;
  const u=age/p.lifetime,angle=r(1)*Math.PI*2,z=r(2)*2-1,rad=Math.sqrt(1-z*z),distance=p.spread*(.25+.75*r(3))*u;
- return {x:Math.cos(angle)*rad*distance+p.wind*age,y:Math.sin(angle)*rad*distance+p.speed*age+.5*p.gravity*age*age,z:z*p.depth*u,size:p.size*(.65+.7*r(4)),alpha:p.opacity/100*Math.min(1,u*10,(1-u)*5)};
+ const motion=p.motion||"generic",frames=p.spriteFrames?.length||1,frame=motion==="portal"||motion==="generic"?Math.floor(r(6)*frames):Math.min(frames-1,Math.floor(u*frames));
+ if(motion!=="generic"){
+  // Original editor-space approximations, not JVM instructions. Analytic motion allows seeking.
+  const damping={flame:1.0,smoke:1.6,heart:3.0,portal:0}[motion],travel=damping?(-Math.expm1(-damping*age))/damping:age;
+  const vx=Math.cos(angle)*rad*p.spread/p.lifetime*.35,vy=Math.sin(angle)*rad*p.spread/p.lifetime*.18+p.speed,vz=z*p.depth/p.lifetime*.35;
+  let x=vx*travel+p.wind*age,y=vy*travel+.5*p.gravity*age*age,zpos=vz*travel,size=p.size*(.65+.7*r(4)),alpha=p.opacity/100;
+  if(motion==="portal"){const remain=(1-u)**2;x=Math.cos(angle)*rad*p.spread*remain+p.wind*age;y=Math.sin(angle)*rad*p.spread*remain+p.speed*age;zpos=z*p.depth*remain;size*=Math.min(1,u*6);}
+  if(motion==="flame")size*=1-.5*u*u;
+  if(motion==="smoke"){size*=.45+1.3*u;alpha*=Math.min(1,(1-u)*4);}
+  if(motion==="heart")size*=Math.min(1,u*12);
+  return {x,y,z:zpos,size,alpha,frame};
+ }
+ return {x:Math.cos(angle)*rad*distance+p.wind*age,y:Math.sin(angle)*rad*distance+p.speed*age+.5*p.gravity*age*age,z:z*p.depth*u,size:p.size*(.65+.7*r(4)),alpha:p.opacity/100*Math.min(1,u*10,(1-u)*5),frame};
 }
 function billboardRows(p,t,count,project,origin={x:0,y:0,z:0,scale:1}){
  const rows=[];
- for(let i=0;i<Math.min(count,p.count);i++){const q=billboardPose(p,i,t);if(!q||q.alpha<=0)continue;const k=origin.scale,point={x:origin.x+q.x*k,y:origin.y+q.y*k,z:origin.z+q.z*k},v=project(point);if(!v||!Number.isFinite(v.scale)||v.scale<=0)continue;rows.push({...v,size:q.size*k*v.scale,alpha:q.alpha,index:i});}
+ for(let i=0;i<Math.min(count,p.count);i++){const q=billboardPose(p,i,t);if(!q||q.alpha<=0)continue;const k=origin.scale,point={x:origin.x+q.x*k,y:origin.y+q.y*k,z:origin.z+q.z*k},v=project(point);if(!v||!Number.isFinite(v.scale)||v.scale<=0)continue;rows.push({...v,size:q.size*k*v.scale,alpha:q.alpha,index:i,frame:q.frame});}
  return rows.sort((a,b)=>b.distance-a.distance||a.index-b.index);
 }
 const spriteCache=new Map();
@@ -475,9 +487,9 @@ function spriteCanvas(ctx,p){
 }
 function drawBillboards(ctx,p,t,w,h,count,project,origin){
  ctx.clearRect(0,0,w,h);if(!count)return;
- const sprite=spriteCanvas(ctx,p),rows=billboardRows(p,t,count,project,origin);
+ const rows=billboardRows(p,t,count,project,origin),sprites=new Map();
  ctx.save();ctx.imageSmoothingEnabled=false;
- for(const q of rows){const size=q.size,sw=size*sprite.width/Math.max(sprite.width,sprite.height),sh=size*sprite.height/Math.max(sprite.width,sprite.height);if(q.x+sw<0||q.x-sw>w||q.y+sh<0||q.y-sh>h)continue;ctx.globalAlpha=q.alpha;ctx.drawImage(sprite,q.x-sw/2,q.y-sh/2,sw,sh);}
+ for(const q of rows){const frame=p.spriteFrames?.[q.frame]||p.sprite;let sprite=sprites.get(frame);if(!sprite){sprite=spriteCanvas(ctx,{sprite:frame,color:p.color});sprites.set(frame,sprite);}const size=q.size,sw=size*sprite.width/Math.max(sprite.width,sprite.height),sh=size*sprite.height/Math.max(sprite.width,sprite.height);if(q.x+sw<0||q.x-sw>w||q.y+sh<0||q.y-sh>h)continue;ctx.globalAlpha=q.alpha;ctx.drawImage(sprite,q.x-sw/2,q.y-sh/2,sw,sh);}
  ctx.restore();
 }
 function draw(ctx,p,t,w,h,count=p.count){
