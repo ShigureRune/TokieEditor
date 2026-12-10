@@ -245,10 +245,15 @@ class LightBrowserTests(unittest.TestCase):
                     self.assertEqual(page.locator("#tlImage").evaluate("el => el.style.visibility"), "hidden")
                     rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
                     r, g, b = rgb.getpixel((32, 32))
-                    self.assertGreater(r, 44)
-                    self.assertEqual((g, b), (108, 192))
-                    if time != 1.5:
-                        self.assertEqual(rgb.getpixel((2, 32)), (37, 108, 192))
+                    if time == 1.25:
+                        self.assertGreater(r, 10)
+                        self.assertLessEqual(max(g, b), 2)
+                        self.assertLessEqual(max(rgb.getpixel((2, 32))), 2)
+                    else:
+                        self.assertGreater(r, 44)
+                        self.assertEqual((g, b), (108, 192))
+                        if time != 1.5:
+                            self.assertEqual(rgb.getpixel((2, 32)), (37, 108, 192))
                 page.evaluate("TokieOfflineFrames.frameAt(0)")
                 rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
                 r, g, b = rgb.getpixel((32, 32))

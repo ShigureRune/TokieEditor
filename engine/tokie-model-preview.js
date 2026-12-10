@@ -347,7 +347,7 @@ function timelineRenderer({host,onChange,onError}){
      n.baseMaterial??=mesh.material;
      if(row.pbr){
       n.pbrMaterial??=root.TokieRendererLighting.planePBR(n.loaded.T,n.baseMaterial);
-      root.TokieRendererLighting.updatePlanePBR(n.pbrMaterial,row.pbr);
+      root.TokieRendererLighting.updatePlanePBR(n.pbrMaterial,row.pbr,row.exposure||[]);
       mesh.material=n.pbrMaterial;
      }else{
       mesh.material=n.baseMaterial;

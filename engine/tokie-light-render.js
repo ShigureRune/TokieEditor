@@ -167,12 +167,15 @@ function surfacePoint(p,u,v){
  return {x:p.x+x2*Math.cos(rz)-y1*Math.sin(rz),y:p.y+x2*Math.sin(rz)+y1*Math.cos(rz),z:p.z+z2};
 }
 function spatialExposure(rows,id,point,layer){
- let out=[0,0,0];
+ let out=[0,0,0],spotlight=false;
  for(const row of rows.slice(0,16)){
   if(!affectsRow(row,id,layer))continue;
+  const p=row.item.props;
+  if(row.item.lightType==="spot"&&p.enabled&&p.intensity>0)spotlight=true;
   const v=atPoint(row,point);out=out.map((a,i)=>1-(1-a)*(1-v[i]));
  }
- return out.map(v=>1+v);
+ // Match WebGL: scoped spotlights replace the always-on neutral base.
+ return out.map(v=>spotlight?2*v:1+v);
 }
 function exposureMap(rows,id,pose,layer,w,h){
  const data=new Uint8ClampedArray(w*h*4);
