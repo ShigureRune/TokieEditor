@@ -207,13 +207,22 @@ async function loadImagePlane(file,url){
  return {T,model,imageSize:[w,h],alphaMode,setExposure,dispose(){geometry.dispose();material.dispose();texture.dispose();source.width=source.height=1;}};
 }
 // Reuse the editor's media element; never create another decoder or audio stream.
+function videoPlaneSourceReady(video,url){
+ return !!video&&video.tagName==="VIDEO"&&typeof url==="string"&&url.startsWith("blob:")&&video.currentSrc===url&&
+  Number.isFinite(video.duration)&&video.duration>0&&
+  [video.videoWidth,video.videoHeight].every(n=>Number.isInteger(n)&&n>0&&n<=4096)&&
+  video.videoWidth*video.videoHeight<=4194304;
+}
 function videoFrameReady(video,url,time,tolerance){
- if(!video||video.tagName!=="VIDEO"||typeof url!=="string"||!url.startsWith("blob:")||video.currentSrc!==url||
-  video.readyState<2||video.seeking||!Number.isFinite(video.duration)||video.duration<=0||
-  ![video.videoWidth,video.videoHeight].every(n=>Number.isInteger(n)&&n>0&&n<=4096)||
-  video.videoWidth*video.videoHeight>4194304||
+ if(!videoPlaneSourceReady(video,url)||video.readyState<2||video.seeking||
   ![time,tolerance,video.currentTime].every(Number.isFinite)||tolerance<0)return false;
  return Math.abs(video.currentTime-Math.max(0,Math.min(video.duration,time)))<=tolerance+1e-7;
+}
+// Interactive seeks retain an existing plane; export never accepts a stale frame.
+function videoPlaneState(video,url,time,tolerance,offline=false){
+ if(videoFrameReady(video,url,time,tolerance))return "ready";
+ if(!offline&&videoPlaneSourceReady(video,url)&&Number.isFinite(time)&&Number.isFinite(tolerance)&&tolerance>=0)return "pending";
+ return "unavailable";
 }
 async function loadVideoPlane(video){
  const T=await import("three"),texture=new T.VideoTexture(video);
@@ -278,7 +287,7 @@ function timelineRenderer({host,onChange,onError}){
  function invalidateSurface(){
   directKey=null;
   renderer.canvas.hidden=true;
-  for(const n of nodes.values())n.key=null;
+  for(const n of nodes.values()){n.key=null;n.videoPresented=false;}
   onChange();
  }
  function start(n,row){
@@ -311,7 +320,11 @@ function timelineRenderer({host,onChange,onError}){
    if(n&&(n.file!==row.file||n.kind!==row.kind||n.url!==row.url||n.video!==row.video||n.videoSize!==row.videoSize||n.captionKey!==row.captionKey||n.source!==row.source||n.sourceKey!==row.sourceKey)){remove(row.id,n);n=null;}
    if(!n){const canvas=document.createElement("canvas");canvas.className="tokieModelPlane";canvas.style.cssText=planeStyle;host.append(canvas);n={id:row.id,file:row.file,kind:row.kind,url:row.url,video:row.video,videoSize:row.videoSize,captionKey:row.captionKey,source:row.source,sourceKey:row.sourceKey,canvas,serial:++serial};nodes.set(row.id,n);}
    n.canvas.style.zIndex=String(row.order);n.canvas.style.opacity=String(row.opacity);n.canvas.hidden=true;
-   start(n,row);if(!n.loaded||n.error)continue;
+   // Do not allocate/upload a new video texture until a decoded frame is ready.
+   // An already-presented plane stays alive during seeks, at the current pose.
+   if(row.videoPending){if(!n.loaded||!n.videoPresented||n.error)continue;}
+   else start(n,row);
+   if(!n.loaded||n.error)continue;
    try{
     const v=timelinePose(row.pose,width,height,row.rig),lights=row.lights||[];
     const shadow=root.TokieRendererLighting.strongestShadow(row.pbr?(row.pbr.receiveLight?row.exposure||[]:[]):lights);
@@ -356,7 +369,7 @@ function timelineRenderer({host,onChange,onError}){
       n.loaded.setExposure(row.exposure||[]);
      }
     }
-    if(n.loaded.videoTexture)n.loaded.videoTexture.needsUpdate=true;
+    if(n.loaded.videoTexture&&!row.videoPending)n.loaded.videoTexture.needsUpdate=true;
     if(n.loaded.canvasTexture&&n.sourceRevision!==row.sourceRevision){n.loaded.canvasTexture.needsUpdate=true;n.sourceRevision=row.sourceRevision;}
     if(n.lightKey!==lightKey){
      root.TokieRendererLighting.clearLights(n.extraLights);
@@ -424,7 +437,7 @@ function timelineRenderer({host,onChange,onError}){
      }
      canvas.hidden=false;
     }
-    for(const r of pass)rendered.add(r.id);
+    for(const r of pass){rendered.add(r.id);if(r.node.loaded.videoTexture)r.node.videoPresented=true;}
    }catch(e){
     for(const r of pass){r.node.error=true;r.node.key=null;r.node.canvas.width=r.node.canvas.height=1;onError(r.id,e);}
    }
@@ -436,5 +449,5 @@ function timelineRenderer({host,onChange,onError}){
  }
  return {draw,clear,settle};
 }
-const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,canvasPlaneReady,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,videoPlaneState,captionPlaneLayout,canvasPlaneReady,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);

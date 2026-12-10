@@ -215,7 +215,7 @@ test("image alpha modes keep cutout holes depth-safe and soft alpha in separate 
 });
 
 test("video planes use ready current source frames and retain the existing decoder",()=>{
- const {videoFrameReady}=require("../engine/tokie-model-preview.js");
+ const {videoFrameReady,videoPlaneState}=require("../engine/tokie-model-preview.js");
  const url="blob:local-video",video={tagName:"VIDEO",currentSrc:url,readyState:2,seeking:false,duration:10,currentTime:2,videoWidth:1920,videoHeight:1080};
  assert.equal(videoFrameReady(video,url,2,.035),true);
  assert.equal(videoFrameReady(video,url,2.1,.035),false);
@@ -225,13 +225,25 @@ test("video planes use ready current source frames and retain the existing decod
   assert.equal(videoFrameReady({...video,...changed},url,2,.035),false);
  assert.equal(videoFrameReady(video,"https://example.test/a.mp4",2,.035),false);
  assert.equal(videoFrameReady(null,url,2,.035),false);
+ assert.equal(videoPlaneState(video,url,2,.035),"ready");
+ for(const v of [{...video,seeking:true},{...video,readyState:1},{...video,currentTime:1}]){
+  assert.equal(videoPlaneState(v,url,2,.035),"pending");
+  assert.equal(videoPlaneState(v,url,2,.035,true),"unavailable");
+ }
+ assert.equal(videoPlaneState({...video,currentSrc:"blob:old"},url,2,.035),"unavailable");
+ assert.equal(videoPlaneState({...video,videoWidth:0},url,2,.035),"unavailable");
+ assert.equal(videoPlaneState(null,url,2,.035),"unavailable");
  const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
  assert.ok(html.includes('activeClip===c&&activeAsset===a?pvideo:extraMediaNodes.get(c.id)?.el'));
  assert.ok(html.includes('pvideo.style.visibility=visual?.kind==="video"&&planeIds.has(visual.id)?"hidden":""'));
  assert.ok(html.includes('if(!playing&&!pvideo.paused)pvideo.pause();finishPlanes();'));
  const renderer=fs.readFileSync(path.join(__dirname,"../engine/tokie-model-preview.js"),"utf8");
  assert.ok(renderer.includes("new T.VideoTexture(video)"));
- assert.ok(renderer.includes("n.loaded.videoTexture.needsUpdate=true"));
+ assert.ok(renderer.includes("n.loaded.videoTexture&&!row.videoPending"));
+ assert.ok(renderer.includes("if(!n.loaded||!n.videoPresented||n.error)continue"));
+ assert.ok(renderer.includes("r.node.videoPresented=true"));
+ assert.ok(html.includes("playing?.22:.035,offlinePreview"));
+ assert.ok(html.includes('row.videoPending=state==="pending"'));
  assert.ok(renderer.includes('row.kind==="video"?frame:0'));
 });
 
