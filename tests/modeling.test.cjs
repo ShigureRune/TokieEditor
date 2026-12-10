@@ -5,6 +5,7 @@ test("all seven modeling primitives use fixed geometry and valid independent def
  assert.equal(M.shapes.length,7);
  for(let i=0;i<M.shapes.length;i++){const row=M.fresh(M.shapes[i],i+1);assert.deepEqual(row.scale,[1,1,1]);assert.equal(M.geometry(T,row.shape).kind,names[i]);}
  const glass=M.fresh("glassBlock",8);assert.equal(glass.roughness,.04);assert.equal(glass.color,"#c8ecff");assert.match(glass.name,/ガラスブロック/);
+ const material=M.glassMaterial({MeshPhysicalMaterial:class{constructor(settings){Object.assign(this,settings);}}},glass);assert.equal(material.transmission,1);assert.equal(material.ior,1.5);assert.equal(material.opacity,undefined);assert.equal(material.transparent,undefined);
  const a=M.fresh("cube",1),b=M.fresh("cube",2);a.position[0]=5;assert.equal(b.position[0],0);
 });
 test("editable source round trips and rejects invalid transforms, materials and duplicate IDs",()=>{
