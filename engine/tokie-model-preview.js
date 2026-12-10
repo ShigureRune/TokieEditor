@@ -339,7 +339,8 @@ function timelineRenderer({host,onChange,onError}){
      n.loaded.core.material.opacity=Math.min(1,sourceOpacity*2.2);
      n.loaded.flare.material.color.set(e.color);
      n.loaded.flare.material.opacity=Math.min(1,sourceOpacity*1.25);
-     n.loaded.beam.update(beam.range||0,beam.angle||1,e.color,beam.opacity||0);
+     // Like the planar compositor, show the high beam only inside its camera-facing cone.
+     n.loaded.beam.update(beam.range||0,beam.angle||1,e.color,beam.cameraFacing===true?(beam.opacity||0):0);
     }
     if(n.imagePlane){const [w,h]=n.loaded.projectSized?n.loaded.imageSize:imagePlaneSize(...n.loaded.imageSize,width,height);n.imagePlane.scale.set(w,h,1);}
     if(n.imagePlane&&n.loaded.setExposure){
