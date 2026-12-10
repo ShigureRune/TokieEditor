@@ -32,6 +32,28 @@ function geometry(T,shape){
  default:throw Error("未対応の形状");
  }
 }
+function mount(){
+ const doc=document,dialog=doc.createElement("dialog"),openers=[];
+ dialog.id="modelingDialog";dialog.className="codeDialog";dialog.setAttribute("aria-labelledby","modelingTitle");
+ const node=(tag,attrs={},text="")=>{const e=doc.createElement(tag);for(const [k,v] of Object.entries(attrs))if(k==="className")e.className=v;else if(k==="textContent")e.textContent=v;else e.setAttribute(k,v);if(text)e.textContent=text;return e;};
+ const button=(id,label)=>node("button",{id,type:"button"},label),field=(label,id,type="number")=>{const l=node("label",{},label),i=node("input",{id,type});l.append(i);return l;};
+ const head=node("div",{className:"codeHead"}),title=node("strong",{id:"modelingTitle"},"3Dモデリング"),close=button("modelingClose","閉じる");head.append(title,close);
+ const body=node("div",{className:"codeBody"});body.append(node("p",{},"基本形状を組み合わせてモデルを作成。GLB保存・透過PNG追加ができます。"));
+ const layout=node("div",{style:"display:flex;gap:8px;flex-wrap:wrap;align-items:flex-start"}),preview=node("div",{style:"flex:1 1 240px;min-width:0"}),host=node("div",{id:"modelingHost",style:"width:100%;max-width:420px;aspect-ratio:1;background:#30343b;overflow:hidden"});preview.append(host,node("p",{},"ドラッグで回転・ホイール/ピンチで拡縮"));
+ const controls=node("div",{style:"flex:1 1 230px;min-width:0"}),shape=node("select",{id:"modelingShape"});for(const [v,n] of [["cube","立方体"],["sphere","球体"],["cylinder","円柱"],["cone","円錐"],["plane","平面"],["torus","トーラス"],["glassBlock","デバッグ用ガラスブロック"]])shape.add(new Option(n,v));
+ const shapeLabel=node("label",{},"形状 ");shapeLabel.append(shape);const list=node("select",{id:"modelingObjects",size:"5"}),listLabel=node("label",{className:"ipField"},"オブジェクト");listLabel.append(list);
+ const fields=node("fieldset",{id:"modelingFields"});fields.append(node("legend",{},"選択オブジェクト"),field("名前","modeling-name","text"));
+ for(const [key,label] of [["position","位置"],["rotation","回転（度）"],["scale","拡縮"]]){const group=node("fieldset"),grid=node("div",{className:"ipGrid"});group.append(node("legend",{},label));for(const a of axes)grid.append(field(a.toUpperCase(),`modeling-${key}-${a}`));group.append(grid);fields.append(group);}
+ const props=node("div",{className:"ipGrid"});props.append(field("色","modeling-color","color"),field("粗さ","modeling-roughness"),field("金属感","modeling-metalness"),field("発光","modeling-emission"));fields.append(props,button("modelingApply","変更を適用"));
+ for(const b of [shapeLabel,button("modelingAdd","召喚"),listLabel,button("modelingCopy","複製"),button("modelingRemove","削除"),fields])controls.append(b);
+ layout.append(preview,controls);body.append(layout,node("p",{id:"modelingStatus",role:"status"},"3Dエンジン起動前"));
+ const actions=node("div",{style:"display:flex;gap:6px;flex-wrap:wrap"});for(const [id,label] of [["modelingGLB","GLB保存"],["modelingTimeline","3Dモデルとして追加"],["modelingPNG","透過PNGを追加"],["modelingSave","編集データ保存"],["modelingReset","全消去"]])actions.append(button(id,label));const loadLabel=node("label",{},"編集データ読み込み"),load=node("input",{id:"modelingLoad",type:"file",accept:".json,application/json"});loadLabel.append(load);actions.append(loadLabel);body.append(actions);dialog.append(head,body);doc.body.append(dialog);
+  const addButton=(parent,id)=>{if(!parent)return;const b=button(id,"3Dモデリング");parent.append(b);openers.push(b);};
+  addButton(doc.querySelector('.wsMenu[data-access="t"] .wsMenuItems'),"modelingOpen");
+  const mobileBody=doc.querySelector("#mobMoreDialog .mobMoreBody"),mobileAdd=[...(mobileBody?.querySelectorAll("section")||[])].find(section=>section.querySelector("h3")?.textContent==="追加・素材");
+  addButton(mobileAdd?.querySelector(".wsMobileAddGrid"),"modelingOpenMobile");
+  return {dialog,open:openers,close,host,status:dialog.querySelector("#modelingStatus")};
+}
 function glassMaterial(T,r){return new T.MeshPhysicalMaterial({color:r.color,roughness:Math.max(.04,r.roughness),metalness:r.metalness,transmission:1,ior:1.5,thickness:.65,clearcoat:1,clearcoatRoughness:.04,emissive:r.color,emissiveIntensity:r.emission});}
 function setup({dialog,open,close,host,status,canOpen,onCapture,onAddModel}){
  const q=id=>dialog.querySelector("#"+id),list=q("modelingObjects"),shape=q("modelingShape"),fields=q("modelingFields");
@@ -66,7 +88,7 @@ function setup({dialog,open,close,host,status,canOpen,onCapture,onAddModel}){
  function edit(fn){if(!s||busy)return;try{fn();rebuild();msg(rows.length+" 個の形状");}catch(e){msg(e.message);}}
  function values(r){const out={...r};for(const k of ["name","color"])out[k]=q("modeling-"+k).value;for(const k of ["roughness","metalness","emission"])out[k]=q("modeling-"+k).valueAsNumber;for(const k of ["position","rotation","scale"])out[k]=axes.map(a=>q("modeling-"+k+"-"+a).valueAsNumber);return normalize(out);}
  function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),10000);}
- open.onclick=()=>{if(!canOpen()){msg("通常の編集可能なプロジェクトで利用してください。");return;}if(!dialog.open){dialog.showModal();void start();}};
+ for(const opener of (Array.isArray(open)?open:[open]))opener.addEventListener("click",()=>{if(!canOpen()){msg("通常の編集可能なプロジェクトで利用してください。");return;}if(!dialog.open){const parent=opener.closest("dialog");if(parent?.open)parent.close();dialog.showModal();void start();}});
  close.onclick=()=>dialog.close();dialog.addEventListener("close",release);
  list.onchange=()=>edit(()=>{selected=Number(list.value)||null;});
  add.onclick=()=>edit(()=>{if(rows.length>=limit)throw Error("形状は最大128個です。");const r=fresh(shape.value,next++);rows.push(r);selected=r.id;});
@@ -82,5 +104,5 @@ function setup({dialog,open,close,host,status,canOpen,onCapture,onAddModel}){
  }catch(e){if(token===epoch)msg(e.message);}finally{if(token===epoch){busy=false;setButtons();}}}
  glb.onclick=()=>void output("glb");timeline.onclick=()=>void output("timeline");png.onclick=()=>void output("png");fill();
 }
-const api={shapes,normalize,decode,fresh,geometry,glassMaterial,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModeling=api;
+const api={shapes,normalize,decode,fresh,geometry,glassMaterial,mount,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModeling=api;
 })(globalThis);

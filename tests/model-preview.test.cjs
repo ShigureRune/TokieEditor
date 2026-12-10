@@ -20,8 +20,8 @@ test("GLB preview is connected to both menus and inserts through normal media im
  assert.ok(html.includes('TokieModelPreview.setup('));
  assert.ok(html.includes('await addFiles([file],layer,position)'));
  const map=JSON.parse(html.match(/<script type="importmap">([^<]+)<\/script>/)[1]);
- assert.equal(map.imports.three,"./engine/vendor/three-r170/build/three.module.min.js");
- assert.ok(fs.existsSync(path.resolve(__dirname,"..",map.imports.three)));
+ assert.equal(map.imports.three,"./engine/vendor/three-r170/build/three.module.min.js?rev=0.34.8");
+ assert.ok(fs.existsSync(path.resolve(__dirname,"..",map.imports.three.split("?")[0])));
 });
 
 test("shared GLB fit centers native Y-up geometry without distorting aspect ratio",()=>{

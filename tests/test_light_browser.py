@@ -13,6 +13,72 @@ sys.path.insert(0,str(Path(__file__).resolve().parent.parent/"scripts"))
 import render_browser as browser
 
 class LightBrowserTests(unittest.TestCase):
+    def test_mobile_glass_block_preview_png_and_glb(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Playwright is required for the modeling smoke test")
+            self.skipTest("optional Playwright modeling integration test")
+        from base64 import b64decode
+        from io import BytesIO
+        import json
+        import mimetypes
+        import shutil
+        import struct
+        from urllib.parse import unquote,urlsplit
+        from PIL import Image
+
+        root=Path(__file__).resolve().parent.parent
+        origin="http://tokie.test"
+        def route_request(route):
+            if not route.request.url.startswith(origin):route.abort();return
+            relative=unquote(urlsplit(route.request.url).path).lstrip("/") or "index.html"
+            target=(root/relative).resolve()
+            if not target.is_relative_to(root) or not target.is_file():route.abort();return
+            mime="application/javascript" if target.suffix==".js" else mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+            route.fulfill(path=str(target),content_type=mime,headers={"Cache-Control":"no-store"})
+
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path)
+            executable=shutil.which("chromium") if not bundled.is_file() else None
+            try:
+                chromium=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            except Exception as error:
+                if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":raise
+                self.skipTest(f"optional Chromium modeling integration test: {error}")
+            try:
+                context=chromium.new_context(viewport={"width":390,"height":844},device_scale_factor=2,is_mobile=True,has_touch=True,service_workers="block")
+                context.route("**/*",route_request)
+                page=context.new_page();page.set_default_timeout(30000)
+                page.goto(origin+"/index.html",wait_until="load")
+                page.locator("#mobMore").wait_for(state="visible")
+                page.locator("#mobMore").click()
+                page.locator("#modelingOpenMobile").click()
+                self.assertFalse(page.locator("#mobMoreDialog").is_visible(),"opening modeling should close the mobile menu")
+                page.wait_for_function("document.querySelector('#modelingStatus')?.textContent.includes('召喚して編集')",timeout=45000)
+                page.locator("#modelingShape").select_option("glassBlock")
+                page.locator("#modelingAdd").click()
+                self.assertIn("ガラスブロック",page.locator("#modelingObjects option").first.text_content())
+                image_data=page.locator("#modelingHost canvas").evaluate("canvas=>canvas.toDataURL('image/png')")
+                preview=Image.open(BytesIO(b64decode(image_data.split(",",1)[1]))).convert("RGBA")
+                self.assertGreater(sum(alpha>16 for alpha in preview.getchannel("A").tobytes()),100,"Three.js preview should draw visible pixels")
+                page.locator("#modelingPNG").click()
+                page.wait_for_function("document.querySelector('#modelingStatus')?.textContent.includes('透過PNGをタイムラインに追加')",timeout=30000)
+                with page.expect_download(timeout=30000) as pending:
+                    page.locator("#modelingGLB").click()
+                glb=Path(pending.value.path()).read_bytes()
+                self.assertEqual(glb[:4],b"glTF")
+                json_length,chunk_type=struct.unpack_from("<II",glb,12)
+                self.assertEqual(chunk_type,0x4E4F534A)
+                document=json.loads(glb[20:20+json_length].decode("utf-8").rstrip("\0"))
+                self.assertIn("KHR_materials_transmission",document["extensionsUsed"])
+                material=document["materials"][0]["extensions"]
+                self.assertAlmostEqual(material["KHR_materials_transmission"]["transmissionFactor"],1.0,places=2)
+                self.assertAlmostEqual(material.get("KHR_materials_ior",{}).get("ior",1.5),1.5,places=2)
+            finally:
+                chromium.close()
+
     def test_offline_frame_waits_for_three_plane_without_model(self):
         if not find_spec("playwright"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":

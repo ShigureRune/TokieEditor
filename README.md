@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.34.8 — Camera Timeline Lanes**
+**v0.34.8 — 3D Modeling Workspace + Camera Timeline Lanes**
 
 時間を描き、映像を創る。
 

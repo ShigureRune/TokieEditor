@@ -9,6 +9,7 @@ on:
     branches:
       - "codex/**"
       - "feature/glb-model-preview"
+      - "feature/debug-glass-block"
     tags:
       - "v*"
 
