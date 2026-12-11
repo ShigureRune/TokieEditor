@@ -52,6 +52,26 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                     const shape={extrusionDepth:18,bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:5,outline1Width:6,outline2Width:3};
                     const glyph=await TokieModelPreview.loadCaption3D(spec,shape,p);
                     const geometry=glyph.model.geometry;
+                    // A lit-pixel count alone accepts a badly clipped, vertically flipped glyph.
+                    // Compare an asymmetric glyph's actual textured silhouette to its solid mesh,
+                    // using a shifted anchor so the real geometry integration is also exercised.
+                    const T=await import('three');
+                    const plain={...TokieMaterials.preset('gold'),textureStyle:'none',opacity:100,outline1Width:0,outline2Width:0,outline3Width:0,outline4Width:0,outerGlowStrength:0,shadowStrength:0,highlightStrength:0,innerGlowStrength:0,innerShadowStrength:0};
+                    const asym=await TokieModelPreview.loadCaption3D({...spec,text:'上 F',font:'700 64px "Noto Sans CJK JP", sans-serif',anchor:[20,75]},{...shape,bevelEnabled:false,bevelSize:0,bevelThickness:0},plain);
+                    const geo=asym.model.geometry, bounds=geo.boundingBox, w=bounds.max.x-bounds.min.x+8, h=bounds.max.y-bounds.min.y+8, cx=(bounds.max.x+bounds.min.x)/2, cy=(bounds.max.y+bounds.min.y)/2;
+                    const view=new T.OrthographicCamera(cx-w/2,cx+w/2,cy+h/2,cy-h/2,.1,1000);
+                    view.position.z=100;view.updateMatrixWorld();
+                    const render=new T.WebGLRenderer({alpha:true,antialias:false,preserveDrawingBuffer:true});
+                    render.setSize(320,180,false);render.setClearColor(0,0);
+                    const solid=new T.MeshBasicMaterial({color:0xffffff}),mapped=new T.MeshBasicMaterial({color:0xffffff,map:asym.model.material[0].map,alphaTest:.5});
+                    const scene=new T.Scene(),mesh=new T.Mesh(geo,[solid,solid,solid]);scene.add(mesh);
+                    function readMask(){render.render(scene,view);const gl=render.getContext(),data=new Uint8Array(320*180*4);gl.readPixels(0,0,320,180,gl.RGBA,gl.UNSIGNED_BYTE,data);return data;}
+                    let intersection=0,union=0,solidPixels=0;
+                    try{
+                        const reference=readMask();mesh.material=[mapped,solid,solid];const actual=readMask();
+                        for(let i=3;i<reference.length;i+=4){const a=reference[i]>127,b=actual[i]>127;if(a)solidPixels++;if(a&&b)intersection++;if(a||b)union++;}
+                    }finally{solid.dispose();mapped.dispose();render.dispose();asym.dispose();}
+                    const silhouetteIoU=union?intersection/union:0;
                     const ring=await TokieModelPreview.loadCaption3D({...spec,text:'O',font:'700 64px sans-serif'},shape,p),holes=ring.holeCount,contours=glyph.contourCount;
                     ring.dispose();
                     const bevel=geometry.groups.find(group=>group.materialIndex===2);
@@ -74,8 +94,10 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                     const gl=canvas?.getContext('webgl2'),pixels=new Uint8Array(320*180*4);if(gl)gl.readPixels(0,0,320,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
                     let lit=0;for(let i=3;i<pixels.length;i+=4)if(pixels[i]>0&&pixels[i-1]>8)lit++;
                     renderer.clear();host.remove();
-                    return {contours,holes,bevelCount:bevel?.count||0,groups,beveledVertices,flatVertices,maps,gradientMaps,effectVisible,highlightVisible,highlightVersion,movingHighlightVersion,rendered:ids.has(1),lit,rendererErrors};
+                    return {silhouetteIoU,solidPixels,contours,holes,bevelCount:bevel?.count||0,groups,beveledVertices,flatVertices,maps,gradientMaps,effectVisible,highlightVisible,highlightVersion,movingHighlightVersion,rendered:ids.has(1),lit,rendererErrors};
                 }""")
+                self.assertGreater(result["solidPixels"],500,result)
+                self.assertGreater(result["silhouetteIoU"],.90,result)
                 self.assertTrue(result["rendered"],result)
                 self.assertGreater(result["bevelCount"],0,result)
                 self.assertGreater(result["holes"],0,result)

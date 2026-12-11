@@ -358,7 +358,7 @@ function caption3DGeometry(T,loops,width,height,rasterScale,spec,geometryOptions
   for(const name of names){const source=attrs[name],array=new Float32Array(total*source.itemSize);let at=0;for(const ids of buckets)for(const id of ids)for(let k=0;k<source.itemSize;k++)array[at++]=source.array[id*source.itemSize+k];geometry.setAttribute(name,new T.BufferAttribute(array,source.itemSize,source.normalized));}
  }
  const counts=grouped.map(ids=>ids.length);let start=0;for(let surface=0;surface<3;surface++){const count=counts[surface];if(count){geometry.addGroup(start,count,surface);start+=count;}}
- raw.dispose();geometry.translate(0,0,-o.extrusionDepth/2);root.Tokie3DText.setUvFromXY(T,geometry,width,height,rasterScale);geometry.computeBoundingBox();geometry.computeBoundingSphere();return geometry;
+ raw.dispose();geometry.translate(0,0,-o.extrusionDepth/2);root.Tokie3DText.setUvFromXY(T,geometry,width,height,rasterScale,spec.offsetX||0,spec.offsetY||0);geometry.computeBoundingBox();geometry.computeBoundingSphere();return geometry;
 }
 async function loadCaption3D(spec,geometryOptions,pbr){
  if(!spec||typeof spec.text!=="string"||!spec.text.trim()||spec.text.length>600||/[\r\n\t]/.test(spec.text))return null;
