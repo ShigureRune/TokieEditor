@@ -241,13 +241,13 @@ function solidGeometry(T,regions,depth,options={}){
    if(lower<requested-.02){
     const local=localInsetWidths(rings,requested,T);
     if(local){
-     const targets=local.map(r=>r.map(w=>Math.max(lower,w))),all=targets.flat();
+     const baseline=lower*.65,targets=local.map(r=>r.map(w=>Math.max(.01,w))),all=targets.flat();
      // Uniform shapes keep the proven uniform solution.
      if(Math.max(...all)-Math.min(...all)>.02&&Math.max(...all)>lower+.02){
       const directions=rings.map(r=>insetRing(r,1,T));
       for(const blend of [1,.5,.25,.125,.0625]){
-       const widths=targets.map(r=>r.map(w=>lower+(w-lower)*blend)),values=widths.flat();
-       if(Math.min(...values)<.01)continue;
+       const widths=targets.map(r=>r.map(w=>baseline+(w-baseline)*blend)),values=widths.flat();
+       if(Math.min(...values)<.01||Math.max(...values)<=lower+.02)continue;
        const candidate=rings.map((r,ri)=>r.map((p,i)=>new T.Vector2(p.x+(directions[ri][i].x-p.x)*widths[ri][i],p.y+(directions[ri][i].y-p.y)*widths[ri][i])));
        const fitted=fitCandidate(candidate);
        if(fitted){width=Math.min(...values);maxWidth=Math.max(...values);thickness=requestedDepth;inner=fitted.rings;faces=fitted.faces;break;}
@@ -367,7 +367,7 @@ function createMaterials(T,settings={},debug=false){
   }
  }
  update(settings);
- return {materials,update,setTimelineLighting(active){if(!debug&&!disposed)for(const m of materials)m.envMapIntensity=active?.35:1.35;},dispose(){if(disposed)return;disposed=true;for(const m of materials)m.dispose();studio?.dispose();}};
+ return {materials,update,setTimelineLighting(active){if(!debug&&!disposed)for(const m of materials)m.envMapIntensity=active ? .35 : 1.35;},dispose(){if(disposed)return;disposed=true;for(const m of materials)m.dispose();studio?.dispose();}};
 }
 // Decorative color maps are opaque; mesh triangles still determine the silhouette.
 function outlineBounds(regions){

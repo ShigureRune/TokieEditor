@@ -292,14 +292,14 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                     }
                     try{
                         const gold=read();
-                        const lights=new T.Group();scene.add(lights);
+                        const lights=new T.Group();scene.add(lights);loaded.model.rotation.y=0;
                         loaded.setTimelineLighting(true);
-                        const row={x:0,y:0,z:100,range:400,color:'#ffffff',gain:1,falloff:2,direction:[0,0,0],shape:[0,0,0]};
+                        const row={x:20,y:0,z:100,range:400,color:'#ffffff',gain:1,falloff:2,direction:[0,0,0],shape:[0,0,0]};
                         TokieRendererLighting.addPlanePBRLights(T,lights,[row],null,256,true);
                         const near=read(),decay=lights.children[0].decay;
                         TokieRendererLighting.clearLights(lights);
                         TokieRendererLighting.addPlanePBRLights(T,lights,[{...row,z:-100}],null,256,true);
-                        const behind=read();TokieRendererLighting.clearLights(lights);scene.remove(lights);loaded.setTimelineLighting(false);
+                        const behind=read();TokieRendererLighting.clearLights(lights);scene.remove(lights);loaded.setTimelineLighting(false);loaded.model.rotation.y=.45;
                         loaded.updatePBR(TokieMaterials.preset('silver'));const silver=read();
                         loaded.updatePBR(TokieMaterials.preset('glass3d'));const glass=read();
                         const transmission=loaded.model.material[0].transmission;
