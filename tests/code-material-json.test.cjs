@@ -1,0 +1,64 @@
+const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+const materials=require("../engine/tokie-materials.js"),html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+
+function stringSet(name){
+ const match=html.match(new RegExp("const "+name+"=new Set\\((\\[[^;]+\\])\\);"));
+ assert.ok(match,"missing "+name);return new Set(JSON.parse(match[1]));
+}
+function planHarness({clips=[],ymDocument=null}={}){
+ const start=html.indexOf("function planCodeEdits(source){"),end=html.indexOf("function countSubtitleOverlaps(items){",start);
+ assert.ok(start>=0&&end>start,"planCodeEdits source is present");
+ const number=(value,fallback=0)=>Number.isFinite(value)?value:fallback;
+ const validateCodeNumber=(value,label,min,max,integer=false)=>{
+  if(typeof value!=="number"||!Number.isFinite(value)||value<min||value>max||(integer&&!Number.isInteger(value)))throw Error(label+" invalid");
+ };
+ const validateCodeProps=(value,label)=>{
+  if(!value||typeof value!=="object"||Array.isArray(value))throw Error(label+" invalid");
+  const allowed=new Set(["x","y","z","rotationX","rotationY","scale","opacity","rotation","fontSize","color","bold","italic","underline","strike","font","lineHeight","letterSpacing","wrap","maxWidth","strokeWidth","strokeColor","align","basePoint"]);
+  for(const key of Object.keys(value))if(!allowed.has(key))throw Error("unsupported prop "+key);
+ };
+ const codeMaterial=(raw,kind,label)=>{
+  if(ymDocument)throw Error(label+" is unavailable in YMMP");
+  return materials.commandMaterial(raw,kind);
+ };
+ const frame=value=>Math.round(value*60)/60;
+ const plan=new Function(
+  "TokieMaterials","codeSetKeys","codePropKeys","codeMatchKeys","ymDocument","TokieCamera","frame","fps","maxTime","layerCount","clips","defaults","validateCodeNumber","validateCodeProps","resolveCodeTextStyle","codeMaterial","countSubtitleOverlaps","number","props","pruneSpecialAnimation","spatialField","minecraftParticleAllowed","validateWorkspaceAnimation","validateWorkspaceEffects","psdValidateSettings","EnvironmentParticles","mergeWorkspaceSettings","assets","audioItem","supportedSpatial","workspace3D","hasCodeTextAnimation","nativeObject","nativeString","minecraftFeatureEnabled","particleSettings","lightSettings","cameraItemSettings","effectCopy",
+  "const parseSrt=()=>[{text:'SRT caption',start:0,length:1}];"+html.slice(start,end)+"return planCodeEdits;"
+ )(
+  materials,stringSet("codeSetKeys"),stringSet("codePropKeys"),stringSet("codeMatchKeys"),ymDocument,{},frame,60,3600,4,clips,
+  ()=>({fontSize:48,color:"#ffffff"}),validateCodeNumber,validateCodeProps,(_style,overrides)=>({...overrides}),codeMaterial,
+  ()=>0,number,c=>c.props||{},()=>{},()=>false,()=>true,()=>{},()=>{},()=>{},{},()=>{},new Map(),()=>false,()=>false,()=>false,()=>false,
+  ()=>{},value=>String(value),()=>false,()=>({}),()=>({}),()=>({}),value=>value
+ );
+ return plan;
+}
+
+test("material JSON resolves built-in presets with validated per-field overrides",()=>{
+ const gold=materials.commandMaterial({preset:"gold",metallic:65,roughness:28,outline1Width:2.5},"text");
+ assert.equal(gold.text3D,true);assert.equal(gold.bevelEnabled,true);assert.equal(gold.metallic,65);assert.equal(gold.roughness,28);assert.equal(gold.outline1Width,2.5);
+ assert.throws(()=>materials.commandMaterial({preset:"unknown"},"text"),/プリセット名/);
+ assert.throws(()=>materials.commandMaterial({preset:"gold",bevelSize:99},"text"),/範囲/);
+ assert.throws(()=>materials.commandMaterial({text3D:true},"image"),/テキストアイテム/);
+});
+
+test("add JSON creates a new caption with its material and set JSON updates it",()=>{
+ const add=planHarness()('[{"add":[{"text":"極上の輝き","start":0,"length":3.5,"layer":2,"props":{"fontSize":96,"bold":true,"color":"#FFD36A"},"material":{"preset":"gold","metallic":65,"roughness":28}}]}]');
+ assert.equal(add.additions.length,1);assert.equal(add.additions[0].material.text3D,true);assert.equal(add.additions[0].material.metallic,65);
+ const existing={id:8,kind:"text",text:"極上の輝き",start:0,length:3,layer:2,props:{},workspaceAnimation:{},workspaceEffects:{}};
+ const update=planHarness({clips:[existing]})('[{"match":{"id":8},"set":{"material":{"preset":"gold","metallic":60}}}]');
+ assert.equal(update.plans[0][1].material.text3D,true);assert.equal(update.plans[0][1].material.metallic,60);
+ const remove=planHarness({clips:[{...existing,material:materials.preset("gold")}]})('[{"match":{"id":8},"set":{"material":null}}]');
+ assert.equal(Object.hasOwn(remove.plans[0][1],"material"),false);
+ const srt=planHarness()('[{"addSrt":{"content":"stub","layer":2,"material":{"preset":"gold"}}}]');
+ assert.equal(srt.additions[0].material.text3D,true);
+ const lines=planHarness()('[{"addLines":{"content":"A\\nB","start":0,"length":1,"layer":2,"material":{"preset":"gold","metallic":65}}}]');
+ assert.equal(lines.additions.length,2);assert.equal(lines.additions[1].material.metallic,65);
+ assert.ok(html.includes('...(item.material?{material:TokieMaterials.normalize(item.material)}:{})'));
+});
+
+test("text material commands reject invalid targets and unsupported YMMP projects",()=>{
+ const image={id:2,kind:"image",text:"",start:0,length:3,layer:1,props:{},workspaceAnimation:{},workspaceEffects:{}};
+ assert.throws(()=>planHarness({clips:[image]})('[{"match":{"id":2},"set":{"material":{"preset":"gold"}}}]'),/テキストアイテム/);
+ assert.throws(()=>planHarness({ymDocument:{}})('[{"add":[{"text":"Gold","start":0,"length":2,"layer":1,"material":{"preset":"gold"}}]}]'),/YMMP/);
+});

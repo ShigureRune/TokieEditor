@@ -3,8 +3,8 @@ const read=name=>fs.readFileSync(path.join(__dirname,"..",name),"utf8");
 test("Tokie native format and install metadata agree",()=>{
  const html=read("index.html"),m=JSON.parse(read("manifest.webmanifest"));
  assert.ok(html.includes('const nativeSchema="tokie-project/1"'));
- assert.ok(html.includes("v0.36.0"));
- assert.match(read("scripts/build_info.py"),/APP_VERSION = "0\.36\.0"/);
+ assert.ok(html.includes("v0.36.1"));
+ assert.match(read("scripts/build_info.py"),/APP_VERSION = "0\.36\.1"/);
  assert.ok(html.includes('accept=".tkie,.json"'));
  assert.ok(html.includes('+".tkie"'));
  assert.equal(m.name,"時描");assert.equal(m.scope,"./");assert.equal(m.start_url,"./index.html");
