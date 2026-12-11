@@ -114,7 +114,12 @@ function solidGeometry(T,regions,depth,options={}){
    for(let w=requested,attempt=0;attempt<8&&w>=.01;attempt++,w/=2){
     const candidate=rings.map(r=>insetRing(r,w,T));
     if(!candidate.every((r,i)=>signedArea(r)*signedArea(rings[i])>0))continue;
-    if(!triangleSafe(points,candidate.flat(),faces)||!boundariesSafe(rings,candidate))continue;
+    const candidatePoints=candidate.flat(),area=candidate.reduce((sum,r)=>sum+signedArea(r),0);
+    // Earcut may omit collinear boundary points. Reject any offset for which
+    // the original triangulation no longer covers the inset cap exactly.
+    const covered=faces.reduce((sum,[a,b,c])=>sum+Math.abs(cross(candidatePoints[a],candidatePoints[b],candidatePoints[c]))/2,0);
+    if(area<=0||Math.abs(covered-area)>Math.max(1e-6,area*1e-5))continue;
+    if(!triangleSafe(points,candidatePoints,faces)||!boundariesSafe(rings,candidate))continue;
     width=w;thickness=requestedDepth*w/requested;inner=candidate;break;
    }
   }
