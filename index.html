@@ -327,15 +327,15 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/portraits.js?rev=0.35.0"></script>
 <script src="engine/tokie-commands.js?rev=0.35.0"></script>
 <script src="engine/tokie-plugins.js?rev=0.35.0-mc3"></script>
-<script src="engine/minecraft-java-extractor.js?rev=13"></script>
-<script src="engine/minecraft-ui-importer.js?rev=14"></script>
+<script src="engine/minecraft-java-extractor.js?rev=15"></script>
+<script src="engine/minecraft-ui-importer.js?rev=15"></script>
 <script src="engine/tokie-minecraft-glint.js?rev=2"></script>
 <script src="engine/tokie-spatial.js?rev=0.35.0"></script>
 <script type="importmap">{"imports":{"three":"./engine/vendor/three-r170/build/three.module.min.js?rev=0.34.8","three/addons/":"./engine/vendor/three-r170/examples/jsm/"}}</script>
 <script src="engine/renderer/core.js?rev=shadow1"></script>
 <script src="engine/renderer/scene.js?rev=shadow1"></script>
 <script src="engine/renderer/lighting.js?rev=shadow1"></script>
-<script src="engine/tokie-model-preview.js?rev=mc-warden14"></script>
+<script src="engine/tokie-model-preview.js?rev=mc-multi15"></script>
 <script src="engine/tokie-modeling.js?rev=0.35.0-timeline-glb"></script>
 <script src="engine/tokie-camera.js?rev=0.35.0"></script>
 <script src="engine/tokie-lights.js"></script>
@@ -825,7 +825,7 @@ function entityPoseCommit(mode){
 }
 by("mcPosePart").onchange=entityPoseFill;by("mcPoseApply").onclick=()=>entityPoseCommit("apply");by("mcPoseReset").onclick=()=>entityPoseCommit("part");by("mcPoseResetAll").onclick=()=>entityPoseCommit("all");
 const entityMotionPanel=document.createElement("fieldset");entityMotionPanel.className="ipAxisGroup ipWide";entityMotionPanel.hidden=true;
-entityMotionPanel.innerHTML='<legend>エンティティアニメーション</legend><div class="ipGrid"><p class="ipHint ipWide" id="mcMotionMode"></p><button type="button" id="mcMotionNew">自作を開始</button><button type="button" id="mcMotionConvert">自作へ変換</button><label class="ipField ipWide">JAR / ZIPからモーションを読み込む<input type="file" accept=".jar,.zip" id="mcMotionArchive"></label><label class="ipField ipWide">収録モーション<select id="mcMotionArchiveEntry"></select></label><button type="button" class="ipWide" id="mcMotionImport">選択モーションを読み込む</button><label class="ipField ipWide">外部モーションJSON<input type="file" accept=".json" id="mcMotionJSON"></label><label class="ipField ipWide">名前<input id="mcMotionName" maxlength="100" value="カスタム"></label><label class="ipField">長さ 秒<input type="number" id="mcMotionDuration" min=".01" max="3600" step=".01" value="1"></label><label class="ipField">速度 %<input type="number" id="mcMotionSpeed" min="0" max="300" step="1" value="100"></label><label class="ipField ipWide"><input type="checkbox" id="mcMotionLoop" checked>ループ</label><button type="button" class="ipWide" id="mcMotionSettings">再生設定を適用</button><label class="ipField ipWide">部位<select id="mcMotionPart"></select></label><label class="ipField">時刻 秒<input type="number" id="mcMotionTime" min="0" step=".001" value="0"></label><button type="button" id="mcMotionAtHead">再生位置から取得</button><label class="ipField ipWide">登録済みキー<select id="mcMotionKeys"></select></label><label class="ipField">X回転 °<input type="number" id="mcMotionRX" min="-720" max="720" step="1" value="0"></label><label class="ipField">Y回転 °<input type="number" id="mcMotionRY" min="-720" max="720" step="1" value="0"></label><label class="ipField">Z回転 °<input type="number" id="mcMotionRZ" min="-720" max="720" step="1" value="0"></label><label class="ipField">X移動<input type="number" id="mcMotionTX" min="-256" max="256" step=".1" value="0"></label><label class="ipField">Y移動<input type="number" id="mcMotionTY" min="-256" max="256" step=".1" value="0"></label><label class="ipField">Z移動<input type="number" id="mcMotionTZ" min="-256" max="256" step=".1" value="0"></label><label class="ipField ipWide">次のキーまでの補間<select id="mcMotionEase"><option value="linear">直線</option><option value="smooth">滑らか</option><option value="hold">保持</option></select></label><button type="button" id="mcMotionKeyAdd">キー追加・更新</button><button type="button" id="mcMotionKeyDelete">時刻のキー削除</button><button type="button" id="mcMotionExport">JSONを保存</button><button type="button" id="mcMotionClear">モーション解除</button><p id="mcMotionStatus" class="ipHint ipWide" role="status"></p></div>';
+entityMotionPanel.innerHTML='<legend>エンティティアニメーション</legend><div class="ipGrid"><p class="ipHint ipWide" id="mcMotionMode"></p><button type="button" id="mcMotionNew">自作を開始</button><button type="button" id="mcMotionConvert">自作へ変換</button><label class="ipField ipWide">JAR / ZIPからモーションを読み込む<input type="file" accept=".jar,.zip" id="mcMotionArchive"></label><label class="ipField ipWide">収録モーション<select id="mcMotionArchiveEntry"></select></label><button type="button" class="ipWide" id="mcMotionImport">選択モーションを読み込む</button><label class="ipField ipWide">外部モーションJSON<input type="file" accept=".json" id="mcMotionJSON"></label><label class="ipField ipWide">名前<input id="mcMotionName" maxlength="100" value="カスタム"></label><label class="ipField">長さ 秒<input type="number" id="mcMotionDuration" min=".01" max="3600" step=".01" value="1"></label><label class="ipField">速度 %<input type="number" id="mcMotionSpeed" min="0" max="300" step="1" value="100"></label><label class="ipField ipWide"><input type="checkbox" id="mcMotionLoop" checked>ループ</label><button type="button" class="ipWide" id="mcMotionSettings">再生設定を適用</button><label class="ipField ipWide">部位<select id="mcMotionPart"></select></label><label class="ipField">時刻 秒<input type="number" id="mcMotionTime" min="0" step=".001" value="0"></label><button type="button" id="mcMotionAtHead">再生位置から取得</button><label class="ipField ipWide">登録済みキー<select id="mcMotionKeys"></select></label><label class="ipField">X回転 °<input type="number" id="mcMotionRX" min="-720" max="720" step="1" value="0"></label><label class="ipField">Y回転 °<input type="number" id="mcMotionRY" min="-720" max="720" step="1" value="0"></label><label class="ipField">Z回転 °<input type="number" id="mcMotionRZ" min="-720" max="720" step="1" value="0"></label><label class="ipField">X移動<input type="number" id="mcMotionTX" min="-256" max="256" step=".1" value="0"></label><label class="ipField">Y移動<input type="number" id="mcMotionTY" min="-256" max="256" step=".1" value="0"></label><label class="ipField">Z移動<input type="number" id="mcMotionTZ" min="-256" max="256" step=".1" value="0"></label><label class="ipField mcMotionScale">X拡縮 倍<input type="number" id="mcMotionSX" min="-16" max="16" step=".01" value="1"></label><label class="ipField mcMotionScale">Y拡縮 倍<input type="number" id="mcMotionSY" min="-16" max="16" step=".01" value="1"></label><label class="ipField mcMotionScale">Z拡縮 倍<input type="number" id="mcMotionSZ" min="-16" max="16" step=".01" value="1"></label><label class="ipField ipWide">次のキーまでの補間<select id="mcMotionEase"><option value="linear">直線</option><option value="smooth">滑らか</option><option value="hold">保持</option></select></label><button type="button" id="mcMotionKeyAdd">キー追加・更新</button><button type="button" id="mcMotionKeyDelete">時刻のキー削除</button><button type="button" id="mcMotionExport">JSONを保存</button><button type="button" id="mcMotionClear">モーション解除</button><p id="mcMotionStatus" class="ipHint ipWide" role="status"></p></div>';
 transformGrid.append(entityMotionPanel);
 const wardenPanel=document.createElement("fieldset");wardenPanel.className="ipAxisGroup ipWide";wardenPanel.hidden=true;
 const wardenFields={walk:["歩行強度",0,1,.05],pace:["歩行速度倍率",0,4,.1],yaw:["視線 左右 °",-180,180,1],pitch:["視線 上下 °",-90,90,1],tendril:["触角反応",0,1,.05],anger:["怒り度",0,1,.05]};
@@ -850,7 +850,7 @@ function wardenCommit(clear){
 by("mcWardenApply").onclick=()=>wardenCommit(false);by("mcWardenClear").onclick=()=>wardenCommit(true);
 
 let entityMotionOwner=null,entityMotionBuffer=null,entityMotionRows=[],entityMotionRead=0;
-const motionFields=["mcMotionRX","mcMotionRY","mcMotionRZ","mcMotionTX","mcMotionTY","mcMotionTZ"];
+const motionFields=["mcMotionRX","mcMotionRY","mcMotionRZ","mcMotionTX","mcMotionTY","mcMotionTZ","mcMotionSX","mcMotionSY","mcMotionSZ"];
 function motionMessage(s){by("mcMotionStatus").textContent=s;}
 function activeEntityMotion(c){return c?.workspaceEffects?.minecraftEntityMotion??null;}
 function entityMotionTarget(){const c=find();return c&&c===entityPoseClip&&assets.get(c.asset)?.file===entityPoseFile&&entityPoseEligible(c)&&minecraftFeatureEnabled("entityMotion")?c:null;}
@@ -860,7 +860,7 @@ function entityMotionKeyList(){
  const list=by("mcMotionKeys");list.replaceChildren(new Option("キーを選択",""),...keys.map(k=>new Option(k.time.toFixed(3)+" 秒",String(k.time))));list.value="";
 }
 function entityMotionRefresh(c){
- if(entityMotionOwner!==c){entityMotionOwner=c;entityMotionResetArchive();by("mcMotionJSON").value="";by("mcMotionTime").value="0";for(const id of motionFields)by(id).value="0";}
+ if(entityMotionOwner!==c){entityMotionOwner=c;entityMotionResetArchive();by("mcMotionJSON").value="";by("mcMotionTime").value="0";motionFields.forEach((id,i)=>by(id).value=i<6?"0":"1");}
  if(!minecraftFeatureEnabled("entityMotion")){entityMotionPanel.hidden=true;entityMotionResetArchive();return;}
  const m=activeEntityMotion(c),previous=by("mcMotionPart").value,parts=by("mcMotionPart");
  parts.replaceChildren(...entityPoseParts.map(p=>new Option(p,p)));if(entityPoseParts.includes(previous))parts.value=previous;
@@ -869,6 +869,7 @@ function entityMotionRefresh(c){
  by("mcMotionConvert").disabled=m?.source!=="archive";
  for(const id of ["mcMotionSettings","mcMotionExport","mcMotionClear"])by(id).disabled=!m;
  for(const id of ["mcMotionKeyAdd","mcMotionKeyDelete",...motionFields,"mcMotionEase"])by(id).disabled=m?.source!=="custom";
+ for(const label of entityMotionPanel.querySelectorAll(".mcMotionScale"))label.hidden=!minecraftFeatureEnabled("multiEntity");
  entityMotionKeyList();entityMotionPanel.hidden=false;
 }
 function motionNumber(id){const v=by(id).value.trim();return v===""?NaN:Number(v);}
@@ -886,8 +887,8 @@ by("mcMotionConvert").onclick=motionAction(()=>entityMotionCommit({...currentMot
 by("mcMotionSettings").onclick=motionAction(()=>entityMotionCommit({...currentMotion(),name:by("mcMotionName").value,duration:motionNumber("mcMotionDuration"),speed:motionNumber("mcMotionSpeed"),loop:by("mcMotionLoop").checked}));
 by("mcMotionPart").onchange=entityMotionKeyList;
 by("mcMotionAtHead").onclick=motionAction(()=>{const c=entityMotionTarget(),m=currentMotion();by("mcMotionTime").value=String(Number(TokieModelPreview.motionTime(m,Math.max(0,position-c.start)).toFixed(6)));});
-by("mcMotionKeys").onchange=motionAction(()=>{const s=by("mcMotionKeys").value;if(s==="")return;const k=currentMotion().tracks.find(t=>t.part===by("mcMotionPart").value)?.keys.find(k=>k.time===Number(s));if(!k)return;by("mcMotionTime").value=String(k.time);motionFields.forEach((id,i)=>by(id).value=String([...k.rotation,...k.translation][i]));by("mcMotionEase").value=k.easing;});
-function motionEdit(remove){const m=currentMotion(),part=by("mcMotionPart").value,time=motionNumber("mcMotionTime");if(!Number.isFinite(time)||time<0||time>m.duration)throw Error("キー時刻はモーションの範囲内にしてください。");const values=motionFields.map(motionNumber);entityMotionCommit(TokieModelPreview.editEntityMotion(m,part,{time,rotation:values.slice(0,3),translation:values.slice(3),easing:by("mcMotionEase").value},remove));}
+by("mcMotionKeys").onchange=motionAction(()=>{const s=by("mcMotionKeys").value;if(s==="")return;const k=currentMotion().tracks.find(t=>t.part===by("mcMotionPart").value)?.keys.find(k=>k.time===Number(s));if(!k)return;by("mcMotionTime").value=String(k.time);motionFields.forEach((id,i)=>by(id).value=String([...k.rotation,...k.translation,...(k.scale??[1,1,1])][i]));by("mcMotionEase").value=k.easing;});
+function motionEdit(remove){const m=currentMotion(),part=by("mcMotionPart").value,time=motionNumber("mcMotionTime");if(!Number.isFinite(time)||time<0||time>m.duration)throw Error("キー時刻はモーションの範囲内にしてください。");const values=motionFields.map(motionNumber);entityMotionCommit(TokieModelPreview.editEntityMotion(m,part,{time,rotation:values.slice(0,3),translation:values.slice(3,6),...(minecraftFeatureEnabled("multiEntity")?{scale:values.slice(6,9)}:{}),easing:by("mcMotionEase").value},remove));}
 by("mcMotionKeyAdd").onclick=motionAction(()=>motionEdit(false));by("mcMotionKeyDelete").onclick=motionAction(()=>motionEdit(true));
 by("mcMotionClear").onclick=motionAction(()=>entityMotionCommit(null));
 by("mcMotionExport").onclick=motionAction(()=>{const m=currentMotion(),blob=new Blob([JSON.stringify(m,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="entity-motion.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);});
@@ -895,9 +896,9 @@ by("mcMotionArchive").onchange=async()=>{
  const c=entityMotionTarget(),f=by("mcMotionArchive").files?.[0],token=++entityMotionRead;entityMotionBuffer=null;entityMotionRows=[];by("mcMotionArchiveEntry").replaceChildren();by("mcMotionImport").disabled=true;if(!c||!f)return;
  try{if(f.size>128*1024*1024)throw Error("JAR/ZIPは128MiB以内です。");const buffer=await f.arrayBuffer();if(token!==entityMotionRead||entityMotionTarget()!==c)return;
   const rows=TokieMinecraftUI.entityMotionRows(buffer);let javaError="";
-  if(minecraftFeatureEnabled("javaEntity"))try{rows.push(...await TokieMinecraftUI.javaMotionRows(buffer));}catch(e){javaError=e.message;}
+  if(minecraftFeatureEnabled("javaEntity"))try{rows.push(...await TokieMinecraftUI.javaMotionRows(buffer,minecraftFeatureEnabled("multiEntity"),entityPoseParts));}catch(e){javaError=e.message;}
   if(token!==entityMotionRead||entityMotionTarget()!==c)return;
-  if(!rows.length)throw Error(javaError||"対応するモーションJSON・名前付きウォーデンJavaクラスがありません。");
+  if(!rows.length)throw Error(javaError||"選択モデルに対応するモーションJSON・Javaクラスがありません。");
   entityMotionBuffer=buffer;entityMotionRows=rows;by("mcMotionArchiveEntry").replaceChildren(...rows.map(r=>new Option(r.path,r.path)));by("mcMotionImport").disabled=false;motionMessage(rows.length+"件のモーション候補"+(javaError?" / Java抽出: "+javaError:""));
  }catch(e){if(token===entityMotionRead)motionMessage(e.message);}
 };
@@ -999,7 +1000,7 @@ by("materialPreset").onchange=()=>materialControls(TokieMaterials.preset(by("mat
 by("materialApply").onclick=()=>{try{if(groupSelection.size!==1)throw Error("アイテムを1件選択してください。");const p={};for(const input of by("materialFields").querySelectorAll("[data-material-prop]")){const k=input.dataset.materialProp,r=TokieMaterials.schema[k];p[k]=r.kind==="boolean"?input.checked:r.kind==="number"?(input.value.trim()===""?NaN:Number(input.value)):input.value;}commitMaterial(find(),p);}catch(e){by("materialStatus").textContent=e.message;}};
 by("materialRemove").onclick=()=>{try{if(groupSelection.size!==1)throw Error("アイテムを1件選択してください。");commitMaterial(find(),null);}catch(e){by("materialStatus").textContent=e.message;}};
 function minecraftFeatureEnabled(feature){
- const minimum={ui:"0.1.0",audio:"0.2.0",particle:"0.3.0",behavior:"0.4.0",expanded:"0.5.0",item:"0.6.0",glint:"0.7.0",originalGlint:"0.8.0",block:"0.9.0",entity:"0.10.0",entityPose:"0.11.0",entityMotion:"0.12.0",javaEntity:"0.13.0",wardenDynamics:"0.14.0"}[feature];
+ const minimum={ui:"0.1.0",audio:"0.2.0",particle:"0.3.0",behavior:"0.4.0",expanded:"0.5.0",item:"0.6.0",glint:"0.7.0",originalGlint:"0.8.0",block:"0.9.0",entity:"0.10.0",entityPose:"0.11.0",entityMotion:"0.12.0",javaEntity:"0.13.0",wardenDynamics:"0.14.0",multiEntity:"0.15.0"}[feature];
  return !!minimum&&TokiePlugins.builtinEnabled(localStorage,TokieCommands,"minecraft-ui-importer",minimum);
 }
 function minecraftParticleAllowed(p){

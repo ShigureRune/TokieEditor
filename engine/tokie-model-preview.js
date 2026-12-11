@@ -51,8 +51,8 @@ function normalizeEntityMotion(raw){
   if(!obj(track,["part","keys"])||typeof track.part!=="string"||! /^[a-zA-Z0-9_-]{1,64}$/.test(track.part)||parts.has(track.part)||!Array.isArray(track.keys)||!track.keys.length||track.keys.length>128)throw Error("部位トラックが不正です。");
   parts.add(track.part);let last=-1;
   const keys=track.keys.map(k=>{
-   if(!obj(k,["time","rotation","translation","easing"])||++total>512||!num(k.time,0,raw.duration)||k.time<=last||!vec(k.rotation,720)||!vec(k.translation,256)||!["linear","smooth","hold"].includes(k.easing))throw Error("キーフレームが不正です（時刻の重複・上限・回転・移動量を確認）。");
-   last=k.time;return {time:k.time,rotation:[...k.rotation],translation:[...k.translation],easing:k.easing};
+   if(!obj(k,["time","rotation","translation","scale","easing"])||++total>512||!num(k.time,0,raw.duration)||k.time<=last||!vec(k.rotation,720)||!vec(k.translation,256)||k.scale!==undefined&&!vec(k.scale,16)||!["linear","smooth","hold"].includes(k.easing))throw Error("キーフレームが不正です（時刻の重複・上限・回転・移動量を確認）。");
+   last=k.time;return {time:k.time,rotation:[...k.rotation],translation:[...k.translation],...(k.scale?{scale:[...k.scale]}:{}),easing:k.easing};
   });
   return {part:track.part,keys};
  });
@@ -71,7 +71,7 @@ function sampleEntityMotion(raw,local){
   else if(t>a.time){let i=1;while(keys[i].time<t)i++;a=keys[i-1];b=keys[i];}
   let f=a===b?0:(t-a.time)/(b.time-a.time);
   if(a.easing==="hold"&&f<1)f=0;else if(a.easing==="smooth")f=f*f*(3-2*f);
-  return {part:track.part,rotation:mix(a.rotation,b.rotation,f),translation:mix(a.translation,b.translation,f),...(m.order?{order:m.order}:{})};
+  return {part:track.part,rotation:mix(a.rotation,b.rotation,f),translation:mix(a.translation,b.translation,f),...(a.scale||b.scale?{scale:mix(a.scale??[1,1,1],b.scale??[1,1,1],f)}:{}),...(m.order?{order:m.order}:{})};
  });
 }
 function editEntityMotion(raw,part,key,remove=false){
@@ -124,7 +124,7 @@ function entityJoints(doc,associations,model){
  if(!parts.length)return joints;
  model.traverse(obj=>{
   const name=indices.get(associations?.get(obj)?.nodes);
-  if(name!==undefined&&!joints.has(name))joints.set(name,{object:obj,rest:obj.quaternion.clone(),restPosition:obj.position?.clone?.()});
+  if(name!==undefined&&!joints.has(name))joints.set(name,{object:obj,rest:obj.quaternion.clone(),restPosition:obj.position?.clone?.(),restScale:obj.scale?.clone?.()});
  });
  return joints;
 }
@@ -132,9 +132,10 @@ function applyEntityPose(joints,value,T,motion=[]){
  if(!joints?.size)return;
  const angles=new Map(normalizeEntityPose(value??[]).map(p=>[p.part,p.rotation])),animated=new Map(motion.map(p=>[p.part,p]));
  const euler=new T.Euler(0,0,0,"XYZ"),delta=new T.Quaternion();
- for(const [name,{object,rest,restPosition}] of joints){
+ for(const [name,{object,rest,restPosition,restScale}] of joints){
   object.quaternion.copy(rest);
   const frame=animated.get(name);
+  if(restScale){object.scale.copy(restScale);if(frame?.scale){object.scale.x*=frame.scale[0];object.scale.y*=frame.scale[1];object.scale.z*=frame.scale[2];}}
   if(restPosition){object.position.copy(restPosition);if(frame){const [x,y,z]=frame.translation;object.position.x+=x;object.position.y+=y;object.position.z+=z;}}
   const r=frame?.rotation??angles.get(name);if(r){euler.set(...r.map(v=>v*Math.PI/180),frame?.order??"XYZ");object.quaternion.multiply(delta.setFromEuler(euler));}
  }
