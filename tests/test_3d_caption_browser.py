@@ -116,6 +116,67 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
             finally:
                 chromium.close()
 
+    def test_v2_side_view_extrusion_depth(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":self.fail("Playwright is required for V2 caption rendering")
+            self.skipTest("optional V2 caption integration test")
+        prefix="http://tokie.test/TokieEditor/"
+        def route_static(route):
+            if not route.request.url.startswith(prefix):route.abort();return
+            path=browser.local_static(unquote(route.request.url[len(prefix):].split("?",1)[0]))
+            if path is None:route.abort();return
+            route.fulfill(path=str(path),headers={"Cache-Control":"no-store"})
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path)
+            executable=shutil.which("chromium") if not bundled.is_file() else None
+            try:chromium=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            except Exception as error:
+                if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":raise
+                self.skipTest(f"optional V2 caption integration test: {error}")
+            try:
+                page=chromium.new_page(viewport={"width":640,"height":480},service_workers="block")
+                page.route("**/*",route_static)
+                page.goto(prefix+"?caption3dv2=1",wait_until="load")
+                page.wait_for_function("typeof TokieCaption3DV2 !== 'undefined' && typeof TokieModelPreview !== 'undefined'")
+                result=page.evaluate("""async () => {
+                    await document.fonts.ready;
+                    const T=await import('three'),p=TokieMaterials.preset('gold');
+                    const spec={text:'O',size:64,lineHeight:1,stroke:0,font:'700 64px sans-serif',anchor:[50,50]};
+                    const opts={extrusionDepth:16,bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:4};
+                    const loaded=await TokieModelPreview.loadCaption3D(spec,opts,p);
+                    const scene=new T.Scene();scene.add(loaded.model);
+                    const camera=new T.OrthographicCamera(-128,128,90,-90,.1,1000);
+                    camera.position.set(300,0,0);camera.lookAt(0,0,0);camera.updateMatrixWorld();
+                    const renderer=new T.WebGLRenderer({alpha:true,antialias:false,preserveDrawingBuffer:true});
+                    renderer.setSize(256,180,false);renderer.setClearColor(0,0);
+                    function measure(){
+                        renderer.render(scene,camera);
+                        const gl=renderer.getContext(),pixels=new Uint8Array(256*180*4);
+                        gl.readPixels(0,0,256,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+                        let left=256,right=-1;
+                        for(let y=0;y<180;y++)for(let x=0;x<256;x++)if(pixels[(y*256+x)*4+3]>127){left=Math.min(left,x);right=Math.max(right,x);}
+                        return right>=left?right-left+1:0;
+                    }
+                    try{
+                        const version=loaded.model.geometry.userData.caption3DVersion,holes=loaded.holeCount,small=measure();
+                        loaded.updateGeometry({...opts,extrusionDepth:100});
+                        const large=measure(),geometry=loaded.model.geometry;
+                        loaded.updatePBR(TokieMaterials.preset('silver'));
+                        return {version,holes,small,large,depth:geometry.boundingBox.max.z-geometry.boundingBox.min.z,sameGeometry:geometry===loaded.model.geometry};
+                    }finally{loaded.dispose();renderer.dispose();}
+                }""")
+                self.assertEqual(result["version"],2,result)
+                self.assertGreater(result["holes"],0,result)
+                self.assertGreater(result["small"],12,result)
+                self.assertLess(result["small"],20,result)
+                self.assertGreater(result["large"],95,result)
+                self.assertLess(result["large"],105,result)
+                self.assertEqual(result["depth"],100,result)
+                self.assertTrue(result["sameGeometry"],result)
+            finally:chromium.close()
+
     def test_offline_export_frame_uses_3d_caption_renderer(self):
         try:
             from playwright.sync_api import sync_playwright
