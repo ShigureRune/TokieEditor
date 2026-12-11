@@ -171,8 +171,10 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                         const jp=await TokieModelPreview.loadCaption3D({...spec,text:'字幕',size:128,font:'700 128px "Noto Sans CJK JP", sans-serif'},{...opts,bevelEnabled:false},p);
                         try{
                             jp.updateGeometry({...opts,bevelSize:32,bevelThickness:32,bevelSegments:12});
-                            const report=jp.model.geometry.userData.bevelRegions;
-                            return {version,holes,small,large,depth,sameGeometry,japaneseBevel:Math.max(...report.map(r=>r.width)),japaneseDepth:Math.max(...report.map(r=>r.depth)),japaneseHasBevel:jp.model.geometry.groups.some(r=>r.materialIndex===2)};
+                            const data=jp.model.geometry.userData,report=data.bevelRegions.map((r,i)=>({...r,...data.bevelDiagnostics[i]}));
+                            const total=report.reduce((n,r)=>n+r.area,0),coverage=report.filter(r=>r.width>.25).reduce((n,r)=>n+r.area,0)/total;
+                            const significant=report.filter(r=>r.area>=total*.05);
+                            return {version,holes,small,large,depth,sameGeometry,report,coverage,significantMin:Math.min(...significant.map(r=>r.width)),japaneseBevel:Math.max(...report.map(r=>r.width)),japaneseDepth:Math.max(...report.map(r=>r.depth)),japaneseHasBevel:jp.model.geometry.groups.some(r=>r.materialIndex===2)};
                         }finally{jp.dispose();}
                     }finally{loaded.dispose();renderer.dispose();}
                 }""")
@@ -186,6 +188,8 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 self.assertTrue(result["sameGeometry"],result)
                 self.assertTrue(result["japaneseHasBevel"],result)
                 self.assertGreater(result["japaneseBevel"],.25,result)
+                self.assertGreaterEqual(result["coverage"],.85,result)
+                self.assertGreater(result["significantMin"],.25,result)
                 self.assertAlmostEqual(result["japaneseDepth"],7.84)
             finally:chromium.close()
 

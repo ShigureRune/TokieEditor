@@ -638,7 +638,7 @@ function timelineRenderer({host,onChange,onError}){
  async function settle(){
   while(loading.size)await Promise.all(loading);
  }
- function captionBevelReport(id){const n=nodes.get(id);if(!n||n.error||n.kind!=="caption3d")return null;return n.loaded?.model?.geometry?.userData?.bevelRegions?.map(r=>({...r}))||null;}
+ function captionBevelReport(id){const n=nodes.get(id);if(!n||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource}))||null;}
  return {draw,clear,settle,captionBevelReport};
 }
 const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;

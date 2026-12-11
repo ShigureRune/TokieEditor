@@ -182,3 +182,17 @@ test("V2 studio reflection yields to scoped timeline lights without changing mat
  const T=await three(),surface=v2.createMaterials(T,{metallic:100});
  try{const m=surface.materials[0],map=m.envMap;assert.equal(m.envMapIntensity,1.35);surface.setTimelineLighting(true);assert.equal(m.envMapIntensity,.35);surface.update({metallic:90});assert.equal(m.envMapIntensity,.35);surface.setTimelineLighting(false);assert.equal(m.envMapIntensity,1.35);assert.equal(m.envMap,map);}finally{surface.dispose();}
 });
+
+test("micro chamfer no longer throttles a wide region and mesh remains closed",async()=>{
+ const T=await three(),region={outer:[[0,0],[100,0],[100,99.8],[99.8,100],[0,100]].map(([x,y])=>({x,y})),holes:[]};
+ const opts={bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:4};
+ const g=v2.solidGeometry(T,[region],16,opts),flat=v2.solidGeometry(T,[region],16,{...opts,bevelEnabled:false});
+ try{
+  assert.ok(g.userData.bevelRegions[0].width>2.9,JSON.stringify(g.userData));
+  assert.ok(g.userData.bevelDiagnostics[0].removed>=1);
+  for(const axis of ["x","y","z"]){assert.equal(g.boundingBox.min[axis],flat.boundingBox.min[axis]);assert.equal(g.boundingBox.max[axis],flat.boundingBox.max[axis]);}
+  const p=g.attributes.position,edges=new Map(),v=i=>[p.getX(i),p.getY(i),p.getZ(i)].join(",");
+  for(let i=0;i<p.count;i+=3)for(const [a,b] of [[i,i+1],[i+1,i+2],[i+2,i]]){const k=[v(a),v(b)].sort().join("|");edges.set(k,(edges.get(k)||0)+1);}
+  assert.ok([...edges.values()].every(n=>n===2));assert.ok([...g.attributes.normal.array].every(Number.isFinite));
+ }finally{g.dispose();flat.dispose();}
+});

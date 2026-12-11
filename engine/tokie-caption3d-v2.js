@@ -93,6 +93,54 @@ function boundariesSafe(original,target){
  }
  return true;
 }
+// Remove tiny convex material corners before offsetting. The tolerance is
+// in project pixels, independent of bevel settings and raster resolution.
+// Removing a left-turn vertex cuts material rather than adding it.
+function cleanMicroEdges(rings){
+ const count=rings.reduce((sum,r)=>sum+r.length,0);
+ if(count>1200)return rings;
+ const distance=(p,a,b)=>{
+  const dx=b.x-a.x,dy=b.y-a.y,l=dx*dx+dy*dy;
+  const t=l?Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/l)):0;
+  return Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy);
+ };
+ const contains=(ring,p)=>{
+  let inside=false;
+  for(let i=0,j=ring.length-1;i<ring.length;j=i++){
+   const a=ring[i],b=ring[j];
+   if((a.y>p.y)!==(b.y>p.y)&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x)inside=!inside;
+  }return inside;
+ };
+ const cleaned=rings.map(original=>{
+  const ring=original.slice(),area=signedArea(original);
+  for(let pass=0;pass<4;pass++){
+   let changed=false;
+   for(let i=0;i<ring.length&&ring.length>3;i++){
+    const a=ring[(i+ring.length-1)%ring.length],b=ring[i],c=ring[(i+1)%ring.length];
+    if(cross(a,b,c)<=1e-10||Math.min(Math.hypot(a.x-b.x,a.y-b.y),Math.hypot(c.x-b.x,c.y-b.y))>1.25||distance(b,a,c)>.4)continue;
+    ring.splice(i,1);i--;changed=true;
+   }
+   if(!changed)break;
+  }
+  if(ring.length===original.length)return original;
+  const after=signedArea(ring);
+  if(after*area<=0||Math.abs(after-area)>Math.abs(area)*.005)return original;
+  const kept=new Set(ring);
+  for(const p of original)if(!kept.has(p)){
+   let nearest=Infinity;
+   for(let i=0;i<ring.length;i++)nearest=Math.min(nearest,distance(p,ring[i],ring[(i+1)%ring.length]));
+   if(nearest>.400001)return original;
+  }
+  return ring;
+ });
+ if(cleaned.every((r,i)=>r===rings[i]))return rings;
+ if(!boundariesSafe(cleaned,cleaned))return rings;
+ for(let i=1;i<cleaned.length;i++){
+  if(!contains(cleaned[0],cleaned[i][0]))return rings;
+  for(let j=1;j<i;j++)if(contains(cleaned[i],cleaned[j][0])||contains(cleaned[j],cleaned[i][0]))return rings;
+ }
+ return cleaned;
+}
 // Limited, bounds-checked TrueType glyf reader. Complex shaping, CFF,
 // composites and variable fonts deliberately fall back to browser rasterization.
 function parseTrueType(buffer){
@@ -180,7 +228,7 @@ function smoothNormals(g,crease=50){
 function solidGeometry(T,regions,depth,options={}){
  if(!T?.ShapeUtils||!T?.BufferGeometry||!Number.isFinite(depth)||depth<=0||depth>256)throw Error("3D字幕V2: 不正な押し出し深さ");
  if(!Array.isArray(regions)||!regions.length)throw Error("3D字幕V2: 輪郭がありません");
- const caps=[],walls=[],bevels=[],z=depth/2,report=[];
+ const caps=[],walls=[],bevels=[],z=depth/2,report=[],diagnostics=[];
  const requested=options.bevelEnabled?Math.max(0,Math.min(32,Number(options.bevelSize)||0)):0;
  const requestedDepth=Math.max(0,Math.min(z*.98,Number(options.bevelThickness)||0));
  const segments=Math.max(1,Math.min(12,Math.round(Number(options.bevelSegments)||1)));
@@ -204,7 +252,8 @@ function solidGeometry(T,regions,depth,options={}){
   }
  }
  for(const region of regions){
-  const outer=ringOf(region.outer,true),holes=(region.holes||[]).map(h=>ringOf(h,false)),rings=[outer,...holes];
+  const outer=ringOf(region.outer,true),holes=(region.holes||[]).map(h=>ringOf(h,false)),original=[outer,...holes];
+  let rings=cleanMicroEdges(original);
   function capFaces(candidate){
    const pts=candidate.flat(),area=candidate.reduce((sum,r)=>sum+signedArea(r),0);
    if(area<=0)return null;
@@ -215,6 +264,7 @@ function solidGeometry(T,regions,depth,options={}){
    return Math.abs(covered-area)<=Math.max(1e-6,area*1e-5)?faces:null;
   }
   let faces=capFaces(rings);
+  if(!faces&&rings!==original){rings=original;faces=capFaces(rings);}
   if(!faces)throw Error("3D字幕V2: 面の三角形分割に失敗");
   let width=0,maxWidth=0,thickness=0,inner=rings;
   if(requested>0&&requestedDepth>0){
@@ -257,6 +307,8 @@ function solidGeometry(T,regions,depth,options={}){
    }
   }
   report.push({width,depth:thickness,...(maxWidth>width+.001?{maxWidth}:{})});
+  const vertices=rings.reduce((n,r)=>n+r.length,0),removed=original.reduce((n,r)=>n+r.length,0)-vertices;
+  diagnostics.push({area:rings.reduce((n,r)=>n+signedArea(r),0),vertices,removed,localEligible:vertices<=360,reason:requested===0||requestedDepth===0?"disabled":width===0?"no-safe-inset":maxWidth<requested-.01?vertices>360?"vertex-limit":"boundary-limit":width<requested-.01?"local-limit":"full"});
   const capPoints=inner.flat(),capArea=inner.reduce((sum,r)=>sum+signedArea(r),0);
   let actual=0;
   for(const face of faces){
@@ -286,7 +338,7 @@ function solidGeometry(T,regions,depth,options={}){
  g.setAttribute("position",new T.BufferAttribute(positions,3));g.addGroup(0,caps.length/3,0);g.addGroup(caps.length/3,walls.length/3,1);
  if(bevels.length)g.addGroup((caps.length+walls.length)/3,bevels.length/3,2);
  g.computeVertexNormals();if(bevels.length)smoothNormals(g);g.computeBoundingBox();g.computeBoundingSphere();
- g.userData.caption3DVersion=2;g.userData.extrusionDepth=depth;g.userData.bevelRegions=report;
+ g.userData.caption3DVersion=2;g.userData.extrusionDepth=depth;g.userData.bevelRegions=report;g.userData.bevelDiagnostics=diagnostics;
  return g;
 }
 // Bounded RDP simplification in mask pixels. Keep a stable source outline
