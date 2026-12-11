@@ -325,6 +325,50 @@ function flatCollinearRings(rings){
   return before*after>0&&Math.abs(after-before)<=Math.max(1e-9,Math.abs(before)*1e-10)?ring:original;
  });
 }
+// Select a sparse boundary graph before creating any cap triangles.
+// Retain coordinate extrema, use a bounded chord error for curves, and
+// reject topology changes. Original font/raster samples remain immutable.
+function sparseFlatRing(ring,tolerance){
+ if(ring.length<5)return ring;
+ const n=ring.length,anchors=new Set([0]);
+ for(const axis of ["x","y"]){
+  let lo=0,hi=0;for(let i=1;i<n;i++){if(ring[i][axis]<ring[lo][axis])lo=i;if(ring[i][axis]>ring[hi][axis])hi=i;}
+  anchors.add(lo);anchors.add(hi);
+ }
+ const sorted=[...anchors].sort((a,b)=>a-b),keep=new Set(sorted),closed=[...ring,ring[0]],stack=[];
+ for(let i=0;i<sorted.length;i++)stack.push([sorted[i],sorted[i+1]??n]);
+ let work=0;const tol2=tolerance*tolerance;
+ while(stack.length){
+  const [l,r]=stack.pop(),a=closed[l],b=closed[r],dx=b.x-a.x,dy=b.y-a.y,den=dx*dx+dy*dy;
+  let far=-1,max=tol2;
+  for(let i=l+1;i<r;i++){
+   if(++work>150000)return ring;
+   const p=closed[i],t=den?Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/den)):0,d=(p.x-a.x-t*dx)**2+(p.y-a.y-t*dy)**2;
+   if(d>max){max=d;far=i;}
+  }
+  if(far>=0){keep.add(far);stack.push([l,far],[far,r]);}
+ }
+ const result=ring.filter((_,i)=>keep.has(i)),a=signedArea(ring),b=signedArea(result);
+ return result.length>=3&&a*b>0&&Math.abs(a-b)<=Math.abs(a)*.01?result:ring;
+}
+function sparseFlatRings(rings){
+ const contains=(ring,p)=>{let inside=false;for(let i=0,j=ring.length-1;i<ring.length;j=i++){const a=ring[i],b=ring[j];if((a.y>p.y)!==(b.y>p.y)&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x)inside=!inside;}return inside;};
+ const count=rings.reduce((s,r)=>s+r.length,0);
+ if(count>6000||rings.length>128)return {rings,tolerance:0};
+ // Project-pixel tolerance, independent of extrusion and bevel sliders.
+ for(const tolerance of [.45,.3,.15]){
+  const candidate=flatCollinearRings(rings.map(r=>sparseFlatRing(r,tolerance)));
+  if(candidate.reduce((s,r)=>s+r.length,0)>=count)continue;
+  if(!boundariesSafe(candidate,candidate))continue;
+  let valid=true;for(let i=1;i<candidate.length&&valid;i++){
+   if(!contains(candidate[0],candidate[i][0]))valid=false;
+   for(let j=1;j<i;j++)if(contains(candidate[i],candidate[j][0])||contains(candidate[j],candidate[i][0]))valid=false;
+  }
+  const before=rings.reduce((s,r)=>s+signedArea(r),0),after=candidate.reduce((s,r)=>s+signedArea(r),0);
+  if(valid&&before>0&&Math.abs(after-before)<=before*.01)return {rings:candidate,tolerance};
+ }
+ return {rings,tolerance:0};
+}
 function flatCapQuality(points,faces){
  let worst=1,sum=0,skinny=0,longest=0;
  for(const [i,j,k] of faces){
@@ -562,7 +606,12 @@ function solidGeometry(T,regions,depth,options={}){
   const outer=ringOf(region.outer,true),holes=(region.holes||[]).map(h=>ringOf(h,false)),original=[outer,...holes];
   let rings=cleanMicroEdges(original);
   const flat=requested===0||requestedDepth===0,preFlatRings=rings;
-  if(flat)rings=flatCollinearRings(rings);
+  let flatGraph=null,flatBaseline=null;
+  if(flat){
+   rings=flatCollinearRings(rings);flatBaseline=rings;
+   flatGraph=options.sparseFlat!==false?sparseFlatRings(rings):{rings,tolerance:0};
+   rings=flatGraph.rings;
+  }
   function capFaces(candidate){
    const pts=candidate.flat(),area=candidate.reduce((sum,r)=>sum+signedArea(r),0);
    if(area<=0)return null;
@@ -573,7 +622,11 @@ function solidGeometry(T,regions,depth,options={}){
    return Math.abs(covered-area)<=Math.max(1e-6,area*1e-5)?faces:null;
   }
   let faces=capFaces(rings);
-  if(!faces&&flat){rings=preFlatRings;faces=capFaces(rings);}
+  if(flat&&flatGraph.tolerance>0){
+   const pts=rings.flat(),oriented=faces?.map(([a,b,c])=>cross(pts[a],pts[b],pts[c])<0?[a,c,b]:[a,b,c]);
+   if(!oriented||!flatCapValid(rings,pts,oriented)){rings=flatBaseline;flatGraph={rings,tolerance:0};faces=capFaces(rings);}
+  }
+  if(!faces&&flat){rings=preFlatRings;flatGraph={rings,tolerance:0};faces=capFaces(rings);}
   if(!faces&&rings!==original){rings=original;faces=capFaces(rings);}
   if(!faces)throw Error("3D字幕V2: 面の三角形分割に失敗");
   const originalFaces=faces;
@@ -737,7 +790,7 @@ function solidGeometry(T,regions,depth,options={}){
   diagnostics.push({area:rings.reduce((n,r)=>n+signedArea(r),0),vertices,removed,...stats,edgeLimited,centerlineFailure,localEligible:vertices<=900,reason:requested===0||requestedDepth===0?"disabled":maxWidth===0?"no-safe-inset":edgeLimited?"edge-local":maxWidth<requested-.01?vertices>360?"vertex-limit":"boundary-limit":width<requested-.01?"local-limit":"full"});
   if(flat){
    const plan=optimizeFlatCap(inner,faces);faces=plan.faces;
-   const d=diagnostics.at(-1);d.flatCap={method:plan.reason,optimized:plan.optimized,collinearRemoved:Math.max(0,preFlatRings.reduce((s,r)=>s+r.length,0)-rings.reduce((s,r)=>s+r.length,0)),before:plan.before,after:plan.after};
+   const d=diagnostics.at(-1);d.flatCap={method:plan.reason,optimized:plan.optimized,collinearRemoved:Math.max(0,preFlatRings.reduce((s,r)=>s+r.length,0)-flatBaseline.reduce((s,r)=>s+r.length,0)),sparseRemoved:Math.max(0,flatBaseline.reduce((s,r)=>s+r.length,0)-rings.reduce((s,r)=>s+r.length,0)),boundaryPoints:rings.reduce((s,r)=>s+r.length,0),sparseTolerance:flatGraph.tolerance,before:plan.before,after:plan.after};
    if(debugRegion){debugRegion.points=inner.flat().map(({x,y})=>({x,y}));debugRegion.triangles=faces.map(f=>Array.from(f));}
   }
   const capPoints=inner.flat(),capArea=inner.reduce((sum,r)=>sum+signedArea(r),0);
@@ -1008,7 +1061,7 @@ function projectedAgreement(g,reference){
 async function initialGeometry(T,regions,options){
  if(typeof root.Worker!=="function"||typeof document==="undefined"||new URLSearchParams(root.location?.search||"").get("caption3dworker")==="0")return null;
  let worker;
- try{worker=new root.Worker(new URL("engine/tokie-caption3d-worker.js?rev=0.37.2-flat-cap1",document.baseURI),{type:"module"});}catch{return null;}
+ try{worker=new root.Worker(new URL("engine/tokie-caption3d-worker.js?rev=0.37.2-sparse-cap2",document.baseURI),{type:"module"});}catch{return null;}
  let timer;
  try{
   const result=await new Promise(resolve=>{
@@ -1050,10 +1103,24 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
    g.userData.outlineSource=source;g.userData.outlineIoU=iou;g.userData.outlineAttempts=attempts.slice();return g;
   }catch(error){g.dispose();throw error;}
  };
- const make=o=>validateGeometry(solidGeometry(T,regions,o.extrusionDepth,{...geometryOptions(o),analysisCache}));
+ const isFlat=o=>!o.bevelEnabled||!(Number(o.bevelSize)>0)||!(Number(o.bevelThickness)>0);
+ const checked=(g,o)=>{
+  const result=validateGeometry(g);
+  if(isFlat(o)&&result.userData.bevelDiagnostics.some(d=>d.flatCap?.sparseTolerance>0)&&result.userData.outlineIoU<.96){
+   result.dispose();throw Error("3D字幕: 疎輪郭の一致率不足");
+  }
+  return result;
+ };
+ const make=o=>{
+  const build=extra=>solidGeometry(T,regions,o.extrusionDepth,{...geometryOptions(o),...extra,analysisCache});
+  try{return checked(build({}),o);}catch(error){if(!isFlat(o))throw error;return validateGeometry(build({sparseFlat:false}));}
+ };
  const firstMake=async o=>{
-  const g=experimental&&o.captureDebug!==true?await initialGeometry(T,regions,geometryOptions(o)):null;
-  return g?validateGeometry(g):make(o);
+  try{
+   const g=experimental&&o.captureDebug!==true?await initialGeometry(T,regions,geometryOptions(o)):null;
+   if(g)return checked(g,o);
+  }catch(error){if(!isFlat(o))throw error;}
+  return make(o);
  };
  let geometryKey=key(options),lastError=null;
  try{
@@ -1082,6 +1149,6 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
   dispose(){analysisCache.clear();decorations?.dispose();model.geometry.dispose();surface.dispose();}
  };
 }
-const api=Object.freeze({solidGeometry,distanceBevel,improveTriangles,optimizeFlatCap,flatCollinearRings,regionsFromMask,simplifyRasterRing,maskBits,maskAgreement,load,parseTrueType,flattenQuadraticRing,registerFont,unregisterFont,vectorRegions,smoothNormals,createMaterials,outlineBounds,assignUV});
+const api=Object.freeze({solidGeometry,distanceBevel,improveTriangles,optimizeFlatCap,flatCollinearRings,sparseFlatRings,regionsFromMask,simplifyRasterRing,maskBits,maskAgreement,load,parseTrueType,flattenQuadraticRing,registerFont,unregisterFont,vectorRegions,smoothNormals,createMaterials,outlineBounds,assignUV});
 if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCaption3DV2=api;
 })(globalThis);

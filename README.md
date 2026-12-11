@@ -107,6 +107,11 @@ Chromium画素とMP4出力の回帰テスト: Playwright、Chromium、FFmpeg、P
 
 .tkie saves stable references to images, videos, audio, PSDs, and GLB assets. Their file data stays in the local IndexedDB media cache and automatically reconnects when reopened in the same browser storage. Old projects can be relinked once to populate the cache. The .tkie file does not embed media; another browser, device, Web/EXE origin, or cleared site data still requires relinking. Fonts remain separate.
 
+## ベベルOFFの点・辺ベース疎輪郭生成
+- 表裏の三角形を作る前に、輪郭の座標極値と曲線の必要点を選択。直線を辺で結び、最大0.45pxの弦誤差（0.30/0.15pxへ再試行）、領域面積差1%以内・穴の包含・非交差・閉じた面を検証。
+- フォントの元輪郭は保持し、ベベルON経路は従来通り。投影一致率が96%未満の場合は疎輪郭を使わず従来の平面メッシュへ戻す。GPU描画用の三角形分割は残る。
+- デバッグに「輪郭頂点」と疎輪郭削減数・残存点数を追加。
+
 ## ベベルOFFの平面メッシュ改善
 - 表裏の直線上の冗長な境界点を除去し、境界を固定したまま内側の対角線を反復交換。三角形数は増やさず、面品質・境界整合・面積を検証して採用。ベベルONの経路は変更しない。
 - デバッグに形状エッジ（1度以上の稜線）と細長い三角形数の改善前後・削減頂点数を追加。平面上の正常な対角線はワイヤー表示では引き続き見える。

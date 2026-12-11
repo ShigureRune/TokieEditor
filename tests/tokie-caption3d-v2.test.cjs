@@ -444,3 +444,25 @@ test("flat cap removes redundant collinear points, preserves hole and closed ext
   assert.equal(g.userData.captionDebug[0].triangles.length,d.flatCap.after.triangles);
  }finally{g.dispose();}
 });
+
+test("sparse flat boundary graph selects corners before triangulation, retaining bounds and holes",async()=>{
+ const T=await three(),outer=[{x:0,y:0},...Array.from({length:39},(_,i)=>({x:i+1,y:(i%2?.12:.04)})),{x:40,y:0},{x:40,y:20},{x:0,y:20}],hole=rect(10,6,30,14);
+ const region={outer,holes:[hole]},opts={bevelEnabled:false,captureDebug:true};
+ const a=v2.solidGeometry(T,[region],16,{...opts,sparseFlat:false}),b=v2.solidGeometry(T,[region],16,opts);
+ try{
+  const d=b.userData.bevelDiagnostics[0].flatCap;
+  assert.ok(d.sparseRemoved>0,JSON.stringify(d));
+  assert.ok(b.attributes.position.count<a.attributes.position.count);
+  assert.deepEqual(a.boundingBox.min.toArray(),b.boundingBox.min.toArray());
+  assert.deepEqual(a.boundingBox.max.toArray(),b.boundingBox.max.toArray());
+  const p=b.attributes.position,edges=new Map(),v=i=>[p.getX(i),p.getY(i),p.getZ(i)].join(",");
+  for(let i=0;i<p.count;i+=3)for(const [u,w] of [[i,i+1],[i+1,i+2],[i+2,i]]){const k=[v(u),v(w)].sort().join("|");edges.set(k,(edges.get(k)||0)+1);}
+  assert.ok([...edges.values()].every(n=>n===2));assert.equal(b.userData.captionDebug[0].rings.length,2);
+  assert.equal(d.boundaryPoints,b.userData.captionDebug[0].rings.flat().length);
+ }finally{a.dispose();b.dispose();}
+});
+test("sparse flat graph does not affect bevel-on geometry",async()=>{
+ const T=await three(),region={outer:rect(0,0,40,20),holes:[]},opts={bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:4,sweepBevel:true};
+ const a=v2.solidGeometry(T,[region],16,{...opts,sparseFlat:false}),b=v2.solidGeometry(T,[region],16,opts);
+ try{assert.deepEqual(a.attributes.position.array,b.attributes.position.array);assert.deepEqual(a.attributes.normal.array,b.attributes.normal.array);assert.equal(b.userData.bevelDiagnostics[0].flatCap,undefined);}finally{a.dispose();b.dispose();}
+});
