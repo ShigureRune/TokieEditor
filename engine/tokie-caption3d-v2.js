@@ -341,11 +341,11 @@ function refineCenterline(points,triangles,maxTriangles,target){
 // Alternative topology-independent bevel. Refine the original cap into a
 // conforming triangle mesh and lift each vertex by distance to the boundary.
 // No inward ring correspondence, so narrow features may meet at a ridge.
-function distanceBevel(T,rings,faces,z,requested,thickness,centerline=null,cache=null,triangleBudget=4000){
+function distanceBevel(T,rings,faces,z,requested,thickness,centerline=null,cache=null,triangleBudget=4000,sphereBevel=false){
  // The XY triangulation and boundary distances do not depend on extrusion
  // depth or bevel height. Keep one exact plan per immutable outline.
  let plan=cache?.plan;
- if(!plan||plan.requested!==requested||plan.centerline!==centerline||plan.triangleBudget!==triangleBudget){
+ if(!plan||plan.requested!==requested||plan.centerline!==centerline||plan.triangleBudget!==triangleBudget||plan.sphereBevel!==sphereBevel){
  const points=rings.flat().map(p=>({x:p.x,y:p.y})),boundary=rings.flatMap(r=>r.map((a,i)=>({a,b:r[(i+1)%r.length]})));
  if(!faces.length||boundary.length>1200||faces.length>4000)return null;
  const edgeKey=(a,b)=>a<b?a+":"+b:b+":"+a;
@@ -364,7 +364,7 @@ function distanceBevel(T,rings,faces,z,requested,thickness,centerline=null,cache
  if(triangles.length>maxTriangles)return null;
  if(centerline){
   improveTriangles(points,triangles);
-  triangles=refineCenterline(points,triangles,maxTriangles,Math.max(.75,requested/2.5));
+  triangles=refineCenterline(points,triangles,maxTriangles,sphereBevel?Math.max(.55,requested/3):Math.max(.75,requested/2.5));
   improveTriangles(points,triangles);
  }
  else for(let level=0;level<5&&triangles.length*4<=maxTriangles;level++){
@@ -414,15 +414,20 @@ function distanceBevel(T,rings,faces,z,requested,thickness,centerline=null,cache
   // Keep the deepest vertex at full cap height even in a narrow region.
   const deepest=distances.indexOf(reach);widths[deepest]=Math.min(widths[deepest],reach);
  }
- plan={requested,centerline,triangleBudget,points,triangles,rim,rimPoints,neighbors,distances,widths,width};
+ const sphereEngine=sphereBevel?(typeof module==="object"&&module.exports?require("./tokie-caption3d-spheres.js"):root.TokieCaption3DSpheres):null;
+ const sphere=sphereEngine?.sampleMesh(points,triangles,rim,rimPoints,segments,centerline?.centers,requested,distances)||null;
+ plan={requested,centerline,triangleBudget,sphereBevel,sphere,points,triangles,rim,rimPoints,neighbors,distances,widths,width};
  if(cache)cache.plan=plan;
  }
  const {points,triangles,rim,rimPoints,neighbors,distances,widths,width}=plan;
  const length=(a,b)=>Math.hypot(points[a].x-points[b].x,points[a].y-points[b].y);
- const flat=distances.map((d,i)=>d>=widths[i]-1e-8);
+ let flat=distances.map((d,i)=>d>=widths[i]-1e-8);
  let heights=distances.map((d,i)=>{const t=Math.min(1,d/widths[i]);return z-thickness+thickness*(centerline?Math.sin(t*Math.PI/2):Math.sqrt(Math.max(0,t*(2-t))));});
  let normals=null;
- if(centerline){
+ if(plan.sphere){
+  const engine=typeof module==="object"&&module.exports?require("./tokie-caption3d-spheres.js"):root.TokieCaption3DSpheres;
+  ({heights,normals,flat}=engine.surface(plan.sphere,z,thickness));
+ }else if(centerline){
   // Smooth Z only. Keep the silhouette, holes, rim and flat cap fixed.
   const initial=heights.slice();
   for(let pass=0;pass<2;pass++){
@@ -472,7 +477,7 @@ function distanceBevel(T,rings,faces,z,requested,thickness,centerline=null,cache
  const expected=rings.reduce((sum,r)=>sum+signedArea(r),0);
  if(Math.abs(area-expected)>Math.max(1e-5,expected*1e-5)||!bevels.length||!perimeter)return null;
  const meanWidth=bevelArea/perimeter;
- return {caps,walls,bevels,bevelNormals,width,meanWidth,perimeter,edgeCoverage:covered/perimeter,bevelArea,area,triangles:triangles.length};
+ return {caps,walls,bevels,bevelNormals,width,meanWidth,perimeter,edgeCoverage:covered/perimeter,bevelArea,area,triangles:triangles.length,sphereCount:plan.sphere?.ballCount||0};
 }
 function solidGeometry(T,regions,depth,options={}){
  if(!T?.ShapeUtils||!T?.BufferGeometry||!Number.isFinite(depth)||depth<=0||depth>256)throw Error("3D字幕V2: 不正な押し出し深さ");
@@ -519,26 +524,26 @@ function solidGeometry(T,regions,depth,options={}){
   // V3 is opt-in and keeps V2 as a fallback when the analysis or mesh
   // exceeds bounds. Reuse the verified polygon, not a redrawn skeleton.
   let centerlineFailure=null;
-  if(options.centerlineBevel===true&&requested>0&&requestedDepth>0){
+  if((options.centerlineBevel===true||options.sphereBevel===true)&&requested>0&&requestedDepth>0){
    const analyzer=typeof module==="object"&&module.exports?require("./tokie-caption3d-centerline.js"):root.TokieCaption3DCenterline;
    // Scoped to one loaded caption; never share mutable outline data across
    // fonts or captions. Bound the number of retained analysis grids/plans.
    const cache=options.analysisCache;
    let entry=cache?.get(region);
    if(!entry){
-    entry={centerline:analyzer?.analyze(rings)??null};
+    entry={centerline:analyzer?.analyze(rings,{includeCenters:options.sphereBevel===true})??null};
     if(cache&&cache.size<12)cache.set(region,entry);
    }
    const centerline=entry.centerline;
    // Soft per-caption budget, preserving original boundary faces.
    const budget=Math.min(4000,Math.max(512,Math.floor(16000/regions.length),originalFaces.length*3));
-   const mesh=centerline&&distanceBevel(T,rings,originalFaces,z,requested,requestedDepth,centerline,entry,budget);
+   const mesh=centerline&&distanceBevel(T,rings,originalFaces,z,requested,requestedDepth,centerline,entry,budget,options.sphereBevel===true);
    if(mesh){
     if(mesh.bevelNormals.length===mesh.bevels.length)normalBlocks.push({offset:bevels.length,normals:mesh.bevelNormals});
     for(const v of mesh.caps)caps.push(v);for(const v of mesh.walls)walls.push(v);for(const v of mesh.bevels)bevels.push(v);
     report.push({width:Math.min(mesh.meanWidth,mesh.width),maxWidth:mesh.width,depth:requestedDepth});
     const vertices=rings.reduce((n,r)=>n+r.length,0);
-    diagnostics.push({area:mesh.area,vertices,removed:original.reduce((n,r)=>n+r.length,0)-vertices,perimeter:mesh.perimeter,meanWidth:mesh.meanWidth,edgeCoverage:mesh.edgeCoverage,centerlineBevel:true,skeletonCount:centerline.skeletonCount,minRadius:centerline.minRadius,maxRadius:centerline.maxRadius,analysisScale:centerline.scale,triangles:mesh.triangles,reason:"centerline-v3"});
+    diagnostics.push({area:mesh.area,vertices,removed:original.reduce((n,r)=>n+r.length,0)-vertices,perimeter:mesh.perimeter,meanWidth:mesh.meanWidth,edgeCoverage:mesh.edgeCoverage,centerlineBevel:true,skeletonCount:centerline.skeletonCount,minRadius:centerline.minRadius,maxRadius:centerline.maxRadius,analysisScale:centerline.scale,triangles:mesh.triangles,sphereCount:mesh.sphereCount,sphereBevel:mesh.sphereCount>0,reason:mesh.sphereCount>0?"medial-spheres-v4":"centerline-v3"});
     continue;
    }
    centerlineFailure=centerline?"mesh-limit-or-invalid":"analysis-limit-or-invalid";
@@ -649,7 +654,7 @@ function solidGeometry(T,regions,depth,options={}){
  for(const block of normalBlocks)g.attributes.normal.array.set(block.normals,caps.length+walls.length+block.offset);
  if(normalBlocks.length)g.attributes.normal.needsUpdate=true;
  g.computeBoundingBox();g.computeBoundingSphere();
- g.userData.caption3DVersion=options.centerlineBevel===true?3:2;g.userData.extrusionDepth=depth;g.userData.bevelRegions=report;g.userData.bevelDiagnostics=diagnostics;
+ g.userData.caption3DVersion=options.sphereBevel===true?4:options.centerlineBevel===true?3:2;g.userData.extrusionDepth=depth;g.userData.bevelRegions=report;g.userData.bevelDiagnostics=diagnostics;
  return g;
 }
 // Bounded RDP simplification in mask pixels. Keep a stable source outline
@@ -914,8 +919,9 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
  ctx.font=spec.font;ctx.textAlign="center";ctx.textBaseline="alphabetic";ctx.fillStyle="#fff";ctx.fillText(spec.text,layout.x,layout.y);
  let regions=null,source="",geometry=null,reference=null;const attempts=[],analysisCache=new Map();
  const key=o=>JSON.stringify([o.extrusionDepth,!!o.bevelEnabled,o.bevelSize,o.bevelThickness,o.bevelSegments]);
- const experimental=options.centerlineBevel??(new URLSearchParams(root.location?.search||"").get("caption3dv3")!=="0");
- const geometryOptions=o=>({...o,distanceBevel:true,centerlineBevel:experimental});
+ const sphere=options.sphereBevel===true;
+ const experimental=sphere||(options.centerlineBevel??(new URLSearchParams(root.location?.search||"").get("caption3dv3")!=="0"));
+ const geometryOptions=o=>({...o,distanceBevel:true,centerlineBevel:experimental,sphereBevel:sphere});
  const validateGeometry=g=>{
   try{
    const iou=projectedAgreement(g,reference);

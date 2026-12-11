@@ -3,7 +3,7 @@
  * an analysis grid. It never replaces the visible outline. */
 (function(root){
 "use strict";
-function analyze(rings){
+function analyze(rings,{includeCenters=false}={}){
  const edges=rings.flatMap(r=>r.map((a,i)=>({a,b:r[(i+1)%r.length]})));
  if(!edges.length||edges.length>1200)return null;
  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
@@ -80,7 +80,9 @@ function analyze(rings){
   }
   return weight?sum/weight:0;
  }
- return {sample,skeletonCount,minRadius,maxRadius,scale,gridWidth:w,gridHeight:h};
+ // V4 needs the actual medial samples, not the Voronoi radius lookup.
+ const centers=includeCenters?Array.from(queue.subarray(0,skeletonCount),i=>({x:x0+(i%w+.5)/scale,y:y0+(Math.floor(i/w)+.5)/scale})):null;
+ return {sample,skeletonCount,minRadius,maxRadius,scale,gridWidth:w,gridHeight:h,centers};
 }
 const api=Object.freeze({analyze});
 if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCaption3DCenterline=api;

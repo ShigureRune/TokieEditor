@@ -295,5 +295,6 @@ test("V3 is the default 3D caption engine; legacy selection is explicit",()=>{
  const {caption3DVersion}=require("../engine/tokie-model-preview.js");
  for(const query of ["","?caption3dv3=1","?caption3dv2=1","?offlineRender=1"])assert.equal(caption3DVersion(query),"v3");
  assert.equal(caption3DVersion("?caption3dv3=0"),"v2");
+ assert.equal(caption3DVersion("?caption3dv4=1"),"v4");
  assert.equal(caption3DVersion("?caption3dv2=0"),"v1");
 });

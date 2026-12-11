@@ -307,3 +307,35 @@ test("V3 complex holed front has coherent unit normals and no open edges",async(
   assert.equal(g.boundingBox.min.z,-10);assert.equal(g.boundingBox.max.z,10);
  }finally{g.dispose();}
 });
+
+test("V4 medial ball profiles have exact boundary support and analytic derivatives",()=>{
+ const engine=require("../engine/tokie-caption3d-spheres.js");
+ const ring=rect(0,0,20,10);
+ const edges=ring.map((a,i)=>{const b=ring[(i+1)%ring.length],dx=b.x-a.x,dy=b.y-a.y;return {x:a.x,y:a.y,dx,dy,inv:1/(dx*dx+dy*dy)};});
+ const guide=engine.build([{x:5,y:5},{x:8,y:5},{x:11,y:5},{x:14,y:5}],edges,3);
+ assert.ok(guide);
+ assert.equal(guide.balls[0].r,5);
+ const at={x:7,y:2.3},v=guide.evaluate(at),eps=1e-4;
+ for(const axis of ["x","y"]){
+  const plus=guide.evaluate({...at,[axis]:at[axis]+eps}).q,minus=guide.evaluate({...at,[axis]:at[axis]-eps}).q;
+  assert.ok(Math.abs((plus-minus)/(2*eps)-v["d"+axis])<1e-5);
+ }
+ assert.equal(guide.evaluate({x:5,y:0}).q,0);
+ assert.ok(guide.evaluate({x:5,y:5}).q>.95);
+});
+test("V4 sphere-guided surface keeps a complex holed mesh closed and normals shared",async()=>{
+ const T=await three(),region={outer:[[0,0],[45,0],[45,10],[28,10],[28,34],[17,34],[17,10],[0,10]].map(([x,y])=>({x,y})),holes:[rect(3,2,12,7),rect(32,2,42,7)]};
+ const options={bevelEnabled:true,bevelSize:4,bevelThickness:3,centerlineBevel:true,sphereBevel:true,analysisCache:new Map()};
+ const g=v2.solidGeometry(T,[region],20,options),next=v2.solidGeometry(T,[region],24,options);
+ try{
+  assert.equal(g.userData.caption3DVersion,4);const d=g.userData.bevelDiagnostics[0];assert.ok(d.sphereBevel&&d.sphereCount>1,JSON.stringify(d));assert.ok(d.triangles<=4000);
+  const p=g.attributes.position,n=g.attributes.normal,edges=new Map(),seen=new Map(),key=i=>[p.getX(i),p.getY(i),p.getZ(i)].join(",");
+  for(let i=0;i<p.count;i+=3)for(const [a,b] of [[i,i+1],[i+1,i+2],[i+2,i]]){const k=[key(a),key(b)].sort().join("|");edges.set(k,(edges.get(k)||0)+1);}
+  assert.ok([...edges.values()].every(x=>x===2));
+  for(const group of g.groups.filter(x=>x.materialIndex!==1))for(let i=group.start;i<group.start+group.count;i++){
+   const a=[n.getX(i),n.getY(i),n.getZ(i)];assert.ok(Math.abs(Math.hypot(...a)-1)<1e-5);
+   const k=key(i);if(seen.has(k))assert.ok(a.every((x,j)=>Math.abs(x-seen.get(k)[j])<1e-5));else seen.set(k,a);
+  }
+  assert.equal(g.boundingBox.min.z,-10);assert.equal(g.boundingBox.max.z,10);assert.equal(next.boundingBox.max.z,12);assert.equal(g.boundingBox.min.x,0);assert.equal(g.boundingBox.max.x,45);
+ }finally{g.dispose();next.dispose();}
+});
