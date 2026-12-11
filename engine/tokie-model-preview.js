@@ -471,9 +471,19 @@ async function loadCanvasPlane(source,size){
 }
 function timelineRenderer({host,onChange,onError}){
  const nodes=new Map(),loading=new Set();
+ // Keep a small, bounded set of recently hidden 3D captions. Geometry and
+ // materials survive a short seek, but inactive canvases release their pixels.
+ const MAX_INACTIVE_CAPTIONS=3,MAX_INACTIVE_VERTICES=120000;
  const planeStyle="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";
  let renderer=null,scene=null,directKey=null,pending=0,revision=0,serial=0,frameSerial=0;
  function remove(id,node){nodes.delete(id);if(node.extraLights)root.TokieRendererLighting.clearLights(node.extraLights);node.pbrMaterial?.dispose();node.loaded?.dispose();node.canvas.width=node.canvas.height=1;node.canvas.remove();}
+ function pruneInactive(keep){
+  const inactive=[...nodes.values()].filter(n=>n.inactive&&!keep.has(n.id)).sort((a,b)=>a.inactiveAt-b.inactiveAt);
+  let vertices=inactive.reduce((sum,n)=>sum+(n.loaded?.model?.geometry?.attributes?.position?.count||0),0);
+  while(inactive.length>MAX_INACTIVE_CAPTIONS||vertices>MAX_INACTIVE_VERTICES){
+   const n=inactive.shift();vertices-=n.loaded?.model?.geometry?.attributes?.position?.count||0;remove(n.id,n);
+  }
+ }
  function clear(){
   revision++;
   for(const [id,n] of nodes)remove(id,n);
@@ -509,11 +519,16 @@ function timelineRenderer({host,onChange,onError}){
  }
  function draw(rows,width,height){
   const ready=[],rendered=new Set(),keep=new Set(rows.map(r=>r.id)),frame=++frameSerial;
-  for(const [id,n] of nodes)if(!keep.has(id))remove(id,n);
+  for(const [id,n] of nodes)if(!keep.has(id)){
+   if(n.kind!=="caption3d"||!n.loaded||n.error||n.loading){remove(id,n);continue;}
+   if(!n.inactive){n.inactive=true;n.inactiveAt=frame;n.canvas.hidden=true;n.canvas.width=n.canvas.height=1;n.key=null;directKey=null;}
+  }
+  pruneInactive(keep);
   for(const row of rows){
    let n=nodes.get(row.id);
    if(n&&(n.file!==row.file||n.kind!==row.kind||n.url!==row.url||n.video!==row.video||n.videoSize!==row.videoSize||n.captionKey!==row.captionKey||n.source!==row.source||n.sourceKey!==row.sourceKey)){remove(row.id,n);n=null;}
    if(!n){const canvas=document.createElement("canvas");canvas.className="tokieModelPlane";canvas.style.cssText=planeStyle;host.append(canvas);n={id:row.id,file:row.file,kind:row.kind,url:row.url,video:row.video,videoSize:row.videoSize,captionKey:row.captionKey,geometryKey:row.geometryKey||null,pbrKey:row.pbr?JSON.stringify(row.pbr):null,source:row.source,sourceKey:row.sourceKey,canvas,serial:++serial};nodes.set(row.id,n);}
+   n.inactive=false;
    n.canvas.style.zIndex=String(row.order);n.canvas.style.opacity=String(row.opacity);n.canvas.style.filter=row.glint||"";n.canvas.hidden=true;
    start(n,row);if(!n.loaded||n.error)continue;
    try{
@@ -643,7 +658,7 @@ function timelineRenderer({host,onChange,onError}){
  async function settle(){
   while(loading.size)await Promise.all(loading);
  }
- function captionBevelReport(id){const n=nodes.get(id);if(!n||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource,outlineIoU:data.outlineIoU,outlineAttempts:data.outlineAttempts?.length||0}))||null;}
+ function captionBevelReport(id){const n=nodes.get(id);if(!n||n.inactive||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource,outlineIoU:data.outlineIoU,outlineAttempts:data.outlineAttempts?.length||0}))||null;}
  return {draw,clear,settle,captionBevelReport};
 }
 const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;

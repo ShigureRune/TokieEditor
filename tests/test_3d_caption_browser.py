@@ -266,7 +266,16 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                         const front=await measure(make(16,0)),side16=await measure(make(16,90)),side100=await measure(make(100,90)),side45=await measure(make(100,45)),half=await measure(make(100,90,.5));
                         const cameraSide=await measure(make(100,0,1,{...TokieCamera.defaultItem(),x:2000,z:0,rotationY:90}));
                         const silver=await measure(make(100,90,1,TokieCamera.defaultItem(),TokieMaterials.preset('silver')));
-                        return {front,side16,side100,side45,half,cameraSide,silver,errors};
+                        const cachedCanvas=host.querySelector('.tokieModelPlane');
+                        renderer.draw([],320,180);
+                        const hidden=cachedCanvas.hidden&&cachedCanvas.width===1&&cachedCanvas.height===1&&host.contains(cachedCanvas);
+                        const activeReport=renderer.captionBevelReport(1)===null;
+                        const resumed=renderer.draw([make(100,90,1,TokieCamera.defaultItem(),TokieMaterials.preset('silver'))],320,180).has(1);
+                        const reused=host.querySelector('.tokieModelPlane')===cachedCanvas;
+                        const resumedSize=await measure(make(100,90,1,TokieCamera.defaultItem(),TokieMaterials.preset('silver')));
+                        renderer.clear();
+                        const cleared=!host.contains(cachedCanvas);
+                        return {front,side16,side100,side45,half,cameraSide,silver,errors,hidden,activeReport,resumed,reused,resumedSize,cleared};
                     }finally{renderer.clear();host.remove();}
                 }""")
                 self.assertFalse(result["errors"],result)
@@ -276,6 +285,9 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                     self.assertLessEqual(abs(result[key]["width"]-target),3,result)
                 self.assertGreater(result["side45"]["width"],70,result)
                 self.assertEqual(result["side100"],result["silver"],result)
+                for key in ["hidden","activeReport","resumed","reused","cleared"]:
+                    self.assertTrue(result[key],result)
+                self.assertEqual(result["silver"],result["resumedSize"],result)
             finally:chromium.close()
 
     def test_v2_pbr_changes_color_without_changing_mesh(self):

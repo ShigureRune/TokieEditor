@@ -261,3 +261,25 @@ test("V3 adaptive refinement bounds triangle count on a long holed stroke",async
   assert.equal(g.boundingBox.max.z,8);assert.ok([...g.attributes.normal.array].every(Number.isFinite));
  }finally{g.dispose();}
 });
+
+test("V3 caches immutable outline analysis and exact XY plan across depth changes",async()=>{
+ const T=await three(),region={outer:rect(0,0,30,20),holes:[rect(8,5,22,15)]};
+ const analysisCache=new Map(),opts={bevelEnabled:true,bevelSize:4,bevelThickness:2,bevelSegments:4,centerlineBevel:true};
+ const a=v2.solidGeometry(T,[region],16,{...opts,analysisCache});
+ const entry=analysisCache.get(region),plan=entry?.plan;
+ assert.ok(plan);
+ const b=v2.solidGeometry(T,[region],24,{...opts,bevelThickness:3,analysisCache});
+ assert.equal(entry.plan,plan,"depth/height change reuses the exact XY plan");
+ const fresh=v2.solidGeometry(T,[region],24,{...opts,bevelThickness:3});
+ const width=v2.solidGeometry(T,[region],24,{...opts,bevelSize:5,analysisCache});
+ const freshWidth=v2.solidGeometry(T,[region],24,{...opts,bevelSize:5});
+ try{
+  assert.equal(analysisCache.get(region),entry);
+  assert.notEqual(entry.plan,plan,"width change invalidates the XY plan");
+  assert.equal(entry.plan.requested,5);
+  assert.deepEqual(b.attributes.position.array,fresh.attributes.position.array);
+  assert.deepEqual(b.attributes.normal.array,fresh.attributes.normal.array);
+  assert.deepEqual(width.attributes.position.array,freshWidth.attributes.position.array);
+  assert.deepEqual(width.attributes.normal.array,freshWidth.attributes.normal.array);
+ }finally{for(const g of [a,b,fresh,width,freshWidth])g.dispose();}
+});
