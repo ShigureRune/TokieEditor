@@ -1,6 +1,7 @@
 /* Initial V3 geometry generation off the editor main thread. */
 import * as T from "./vendor/three-r170/build/three.module.min.js";
 import "./tokie-caption3d-centerline.js";
+import "./tokie-caption3d-sweep.js";
 import "./tokie-caption3d-v2.js";
 self.onmessage=({data})=>{
  let g;

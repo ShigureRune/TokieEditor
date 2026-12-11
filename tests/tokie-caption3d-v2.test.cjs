@@ -307,3 +307,27 @@ test("V3 complex holed front has coherent unit normals and no open edges",async(
   assert.equal(g.boundingBox.min.z,-10);assert.equal(g.boundingBox.max.z,10);
  }finally{g.dispose();}
 });
+
+test("V5 independently sweeps closed cross sections through straight, branched and holed outlines",async()=>{
+ const T=await three(),sweep=require("../engine/tokie-caption3d-sweep.js");
+ const shapes=[
+  {outer:rect(0,0,40,10),holes:[]},
+  {outer:[[0,0],[45,0],[45,10],[28,10],[28,34],[17,34],[17,10],[0,10]].map(([x,y])=>({x,y})),holes:[rect(3,2,12,7),rect(32,2,42,7)]},
+  {outer:rect(0,0,30,30),holes:[rect(9,9,21,21)]}
+ ];
+ for(const region of shapes){
+  const rings=[region.outer,...region.holes.map(h=>h.slice().reverse())];
+  const plan=sweep.plan(rings,3,4,8000);assert.ok(plan,"section plan");assert.ok(plan.quads>0&&plan.sections>2);
+  const cache=new Map(),o={bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:4,centerlineBevel:true,sweepBevel:true,analysisCache:cache};
+  const g=v2.solidGeometry(T,[region],20,o),next=v2.solidGeometry(T,[region],24,o);
+  try{
+   const d=g.userData.bevelDiagnostics[0];assert.ok(d.sweepBevel,JSON.stringify(d));
+   assert.equal(g.userData.caption3DVersion,5);assert.equal(cache.get(region).centerline,undefined,"no V3 evaluation");
+   const p=g.attributes.position,n=g.attributes.normal,edges=new Map(),key=i=>[p.getX(i),p.getY(i),p.getZ(i)].join(",");
+   for(let i=0;i<p.count;i+=3)for(const [a,b] of [[i,i+1],[i+1,i+2],[i+2,i]]){const k=[key(a),key(b)].sort().join("|");edges.set(k,(edges.get(k)||0)+1);}
+   assert.ok([...edges.values()].every(x=>x===2),"watertight mesh");
+   for(let i=0;i<n.count;i++)assert.ok(Math.abs(Math.hypot(n.getX(i),n.getY(i),n.getZ(i))-1)<1e-5);
+   assert.equal(g.boundingBox.min.z,-10);assert.equal(g.boundingBox.max.z,10);assert.equal(next.boundingBox.max.z,12);
+  }finally{g.dispose();next.dispose();}
+ }
+});
