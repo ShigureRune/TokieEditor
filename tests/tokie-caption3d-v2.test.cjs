@@ -165,3 +165,20 @@ test("raster simplification removes staircase vertices without changing rectangl
  const simplified=v2.simplifyRasterRing(points);
  assert.equal(simplified.length,4);assert.equal(Math.abs(contours.area(simplified)),400);
 });
+
+
+test("local bevel keeps a closed variable-width mesh on an uneven stroke",async()=>{
+ const T=await three(),region={outer:[[0,0],[24,0],[24,4],[10,4],[10,20],[0,20]].map(([x,y])=>({x,y})),holes:[]};
+ const g=v2.solidGeometry(T,[region],16,{bevelEnabled:true,bevelSize:6,bevelThickness:3,bevelSegments:5});
+ try{
+  const r=g.userData.bevelRegions[0];assert.ok(r.width>0);assert.ok(r.maxWidth>r.width+.01,JSON.stringify(r));
+  const p=g.attributes.position,edges=new Map(),vertex=i=>[p.getX(i),p.getY(i),p.getZ(i)].join(",");
+  for(let i=0;i<p.count;i+=3)for(const [a,b] of [[i,i+1],[i+1,i+2],[i+2,i]]){const k=[vertex(a),vertex(b)].sort().join("|");edges.set(k,(edges.get(k)||0)+1);}
+  assert.ok([...edges.values()].every(n=>n===2));assert.equal(g.boundingBox.max.z-g.boundingBox.min.z,16);
+  assert.ok([...g.attributes.normal.array].every(Number.isFinite));
+ }finally{g.dispose();}
+});
+test("V2 studio reflection yields to scoped timeline lights without changing materials",async()=>{
+ const T=await three(),surface=v2.createMaterials(T,{metallic:100});
+ try{const m=surface.materials[0],map=m.envMap;assert.equal(m.envMapIntensity,1.35);surface.setTimelineLighting(true);assert.equal(m.envMapIntensity,.35);surface.update({metallic:90});assert.equal(m.envMapIntensity,.35);surface.setTimelineLighting(false);assert.equal(m.envMapIntensity,1.35);assert.equal(m.envMap,map);}finally{surface.dispose();}
+});
