@@ -396,10 +396,12 @@ function caption3DGeometry(T,loops,width,height,rasterScale,spec,geometryOptions
  const counts=grouped.map(ids=>ids.length);let start=0;for(let surface=0;surface<3;surface++){const count=counts[surface];if(count){geometry.addGroup(start,count,surface);start+=count;}}
  raw.dispose();geometry.translate(0,0,-o.extrusionDepth/2);root.Tokie3DText.setUvFromXY(T,geometry,width,height,rasterScale,spec.offsetX||0,spec.offsetY||0);geometry.computeBoundingBox();geometry.computeBoundingSphere();return geometry;
 }
+function caption3DVersion(search=root.location?.search||""){return new URLSearchParams(search).get("caption3dv2")==="0"?"v1":"v2";}
 async function loadCaption3D(spec,geometryOptions,pbr){
  if(!spec||typeof spec.text!=="string"||!spec.text.trim()||spec.text.length>600||/[\r\n\t]/.test(spec.text))return null;
- // V2 is opt-in while its solid geometry and real timeline rendering are validated.
- if(root.TokieCaption3DV2&&new URLSearchParams(root.location?.search||"").get("caption3dv2")==="1"){
+ // V2 is the default. Only explicit diagnostic opt-out selects the legacy renderer.
+ if(caption3DVersion()==="v2"){
+  if(!root.TokieCaption3DV2)throw Error("3D字幕V2エンジンを読み込めませんでした。");
   const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");if(!ctx)return null;
   ctx.font=spec.font;const layout=captionPlaneLayout(ctx.measureText(spec.text),spec.size,spec.lineHeight,4);if(!layout)return null;
   return root.TokieCaption3DV2.load(await import("three"),spec,geometryOptions,layout,root.Tokie3DText,pbr,new URLSearchParams(root.location?.search||"").get("caption3dsolid")==="1",caption3DPatternCanvas);
@@ -619,5 +621,5 @@ function timelineRenderer({host,onChange,onError}){
  }
  return {draw,clear,settle};
 }
-const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,canvasPlaneReady,caption3DGeometry,loadCaption3D,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);

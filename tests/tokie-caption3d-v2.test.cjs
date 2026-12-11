@@ -140,3 +140,9 @@ test("V2 decoration UVs follow original XY bounds without modifying geometry",as
  try{const original=g.attributes.position.array.slice();v2.assignUV(T,g,v2.outlineBounds(regions));const uv=g.attributes.uv,p=g.attributes.position;assert.equal(uv.count,p.count);for(let i=0;i<p.count;i++){assert.ok(Math.abs(uv.getX(i)-(p.getX(i)+10)/20)<1e-6);assert.ok(Math.abs(uv.getY(i)-(p.getY(i)+8)/16)<1e-6);}assert.deepEqual(p.array,original);assert.equal(g.boundingBox.max.z-g.boundingBox.min.z,16);}
  finally{g.dispose();}
 });
+
+const preview=require("../engine/tokie-model-preview.js");
+test("V2 is the default; legacy requires explicit opt-out",()=>{
+ for(const query of ["","?caption3dv2=1","?caption3dsolid=1","?caption3dv2=invalid","?offlineRender=1"])assert.equal(preview.caption3DVersion(query),"v2");
+ assert.equal(preview.caption3DVersion("?caption3dv2=0"),"v1");
+});
