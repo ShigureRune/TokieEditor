@@ -11,6 +11,7 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(b.render_url("v1"),"http://127.0.0.1:8765/?offlineRender=1&caption3dv2=0")
         self.assertEqual(b.render_url("v2"),"http://127.0.0.1:8765/?offlineRender=1&caption3dv2=1&caption3dv3=0")
         self.assertEqual(b.render_url("v3"),b.render_url())
+        self.assertEqual(b.render_url("v4"),"http://127.0.0.1:8765/?offlineRender=1&caption3dv4=1")
         with self.assertRaises(ValueError):b.render_url("invalid")
     def test_local_only(self):
         self.assertIsNotNone(b.local_static("/index.html"))
