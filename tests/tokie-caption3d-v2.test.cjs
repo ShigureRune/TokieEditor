@@ -209,3 +209,11 @@ test("short retained chamfer gets an edge-local bevel without throttling the wid
   assert.ok([...g.attributes.normal.array].every(Number.isFinite));
  }finally{g.dispose();}
 });
+
+test("source mask comparison rejects a valid but wrong glyph silhouette",()=>{
+ const rgba=fn=>{const data=new Uint8Array(16*16*4);for(let y=0;y<16;y++)for(let x=0;x<16;x++)data[(y*16+x)*4+3]=fn(x,y)?255:0;return data;};
+ const h=rgba((x,y)=>x>=2&&x<=4&&y>=2&&y<=13||x>=5&&x<=11&&y>=6&&y<=8||x>=10&&x<=12&&y>=9&&y<=13);
+ const triangle=rgba((x,y)=>x>=2&&x<=Math.floor(y*.7)&&y>=2&&y<=13);
+ assert.equal(v2.maskAgreement(v2.maskBits(h),h),1);
+ assert.ok(v2.maskAgreement(v2.maskBits(h),triangle)<.92);
+});

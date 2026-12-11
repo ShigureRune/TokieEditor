@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.36.5 — Local Edge Budget for Caption Bevel**
+**v0.36.6 — Verified Caption Outlines**
 
 時間を描き、映像を創る。
 
@@ -106,6 +106,11 @@ Chromium画素とMP4出力の回帰テスト: Playwright、Chromium、FFmpeg、P
 ## v0.35.0: Persistent Local Media Cache
 
 .tkie saves stable references to images, videos, audio, PSDs, and GLB assets. Their file data stays in the local IndexedDB media cache and automatically reconnects when reopened in the same browser storage. Old projects can be relinked once to populate the cache. The .tkie file does not embed media; another browser, device, Web/EXE origin, or cleared site data still requires relinking. Fonts remain separate.
+
+## v0.36.6: Verified Caption Outlines
+
+- 元のCanvas文字と立体メッシュの正面投影を比較し、一致率92%未満の形状を拒否。輪郭再抽出・未簡略輪郭の候補を追加。
+- 中央揃えの文字計測と輪郭のピクセル中心補正。h・幕・充電しろを64pxで検証。輪郭一致率と再試行数を表示。
 
 ## v0.36.5: Local Edge Budget for Caption Bevel
 

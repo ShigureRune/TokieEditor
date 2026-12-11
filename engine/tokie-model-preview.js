@@ -226,10 +226,10 @@ async function loadVideoPlane(video){
  return {T,model,imageSize:[video.videoWidth,video.videoHeight],setExposure,videoTexture:texture,dispose(){geometry.dispose();material.dispose();texture.dispose();}};
 }
 // Single-line, center-anchored caption geometry in project pixel units.
-function captionPlaneLayout(metrics,size,lineHeight,stroke){
+function captionPlaneLayout(metrics,size,lineHeight,stroke,centered=false){
  if(!metrics||![metrics.width,metrics.actualBoundingBoxLeft,metrics.actualBoundingBoxRight,metrics.actualBoundingBoxAscent,metrics.actualBoundingBoxDescent,metrics.fontBoundingBoxAscent,metrics.fontBoundingBoxDescent,size,lineHeight,stroke].every(Number.isFinite)||size<=0||lineHeight<=0||stroke<0||metrics.width<0)return null;
  const baseline=(metrics.fontBoundingBoxAscent-metrics.fontBoundingBoxDescent)/2;
- const halfWidth=Math.max(metrics.width/2,metrics.actualBoundingBoxLeft-metrics.width/2,metrics.actualBoundingBoxRight-metrics.width/2)+stroke/2+2;
+ const halfWidth=Math.max(metrics.width/2,centered?metrics.actualBoundingBoxLeft:metrics.actualBoundingBoxLeft-metrics.width/2,centered?metrics.actualBoundingBoxRight:metrics.actualBoundingBoxRight-metrics.width/2)+stroke/2+2;
  const halfHeight=Math.max(size*lineHeight/2,metrics.actualBoundingBoxAscent-baseline,baseline+metrics.actualBoundingBoxDescent)+stroke/2+2;
  const width=Math.ceil(halfWidth*2),height=Math.ceil(halfHeight*2);
  if(width<1||height<1||width>4096||height>4096||width*height>4194304)return null;
@@ -420,7 +420,7 @@ async function loadCaption3D(spec,geometryOptions,pbr){
  if(caption3DVersion()==="v2"){
   if(!root.TokieCaption3DV2)throw Error("3D字幕V2エンジンを読み込めませんでした。");
   const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");if(!ctx)return null;
-  ctx.font=spec.font;const layout=captionPlaneLayout(ctx.measureText(spec.text),spec.size,spec.lineHeight,4);if(!layout)return null;
+  ctx.font=spec.font;ctx.textAlign="center";ctx.textBaseline="alphabetic";const layout=captionPlaneLayout(ctx.measureText(spec.text),spec.size,spec.lineHeight,4,true);if(!layout)return null;
   return root.TokieCaption3DV2.load(await import("three"),spec,geometryOptions,layout,root.Tokie3DText,pbr,new URLSearchParams(root.location?.search||"").get("caption3dsolid")==="1",caption3DPatternCanvas);
  }
  const source=document.createElement("canvas"),ctx=source.getContext("2d");if(!ctx)return null;
@@ -638,7 +638,7 @@ function timelineRenderer({host,onChange,onError}){
  async function settle(){
   while(loading.size)await Promise.all(loading);
  }
- function captionBevelReport(id){const n=nodes.get(id);if(!n||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource}))||null;}
+ function captionBevelReport(id){const n=nodes.get(id);if(!n||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource,outlineIoU:data.outlineIoU,outlineAttempts:data.outlineAttempts?.length||0}))||null;}
  return {draw,clear,settle,captionBevelReport};
 }
 const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
