@@ -192,8 +192,16 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                                     v3Checks.push({text,iou:d.outlineIoU,used:d.bevelDiagnostics.some(r=>r.centerlineBevel),worker:!!d.geometryWorker,diagnostics:d.bevelDiagnostics});
                                 }finally{glyph.dispose();}
                             }
+                            const v5Checks=[];
+                            for(const text of ['O','幕','鬱']){
+                                const glyph=await TokieModelPreview.loadCaption3D({...spec,text,size:64,font:'700 64px "Noto Sans CJK JP", sans-serif'},{...opts,sweepBevel:true,centerlineBevel:true},p);
+                                try{
+                                    const d=glyph.model.geometry.userData;
+                                    v5Checks.push({text,version:d.caption3DVersion,iou:d.outlineIoU,worker:!!d.geometryWorker,regions:d.bevelDiagnostics.filter(r=>r.sweepBevel).length,quads:d.bevelDiagnostics.reduce((sum,r)=>sum+(r.quads||0),0)});
+                                }finally{glyph.dispose();}
+                            }
                             const significant=report.filter(r=>r.area>=total*.05);
-                            return {version,holes,small,large,depth,sameGeometry,report,curtainReport,glyphChecks,v3Checks,coverage,significantMin:Math.min(...significant.map(r=>r.width)),japaneseBevel:Math.max(...report.map(r=>r.width)),japaneseDepth:Math.max(...report.map(r=>r.depth)),japaneseHasBevel:jp.model.geometry.groups.some(r=>r.materialIndex===2)};
+                            return {version,holes,small,large,depth,sameGeometry,report,curtainReport,glyphChecks,v3Checks,v5Checks,coverage,significantMin:Math.min(...significant.map(r=>r.width)),japaneseBevel:Math.max(...report.map(r=>r.width)),japaneseDepth:Math.max(...report.map(r=>r.depth)),japaneseHasBevel:jp.model.geometry.groups.some(r=>r.materialIndex===2)};
                         }finally{jp.dispose();}
                     }finally{loaded.dispose();renderer.dispose();}
                 }""")
@@ -214,6 +222,11 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                     self.assertGreaterEqual(glyph["iou"],.92,glyph)
                     self.assertTrue(glyph["used"],glyph)
                     self.assertTrue(all(r.get('triangles',0)<=4000 for r in glyph['diagnostics'] if r.get('centerlineBevel')),glyph)
+                for glyph in result["v5Checks"]:
+                    self.assertEqual(glyph["version"],5,glyph)
+                    self.assertGreaterEqual(glyph["iou"],.92,glyph)
+                self.assertGreater(result["v5Checks"][0]["quads"],0,result["v5Checks"])
+                self.assertTrue(result["v5Checks"][0]["worker"],result["v5Checks"])
                 for glyph in result["glyphChecks"]:
                     self.assertGreaterEqual(glyph["bevel"],.92,glyph)
                     self.assertGreaterEqual(glyph["flat"],.92,glyph)

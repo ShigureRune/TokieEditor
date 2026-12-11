@@ -120,8 +120,8 @@ def capture(doc, paths, project, directory, ag_psd=None, executable=None, captio
     return out
 
 def render_url(caption3d="v3"):
-    if caption3d not in ("v1","v2","v3"):raise ValueError("invalid caption engine")
-    return ORIGIN+"/?offlineRender=1"+{"v1":"&caption3dv2=0","v2":"&caption3dv2=1&caption3dv3=0","v3":"&caption3dv3=1"}[caption3d]
+    if caption3d not in ("v1","v2","v3","v5"):raise ValueError("invalid caption engine")
+    return ORIGIN+"/?offlineRender=1"+{"v1":"&caption3dv2=0","v2":"&caption3dv2=1&caption3dv3=0","v3":"&caption3dv3=1","v5":"&caption3dv5=1"}[caption3d]
 
 def render(doc,media,output,fps=None,ag_psd=None,executable=None,quality="standard",start=None,end=None,caption3d="v3"):
     render_url(caption3d)
@@ -152,7 +152,7 @@ def main():
     p.add_argument("--fps",type=float)
     p.add_argument("--ag-psd",type=Path,help="local ag-psd 30.2.0 dist/bundle.js")
     p.add_argument("--chromium",type=Path,help="optional installed Chromium executable")
-    p.add_argument("--caption3d",choices=("v1","v2","v3"),default="v3",help="3D caption engine (V3 default; V1/V2 diagnostics)")
+    p.add_argument("--caption3d",choices=("v1","v2","v3","v5"),default="v3",help="3D caption engine (V3 default; V5 experimental; V1/V2 diagnostics)")
     add_cli_options(p)
     a=p.parse_args()
     try:

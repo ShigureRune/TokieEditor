@@ -24,7 +24,7 @@ def validate(payload):
     if not isinstance(doc,dict) or doc.get("schema")!="tokie-project/1":raise ValueError("invalid project")
     if payload["backend"] not in ("ffmpeg","browser") or payload["format"] not in ("mp4","webm"):raise ValueError("invalid output")
     engine=payload.get("caption3d","v3" if payload["backend"]=="browser" else "v1")
-    if engine not in ("v1","v2","v3") or engine in ("v2","v3") and payload["backend"]!="browser":raise ValueError("Solid 3D captions require Chromium browser renderer")
+    if engine not in ("v1","v2","v3","v5") or engine in ("v2","v3","v5") and payload["backend"]!="browser":raise ValueError("Solid 3D captions require Chromium browser renderer")
     validate_camera_fields(doc)
     if any(key in doc for key in CAMERA_FIELDS) and payload["backend"]!="browser":raise ValueError("independent camera requires Chromium browser renderer")
     rate=payload["fps"]

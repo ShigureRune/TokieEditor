@@ -416,6 +416,7 @@ function caption3DGeometry(T,loops,width,height,rasterScale,spec,geometryOptions
 function caption3DVersion(search=root.location?.search||""){
  const params=new URLSearchParams(search);
  if(params.get("caption3dv2")==="0")return "v1";
+ if(params.get("caption3dv5")==="1")return "v5";
  return params.get("caption3dv3")==="0"?"v2":"v3";
 }
 async function loadCaption3D(spec,geometryOptions,pbr){
@@ -426,7 +427,7 @@ async function loadCaption3D(spec,geometryOptions,pbr){
   if(!root.TokieCaption3DV2)throw Error("3D字幕V2エンジンを読み込めませんでした。");
   const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");if(!ctx)return null;
   ctx.font=spec.font;ctx.textAlign="center";ctx.textBaseline="alphabetic";const layout=captionPlaneLayout(ctx.measureText(spec.text),spec.size,spec.lineHeight,4,true);if(!layout)return null;
-  return root.TokieCaption3DV2.load(await import("three"),spec,{...geometryOptions,centerlineBevel:geometryOptions?.centerlineBevel??(version==="v3")},layout,root.Tokie3DText,pbr,new URLSearchParams(root.location?.search||"").get("caption3dsolid")==="1",caption3DPatternCanvas);
+  return root.TokieCaption3DV2.load(await import("three"),spec,{...geometryOptions,centerlineBevel:geometryOptions?.centerlineBevel??(version==="v3"||version==="v5"),sweepBevel:geometryOptions?.sweepBevel??(version==="v5")},layout,root.Tokie3DText,pbr,new URLSearchParams(root.location?.search||"").get("caption3dsolid")==="1",caption3DPatternCanvas);
  }
  const source=document.createElement("canvas"),ctx=source.getContext("2d");if(!ctx)return null;
  ctx.font=spec.font;const outlineMax=Math.max(spec.stroke,...[1,2,3,4].map(i=>pbr["outline"+i+"Width"]||0)),effectPad=Math.max(pbr.outerGlowBlur||0,pbr.shadowBlur||0)+Math.max(Math.abs(pbr.shadowOffsetX||0),Math.abs(pbr.shadowOffsetY||0)),layout=captionPlaneLayout(ctx.measureText(spec.text),spec.size,spec.lineHeight,Math.max(32,outlineMax,2*(effectPad+2)));if(!layout)return null;

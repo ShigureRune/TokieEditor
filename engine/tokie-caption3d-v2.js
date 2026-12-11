@@ -516,6 +516,39 @@ function solidGeometry(T,regions,depth,options={}){
   if(!faces&&rings!==original){rings=original;faces=capFaces(rings);}
   if(!faces)throw Error("3D字幕V2: 面の三角形分割に失敗");
   const originalFaces=faces;
+  // V5 owns the surface topology. Legacy engines are not evaluated unless
+  // the sweep cannot produce a verified closed region within its budget.
+  let sweepFailure=null;
+  if(options.sweepBevel===true&&requested>0&&requestedDepth>0){
+   const engine=typeof module==="object"&&module.exports?require("./tokie-caption3d-sweep.js"):root.TokieCaption3DSweep;
+   const junction=typeof module==="object"&&module.exports?require("./tokie-caption3d-junction.js"):root.TokieCaption3DJunction;
+   const cache=options.analysisCache,entry=cache?.get(region)||{};
+   if(!Object.hasOwn(entry,"junctionFit"))entry.junctionFit=junction?.fitT(rings)||null;
+   const joint=entry.junctionFit&&junction.captionSurface(entry.junctionFit,z,requested,requestedDepth);
+   if(joint){
+    if(cache&&(cache.has(region)||cache.size<12))cache.set(region,entry);
+    normalBlocks.push({offset:bevels.length,normals:joint.bevelNormals});
+    for(const q of joint.caps)caps.push(q);for(const q of joint.walls)walls.push(q);for(const q of joint.bevels)bevels.push(q);
+    report.push({width:joint.meanWidth,maxWidth:joint.width,depth:requestedDepth});
+    diagnostics.push({area:joint.area,vertices:rings.reduce((n,r)=>n+r.length,0),perimeter:joint.perimeter,meanWidth:joint.meanWidth,edgeCoverage:joint.edgeCoverage,triangles:joint.triangles,sweepBevel:true,octagonJunction:true,reason:"octagon-t-union-v5"});
+    continue;
+   }
+   const budget=Math.max(512,Math.min(8000,Math.floor(24000/regions.length)));
+   const sweepKey=JSON.stringify([requested,segments,budget]);
+   if(entry.sweepKey!==sweepKey){
+    entry.sweep=engine?.plan(rings,requested,segments,budget)||null;entry.sweepKey=sweepKey;
+    if(cache&&(cache.has(region)||cache.size<12))cache.set(region,entry);
+   }
+   const mesh=entry.sweep&&engine.surface(entry.sweep,z,requestedDepth);
+   if(mesh&&mesh.bevels.length){
+    normalBlocks.push({offset:bevels.length,normals:mesh.bevelNormals});
+    for(const v of mesh.caps)caps.push(v);for(const v of mesh.walls)walls.push(v);for(const v of mesh.bevels)bevels.push(v);
+    report.push({width:Math.min(mesh.meanWidth,mesh.width),maxWidth:mesh.width,depth:requestedDepth});
+    diagnostics.push({area:mesh.area,vertices:rings.reduce((n,r)=>n+r.length,0),perimeter:mesh.perimeter,meanWidth:mesh.meanWidth,edgeCoverage:mesh.edgeCoverage,triangles:mesh.triangles,sweepBevel:true,quads:mesh.quads,junctionPatches:mesh.patches,sections:mesh.sections,reason:"section-sweep-v5"});
+    continue;
+   }
+   sweepFailure="sweep-limit-or-invalid";
+  }
   // V3 is opt-in and keeps V2 as a fallback when the analysis or mesh
   // exceeds bounds. Reuse the verified polygon, not a redrawn skeleton.
   let centerlineFailure=null;
@@ -525,8 +558,8 @@ function solidGeometry(T,regions,depth,options={}){
    // fonts or captions. Bound the number of retained analysis grids/plans.
    const cache=options.analysisCache;
    let entry=cache?.get(region);
-   if(!entry){
-    entry={centerline:analyzer?.analyze(rings)??null};
+   if(!entry||!Object.hasOwn(entry,"centerline")){
+    entry={...entry,centerline:analyzer?.analyze(rings)??null};
     if(cache&&cache.size<12)cache.set(region,entry);
    }
    const centerline=entry.centerline;
@@ -538,7 +571,7 @@ function solidGeometry(T,regions,depth,options={}){
     for(const v of mesh.caps)caps.push(v);for(const v of mesh.walls)walls.push(v);for(const v of mesh.bevels)bevels.push(v);
     report.push({width:Math.min(mesh.meanWidth,mesh.width),maxWidth:mesh.width,depth:requestedDepth});
     const vertices=rings.reduce((n,r)=>n+r.length,0);
-    diagnostics.push({area:mesh.area,vertices,removed:original.reduce((n,r)=>n+r.length,0)-vertices,perimeter:mesh.perimeter,meanWidth:mesh.meanWidth,edgeCoverage:mesh.edgeCoverage,centerlineBevel:true,skeletonCount:centerline.skeletonCount,minRadius:centerline.minRadius,maxRadius:centerline.maxRadius,analysisScale:centerline.scale,triangles:mesh.triangles,reason:"centerline-v3"});
+    diagnostics.push({area:mesh.area,vertices,removed:original.reduce((n,r)=>n+r.length,0)-vertices,perimeter:mesh.perimeter,meanWidth:mesh.meanWidth,edgeCoverage:mesh.edgeCoverage,centerlineBevel:true,skeletonCount:centerline.skeletonCount,minRadius:centerline.minRadius,maxRadius:centerline.maxRadius,analysisScale:centerline.scale,triangles:mesh.triangles,sweepFailure,reason:"centerline-v3"});
     continue;
    }
    centerlineFailure=centerline?"mesh-limit-or-invalid":"analysis-limit-or-invalid";
@@ -649,7 +682,7 @@ function solidGeometry(T,regions,depth,options={}){
  for(const block of normalBlocks)g.attributes.normal.array.set(block.normals,caps.length+walls.length+block.offset);
  if(normalBlocks.length)g.attributes.normal.needsUpdate=true;
  g.computeBoundingBox();g.computeBoundingSphere();
- g.userData.caption3DVersion=options.centerlineBevel===true?3:2;g.userData.extrusionDepth=depth;g.userData.bevelRegions=report;g.userData.bevelDiagnostics=diagnostics;
+ g.userData.caption3DVersion=options.sweepBevel===true?5:options.centerlineBevel===true?3:2;g.userData.extrusionDepth=depth;g.userData.bevelRegions=report;g.userData.bevelDiagnostics=diagnostics;
  return g;
 }
 // Bounded RDP simplification in mask pixels. Keep a stable source outline
@@ -914,8 +947,9 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
  ctx.font=spec.font;ctx.textAlign="center";ctx.textBaseline="alphabetic";ctx.fillStyle="#fff";ctx.fillText(spec.text,layout.x,layout.y);
  let regions=null,source="",geometry=null,reference=null;const attempts=[],analysisCache=new Map();
  const key=o=>JSON.stringify([o.extrusionDepth,!!o.bevelEnabled,o.bevelSize,o.bevelThickness,o.bevelSegments]);
- const experimental=options.centerlineBevel??(new URLSearchParams(root.location?.search||"").get("caption3dv3")!=="0");
- const geometryOptions=o=>({...o,distanceBevel:true,centerlineBevel:experimental});
+ const sweep=options.sweepBevel===true;
+ const experimental=sweep||(options.centerlineBevel??(new URLSearchParams(root.location?.search||"").get("caption3dv3")!=="0"));
+ const geometryOptions=o=>({...o,distanceBevel:true,centerlineBevel:experimental,sweepBevel:sweep});
  const validateGeometry=g=>{
   try{
    const iou=projectedAgreement(g,reference);
