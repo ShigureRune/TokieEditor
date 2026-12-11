@@ -66,6 +66,8 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                     const solid=new T.MeshBasicMaterial({color:0xffffff}),mapped=new T.MeshBasicMaterial({color:0xffffff,map:asym.model.material[0].map,alphaTest:.5});
                     const scene=new T.Scene(),mesh=new T.Mesh(geo,[solid,solid,solid]);scene.add(mesh);
                     function readMask(){render.render(scene,view);const gl=render.getContext(),data=new Uint8Array(320*180*4);gl.readPixels(0,0,320,180,gl.RGBA,gl.UNSIGNED_BYTE,data);return data;}
+                    const faceCanvas=asym.model.material[0].map.image;
+                    const clearCorner=faceCanvas.getContext("2d").getImageData(0,0,1,1).data[3];
                     let intersection=0,union=0,solidPixels=0;
                     try{
                         const reference=readMask();mesh.material=[mapped,solid,solid];const actual=readMask();
@@ -94,10 +96,11 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                     const gl=canvas?.getContext('webgl2'),pixels=new Uint8Array(320*180*4);if(gl)gl.readPixels(0,0,320,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
                     let lit=0;for(let i=3;i<pixels.length;i+=4)if(pixels[i]>0&&pixels[i-1]>8)lit++;
                     renderer.clear();host.remove();
-                    return {silhouetteIoU,solidPixels,contours,holes,bevelCount:bevel?.count||0,groups,beveledVertices,flatVertices,maps,gradientMaps,effectVisible,highlightVisible,highlightVersion,movingHighlightVersion,rendered:ids.has(1),lit,rendererErrors};
+                    return {silhouetteIoU,solidPixels,clearCorner,contours,holes,bevelCount:bevel?.count||0,groups,beveledVertices,flatVertices,maps,gradientMaps,effectVisible,highlightVisible,highlightVersion,movingHighlightVersion,rendered:ids.has(1),lit,rendererErrors};
                 }""")
                 self.assertGreater(result["solidPixels"],500,result)
                 self.assertGreater(result["silhouetteIoU"],.90,result)
+                self.assertEqual(result["clearCorner"],0,result)
                 self.assertTrue(result["rendered"],result)
                 self.assertGreater(result["bevelCount"],0,result)
                 self.assertGreater(result["holes"],0,result)
@@ -164,7 +167,13 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                         loaded.updateGeometry({...opts,extrusionDepth:100});
                         const large=measure(),geometry=loaded.model.geometry;
                         loaded.updatePBR(TokieMaterials.preset('silver'));
-                        return {version,holes,small,large,depth:geometry.boundingBox.max.z-geometry.boundingBox.min.z,sameGeometry:geometry===loaded.model.geometry};
+                        const sameGeometry=geometry===loaded.model.geometry,depth=geometry.boundingBox.max.z-geometry.boundingBox.min.z;
+                        const jp=await TokieModelPreview.loadCaption3D({...spec,text:'字幕',size:128,font:'700 128px "Noto Sans CJK JP", sans-serif'},{...opts,bevelEnabled:false},p);
+                        try{
+                            jp.updateGeometry({...opts,bevelSize:32,bevelThickness:32,bevelSegments:12});
+                            const report=jp.model.geometry.userData.bevelRegions;
+                            return {version,holes,small,large,depth,sameGeometry,japaneseBevel:Math.max(...report.map(r=>r.width)),japaneseDepth:Math.max(...report.map(r=>r.depth)),japaneseHasBevel:jp.model.geometry.groups.some(r=>r.materialIndex===2)};
+                        }finally{jp.dispose();}
                     }finally{loaded.dispose();renderer.dispose();}
                 }""")
                 self.assertEqual(result["version"],2,result)
@@ -175,6 +184,9 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 self.assertLess(result["large"],105,result)
                 self.assertEqual(result["depth"],100,result)
                 self.assertTrue(result["sameGeometry"],result)
+                self.assertTrue(result["japaneseHasBevel"],result)
+                self.assertGreater(result["japaneseBevel"],.25,result)
+                self.assertAlmostEqual(result["japaneseDepth"],7.84)
             finally:chromium.close()
 
     def test_v2_timeline_rotation_depth_and_camera(self):

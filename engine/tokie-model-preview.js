@@ -285,6 +285,15 @@ function drawCaption3DMask(canvas,spec,settings,layout,scale){
  for(const row of caption3DOutlineRows(spec,settings)){ctx.strokeStyle="#ffffff";ctx.lineWidth=row.width;ctx.strokeText(spec.text,layout.x,layout.y);}
  ctx.fillText(spec.text,layout.x,layout.y);ctx.setTransform(1,0,0,1,0,0);
 }
+// Preserve V1's proven bevel contour topology: the legacy inset solver is
+// sensitive to changes in triangulation. Flat captions instead follow the
+// 50% alpha boundary at pixel centers, matching the face texture.
+function traceLegacyCaptionMask(mask,options){
+ const data=mask.getContext("2d").getImageData(0,0,mask.width,mask.height).data;
+ const beveled=options.bevelEnabled&&options.bevelSize>0&&options.bevelThickness>0;
+ const loops=root.Tokie3DText.traceAlpha(data,mask.width,mask.height,{threshold:beveled?96:128,tolerance:.35,minArea:.5});
+ return beveled?loops:loops.map(loop=>({...loop,points:loop.points.map(p=>({x:p.x+.5,y:p.y+.5}))}));
+}
 function caption3DTextures(T,mask,fillMask,settings,spec,layout,scale){
  const makeCanvas=()=>{const canvas=document.createElement("canvas");canvas.width=mask.width;canvas.height=mask.height;return canvas;},canvas=makeCanvas(),fillCanvas=makeCanvas(),innerCanvas=makeCanvas(),normalCanvas=document.createElement("canvas"),roughCanvas=document.createElement("canvas");normalCanvas.width=roughCanvas.width=192;normalCanvas.height=roughCanvas.height=192;const ctx=canvas.getContext("2d"),fillCtx=fillCanvas.getContext("2d"),innerCtx=innerCanvas.getContext("2d"),normalCtx=normalCanvas.getContext("2d"),roughCtx=roughCanvas.getContext("2d");
  if(!ctx||!fillCtx||!innerCtx||!normalCtx||!roughCtx)throw Error("3D字幕テクスチャを作成できません。");
@@ -301,6 +310,14 @@ function caption3DTextures(T,mask,fillMask,settings,spec,layout,scale){
    else{ctx.fillStyle=p.color;ctx.fillText(spec.text,layout.x,layout.y);ctx.setTransform(1,0,0,1,0,0);}
    const innerEffect=(color,strength,radius,x,y)=>{if(strength<=0||radius<=0)return;innerCtx.clearRect(0,0,innerCanvas.width,innerCanvas.height);innerCtx.save();innerCtx.setTransform(scale,0,0,scale,0,0);innerCtx.font=spec.font;innerCtx.textAlign="center";innerCtx.textBaseline="alphabetic";innerCtx.lineJoin="round";innerCtx.shadowColor=color;innerCtx.shadowBlur=radius*scale;innerCtx.shadowOffsetX=x*scale;innerCtx.shadowOffsetY=y*scale;innerCtx.strokeStyle=color;innerCtx.lineWidth=radius*2;innerCtx.strokeText(spec.text,layout.x,layout.y);innerCtx.restore();innerCtx.globalCompositeOperation="destination-in";innerCtx.drawImage(fillMask,0,0);innerCtx.globalCompositeOperation="source-over";ctx.save();ctx.globalAlpha=strength/100;ctx.drawImage(innerCanvas,0,0);ctx.restore();};
    innerEffect(p.innerGlowColor,p.innerGlowStrength,p.innerGlowRadius,0,0);innerEffect(p.innerShadowColor,p.innerShadowStrength,p.innerShadowRadius,p.innerShadowOffsetX,p.innerShadowOffsetY);
+   // Mesh caps already define the glyph boundary. Extend neighboring face
+   // colors by at most two raster pixels so texture filtering cannot shave
+   // off thin cap edges. Keep the original face on top and distant pixels clear.
+   innerCtx.setTransform(1,0,0,1,0,0);innerCtx.globalCompositeOperation="source-over";innerCtx.globalAlpha=1;
+   innerCtx.clearRect(0,0,innerCanvas.width,innerCanvas.height);innerCtx.drawImage(canvas,0,0);
+   ctx.save();ctx.globalCompositeOperation="destination-over";
+   for(const [x,y] of [[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[1,-1],[-1,1],[1,1],[-2,0],[2,0],[0,-2],[0,2]])ctx.drawImage(innerCanvas,x,y);
+   ctx.restore();
    texture.needsUpdate=true;faceSignature=nextFace;
   }
   const nextSurface=JSON.stringify([nextPattern,p.normalMapStrength,p.roughnessMapStrength]);if(surfaceSignature===nextSurface)return false;surfaceSignature=nextSurface;
@@ -411,7 +428,7 @@ async function loadCaption3D(spec,geometryOptions,pbr){
  const rasterScale=Math.max(1,Math.min(3,4096/Math.max(layout.width,layout.height),Math.sqrt(3_500_000/(layout.width*layout.height))));
  source.width=Math.max(1,Math.ceil(layout.width*rasterScale));source.height=Math.max(1,Math.ceil(layout.height*rasterScale));const actualScale=Math.min(source.width/layout.width,source.height/layout.height);
  drawCaption3DMask(source,spec,pbr,layout,actualScale);
- const mask=ctx.getImageData(0,0,source.width,source.height).data;let loops=root.Tokie3DText.traceAlpha(mask,source.width,source.height,{threshold:96,tolerance:.35,minArea:.5});if(!loops.length)throw Error("字幕の3D輪郭を検出できませんでした。");
+ let loops=traceLegacyCaptionMask(source,geometryOptions);if(!loops.length)throw Error("字幕の3D輪郭を検出できませんでした。");
  const T=await import("three"),fillMask=document.createElement("canvas");fillMask.width=source.width;fillMask.height=source.height;const fillCtx=fillMask.getContext("2d");fillCtx.setTransform(actualScale,0,0,actualScale,0,0);fillCtx.font=spec.font;fillCtx.textAlign="center";fillCtx.textBaseline="alphabetic";fillCtx.fillStyle="#ffffff";fillCtx.fillText(spec.text,layout.x,layout.y);fillCtx.setTransform(1,0,0,1,0,0);
  const opts={...geometryOptions},anchor=spec.anchor||[50,50],shapeOffset={offsetX:(.5-anchor[0]/100)*layout.width,offsetY:(anchor[1]/100-.5)*layout.height},geometry=caption3DGeometry(T,loops,source.width,source.height,actualScale,shapeOffset,opts),mapped=caption3DTextures(T,source,fillMask,pbr,spec,layout,actualScale),effects=caption3DEffects(T,source,pbr,layout,actualScale,shapeOffset,pbr.extrusionDepth,geometry.boundingBox.max.z-pbr.extrusionDepth/2),highlight=caption3DHighlight(T,fillMask,layout,actualScale,shapeOffset,pbr.extrusionDepth,geometry.boundingBox.max.z-pbr.extrusionDepth/2),color=(c,d)=>c||d;
  function makeMaterial(base,texture=null){return new T.MeshPhysicalMaterial({color:base,map:texture,roughness:.75,metalness:0,side:T.DoubleSide,transparent:!!texture,alphaTest:texture?0.01:0,depthWrite:true,toneMapped:false});}
@@ -429,7 +446,7 @@ async function loadCaption3D(spec,geometryOptions,pbr){
  function updatePBR(settings){const p=TokieMaterialsForPreview(settings);pbrState=p;mapped.update(p);effects.update(p);highlight.update(p,lastHighlightTime);apply(p);}
  function updateTime(time,settings=pbrState){lastHighlightTime=time;highlight.update(settings,time);}
  let contourCount=loops.length,holeCount=root.Tokie3DText.nestLoops(loops).filter(loop=>loop.depth%2).length;
- function updateGeometry(next){const value={...geometryOptions,...next},nextLoops=(drawCaption3DMask(source,spec,value,layout,actualScale),root.Tokie3DText.traceAlpha(source.getContext("2d").getImageData(0,0,source.width,source.height).data,source.width,source.height,{threshold:96,tolerance:.35,minArea:.5}));if(!nextLoops.length)throw Error("字幕の3D輪郭を検出できませんでした。");const replacement=caption3DGeometry(T,nextLoops,source.width,source.height,actualScale,shapeOffset,value),old=model.geometry;model.geometry=replacement;old.dispose();geometryOptions=value;loops=nextLoops;contourCount=loops.length;holeCount=root.Tokie3DText.nestLoops(loops).filter(loop=>loop.depth%2).length;const frontZ=replacement.boundingBox.max.z;effects.plane.position.z=frontZ-.15;highlight.plane.position.z=frontZ+.05;mapped.update({...pbrState,...value});effects.update({...pbrState,...value});highlight.update({...pbrState,...value},lastHighlightTime);}
+ function updateGeometry(next){const value={...geometryOptions,...next},nextLoops=(drawCaption3DMask(source,spec,value,layout,actualScale),traceLegacyCaptionMask(source,value));if(!nextLoops.length)throw Error("字幕の3D輪郭を検出できませんでした。");const replacement=caption3DGeometry(T,nextLoops,source.width,source.height,actualScale,shapeOffset,value),old=model.geometry;model.geometry=replacement;old.dispose();geometryOptions=value;loops=nextLoops;contourCount=loops.length;holeCount=root.Tokie3DText.nestLoops(loops).filter(loop=>loop.depth%2).length;const frontZ=replacement.boundingBox.max.z;effects.plane.position.z=frontZ-.15;highlight.plane.position.z=frontZ+.05;mapped.update({...pbrState,...value});effects.update({...pbrState,...value});highlight.update({...pbrState,...value},lastHighlightTime);}
  return {T,model,projectSized3D:true,get contourCount(){return contourCount;},get holeCount(){return holeCount;},updatePBR,updateGeometry,updateTime,dispose(){model.geometry.dispose();for(const material of materials)material.dispose();mapped.dispose();effects.dispose();highlight.dispose();source.width=source.height=fillMask.width=fillMask.height=1;}};
 }
 function TokieMaterialsForPreview(raw){return raw;}
@@ -619,7 +636,8 @@ function timelineRenderer({host,onChange,onError}){
  async function settle(){
   while(loading.size)await Promise.all(loading);
  }
- return {draw,clear,settle};
+ function captionBevelReport(id){const n=nodes.get(id);if(!n||n.error||n.kind!=="caption3d")return null;return n.loaded?.model?.geometry?.userData?.bevelRegions?.map(r=>({...r}))||null;}
+ return {draw,clear,settle,captionBevelReport};
 }
 const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);

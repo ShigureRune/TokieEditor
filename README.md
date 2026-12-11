@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.36.1 — JSON PBR Subtitle Commands**
+**v0.36.2 — Adaptive 3D Subtitle Bevel**
 
 時間を描き、映像を創る。
 
@@ -106,6 +106,12 @@ Chromium画素とMP4出力の回帰テスト: Playwright、Chromium、FFmpeg、P
 ## v0.35.0: Persistent Local Media Cache
 
 .tkie saves stable references to images, videos, audio, PSDs, and GLB assets. Their file data stays in the local IndexedDB media cache and automatically reconnects when reopened in the same browser storage. Old projects can be relinked once to populate the cache. The .tkie file does not embed media; another browser, device, Web/EXE origin, or cleared site data still requires relinking. Fonts remain separate.
+
+## v0.36.2: Adaptive 3D Subtitle Bevel
+
+- 3D字幕V2のベベル幅と深さの制限を独立化し、安全な最大幅の探索・正面の再三角形分割・輪郭整理を改善。
+- インスペクターで実際のベベル幅・深さと制限理由を確認可能。
+- 既存プロジェクト形式は維持。旧V1の輪郭一致率テストは未解決のため、公開前の検証が必要。
 
 ## v0.36.1: JSON PBR Subtitle Commands
 
