@@ -217,3 +217,14 @@ test("source mask comparison rejects a valid but wrong glyph silhouette",()=>{
  assert.equal(v2.maskAgreement(v2.maskBits(h),h),1);
  assert.ok(v2.maskAgreement(v2.maskBits(h),triangle)<.92);
 });
+
+test("distance bevel preserves holed concave geometry with a closed surface",async()=>{
+ const T=await three(),outer=[[0,0],[40,0],[40,12],[20,12],[20,30],[0,30]].map(([x,y])=>new T.Vector2(x,y)),hole=[[4,4],[4,8],[12,8],[12,4]].map(([x,y])=>new T.Vector2(x,y));
+ const faces=T.ShapeUtils.triangulateShape(outer,[hole]),d=v2.distanceBevel(T,[outer,hole],faces,8,4,3);
+ assert.ok(d);assert.ok(d.width>2);assert.ok(d.bevelArea>100);assert.ok(d.edgeCoverage>.5);
+ const p=[...d.caps,...d.walls,...d.bevels],edges=new Map(),v=i=>p.slice(i*3,i*3+3).join(",");
+ for(let i=0;i<p.length/3;i+=3)for(const [a,b] of [[i,i+1],[i+1,i+2],[i+2,i]]){const k=[v(a),v(b)].sort().join("|");edges.set(k,(edges.get(k)||0)+1);}
+ assert.ok([...edges.values()].every(n=>n===2),"closed distance-field mesh");
+ const zs=p.filter((_,i)=>i%3===2);assert.equal(Math.max(...zs),8);assert.equal(Math.min(...zs),-8);
+ assert.ok(Math.abs(d.area-808)<1e-7,d.area);assert.ok(p.every(Number.isFinite));
+});
