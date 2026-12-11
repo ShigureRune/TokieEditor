@@ -310,7 +310,7 @@ function timelineRenderer({host,onChange,onError}){
    let n=nodes.get(row.id);
    if(n&&(n.file!==row.file||n.kind!==row.kind||n.url!==row.url||n.video!==row.video||n.videoSize!==row.videoSize||n.captionKey!==row.captionKey||n.source!==row.source||n.sourceKey!==row.sourceKey)){remove(row.id,n);n=null;}
    if(!n){const canvas=document.createElement("canvas");canvas.className="tokieModelPlane";canvas.style.cssText=planeStyle;host.append(canvas);n={id:row.id,file:row.file,kind:row.kind,url:row.url,video:row.video,videoSize:row.videoSize,captionKey:row.captionKey,source:row.source,sourceKey:row.sourceKey,canvas,serial:++serial};nodes.set(row.id,n);}
-   n.canvas.style.zIndex=String(row.order);n.canvas.style.opacity=String(row.opacity);n.canvas.hidden=true;
+   n.canvas.style.zIndex=String(row.order);n.canvas.style.opacity=String(row.opacity);n.canvas.style.filter=row.glint||"";n.canvas.hidden=true;
    start(n,row);if(!n.loaded||n.error)continue;
    try{
     const v=timelinePose(row.pose,width,height,row.rig),lights=row.lights||[];
@@ -382,7 +382,7 @@ function timelineRenderer({host,onChange,onError}){
      }
      n.lightKey=lightKey;
     }
-    ready.push({id:row.id,kind:row.kind,order:row.order,opacity:row.opacity,opaque:n.opaque&&!row.pbr,transmissive:n.transmissive,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,node:n,v,key,pbr:!!row.pbr,emitter:n.loaded.emitter,shadowId:shadow?.id,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
+    ready.push({id:row.id,kind:row.kind,order:row.order,opacity:row.opacity,opaque:n.opaque&&!row.pbr&&!row.glint,transmissive:n.transmissive&&!row.glint,glint:row.glint||"",camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,node:n,v,key,pbr:!!row.pbr,emitter:n.loaded.emitter,shadowId:shadow?.id,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
    }catch(e){n.error=true;n.canvas.width=n.canvas.height=1;onError(n.id,e);}
   }
   if(!renderer)return rendered;
@@ -412,7 +412,7 @@ function timelineRenderer({host,onChange,onError}){
      if(directKey!==signature&&!scene.render(renderer,pass,ready))continue;
      directKey=signature;
      renderer.canvas.style.zIndex=String(first.order);
-     renderer.canvas.style.opacity=String(first.opacity);
+     renderer.canvas.style.opacity=String(first.opacity);renderer.canvas.style.filter=first.glint||"";
      renderer.canvas.hidden=false;
     }else{
      if(n.key!==signature){

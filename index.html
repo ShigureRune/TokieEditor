@@ -326,20 +326,21 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/characters.js?rev=0.35.0"></script>
 <script src="engine/portraits.js?rev=0.35.0"></script>
 <script src="engine/tokie-commands.js?rev=0.35.0"></script>
-<script src="engine/tokie-plugins.js?rev=0.35.0-mc1"></script>
-<script src="engine/minecraft-ui-importer.js?rev=1"></script>
+<script src="engine/tokie-plugins.js?rev=0.35.0-mc3"></script>
+<script src="engine/minecraft-ui-importer.js?rev=9"></script>
+<script src="engine/tokie-minecraft-glint.js?rev=2"></script>
 <script src="engine/tokie-spatial.js?rev=0.35.0"></script>
 <script type="importmap">{"imports":{"three":"./engine/vendor/three-r170/build/three.module.min.js?rev=0.34.8","three/addons/":"./engine/vendor/three-r170/examples/jsm/"}}</script>
 <script src="engine/renderer/core.js?rev=shadow1"></script>
 <script src="engine/renderer/scene.js?rev=shadow1"></script>
 <script src="engine/renderer/lighting.js?rev=shadow1"></script>
-<script src="engine/tokie-model-preview.js?rev=shadow1"></script>
+<script src="engine/tokie-model-preview.js?rev=shadow1-mcglint"></script>
 <script src="engine/tokie-modeling.js?rev=0.35.0-timeline-glb"></script>
 <script src="engine/tokie-camera.js?rev=0.35.0"></script>
 <script src="engine/tokie-lights.js"></script>
 <script src="engine/tokie-light-render.js?rev=shadow1"></script>
 <script src="engine/tokie-materials.js?rev=82"></script>
-<script src="engine/environment-particles.js?rev=0.35.0"></script>
+<script src="engine/environment-particles.js?rev=0.35.0-mc5"></script>
 <script src="engine/subtitle-effects.js?rev=0.35.0"></script>
 <script src="engine/preset-core.js?rev=0.35.0"></script>
 <script src="engine/pause-analysis.js?rev=0.35.0"></script>
@@ -618,6 +619,33 @@ const fadeGroup=document.createElement("details");fadeGroup.className="ipGroup";
 ipForm.querySelector(".ipGroup").after(fadeGroup);ipFields.push(...fadeGroup.querySelectorAll("[data-prop]"));
 const effectGroup=document.createElement("details");effectGroup.className="ipGroup";effectGroup.open=true;
 effectGroup.innerHTML='<summary>映像エフェクト</summary><div class="ipGrid"><div class="ipHint ipWide" id="effectInfo"></div><button id="effectEdit" class="ipWide" type="button">＋ エフェクトを追加</button><button id="effectRemove" class="ipWide" type="button" hidden>－ エフェクトを解除</button></div><div id="attachedBurnControls" class="ipGrid" hidden><label class="ipField ipWide">対象エフェクト<select id="attachedClipType"></select></label><label class="ipField ipWide">クリッピング方式<select id="attachedClipMode"><option value="auto">自動（推奨）</option><option value="all">全体をクリッピング</option><option value="none">クリッピングなし</option><option value="custom">構成要素ごと</option></select></label><label class="ipField ipWide">クリッピング方向<select id="attachedClipDirection"><option value="normal">通常（輪郭の内側）</option><option value="inverse">逆（輪郭の外側・内側を保護）</option></select></label><div class="ipWide" id="attachedClipParts" style="display:grid;gap:4px"></div><label class="ipField">クリッピング拡張 px<input id="burnExpansion" type="number" min="0" max="200" step="1"></label><label class="ipField">クリッピングフェザー px<input id="burnFeather" type="number" min="0" max="200" step="1"></label><button id="burnApplyClip" class="ipWide" type="button">クリッピング設定を適用</button><button id="attachedClipRemove" class="ipWide" type="button">このエフェクトを解除</button><div id="burnClipStatus" class="ipHint ipWide"></div></div>';fadeGroup.after(effectGroup);
+const minecraftGlintPanel=document.createElement("div");minecraftGlintPanel.className="ipGrid";minecraftGlintPanel.hidden=true;minecraftGlintPanel.style.display="none";
+minecraftGlintPanel.innerHTML='<div class="ipWide"><strong>エンチャント（Minecraft）</strong></div><label class="ipField">光沢色<input id="mcGlintColor" type="color"></label><label class="ipField">強さ %<input id="mcGlintStrength" type="number" min="0" max="100" step="1"></label><label class="ipField">速度（周期/秒）<input id="mcGlintSpeed" type="number" min="-5" max="5" step=".1"></label><label class="ipField">模様間隔 %<input id="mcGlintSpacing" type="number" min="10" max="80" step="1"></label><label class="ipField">角度 °<input id="mcGlintAngle" type="number" min="-180" max="180" step="1"></label><div id="mcGlintOriginal" class="ipWide ipGrid" hidden><label class="ipField">本体グリント<select id="mcGlintKind"><option value="item">アイテム（旧版も可）</option><option value="armor">防具</option><option value="legacy">旧版</option></select></label><label class="ipField">JAR / ZIP<input id="mcGlintJar" type="file" accept=".jar,.zip"></label><button id="mcGlintProcedural" class="ipWide" type="button">独自模様に戻す</button></div><button id="mcGlintApply" type="button">適用</button><button id="mcGlintClear" type="button">解除</button><div id="mcGlintStatus" class="ipHint ipWide"></div>';effectGroup.append(minecraftGlintPanel);
+const mcGlintFields={color:"mcGlintColor",strength:"mcGlintStrength",speed:"mcGlintSpeed",spacing:"mcGlintSpacing",angle:"mcGlintAngle"};
+function refreshMinecraftGlint(c){
+ const enabled=!ymDocument&&minecraftFeatureEnabled("glint")&&TokieMinecraftGlint.supported(c);minecraftGlintPanel.hidden=!enabled;minecraftGlintPanel.style.display=enabled?"":"none";if(!enabled)return;
+ const raw=c.workspaceEffects?.minecraftGlint,p=TokieMinecraftGlint.normalize(raw||{});const original=minecraftFeatureEnabled("originalGlint");by("mcGlintOriginal").hidden=!original;by("mcGlintOriginal").style.display=original?"":"none";by("mcGlintApply").disabled=!!p.texture&&!original;by("mcGlintProcedural").disabled=!p.texture;
+ for(const [key,id] of Object.entries(mcGlintFields))by(id).value=String(p[key]);
+ by("mcGlintClear").disabled=!raw;by("mcGlintStatus").textContent=raw?(p.texture?(original?"本体テクスチャ / "+p.texture.kind:"v0.8.0以上が必要"):"独自模様")+" / 透過保持・プレビュー":"未適用";
+}
+function editMinecraftGlint(clear){
+ const c=find();if(ymDocument||!minecraftFeatureEnabled("glint")||!TokieMinecraftGlint.supported(c)||layerClipLocked(c)||groupSelection.size!==1)return;
+ try{const v=clear?null:TokieMinecraftGlint.normalize({...Object.fromEntries(Object.entries(mcGlintFields).map(([key,id])=>[key,key==="color"?by(id).value:by(id).value.trim()===""?NaN:Number(by(id).value)])),...(c.workspaceEffects?.minecraftGlint?.texture?{texture:c.workspaceEffects.minecraftGlint.texture}:{})});if(!applyCodeText(JSON.stringify([{match:{id:c.id},set:{effects:{minecraftGlint:v}}}]),false))throw Error(by("codeStatus").textContent);}catch(e){by("mcGlintStatus").textContent=e.message;}
+}
+let mcGlintReadToken=0;
+by("mcGlintJar").onchange=async()=>{
+ const input=by("mcGlintJar"),file=input.files?.[0],kind=by("mcGlintKind").value,c=find(),token=++mcGlintReadToken;input.value="";
+ if(!file||ymDocument||!minecraftFeatureEnabled("originalGlint")||!TokieMinecraftGlint.supported(c)||layerClipLocked(c)||groupSelection.size!==1)return;
+ try{
+  by("mcGlintStatus").textContent="本体グリントを読み込み中…";
+  const texture=await TokieMinecraftUI.readGlintTexture(file,kind);
+  if(token!==mcGlintReadToken||find()!==c||!clips.includes(c)||ymDocument||!minecraftFeatureEnabled("originalGlint")||layerClipLocked(c)||groupSelection.size!==1)return;
+  const v=TokieMinecraftGlint.normalize({...TokieMinecraftGlint.defaults(),...c.workspaceEffects?.minecraftGlint,color:"#ffffff",texture});
+  if(!applyCodeText(JSON.stringify([{match:{id:c.id},set:{effects:{minecraftGlint:v}}}]),false))throw Error(by("codeStatus").textContent);
+ }catch(e){if(token===mcGlintReadToken&&find()===c)by("mcGlintStatus").textContent=e.message;}
+};
+by("mcGlintProcedural").onclick=()=>{const c=find();if(!minecraftFeatureEnabled("originalGlint")||ymDocument||!TokieMinecraftGlint.supported(c)||layerClipLocked(c)||groupSelection.size!==1)return;mcGlintReadToken++;applyCodeText(JSON.stringify([{match:{id:c.id},set:{effects:{minecraftGlint:TokieMinecraftGlint.defaults()}}}]),false);};
+by("mcGlintApply").onclick=()=>editMinecraftGlint(false);by("mcGlintClear").onclick=()=>editMinecraftGlint(true);
 const filterPanel=document.createElement("div");filterPanel.className="ipGrid";filterPanel.id="visualFilterPanel";
 filterPanel.innerHTML='<label class="ipField ipWide">素材フィルター<select id="visualFilterType"></select></label><div id="visualFilterFields" class="ipWide ipGrid"></div><button id="visualFilterApply" type="button">適用</button><button id="visualFilterClear" type="button">選択フィルター解除</button><div id="visualFilterStatus" class="ipWide ipHint" role="status"></div>';
 effectGroup.insertBefore(filterPanel,by("attachedBurnControls"));
@@ -755,7 +783,7 @@ effectGroup.after(spatialGroup);
 const psdGroup=document.createElement("details");psdGroup.className="ipGroup";psdGroup.open=true;psdGroup.hidden=true;psdGroup.innerHTML="<summary>PSD / レイヤーグループ</summary><div class=\"ipGrid\"><div class=\"ipHint ipWide\" id=\"psdInfo\"></div><label class=\"ipField ipWide\">内部レイヤー<select id=\"psdLayer\"></select></label><label class=\"ipField ipWide\">表示<select id=\"psd_visible\"><option value=\"original\">PSD初期状態</option><option value=\"true\">表示</option><option value=\"false\">非表示</option></select></label><label class=\"ipField \">不透明度 %<input id=\"psd_opacity\" type=\"number\" min=\"0\" max=\"100\" step=\"1\"></label><label class=\"ipField \">X移動 px<input id=\"psd_x\" type=\"number\" min=\"-2000\" max=\"2000\" step=\"1\"></label><label class=\"ipField \">Y移動 px<input id=\"psd_y\" type=\"number\" min=\"-2000\" max=\"2000\" step=\"1\"></label><label class=\"ipField \">揺れ幅 px<input id=\"psd_shake\" type=\"number\" min=\"0\" max=\"150\" step=\"1\"></label><label class=\"ipField \">揺れ Hz<input id=\"psd_hz\" type=\"number\" min=\"0.1\" max=\"12\" step=\"0.1\"></label><label class=\"ipField \">ゆらゆら回転 °<input id=\"psd_sway\" type=\"number\" min=\"0\" max=\"45\" step=\"0.5\"></label><label class=\"ipField \">回転 Hz<input id=\"psd_swayHz\" type=\"number\" min=\"0.1\" max=\"5\" step=\"0.1\"></label><label class=\"ipField ipWide\">瞬き<select id=\"psd_blink\"><option value=\"off\">なし</option><option value=\"hide\">開き目：瞬き中に非表示</option><option value=\"show\">閉じ目：瞬き中のみ表示</option></select></label><label class=\"ipField \">周期 秒<input id=\"psd_period\" type=\"number\" min=\"0.3\" max=\"60\" step=\"0.1\"></label><label class=\"ipField \">閉じる時間 秒<input id=\"psd_closed\" type=\"number\" min=\"0.03\" max=\"2\" step=\"0.01\"></label><label class=\"ipField \">位相 秒<input id=\"psd_phase\" type=\"number\" min=\"-60\" max=\"60\" step=\"0.1\"></label><button id=\"psdApply\" type=\"button\" class=\"ipWide\">このレイヤーに適用</button><button id=\"psdReset\" type=\"button\" class=\"ipWide\">このレイヤーを初期化</button><div class=\"ipHint ipWide\" id=\"psdStatus\"></div></div>";spatialGroup.after(psdGroup);
 const particleGroup=document.createElement("details");particleGroup.className="ipGroup";particleGroup.open=true;particleGroup.hidden=true;
 const particleLabels={count:"粒子数",speed:"落下速度 px/s（負で上昇）",wind:"風 px/s",size:"サイズ px",opacity:"粒子の不透明度 %",turbulence:"揺らぎ px",seed:"乱数シード",density:"霧の濃さ %",softness:"柔らかさ %",spread:"拡散幅 px",sourceX:"発生源 X %",sourceY:"発生源 Y %",lifetime:"寿命 秒",spin:"回転速度 °/s",flutter:"ひらひら %",glow:"発光 %",blinkHz:"点滅 Hz",roam:"移動範囲 px",loop:"ループ（0=単発 / 1=連続）",gravity:"重力 px/s²（負で上昇）",depth:"Z方向の飛散 px",crackTime:"ヒビ先行時間 %",shape:"破片形状（0=不規則 / 1=直角）",sourceWidth:"粒子化範囲の幅 px",sourceHeight:"粒子化範囲の高さ px",direction:"進行方向（0=上から / 1=下から / 2=左から / 3=右から / 4=ランダム）",stagger:"発生時間差 %",flameHeight:"炎の高さ px",flameIntensity:"炎の強さ %",emberAmount:"火の粉の割合 %",applyBelow:"適用範囲（1=下位全体 / 0=演出のみ）"};
-particleGroup.innerHTML='<summary>エフェクト詳細設定</summary><div class="ipGrid"><label class="ipField ipWide">種類<select id="particleType">'+[["環境","environment"],["演出","effect"],["砕け散り","shatter"],["粒子化","dissolve"],["旧互換","legacy"]].map(([label,category])=>'<optgroup label="'+label+'">'+Object.entries(EnvironmentParticles.names).filter(([k])=>EnvironmentParticles.particleCategory(k)===category).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join("")+'</optgroup>').join("")+'</select></label>'+Object.entries(EnvironmentParticles.allLimits).map(([k,[lo,hi,step]])=>'<label class="ipField">'+particleLabels[k]+'<input type="number" id="particle_'+k+'" min="'+lo+'" max="'+hi+'" step="'+step+'"></label>').join("")+'<label class="ipField">色<input type="color" id="particleColor"></label><label class="ipField" id="particleFlameRow">炎の色<input type="color" id="particleFlameColor"></label><button type="button" id="particleApply" class="ipWide">エフェクト設定を適用</button><button type="button" id="particleReset" class="ipWide">プリセットに戻す</button><div id="particleStatus" class="ipHint ipWide"></div></div>';effectGroup.after(particleGroup);
+particleGroup.innerHTML='<summary>エフェクト詳細設定</summary><div class="ipGrid"><label class="ipField ipWide">種類<select id="particleType">'+[["環境","environment"],["演出","effect"],["砕け散り","shatter"],["粒子化","dissolve"],["旧互換","legacy"]].map(([label,category])=>'<optgroup label="'+label+'">'+Object.entries(EnvironmentParticles.names).filter(([k])=>k!=="minecraftBillboard"&&EnvironmentParticles.particleCategory(k)===category).map(([k,v])=>'<option value="'+k+'">'+v+'</option>').join("")+'</optgroup>').join("")+'</select></label>'+Object.entries(EnvironmentParticles.allLimits).map(([k,[lo,hi,step]])=>'<label class="ipField">'+particleLabels[k]+'<input type="number" id="particle_'+k+'" min="'+lo+'" max="'+hi+'" step="'+step+'"></label>').join("")+'<label class="ipField">色<input type="color" id="particleColor"></label><label class="ipField" id="particleFlameRow">炎の色<input type="color" id="particleFlameColor"></label><button type="button" id="particleApply" class="ipWide">エフェクト設定を適用</button><button type="button" id="particleReset" class="ipWide">プリセットに戻す</button><div id="particleStatus" class="ipHint ipWide"></div></div>';effectGroup.after(particleGroup);
 const lightGroup=document.createElement("details");lightGroup.className="ipGroup";lightGroup.open=true;lightGroup.hidden=true;
 lightGroup.innerHTML='<summary>光源設定</summary><div class="ipGrid"><label class="ipField ipWide">光源タイプ<select id="lightType"></select></label><div id="lightFields" class="ipGrid ipWide"></div><fieldset class="ipAxisGroup ipWide"><legend>キーフレーム</legend><div class="ipGrid"><label class="ipField">キー対象<select id="lightKeyField"></select></label><label class="ipField">補間<select id="lightKeyEase"><option value="linear">直線</option><option value="smooth">滑らか</option><option value="hold">保持</option></select></label><button id="lightKeyAdd" type="button" class="ipWide">現在位置にキーを設定</button><label class="ipField ipWide">登録済みキー<select id="lightKeyList"></select></label><button id="lightKeyDelete" type="button">選択キー削除</button><button id="lightKeyLoad" type="button">キーの値を入力欄へ</button></div></fieldset><div id="lightStatus" class="ipHint ipWide" role="status">設定値は変更時に自動反映。照射対象と範囲は下位レイヤーに適用。</div></div>';particleGroup.after(lightGroup);
 for(const [type,label] of Object.entries(TokieLights.types))by("lightType").append(new Option(label,type));
@@ -844,12 +872,29 @@ function commitMaterial(c,next){
 by("materialPreset").onchange=()=>materialControls(TokieMaterials.preset(by("materialPreset").value));
 by("materialApply").onclick=()=>{try{if(groupSelection.size!==1)throw Error("アイテムを1件選択してください。");const p={};for(const input of by("materialFields").querySelectorAll("[data-material-prop]")){const k=input.dataset.materialProp,r=TokieMaterials.schema[k];p[k]=r.kind==="boolean"?input.checked:r.kind==="number"?(input.value.trim()===""?NaN:Number(input.value)):input.value;}commitMaterial(find(),p);}catch(e){by("materialStatus").textContent=e.message;}};
 by("materialRemove").onclick=()=>{try{if(groupSelection.size!==1)throw Error("アイテムを1件選択してください。");commitMaterial(find(),null);}catch(e){by("materialStatus").textContent=e.message;}};
+function minecraftFeatureEnabled(feature){
+ const minimum={ui:"0.1.0",audio:"0.2.0",particle:"0.3.0",behavior:"0.4.0",expanded:"0.5.0",item:"0.6.0",glint:"0.7.0",originalGlint:"0.8.0",block:"0.9.0"}[feature];
+ return !!minimum&&TokiePlugins.builtinEnabled(localStorage,TokieCommands,"minecraft-ui-importer",minimum);
+}
+function minecraftParticleAllowed(p){
+ if(p?.type!=="minecraftBillboard")return true;
+ if(!minecraftFeatureEnabled("particle"))return false;
+ if((p.spriteFrames||p.motion)&&!minecraftFeatureEnabled("behavior"))return false;
+ if((p.motionVersion===5||p.motion&&!["generic","flame","smoke","heart","portal"].includes(p.motion))&&!minecraftFeatureEnabled("expanded"))return false;
+ return true;
+}
+function syncMinecraftPluginUI(){
+ const select=by("particleType"),type="minecraftBillboard",option=select.querySelector('option[value="'+type+'"]'),enabled=minecraftFeatureEnabled("particle");
+ if(!enabled&&option)option.remove();
+ if(enabled&&!option){const group=select.querySelector('optgroup[label="環境"]');(group||select).append(new Option(EnvironmentParticles.names[type],type));}
+}
+function minecraftPluginChanged(){syncMinecraftPluginUI();refreshInspector(find());if(by("effectsDialog").open)refreshEffectsChoice();updateTools();show();}
 function particleSettings(c){return EnvironmentParticles.normalize(c.particle||{});}
-function particleControls(p){by("particleType").value=p.type;const spec=EnvironmentParticles.limitsFor(p.type);for(const k of Object.keys(EnvironmentParticles.allLimits)){const el=by("particle_"+k),enabled=Object.hasOwn(spec,k);el.parentElement.style.display=enabled?"":"none";el.parentElement.hidden=!enabled;el.disabled=!enabled;el.dataset.particleProp=k;if(enabled){const [lo,hi,step]=spec[k];el.min=String(lo);el.max=String(hi);el.step=String(step);el.value=String(p[k]);}}by("particleColor").value=p.color;by("particleFlameRow").style.display=p.type==="dissolveBurn"?"":"none";by("particleFlameColor").value=p.flameColor||"#ff7824";by("particleColor").dataset.particleProp="color";by("particleFlameColor").dataset.particleProp="flameColor";by("particleFlameRow").hidden=p.type!=="dissolveBurn";installInspectorSliders(particleGroup);installInlineMotionButtons();refreshInlineMotion(find());}
-function particleRefresh(c){particleGroup.hidden=c.kind!=="particle"||particleSettings(c).type==="none";if(particleGroup.hidden)return;particleControls(particleSettings(c));by("particleStatus").textContent="値を変更した後に「設定を適用」を押してください。1080p基準 / 最大6アイテム・描画予算2400（種類別 1〜12 / 粒子） / 3D破砕は奥行き投影・最大200片";}
+function particleControls(p){syncMinecraftPluginUI();if(p.type==="minecraftBillboard"&&!minecraftFeatureEnabled("particle"))return;by("particleType").value=p.type;const spec=EnvironmentParticles.limitsFor(p.type);for(const k of Object.keys(EnvironmentParticles.allLimits)){const el=by("particle_"+k),enabled=Object.hasOwn(spec,k);el.parentElement.style.display=enabled?"":"none";el.parentElement.hidden=!enabled;el.disabled=!enabled;el.dataset.particleProp=k;if(enabled){const [lo,hi,step]=spec[k];el.min=String(lo);el.max=String(hi);el.step=String(step);el.value=String(p[k]);}}by("particleColor").value=p.color;by("particleFlameRow").style.display=p.type==="dissolveBurn"?"":"none";by("particleFlameColor").value=p.flameColor||"#ff7824";by("particleColor").dataset.particleProp="color";by("particleFlameColor").dataset.particleProp="flameColor";by("particleFlameRow").hidden=p.type!=="dissolveBurn";installInspectorSliders(particleGroup);installInlineMotionButtons();refreshInlineMotion(find());}
+function particleRefresh(c){particleGroup.hidden=c.kind!=="particle"||particleSettings(c).type==="none"||!minecraftParticleAllowed(c.particle);if(particleGroup.hidden)return;particleControls(particleSettings(c));by("particleStatus").textContent="値を変更した後に「設定を適用」を押してください。1080p基準 / 最大6アイテム・描画予算2400（種類別 1〜12 / 粒子） / 3D破砕は奥行き投影・最大200片";}
 by("particleType").onchange=()=>particleControls(EnvironmentParticles.normalize({type:by("particleType").value}));
-by("particleApply").onclick=()=>{const c=find();if(c?.kind!=="particle")return;try{const p={type:by("particleType").value,color:by("particleColor").value};for(const k of Object.keys(EnvironmentParticles.limitsFor(p.type))){const raw=by("particle_"+k).value;p[k]=raw.trim()===""?NaN:Number(raw);}if(p.type==="dissolveBurn")p.flameColor=by("particleFlameColor").value;const next=EnvironmentParticles.normalize(p),oldName=EnvironmentParticles.names[particleSettings(c).type];const before=beginNormalHistory();stopClock();c.particle=next;pruneSpecialAnimation(c,"particle");if(c.text===oldName&&(!c.name||c.name===oldName)){c.text=EnvironmentParticles.names[next.type];if(c.name)c.name=c.text;}finishNormalHistory(before,"粒子設定変更");render();if(position<c.start||position>=c.start+c.length)setPosition(c.start);show();by("particleStatus").textContent="適用しました。";}catch(e){by("particleStatus").textContent=e.message;}};
-by("particleReset").onclick=()=>{const c=find();if(c?.kind!=="particle")return;const before=beginNormalHistory();stopClock();c.particle=EnvironmentParticles.normalize({type:particleSettings(c).type});for(const key of Object.keys(c.workspaceAnimation||{}))if(key.startsWith("particle."))delete c.workspaceAnimation[key];finishNormalHistory(before,"粒子設定初期化");render();show();};
+by("particleApply").onclick=()=>{const c=find();if(c?.kind!=="particle")return;try{const p={type:by("particleType").value,color:by("particleColor").value};if(!minecraftParticleAllowed(c.particle)||p.type==="minecraftBillboard"&&!minecraftFeatureEnabled("particle"))throw Error("Minecraftプラグイン v0.3.0以上を有効にしてください。");for(const k of Object.keys(EnvironmentParticles.limitsFor(p.type))){const raw=by("particle_"+k).value;p[k]=raw.trim()===""?NaN:Number(raw);}if(p.type==="dissolveBurn")p.flameColor=by("particleFlameColor").value;if(p.type===EnvironmentParticles.billboardType&&c.particle?.type===p.type){p.sprite=c.particle.sprite;if(c.particle.spriteFrames)p.spriteFrames=c.particle.spriteFrames;if(c.particle.motion)p.motion=c.particle.motion;if(c.particle.motionVersion)p.motionVersion=c.particle.motionVersion;}const next=EnvironmentParticles.normalize(p),oldName=EnvironmentParticles.names[particleSettings(c).type];const before=beginNormalHistory();stopClock();c.particle=next;pruneSpecialAnimation(c,"particle");if(c.text===oldName&&(!c.name||c.name===oldName)){c.text=EnvironmentParticles.names[next.type];if(c.name)c.name=c.text;}finishNormalHistory(before,"粒子設定変更");render();if(position<c.start||position>=c.start+c.length)setPosition(c.start);show();by("particleStatus").textContent="適用しました。";}catch(e){by("particleStatus").textContent=e.message;}};
+by("particleReset").onclick=()=>{const c=find();if(c?.kind!=="particle"||!minecraftParticleAllowed(c.particle))return;const before=beginNormalHistory();stopClock();c.particle=EnvironmentParticles.normalize({type:particleSettings(c).type,...(c.particle?.type===EnvironmentParticles.billboardType?{sprite:c.particle.sprite,...(c.particle.spriteFrames?{spriteFrames:c.particle.spriteFrames}:{}),...(c.particle.motion?{motion:c.particle.motion}:{}),...(c.particle.motionVersion?{motionVersion:c.particle.motionVersion}:{})}:{})});for(const key of Object.keys(c.workspaceAnimation||{}))if(key.startsWith("particle."))delete c.workspaceAnimation[key];finishNormalHistory(before,"粒子設定初期化");render();show();};
 
 const cameraItemGroup=document.createElement("details");cameraItemGroup.className="ipGroup";cameraItemGroup.open=true;cameraItemGroup.hidden=true;
 cameraItemGroup.innerHTML='<summary>カメラ設定</summary><div class="ipGrid"><label class="ipField ipWide">投影方式<select id="cameraItemProjection"><option value="orthographic">平行投影</option><option value="perspective">透視投影</option></select></label><div class="ipGrid ipWide" id="cameraItemFields"></div><fieldset class="ipAxisGroup ipWide"><legend>キーフレーム</legend><div class="ipGrid"><label class="ipField ipWide">登録済みカメラキー<select id="cameraItemKeys"></select></label><label class="ipField">補間<select id="cameraItemEase"><option value="linear">直線</option><option value="smooth">滑らか</option><option value="hold">保持</option></select></label><button type="button" id="cameraItemPutKey">現在位置にキーを設定</button><button type="button" id="cameraItemDeleteKey">現在位置のキーを削除</button></div></fieldset><div id="cameraItemStatus" class="ipHint ipWide">設定値は変更時に自動反映。Y+ 上、下位レイヤーに適用。</div></div>';lightGroup.after(cameraItemGroup);
@@ -1131,9 +1176,9 @@ by("fontRemove").onclick=()=>{const key=fontKey(by("fontTarget").value,by("fontV
 function worldInspector(c){return initialOrthographic&&!ymDocument&&supportedSpatial(c);}
 function refreshInspector(c){
  cameraItemPreview=null;lightPreview=null;clearInspectorSliderPreview();
- const hide=!c||groupSelection.size>1||layerClipLocked(c);ipForm.hidden=hide;by("ipEmpty").hidden=!hide;by("ipReset").disabled=hide;
+ const hide=!c||groupSelection.size>1||layerClipLocked(c)||!minecraftParticleAllowed(c.particle);ipForm.hidden=hide;by("ipEmpty").hidden=!hide;by("ipReset").disabled=hide;
  if(hide){closeInlineMotion();refreshWorkspaceInspector(c);return;}
- const p=props(c);modelInspectorHint.hidden=c.kind!=="model";psdRefresh(c);particleRefresh(c);lightRefresh(c);cameraItemRefresh(c);materialRefresh(c);refreshAttachedBurnControls(c);refreshSubtitleControls(c);refreshCaptionStyle(c);refreshVisualFilters(c);
+ const p=props(c);modelInspectorHint.hidden=c.kind!=="model";psdRefresh(c);particleRefresh(c);lightRefresh(c);cameraItemRefresh(c);materialRefresh(c);refreshAttachedBurnControls(c);refreshSubtitleControls(c);refreshCaptionStyle(c);refreshVisualFilters(c);refreshMinecraftGlint(c);
  if(c.kind==="text")by("ipFontStatus").textContent=fontState(p).label;
  effectGroup.hidden=["audio","unsupported","light","camera"].includes(c.kind)||c.ymType==="VoiceItem";for(const label of spatialAxisLabels)label.hidden=effectGroup.hidden;spatialGroup.hidden=effectGroup.hidden;by("spatialReset").disabled=effectGroup.hidden;by("spatialApply").disabled=effectGroup.hidden||!!ymDocument;by("spatialInfo").textContent=(workspace3D(c)?"3D有効（YMMP保存非対応）":"2D表示 / Z・X軸・Y軸回転で3Dを有効化")+(worldInspector(c)?"。位置Y+上。詳細JSON・数式・編集コードは移行前の従来座標。":"。既存プロジェクトとの座標互換を維持。");by("motionApply").disabled=false;by("motionClear").disabled=false;motionKeyframes.disabled=!keyframeEditable(c);by("effectEdit").disabled=effectGroup.hidden;
  const particleType=c.kind==="particle"?particleSettings(c).type:null;
@@ -1154,7 +1199,7 @@ function refreshInspector(c){
  installInspectorSliders();installInlineMotionButtons();refreshInlineMotion(c);refreshWorkspaceInspector(c);
 }
 function changeProp(el){
- const c=find();if(!c||layerClipLocked(c)||groupSelection.size>1)return;
+ const c=find();if(!c||layerClipLocked(c)||groupSelection.size>1||!minecraftParticleAllowed(c.particle))return;
  const k=el.dataset.prop,p=props(c);
  if(k==="pan"&&ymDocument){refreshInspector(c);return;}
  if(el.type==="number"&&(el.value.trim()===""||!Number.isFinite(Number(el.value)))){refreshInspector(c);return;}
@@ -1176,7 +1221,7 @@ function changeProp(el){
  finishNormalHistory(before,"設定変更: "+k);enter();if(layout)render();else{refreshInspector(c);updateHead();}refreshFonts();show();
 }
 for(const el of ipFields)el.addEventListener("change",()=>changeProp(el));
-by("ipReset").onclick=()=>{const c=find();if(!c||layerClipLocked(c)||groupSelection.size>1)return;if(!confirm("このアイテムのプロパティ、アニメーション、エフェクト、材質、種類別設定を初期化しますか？（元に戻すで復元できます）"))return;const before=beginNormalHistory();stopClock();c.props=defaults(c.kind);c.ymAnim={};c.workspaceAnimation={};c.workspaceEffects={};if(c.kind==="psd")c.psdLayers={};if(c.kind==="particle")c.particle=EnvironmentParticles.normalize({type:particleSettings(c).type});if(c.kind==="light")c.light=TokieLights.create(c.light.lightType);if(c.kind==="camera")c.cameraItem=TokieCamera.defaultItem();delete c.material;psdSelection=null;motionClipId=null;if(position<c.start||position>=c.start+c.length)position=c.start;finishNormalHistory(before,"アイテム設定初期化");enter();refreshInspector(c);updateHead();refreshFonts();show();};
+by("ipReset").onclick=()=>{const c=find();if(!c||layerClipLocked(c)||groupSelection.size>1||!minecraftParticleAllowed(c.particle))return;if(!confirm("このアイテムのプロパティ、アニメーション、エフェクト、材質、種類別設定を初期化しますか？（元に戻すで復元できます）"))return;const before=beginNormalHistory();stopClock();c.props=defaults(c.kind);c.ymAnim={};c.workspaceAnimation={};c.workspaceEffects={};if(c.kind==="psd")c.psdLayers={};if(c.kind==="particle")c.particle=EnvironmentParticles.normalize({type:particleSettings(c).type,...(c.particle?.type==="minecraftBillboard"?{sprite:c.particle.sprite,...(c.particle.spriteFrames?{spriteFrames:c.particle.spriteFrames}:{}),...(c.particle.motion?{motion:c.particle.motion}:{}),...(c.particle.motionVersion?{motionVersion:c.particle.motionVersion}:{})}:{})});if(c.kind==="light")c.light=TokieLights.create(c.light.lightType);if(c.kind==="camera")c.cameraItem=TokieCamera.defaultItem();delete c.material;psdSelection=null;motionClipId=null;if(position<c.start||position>=c.start+c.length)position=c.start;finishNormalHistory(before,"アイテム設定初期化");enter();refreshInspector(c);updateHead();refreshFonts();show();};
 function anchor(base){
  const s=String(base||"CenterCenter").toLowerCase();
  return [s.includes("left")?0:s.includes("right")?100:50,s.includes("top")?0:s.includes("bottom")?100:50];
@@ -1746,17 +1791,17 @@ function drawLightEmitters(rows,drawn){
 }
 const particleNodes=new Map();
 function drawParticles(active,order){
- const groups=active.filter(c=>c.kind==="particle"&&particleSettings(c).type!=="none").slice().reverse().slice(0,6),keep=new Set(groups.map(c=>c.id));
+ const groups=active.filter(c=>c.kind==="particle"&&particleSettings(c).type!=="none"&&minecraftParticleAllowed(c.particle)).slice().reverse().slice(0,6),keep=new Set(groups.map(c=>c.id));
  for(const [id,node] of particleNodes)if(!keep.has(id)){disposePreviewCanvas(node.canvas);particleNodes.delete(id);}
  let budget=2400;
  for(const c of groups){
   let node=particleNodes.get(c.id);if(!node){const canvas=document.createElement("canvas");canvas.className="particlePlane";overlay.append(canvas);node={canvas};particleNodes.set(c.id,node);}
   const canvas=node.canvas,ratio=Math.min(1,960/Math.max(projectWidth,projectHeight)),w=Math.max(1,Math.round(projectWidth*ratio)),h=Math.max(1,Math.round(projectHeight*ratio)),p=scopedBurnSettings(particleRenderSettings(c),projectWidth,projectHeight),cost=EnvironmentParticles.cost(p.type),n=Math.min(p.count,Math.floor(budget/cost));budget-=n*cost;
   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;node.key=null;}
-  const t=Math.max(0,position-c.start)+(c.offset||0),key=JSON.stringify([t,n,p]);
-  if(node.key!==key){const ctx=canvas.getContext("2d");if(ctx)EnvironmentParticles.draw(ctx,p,t,w,h,n);node.key=key;}
+  const t=Math.max(0,position-c.start)+(c.offset||0),billboard=p.type===EnvironmentParticles.billboardType,scoped=billboard?TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden):null,rig=billboard?(scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem()):null,g=billboard?spatialGroupLook(c):null,origin=billboard?{x:g.x,y:g.y,z:evaluated(c,"z"),scale:g.scale/100}:null,key=JSON.stringify([t,n,p,rig,origin,billboard&&!scoped?cameraView:null]);
+  if(node.key!==key){const ctx=canvas.getContext("2d");if(ctx){if(billboard){const project=point=>{if(!scoped&&cameraView.enabled){const v=TokieCamera.viewPoint(point,cameraView,projectWidth),f=projectWidth/(2*Math.tan(cameraView.fov*Math.PI/360));if(v.distance<=1)return null;const k=f/v.distance;return {x:w/2+v.x*k*ratio,y:h/2+v.y*k*ratio,scale:k*ratio,distance:v.distance};}const v=TokieCamera.itemViewPoint(point,rig),q=TokieLightRender.emitterProjection(v,rig,projectWidth,projectHeight);return q?{x:q.x*ratio,y:q.y*ratio,scale:q.scale*ratio,distance:v.distance}:null;};EnvironmentParticles.drawBillboards(ctx,p,t,w,h,n,project,origin);}else EnvironmentParticles.draw(ctx,p,t,w,h,n);}node.key=key;}
   canvas.style.width="100%";canvas.style.height="100%";canvas.style.zIndex=String(order.get(c.id)||1);applyLook(canvas,c);
-  if(p.type==="dissolveBurn"&&p.applyBelow===1){canvas.style.left="50%";canvas.style.top="50%";canvas.style.transform="translate(-50%,-50%)";canvas.style.transformOrigin="center";canvas.style.filter="none";}
+  if(billboard||p.type==="dissolveBurn"&&p.applyBelow===1){canvas.style.left="50%";canvas.style.top="50%";canvas.style.transform="translate(-50%,-50%)";canvas.style.transformOrigin="center";canvas.style.filter="none";if(billboard){const elapsed=position-c.start,remaining=c.start+c.length-position,fade=Math.min(c.fadeIn?bounded(elapsed/c.fadeIn,0,1):1,c.fadeOut?bounded(remaining/c.fadeOut,0,1):1);canvas.style.opacity=String(bounded(g.opacity,0,100)/100*fade);}}
  }
 }
 const textNodes=new Map();
@@ -1858,6 +1903,7 @@ function drawAudio(active){
   if(playing&&el.paused&&el.readyState>=2)el.play().catch(()=>{});else if(!playing)el.pause();
  }
 }
+const minecraftGlintRenderer=TokieMinecraftGlint.renderer(document,overlay);
 function show(){
  if(!projectMode||(!offlinePreview&&document.hidden&&!playing))return;
  const m=perfMeasure;if(!m){showFrame();return;}
@@ -1865,6 +1911,8 @@ function show(){
  try{showFrame();}finally{const elapsed=performance.now()-at;m.count++;m.sum+=elapsed;m.max=Math.max(m.max,elapsed);}
 }
 let modelTimeline=null;
+function minecraftGlintAllowed(p){return !p||minecraftFeatureEnabled("glint")&&(!p.texture||minecraftFeatureEnabled("originalGlint"));}
+function minecraftGlintCSS(c){const p=c.workspaceEffects?.minecraftGlint;return p&&minecraftGlintAllowed(p)&&TokieMinecraftGlint.supported(c)?minecraftGlintRenderer.filter(c.id,p,Math.max(0,position-c.start)+(c.offset||0)):"";}
 function useThreePlanes(active){
  return initialOrthographic&&!ymDocument&&!cameraView.enabled&&!active.some(c=>c.kind==="particle"||c.workspaceEffects?.burn||c.workspaceEffects?.attached);
 }
@@ -1915,7 +1963,7 @@ function drawModels(active,order){
   const lightTarget=!readLayerSettings(c.layer).hidden;
   const hasTimelineLights=lightTarget&&objectLightRows.slice(0,16).some(row=>TokieLightRender.affectsRow(row,c.id,c.layer));
   const lights=lightTarget?TokieLightRender.modelLights(objectLightRows,c.id,{x:g.x,y:g.y,z:pose.z},c.layer):[];
-  return {id:c.id,file:a.modelPreviewFile.file,pose,rig,opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights,hasTimelineLights,...shadowParticipation(c),order:order.get(c.id)||1};
+  return {id:c.id,file:a.modelPreviewFile.file,pose,rig,glint:minecraftGlintCSS(c),opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights,hasTimelineLights,...shadowParticipation(c),order:order.get(c.id)||1};
  });
  // Keep the original CSS path for noneligible media, including lighting,
  // material filters, animation effects and older project cameras.
@@ -1975,6 +2023,7 @@ function drawModels(active,order){
 function showFrame(){
  refreshProjectCamera();
  const active=clips.filter(c=>position>=c.start&&position<c.start+c.length&&props(c).visible).sort((a,b)=>a.layer-b.layer||a.id-b.id);
+ minecraftGlintRenderer.prune(new Set(active.filter(c=>c.workspaceEffects?.minecraftGlint&&c.workspaceEffects.minecraftGlint.strength!==0&&minecraftGlintAllowed(c.workspaceEffects.minecraftGlint)).map(c=>c.id)));
  drawLights(active);drawAudio(active);
  const media=active.filter(c=>["image","video"].includes(c.kind)&&!c.portrait&&assets.get(c.asset)?.url),visual=media.at(-1), asset=visual?assets.get(visual.asset):null;
  const scopes=lowerBurnScopes(active,position,particleRenderSettings);
@@ -1998,6 +2047,7 @@ function showFrame(){
     textNodes.get(c.id)||psdNodes.get(c.id)?.canvas||portraitNodes.get(c.id)?.canvas;
    if(el){const look=spatialGroupLook(c);applyObjectLight(el,c,look);applyMaterialExtras(el,c,look);}
   }
+  for(const c of active){if(!c.workspaceEffects?.minecraftGlint||planeIds.has(c.id))continue;const el=c===visual?(c.kind==="image"?pimage:pvideo):extraMediaNodes.get(c.id)?.el||textNodes.get(c.id)||psdNodes.get(c.id)?.canvas||portraitNodes.get(c.id)?.canvas||particleNodes.get(c.id)?.canvas;if(el){const f=minecraftGlintCSS(c);if(f){const old=el.style.filter;el.style.filter=(old&&old!=="none"?old+" ":"")+f;}}}
   for(const [id,node] of extraMediaNodes)node.el.style.visibility=planeIds.has(id)?"hidden":"";
   for(const [id,el] of textNodes)el.style.visibility=planeIds.has(id)?"hidden":"";
   for(const nodes of [psdNodes,portraitNodes])for(const [id,node] of nodes)node.canvas.style.visibility=planeIds.has(id)?"hidden":"";
@@ -2325,8 +2375,8 @@ function updateTools(){
 }
 function cloneItem(c){return {...c,...(c.portrait?{portrait:effectCopy(c.portrait)}:{}),...(c.groupPath?.length?{groupPath:effectCopy(c.groupPath)}:{}),...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{}),...(c.kind==="light"?{light:lightSettings(c)}:{}),...(c.kind==="camera"?{cameraItem:cameraItemSettings(c)}:{}),...(c.material?{material:TokieMaterials.normalize(c.material)}:{}),props:{...props(c)},ymAnim:{...c.ymAnim},workspaceAnimation:effectCopy(c.workspaceAnimation||{}),workspaceEffects:effectCopy(c.workspaceEffects||{})};}
 function copyClip(){const c=find();if(!c)return;if(groupSelection.size>1){copyGroupSelection();return;}groupClipboard=null;clipClipboard=cloneItem(c);delete clipClipboard.groupPath;/* Keep source assets available for history restoration. */updateTools();note("コピー: "+(c.name||c.text));}
-function pasteClip(){if(focusLocked()||layerLocked(layer))return;if(groupClipboard){pasteGroupSelection(false);return;}if(!clipClipboard||position>=maxTime-1/fps)return;const c=clipClipboard;if(c.asset&&!assets.has(c.asset)){note("コピー元の素材は利用できません");return;}if(!canPlaceClip(position,c.length,layer))return;const before=beginNormalHistory();stopClock();const d={...cloneItem(c),...focusMembership()};d.id=++id;d.start=bounded(frame(position),0,maxTime-1/fps);d.length=Math.min(c.length,maxTime-d.start);d.layer=layer;clips.push(d);selected=d.id;finishNormalHistory(before,"アイテム貼り付け");enter();render();show();}
-function splitClip(){const c=find();if(!c||by("tlSplit").disabled)return;const before=beginNormalHistory();stopClock();const at=frame(position),left=at-c.start,right=c.length-left,d=cloneItem(c);d.id=++id;d.start=at;d.length=right;if(["video","audio","particle","light"].includes(d.kind)||d.kind==="camera"&&d.cameraItem.keys?.length)d.offset+=left;c.length=left;clips.push(d);selected=d.id;finishNormalHistory(before,"アイテム分割");render();show();}
+function pasteClip(){if(focusLocked()||layerLocked(layer))return;if(groupClipboard){pasteGroupSelection(false);return;}if(!clipClipboard||position>=maxTime-1/fps)return;const c=clipClipboard;if(!minecraftParticleAllowed(c.particle)){note("Minecraftプラグインを有効にしてください。");return;}if(c.asset&&!assets.has(c.asset)){note("コピー元の素材は利用できません");return;}if(!canPlaceClip(position,c.length,layer))return;const before=beginNormalHistory();stopClock();const d={...cloneItem(c),...focusMembership()};d.id=++id;d.start=bounded(frame(position),0,maxTime-1/fps);d.length=Math.min(c.length,maxTime-d.start);d.layer=layer;clips.push(d);selected=d.id;finishNormalHistory(before,"アイテム貼り付け");enter();render();show();}
+function splitClip(){const c=find();if(!c||by("tlSplit").disabled||!minecraftParticleAllowed(c.particle))return;const before=beginNormalHistory();stopClock();const at=frame(position),left=at-c.start,right=c.length-left,d=cloneItem(c);d.id=++id;d.start=at;d.length=right;if(["video","audio","particle","light"].includes(d.kind)||d.kind==="camera"&&d.cameraItem.keys?.length)d.offset+=left;c.length=left;clips.push(d);selected=d.id;finishNormalHistory(before,"アイテム分割");render();show();}
 function nextTimelineEditPoint(points,position,dir,rate){
  const eps=.5/rate;
  if(dir<0)return points.filter(x=>x<position-eps).at(-1)??0;
@@ -2345,7 +2395,7 @@ by("tlLight").onclick=()=>{if(ymDocument||focusLocked()||layerLocked(layer)||pos
 by("tlText").onclick=()=>{if(focusLocked()||layerLocked(layer))return;const val=prompt("追加するテキスト","字幕");if(val===null||!val.trim())return;if(!canPlaceClip(position,5,layer))return;const before=beginNormalHistory();stopClock();const c=add("text",val,null,position,5,layer);c.ymType="TextItem";c.ymNew=!!ymDocument;c.props=defaults("text");finishNormalHistory(before,"字幕追加");enter();render();show();};
 by("tlDelete").onclick=remove;
 by("tlRippleDelete").onclick=rippleDelete;
-by("tlDuplicate").onclick=()=>{const c=find();if(focusLocked())return;if(groupSelection.size>1){pasteGroupSelection(true);return;}if(!c||layerClipLocked(c)||c.start+c.length>=maxTime)return;const duplicateAt=Math.ceil((c.start+c.length)*fps-1e-7)/fps;if(duplicateAt>=maxTime||!canPlaceClip(duplicateAt,c.length,c.layer))return;const before=beginNormalHistory();stopClock();const d=add(c.kind,c.text,c.asset,duplicateAt,c.length,c.layer);d.offset=c.offset;d.props={...props(c)};d.ymAnim={...c.ymAnim};d.workspaceAnimation=effectCopy(c.workspaceAnimation||{});d.workspaceEffects=effectCopy(c.workspaceEffects||{});if(c.characterId)d.characterId=c.characterId;if(c.portrait)d.portrait=effectCopy(c.portrait);if(c.kind==="psd")d.psdLayers=effectCopy(c.psdLayers||{});if(c.kind==="particle")d.particle=particleSettings(c);if(c.kind==="light")d.light=lightSettings(c);if(c.kind==="camera")d.cameraItem=cameraItemSettings(c);if(c.material)d.material=TokieMaterials.normalize(c.material);d.name=c.name;d.ymType=c.ymType;d.ymPath=c.ymPath;finishNormalHistory(before,"アイテム複製");render();show();};
+by("tlDuplicate").onclick=()=>{const c=find();if(focusLocked())return;if(groupSelection.size>1){pasteGroupSelection(true);return;}if(!c||layerClipLocked(c)||c.start+c.length>=maxTime||!minecraftParticleAllowed(c.particle))return;const duplicateAt=Math.ceil((c.start+c.length)*fps-1e-7)/fps;if(duplicateAt>=maxTime||!canPlaceClip(duplicateAt,c.length,c.layer))return;const before=beginNormalHistory();stopClock();const d=add(c.kind,c.text,c.asset,duplicateAt,c.length,c.layer);d.offset=c.offset;d.props={...props(c)};d.ymAnim={...c.ymAnim};d.workspaceAnimation=effectCopy(c.workspaceAnimation||{});d.workspaceEffects=effectCopy(c.workspaceEffects||{});if(c.characterId)d.characterId=c.characterId;if(c.portrait)d.portrait=effectCopy(c.portrait);if(c.kind==="psd")d.psdLayers=effectCopy(c.psdLayers||{});if(c.kind==="particle")d.particle=particleSettings(c);if(c.kind==="light")d.light=lightSettings(c);if(c.kind==="camera")d.cameraItem=cameraItemSettings(c);if(c.material)d.material=TokieMaterials.normalize(c.material);d.name=c.name;d.ymType=c.ymType;d.ymPath=c.ymPath;finishNormalHistory(before,"アイテム複製");render();show();};
 by("tlPlay").onclick=toggle;by("tlStop").onclick=()=>{stopClock();setPosition(0);};by("tlSource").onclick=leave;
 // Keep the visible playhead at the same screen X; recover an off-screen playhead.
 function playheadZoomOffset(time,oldZoom,newZoom,scrollLeft,visibleWidth){
@@ -2462,7 +2512,7 @@ function nativeValidate(doc){
   if(c.kind==="psd")psdValidateSettings(c.psdLayers||{},a.psdMeta);else if(c.psdLayers!==undefined)throw Error("psdLayers はPSD専用です。");if(c.kind==="particle")EnvironmentParticles.normalize(c.particle);else if(c.particle!==undefined)throw Error("particle はパーティクル専用です。");if(c.kind==="light"){nativeObject(c.light,["lightType","props","keys"],"light");nativeObject(c.light.props,Object.keys(TokieLights.schema(c.light.lightType)),"light.props");lightSettings(c);}else if(c.light!==undefined)throw Error("light は光源専用です。");if(c.kind==="camera"){cameraItemSettings(c);}else if(c.cameraItem!==undefined)throw Error("cameraItem はカメラ専用です。");if(c.material!==undefined){if(!TokieMaterials.supported(c.kind))throw Error("材質は映像素材専用です。");TokieMaterials.normalize(c.material);}const d=defaults(c.kind);nativeObject(c.props,Object.keys(d),"props");
   const filtered={};for(const [k,v] of Object.entries(c.props)){if(k==="visible"||k==="muted"){if(typeof v!=="boolean")throw Error(k+" が不正です。");}else if(k==="volume")validateCodeNumber(v,k,0,100);else if(k==="pan")validateCodeNumber(v,k,-100,100);else filtered[k]=v;}
   validateCodeProps(filtered,"props");const p={...d,...c.props};
-  if(!c.animation||!c.effects)throw Error("animation / effects が必要です。");validateWorkspaceAnimation(c.animation);validateSpecialAnimationOwner(c,c.animation);validateWorkspaceEffects(c.effects);if(Object.keys(c.effects).some(k=>TokieAudio.isAudioEffect(k))&&!audioItem(c))throw Error("音声エフェクトは音声・動画専用です。");if((c.effects.subtitle||c.effects.captionStyle)&&c.kind!=="text")throw Error("実況字幕はテキスト専用です。");if(c.effects.attached&&!attachedTarget(c))throw Error("素材エフェクトの対象が不正です。");
+  if(!c.animation||!c.effects)throw Error("animation / effects が必要です。");validateWorkspaceAnimation(c.animation);validateSpecialAnimationOwner(c,c.animation);validateWorkspaceEffects(c.effects);if(Object.keys(c.effects).some(k=>TokieAudio.isAudioEffect(k))&&!audioItem(c))throw Error("音声エフェクトは音声・動画専用です。");if((c.effects.subtitle||c.effects.captionStyle)&&c.kind!=="text")throw Error("実況字幕はテキスト専用です。");if(c.effects.minecraftGlint&&!TokieMinecraftGlint.supported(c))throw Error("エンチャントの対象が不正です。");if(c.effects.attached&&!attachedTarget(c))throw Error("素材エフェクトの対象が不正です。");
   if(Object.values(c.animation).some(v=>v===null)||Object.values(c.effects).some(v=>v===null))throw Error("保存済み設定にnullは使用できません。");
   if(c.kind!=="text"&&c.animation.fontSize)throw Error("fontSizeはテキスト専用です。");
    if(!["audio","video"].includes(c.kind)&&(c.animation.volume||c.animation.pan||p.pan!==0))throw Error("音声設定は音声・動画専用です。");
@@ -2922,7 +2972,7 @@ function planCodeEdits(source){
     nativeObject(item,["name","start","length","layer","fadeIn","fadeOut","particle","props"],"addParticles");
     validateCodeNumber(item.start,"start",0,maxTime);validateCodeNumber(item.length,"length",1/fps,maxTime);validateCodeNumber(item.layer,"layer",0,511,true);
     const start=frame(item.start),length=Math.max(1/fps,frame(item.length));if(start+length>maxTime+1e-9)throw Error("最大時間超過");
-    const particle=EnvironmentParticles.normalize(item.particle===undefined?{}:item.particle),name=item.name===undefined?(particle.type==="none"?"エフェクトアイテム":EnvironmentParticles.names[particle.type]):nativeString(item.name,1024,"name");
+    const particle=EnvironmentParticles.normalize(item.particle===undefined?{}:item.particle);if(!minecraftParticleAllowed(particle))throw Error("対応するMinecraftプラグインを有効にしてください。");if(particle.type==="minecraftBillboard"&&!minecraftFeatureEnabled("particle"))throw Error("Minecraftプラグイン v0.3.0以上を有効にしてください。");const name=item.name===undefined?(particle.type==="none"?"エフェクトアイテム":EnvironmentParticles.names[particle.type]):nativeString(item.name,1024,"name");
     const p=item.props===undefined?{}:item.props;validateCodeProps(p,"props");for(const k of ["fadeIn","fadeOut"])if(item[k]!==undefined)validateCodeNumber(item[k],k,0,length);
     additions.push({kind:"particle",particle,text:name,start,length,layer:item.layer,fadeIn:item.fadeIn||0,fadeOut:item.fadeOut||0,props:{...defaults("particle"),...p}});maxLayer=Math.max(maxLayer,item.layer);touched++;
    }continue;
@@ -3035,6 +3085,7 @@ function planCodeEdits(source){
   if(!targets.length)throw Error((i+1)+"件目の条件に合うアイテムがありません。");
   let replaced=0;
   for(const c of targets){
+   if(!minecraftParticleAllowed(c.particle)||!minecraftParticleAllowed(set.particle))throw Error("Minecraftプラグイン v0.3.0以上を有効にしてください。");
    const next=planned.get(c)||{...c,...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{}),...(c.kind==="light"?{light:lightSettings(c)}:{}),...(c.kind==="camera"?{cameraItem:cameraItemSettings(c)}:{}),...(c.material?{material:TokieMaterials.normalize(c.material)}:{}),props:{...props(c)},workspaceAnimation:effectCopy(c.workspaceAnimation||{}),workspaceEffects:effectCopy(c.workspaceEffects||{})};
    if(set.replaceText!==undefined){const {find,replace}=set.replaceText;if(!String(next.text??"").includes(find))continue;next.text=String(next.text).split(find).join(replace);if(next.text.length>5000)throw Error((i+1)+"件目の置換後テキストが5000文字を超えます。");replaced++;}
    else {
@@ -3047,7 +3098,7 @@ function planCodeEdits(source){
     if(set.volume!==undefined){if(next.workspaceAnimation?.volume)throw Error("音量のアニメーションを先に解除してください。");next.props.volume=set.volume;}
     if(set.pan!==undefined||set.muted!==undefined){if(!audioItem(next)||ymDocument)throw Error("パン・ミュートの一括編集は時描の音声・動画専用です。");if(set.pan!==undefined){if(next.workspaceAnimation?.pan)throw Error("パンのアニメーションを先に解除してください。");next.props.pan=set.pan;}if(set.muted!==undefined)next.props.muted=set.muted;}
      for(const k of Object.keys(set.props||{}))if(next.workspaceAnimation?.[k])throw Error("アニメーション中の "+k+" は animation で変更するか解除してください。");
-     if(Object.keys(set.props||{}).some(spatialField)&&!supportedSpatial(next))throw Error("このアイテムの追加3D設定は未対応です。");Object.assign(next.props,set.props||{});if(set.particle!==undefined){if(c.kind!=="particle")throw Error("particle はパーティクル専用です。");next.particle=EnvironmentParticles.normalize(set.particle,particleSettings(next));pruneSpecialAnimation(next,"particle");}if(set.psdLayers!==undefined){if(c.kind!=="psd")throw Error("psdLayers はPSD専用です。");if(set.psdLayers===null)next.psdLayers={};else{psdValidateSettings(set.psdLayers,assets.get(c.asset)?.psdMeta,true);for(const [key,v] of Object.entries(set.psdLayers)){if(v===null)delete next.psdLayers[key];else next.psdLayers[key]={...next.psdLayers[key],...v};}psdValidateSettings(next.psdLayers,assets.get(c.asset)?.psdMeta);}}
+     if(Object.keys(set.props||{}).some(spatialField)&&!supportedSpatial(next))throw Error("このアイテムの追加3D設定は未対応です。");Object.assign(next.props,set.props||{});if(set.particle!==undefined){if(c.kind!=="particle")throw Error("particle はパーティクル専用です。");next.particle=EnvironmentParticles.normalize(set.particle,particleSettings(next));if(!minecraftParticleAllowed(next.particle))throw Error("対応するMinecraftプラグインを有効にしてください。");pruneSpecialAnimation(next,"particle");}if(set.psdLayers!==undefined){if(c.kind!=="psd")throw Error("psdLayers はPSD専用です。");if(set.psdLayers===null)next.psdLayers={};else{psdValidateSettings(set.psdLayers,assets.get(c.asset)?.psdMeta,true);for(const [key,v] of Object.entries(set.psdLayers)){if(v===null)delete next.psdLayers[key];else next.psdLayers[key]={...next.psdLayers[key],...v};}psdValidateSettings(next.psdLayers,assets.get(c.asset)?.psdMeta);}}
    }
    if(next.length<1/fps)throw Error((i+1)+"件目の変更後の長さは1フレーム以上にしてください。");if(next.start<0||next.start+next.length>maxTime)throw Error((i+1)+"件目の変更後にアイテムが最大時間を超えるか、0秒より前になります。");if(number(next.fadeIn,0)>next.length||number(next.fadeOut,0)>next.length)throw Error((i+1)+"件目のフェード時間がアイテムの長さを超えています。");planned.set(c,next);touched++;
   }
@@ -4170,13 +4221,14 @@ function validateWorkspaceAnimation(value){
 function validateWorkspaceEffects(value){
  if(value===null)return;if(!value||typeof value!=="object"||Array.isArray(value))throw Error("effects はオブジェクトまたは null にしてください。");
  for(const [k,v] of Object.entries(value)){
-  if(!["shake","blur","blink","burn","attached","subtitle","captionStyle","color","shadow","glow","outline","audioEQ","audioCompressor"].includes(k))throw Error("未対応エフェクト: "+k);if(v===null)continue;
+  if(!["shake","blur","blink","burn","attached","subtitle","captionStyle","color","shadow","glow","outline","audioEQ","audioCompressor","minecraftGlint"].includes(k))throw Error("未対応エフェクト: "+k);if(v===null)continue;
   if(k==="audioEQ"||k==="audioCompressor"){TokieAudio.validateEffect(k,v);continue;}
+  if(k==="minecraftGlint"){TokieMinecraftGlint.normalize(v);continue;}
   if(k==="subtitle"){SubtitleEffects.normalize(v);continue;}
   if(k==="captionStyle"){TokieCharacters.captionStyle(v);continue;}
   if(k==="blur"){validateCodeNumber(v,"blur",0,50);continue;}
   if(["color","shadow","glow","outline"].includes(k)){TokieVisualFilters.validate(k,v);continue;}
-  if(k==="attached"){if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).length>8)throw Error("素材エフェクトは最大8種類です。");for(const [type,entry] of Object.entries(v)){if(!Object.hasOwn(EnvironmentParticles.names,type)||type==="dissolveBurn"||!entry||typeof entry!=="object"||Array.isArray(entry)||Object.keys(entry).some(x=>!["particle","clip"].includes(x))||entry.particle?.type!==type)throw Error("素材エフェクト設定が不正です。");EnvironmentParticles.normalize(entry.particle);EnvironmentParticles.normalizeClip(type,entry.clip);}continue;}
+  if(k==="attached"){if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).length>8)throw Error("素材エフェクトは最大8種類です。");for(const [type,entry] of Object.entries(v)){if(!Object.hasOwn(EnvironmentParticles.names,type)||(type==="dissolveBurn"||type===EnvironmentParticles.billboardType)||!entry||typeof entry!=="object"||Array.isArray(entry)||Object.keys(entry).some(x=>!["particle","clip"].includes(x))||entry.particle?.type!==type)throw Error("素材エフェクト設定が不正です。");EnvironmentParticles.normalize(entry.particle);EnvironmentParticles.normalizeClip(type,entry.clip);}continue;}
   if(k==="burn"){if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).some(x=>!["duration","seed","stagger","clipping","expansion","feather","mode","parts","inverse"].includes(x)))throw Error("burn の設定が不正です。");validateCodeNumber(v.duration,"burn.duration",.1,30);validateCodeNumber(v.seed,"burn.seed",0,4294967295);validateCodeNumber(v.stagger,"burn.stagger",0,90);if(!Number.isInteger(v.seed))throw Error("burn.seed は整数です。");if(v.clipping!==undefined&&typeof v.clipping!=="boolean")throw Error("burn.clipping は真偽値です。");for(const key of ["expansion","feather"])if(v[key]!==undefined)validateCodeNumber(v[key],"burn."+key,0,200);if(v.mode!==undefined||v.parts!==undefined||v.inverse!==undefined)EnvironmentParticles.normalizeClip("dissolveBurn",{mode:v.mode,parts:v.parts,expansion:v.expansion,feather:v.feather,inverse:v.inverse});continue;}
   const keys=k==="shake"?["amplitude","frequency"]:["minimum","frequency"];
   if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).length!==2||Object.keys(v).some(x=>!keys.includes(x)))throw Error(k+" の設定が不正です。");
@@ -4197,6 +4249,7 @@ function mergeWorkspaceSettings(c,set){
   if(track===null)delete c.workspaceAnimation[key];else if(advancedNames.has(track.easing)||track.easing==="color")c.workspaceAnimation[key]=effectCopy(track);else c.workspaceAnimation[key]={values:[...track.values],easing:track.easing||"linear",...(track.easing==="bezier"?{control:[...track.control]}:{})};
  }
  if((set.effects?.subtitle||set.effects?.captionStyle)&&c.kind!=="text")throw Error("実況字幕はテキスト専用です。");
+ if(set.effects?.minecraftGlint&&(!minecraftGlintAllowed(set.effects.minecraftGlint)||ymDocument||!TokieMinecraftGlint.supported(c)))throw Error("対応するMinecraftプラグインを有効にして映像素材を選択してください。");
  if(set.effects?.attached&&!attachedTarget(c))throw Error("素材エフェクトは動画・画像・PSD・字幕専用です。");
  if(set.effects===null)c.workspaceEffects={};
  else if(set.effects!==undefined)for(const [key,value] of Object.entries(set.effects)){
@@ -4225,6 +4278,7 @@ function effectPresetCommand(c,preset){
   case "shake":set={effects:{shake:{amplitude:12,frequency:3}}};break;
   case "blur":set={effects:{blur:5}};break;
   case "color":case "shadow":case "glow":case "outline":set={effects:{[preset]:TokieVisualFilters.defaults(preset)}};break;
+  case "minecraftGlint":set={effects:{minecraftGlint:TokieMinecraftGlint.defaults()}};break;
   case "blink":set={effects:{blink:{minimum:.4,frequency:.5}}};break;
   case "burn":set={effects:{burn:{duration:4,seed:1,stagger:72,clipping:true,expansion:0,feather:0}}};break;
   case "clear":set={animation:null,effects:null};break;
@@ -4236,7 +4290,7 @@ function effectPresetCommand(c,preset){
 // Unified effect library. Rendering and saved 時描/JSON schemas remain separate internally.
 const sourceEffectCatalog=[
  ["motion","zoom","ズーム（直線）"],["motion","slide","横移動（直線）"],["motion","rotate","回転（直線）"],["motion","opacity","透明度（直線）"],["motion","ease","滑らかなズーム"],
- ["source","shake","振動"],["source","blur","ぼかし"],["source","color","色調補正"],["source","shadow","影"],["source","glow","発光"],["source","outline","簡易縁取り"],["source","blink","ゆっくり点滅"],["source","burn","燃焼・灰化（素材に直接適用）"]
+ ["source","shake","振動"],["source","blur","ぼかし"],["source","color","色調補正"],["source","shadow","影"],["source","glow","発光"],["source","outline","簡易縁取り"],["source","minecraftGlint","エンチャント（Minecraft）"],["source","blink","ゆっくり点滅"],["source","burn","燃焼・灰化（素材に直接適用）"]
 ];
 const effectCategoryLabels={motion:"動き・変形",source:"素材加工",subtitle:"実況字幕",emotion:"感情タグ",environment:"環境",effect:"演出",shatter:"砕け散り",dissolve:"粒子化",legacy:"旧互換",management:"管理"};
 const effectCatalog=[
@@ -4249,9 +4303,12 @@ const effectCatalog=[
 function effectTargetAllowed(c){return !!c&&!["audio","unsupported"].includes(c.kind)&&c.ymType!=="VoiceItem";}
 function libraryModes(entry,c,isYm){
  if(!entry)return [];
+ if(entry.id==="minecraftGlint")return !isYm&&minecraftFeatureEnabled("glint")&&TokieMinecraftGlint.supported(c)?["source"]:[];
  if(entry.kind==="subtitle")return c?.kind==="text"&&c.ymType!=="VoiceItem"?["source"]:[];
  if(entry.kind==="source"){if(["color","shadow","glow","outline"].includes(entry.id))return c&&["image","video","psd","text"].includes(c.kind)&&c.ymType!=="VoiceItem"?["source"]:[];return effectTargetAllowed(c)?["source"]:[];}
  if(isYm)return [];
+ if(entry.id==="minecraftBillboard")return minecraftFeatureEnabled("particle")?(c?.kind==="particle"?["new","replace"]:["new"]):[];
+ if(c?.particle?.type==="minecraftBillboard"&&!minecraftFeatureEnabled("particle"))return [];
  return c?.kind==="particle"?["new","replace"]:c&&["image","video","psd","text"].includes(c.kind)&&c.ymType!=="VoiceItem"?["new","source"]:["new"];
 }
 function libraryCommand(entry,mode,c,t,track,limit,rate,isYm){
@@ -4438,7 +4495,7 @@ by("presetInsert").onclick=()=>presetTask(async()=>{
   pd.close();presetStatus("選択字幕へ適用しました。");return;
  }
  const state=await hydratePreset(r);let plan;
- try{if([...assets.values(),...state.assets].reduce((n,a)=>n+(a.psd?.pixels||0),0)>48000000)throw Error("PSD総画素数上限");plan=PresetCore.insertPlan(state,clips,{mode,position,layerCount,nextId:id,fps,maxTime});const itemIds=new Map(state.items.map((c,i)=>[c.id,plan.items[i].id]));for(const c of plan.items)if(c.kind==="light")c.light=TokieLights.remapTargets(lightSettings(c),itemIds,false);}catch(e){for(const a of state.assets)URL.revokeObjectURL(a.url);throw e;}
+ try{if(state.items.some(c=>!minecraftParticleAllowed(c.particle)||!minecraftGlintAllowed(c.workspaceEffects?.minecraftGlint)))throw Error("Minecraftプラグインを有効にしてください。");if([...assets.values(),...state.assets].reduce((n,a)=>n+(a.psd?.pixels||0),0)>48000000)throw Error("PSD総画素数上限");plan=PresetCore.insertPlan(state,clips,{mode,position,layerCount,nextId:id,fps,maxTime});const itemIds=new Map(state.items.map((c,i)=>[c.id,plan.items[i].id]));for(const c of plan.items)if(c.kind==="light")c.light=TokieLights.remapTargets(lightSettings(c),itemIds,false);}catch(e){for(const a of state.assets)URL.revokeObjectURL(a.url);throw e;}
  if(placementCollision(clips,plan.shift?clips.map(c=>({id:c.id,start:c.start+plan.shift})):[],plan.items)){for(const a of state.assets)URL.revokeObjectURL(a.url);throw Error("同一レイヤーのアイテムと重なるためプリセットを挿入できません。");}
  if((plan.shift&&clips.some(layerClipLocked))||plan.items.some(c=>layerLocked(c.layer))){for(const a of state.assets)URL.revokeObjectURL(a.url);throw Error("ロック中のレイヤーまたはグループがあるため挿入できません。");}
  const beforeIds=clips.map(c=>c.id),before=plan.shift?clips.map(clip=>({clip,state:snapshotCodeClip(clip)})):[],beforeLayerCount=layerCount,beforeSelected=selected,beforeLayer=layer;
@@ -4798,7 +4855,7 @@ function startGroupDrag(e,c,el,snapHead=position){
 }
 function copyGroupSelection(){const list=groupSelected();if(list.length<2)return;groupClipboard=list.map(cloneItem);clipClipboard=null;updateTools();note(list.length+"アイテムをコピーしました");}
 function pasteGroupSelection(duplicate){
- if(focusLocked())return;const src=duplicate?groupSelected():groupClipboard;if(!src?.length||src.some(c=>c.asset&&!assets.has(c.asset)||layerLocked(c.layer))||duplicate&&src.some(layerClipLocked)){note("素材未接続またはロック中");return;}
+ if(focusLocked())return;const src=duplicate?groupSelected():groupClipboard;if(src?.some(c=>!minecraftParticleAllowed(c.particle))){note("Minecraftプラグインを有効にしてください。");return;}if(!src?.length||src.some(c=>c.asset&&!assets.has(c.asset)||layerLocked(c.layer))||duplicate&&src.some(layerClipLocked)){note("素材未接続またはロック中");return;}
  const b=GroupCore.bounds(src),at=duplicate?b.end:frame(position),dt=at-b.start;
  if(at<0||b.end+dt>maxTime+1e-8){note("時間上限");return;}
  if(!ymDocument&&timelineCollision([],src.map(c=>({...c,start:c.start+dt})))){note("同一レイヤーのアイテムと重なるため複製できません。");return;}
@@ -5299,8 +5356,8 @@ function runTokiePlugin(name,args,source){
  if(!id||args.length!==2||!["show","enable","disable","remove","preview","run"].includes(action))throw Error("使い方: "+TokieCommands.specs.plugin[0]);
  const row=registry.get(id);
  if(action==="show"){tokieConsole.result(source,row);return true;}
- if(action==="enable"||action==="disable"){if(action==="enable"&&!confirm(row.plugin.name+" を有効にしますか？\n自動実行はされません。\n"+row.plugin.commands.join("\n")))return false;registry.enable(id,action==="enable");tokieConsole.result(source,{id,enabled:action==="enable"});return true;}
- if(action==="remove"){if(!confirm(row.plugin.name+" を登録解除しますか？"))return false;registry.remove(id);tokieConsole.result(source,{id,removed:true});return true;}
+ if(action==="enable"||action==="disable"){if(action==="enable"&&!confirm(row.plugin.name+" を有効にしますか？\n自動実行はされません。\n"+row.plugin.commands.join("\n")))return false;registry.enable(id,action==="enable");if(row.plugin.builtin==="minecraft-ui-importer")minecraftPluginChanged();tokieConsole.result(source,{id,enabled:action==="enable"});return true;}
+ if(action==="remove"){if(!confirm(row.plugin.name+" を登録解除しますか？"))return false;registry.remove(id);if(row.plugin.builtin==="minecraft-ui-importer")minecraftPluginChanged();tokieConsole.result(source,{id,removed:true});return true;}
  if(row.plugin.builtin){if(!row.enabled)throw Error("プラグインを有効にしてください。");if(action!=="run")throw Error("組み込みツールは差分確認に対応していません。");openMinecraftUIImporter();return true;}
  const json=registry.compile(id,tokieCommandItems(),selected,maxTime);
  if(action==="preview"){tokieConsole.result(source,tokiePreviewEdit(json));return true;}
@@ -5475,9 +5532,9 @@ function setupCameraBake(){
  by("cameraBakeApply").onclick=()=>perform(true);
 }
 function openMinecraftUIImporter(){
- const blocked=()=>!!ymDocument||!!presetEdit||nativeBusy||presetBusy||mediaLoading||pauseBusy||recoveryBusy||dragging||!!analysisJob||!!pythonWorker||focusLocked()||layerLocked(layer);
+ const blocked=()=>!minecraftFeatureEnabled("ui")||!!ymDocument||!!presetEdit||nativeBusy||presetBusy||mediaLoading||pauseBusy||recoveryBusy||dragging||!!analysisJob||!!pythonWorker||focusLocked()||layerLocked(layer);
  if(blocked())throw Error("通常の編集可能なプロジェクトで実行してください。");
- TokieMinecraftUI.open({blocked,insert:async file=>{if(blocked())throw Error("編集状態が変わりました。");await addFiles([file],layer,position);}});
+ TokieMinecraftUI.open({blocked,allowed:minecraftFeatureEnabled,insertItem:async(file,kind="item")=>{if(!["item","block"].includes(kind)||blocked()||!minecraftFeatureEnabled(kind))throw Error("対応するMinecraftプラグインを有効にしてください。");if(!initialOrthographic)throw Error("3Dアイテムは新規平行投影プロジェクト専用です。");if(!canPlaceClip(position,5,layer))throw Error("タイムラインに5秒分の空きを確保してください。");const prior=new Set(assets.keys()),track=layer,at=position;await addFiles([file],track,at);const a=[...assets.values()].find(a=>!prior.has(a.id)&&a.kind==="model"&&a.file===file);if(!a)throw Error("3Dモデルを読み込めませんでした。");if(blocked()||!minecraftFeatureEnabled(kind)||layer!==track||position!==at)throw Error("素材パネルには追加済みですが、編集状態が変わりました。");const count=clips.length;insertDockAsset(a.id);if(clips.length<=count)throw Error("素材パネルには追加済みですが、タイムラインに配置できませんでした。");},insert:async file=>{if(file.type==="audio/ogg"&&!minecraftFeatureEnabled("audio"))throw Error("Minecraftプラグイン v0.2.0以上を有効にしてください。");if(blocked())throw Error("編集状態が変わりました。");const count=clips.length;await addFiles([file],layer,position);if(clips.length<=count)throw Error("素材を追加できませんでした。タイムラインの空き・音源形式を確認してください。");},insertParticle:async(sprite,name,definition)=>{if(definition&&!minecraftParticleAllowed({type:"minecraftBillboard",...definition}))throw Error("Minecraftプラグイン v0.4.0以上を有効にしてください。");if(!minecraftFeatureEnabled("particle"))throw Error("Minecraftプラグイン v0.3.0以上を有効にしてください。");if(blocked())throw Error("編集状態が変わりました。");const start=frame(position),length=Math.min(5,maxTime-start);if(length<1/fps)throw Error("タイムラインの終端です。");if(!applyCodeText(JSON.stringify([{addParticles:[{name:name.slice(0,200),start,length,layer,particle:{type:EnvironmentParticles.billboardType,sprite,...definition}}]}]),false))throw Error(by("codeStatus").textContent||"粒子を追加できません。");enter();show();}});
 }
 function setupPluginManager(){
  const d=by("pluginManagerDialog"),list=by("pluginManagerList"),draft=by("pluginManagerDraft"),status=by("pluginManagerStatus"),details=by("pluginManagerDetails"),diff=by("pluginManagerDiff"),file=by("pluginManagerFile"),example=by("pluginManagerExample");
@@ -5506,9 +5563,9 @@ function setupPluginManager(){
  example.onchange=()=>{const p=examples.find(x=>x.id===example.value);if(p&&(!draft.value.trim()||confirm("入力中の定義をサンプルで置き換えますか？"))){readToken++;draft.value=JSON.stringify(p,null,2);msg("サンプルを読み込みました。登録はまだ行っていません。");}example.value="";};
  draft.addEventListener("input",()=>{readToken++;});
  file.onchange=async()=>{const chosen=file.files?.[0],token=++readToken;file.value="";if(!chosen)return;try{if(chosen.size>262144)throw Error("ファイルが大きすぎます。");const raw=await chosen.text();if(!d.open||token!==readToken)return;const p=TokiePlugins.parse(raw,TokieCommands);if(draft.value.trim()&&!confirm("入力中の定義を置き換えますか？"))return;draft.value=JSON.stringify(p,null,2);msg("定義を読み込みました。登録はまだ行っていません。");}catch(e){if(d.open&&token===readToken)msg(String(e.message||e));}};
- by("pluginManagerInstall").onclick=()=>perform(()=>{const p=TokiePlugins.parse(draft.value,TokieCommands),r=reg(),old=r.list().find(x=>x.plugin.id===p.id);if(!confirm((old?"更新":"登録")+"しますか？ 初期状態は無効です。\n"+p.name+" ("+p.version+")\n"+p.commands.join("\n")))return;if(old)r.replace(p);else r.install(p);refresh(p.id);msg(old?"更新しました（無効状態）。":"登録しました（無効状態）。");});
- by("pluginManagerEnable").onclick=()=>perform(()=>{const row=current();if(!row.enabled&&!confirm(row.plugin.name+" を有効にしますか？ 自動実行はしません。\n"+row.plugin.commands.join("\n")))return;reg().enable(row.plugin.id,!row.enabled);refresh(row.plugin.id);msg(row.enabled?"無効化しました。":"有効化しました。");});
- by("pluginManagerRemove").onclick=()=>perform(()=>{const row=current();if(!confirm(row.plugin.name+" を登録解除しますか？"))return;reg().remove(row.plugin.id);refresh();msg("登録解除しました。");});
+ by("pluginManagerInstall").onclick=()=>perform(()=>{const p=TokiePlugins.parse(draft.value,TokieCommands),r=reg(),old=r.list().find(x=>x.plugin.id===p.id);if(!confirm((old?"更新":"登録")+"しますか？ 初期状態は無効です。\n"+p.name+" ("+p.version+")\n"+p.commands.join("\n")))return;if(old)r.replace(p);else r.install(p);if(p.builtin==="minecraft-ui-importer"||old?.plugin.builtin==="minecraft-ui-importer")minecraftPluginChanged();refresh(p.id);msg(old?"更新しました（無効状態）。":"登録しました（無効状態）。");});
+ by("pluginManagerEnable").onclick=()=>perform(()=>{const row=current();if(!row.enabled&&!confirm(row.plugin.name+" を有効にしますか？ 自動実行はしません。\n"+row.plugin.commands.join("\n")))return;reg().enable(row.plugin.id,!row.enabled);if(row.plugin.builtin==="minecraft-ui-importer")minecraftPluginChanged();refresh(row.plugin.id);msg(row.enabled?"無効化しました。":"有効化しました。");});
+ by("pluginManagerRemove").onclick=()=>perform(()=>{const row=current();if(!confirm(row.plugin.name+" を登録解除しますか？"))return;reg().remove(row.plugin.id);if(row.plugin.builtin==="minecraft-ui-importer")minecraftPluginChanged();refresh();msg("登録解除しました。");});
  by("pluginManagerPreview").onclick=()=>perform(()=>{const p=tokiePreviewEdit(compiled());diff.textContent=JSON.stringify(p,null,2);diff.hidden=false;msg("変更予定です。編集は適用していません。");});
  by("pluginManagerRun").onclick=()=>perform(()=>{const row=current();if(row.plugin.builtin){if(!row.enabled)throw Error("プラグインを有効にしてください。");d.close();openMinecraftUIImporter();return;}const json=compiled();tokiePreviewEdit(json);const result=applyCodeText(json,true);if(result){msg("編集を適用しました。");d.close();}else msg(by("codeStatus").textContent||"適用を中止しました。");});
  by("pluginManagerExport").onclick=()=>perform(()=>{const row=current(),raw=reg().serialize(row.plugin.id),url=URL.createObjectURL(new Blob([raw],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download=row.plugin.id+".tkplugin";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);msg("定義ファイルのダウンロードを開始しました。");});
@@ -5538,7 +5595,7 @@ function setupCommandLine(){
 }
 
 /* Frame-snapped keyframes and per-segment easing using existing validation and undo. */
-function keyframeEditable(c){return !!c&&(supportedSpatial(c)||audioItem(c))&&!ymDocument&&groupSelection.size===1&&!layerClipLocked(c)&&c.length>=2/fps;}
+function keyframeEditable(c){return !!c&&(minecraftParticleAllowed(c.particle))&&(supportedSpatial(c)||audioItem(c))&&!ymDocument&&groupSelection.size===1&&!layerClipLocked(c)&&c.length>=2/fps;}
 function decorateKeyframeMarkers(el,c){
  const positions=new Set();
  const keys=c.kind==="light"?c.light.keys:c.kind==="camera"?c.cameraItem.keys:null;
@@ -6285,6 +6342,8 @@ setupSpeechSynthesis();
 setupRenderExport();
 setupCommandLine();
 setupPluginManager();
+syncMinecraftPluginUI();
+window.addEventListener("storage",e=>{if(e.key===TokiePlugins.storageKey||e.key===null)minecraftPluginChanged();});
 setupCameraBake();
 setupCameraFrame();
 setupCameraView();
