@@ -79,3 +79,31 @@ test("V2 concave glyph bevel never expands the outer silhouette",async()=>{
   assert.ok([...g.attributes.normal.array].every(Number.isFinite));
  }finally{g.dispose();}
 });
+
+test("quadratic outline flattening preserves implied on-curve points",()=>{
+ const p=v2.flattenQuadraticRing([{x:0,y:0,on:true},{x:0,y:10,on:false},{x:10,y:10,on:false},{x:10,y:0,on:true}],.1);
+ assert.ok(p.length>6);assert.deepEqual(p[0],{x:0,y:0});
+ assert.ok(p.some(v=>v.x===5&&v.y===10));assert.ok(p.every(v=>Number.isFinite(v.x)&&Number.isFinite(v.y)));
+});
+test("minimal TrueType sfnt decodes a simple glyph and rejects missing characters",()=>{
+ const sizes={head:54,maxp:6,loca:6,glyf:34,hhea:36,hmtx:8,cmap:44},tags=Object.keys(sizes),buffer=new ArrayBuffer(512),v=new DataView(buffer);
+ const offsets={};let pos=12+16*tags.length;v.setUint32(0,0x10000);v.setUint16(4,tags.length);
+ tags.forEach((tag,i)=>{const p=12+i*16;[...tag].forEach((c,j)=>v.setUint8(p+j,c.charCodeAt(0)));v.setUint32(p+8,pos);v.setUint32(p+12,sizes[tag]);offsets[tag]=pos;pos+=sizes[tag];});
+ v.setUint16(offsets.head+18,1000);v.setUint16(offsets.maxp+4,2);v.setUint16(offsets.loca+4,17);v.setUint16(offsets.hhea+34,2);v.setUint16(offsets.hmtx+4,600);
+ let p=offsets.glyf;v.setInt16(p,1);v.setUint16(p+10,3);v.setUint16(p+12,0);for(let i=0;i<4;i++)v.setUint8(p+14+i,1);
+ [0,400,0,-400,0,0,500,0].forEach((x,i)=>v.setInt16(p+18+2*i,x));
+ p=offsets.cmap;v.setUint16(p+2,1);v.setUint16(p+4,3);v.setUint16(p+6,1);v.setUint32(p+8,12);p+=12;v.setUint16(p,4);v.setUint16(p+2,32);v.setUint16(p+6,4);
+ v.setUint16(p+14,65);v.setUint16(p+16,65535);v.setUint16(p+20,65);v.setUint16(p+22,65535);v.setInt16(p+24,-64);v.setInt16(p+26,1);
+ const font=v2.parseTrueType(buffer),glyph=font.glyph(65);
+ assert.equal(glyph.advance,600);assert.equal(glyph.units,1000);
+ assert.deepEqual(glyph.rings[0].map(p=>[p.x,p.y]),[[0,0],[400,0],[400,500],[0,500]]);
+ assert.equal(font.glyph(66),null);
+ assert.throws(()=>v2.parseTrueType(new ArrayBuffer(8)));
+});
+test("bevel normals remain normalized and caps stay planar",async()=>{
+ const T=await three(),g=v2.solidGeometry(T,[{outer:rect(-10,-10,10,10),holes:[]}],16,{bevelEnabled:true,bevelSize:2,bevelThickness:2,bevelSegments:6});
+ try{const n=g.attributes.normal,p=g.attributes.position;let tilted=0;
+ for(let i=0;i<n.count;i++){const x=n.getX(i),y=n.getY(i),z=n.getZ(i);assert.ok(Math.abs(Math.hypot(x,y,z)-1)<1e-5);if(i<g.groups[0].count)assert.equal(z,Math.sign(p.getZ(i)));else if(Math.abs(z)>.05&&Math.abs(z)<.95)tilted++;}
+ assert.ok(tilted>0);
+ }finally{g.dispose();}
+});

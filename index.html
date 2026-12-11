@@ -335,7 +335,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/renderer/scene.js?rev=0.36.1-pbrtext2"></script>
 <script src="engine/renderer/lighting.js?rev=shadow1"></script>
 <script src="engine/tokie-3d-text.js?rev=0.36.1-pbrtext-inset1"></script>
-<script src="engine/tokie-caption3d-v2.js?rev=2"></script>
+<script src="engine/tokie-caption3d-v2.js?rev=3"></script>
 <script src="engine/tokie-model-preview.js?rev=0.36.1-caption3dv2-1"></script>
 <script src="engine/tokie-modeling.js?rev=0.36.1-timeline-glb"></script>
 <script src="engine/tokie-camera.js?rev=0.36.1"></script>
@@ -1164,8 +1164,8 @@ function updateFontSample(){
 async function registerFace(name,variant,buffer,source){
  const [weight,style]=variant.split(" "),alias="WorkspaceFont_"+(++fontSerial);
  const face=new FontFace(alias,buffer,{weight,style});await face.load();document.fonts.add(face);
- const key=fontKey(name,variant),previous=fontRegistry.get(key);if(previous)document.fonts.delete(previous.face);
- fontRegistry.set(key,{name,variant,alias,face,source});fontProbeCache.clear();
+ const key=fontKey(name,variant),previous=fontRegistry.get(key);if(previous){document.fonts.delete(previous.face);window.TokieCaption3DV2?.unregisterFont(previous.alias);}
+ fontRegistry.set(key,{name,variant,alias,face,source});window.TokieCaption3DV2?.registerFont(alias,buffer);fontProbeCache.clear();
 }
 function styleOfLocal(f){
  const s=String(f.style||"")+" "+String(f.fullName||"");const bold=/bold|semibold|demi|black|heavy|太字/i.test(s),italic=/italic|oblique|斜体/i.test(s);return (bold?"700":"400")+" "+(italic?"italic":"normal");
@@ -1995,6 +1995,7 @@ function drawModels(active,order){
   const q=props(c),p=materialRenderSettings(c),g=spatialGroupLook(c),text=String(c.text),[ax,ay]=anchor(q.basePoint),size=evaluated(c,"fontSize");
   if(q.wrap||q.underline||q.strike||q.letterSpacing!==0||!text.trim()||text.length>600||/[\r\n\t]/.test(text)||(!caption3DV2Enabled()&&!fontState(q).good)||document.fonts?.status==="loading")continue;
   const spec={text,size,lineHeight:q.lineHeight/100,stroke:q.strokeWidth,strokeColor:q.strokeColor,font:(q.italic?"italic ":"normal ")+(q.bold?"700 ":"400 ")+size+"px "+fontFamily(q),anchor:[ax,ay]};
+  if(caption3DV2Enabled()){const exact=fontRegistry.get(fontKey(q.font,variantOf(q)));if(exact)spec.vectorFont=exact.alias;}
   const geometry={extrusionDepth:p.extrusionDepth,bevelEnabled:p.bevelEnabled,bevelSize:p.bevelSize,bevelThickness:p.bevelThickness,bevelSegments:p.bevelSegments,outline1Width:p.outline1Width,outline2Width:p.outline2Width,outline3Width:p.outline3Width,outline4Width:p.outline4Width};
   const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
   const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem(),exposure=p.receiveLight?planeExposure(c):[];
