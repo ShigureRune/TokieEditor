@@ -398,6 +398,12 @@ function caption3DGeometry(T,loops,width,height,rasterScale,spec,geometryOptions
 }
 async function loadCaption3D(spec,geometryOptions,pbr){
  if(!spec||typeof spec.text!=="string"||!spec.text.trim()||spec.text.length>600||/[\r\n\t]/.test(spec.text))return null;
+ // V2 is opt-in while its solid geometry and real timeline rendering are validated.
+ if(root.TokieCaption3DV2&&new URLSearchParams(root.location?.search||"").get("caption3dv2")==="1"){
+  const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");if(!ctx)return null;
+  ctx.font=spec.font;const layout=captionPlaneLayout(ctx.measureText(spec.text),spec.size,spec.lineHeight,4);if(!layout)return null;
+  return root.TokieCaption3DV2.load(await import("three"),spec,geometryOptions,layout,root.Tokie3DText);
+ }
  const source=document.createElement("canvas"),ctx=source.getContext("2d");if(!ctx)return null;
  ctx.font=spec.font;const outlineMax=Math.max(spec.stroke,...[1,2,3,4].map(i=>pbr["outline"+i+"Width"]||0)),effectPad=Math.max(pbr.outerGlowBlur||0,pbr.shadowBlur||0)+Math.max(Math.abs(pbr.shadowOffsetX||0),Math.abs(pbr.shadowOffsetY||0)),layout=captionPlaneLayout(ctx.measureText(spec.text),spec.size,spec.lineHeight,Math.max(32,outlineMax,2*(effectPad+2)));if(!layout)return null;
  const rasterScale=Math.max(1,Math.min(3,4096/Math.max(layout.width,layout.height),Math.sqrt(3_500_000/(layout.width*layout.height))));
