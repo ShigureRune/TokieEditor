@@ -173,8 +173,10 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                             jp.updateGeometry({...opts,bevelSize:32,bevelThickness:32,bevelSegments:12});
                             const data=jp.model.geometry.userData,report=data.bevelRegions.map((r,i)=>({...r,...data.bevelDiagnostics[i]}));
                             const total=report.reduce((n,r)=>n+r.area,0),coverage=report.filter(r=>r.width>.25).reduce((n,r)=>n+r.area,0)/total;
+                            const curtain=await TokieModelPreview.loadCaption3D({...spec,text:'幕',size:256,font:'700 256px "Noto Sans CJK JP", sans-serif'},{...opts,bevelSize:3,bevelThickness:2},p);
+                            let curtainReport;try{const d=curtain.model.geometry.userData;curtainReport=d.bevelRegions.map((r,i)=>({...r,...d.bevelDiagnostics[i]}));}finally{curtain.dispose();}
                             const significant=report.filter(r=>r.area>=total*.05);
-                            return {version,holes,small,large,depth,sameGeometry,report,coverage,significantMin:Math.min(...significant.map(r=>r.width)),japaneseBevel:Math.max(...report.map(r=>r.width)),japaneseDepth:Math.max(...report.map(r=>r.depth)),japaneseHasBevel:jp.model.geometry.groups.some(r=>r.materialIndex===2)};
+                            return {version,holes,small,large,depth,sameGeometry,report,curtainReport,coverage,significantMin:Math.min(...significant.map(r=>r.width)),japaneseBevel:Math.max(...report.map(r=>r.width)),japaneseDepth:Math.max(...report.map(r=>r.depth)),japaneseHasBevel:jp.model.geometry.groups.some(r=>r.materialIndex===2)};
                         }finally{jp.dispose();}
                     }finally{loaded.dispose();renderer.dispose();}
                 }""")
@@ -190,6 +192,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 self.assertGreater(result["japaneseBevel"],.25,result)
                 self.assertGreaterEqual(result["coverage"],.85,result)
                 self.assertGreater(result["significantMin"],.25,result)
+                self.assertGreater(sum(r["edgeCoverage"]*r["perimeter"] for r in result["curtainReport"])/sum(r["perimeter"] for r in result["curtainReport"]),.5,result)
                 self.assertAlmostEqual(result["japaneseDepth"],7.84)
             finally:chromium.close()
 

@@ -21,8 +21,8 @@ function insetRing(ring,width,T){
 // Estimate a local inset budget by ray-casting along each vertex's inward
 // miter against nonincident edges. The final swept-boundary and cap checks
 // remain authoritative. Bound quadratic work for complex captions.
-function localInsetWidths(rings,requested,T){
- const count=rings.reduce((n,r)=>n+r.length,0);if(count>360)return null;
+function localInsetWidths(rings,requested,T,limit=360){
+ const count=rings.reduce((n,r)=>n+r.length,0);if(count>limit)return null;
  const edges=rings.flatMap((r,ri)=>r.map((a,i)=>({a,b:r[(i+1)%r.length],ri,i,j:(i+1)%r.length})));
  return rings.map((r,ri)=>{
   const unit=insetRing(r,1,T);
@@ -40,6 +40,34 @@ function localInsetWidths(rings,requested,T){
    return budget;
   });
  });
+}
+// A short edge can collapse even if the nearest nonincident edge is far
+// away. Limit the closing component of each endpoint's displacement, not
+// the whole connected region. The swept-boundary validator still decides.
+function edgeLimitedInsets(rings,requested,T){
+ const budgets=localInsetWidths(rings,requested,T,900);if(!budgets)return null;
+ const directions=rings.map(r=>insetRing(r,1,T).map((q,i)=>({x:q.x-r[i].x,y:q.y-r[i].y})));
+ const widths=budgets.map(r=>r.map(w=>Math.max(0,w)));
+ for(let ri=0;ri<rings.length;ri++){
+  const ring=rings[ri],d=directions[ri],w=widths[ri];
+  for(let i=0;i<ring.length;i++){
+   const j=(i+1)%ring.length,ex=ring[j].x-ring[i].x,ey=ring[j].y-ring[i].y,len=Math.hypot(ex,ey);
+   if(len<1e-9)return null;
+   const a=(d[i].x*ex+d[i].y*ey)/len,b=-(d[j].x*ex+d[j].y*ey)/len;
+   if(a>1e-9)w[i]=Math.min(w[i],len*.42/a);
+   if(b>1e-9)w[j]=Math.min(w[j],len*.42/b);
+  }
+ }
+ return {directions,widths};
+}
+function widthStats(rings,widths){
+ let perimeter=0,sum=0,covered=0;
+ for(let ri=0;ri<rings.length;ri++)for(let i=0;i<rings[ri].length;i++){
+  const j=(i+1)%rings[ri].length,a=rings[ri][i],b=rings[ri][j],len=Math.hypot(b.x-a.x,b.y-a.y),u=widths[ri][i],v=widths[ri][j],lo=Math.min(u,v),hi=Math.max(u,v);
+  perimeter+=len;sum+=len*(u+v)/2;
+  covered+=len*(lo>=.25?1:hi<=.25?0:(hi-.25)/(hi-lo));
+ }
+ return {perimeter,meanWidth:perimeter?sum/perimeter:0,edgeCoverage:perimeter?covered/perimeter:0};
 }
 const cross=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
 // Check that non-neighbour boundary edges cannot cross during the offset.
@@ -266,7 +294,7 @@ function solidGeometry(T,regions,depth,options={}){
   let faces=capFaces(rings);
   if(!faces&&rings!==original){rings=original;faces=capFaces(rings);}
   if(!faces)throw Error("3D字幕V2: 面の三角形分割に失敗");
-  let width=0,maxWidth=0,thickness=0,inner=rings;
+  let width=0,maxWidth=0,thickness=0,inner=rings,selectedWidths=null,edgeLimited=false;
   if(requested>0&&requestedDepth>0){
    function fitCandidate(candidate){
     if(!candidate.every((r,i)=>signedArea(r)*signedArea(rings[i])>0))return null;
@@ -300,15 +328,33 @@ function solidGeometry(T,regions,depth,options={}){
        if(Math.min(...values)<.01||Math.max(...values)<=lower+.02)continue;
        const candidate=rings.map((r,ri)=>r.map((p,i)=>new T.Vector2(p.x+(directions[ri][i].x-p.x)*widths[ri][i],p.y+(directions[ri][i].y-p.y)*widths[ri][i])));
        const fitted=fitCandidate(candidate);
-       if(fitted){width=Math.min(...values);maxWidth=Math.max(...values);thickness=requestedDepth;inner=fitted.rings;faces=fitted.faces;break;}
+       if(fitted){width=Math.min(...values);maxWidth=Math.max(...values);thickness=requestedDepth;inner=fitted.rings;faces=fitted.faces;selectedWidths=widths;break;}
       }
      }
     }
    }
   }
+  // Only use this more expensive fallback when the old solver produces a
+  // practically invisible bevel. Keep the existing solution if no gain.
+  if(requested>=1&&requestedDepth>0&&maxWidth<Math.min(1,requested*.5)){
+   const local=edgeLimitedInsets(rings,requested,T);
+   if(local){
+    const previous=widthStats(rings,selectedWidths||rings.map(r=>r.map(()=>width)));
+    for(const factor of [1,.75,.5,.25,.125,.0625,.03125,.015625]){
+     const widths=local.widths.map(r=>r.map(w=>w*factor)),values=widths.flat(),hi=Math.max(...values),lo=Math.min(...values);
+     const stats=widthStats(rings,widths);
+     if(hi<=maxWidth+.05||stats.meanWidth<=previous.meanWidth+.05||stats.edgeCoverage<previous.edgeCoverage)continue;
+     const candidate=rings.map((r,ri)=>r.map((p,i)=>new T.Vector2(p.x+local.directions[ri][i].x*widths[ri][i],p.y+local.directions[ri][i].y*widths[ri][i])));
+     if(!candidate.every((r,i)=>signedArea(r)*signedArea(rings[i])>0)||!boundariesSafe(rings,candidate))continue;
+     const fitted=capFaces(candidate);if(!fitted)continue;
+     width=lo;maxWidth=hi;thickness=requestedDepth;inner=candidate;faces=fitted;selectedWidths=widths;edgeLimited=true;break;
+    }
+   }
+  }
+  const stats=widthStats(rings,selectedWidths||rings.map(r=>r.map(()=>width)));
   report.push({width,depth:thickness,...(maxWidth>width+.001?{maxWidth}:{})});
   const vertices=rings.reduce((n,r)=>n+r.length,0),removed=original.reduce((n,r)=>n+r.length,0)-vertices;
-  diagnostics.push({area:rings.reduce((n,r)=>n+signedArea(r),0),vertices,removed,localEligible:vertices<=360,reason:requested===0||requestedDepth===0?"disabled":width===0?"no-safe-inset":maxWidth<requested-.01?vertices>360?"vertex-limit":"boundary-limit":width<requested-.01?"local-limit":"full"});
+  diagnostics.push({area:rings.reduce((n,r)=>n+signedArea(r),0),vertices,removed,...stats,edgeLimited,localEligible:vertices<=900,reason:requested===0||requestedDepth===0?"disabled":maxWidth===0?"no-safe-inset":edgeLimited?"edge-local":maxWidth<requested-.01?vertices>360?"vertex-limit":"boundary-limit":width<requested-.01?"local-limit":"full"});
   const capPoints=inner.flat(),capArea=inner.reduce((sum,r)=>sum+signedArea(r),0);
   let actual=0;
   for(const face of faces){
@@ -322,7 +368,7 @@ function solidGeometry(T,regions,depth,options={}){
   for(let r=0;r<rings.length;r++){
    const ring=rings[r];
    bridge(walls,ring,ring,-z+thickness,z-thickness);
-   if(!width)continue;
+   if(!maxWidth)continue;
    // Match the same vertex correspondence on every intermediate ring.
    let prev=ring,prevZ=z-thickness;
    for(let step=1;step<=segments;step++){

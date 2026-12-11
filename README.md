@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.36.4 — Micro-edge Cleanup & Bevel Diagnostics**
+**v0.36.5 — Local Edge Budget for Caption Bevel**
 
 時間を描き、映像を創る。
 
@@ -106,6 +106,11 @@ Chromium画素とMP4出力の回帰テスト: Playwright、Chromium、FFmpeg、P
 ## v0.35.0: Persistent Local Media Cache
 
 .tkie saves stable references to images, videos, audio, PSDs, and GLB assets. Their file data stays in the local IndexedDB media cache and automatically reconnects when reopened in the same browser storage. Old projects can be relinked once to populate the cache. The .tkie file does not embed media; another browser, device, Web/EXE origin, or cleared site data still requires relinking. Fonts remain separate.
+
+## v0.36.5: Local Edge Budget for Caption Bevel
+
+- 見えにくいベベルに対して短辺の縮退を頂点単位で制限するフォールバックを追加。境界・キャップ分割の検査を維持。
+- 領域別の辺長加重幅・面取り輪郭割合を測定し、単独の「幕」を高解像度で検証。
 
 ## v0.36.4: Micro-edge Cleanup & Bevel Diagnostics
 
