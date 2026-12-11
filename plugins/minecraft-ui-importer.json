@@ -2,8 +2,8 @@
   "schema": "tokie-plugin/1",
   "id": "minecraft-ui-importer",
   "name": "Minecraft UI / Audio / Particle / Item / Block / Entity Importer",
-  "version": "0.10.0",
-  "description": "ローカルJARのGUI・音源・3D粒子・アイテム・6面PNGブロック・3Dエンティティ・純正グリント。",
+  "version": "0.11.0",
+  "description": "ローカルJARのGUI・音源・3D粒子・アイテム・6面PNGブロック・3Dエンティティ・純正グリント。 エンティティ部位ポーズ編集。",
   "commands": [],
   "builtin": "minecraft-ui-importer"
 }

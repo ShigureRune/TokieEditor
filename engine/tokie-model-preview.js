@@ -16,6 +16,47 @@ function validate(buffer){
  while(offset<buffer.byteLength){if(offset+8>buffer.byteLength)throw Error("GLBチャンクが不正です。");const size=v.getUint32(offset,true);if(size%4||offset+8+size>buffer.byteLength)throw Error("GLBチャンク長が不正です。");offset+=8+size;}
  return j;
 }
+// Named entity joints are identified by the original glTF node index, not
+// loader-renamed display names. Rotations are offsets in each joint's local XYZ axes.
+function entityPartsFromDoc(j){
+ if(j?.asset?.generator!=="Tokie Entity Cuboids")return [];
+ const nodes=j.nodes;
+ if(!Array.isArray(nodes)||!nodes.length||nodes.length>64)return [];
+ const names=new Set(),parts=[];
+ for(let i=0;i<nodes.length;i++){
+  const name=nodes[i]?.name;
+  if(typeof name!=="string"||! /^[a-zA-Z0-9_-]{1,64}$/.test(name)||names.has(name))return [];
+  names.add(name);parts.push({name,index:i});
+ }
+ return parts;
+}
+function entityParts(buffer){return entityPartsFromDoc(validate(buffer)).map(p=>p.name);}
+function normalizeEntityPose(value){
+ if(!Array.isArray(value)||value.length>64)throw Error("部位ポーズは最大64部位です。");
+ const names=new Set();
+ return value.map(p=>{
+  if(!p||typeof p!=="object"||Array.isArray(p)||Object.keys(p).length!==2||typeof p.part!=="string"||! /^[a-zA-Z0-9_-]{1,64}$/.test(p.part)||names.has(p.part)||!Array.isArray(p.rotation)||p.rotation.length!==3||!p.rotation.every(v=>Number.isFinite(v)&&v>=-180&&v<=180))throw Error("エンティティ部位の回転が不正です。");
+  names.add(p.part);return {part:p.part,rotation:[...p.rotation]};
+ }).sort((a,b)=>a.part.localeCompare(b.part,"en"));
+}
+function entityJoints(doc,associations,model){
+ const parts=entityPartsFromDoc(doc),indices=new Map(parts.map(p=>[p.index,p.name])),joints=new Map();
+ if(!parts.length)return joints;
+ model.traverse(obj=>{
+  const name=indices.get(associations?.get(obj)?.nodes);
+  if(name!==undefined&&!joints.has(name))joints.set(name,{object:obj,rest:obj.quaternion.clone()});
+ });
+ return joints;
+}
+function applyEntityPose(joints,value,T){
+ if(!joints?.size)return;
+ const angles=new Map(normalizeEntityPose(value??[]).map(p=>[p.part,p.rotation]));
+ const euler=new T.Euler(0,0,0,"XYZ"),delta=new T.Quaternion();
+ for(const [name,{object,rest}] of joints){
+  object.quaternion.copy(rest);
+  const r=angles.get(name);if(r){euler.set(...r.map(v=>v*Math.PI/180),"XYZ");object.quaternion.multiply(delta.setFromEuler(euler));}
+ }
+}
 function disposeModels(objects){
  const geometries=new Set(),materials=new Set(),textures=new Set(),skeletons=new Set();
  for(const obj of objects)obj?.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.skeleton)skeletons.add(o.skeleton);for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m){materials.add(m);for(const t of Object.values(m))if(t?.isTexture)textures.add(t);}});
@@ -34,7 +75,7 @@ function modelFit(min,max,extent=2){
 }
 async function loadModel(f){
  if(!f||!/\.glb$/i.test(f.name)||!Number.isFinite(f.size)||f.size>LIMIT||f.size<20)throw Error("32MiB以下の.glbを選んでください。");
- const bytes=await f.arrayBuffer();validate(bytes);
+ const bytes=await f.arrayBuffer(),doc=validate(bytes);
  const [T,{GLTFLoader}]=await Promise.all([import("three"),import("three/addons/loaders/GLTFLoader.js")]);
  const manager=new T.LoadingManager();
  manager.setURLModifier(u=>{if(!/^(data:|blob:)/i.test(u))throw Error("外部リソースの読み込みを拒否しました。");return u;});
@@ -48,7 +89,7 @@ async function loadModel(f){
   const box=new T.Box3().setFromObject(loaded.scene);
   if(box.isEmpty())throw Error("モデルのサイズが不正です。");
   const min=box.min.toArray(),max=box.max.toArray();modelFit(min,max);
-  return {T,model:loaded.scene,min,max,dispose};
+  return {T,model:loaded.scene,min,max,dispose,entityJoints:entityJoints(doc,loaded.parser?.associations,loaded.scene)};
  }catch(e){dispose();throw e;}
 }
 // Inventory retains the source File, not a live WebGL scene or a rasterized preview.
@@ -315,7 +356,7 @@ function timelineRenderer({host,onChange,onError}){
    try{
     const v=timelinePose(row.pose,width,height,row.rig),lights=row.lights||[];
     const shadow=root.TokieRendererLighting.strongestShadow(row.pbr?(row.pbr.receiveLight?row.exposure||[]:[]):lights);
-    const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadow,width,height]),key=JSON.stringify([v,lights,!!row.hasTimelineLights,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope]);
+    const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadow,width,height]),key=JSON.stringify([v,lights,!!row.hasTimelineLights,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope,row.entityPose??null]);
     if(!renderer){
      scene=root.TokieRendererScene.create(n.loaded.T);
      renderer=root.TokieRendererCore.create(n.loaded.T,invalidateSurface);
@@ -326,6 +367,7 @@ function timelineRenderer({host,onChange,onError}){
     }
     const {pivot}=n;
     pivot.position.set(...v.position);pivot.rotation.set(...v.rotation,"ZYX");pivot.scale.setScalar(v.scale);
+    if(n.loaded.entityJoints?.size){const poseKey=JSON.stringify(row.entityPose??[]);if(n.entityPoseKey!==poseKey){applyEntityPose(n.loaded.entityJoints,row.entityPose,n.loaded.T);n.entityPoseKey=poseKey;}}
     if(n.loaded.emitter){
      const e=row.emitter,sourceOpacity=e.opacity||0;
      const beam=e.beam||{},sourceVisible=!!e.visible&&beam.cameraFacing!==false;
@@ -436,5 +478,5 @@ function timelineRenderer({host,onChange,onError}){
  }
  return {draw,clear,settle};
 }
-const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,canvasPlaneReady,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={validate,entityParts,normalizeEntityPose,entityJoints,applyEntityPose,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,canvasPlaneReady,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);
