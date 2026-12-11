@@ -336,8 +336,8 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/renderer/lighting.js?rev=caption-light2"></script>
 <script src="engine/tokie-3d-text.js?rev=0.37.1-pbrtext-inset1"></script>
 <script src="engine/tokie-caption3d-centerline.js?rev=0.37.1"></script>
-<script src="engine/tokie-caption3d-v2.js?rev=16-adaptive-v3"></script>
-<script src="engine/tokie-model-preview.js?rev=0.37.1-adaptive-bevel3"></script>
+<script src="engine/tokie-caption3d-v2.js?rev=17-default-v3"></script>
+<script src="engine/tokie-model-preview.js?rev=0.37.1-default-v3"></script>
 <script src="engine/tokie-modeling.js?rev=0.37.1-timeline-glb"></script>
 <script src="engine/tokie-camera.js?rev=0.37.1"></script>
 <script src="engine/tokie-lights.js"></script>
@@ -1975,7 +1975,7 @@ function shadowParticipation(c){
  const p=materialRenderSettings(c);
  return {shadowCaster:p?.castShadow!==false,shadowScope:objectLightRows.filter(row=>TokieLightRender.shadowSpec(row)&&TokieLightRender.affectsRow(row,c.id,c.layer)).map(row=>row.id)};
 }
-function caption3DV2Enabled(){return TokieModelPreview.caption3DVersion()==="v2";}
+function caption3DV2Enabled(){return TokieModelPreview.caption3DVersion()!=="v1";}
 function drawModels(active,order){
  const list=active.filter(c=>c.kind==="model"&&!readLayerSettings(c.layer).hidden&&assets.get(c.asset)?.file&&assets.get(c.asset)?.url);
  // Bound memory/CPU during the experimental renderer. Highest layers take priority.
@@ -2087,7 +2087,7 @@ function showFrame(){
      const zero=report?.filter(r=>(r.maxWidth??r.width)===0).length||0,removed=report?.reduce((n,r)=>n+(r.removed||0),0)||0,limited=report?.filter(r=>r.reason==="vertex-limit").length||0;
      by("materialBevelStatus").textContent=!p.bevelEnabled||!p.bevelSize||!p.bevelThickness?"面取り: 無効（幅・深さの両方を0より大きく設定）":!report?.length?"面取り実測: 立体メッシュ未表示": "面取り実測: 幅 "+range("width")+"px / 深さ "+range("depth")+"px（設定 "+f(p.bevelSize)+" / "+f(p.bevelThickness)+"px）。"+(report.some(r=>r.width<p.bevelSize-.01)?"輪郭保護により幅を制限。":"")+(p.bevelThickness>p.extrusionDepth*.49?"押し出し厚により深さを制限。":"")+(zero?"面取り不可の領域 "+zero+"/"+report.length+"。":"")+(removed?" 微小頂点整理 "+removed+"個。":"")+(limited?" 頂点上限で均一幅 "+limited+"領域。":"")+(report.some(r=>r.edgeLimited)?" 局所短辺保護 "+report.filter(r=>r.edgeLimited).length+"領域。":"")+(report.some(r=>r.distanceBevel)?" 距離場ベベル "+report.filter(r=>r.distanceBevel).length+"領域（幅は面積換算の目安）。":"")+(report.some(r=>r.centerlineBevel)?" V3中心線 "+report.filter(r=>r.centerlineBevel).length+"領域（幅は概算）。 前面三角形 "+report.filter(r=>r.centerlineBevel).reduce((n,r)=>n+(r.triangles||0),0)+"枚。":"")+(report.some(r=>r.centerlineFailure)?" V2への退避 "+report.filter(r=>r.centerlineFailure).length+"領域。":"")+(report[0]?.source?" 輪郭: "+report[0].source+"。":"")+(Number.isFinite(report[0]?.outlineIoU)?" 元文字一致率 "+(report[0].outlineIoU*100).toFixed(1)+"%（再試行 "+report[0].outlineAttempts+"）。":"");
      const q=props(c),font=fontState(q),reason=!window.TokieCaption3DV2?"V2エンジン読み込み失敗。再読み込みしてください。":q.wrap||q.underline||q.strike||q.letterSpacing!==0||/[\r\n\t]/.test(String(c.text))?"単行・折り返しなし・下線なし・取り消し線なし・文字間隔0にしてください。":Object.keys(c.workspaceEffects||{}).length?"字幕エフェクトは未対応。":document.fonts?.status==="loading"?"フォント読み込み中。":String(c.text).length>600?"字幕は600文字以内にしてください。":!String(c.text).trim()?"空の字幕です。":"メッシュ読み込み中、同時表示上限（4個）、または描画に失敗。";
-     by("materialStatus").textContent=rendered?"V2: 立体メッシュ描画中（厚み "+materialRenderSettings(c).extrusionDepth+"px）。"+(new URLSearchParams(location.search).get("caption3dsolid")==="1"?"白・灰色の形状検証表示。":"PBR材質表示。")+(!font.good?" 代替フォント使用。":""):"V2: 現在は平面表示。"+reason;
+     by("materialStatus").textContent=rendered?TokieModelPreview.caption3DVersion().toUpperCase()+": 立体メッシュ描画中（厚み "+materialRenderSettings(c).extrusionDepth+"px）。"+(new URLSearchParams(location.search).get("caption3dsolid")==="1"?"白・灰色の形状検証表示。":"PBR材質表示。")+(!font.good?" 代替フォント使用。":""):TokieModelPreview.caption3DVersion().toUpperCase()+": 現在は平面表示。"+reason;
     }
    }else delete el.dataset.caption3dState;
   }
@@ -5838,10 +5838,10 @@ function setupOfflineFrames(){
    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
    if(document.fonts)await document.fonts.ready;
    if(caption3DV2Enabled()){
-    // Never silently export a flat substitute when V2 was explicitly requested.
+    // Never silently export a flat substitute when a solid caption engine is selected.
     const active3D=clips.filter(c=>c.kind==="text"&&c.ymType!=="VoiceItem"&&at>=c.start&&at<c.start+c.length&&props(c).visible&&!readLayerSettings(c.layer).hidden&&materialRenderSettings(c)?.text3D&&String(c.text).trim());
     const missing=active3D.filter(c=>textNodes.get(c.id)?.dataset.caption3dState!=="v2-mesh");
-    if(missing.length)throw Error("V2字幕を立体描画できません: "+missing.map(c=>c.id).join(", "));
+    if(missing.length)throw Error(TokieModelPreview.caption3DVersion().toUpperCase()+"字幕を立体描画できません: "+missing.map(c=>c.id).join(", "));
    }
   }finally{busy=false;}
  }

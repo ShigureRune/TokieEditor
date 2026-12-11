@@ -67,7 +67,7 @@ def local_static(path):
         return p
     return None
 
-def capture(doc, paths, project, directory, ag_psd=None, executable=None, caption3d="v2"):
+def capture(doc, paths, project, directory, ag_psd=None, executable=None, caption3d="v3"):
     from playwright.sync_api import sync_playwright
     url=render_url(caption3d)
     w,h,rate,duration,_,_=project
@@ -119,11 +119,11 @@ def capture(doc, paths, project, directory, ag_psd=None, executable=None, captio
         finally:browser.close()
     return out
 
-def render_url(caption3d="v2"):
-    if caption3d not in ("v1","v2"):raise ValueError("invalid caption engine")
-    return ORIGIN+"/?offlineRender=1"+("&caption3dv2=1" if caption3d=="v2" else "&caption3dv2=0")
+def render_url(caption3d="v3"):
+    if caption3d not in ("v1","v2","v3"):raise ValueError("invalid caption engine")
+    return ORIGIN+"/?offlineRender=1"+{"v1":"&caption3dv2=0","v2":"&caption3dv2=1&caption3dv3=0","v3":"&caption3dv3=1"}[caption3d]
 
-def render(doc,media,output,fps=None,ag_psd=None,executable=None,quality="standard",start=None,end=None,caption3d="v2"):
+def render(doc,media,output,fps=None,ag_psd=None,executable=None,quality="standard",start=None,end=None,caption3d="v3"):
     render_url(caption3d)
     output=output.resolve()
     if output.exists() or output.suffix.lower() not in (".mp4",".webm"):raise ValueError("choose a new MP4/WebM output")
@@ -152,7 +152,7 @@ def main():
     p.add_argument("--fps",type=float)
     p.add_argument("--ag-psd",type=Path,help="local ag-psd 30.2.0 dist/bundle.js")
     p.add_argument("--chromium",type=Path,help="optional installed Chromium executable")
-    p.add_argument("--caption3d",choices=("v1","v2"),default="v2",help="3D caption engine (V1 is legacy diagnostics only)")
+    p.add_argument("--caption3d",choices=("v1","v2","v3"),default="v3",help="3D caption engine (V3 default; V1/V2 diagnostics)")
     add_cli_options(p)
     a=p.parse_args()
     try:

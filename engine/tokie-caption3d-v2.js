@@ -544,7 +544,7 @@ function solidGeometry(T,regions,depth,options={}){
  g.setAttribute("position",new T.BufferAttribute(positions,3));g.addGroup(0,caps.length/3,0);g.addGroup(caps.length/3,walls.length/3,1);
  if(bevels.length)g.addGroup((caps.length+walls.length)/3,bevels.length/3,2);
  g.computeVertexNormals();if(bevels.length)smoothNormals(g);g.computeBoundingBox();g.computeBoundingSphere();
- g.userData.caption3DVersion=2;g.userData.extrusionDepth=depth;g.userData.bevelRegions=report;g.userData.bevelDiagnostics=diagnostics;
+ g.userData.caption3DVersion=options.centerlineBevel===true?3:2;g.userData.extrusionDepth=depth;g.userData.bevelRegions=report;g.userData.bevelDiagnostics=diagnostics;
  return g;
 }
 // Bounded RDP simplification in mask pixels. Keep a stable source outline
@@ -783,7 +783,7 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
  ctx.font=spec.font;ctx.textAlign="center";ctx.textBaseline="alphabetic";ctx.fillStyle="#fff";ctx.fillText(spec.text,layout.x,layout.y);
  let regions=null,source="",geometry=null,reference=null;const attempts=[];
  const key=o=>JSON.stringify([o.extrusionDepth,!!o.bevelEnabled,o.bevelSize,o.bevelThickness,o.bevelSegments]);
- const experimental=options.centerlineBevel===true||new URLSearchParams(root.location?.search||"").get("caption3dv3")==="1";
+ const experimental=options.centerlineBevel??(new URLSearchParams(root.location?.search||"").get("caption3dv3")!=="0");
  const make=o=>{
   const g=solidGeometry(T,regions,o.extrusionDepth,{...o,distanceBevel:true,centerlineBevel:experimental});
   try{

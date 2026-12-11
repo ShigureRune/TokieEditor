@@ -290,3 +290,10 @@ test("shadow receivers are isolated while other geometry remains available as ca
  const scene=fs.readFileSync(path.join(__dirname,"../engine/renderer/scene.js"),"utf8");
  for(const marker of ["row.shadowScope?.includes(shadowId)","colorWrite:false,depthWrite:false","mesh.material=material","material.dispose()"])assert.ok(scene.includes(marker),marker);
 });
+
+test("V3 is the default 3D caption engine; legacy selection is explicit",()=>{
+ const {caption3DVersion}=require("../engine/tokie-model-preview.js");
+ for(const query of ["","?caption3dv3=1","?caption3dv2=1","?offlineRender=1"])assert.equal(caption3DVersion(query),"v3");
+ assert.equal(caption3DVersion("?caption3dv3=0"),"v2");
+ assert.equal(caption3DVersion("?caption3dv2=0"),"v1");
+});
