@@ -520,6 +520,102 @@ function independentFlatRegions(regions){
  }
  return ok;
 }
+// Phase 3: adaptive sampling of the common outline, with a local curvature
+// estimate in inverse project pixels. Source vertices are never relocated.
+// Curvature is measured over an arc-length neighborhood to suppress raster
+// stair-step noise; the original samples still define the chord error.
+function adaptiveFlatCurve(ring,limit=.65){
+ const n=ring.length,empty={ring,edges:[],maxError:0,protectedCount:0};
+ if(n<8||n>1200||!Number.isFinite(limit)||limit<=0)return empty;
+ const lengths=ring.map((p,i)=>Math.hypot(p.x-ring[(i+1)%n].x,p.y-ring[(i+1)%n].y));
+ const perimeter=lengths.reduce((s,v)=>s+v,0),probe=Math.min(3,perimeter/16);
+ if(probe<.2)return empty;
+ const anchors=new Set([0]),closed=[...ring,ring[0]];
+ for(const axis of ["x","y"]){
+  let lo=0,hi=0;for(let i=1;i<n;i++){if(ring[i][axis]<ring[lo][axis])lo=i;if(ring[i][axis]>ring[hi][axis])hi=i;}
+  anchors.add(lo);anchors.add(hi);
+ }
+ function sample(i,dir){
+  let left=probe,j=i;
+  for(let k=0;k<n-1;k++){
+   const next=(j+dir+n)%n,a=ring[j],b=ring[next],l=lengths[dir>0?j:next];
+   if(l>0&&left<=l){const t=left/l;return {x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t};}
+   left-=l;j=next;
+  }return ring[j];
+ }
+ function angle(a,b,c){
+  const u=b.x-a.x,v=b.y-a.y,w=c.x-b.x,h=c.y-b.y;
+  return Math.atan2(u*h-v*w,u*w+v*h);
+ }
+ const kappa=new Float64Array(n),tolerances=new Float64Array(n);
+ for(let i=0;i<n;i++){
+  const a=ring[(i+n-1)%n],b=ring[i],c=ring[(i+1)%n];
+  const local=Math.abs(angle(a,b,c)),wide=Math.abs(angle(sample(i,-1),b,sample(i,1)));
+  kappa[i]=wide/probe;
+  // Preserve distinct corners, not every tiny pixel staircase turn.
+  if(wide>=Math.PI/4||(local>=Math.PI/3&&Math.min(lengths[(i+n-1)%n],lengths[i])>=.7))anchors.add(i);
+  // Tight bends receive a smaller error budget than nearly straight spans.
+  tolerances[i]=limit/(1+4*kappa[i]);
+ }
+ const sorted=[...anchors].sort((a,b)=>a-b),keep=new Set(anchors),edges=[];
+ let work=0,maxError=0,aborted=false;
+ function chord(l,r){
+  const a=closed[l],b=closed[r],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);
+  if(len<1e-9)return null;
+  let prev=0,error=0,k=0;
+  for(let i=l+1;i<r;i++){
+   if(++work>160000){aborted=true;return null;}
+   const p=closed[i],u=((p.x-a.x)*dx+(p.y-a.y)*dy)/len;
+   if(u<prev-1e-8||u>len+1e-8)return null;
+   prev=u;
+   const e=Math.abs(dx*(p.y-a.y)-dy*(p.x-a.x))/len;
+   if(e>tolerances[i%n]+1e-10)return null;
+   error=Math.max(error,e);k=Math.max(k,kappa[i%n]);
+  }
+  return {error,curvature:k};
+ }
+ // Minimize the number of edges within each protected interval. Bound the
+ // search and fall back to the previous algorithm if it is too expensive.
+ for(let section=0;section<sorted.length;section++){
+  const start=sorted[section],end=sorted[section+1]??n,m=end-start;
+  const costs=new Float64Array(m+1).fill(Infinity),next=new Int32Array(m+1),meta=new Array(m+1);costs[m]=0;
+  for(let l=end-1;l>=start;l--){
+   const li=l-start;costs[li]=1+costs[li+1];next[li]=l+1;
+   for(let r=end;r>l+1;r--){
+    if(1+costs[r-start]>=costs[li])continue;
+    const q=chord(l,r);if(aborted)return empty;
+    if(q){costs[li]=1+costs[r-start];next[li]=r;meta[li]=q;if(costs[li]===1)break;}
+   }
+  }
+  for(let l=start;l<end;){
+   const r=next[l-start],q=meta[l-start];keep.add(r%n);
+   if(q){edges.push({from:{x:closed[l].x,y:closed[l].y},to:{x:closed[r].x,y:closed[r].y},removed:r-l-1,maxError:q.error,curvature:q.curvature});maxError=Math.max(maxError,q.error);}
+   l=r;
+  }
+ }
+ const result=ring.filter((_,i)=>keep.has(i)),a=signedArea(ring),b=signedArea(result);
+ if(result.length<3||result.length>=n||a*b<=0||Math.abs(a-b)>Math.abs(a)*.01)return empty;
+ return {ring:result,edges,maxError,protectedCount:anchors.size};
+}
+function adaptiveCurveGraph(rings,previous){
+ const count=rs=>rs.reduce((s,r)=>s+r.length,0),previousPoints=count(previous.rings);
+ if(count(rings)>2400||rings.length>128)return previous;
+ // Test each error ceiling independently: the area constraint can make
+ // a more accurate candidate preferable to a coarser one.
+ let best=previous;
+ for(const tolerance of [.7,.5,.35,.25,.18]){
+  const plans=rings.map(r=>adaptiveFlatCurve(r,tolerance)),candidate=plans.map(p=>p.ring);
+  if(count(candidate)>=count(best.rings)||!boundariesSafe(candidate,candidate))continue;
+  let valid=true;
+  for(let i=1;i<candidate.length&&valid;i++){
+   if(!flatContains(candidate[0],candidate[i][0]))valid=false;
+   for(let j=1;j<i;j++)if(flatContains(candidate[i],candidate[j][0])||flatContains(candidate[j],candidate[i][0]))valid=false;
+  }
+  const a=rings.reduce((s,r)=>s+signedArea(r),0),b=candidate.reduce((s,r)=>s+signedArea(r),0);
+  if(valid&&a>0&&Math.abs(a-b)<=a*.01)best={rings:candidate,tolerance,adaptiveCurves:true,curveEdges:plans.flatMap(p=>p.edges),curveMaxError:Math.max(...plans.map(p=>p.maxError)),protectedCount:plans.reduce((s,p)=>s+p.protectedCount,0),previousPoints};
+ }
+ return best;
+}
 function flatCapQuality(points,faces){
  let worst=1,sum=0,skinny=0,longest=0;
  for(const [i,j,k] of faces){
@@ -735,7 +831,7 @@ function solidGeometry(T,regions,depth,options={}){
  const requested=options.bevelEnabled?Math.max(0,Math.min(32,Number(options.bevelSize)||0)):0;
  const requestedDepth=Math.max(0,Math.min(z*.98,Number(options.bevelThickness)||0));
  const segments=Math.max(1,Math.min(12,Math.round(Number(options.bevelSegments)||1)));
- const lineEligible=(requested===0||requestedDepth===0)&&options.sparseFlat!==false&&options.lineFit!==false?independentFlatRegions(regions):null;
+ const lineEligible=(requested===0||requestedDepth===0)&&options.sparseFlat!==false&&(options.lineFit!==false||options.adaptiveCurves!==false)?independentFlatRegions(regions):null;
  function ringOf(points,ccw){
   if(!Array.isArray(points)||points.length<3)throw Error("3D字幕V2: 不正な輪郭");
   const ring=[];
@@ -759,11 +855,12 @@ function solidGeometry(T,regions,depth,options={}){
   const outer=ringOf(region.outer,true),holes=(region.holes||[]).map(h=>ringOf(h,false)),original=[outer,...holes];
   let rings=cleanMicroEdges(original);
   const flat=requested===0||requestedDepth===0,preFlatRings=rings;
-  let flatGraph=null,flatBaseline=null,legacyFlatGraph=null;
+  let flatGraph=null,flatBaseline=null,legacyFlatGraph=null,phase2Graph=null;
   if(flat){
    rings=flatCollinearRings(rings);flatBaseline=rings;
    legacyFlatGraph=options.sparseFlat!==false?sparseFlatRings(rings):{rings,tolerance:0};
-   flatGraph=lineEligible?.has(region)?restoreFlatGraph(rings,legacyFlatGraph):legacyFlatGraph;
+   phase2Graph=lineEligible?.has(region)&&options.lineFit!==false?restoreFlatGraph(rings,legacyFlatGraph):legacyFlatGraph;
+   flatGraph=lineEligible?.has(region)&&options.adaptiveCurves!==false?adaptiveCurveGraph(rings,phase2Graph):phase2Graph;
    rings=flatGraph.rings;
   }
   function capFaces(candidate){
@@ -778,6 +875,7 @@ function solidGeometry(T,regions,depth,options={}){
   let faces=capFaces(rings);
   if(flat&&flatGraph.tolerance>0){
    const valid=()=>{const pts=rings.flat(),oriented=faces?.map(([a,b,c])=>cross(pts[a],pts[b],pts[c])<0?[a,c,b]:[a,b,c]);return !!oriented&&flatCapValid(rings,pts,oriented);};
+   if(flatGraph.adaptiveCurves&&!valid()){flatGraph=phase2Graph;rings=flatGraph.rings;faces=capFaces(rings);}
    if(flatGraph.lineFit&&!valid()){flatGraph=legacyFlatGraph;rings=flatGraph.rings;faces=capFaces(rings);}
    if(!valid()){rings=flatBaseline;flatGraph={rings,tolerance:0};faces=capFaces(rings);}
   }
@@ -945,8 +1043,8 @@ function solidGeometry(T,regions,depth,options={}){
   diagnostics.push({area:rings.reduce((n,r)=>n+signedArea(r),0),vertices,removed,...stats,edgeLimited,centerlineFailure,localEligible:vertices<=900,reason:requested===0||requestedDepth===0?"disabled":maxWidth===0?"no-safe-inset":edgeLimited?"edge-local":maxWidth<requested-.01?vertices>360?"vertex-limit":"boundary-limit":width<requested-.01?"local-limit":"full"});
   if(flat){
    const plan=optimizeFlatCap(inner,faces);faces=plan.faces;
-   const d=diagnostics.at(-1);d.flatCap={method:plan.reason,optimized:plan.optimized,collinearRemoved:Math.max(0,preFlatRings.reduce((s,r)=>s+r.length,0)-flatBaseline.reduce((s,r)=>s+r.length,0)),sparseRemoved:Math.max(0,flatBaseline.reduce((s,r)=>s+r.length,0)-rings.reduce((s,r)=>s+r.length,0)),boundaryPoints:rings.reduce((s,r)=>s+r.length,0),sparseTolerance:flatGraph.tolerance,lineFit:!!flatGraph.lineFit,lineFitRemoved:flatGraph.lineFit?flatGraph.legacyPoints-rings.reduce((s,r)=>s+r.length,0):0,lineFitSegments:flatGraph.lines?.length||0,lineFitMaxError:flatGraph.maxError||0,protectedCorners:flatGraph.protectedCount||0,before:plan.before,after:plan.after};
-   if(debugRegion){debugRegion.points=inner.flat().map(({x,y})=>({x,y}));debugRegion.triangles=faces.map(f=>Array.from(f));debugRegion.restoredLines=flatGraph.lines||[];}
+   const d=diagnostics.at(-1);d.flatCap={method:plan.reason,optimized:plan.optimized,collinearRemoved:Math.max(0,preFlatRings.reduce((s,r)=>s+r.length,0)-flatBaseline.reduce((s,r)=>s+r.length,0)),sparseRemoved:Math.max(0,flatBaseline.reduce((s,r)=>s+r.length,0)-rings.reduce((s,r)=>s+r.length,0)),boundaryPoints:rings.reduce((s,r)=>s+r.length,0),sparseTolerance:flatGraph.tolerance,lineFit:!!flatGraph.lineFit,lineFitRemoved:flatGraph.lineFit?flatGraph.legacyPoints-rings.reduce((s,r)=>s+r.length,0):0,lineFitSegments:flatGraph.lines?.length||0,lineFitMaxError:flatGraph.maxError||0,protectedCorners:flatGraph.protectedCount||0,adaptiveCurves:!!flatGraph.adaptiveCurves,curveRemoved:flatGraph.adaptiveCurves?flatGraph.previousPoints-rings.reduce((s,r)=>s+r.length,0):0,curveSegments:flatGraph.curveEdges?.length||0,curveMaxError:flatGraph.curveMaxError||0,before:plan.before,after:plan.after};
+   if(debugRegion){debugRegion.points=inner.flat().map(({x,y})=>({x,y}));debugRegion.triangles=faces.map(f=>Array.from(f));debugRegion.restoredLines=flatGraph.lines||[];debugRegion.adaptiveEdges=flatGraph.curveEdges||[];}
   }
   const capPoints=inner.flat(),capArea=inner.reduce((sum,r)=>sum+signedArea(r),0);
   let actual=0;
@@ -1216,7 +1314,7 @@ function projectedAgreement(g,reference){
 async function initialGeometry(T,regions,options){
  if(typeof root.Worker!=="function"||typeof document==="undefined"||new URLSearchParams(root.location?.search||"").get("caption3dworker")==="0")return null;
  let worker;
- try{worker=new root.Worker(new URL("engine/tokie-caption3d-worker.js?rev=0.37.2-outline2",document.baseURI),{type:"module"});}catch{return null;}
+ try{worker=new root.Worker(new URL("engine/tokie-caption3d-worker.js?rev=0.37.2-outline3",document.baseURI),{type:"module"});}catch{return null;}
  let timer;
  try{
   const result=await new Promise(resolve=>{
@@ -1266,7 +1364,7 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
   const result=validateGeometry(g);
   if(isFlat(o)){
    const diagnostics=result.userData.bevelDiagnostics;
-   const minimum=diagnostics.some(d=>d.flatCap?.lineFit)?.98:diagnostics.some(d=>d.flatCap?.sparseTolerance>0)?.96:0;
+   const minimum=diagnostics.some(d=>d.flatCap?.adaptiveCurves)?.98:diagnostics.some(d=>d.flatCap?.lineFit)?.98:diagnostics.some(d=>d.flatCap?.sparseTolerance>0)?.96:0;
    if(result.userData.outlineIoU<minimum){result.dispose();throw Error("3D字幕: 疎輪郭の一致率不足");}
   }
   return result;
@@ -1275,7 +1373,8 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
   const build=extra=>solidGeometry(T,outline,o.extrusionDepth,{...geometryOptions(o),...extra,analysisCache});
   try{return checked(build({}),o);}catch(error){
    if(!isFlat(o))throw error;
-   if(o.lineFit!==false&&o.sparseFlat!==false)try{return checked(build({lineFit:false}),o);}catch{}
+   if(o.adaptiveCurves!==false&&o.sparseFlat!==false)try{return checked(build({adaptiveCurves:false}),o);}catch{}
+   if(o.lineFit!==false&&o.sparseFlat!==false)try{return checked(build({adaptiveCurves:false,lineFit:false}),o);}catch{}
    return validateGeometry(build({sparseFlat:false}));
   }
  };
@@ -1316,6 +1415,6 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
   dispose(){analysisCache.clear();decorations?.dispose();model.geometry.dispose();surface.dispose();}
  };
 }
-const api=Object.freeze({solidGeometry,createOutlineDocument,describeOutline,distanceBevel,improveTriangles,optimizeFlatCap,flatCollinearRings,sparseFlatRings,restoreFlatLines,restoreFlatGraph,regionsFromMask,simplifyRasterRing,maskBits,maskAgreement,load,parseTrueType,flattenQuadraticRing,registerFont,unregisterFont,vectorRegions,smoothNormals,createMaterials,outlineBounds,assignUV});
+const api=Object.freeze({solidGeometry,createOutlineDocument,describeOutline,distanceBevel,improveTriangles,optimizeFlatCap,flatCollinearRings,sparseFlatRings,restoreFlatLines,restoreFlatGraph,adaptiveFlatCurve,adaptiveCurveGraph,regionsFromMask,simplifyRasterRing,maskBits,maskAgreement,load,parseTrueType,flattenQuadraticRing,registerFont,unregisterFont,vectorRegions,smoothNormals,createMaterials,outlineBounds,assignUV});
 if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCaption3DV2=api;
 })(globalThis);

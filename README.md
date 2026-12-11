@@ -107,6 +107,12 @@ Chromium画素とMP4出力の回帰テスト: Playwright、Chromium、FFmpeg、P
 
 .tkie saves stable references to images, videos, audio, PSDs, and GLB assets. Their file data stays in the local IndexedDB media cache and automatically reconnects when reopened in the same browser storage. Old projects can be relinked once to populate the cache. The .tkie file does not embed media; another browser, device, Web/EXE origin, or cleared site data still requires relinking. Fonts remain separate.
 
+## 3D字幕輪郭基盤 Phase 3：曲率適応サンプリング
+- ベベルOFF限定。共通輪郭の弧長近傍から局所曲率を推定し、急な曲線には小さい誤差上限、緩い曲線には大きい上限を使用。極値・角を固定した区間で辺数最小化を行う。元の頂点を移動しない。
+- 0.70/0.50/0.35/0.25/0.18pxの上限を比較（局所曲率でさらに縮小）。元の輪郭サンプルに対する弦誤差、単調投影、輪郭ごとの面積差1%以内、穴・非交差・閉じた面を検証。Phase 2より点数が少ない場合のみ採用し、投影IoU98%未満ならPhase 2へ戻す。
+- TrueTypeの既存二次曲線細分化は維持し、Canvas・TrueType双方のサンプル輪郭に同じ適応処理を適用。ネイティブ曲線そのものの再細分化・対応フォント拡張はこの段階では変更しない。デバッグに曲率別の採用辺と追加削減数を追加。
+- ベベルON、インデックス化、LODは変更しない。複数文字ベクターの本格対応も別工程。
+
 ## 3D字幕輪郭基盤 Phase 2：疎輪郭・直線復元
 - ベベルOFF限定。元輪郭上の極値と角候補を固定し、既存の点を端点にした直線へ置換する。最大弦誤差0.60px（0.45/0.30pxへ再試行）、単調投影、各輪郭と領域の面積差1%以内、穴・非交差・閉じたメッシュを検証する。角検出は局所と2.5px近傍の方向変化を使用。
 - Phase 1より点数が少ない場合だけ採用。別領域の境界箱が重なる箇所は保守的に従来方式を維持。投影IoU98%未満ならPhase 1の疎輪郭へ退避し、必要に応じ従来平面へ戻す。

@@ -539,3 +539,32 @@ test("phase 2 line fitting is disabled on bevel geometry",async()=>{
  try{assert.deepEqual(a.attributes.position.array,b.attributes.position.array);assert.deepEqual(a.attributes.normal.array,b.attributes.normal.array);}
  finally{a.dispose();b.dispose();}
 });
+
+test("phase 3 adaptively samples an ellipse with fewer points than phase 2",()=>{
+ const ring=Array.from({length:160},(_,i)=>({x:60*Math.cos(i*2*Math.PI/160),y:15*Math.sin(i*2*Math.PI/160)}));
+ const previous=v2.restoreFlatGraph([ring],v2.sparseFlatRings([ring])),next=v2.adaptiveCurveGraph([ring],previous);
+ assert.equal(next.adaptiveCurves,true);assert.ok(next.rings[0].length<previous.rings[0].length);
+ assert.ok(next.curveMaxError<=next.tolerance+1e-10);
+ for(const axis of ["x","y"])for(const cmp of [Math.min,Math.max])assert.equal(cmp(...next.rings[0].map(p=>p[axis])),cmp(...ring.map(p=>p[axis])));
+ assert.ok(next.rings[0].every(p=>ring.includes(p)));
+ assert.ok(next.curveEdges.every(e=>e.maxError<=next.tolerance/(1+4*e.curvature)+1e-8||e.maxError<=next.tolerance+1e-8));
+});
+test("phase 3 keeps sharp notches and leaves bevel-on buffers unchanged",async()=>{
+ const T=await three(),outer=[[0,0],[20,0],[20,15],[12,15],[12,12],[10,12],[10,15],[0,15]].map(([x,y])=>({x,y}));
+ assert.deepEqual(v2.adaptiveFlatCurve(outer,.7).ring,outer);
+ const region={outer:rect(0,0,40,20),holes:[]},opts={bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:4,sweepBevel:true};
+ const a=v2.solidGeometry(T,[region],16,{...opts,adaptiveCurves:false}),b=v2.solidGeometry(T,[region],16,opts);
+ try{assert.deepEqual(a.attributes.position.array,b.attributes.position.array);assert.deepEqual(a.attributes.normal.array,b.attributes.normal.array);}
+ finally{a.dispose();b.dispose();}
+});
+test("phase 3 flat mesh stays closed with a hole and exact extrusion depth",async()=>{
+ const T=await three(),outer=Array.from({length:160},(_,i)=>({x:60*Math.cos(i*2*Math.PI/160),y:15*Math.sin(i*2*Math.PI/160)})),region={outer,holes:[rect(-4,-3,4,3)]};
+ const a=v2.solidGeometry(T,[region],16,{bevelEnabled:false,adaptiveCurves:false}),b=v2.solidGeometry(T,[region],16,{bevelEnabled:false,captureDebug:true});
+ try{
+  assert.ok(b.attributes.position.count<=a.attributes.position.count);assert.equal(b.boundingBox.max.z-b.boundingBox.min.z,16);
+  assert.equal(b.userData.captionDebug[0].rings.length,2);
+  const p=b.attributes.position,edges=new Map(),v=i=>[p.getX(i),p.getY(i),p.getZ(i)].join(",");
+  for(let i=0;i<p.count;i+=3)for(const [u,w] of [[i,i+1],[i+1,i+2],[i+2,i]]){const k=[v(u),v(w)].sort().join("|");edges.set(k,(edges.get(k)||0)+1);}
+  assert.ok([...edges.values()].every(n=>n===2));
+ }finally{a.dispose();b.dispose();}
+});
