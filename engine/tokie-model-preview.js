@@ -517,7 +517,11 @@ function timelineRenderer({host,onChange,onError}){
   loading.add(task);
   task.then(()=>loading.delete(task),()=>loading.delete(task));
  }
- function draw(rows,width,height){
+ function draw(rows,width,height,{motion=false}={}){
+  const moving=motion&&rows.some(row=>row.kind==="caption3d");
+  // timelinePose already caps WebGL at 1280px; scale that surface, not the
+  // original project dimensions, to avoid applying the downscale twice.
+  const renderScale=moving?Math.min(1,960/Math.min(1280,Math.max(width,height))):1,highlightFPS=moving?15:30;
   const ready=[],rendered=new Set(),keep=new Set(rows.map(r=>r.id)),frame=++frameSerial;
   for(const [id,n] of nodes)if(!keep.has(id)){
    if(n.kind!=="caption3d"||!n.loaded||n.error||n.loading){remove(id,n);continue;}
@@ -534,10 +538,11 @@ function timelineRenderer({host,onChange,onError}){
    try{
     if(row.kind==="caption3d"&&n.geometryKey!==row.geometryKey){n.loaded.updateGeometry(row.geometry);n.geometryKey=row.geometryKey;n.key=null;directKey=null;}
     if(row.kind==="caption3d"&&n.pbrKey!==JSON.stringify(row.pbr)){n.loaded.updatePBR(row.pbr);n.pbrKey=JSON.stringify(row.pbr);n.highlightTick=null;n.transmissive=hasTransmission(n.loaded.model);n.opaque=shareableModel(n.loaded.model,n.loaded.T);n.key=null;directKey=null;}
-    if(row.kind==="caption3d"){const tick=row.pbr?.highlightStrength>0?Math.floor((row.captionTime||0)*30):-1;if(n.highlightTick!==tick){n.loaded.updateTime(row.captionTime||0,row.pbr);n.highlightTick=tick;}}
+    const highlightTick=row.kind==="caption3d"&&row.pbr?.highlightStrength>0?Math.floor((row.captionTime||0)*highlightFPS)*30/highlightFPS:-1;
+    if(row.kind==="caption3d"&&n.highlightTick!==highlightTick){n.loaded.updateTime(highlightTick<0?row.captionTime||0:highlightTick/30+1e-7,row.pbr);n.highlightTick=highlightTick;}
     const v=timelinePose(row.pose,width,height,row.rig),lights=row.lights||[];
     const shadow=root.TokieRendererLighting.strongestShadow(row.pbr?(row.pbr.receiveLight?row.exposure||[]:[]):lights);
-    const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadow,width,height]),highlightTick=row.kind==="caption3d"&&row.pbr?.highlightStrength>0?Math.floor((row.captionTime||0)*30):-1,key=JSON.stringify([v,lights,!!row.hasTimelineLights,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope,highlightTick]);
+    const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadow,width,height]),key=JSON.stringify([v,lights,!!row.hasTimelineLights,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope,highlightTick]);
     if(!renderer){
      scene=root.TokieRendererScene.create(n.loaded.T);
      renderer=root.TokieRendererCore.create(n.loaded.T,invalidateSurface);
@@ -630,18 +635,18 @@ function timelineRenderer({host,onChange,onError}){
   if(!direct)directKey=null;
   for(const pass of passes){
    const first=pass[0],n=first.node,canvas=n.canvas,v=first.v;
-   const signature=JSON.stringify([pass.map(r=>[r.id,r.node.serial,r.key]),first.shadowId==null?null:ready.filter(r=>r.shadowCaster&&r.shadowScope.includes(first.shadowId)).map(r=>[r.id,r.node.serial,r.key])]);
+   const signature=JSON.stringify([renderScale,pass.map(r=>[r.id,r.node.serial,r.key]),first.shadowId==null?null:ready.filter(r=>r.shadowCaster&&r.shadowScope.includes(first.shadowId)).map(r=>[r.id,r.node.serial,r.key])]);
    try{
     if(direct){
-     if(directKey!==signature&&!scene.render(renderer,pass,ready))continue;
+     if(directKey!==signature&&!scene.render(renderer,pass,ready,renderScale))continue;
      directKey=signature;
      renderer.canvas.style.zIndex=String(first.order);
      renderer.canvas.style.opacity=String(first.opacity);renderer.canvas.style.filter=first.glint||"";
      renderer.canvas.hidden=false;
     }else{
      if(n.key!==signature){
-      if(!scene.render(renderer,pass,ready))continue;
-      canvas.width=v.width;canvas.height=v.height;
+      if(!scene.render(renderer,pass,ready,renderScale))continue;
+      canvas.width=renderer.canvas.width;canvas.height=renderer.canvas.height;
       const ctx=canvas.getContext("2d");if(!ctx)throw Error("モデル描画面を作成できません。");
       ctx.drawImage(renderer.canvas,0,0);
       n.key=signature;

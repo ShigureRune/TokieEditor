@@ -42,7 +42,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 page=chromium.new_page(viewport={"width":640,"height":480},service_workers="block")
                 errors=[]
                 page.on("pageerror",lambda error:errors.append(str(error)))
-                page.route("**/*",route_static)
+                page.context.route("**/*",route_static)
                 page.goto(prefixes[0]+"?caption3dv2=0",wait_until="load")
                 page.wait_for_function("typeof TokieModelPreview !== 'undefined' && typeof Tokie3DText !== 'undefined'")
                 result=page.evaluate("""async () => {
@@ -140,7 +140,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 self.skipTest(f"optional V2 caption integration test: {error}")
             try:
                 page=chromium.new_page(viewport={"width":640,"height":480},service_workers="block")
-                page.route("**/*",route_static)
+                page.context.route("**/*",route_static)
                 page.goto(prefix+"?caption3dv2=1&caption3dv3=0&caption3dsolid=1",wait_until="load")
                 page.wait_for_function("typeof TokieCaption3DV2 !== 'undefined' && typeof TokieModelPreview !== 'undefined'")
                 result=page.evaluate("""async () => {
@@ -189,7 +189,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                                 const glyph=await TokieModelPreview.loadCaption3D({...spec,text,size:64,font:'700 64px "Noto Sans CJK JP", sans-serif'},{...opts,centerlineBevel:true},p);
                                 try{
                                     const d=glyph.model.geometry.userData;
-                                    v3Checks.push({text,iou:d.outlineIoU,used:d.bevelDiagnostics.some(r=>r.centerlineBevel),diagnostics:d.bevelDiagnostics});
+                                    v3Checks.push({text,iou:d.outlineIoU,used:d.bevelDiagnostics.some(r=>r.centerlineBevel),worker:!!d.geometryWorker,diagnostics:d.bevelDiagnostics});
                                 }finally{glyph.dispose();}
                             }
                             const significant=report.filter(r=>r.area>=total*.05);
@@ -209,6 +209,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 self.assertGreater(result["japaneseBevel"],.25,result)
                 self.assertGreaterEqual(result["coverage"],.85,result)
                 self.assertGreater(result["significantMin"],.25,result)
+                self.assertTrue(any(glyph["worker"] for glyph in result["v3Checks"]),result["v3Checks"])
                 for glyph in result["v3Checks"]:
                     self.assertGreaterEqual(glyph["iou"],.92,glyph)
                     self.assertTrue(glyph["used"],glyph)
@@ -241,7 +242,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 self.skipTest(f"optional V2 timeline test: {error}")
             try:
                 page=chromium.new_page(viewport={"width":640,"height":480},service_workers="block")
-                page.route("**/*",route_static)
+                page.context.route("**/*",route_static)
                 page.goto(prefix+"?caption3dv2=1&caption3dv3=0&caption3dsolid=1",wait_until="load")
                 page.wait_for_function("typeof TokieCaption3DV2 !== 'undefined' && typeof TokieModelPreview !== 'undefined'")
                 result=page.evaluate("""async () => {
@@ -273,9 +274,15 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                         const resumed=renderer.draw([make(100,90,1,TokieCamera.defaultItem(),TokieMaterials.preset('silver'))],320,180).has(1);
                         const reused=host.querySelector('.tokieModelPlane')===cachedCanvas;
                         const resumedSize=await measure(make(100,90,1,TokieCamera.defaultItem(),TokieMaterials.preset('silver')));
+                        const large=make(100,90);
+                        renderer.draw([large],1920,1080,{motion:true});
+                        const output=()=>[...host.querySelectorAll('canvas')].find(node=>!node.hidden&&!node.classList.contains('tokieModelPlane'));
+                        const moving=[output()?.width,output()?.height];
+                        renderer.draw([large],1920,1080);
+                        const paused=[output()?.width,output()?.height];
                         renderer.clear();
                         const cleared=!host.contains(cachedCanvas);
-                        return {front,side16,side100,side45,half,cameraSide,silver,errors,hidden,activeReport,resumed,reused,resumedSize,cleared};
+                        return {front,side16,side100,side45,half,cameraSide,silver,errors,hidden,activeReport,resumed,reused,resumedSize,cleared,moving,paused};
                     }finally{renderer.clear();host.remove();}
                 }""")
                 self.assertFalse(result["errors"],result)
@@ -288,6 +295,9 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 for key in ["hidden","activeReport","resumed","reused","cleared"]:
                     self.assertTrue(result[key],result)
                 self.assertEqual(result["silver"],result["resumedSize"],result)
+                self.assertEqual(result["moving"],[960,540],result)
+                # Existing timelinePose limits the normal WebGL surface to 1280px.
+                self.assertEqual(result["paused"],[1280,720],result)
             finally:chromium.close()
 
     def test_v2_pbr_changes_color_without_changing_mesh(self):
@@ -313,7 +323,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 page=chromium.new_page(viewport={"width":640,"height":480},service_workers="block")
                 errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
                 page.on("console",lambda m:errors.append(m.text) if m.type=="error" and ("Shader Error" in m.text or "THREE.WebGLProgram" in m.text) else None)
-                page.route("**/*",route_static)
+                page.context.route("**/*",route_static)
                 page.goto(prefix,wait_until="load")
                 page.wait_for_function("typeof TokieCaption3DV2 !== 'undefined' && typeof TokieModelPreview !== 'undefined'")
                 result=page.evaluate("""async () => {
@@ -388,7 +398,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
             try:
                 page=chromium.new_page(viewport={"width":640,"height":480},service_workers="block")
                 errors=[];page.on("pageerror",lambda e:errors.append(str(e)));page.on("console",lambda m:errors.append(m.text) if m.type=="error" and ("Shader Error" in m.text or "THREE.WebGLProgram" in m.text) else None)
-                page.route("**/*",route_static)
+                page.context.route("**/*",route_static)
                 page.goto(prefix+"?caption3dv2=1&caption3dv3=0",wait_until="load")
                 page.wait_for_function("typeof TokieCaption3DV2 !== 'undefined' && typeof TokieModelPreview !== 'undefined'")
                 result=page.evaluate("""async () => {
@@ -439,7 +449,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
             try:
                 page=chromium.new_page(viewport={"width":320,"height":180},service_workers="block")
                 errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
-                page.route("**/*",route_static)
+                page.context.route("**/*",route_static)
                 page.goto(browser.render_url("v2"),wait_until="load")
                 page.wait_for_function("typeof TokieOfflineFrames !== 'undefined'")
                 result=page.evaluate("""async () => {
@@ -483,7 +493,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 self.skipTest(f"optional offline 3D caption integration test: {error}")
             try:
                 page=chromium.new_page(viewport={"width":320,"height":180},service_workers="block")
-                errors=[];page.on("pageerror",lambda error:errors.append(str(error)));page.route("**/*",route_static)
+                errors=[];page.on("pageerror",lambda error:errors.append(str(error)));page.context.route("**/*",route_static)
                 page.goto("http://127.0.0.1:8765/?offlineRender=1",wait_until="load")
                 page.wait_for_function("typeof TokieOfflineFrames !== 'undefined'")
                 result=page.evaluate("""async () => {
