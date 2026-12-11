@@ -6,6 +6,10 @@ sys.path.insert(0,str(Path(__file__).resolve().parent.parent/"scripts"))
 import render_browser as b
 
 class BrowserTests(unittest.TestCase):
+    def test_caption_engine_url(self):
+        self.assertEqual(b.render_url(),"http://127.0.0.1:8765/?offlineRender=1")
+        self.assertEqual(b.render_url("v2"),"http://127.0.0.1:8765/?offlineRender=1&caption3dv2=1")
+        with self.assertRaises(ValueError):b.render_url("invalid")
     def test_local_only(self):
         self.assertIsNotNone(b.local_static("/index.html"))
         self.assertIsNone(b.local_static("/scripts/render_browser.py"))

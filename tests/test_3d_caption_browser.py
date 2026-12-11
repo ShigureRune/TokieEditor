@@ -349,6 +349,48 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 self.assertAlmostEqual(result["overlayZ"],-50.05)
             finally:chromium.close()
 
+    def test_v2_offline_export_preserves_side_view_and_project(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":self.fail("Playwright is required for V2 offline rendering")
+            self.skipTest("optional V2 offline test")
+        prefix="http://127.0.0.1:8765/"
+        def route_static(route):
+            if not route.request.url.startswith(prefix):route.abort();return
+            path=browser.local_static(unquote(route.request.url[len(prefix):].split("?",1)[0]))
+            if path is None:route.abort();return
+            route.fulfill(path=str(path),headers={"Cache-Control":"no-store"})
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path)
+            executable=shutil.which("chromium") if not bundled.is_file() else None
+            try:chromium=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            except Exception as error:
+                if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":raise
+                self.skipTest(f"optional V2 offline test: {error}")
+            try:
+                page=chromium.new_page(viewport={"width":320,"height":180},service_workers="block")
+                errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
+                page.route("**/*",route_static)
+                page.goto(browser.render_url("v2"),wait_until="load")
+                page.wait_for_function("typeof TokieOfflineFrames !== 'undefined'")
+                result=page.evaluate("""async () => {
+                    await document.fonts.ready;
+                    const doc={schema:'tokie-project/1',name:'V2 export',fps:24,width:320,height:180,layerCount:4,position:0,initialProjection:'orthographic',assets:[],items:[{id:1,kind:'text',text:'上 O',name:'V2',asset:null,start:0,length:1,offset:0,fadeIn:0,fadeOut:0,layer:0,props:{x:0,y:0,fontSize:64,rotationY:90},animation:{},effects:{},material:{...TokieMaterials.preset('gold'),extrusionDepth:100}}]};
+                    const saved=JSON.stringify(doc);await TokieOfflineFrames.init(doc,320,180);await TokieOfflineFrames.frameAt(.5);
+                    const canvas=[...document.querySelectorAll('#cameraStage canvas')].find(node=>!node.classList.contains('tokieModelPlane')&&!node.hidden);
+                    if(!canvas)return {ready:false,width:0};
+                    const gl=canvas.getContext('webgl2'),data=new Uint8Array(canvas.width*canvas.height*4);gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,data);
+                    let l=canvas.width,r=-1;
+                    for(let y=0;y<canvas.height;y++)for(let x=0;x<canvas.width;x++)if(data[(y*canvas.width+x)*4+3]>127){l=Math.min(l,x);r=Math.max(r,x);}
+                    return {ready:true,width:r-l+1,unchanged:JSON.stringify(doc)===saved,mesh:!!document.querySelector('[data-caption3d-state="v2-mesh"]')};
+                }""")
+                self.assertTrue(result["ready"] and result["mesh"],result)
+                self.assertTrue(result["unchanged"],result)
+                self.assertLessEqual(abs(result["width"]-100),3,result)
+                self.assertFalse(errors,errors)
+            finally:chromium.close()
+
     def test_offline_export_frame_uses_3d_caption_renderer(self):
         try:
             from playwright.sync_api import sync_playwright

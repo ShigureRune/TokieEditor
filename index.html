@@ -335,7 +335,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/renderer/scene.js?rev=0.36.1-caption3dv2-5"></script>
 <script src="engine/renderer/lighting.js?rev=shadow1"></script>
 <script src="engine/tokie-3d-text.js?rev=0.36.1-pbrtext-inset1"></script>
-<script src="engine/tokie-caption3d-v2.js?rev=6"></script>
+<script src="engine/tokie-caption3d-v2.js?rev=7"></script>
 <script src="engine/tokie-model-preview.js?rev=0.36.1-caption3dv2-3"></script>
 <script src="engine/tokie-modeling.js?rev=0.36.1-timeline-glb"></script>
 <script src="engine/tokie-camera.js?rev=0.36.1"></script>
@@ -5832,6 +5832,12 @@ function setupOfflineFrames(){
    show();pvideo.muted=true;
    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
    if(document.fonts)await document.fonts.ready;
+   if(caption3DV2Enabled()){
+    // Never silently export a flat substitute when V2 was explicitly requested.
+    const active3D=clips.filter(c=>c.kind==="text"&&c.ymType!=="VoiceItem"&&at>=c.start&&at<c.start+c.length&&props(c).visible&&!readLayerSettings(c.layer).hidden&&materialRenderSettings(c)?.text3D&&String(c.text).trim());
+    const missing=active3D.filter(c=>textNodes.get(c.id)?.dataset.caption3dState!=="v2-mesh");
+    if(missing.length)throw Error("V2字幕を立体描画できません: "+missing.map(c=>c.id).join(", "));
+   }
   }finally{busy=false;}
  }
  Object.defineProperty(globalThis,"TokieOfflineFrames",{value:Object.freeze({init,frameAt}),configurable:false});
@@ -5887,7 +5893,7 @@ function setupRenderExport(){
    const project=nativeSnapshot(),settings=renderOptions(),rate=settings.fps,sizes={},files=new Map();
     if((project.camera||project.cameraKeys||project.cameraView||project.cameraEffects)&&by("renderBackend").value!=="browser")throw Error("カメラ設定付きプロジェクトはChromium書き出し専用です。");
    for(const a of project.assets){const file=assets.get(a.id)?.file;if(!(file instanceof Blob))throw Error("素材を再リンクしてください: "+a.name);sizes[String(a.id)]=file.size;files.set(a.id,file);}
-   job=await api("create",{project,backend:by("renderBackend").value,format:by("renderFormat").value,...settings,sizes});phaseSample=null;
+   job=await api("create",{project,backend:by("renderBackend").value,format:by("renderFormat").value,...settings,sizes,...(by("renderBackend").value==="browser"&&caption3DV2Enabled()?{caption3d:"v2"}:{})});phaseSample=null;
    display();
    for(const [id,file] of files){
     const res=await fetch("/api/render/upload/"+job.token+"/"+id,{method:"POST",headers:{"Content-Type":"application/octet-stream"},body:file,credentials:"omit",redirect:"error"});
@@ -5901,7 +5907,7 @@ function setupRenderExport(){
  by("renderCancel").onclick=async()=>{if(!job||uploading)return;try{job=await api("cancel",{token:job.token});display();poll();}catch(e){jobStatus.textContent=e.message;}};
  by("renderDiscard").onclick=async()=>{if(!terminal(job))return;try{await api("discard",{token:job.token});job=null;progress.max=1;progress.value=0;jobStatus.textContent="一時ファイルを削除しました。";controls();}catch(e){jobStatus.textContent=e.message;}};
  function renderOptions(){if(clips.some(c=>c.kind==="model"))throw Error("GLBモデルの動画書き出しは準備中です。モデルを除くか従来のPNG追加を使用してください。");if(initialOrthographic&&clips.some(c=>supportedSpatial(c)&&workspace3D(c))&&by("renderBackend").value!=="browser")throw Error("平行投影3D素材はChromium書き出し専用です。");if(clips.some(c=>c.kind==="light"||c.kind==="camera"||c.material)&&by("renderBackend").value!=="browser")throw Error("光源・カメラ・材質付きプロジェクトはChromium書き出し専用です。");const rate=Number(by("renderFps").value),quality=by("renderQuality").value;if(!Number.isFinite(rate)||rate<1||rate>120)throw Error("FPSは1〜120です。");if(!["fast","standard","high"].includes(quality))throw Error("画質設定が不正");const frames=Math.ceil(total()*rate-1e-8);if(frames<1)throw Error("タイムラインにアイテムが必要です。");if(by("renderRange").value==="all")return {fps:rate,quality};const from=by("renderFrom").value,to=by("renderTo").value,start=Number(from),end=Number(to);if(!from.trim()||!to.trim()||!Number.isFinite(start)||!Number.isFinite(end)||start<0||start>=end||end>frames/rate+1e-8||Math.round(end*rate)<=Math.round(start*rate))throw Error("出力範囲を1フレーム以上の有効な区間にしてください。");return {fps:rate,quality,start,end};}
- function command(){const o=renderOptions();if(hasProjectCamera()&&by("renderBackend").value!=="browser")throw Error("独立カメラはChromium書き出しを選択してください。");return "python scripts/"+(by("renderBackend").value==="browser"?"render_browser.py":"render_project.py")+" render-project.tkie --media-dir media --output output."+by("renderFormat").value+" --fps "+o.fps+" --quality "+o.quality+(o.start!==undefined?" --start "+o.start+" --end "+o.end:"");}
+ function command(){const o=renderOptions();if(hasProjectCamera()&&by("renderBackend").value!=="browser")throw Error("独立カメラはChromium書き出しを選択してください。");return "python scripts/"+(by("renderBackend").value==="browser"?"render_browser.py":"render_project.py")+" render-project.tkie --media-dir media --output output."+by("renderFormat").value+" --fps "+o.fps+" --quality "+o.quality+(by("renderBackend").value==="browser"&&caption3DV2Enabled()?" --caption3d v2":"")+(o.start!==undefined?" --start "+o.start+" --end "+o.end:"");}
  function refresh(){by("renderRangeFields").hidden=by("renderRange").value!=="custom";try{const o=renderOptions(),n=o.start===undefined?Math.ceil(total()*o.fps-1e-8):Math.round(o.end*o.fps)-Math.round(o.start*o.fps);by("renderCommand").textContent=command();by("renderEstimate").textContent=n+"フレーム / 約 "+(n/o.fps).toFixed(2)+"秒（"+projectWidth+"×"+projectHeight+"）";by("renderStatus").textContent="";}catch(e){by("renderCommand").textContent="";by("renderEstimate").textContent="";by("renderStatus").textContent=e.message;}}
  by("renderOpen").onclick=()=>{if(ymDocument||presetEdit){note("通常の時描プロジェクトで利用してください。");return;}stopClock();if(!job&&!uploading){if(hasProjectCamera()||(initialOrthographic&&clips.some(c=>supportedSpatial(c)&&workspace3D(c)))||clips.some(c=>c.kind==="light"||c.kind==="camera"||c.material))by("renderBackend").value="browser";by("renderFps").value=String(Math.min(120,fps));by("renderTo").value=String(total());by("renderFrom").value="0";}refresh();d.showModal();capability();};
  by("renderClose").onclick=()=>d.close();by("renderFormat").onchange=refresh;by("renderBackend").onchange=refresh;by("renderFps").oninput=refresh;by("renderQuality").onchange=by("renderRange").onchange=refresh;by("renderFrom").oninput=by("renderTo").oninput=refresh;by("renderSetFrom").onclick=()=>{by("renderFrom").value=String(position);refresh();};by("renderSetTo").onclick=()=>{by("renderTo").value=String(position);refresh();};

@@ -410,13 +410,27 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
  const s=Math.min(canvas.width/layout.width,canvas.height/layout.height),anchor=spec.anchor||[50,50],offsetX=(.5-anchor[0]/100)*layout.width,offsetY=(anchor[1]/100-.5)*layout.height;
  ctx.setTransform(s,0,0,s,(canvas.width-layout.width*s)/2,(canvas.height-layout.height*s)/2);
  ctx.font=spec.font;ctx.textAlign="center";ctx.textBaseline="alphabetic";ctx.fillStyle="#fff";ctx.fillText(spec.text,layout.x,layout.y);
- let regions=vectorRegions(T,spec,layout,contours,offsetX,offsetY),source=regions?"truetype":"canvas";
- const rasterRegions=()=>{const loops=contours.traceAlpha(ctx.getImageData(0,0,canvas.width,canvas.height).data,canvas.width,canvas.height,{threshold:96,tolerance:.25,minArea:.5});return regionsFromMask(contours,loops,canvas.width,canvas.height,s,offsetX,offsetY);};
- if(!regions)regions=rasterRegions();
+ let regions=null,source="",geometry=null;
  const key=o=>JSON.stringify([o.extrusionDepth,!!o.bevelEnabled,o.bevelSize,o.bevelThickness,o.bevelSegments]);
  const make=o=>{const g=solidGeometry(T,regions,o.extrusionDepth,o);g.userData.outlineSource=source;return g;};
- let geometryKey=key(options),geometry;
- try{try{geometry=make(options);}catch(error){if(source!=="truetype")throw error;regions=rasterRegions();source="canvas";geometry=make(options);}}finally{canvas.width=canvas.height=1;}
+ let geometryKey=key(options),lastError=null;
+ try{
+  // Raster interpolation can produce coincident threshold vertices or tiny
+  // self-intersections after simplification. Retry at half-integer thresholds
+  // and finally a binary mask with essentially unsimplified boundary geometry.
+  const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+  const raster=(threshold,tolerance,binary=false)=>{
+   let data=pixels;
+   if(binary){data=new Uint8Array(canvas.width*canvas.height);for(let i=0;i<data.length;i++)data[i]=pixels[i*4+3]>=threshold?255:0;threshold=127.5;}
+   const loops=contours.traceAlpha(data,canvas.width,canvas.height,{threshold,tolerance,minArea:.5});
+   return regionsFromMask(contours,loops,canvas.width,canvas.height,s,offsetX,offsetY);
+  };
+  const candidates=[["truetype",()=>vectorRegions(T,spec,layout,contours,offsetX,offsetY)],["canvas",()=>raster(96.5,.25)],["canvas",()=>raster(127.5,.05)],["canvas-binary",()=>raster(128,.001,true)],["canvas-binary",()=>raster(96,.001,true)]];
+  for(const [kind,extract] of candidates){
+   try{const candidate=extract();if(!candidate?.length)continue;regions=candidate;source=kind;geometry=make(options);break;}catch(error){lastError=error;}
+  }
+  if(!geometry)throw lastError||Error("3D字幕V2: 有効な輪郭がありません");
+ }finally{canvas.width=canvas.height=1;}
  const surface=createMaterials(T,pbr,debug);
  const model=new T.Mesh(geometry,surface.materials);model.frustumCulled=false;
  let decorations=null,lastTime=0;try{if(!debug){decorations=createDecorations(T,regions,spec,model,patternFactory);decorations.update(pbr);}}catch(error){decorations?.dispose();surface.dispose();geometry.dispose();throw error;}
