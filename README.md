@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.37.1 — Adaptive V3 Mesh Performance**
+**v0.37.2 — V5 Caption Section Spacing**
 
 時間を描き、映像を創る。
 
@@ -106,6 +106,11 @@ Chromium画素とMP4出力の回帰テスト: Playwright、Chromium、FFmpeg、P
 ## v0.35.0: Persistent Local Media Cache
 
 .tkie saves stable references to images, videos, audio, PSDs, and GLB assets. Their file data stays in the local IndexedDB media cache and automatically reconnects when reopened in the same browser storage. Old projects can be relinked once to populate the cache. The .tkie file does not embed media; another browser, device, Web/EXE origin, or cleared site data still requires relinking. Fonts remain separate.
+
+## v0.37.2: V5 Caption Section Spacing
+- V5.2の局所垂直断面と接合パッチを標準化。通常URLとChromium書き出しで使用。
+- マテリアル設定 → 3D字幕の形状と光学設定 → 断面間隔（倍率）。1〜4倍（0.25刻み）、初期値1倍。既存3D字幕はドラッグ中にプレビューし、確定時に保存・Undo対応。
+- V3比較は `?caption3dv3=1`、V2は `?caption3dv3=0`、V1は `?caption3dv2=0`。V5.1接合比較は `?caption3djunction=legacy`。局所メッシュが成立しない場合は従来の退避処理を維持。
 
 ## v0.37.1: Adaptive V3 Mesh Performance
 

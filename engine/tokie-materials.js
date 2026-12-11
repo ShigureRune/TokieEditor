@@ -67,6 +67,7 @@ const schema=Object.freeze({
  bevelSize:{label:"ベベル幅 px",kind:"number",value:2,min:0,max:32,step:.1,textOnly:true},
  bevelThickness:{label:"ベベル深さ px",kind:"number",value:2,min:0,max:32,step:.1,textOnly:true},
  bevelSegments:{label:"丸みの分割数",kind:"number",value:3,min:1,max:12,step:1,textOnly:true},
+ sectionSpacing:{label:"断面間隔（倍率）",kind:"number",value:1,min:1,max:4,step:.25,textOnly:true},
  reflectionStrength:{label:"鏡像の不透明度 %",kind:"number",value:0,min:0,max:100},
  reflectionGap:{label:"鏡像との間隔 px",kind:"number",value:0,min:0,max:200},
  reflectionFade:{label:"鏡像のフェード %",kind:"number",value:85,min:0,max:100}

@@ -14,8 +14,8 @@ function inside(p,rings){
   const a=r[i],b=r[j];if((a.y>p.y)!==(b.y>p.y)&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x)hit=!hit;
  }return hit;
 }
-function frames(rings,paths,requested,segmentsCount=4,max=160){
- const edges=segments(rings),out=[],spacing=Math.max(1,Math.min(4,requested*.8));
+function frames(rings,paths,requested,segmentsCount=4,max=160,sectionSpacing=1){
+ const edges=segments(rings),out=[],spacing=Math.max(1,Math.min(4,requested*.8))*clamp(Number(sectionSpacing)||1,1,4);
  // Long branches first. Each frame uses a smoothed local tangent,
  // never the bounding box or a global glyph axis.
  const chains=paths.map(path=>{const ps=path.points,s=[0];for(let i=1;i<ps.length;i++)s.push(s.at(-1)+len(ps[i],ps[i-1]));return {path,ps,s,total:s.at(-1)};}).sort((a,b)=>b.total-a.total);
@@ -61,9 +61,9 @@ function frames(rings,paths,requested,segmentsCount=4,max=160){
  }
  return out;
 }
-function plan(rings,faces,paths,requested,segmentsCount=4,budget=8000,{junctionGrid=true}={}){
+function plan(rings,faces,paths,requested,segmentsCount=4,budget=8000,{junctionGrid=true,sectionSpacing=1}={}){
  if(!paths?.length||!faces?.length)return null;
- const all=rings.flat(),edges=segments(rings),cuts=frames(rings,paths,requested,segmentsCount,Math.min(160,Math.max(16,Math.floor(budget/40))));
+ const all=rings.flat(),edges=segments(rings),cuts=frames(rings,paths,requested,segmentsCount,Math.min(160,Math.max(16,Math.floor(budget/40))),sectionSpacing);
  if(!cuts.length)return null;
  let cells=faces.map(ids=>{const p=ids.map(i=>all[i]);return area(p)>0?p:p.reverse();}).filter(p=>area(p)>EPS*EPS);
  const clean=ps=>ps.filter((p,i)=>len(p,ps[(i+ps.length-1)%ps.length])>EPS);

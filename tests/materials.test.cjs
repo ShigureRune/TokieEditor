@@ -60,3 +60,11 @@ test("mirror is opt-in, validates settings and preserves old material defaults",
  const h=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
  for(const marker of ['applyMaterialExtras(el,c,groupLook)','removeProperty("-webkit-box-reflect")','TokieLightRender.shadowFor(objectLightRows,c.id,point,c.layer)','drop-shadow(','TokieMaterials.reflection(p)','setProperty("-webkit-box-reflect"'])assert.ok(h.includes(marker),marker);
 });
+
+test("section spacing is backward compatible and validated",()=>{
+ const M=require("../engine/tokie-materials.js");
+ assert.equal(M.normalize({}).sectionSpacing,1);
+ assert.equal(M.normalize({sectionSpacing:3.25}).sectionSpacing,3.25);
+ assert.throws(()=>M.normalize({sectionSpacing:5}));
+ assert.throws(()=>M.normalize({sectionSpacing:0}));
+});

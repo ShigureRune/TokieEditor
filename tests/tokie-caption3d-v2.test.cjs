@@ -397,3 +397,17 @@ test("V5.2 grid junctions keep the outer boundary and close L, T and cross shape
   }finally{g.dispose();}
  }
 });
+
+test("v0.37.2 section spacing changes frame density and invalidates the cached plan",async()=>{
+ const T=await three(),region={outer:rect(0,0,80,12),holes:[]},cache=new Map();
+ const opts={bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:4,centerlineBevel:true,sweepBevel:true,analysisCache:cache};
+ const a=v2.solidGeometry(T,[region],20,{...opts,sectionSpacing:1}),plan=cache.get(region).sweep;
+ const b=v2.solidGeometry(T,[region],20,{...opts,sectionSpacing:4});
+ try{
+  const next=cache.get(region).sweep;
+  assert.notEqual(next,plan);assert.ok(next.localFrames.length<plan.localFrames.length);
+  assert.equal(b.userData.bevelDiagnostics[0].sectionSpacing,4);
+  assert.ok(Math.abs(next.area-plan.area)<1e-5);
+  assert.equal(b.boundingBox.max.z,10);
+ }finally{a.dispose();b.dispose();}
+});
