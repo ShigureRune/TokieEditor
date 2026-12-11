@@ -797,6 +797,7 @@ function entityPoseFill(){
 function entityPoseRefresh(c){
  const token=++entityPoseToken,file=assets.get(c?.asset)?.file,previous=c===entityPoseClip&&file===entityPoseFile?by("mcPosePart").value:"";
  entityPosePanel.hidden=true;entityMotionPanel.hidden=true;entityPoseClip=null;entityPoseFile=null;entityPoseParts=[];
+ if(entityMotionOwner!==c||!file||!entityPoseEligible(c)){entityMotionOwner=null;entityMotionResetArchive();}
  if(!file||!entityPoseEligible(c))return;
  // Cache only the source's validated joint names; pose belongs to the clip.
  entityPoseNames(file).then(parts=>{
