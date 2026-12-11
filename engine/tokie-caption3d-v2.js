@@ -277,6 +277,34 @@ function smoothNormals(g,crease=50){
 }
 // Refine only long shared edges. Each pass marks at most one edge per face;
 // both incident faces split together, preserving the closed mesh.
+// Improve only shared interior diagonals in a strictly convex quad.
+function improveTriangles(points,triangles){
+ const key=(a,b)=>a<b?a+":"+b:b+":"+a;
+ const quality=(a,b,c)=>{
+  const p=points[a],q=points[b],r=points[c],area=cross(p,q,r);
+  const len=(u,v)=>(u.x-v.x)**2+(u.y-v.y)**2;
+  return area/(len(p,q)+len(q,r)+len(r,p)||1);
+ };
+ for(let pass=0;pass<2;pass++){
+  const edges=new Map(),used=new Uint8Array(triangles.length),newEdges=new Set();
+  for(let i=0;i<triangles.length;i++)for(let j=0;j<3;j++){
+   const tri=triangles[i],a=tri[j],b=tri[(j+1)%3],c=tri[(j+2)%3],k=key(a,b);
+   const e=edges.get(k);if(e)e.push({i,a,b,c});else edges.set(k,[{i,a,b,c}]);
+  }
+  let changed=0;
+  for(const pair of edges.values()){
+   if(pair.length!==2)continue;
+   const [u,v]=pair,{a,b,c}=u,d=v.c,k=key(c,d);
+   if(u.a!==v.b||u.b!==v.a||used[u.i]||used[v.i]||c===d||edges.has(k)||newEdges.has(k))continue;
+   const q1=quality(c,d,b),q2=quality(d,c,a);
+   if(cross(points[c],points[d],points[b])<=1e-10||cross(points[d],points[c],points[a])<=1e-10)continue;
+   if(Math.min(q1,q2)<=Math.min(quality(a,b,c),quality(b,a,d))*1.08+1e-9)continue;
+   triangles[u.i]=[c,d,b];triangles[v.i]=[d,c,a];used[u.i]=used[v.i]=1;newEdges.add(k);changed++;
+  }
+  if(!changed)break;
+ }
+ return triangles;
+}
 function refineCenterline(points,triangles,maxTriangles,target){
  const key=(a,b)=>a<b?a+":"+b:b+":"+a;
  for(let pass=0;pass<16&&triangles.length<maxTriangles;pass++){
@@ -313,11 +341,11 @@ function refineCenterline(points,triangles,maxTriangles,target){
 // Alternative topology-independent bevel. Refine the original cap into a
 // conforming triangle mesh and lift each vertex by distance to the boundary.
 // No inward ring correspondence, so narrow features may meet at a ridge.
-function distanceBevel(T,rings,faces,z,requested,thickness,centerline=null,cache=null){
+function distanceBevel(T,rings,faces,z,requested,thickness,centerline=null,cache=null,triangleBudget=4000){
  // The XY triangulation and boundary distances do not depend on extrusion
  // depth or bevel height. Keep one exact plan per immutable outline.
  let plan=cache?.plan;
- if(!plan||plan.requested!==requested||plan.centerline!==centerline){
+ if(!plan||plan.requested!==requested||plan.centerline!==centerline||plan.triangleBudget!==triangleBudget){
  const points=rings.flat().map(p=>({x:p.x,y:p.y})),boundary=rings.flatMap(r=>r.map((a,i)=>({a,b:r[(i+1)%r.length]})));
  if(!faces.length||boundary.length>1200||faces.length>4000)return null;
  const edgeKey=(a,b)=>a<b?a+":"+b:b+":"+a;
@@ -332,9 +360,13 @@ function distanceBevel(T,rings,faces,z,requested,thickness,centerline=null,cache
  }
  if(!triangles.length)return null;
  const length=(a,b)=>Math.hypot(points[a].x-points[b].x,points[a].y-points[b].y);
- const maxTriangles=Math.min(centerline?4000:24000,Math.floor(6000000/Math.max(1,boundary.length))*2);
+ const maxTriangles=Math.min(centerline?triangleBudget:24000,Math.floor(6000000/Math.max(1,boundary.length))*2);
  if(triangles.length>maxTriangles)return null;
- if(centerline)triangles=refineCenterline(points,triangles,maxTriangles,Math.max(.75,requested/2.5));
+ if(centerline){
+  improveTriangles(points,triangles);
+  triangles=refineCenterline(points,triangles,maxTriangles,Math.max(.75,requested/2.5));
+  improveTriangles(points,triangles);
+ }
  else for(let level=0;level<5&&triangles.length*4<=maxTriangles;level++){
   let longest=0;for(const [a,b,c] of triangles)longest=Math.max(longest,length(a,b),length(b,c),length(c,a));
   if(longest<=Math.max(.45,requested/3))break;
@@ -365,21 +397,71 @@ function distanceBevel(T,rings,faces,z,requested,thickness,centerline=null,cache
  const distances=points.map((p,i)=>rimPoints.has(i)?0:distance(p));
  let reach=0;for(const d of distances)reach=Math.max(reach,d);
  const width=Math.min(requested,reach);if(width<.05)return null;
- const widths=points.map((p,i)=>centerline&&!rimPoints.has(i)?Math.max(.05,Math.min(width,(centerline.sample(p)||width)*.85)):width);
- plan={requested,centerline,points,triangles,rim,distances,widths,width};
+ let widths=points.map((p,i)=>centerline&&!rimPoints.has(i)?Math.max(.05,Math.min(width,(centerline.sample(p)||width)*.85)):width);
+ const neighbors=Array.from({length:points.length},()=>[]);
+ if(centerline){
+  for(const e of edges.values()){neighbors[e.a].push(e.b);neighbors[e.b].push(e.a);}
+  for(let pass=0;pass<2;pass++){
+   const old=widths;
+   widths=old.map((value,i)=>{
+    if(rimPoints.has(i))return value;
+    const near=neighbors[i].filter(j=>!rimPoints.has(j));
+    if(!near.length)return value;
+    const mean=near.reduce((sum,j)=>sum+old[j],0)/near.length;
+    return Math.max(.05,Math.min(value*1.12,width,value*.65+mean*.35));
+   });
+  }
+  // Keep the deepest vertex at full cap height even in a narrow region.
+  const deepest=distances.indexOf(reach);widths[deepest]=Math.min(widths[deepest],reach);
+ }
+ plan={requested,centerline,triangleBudget,points,triangles,rim,rimPoints,neighbors,distances,widths,width};
  if(cache)cache.plan=plan;
  }
- const {points,triangles,rim,distances,widths,width}=plan;
+ const {points,triangles,rim,rimPoints,neighbors,distances,widths,width}=plan;
  const length=(a,b)=>Math.hypot(points[a].x-points[b].x,points[a].y-points[b].y);
- const heights=distances.map((d,i)=>{const t=Math.min(1,d/widths[i]);return z-thickness+thickness*Math.sqrt(Math.max(0,t*(2-t)));});
- const caps=[],walls=[],bevels=[],put=(out,i,h)=>out.push(points[i].x,points[i].y,h);
+ const flat=distances.map((d,i)=>d>=widths[i]-1e-8);
+ let heights=distances.map((d,i)=>{const t=Math.min(1,d/widths[i]);return z-thickness+thickness*(centerline?Math.sin(t*Math.PI/2):Math.sqrt(Math.max(0,t*(2-t))));});
+ let normals=null;
+ if(centerline){
+  // Smooth Z only. Keep the silhouette, holes, rim and flat cap fixed.
+  const initial=heights.slice();
+  for(let pass=0;pass<2;pass++){
+   const old=heights;
+   heights=old.map((value,i)=>{
+    if(rimPoints.has(i)||flat[i]||!neighbors[i].length)return value;
+    let sum=0,weight=0;
+    for(const j of neighbors[i]){const w=1/Math.max(.05,length(i,j));sum+=w*old[j];weight+=w;}
+    const next=value*.7+.3*sum/weight,limit=thickness*.12;
+    return Math.max(z-thickness,initial[i]-limit,Math.min(z,initial[i]+limit,next));
+   });
+  }
+  // One shared normal per surface vertex; area weighting reduces sliver
+  // influence. Keep vertical wall normals separate and cap normals planar.
+  normals=Array.from({length:points.length},()=>[0,0,0]);
+  for(const [a,b,c] of triangles){
+   const u=points[a],v=points[b],w=points[c],ax=v.x-u.x,ay=v.y-u.y,az=heights[b]-heights[a],bx=w.x-u.x,by=w.y-u.y,bz=heights[c]-heights[a];
+   const nx=ay*bz-az*by,ny=az*bx-ax*bz,nz=ax*by-ay*bx;
+   for(const i of [a,b,c]){normals[i][0]+=nx;normals[i][1]+=ny;normals[i][2]+=nz;}
+  }
+  const unit=n=>{const l=Math.hypot(...n);return l>1e-12?n.map(x=>x/l):[0,0,1];};
+  normals=normals.map((n,i)=>flat[i]?[0,0,1]:unit(n));
+  const old=normals;
+  normals=old.map((n,i)=>{
+   if(flat[i]||rimPoints.has(i)||!neighbors[i].length)return n;
+   const sum=n.map(x=>x*2);let count=2;
+   for(const j of neighbors[i]){const m=old[j];if(n[0]*m[0]+n[1]*m[1]+n[2]*m[2]<.5)continue;for(let k=0;k<3;k++)sum[k]+=m[k];count++;}
+   return unit(sum.map(x=>x/count));
+  });
+ }
+ const caps=[],walls=[],bevels=[],bevelNormals=[],put=(out,i,h)=>out.push(points[i].x,points[i].y,h);
  let area=0,bevelArea=0,perimeter=0,covered=0;
  for(const [a,b,c] of triangles){
   const ar=cross(points[a],points[b],points[c])/2;if(ar<=1e-12)return null;area+=ar;
-  const cap=[a,b,c].every(i=>distances[i]>=widths[i]-1e-8),out=cap?caps:bevels;
+  const cap=[a,b,c].every(i=>flat[i]),out=cap?caps:bevels;
   if(!cap)bevelArea+=ar;
   put(out,a,heights[a]);put(out,b,heights[b]);put(out,c,heights[c]);
   put(out,c,-heights[c]);put(out,b,-heights[b]);put(out,a,-heights[a]);
+  if(!cap&&normals){for(const i of [a,b,c])bevelNormals.push(...normals[i]);for(const i of [c,b,a])bevelNormals.push(normals[i][0],normals[i][1],-normals[i][2]);}
  }
  const base=z-thickness;
  for(const {a,b,c} of rim){
@@ -390,12 +472,12 @@ function distanceBevel(T,rings,faces,z,requested,thickness,centerline=null,cache
  const expected=rings.reduce((sum,r)=>sum+signedArea(r),0);
  if(Math.abs(area-expected)>Math.max(1e-5,expected*1e-5)||!bevels.length||!perimeter)return null;
  const meanWidth=bevelArea/perimeter;
- return {caps,walls,bevels,width,meanWidth,perimeter,edgeCoverage:covered/perimeter,bevelArea,area,triangles:triangles.length};
+ return {caps,walls,bevels,bevelNormals,width,meanWidth,perimeter,edgeCoverage:covered/perimeter,bevelArea,area,triangles:triangles.length};
 }
 function solidGeometry(T,regions,depth,options={}){
  if(!T?.ShapeUtils||!T?.BufferGeometry||!Number.isFinite(depth)||depth<=0||depth>256)throw Error("3D字幕V2: 不正な押し出し深さ");
  if(!Array.isArray(regions)||!regions.length)throw Error("3D字幕V2: 輪郭がありません");
- const caps=[],walls=[],bevels=[],z=depth/2,report=[],diagnostics=[];
+ const caps=[],walls=[],bevels=[],normalBlocks=[],z=depth/2,report=[],diagnostics=[];
  const requested=options.bevelEnabled?Math.max(0,Math.min(32,Number(options.bevelSize)||0)):0;
  const requestedDepth=Math.max(0,Math.min(z*.98,Number(options.bevelThickness)||0));
  const segments=Math.max(1,Math.min(12,Math.round(Number(options.bevelSegments)||1)));
@@ -448,8 +530,11 @@ function solidGeometry(T,regions,depth,options={}){
     if(cache&&cache.size<12)cache.set(region,entry);
    }
    const centerline=entry.centerline;
-   const mesh=centerline&&distanceBevel(T,rings,originalFaces,z,requested,requestedDepth,centerline,entry);
+   // Soft per-caption budget, preserving original boundary faces.
+   const budget=Math.min(4000,Math.max(512,Math.floor(16000/regions.length),originalFaces.length*3));
+   const mesh=centerline&&distanceBevel(T,rings,originalFaces,z,requested,requestedDepth,centerline,entry,budget);
    if(mesh){
+    if(mesh.bevelNormals.length===mesh.bevels.length)normalBlocks.push({offset:bevels.length,normals:mesh.bevelNormals});
     for(const v of mesh.caps)caps.push(v);for(const v of mesh.walls)walls.push(v);for(const v of mesh.bevels)bevels.push(v);
     report.push({width:Math.min(mesh.meanWidth,mesh.width),maxWidth:mesh.width,depth:requestedDepth});
     const vertices=rings.reduce((n,r)=>n+r.length,0);
@@ -560,7 +645,10 @@ function solidGeometry(T,regions,depth,options={}){
  const g=new T.BufferGeometry(),positions=new Float32Array(caps.length+walls.length+bevels.length);positions.set(caps);positions.set(walls,caps.length);positions.set(bevels,caps.length+walls.length);
  g.setAttribute("position",new T.BufferAttribute(positions,3));g.addGroup(0,caps.length/3,0);g.addGroup(caps.length/3,walls.length/3,1);
  if(bevels.length)g.addGroup((caps.length+walls.length)/3,bevels.length/3,2);
- g.computeVertexNormals();if(bevels.length)smoothNormals(g);g.computeBoundingBox();g.computeBoundingSphere();
+ g.computeVertexNormals();if(bevels.length)smoothNormals(g);
+ for(const block of normalBlocks)g.attributes.normal.array.set(block.normals,caps.length+walls.length+block.offset);
+ if(normalBlocks.length)g.attributes.normal.needsUpdate=true;
+ g.computeBoundingBox();g.computeBoundingSphere();
  g.userData.caption3DVersion=options.centerlineBevel===true?3:2;g.userData.extrusionDepth=depth;g.userData.bevelRegions=report;g.userData.bevelDiagnostics=diagnostics;
  return g;
 }
@@ -780,6 +868,8 @@ function projectedAgreement(g,reference){
   ctx.setTransform(scale,0,0,-scale,width/2-offsetX*scale,height/2+offsetY*scale);
   ctx.beginPath();
   for(let i=0;i<p.count;i+=3){
+   // Front and back projections are identical for the mirrored solid.
+   if(p.getZ(i)<=0&&p.getZ(i+1)<=0&&p.getZ(i+2)<=0)continue;
    const a={x:p.getX(i),y:p.getY(i)},b={x:p.getX(i+1),y:p.getY(i+1)},c={x:p.getX(i+2),y:p.getY(i+2)};
    const orientation=cross(a,b,c);if(Math.abs(orientation)<1e-10)continue;
    // Common winding makes the nonzero fill the union of projected triangles.
@@ -789,6 +879,30 @@ function projectedAgreement(g,reference){
   ctx.fillStyle="#fff";ctx.fill("nonzero");
   return maskAgreement(reference.bits,ctx.getImageData(0,0,width,height).data);
  }finally{canvas.width=canvas.height=1;}
+}
+// Initial V3 geometry: same algorithm off the main thread, typed-array transfer.
+async function initialGeometry(T,regions,options){
+ if(typeof root.Worker!=="function"||typeof document==="undefined"||new URLSearchParams(root.location?.search||"").get("caption3dworker")==="0")return null;
+ let worker;
+ try{worker=new root.Worker(new URL("engine/tokie-caption3d-worker.js",document.baseURI),{type:"module"});}catch{return null;}
+ let timer;
+ try{
+  const result=await new Promise(resolve=>{
+   timer=setTimeout(()=>resolve(null),12000);
+   worker.onerror=e=>{e.preventDefault?.();resolve(null);};
+   worker.onmessageerror=()=>resolve(null);
+   worker.onmessage=e=>resolve(e.data);
+   try{worker.postMessage({regions,options});}catch{resolve(null);}
+  });
+  if(!result)return null;
+  if(result.error)throw Error(result.error);
+  const g=new T.BufferGeometry();
+  g.setAttribute("position",new T.BufferAttribute(result.position,3));
+  g.setAttribute("normal",new T.BufferAttribute(result.normal,3));
+  for(const row of result.groups)g.addGroup(row.start,row.count,row.materialIndex);
+  g.userData=result.userData;g.userData.geometryWorker=true;g.computeBoundingBox();g.computeBoundingSphere();
+  return g;
+ }finally{clearTimeout(timer);worker.terminate();}
 }
 async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFactory=null){
  const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d",{willReadFrequently:true});
@@ -801,13 +915,18 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
  let regions=null,source="",geometry=null,reference=null;const attempts=[],analysisCache=new Map();
  const key=o=>JSON.stringify([o.extrusionDepth,!!o.bevelEnabled,o.bevelSize,o.bevelThickness,o.bevelSegments]);
  const experimental=options.centerlineBevel??(new URLSearchParams(root.location?.search||"").get("caption3dv3")!=="0");
- const make=o=>{
-  const g=solidGeometry(T,regions,o.extrusionDepth,{...o,distanceBevel:true,centerlineBevel:experimental,analysisCache});
+ const geometryOptions=o=>({...o,distanceBevel:true,centerlineBevel:experimental});
+ const validateGeometry=g=>{
   try{
    const iou=projectedAgreement(g,reference);
    if(iou<.92)throw Error("3D字幕V2: 元文字とメッシュの輪郭不一致 "+iou.toFixed(3));
    g.userData.outlineSource=source;g.userData.outlineIoU=iou;g.userData.outlineAttempts=attempts.slice();return g;
   }catch(error){g.dispose();throw error;}
+ };
+ const make=o=>validateGeometry(solidGeometry(T,regions,o.extrusionDepth,{...geometryOptions(o),analysisCache}));
+ const firstMake=async o=>{
+  const g=experimental?await initialGeometry(T,regions,geometryOptions(o)):null;
+  return g?validateGeometry(g):make(o);
  };
  let geometryKey=key(options),lastError=null;
  try{
@@ -824,7 +943,7 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
   };
   const candidates=[["truetype",()=>vectorRegions(T,spec,layout,contours,offsetX,offsetY)],["canvas-raw-rdp",()=>raster(127.5,0,false,true)],["canvas-simplified",()=>raster(96.5,.25,false,true)],["canvas",()=>raster(96.5,.25)],["canvas-simplified",()=>raster(127.5,.05,false,true)],["canvas",()=>raster(127.5,.05)],["canvas-binary",()=>raster(128,.001,true,true)],["canvas-binary",()=>raster(128,.001,true)],["canvas-binary",()=>raster(96,.001,true)],["canvas-raw",()=>raster(127.5,0)]];
   for(const [kind,extract] of candidates){
-   try{const candidate=extract();if(!candidate?.length)continue;regions=candidate;analysisCache.clear();source=kind;geometry=make(options);break;}catch(error){lastError=error;attempts.push({source:kind,reason:String(error.message||error).slice(0,160)});}
+   try{const candidate=extract();if(!candidate?.length)continue;regions=candidate;analysisCache.clear();source=kind;geometry=await firstMake(options);break;}catch(error){lastError=error;attempts.push({source:kind,reason:String(error.message||error).slice(0,160)});}
   }
   if(!geometry)throw lastError||Error("3D字幕V2: 有効な輪郭がありません");
  }finally{canvas.width=canvas.height=1;}
@@ -836,6 +955,6 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
   dispose(){analysisCache.clear();decorations?.dispose();model.geometry.dispose();surface.dispose();}
  };
 }
-const api=Object.freeze({solidGeometry,distanceBevel,regionsFromMask,simplifyRasterRing,maskBits,maskAgreement,load,parseTrueType,flattenQuadraticRing,registerFont,unregisterFont,vectorRegions,smoothNormals,createMaterials,outlineBounds,assignUV});
+const api=Object.freeze({solidGeometry,distanceBevel,improveTriangles,regionsFromMask,simplifyRasterRing,maskBits,maskAgreement,load,parseTrueType,flattenQuadraticRing,registerFont,unregisterFont,vectorRegions,smoothNormals,createMaterials,outlineBounds,assignUV});
 if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCaption3DV2=api;
 })(globalThis);

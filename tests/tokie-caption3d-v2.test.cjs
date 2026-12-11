@@ -283,3 +283,27 @@ test("V3 caches immutable outline analysis and exact XY plan across depth change
   assert.deepEqual(width.attributes.normal.array,freshWidth.attributes.normal.array);
  }finally{for(const g of [a,b,fresh,width,freshWidth])g.dispose();}
 });
+
+test("V3 improves a skinny interior diagonal without changing the boundary",()=>{
+ const points=[{x:0,y:0},{x:4,y:0},{x:4,y:1},{x:0,y:4}],faces=[[0,1,3],[1,2,3]];
+ const out=v2.improveTriangles(points,faces);
+ assert.ok(out.every(face=>face.includes(0)&&face.includes(2)));
+ const edges=new Map();
+ for(const f of out)for(let i=0;i<3;i++){const key=[f[i],f[(i+1)%3]].sort().join(":");edges.set(key,(edges.get(key)||0)+1);}
+ assert.deepEqual([...edges].filter(([,n])=>n===1).map(([k])=>k).sort(),["0:1","0:3","1:2","2:3"]);
+});
+test("V3 complex holed front has coherent unit normals and no open edges",async()=>{
+ const T=await three(),region={outer:[[0,0],[45,0],[45,10],[28,10],[28,34],[17,34],[17,10],[0,10]].map(([x,y])=>({x,y})),holes:[rect(3,2,12,7),rect(32,2,42,7)]};
+ const g=v2.solidGeometry(T,[region],20,{bevelEnabled:true,bevelSize:4,bevelThickness:3,centerlineBevel:true});
+ try{
+  assert.ok(g.userData.bevelDiagnostics[0].centerlineBevel);
+  const p=g.attributes.position,n=g.attributes.normal,seen=new Map(),edges=new Map(),v=i=>[p.getX(i),p.getY(i),p.getZ(i)].join(",");
+  for(let i=0;i<p.count;i+=3)for(const [a,b] of [[i,i+1],[i+1,i+2],[i+2,i]]){const k=[v(a),v(b)].sort().join("|");edges.set(k,(edges.get(k)||0)+1);}
+  assert.ok([...edges.values()].every(x=>x===2));
+  for(const group of g.groups.filter(x=>x.materialIndex!==1))for(let i=group.start;i<group.start+group.count;i++){
+   const a=[n.getX(i),n.getY(i),n.getZ(i)];assert.ok(Math.abs(Math.hypot(...a)-1)<1e-5);
+   const k=v(i);if(seen.has(k))assert.ok(a.every((x,j)=>Math.abs(x-seen.get(k)[j])<1e-5),"shared surface normal");else seen.set(k,a);
+  }
+  assert.equal(g.boundingBox.min.z,-10);assert.equal(g.boundingBox.max.z,10);
+ }finally{g.dispose();}
+});

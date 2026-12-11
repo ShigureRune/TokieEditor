@@ -445,7 +445,7 @@ let timelineRuler=null,timelineTicks=null,timelineEntries=[],cameraLaneEntries=[
 const audioNodes=new Map(),extraMediaNodes=new Map(),scopeWrappers=new Map(),attachedBurnNodes=new Map();
 const audioRouter=TokieAudio.router(globalThis.AudioContext||globalThis.webkitAudioContext);let audioWaves=new WeakMap(),waveWindows=new WeakMap(),audioWaveBusy=false;
 let id=0, selected=null, layer=0, px=60, position=0, playing=false, raf=0, last=0, activeAsset=null, activeClip=null, projectMode=false, pendingSeek=0, dragging=false, scrub=false;
-let perfMeasure=null,previewLimit=0,previewDrawAt=0;
+let perfMeasure=null,previewLimit=0,previewDrawAt=0,captionPreviewSeekUntil=0,captionPreviewSeekTimer=0;
 const pendingVideoPlays=new WeakMap();
 const offlinePreview=location.origin==="http://127.0.0.1:8765"&&new URLSearchParams(location.search).get("offlineRender")==="1";
 const mobileQuery={get matches(){return window.aiwPortraitMatches();}};
@@ -2054,9 +2054,10 @@ function drawModels(active,order){
    rows.push({id:row.id,kind:"emitter",pose,rig,emitter,opacity:1,order:1000});
   }
  }
- if(!rows.length){modelTimeline?.clear();modelTimeline=null;return new Set();}
+ // Keep recently hidden captions across empty timeline gaps.
+ if(!rows.length)return modelTimeline?.draw([],projectWidth,projectHeight)||new Set();
  if(!modelTimeline)modelTimeline=TokieModelPreview.timelineRenderer({host:overlay,onChange:()=>{if(projectMode&&!playing)show();},onError:(id,e)=>{note("3D描画失敗（"+id+"）: "+e.message);}});
- return modelTimeline.draw(rows,projectWidth,projectHeight);
+ return modelTimeline.draw(rows,projectWidth,projectHeight,{motion:!offlinePreview&&(playing||scrub||dragging||performance.now()<captionPreviewSeekUntil)});
 }
 function showFrame(){
  refreshProjectCamera();
@@ -2126,7 +2127,13 @@ function updateHead(duration=total()){
  by("tlTime").textContent=fmt(position)+" / "+fmt(duration);refreshTransport(duration);updateTools();
  const c=find();if(!playing&&!cameraItemPreview&&c?.kind==="camera"&&c.cameraItem.keys?.length)syncCameraItemFields(c);
 }
-function setPosition(t){position=bounded(frame(t),0,maxTime);enter();updateHead();show();}
+function setPosition(t){
+ if(!offlinePreview){
+  captionPreviewSeekUntil=performance.now()+180;clearTimeout(captionPreviewSeekTimer);
+  captionPreviewSeekTimer=setTimeout(()=>{captionPreviewSeekUntil=0;if(projectMode&&!playing&&!scrub&&!dragging)show();},200);
+ }
+ position=bounded(frame(t),0,maxTime);enter();updateHead();show();
+}
 function setLayer(n){layer=bounded(n,0,layerCount-1);for(let i=0;i<lanes.length;i++)lanes[i].parentElement.classList.toggle("active",i===layer);}
 function select(c,individual=false){selected=c?.id??null;if(c){setLayer(c.layer);if(individual||!groupSelection.has(c.id)){groupSelection.clear();for(const x of individual?[c]:groupUnit(c))groupSelection.add(x.id);}}else groupSelection.clear();paintGroupSelection();by("tlDelete").disabled=!c;by("tlDuplicate").disabled=!c;refreshInspector(c);updateTools();note(c?"レイヤー "+String(c.layer).padStart(2,"0")+" | "+c.text+" | "+fmt(c.start)+" / "+fmt(c.length):"レイヤー "+String(layer).padStart(2,"0")+" | クリップ "+clips.length+"個");}
 function makeHead(parent){const h=document.createElement("div");h.className="tlhead";parent.append(h);}
@@ -2278,7 +2285,7 @@ function render(){
  function scrubAt(e){setPosition((e.clientX-rl.getBoundingClientRect().left)/px);}
  rl.addEventListener("pointerdown",e=>{if(e.button!==0)return;stopClock();scrub=true;rl.setPointerCapture(e.pointerId);scrubAt(e);});
  rl.addEventListener("pointermove",e=>{if(scrub&&rl.hasPointerCapture(e.pointerId))scrubAt(e);});
- rl.addEventListener("lostpointercapture",()=>{scrub=false;});
+ rl.addEventListener("lostpointercapture",()=>{scrub=false;if(projectMode&&!playing&&performance.now()>=captionPreviewSeekUntil)show();});
  const trackCounts=new Map();for(const c of clips)trackCounts.set(c.layer,(trackCounts.get(c.layer)||0)+1);
  for(let n=0;n<layerCount;n++){
   const row=document.createElement("div");row.className="tlrow";
@@ -2697,11 +2704,11 @@ function recoveryDecode(record,validate){
  if(!record||typeof record.json!=="string"||new Blob([record.json]).size>RECOVERY_MAX_BYTES)throw Error("復元データが不正です。");
  return validate(JSON.parse(record.json));
 }
-let recoveryKey=null,recoveryLast=null,recoveryBusy=false,recoveryOn=true,recoveryReady=false,recoveryListGeneration=0;
-function resetRecoverySession(){recoveryKey=null;recoveryLast=null;}
+let recoveryKey=null,recoveryLast=null,recoveryBusy=false,recoveryOn=true,recoveryReady=false,recoveryListGeneration=0,recoveryFullKey=null;
+function resetRecoverySession(){recoveryKey=null;recoveryLast=null;recoveryFullKey=null;}
 function recoverySession(){return {key:recoveryKey,last:recoveryLast};}
 function restoreRecoverySession(session){recoveryKey=session?.key??null;recoveryLast=session?.last??null;}
-function recoveryAllowed(){return recoveryReady&&!offlinePreview&&!ymDocument&&!presetEdit&&!nativeBusy&&!presetBusy&&!mediaLoading&&!pauseBusy&&!analysisJob&&!dragging&&!playing;}
+function recoveryAllowed(){return recoveryReady&&!offlinePreview&&!ymDocument&&!presetEdit&&!nativeBusy&&!presetBusy&&!mediaLoading&&!pauseBusy&&!analysisJob&&!dragging&&!scrub&&!playing;}
 function recoveryDB(){
  return new Promise((resolve,reject)=>{
   let blocked=false;const req=indexedDB.open("tokie-project-recovery",1);
@@ -2726,7 +2733,7 @@ function recoveryList(){
 function recoveryPut(record){
  return recoveryTransaction("readwrite",(store,done,fail)=>{
   const req=store.getAllKeys();req.onsuccess=()=>{
-   try{if(!recoveryCanPut(req.result.map(key=>({key})),record.key))throw Error("復元候補が5件あります。不要な候補を削除してください。");
+   try{if(!recoveryCanPut(req.result.map(key=>({key})),record.key)){const e=Error("復元候補が5件あります。不要な候補を削除してください。");e.recoveryFull=true;throw e;}
    const put=store.put(record);put.onsuccess=()=>done(record);}catch(e){fail(e);}
   };
  });
@@ -2741,17 +2748,24 @@ function recoveryStatus(message,notify=false){
 }
 async function saveRecovery(manual=false){
  if(recoveryBusy||!recoveryAllowed()){if(manual)recoveryStatus("現在は保存できません。再生・編集中の処理を停止してください。");return;}
- if(!manual&&(!recoveryOn||document.hidden||(!clips.length&&!recoveryKey)))return;
+ if(!manual&&(!recoveryOn||document.hidden||performance.now()<captionPreviewSeekUntil||(!clips.length&&!recoveryKey)))return;
  recoveryBusy=true;
  try{
+  // A full recovery store must not delete unsaved projects. Recheck keys
+  // before serializing the project or displaying the same failure again.
+  if(!manual&&recoveryFullKey&&recoveryFullKey===recoveryKey){
+   const keys=await recoveryTransaction("readonly",(store,done)=>{const req=store.getAllKeys();req.onsuccess=()=>done(req.result);});
+   if(!recoveryCanPut(keys.map(key=>({key})),recoveryKey))return;
+   recoveryFullKey=null;
+  }
   const doc=nativeSnapshot(),signature=recoverySignature(doc);
   if(!manual&&signature===recoveryLast)return;
   if(!recoveryKey)recoveryKey=crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16).padStart(8,"0")).join("");
   const key=recoveryKey,record=recoveryRecord(key,doc,Date.now());
   await recoveryPut(record);
-  if(recoveryKey===key){recoveryLast=signature;recoveryStatus("自動保存済み: "+new Date(record.at).toLocaleString("ja-JP"),manual);}
+  if(recoveryKey===key){recoveryFullKey=null;recoveryLast=signature;recoveryStatus("自動保存済み: "+new Date(record.at).toLocaleString("ja-JP"),manual);}
   if(by("recoveryDialog").open)await showRecoveryRows();
- }catch(e){recoveryStatus("自動保存失敗: "+e.message+" 手動保存を推奨します。",true);}
+ }catch(e){if(e.recoveryFull)recoveryFullKey=recoveryKey;recoveryStatus("自動保存失敗: "+e.message+" 手動保存を推奨します。",true);}
  finally{recoveryBusy=false;}
 }
 async function showRecoveryRows(){
