@@ -107,6 +107,11 @@ Chromium画素とMP4出力の回帰テスト: Playwright、Chromium、FFmpeg、P
 
 .tkie saves stable references to images, videos, audio, PSDs, and GLB assets. Their file data stays in the local IndexedDB media cache and automatically reconnects when reopened in the same browser storage. Old projects can be relinked once to populate the cache. The .tkie file does not embed media; another browser, device, Web/EXE origin, or cleared site data still requires relinking. Fonts remain separate.
 
+## 3D字幕輪郭基盤 Phase 2：疎輪郭・直線復元
+- ベベルOFF限定。元輪郭上の極値と角候補を固定し、既存の点を端点にした直線へ置換する。最大弦誤差0.60px（0.45/0.30pxへ再試行）、単調投影、各輪郭と領域の面積差1%以内、穴・非交差・閉じたメッシュを検証する。角検出は局所と2.5px近傍の方向変化を使用。
+- Phase 1より点数が少ない場合だけ採用。別領域の境界箱が重なる箇所は保守的に従来方式を維持。投影IoU98%未満ならPhase 1の疎輪郭へ退避し、必要に応じ従来平面へ戻す。
+- デバッグに復元直線（紫）、追加削減数、最大弦誤差を追加。ベベルON、曲率適応サンプリング、インデックス化、LODは変更しない。
+
 ## 3D字幕輪郭基盤 Phase 1
 - Canvas・TrueTypeのサンプル輪郭を共通の不変形式 `tokie-caption-outline/1` に統一。座標系、元頂点、閉じた辺、穴、境界、角候補、利用できるTrueTypeの二次曲線制御点を記録。ラスターから曲線を復元したわけではない。
 - 既存のメッシュ生成・ベベル・UV・輪郭装飾の処理を維持。Workerへは従来の領域配列を渡す。デバッグJSONに元輪郭グラフを追加（通常描画ではグラフを展開しない）。

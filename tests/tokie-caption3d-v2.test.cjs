@@ -504,3 +504,38 @@ test("phase 1 outline adapter preserves existing flat and bevel mesh buffers",as
   finally{a.dispose();b.dispose();}
  }
 });
+
+test("phase 2 restores noisy straight chords with bounded error and preserves extrema",()=>{
+ const ring=[{x:0,y:0},...Array.from({length:19},(_,i)=>({x:2*(i+1),y:i%2?.55:.03})),{x:40,y:0},{x:40,y:80},{x:0,y:80}];
+ const plan=v2.restoreFlatLines(ring,.6);
+ assert.ok(plan.ring.length<ring.length);assert.ok(plan.lines.length>0);
+ assert.ok(plan.maxError<=.6+1e-10);
+ for(const p of [ring[0],ring.at(-3),ring.at(-2),ring.at(-1)])assert.ok(plan.ring.includes(p));
+ assert.ok(plan.lines.every(l=>l.removed>0&&l.maxError<=.6+1e-10));
+});
+test("phase 2 retains a pronounced notch and never adds vertices",()=>{
+ const ring=[[0,0],[20,0],[20,15],[12,15],[12,12],[10,12],[10,15],[0,15]].map(([x,y])=>({x,y}));
+ const plan=v2.restoreFlatLines(ring,.6);
+ assert.deepEqual(plan.ring,ring);
+});
+test("phase 2 flat line graph lowers mesh size against phase 1 and retains a closed solid",async()=>{
+ const T=await three(),outer=[{x:0,y:0},...Array.from({length:19},(_,i)=>({x:2*(i+1),y:i%2?.55:.03})),{x:40,y:0},{x:40,y:80},{x:0,y:80}],hole=rect(10,10,30,30);
+ const region={outer,holes:[hole]},opts={bevelEnabled:false,captureDebug:true};
+ const a=v2.solidGeometry(T,[region],16,{...opts,lineFit:false}),b=v2.solidGeometry(T,[region],16,opts);
+ try{
+  const d=b.userData.bevelDiagnostics[0].flatCap;
+  assert.equal(d.lineFit,true,JSON.stringify(d));assert.ok(d.lineFitRemoved>0);
+  assert.ok(b.attributes.position.count<a.attributes.position.count);
+  assert.deepEqual(a.boundingBox.min.toArray(),b.boundingBox.min.toArray());assert.deepEqual(a.boundingBox.max.toArray(),b.boundingBox.max.toArray());
+  const p=b.attributes.position,edges=new Map(),v=i=>[p.getX(i),p.getY(i),p.getZ(i)].join(",");
+  for(let i=0;i<p.count;i+=3)for(const [u,w] of [[i,i+1],[i+1,i+2],[i+2,i]]){const k=[v(u),v(w)].sort().join("|");edges.set(k,(edges.get(k)||0)+1);}
+  assert.ok([...edges.values()].every(n=>n===2));assert.equal(b.userData.captionDebug[0].rings.length,2);
+  assert.ok(b.userData.captionDebug[0].restoredLines.length>0);
+ }finally{a.dispose();b.dispose();}
+});
+test("phase 2 line fitting is disabled on bevel geometry",async()=>{
+ const T=await three(),region={outer:rect(0,0,40,20),holes:[]},opts={bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:4,sweepBevel:true};
+ const a=v2.solidGeometry(T,[region],16,{...opts,lineFit:false}),b=v2.solidGeometry(T,[region],16,opts);
+ try{assert.deepEqual(a.attributes.position.array,b.attributes.position.array);assert.deepEqual(a.attributes.normal.array,b.attributes.normal.array);}
+ finally{a.dispose();b.dispose();}
+});

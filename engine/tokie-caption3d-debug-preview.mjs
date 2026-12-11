@@ -9,11 +9,11 @@ export function mount(host,onClose){
  const camera=new T.PerspectiveCamera(45,1,.01,100000);camera.position.set(0,0,150);
  const renderer=new T.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(2,devicePixelRatio||1));stage.append(renderer.domElement);
  const orbit=new OrbitControls(camera,renderer.domElement);orbit.screenSpacePanning=true;
- const colors={solid:0xb9c5d8,wire:0x57bfff,edges:0xffca65,outline:0xe9eef7,paths:0xf5c851,frames:0x28e2e8,points:0xffffff,boundary:0x7dff9a,patch:0xff536f};
- const names={solid:'面',wire:'ワイヤー',edges:'形状エッジ',outline:'輪郭',paths:'中心線',frames:'断面',points:'制御点',boundary:'輪郭頂点',patch:'接合パッチ'};
+ const colors={solid:0xb9c5d8,wire:0x57bfff,edges:0xffca65,outline:0xe9eef7,paths:0xf5c851,frames:0x28e2e8,points:0xffffff,boundary:0x7dff9a,restored:0xd8a8ff,patch:0xff536f};
+ const names={solid:'面',wire:'ワイヤー',edges:'形状エッジ',outline:'輪郭',paths:'中心線',frames:'断面',points:'制御点',boundary:'輪郭頂点',restored:'復元直線',patch:'接合パッチ'};
  const checks=new Map(),layers=new Map();let loaded=null,report=null,currentKey=null,requestId=0,disposed=false,span=100,raf=0,last=0,frames=[],planeZ=0;
  const keys=new Set();
- for(const [id,name] of Object.entries(names)){const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.checked=id!=='solid'&&id!=='points'&&id!=='edges'&&id!=='boundary';label.style.color='#'+colors[id].toString(16).padStart(6,'0');label.append(input,document.createTextNode(name));$('legend').append(label);checks.set(id,input);input.onchange=visibility;}
+ for(const [id,name] of Object.entries(names)){const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.checked=id!=='solid'&&id!=='points'&&id!=='edges'&&id!=='boundary'&&id!=='restored';label.style.color='#'+colors[id].toString(16).padStart(6,'0');label.append(input,document.createTextNode(name));$('legend').append(label);checks.set(id,input);input.onchange=visibility;}
  function render(){if(!disposed)renderer.render(scene,camera);}
  function resize(){if(disposed)return;const b=stage.getBoundingClientRect();if(b.width<1||b.height<1)return;renderer.setSize(b.width,b.height,false);camera.aspect=b.width/b.height;camera.updateProjectionMatrix();render();}
  const observer=new ResizeObserver(resize);observer.observe(stage);orbit.addEventListener('change',render);
@@ -30,16 +30,17 @@ export function mount(host,onClose){
   add('wire',new T.LineSegments(new T.WireframeGeometry(g),new T.LineBasicMaterial({color:colors.wire,transparent:true,opacity:.65,depthTest:true,toneMapped:false})));
   add('edges',new T.LineSegments(new T.EdgesGeometry(g,1),new T.LineBasicMaterial({color:colors.edges,depthTest:true,toneMapped:false})));
   planeZ=g.boundingBox.max.z+Math.max(.005,(g.boundingBox.max.z-g.boundingBox.min.z)*.004);
-  const o=[],p=[],j=[],bp=[];for(const [ri,r] of debug.entries()){
+  const o=[],p=[],j=[],bp=[],rl=[];for(const [ri,r] of debug.entries()){
+   for(const edge of r.restoredLines||[])line(rl,edge.from,edge.to);
    for(const ring of r.rings){poly(o,ring,true);for(const q of ring)bp.push(q.x,q.y,planeZ);}for(const path of r.paths)poly(p,path.points,path.closed);
    const pv=new Set(r.patchVertices);for(const tri of r.triangles)if(tri.some(i=>pv.has(i)))poly(j,tri.map(i=>r.points[i]),true);
    for(const [fi,f] of r.frames.entries()){$('frame').add(new Option('領域'+(ri+1)+'・断面'+(fi+1),String(frames.length)));frames.push(f);}
   }
-  overlay('outline',o);overlay('boundary',bp,true);overlay('paths',p);overlay('patch',j);frameOverlay();
+  overlay('outline',o);overlay('boundary',bp,true);overlay('restored',rl);overlay('paths',p);overlay('patch',j);frameOverlay();
   const count=g.getAttribute('position').count;
   report={schema:'tokie-caption-debug/2',id:row.id,caption:row.caption,geometry:row.geometry,triangles:(g.index?.count||count)/3,vertexEntries:count,elapsedMs:Math.round(elapsed),outlineIoU:ud.outlineIoU,outlineSource:ud.outlineSource,outlineGraph:ud.outlineGraph,regions:debug};
   $('save').disabled=false;info.textContent=row.caption.text+' | '+report.triangles+' 三角形 / '+frames.length+' 断面 / '+report.elapsedMs+' ms\n'+debug.map((r,i)=>(i+1)+': '+(r.diagnostic?.reason||'不明')).join(' / ')+'\nドラッグ回転・右ドラッグ移動・ホイールズーム・WASD/QE（画面をクリック）';
-  for(const [i,r] of debug.entries()){const f=r.diagnostic?.flatCap;if(f)info.textContent+='\n平面 '+(i+1)+': 細長い面 '+f.before.skinny+' → '+f.after.skinny+' / 直線点削減 '+f.collinearRemoved+' / 疎輪郭削減 '+(f.sparseRemoved||0)+' / 輪郭点 '+f.boundaryPoints+' / '+f.method;}
+  for(const [i,r] of debug.entries()){const f=r.diagnostic?.flatCap;if(f)info.textContent+='\n平面 '+(i+1)+': 細長い面 '+f.before.skinny+' → '+f.after.skinny+' / 直線点削減 '+f.collinearRemoved+' / 疎輪郭削減 '+(f.sparseRemoved||0)+' / 輪郭点 '+f.boundaryPoints+' / '+f.method+(f.lineFit?' / 直線復元 -'+f.lineFitRemoved+'点 / 最大誤差 '+f.lineFitMaxError.toFixed(3)+'px':'');}
   if(ud.outlineSummary)info.textContent+='\n共通輪郭: '+ud.outlineSource+' / 元頂点 '+ud.outlineSummary.pointCount+' / '+(ud.outlineSummary.hasNativeCurves?'TrueType制御点あり':'サンプル輪郭');
   if(!frames.length)info.textContent+=debug.length&&debug.every(r=>r.diagnostic?.reason==='disabled')?'\nベベルOFF：局所断面なし。':'\n局所断面なし（フォールバック等）。';fit();visibility();
  }
