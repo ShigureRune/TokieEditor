@@ -450,13 +450,15 @@ function softDisc(ctx,x,y,r,color,softness){
  gradient.addColorStop(0,color);if(inner>0)gradient.addColorStop(inner,color);
  gradient.addColorStop(1,color+"00");ctx.fillStyle=gradient;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();
 }
-function parseSprite(value){
+function parseSprite(...args){const external=globalThis.TokieMinecraftRenderHooks?.particle?.parseSprite;return (external||fallback_parseSprite)(...args);}
+function fallback_parseSprite(value){
  if(typeof value!=="string"||value.length>32780)throw Error("粒子画像の形式が不正です。");
  const m=/^([1-9]\d?)x([1-9]\d?):([a-f0-9]+)$/.exec(value);
  if(!m||+m[1]>64||+m[2]>64||m[3].length!==+m[1]*+m[2]*8)throw Error("粒子画像は64×64以内のRGBA形式です。");
  return {width:+m[1],height:+m[2],hex:m[3]};
 }
-function billboardPose(p,i,t){
+function billboardPose(...args){const external=globalThis.TokieMinecraftRenderHooks?.particle?.billboardPose;return (external||fallback_billboardPose)(...args);}
+function fallback_billboardPose(p,i,t){
  const r=k=>random(p.seed,i,k),age=p.loop?wrap(t+r(0)*p.lifetime,p.lifetime):t;
  if(age<0||age>=p.lifetime)return null;
  const u=age/p.lifetime,angle=r(1)*Math.PI*2,z=r(2)*2-1,rad=Math.sqrt(1-z*z),distance=p.spread*(.25+.75*r(3))*u;
@@ -492,7 +494,8 @@ function billboardPose(p,i,t){
  }
  return {x:Math.cos(angle)*rad*distance+p.wind*age,y:Math.sin(angle)*rad*distance+p.speed*age+.5*p.gravity*age*age,z:z*p.depth*u,size:p.size*(.65+.7*r(4)),alpha:p.opacity/100*Math.min(1,u*10,(1-u)*5),frame};
 }
-function billboardRows(p,t,count,project,origin={x:0,y:0,z:0,scale:1}){
+function billboardRows(...args){const external=globalThis.TokieMinecraftRenderHooks?.particle?.billboardRows;return (external||fallback_billboardRows)(...args);}
+function fallback_billboardRows(p,t,count,project,origin={x:0,y:0,z:0,scale:1}){
  const rows=[];
  for(let i=0;i<Math.min(count,p.count);i++){const q=billboardPose(p,i,t);if(!q||q.alpha<=0)continue;const k=origin.scale,point={x:origin.x+q.x*k,y:origin.y+q.y*k,z:origin.z+q.z*k},v=project(point);if(!v||!Number.isFinite(v.scale)||v.scale<=0)continue;rows.push({...v,size:q.size*k*v.scale,alpha:q.alpha,index:i,frame:q.frame});}
  return rows.sort((a,b)=>b.distance-a.distance||a.index-b.index);
@@ -505,7 +508,8 @@ function spriteCanvas(ctx,p){
  for(let i=0;i<data.data.length;i++)data.data[i]=Math.round(parseInt(hex.slice(i*2,i*2+2),16)*(i%4===3?1:tint[i%4]));
  c.putImageData(data,0,0);if(spriteCache.size>=16)spriteCache.delete(spriteCache.keys().next().value);spriteCache.set(key,canvas);return canvas;
 }
-function drawBillboards(ctx,p,t,w,h,count,project,origin){
+function drawBillboards(...args){const external=globalThis.TokieMinecraftRenderHooks?.particle?.drawBillboards;return (external||fallback_drawBillboards)(...args);}
+function fallback_drawBillboards(ctx,p,t,w,h,count,project,origin){
  ctx.clearRect(0,0,w,h);if(!count)return;
  const rows=billboardRows(p,t,count,project,origin),sprites=new Map();
  ctx.save();ctx.imageSmoothingEnabled=false;
