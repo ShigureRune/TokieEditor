@@ -13,6 +13,10 @@ const blockTexturePath=/^assets\/[a-z0-9_.-]+\/textures\/block\/(?:[a-z0-9_.-]+\
 const entityTexturePath=/^assets\/[a-z0-9_.-]+\/textures\/entity\/(?:[a-z0-9_.-]+\/)*[a-z0-9_.-]+\.png$/;
 const entityModelPath=/^assets\/[a-z0-9_.-]+\/models\/entity\/(?:[a-z0-9_.-]+\/)*[a-z0-9_.-]+\.json$/;
 const entityMotionPath=/^assets\/[a-z0-9_.-]+\/animations\/entity\/(?:[a-z0-9_.-]+\/)*[a-z0-9_.-]+\.json$/;
+const javaModelPath=/^net\/minecraft\/client\/model\/(?:monster\/warden\/)?WardenModel\.class$/;
+const javaAnimationPath=/^net\/minecraft\/client\/animation\/definitions\/WardenAnimation\.class$/;
+const javaClassPath=p=>javaModelPath.test(p)||javaAnimationPath.test(p);
+const javaExtractor=()=>typeof TokieMinecraftJava!=="undefined"?TokieMinecraftJava:typeof module!=="undefined"&&module.exports?require("./minecraft-java-extractor.js"):null;
 const itemJson=p=>itemDefPath.test(p)||itemModelPath.test(p)||blockStatePath.test(p)||blockModelPath.test(p);
 const glintPaths=Object.freeze({item:"assets/minecraft/textures/misc/enchanted_glint_item.png",armor:"assets/minecraft/textures/misc/enchanted_glint_armor.png",legacy:"assets/minecraft/textures/misc/enchanted_item_glint.png"});
 const glintPath=p=>Object.values(glintPaths).includes(p);
@@ -22,7 +26,7 @@ const logicalAudio=/^[a-z0-9_.-]+\/sounds\/(?:[a-z0-9_.-]+\/)*[a-z0-9_.-]+\.ogg$
 const safePath=p=>!p.split("/").some(x=>x==="."||x==="..");
 const fail=()=>{throw Error("ZIP/JAR形式が不正、または未対応です。");};
 function ascii(bytes){return Array.from(bytes,b=>String.fromCharCode(b)).join("");}
-function index(buffer,includeGlint=false,includeBlocks=false,includeEntities=false,includeMotions=false){
+function index(buffer,includeGlint=false,includeBlocks=false,includeEntities=false,includeMotions=false,includeJava=false){
  const b=new Uint8Array(buffer),v=new DataView(buffer),n=b.length;
  if(n<22||n>MAX_ARCHIVE)fail();
  let e=-1;
@@ -36,10 +40,10 @@ function index(buffer,includeGlint=false,includeBlocks=false,includeEntities=fal
   const flags=v.getUint16(at+8,true),method=v.getUint16(at+10,true),crc=v.getUint32(at+16,true),packed=v.getUint32(at+20,true),raw=v.getUint32(at+24,true),nl=v.getUint16(at+28,true),xl=v.getUint16(at+30,true),cl=v.getUint16(at+32,true),disk=v.getUint16(at+34,true),offset=v.getUint32(at+42,true),next=at+46+nl+xl+cl;
   if(next>e||disk)fail();
   const path=ascii(b.subarray(at+46,at+46+nl));at=next;
-  const audio=oggPath.test(path),definition=definitionPath.test(path)||itemJson(path)&&(!blockModelPath.test(path)||includeBlocks)||includeEntities&&entityModelPath.test(path)||includeMotions&&entityMotionPath.test(path),max=definition?65536:audio?MAX_AUDIO:MAX_PNG;
-  if((!audio&&!definition&&!pngPath.test(path)&&!particlePath.test(path)&&!itemTexturePath.test(path)&&!(includeBlocks&&blockTexturePath.test(path))&&!(includeEntities&&entityTexturePath.test(path))&&!(includeGlint&&glintPath(path)))||!safePath(path))continue;
+  const audio=oggPath.test(path),definition=definitionPath.test(path)||itemJson(path)&&(!blockModelPath.test(path)||includeBlocks)||includeEntities&&entityModelPath.test(path)||includeMotions&&entityMotionPath.test(path),java=includeJava&&javaClassPath(path),max=java?1048576:definition?65536:audio?MAX_AUDIO:MAX_PNG;
+  if((!java&&!audio&&!definition&&!pngPath.test(path)&&!particlePath.test(path)&&!itemTexturePath.test(path)&&!(includeBlocks&&blockTexturePath.test(path))&&!(includeEntities&&entityTexturePath.test(path))&&!(includeGlint&&glintPath(path)))||!safePath(path))continue;
   if(seen.has(path))fail();seen.add(path);
-  if(flags&0x2041||![0,8].includes(method)||raw<(definition?2:audio?27:33)||raw>max||packed>max||offset+30>start)continue;
+  if(flags&0x2041||![0,8].includes(method)||raw<(java?10:definition?2:audio?27:33)||raw>max||packed>max||offset+30>start)continue;
   if(rows.length>=(includeEntities||includeMotions?24000:includeBlocks?18000:10000))throw Error("素材数上限を超えています。");
   rows.push({path,flags,method,crc,packed,raw,offset,start});
  }
@@ -65,7 +69,7 @@ async function extract(buffer,row){
   if(length!==out.length)fail();bytes=out;
  }
  if(bytes.length!==row.raw||crc32(bytes)!==row.crc)fail();
- if(definitionPath.test(row.path)||itemJson(row.path)||entityModelPath.test(row.path)||entityMotionPath.test(row.path))return bytes;
+ if(definitionPath.test(row.path)||itemJson(row.path)||entityModelPath.test(row.path)||entityMotionPath.test(row.path)||javaClassPath(row.path))return bytes;
  if(oggPath.test(row.path)){validateOgg(bytes);return bytes;}
  const signature=[137,80,78,71,13,10,26,10];
  if(!signature.every((x,i)=>bytes[i]===x)||ascii(bytes.subarray(12,16))!=="IHDR")fail();
@@ -392,11 +396,11 @@ function entityModel(data){
   if(typeof p.name!=="string"||! /^[a-zA-Z0-9_-]{1,64}$/.test(p.name)||names.has(p.name)||p.parent!==undefined&&!names.has(p.parent)||!vec(p.pivot,3,-2048,2048)||!vec(p.rotation??[0,0,0],3,-360,360)||!Array.isArray(p.cubes)||p.cubes.length>64)throw Error("モデル部位が不正です。親は子より前に定義してください。");
   names.add(p.name);
   const cubes=p.cubes.map(c=>{
-   object(c,["from","size","uv","inflate"]);
-   if(++count>256||!vec(c.from,3,-2048,2048)||!vec(c.size,3,1,256,true)||!vec(c.uv,2,0,4096,true)||!Number.isFinite(c.inflate??0)||Math.abs(c.inflate??0)>16)throw Error("直方体が不正です。");
+   object(c,["from","size","uv","inflate","mirror"]);
+   if(++count>256||!vec(c.from,3,-2048,2048)||!vec(c.size,3,0,256,true)||c.size.filter(x=>x===0).length>1||c.mirror!==undefined&&typeof c.mirror!=="boolean"||!vec(c.uv,2,0,4096,true)||!Number.isFinite(c.inflate??0)||Math.abs(c.inflate??0)>16)throw Error("直方体が不正です。");
    const [w,h,d]=c.size,[u,v]=c.uv,inflate=c.inflate??0;
-   if(u+2*(w+d)>tw||v+d+h>th||c.size.some(x=>x+2*inflate<=0))throw Error("UV範囲または膨張量が不正です。");
-   return {from:[...c.from],size:[...c.size],uv:[...c.uv],inflate};
+   if(u+2*(w+d)>tw||v+d+h>th||c.size.some(x=>x+2*inflate<0)||inflate<0&&c.size.some(x=>x+2*inflate===0))throw Error("UV範囲または膨張量が不正です。");
+   return {from:[...c.from],size:[...c.size],uv:[...c.uv],inflate,...(c.mirror?{mirror:true}:{})};
   });
   return {name:p.name,...(p.parent!==undefined?{parent:p.parent}:{}),pivot:[...p.pivot],rotation:[...(p.rotation??[0,0,0])],cubes};
  });
@@ -408,11 +412,12 @@ function entityCube(c,textureSize){
  const rects={south:[u+d,v+d,u+d+w,v+d+h],north:[u+2*d+w,v+d,u+2*d+2*w,v+d+h],west:[u,v+d,u+d,v+d+h],east:[u+d+w,v+d,u+2*d+w,v+d+h],up:[u+d,v,u+d+w,v+d],down:[u+d+w,v,u+d+2*w,v+d]};
  const position=[],normal=[],uv=[];
  for(const face of blockFaces){
-  const g=blockGeometry(face),[u0,v0,u1,v1]=rects[face];
+  const g=blockGeometry(face),sourceFace=c.mirror?({west:"east",east:"west"}[face]||face):face,[u0,v0,u1,v1]=rects[sourceFace];
+  if(u0===u1||v0===v1)continue;
   for(let i=0;i<g.position.length;i+=3){
    for(let k=0;k<3;k++){position.push(c.from[k]+c.size[k]/2+g.position[i+k]/16*(c.size[k]+2*inflate));normal.push(g.normal[i+k]);}
    const j=i/3*2;
-   uv.push((u0+g.uv[j]*(u1-u0))/tw,(v0+g.uv[j+1]*(v1-v0))/th);
+   uv.push((u0+(c.mirror?1-g.uv[j]:g.uv[j])*(u1-u0))/tw,(v0+g.uv[j+1]*(v1-v0))/th);
   }
  }
  return {position,normal,uv};
@@ -453,19 +458,28 @@ async function loadEntity(buffer,rows,row,external){
  const path=entityModelPathFor(row.path),match=rows.find(r=>r.path===path);
  let raw=external,source="外部モデルJSON";
  if(!raw&&match){raw=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(await extract(buffer,match)));source="JAR/ZIP内モデルJSON";}
+ if(!raw&&row.path==="assets/minecraft/textures/entity/warden/warden.png"){
+  const model=rows.find(r=>javaModelPath.test(r.path));if(model){raw=javaExtractor().readModel(await extract(buffer,model));source="Javaクラス静的抽出";}
+ }
  if(!raw){raw=entityPreset(row.path);source="内蔵近似モデル";}
  if(!raw)throw Error("このエンティティの形状定義がありません。対応する tokie-entity-model/1 JSON を選択してください。");
  const png=await extract(buffer,row),glb=entityGLB(raw,png),name=row.path.replace(/^assets\//,"").replaceAll("/","__").replace(/\.png$/,".glb");
  return {file:new File([glb],name,{type:"model/gltf-binary"}),png:new Blob([png],{type:"image/png"}),source,parts:raw.parts.length};
 }
 function entityMotionRows(buffer){return index(buffer,false,false,false,true).filter(r=>entityMotionPath.test(r.path));}
+async function javaMotionRows(buffer){
+ const rows=index(buffer,false,false,false,false,true).filter(r=>javaAnimationPath.test(r.path)),out=[];
+ for(const row of rows)for(const motion of javaExtractor().readAnimations(await extract(buffer,row)))out.push({path:row.path+"#"+motion.name,motion});
+ return out;
+}
 async function readEntityMotion(buffer,row){
+ if(row?.motion)return row.motion;
  if(!row||!entityMotionPath.test(row.path)||!safePath(row.path))throw Error("モーションJSONのパスが不正です。");
  return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(await extract(buffer,row)));
 }
 function open({blocked,insert,insertParticle,insertItem,allowed}){
  if(!allowed?.("ui"))throw Error("Minecraftプラグインを有効にしてください。");
- const available=row=>allowed("ui")&&(entityModelPath.test(row.path)?false:entityTexturePath.test(row.path)?allowed("entity"):blockStatePath.test(row.path)?allowed("block"):blockModelPath.test(row.path)||blockTexturePath.test(row.path)?false:itemDefPath.test(row.path)?allowed("item")&&!blockItems.has(row.path):itemJson(row.path)||itemTexturePath.test(row.path)?false:oggPath.test(row.path)?allowed("audio"):definitionPath.test(row.path)?allowed("behavior"):particlePath.test(row.path)?allowed("particle"):true);
+ const available=row=>allowed("ui")&&(javaClassPath(row.path)||entityModelPath.test(row.path)?false:entityTexturePath.test(row.path)?allowed("entity"):blockStatePath.test(row.path)?allowed("block"):blockModelPath.test(row.path)||blockTexturePath.test(row.path)?false:itemDefPath.test(row.path)?allowed("item")&&!blockItems.has(row.path):itemJson(row.path)||itemTexturePath.test(row.path)?false:oggPath.test(row.path)?allowed("audio"):definitionPath.test(row.path)?allowed("behavior"):particlePath.test(row.path)?allowed("particle"):true);
  const dialog=document.createElement("dialog");dialog.className="codeDialog";dialog.setAttribute("aria-label","Minecraft UI Importer");
  const head=document.createElement("div");head.className="codeHead";
  const title=document.createElement("strong");title.textContent="Minecraft UI / Audio / Particle Importer";
@@ -492,7 +506,7 @@ function open({blocked,insert,insertParticle,insertItem,allowed}){
  function clear(){previewToken++;chosen=null;chosenParticle=false;chosenDefinition=null;chosenItem=null;chosenBlock=false;chosenEntity=false;blockOptions.hidden=true;entityOptions.hidden=true;button.textContent="選択素材をタイムラインに追加";button.disabled=true;preview.removeAttribute("src");preview.hidden=true;audio.onloadedmetadata=audio.onerror=null;audio.pause();audio.removeAttribute("src");audio.load();audio.hidden=true;if(url){URL.revokeObjectURL(url);url=null;}}
  function fill(){clear();select.replaceChildren();const q=search.value.toLowerCase();for(const row of rows.filter(r=>available(r)&&r.path.includes(q)&&(filter.value==="all"||filter.value==="audio"&&oggPath.test(r.path)||filter.value==="particle"&&particlePath.test(r.path)||filter.value==="behavior"&&definitionPath.test(r.path)||filter.value==="item"&&itemDefPath.test(r.path)||filter.value==="block"&&blockStatePath.test(r.path)||filter.value==="entity"&&entityTexturePath.test(r.path)||filter.value==="image"&&pngPath.test(r.path)))){const opt=new Option(row.path.replace(/^assets\/[^/]+\/(?:textures\/gui|textures\/particle|sounds|particles|items|blockstates)\//,""),row.path);select.append(opt);}select.selectedIndex=-1;status.textContent=select.options.length+" 件の素材"+(missing?" / 未ダウンロード・不一致 "+missing+" 件":"");}
  function reset(){const token=++archiveToken;clear();buffer=null;rows=[];missing=0;select.replaceChildren();return token;}
- file.onchange=async()=>{const token=reset();local=null;folder.value="";indexes.hidden=true;indexes.replaceChildren();const f=file.files?.[0];if(!f)return;try{if(f.size>MAX_ARCHIVE)throw Error("JAR/ZIPの上限は128MiBです。");status.textContent="読み込み中…";const data=await f.arrayBuffer();if(closed||token!==archiveToken)return;rows=index(data,false,allowed("block"),allowed("entity"));const candidates=new Set(itemCandidates(rows).map(r=>r.path));blockItems=new Set(rows.filter(r=>itemDefPath.test(r.path)&&!candidates.has(r.path)).map(r=>r.path));buffer=data;fill();}catch(e){if(!closed&&token===archiveToken)status.textContent=e.message;}};
+ file.onchange=async()=>{const token=reset();local=null;folder.value="";indexes.hidden=true;indexes.replaceChildren();const f=file.files?.[0];if(!f)return;try{if(f.size>MAX_ARCHIVE)throw Error("JAR/ZIPの上限は128MiBです。");status.textContent="読み込み中…";const data=await f.arrayBuffer();if(closed||token!==archiveToken)return;rows=index(data,false,allowed("block"),allowed("entity"),false,allowed("javaEntity"));const candidates=new Set(itemCandidates(rows).map(r=>r.path));blockItems=new Set(rows.filter(r=>itemDefPath.test(r.path)&&!candidates.has(r.path)).map(r=>r.path));buffer=data;fill();}catch(e){if(!closed&&token===archiveToken)status.textContent=e.message;}};
  async function loadIndex(){const token=reset(),f=local?.indexes.get(indexes.value);if(!f)return;try{status.textContent="音源一覧を読み込み中…";const data=JSON.parse(await f.text());if(closed||token!==archiveToken)return;const result=assetIndex(data,local.objects);rows=result.rows;missing=result.missing;fill();}catch(e){if(!closed&&token===archiveToken)status.textContent=e.message;}}
  folder.onchange=()=>{if(!allowed("audio"))return;reset();file.value="";local=null;indexes.hidden=true;indexes.replaceChildren();try{local=assetFolder(folder.files||[]);for(const name of [...local.indexes.keys()].sort((a,b)=>b.localeCompare(a,undefined,{numeric:true})))indexes.append(new Option(name,name));indexes.hidden=false;filter.value="audio";void loadIndex();}catch(e){status.textContent=e.message;}};
  indexes.onchange=loadIndex;search.oninput=filter.onchange=fill;
@@ -503,6 +517,6 @@ function open({blocked,insert,insertParticle,insertItem,allowed}){
  preview.hidden=true;
  dialog.showModal();
 }
-return Object.freeze({index,extract,crc32,validateOgg,assetFolder,assetIndex,extractAsset,definitionTextures,motionProfile,itemCandidates,itemLayers,itemMesh,itemGLB,readGlintTexture,glintPaths,blockHash,blockVariant,blockVariantKeys,blockFacePlan,blockGeometry,blockGLB,entityPreset,entityModelPathFor,entityModel,entityCube,entityGLB,loadEntity,entityMotionRows,readEntityMotion,open});
+return Object.freeze({index,extract,crc32,validateOgg,assetFolder,assetIndex,extractAsset,definitionTextures,motionProfile,itemCandidates,itemLayers,itemMesh,itemGLB,readGlintTexture,glintPaths,blockHash,blockVariant,blockVariantKeys,blockFacePlan,blockGeometry,blockGLB,entityPreset,entityModelPathFor,entityModel,entityCube,entityGLB,loadEntity,entityMotionRows,javaMotionRows,readEntityMotion,open});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMinecraftUI;

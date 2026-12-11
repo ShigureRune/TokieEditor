@@ -45,18 +45,18 @@ function normalizeEntityMotion(raw){
  const obj=(v,keys)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).every(k=>keys.includes(k));
  const num=(v,lo,hi)=>Number.isFinite(v)&&v>=lo&&v<=hi;
  const vec=(v,limit)=>Array.isArray(v)&&v.length===3&&v.every(n=>num(n,-limit,limit));
- if(!obj(raw,["schema","name","source","duration","speed","loop","tracks"])||raw.schema!=="tokie-entity-animation/1"||typeof raw.name!=="string"||!raw.name.trim()||raw.name.length>100||!["custom","archive"].includes(raw.source)||!num(raw.duration,.01,3600)||!num(raw.speed,0,300)||typeof raw.loop!=="boolean"||!Array.isArray(raw.tracks)||raw.tracks.length>64)throw Error("エンティティアニメーションの定義が不正です。");
+ if(!obj(raw,["schema","name","source","duration","speed","loop","tracks","order"])||raw.schema!=="tokie-entity-animation/1"||typeof raw.name!=="string"||!raw.name.trim()||raw.name.length>100||!["custom","archive"].includes(raw.source)||!num(raw.duration,.01,3600)||!num(raw.speed,0,300)||typeof raw.loop!=="boolean"||raw.order!==undefined&&!["XYZ","ZYX"].includes(raw.order)||!Array.isArray(raw.tracks)||raw.tracks.length>64)throw Error("エンティティアニメーションの定義が不正です。");
  const parts=new Set();let total=0;
  const tracks=raw.tracks.map(track=>{
   if(!obj(track,["part","keys"])||typeof track.part!=="string"||! /^[a-zA-Z0-9_-]{1,64}$/.test(track.part)||parts.has(track.part)||!Array.isArray(track.keys)||!track.keys.length||track.keys.length>128)throw Error("部位トラックが不正です。");
   parts.add(track.part);let last=-1;
   const keys=track.keys.map(k=>{
-   if(!obj(k,["time","rotation","translation","easing"])||++total>512||!num(k.time,0,raw.duration)||k.time<=last||!vec(k.rotation,180)||!vec(k.translation,256)||!["linear","smooth","hold"].includes(k.easing))throw Error("キーフレームが不正です（時刻の重複・上限・回転・移動量を確認）。");
+   if(!obj(k,["time","rotation","translation","easing"])||++total>512||!num(k.time,0,raw.duration)||k.time<=last||!vec(k.rotation,720)||!vec(k.translation,256)||!["linear","smooth","hold"].includes(k.easing))throw Error("キーフレームが不正です（時刻の重複・上限・回転・移動量を確認）。");
    last=k.time;return {time:k.time,rotation:[...k.rotation],translation:[...k.translation],easing:k.easing};
   });
   return {part:track.part,keys};
  });
- return {schema:raw.schema,name:raw.name,source:raw.source,duration:raw.duration,speed:raw.speed,loop:raw.loop,tracks};
+ return {schema:raw.schema,name:raw.name,source:raw.source,duration:raw.duration,speed:raw.speed,loop:raw.loop,...(raw.order?{order:raw.order}:{}),tracks};
 }
 function newEntityMotion(duration=1){return normalizeEntityMotion({schema:"tokie-entity-animation/1",name:"カスタム",source:"custom",duration,speed:100,loop:true,tracks:[]});}
 function motionTime(m,local){const t=Math.max(0,Number.isFinite(local)?local:0)*m.speed/100;return m.loop?t%m.duration:Math.min(t,m.duration);}
@@ -71,7 +71,7 @@ function sampleEntityMotion(raw,local){
   else if(t>a.time){let i=1;while(keys[i].time<t)i++;a=keys[i-1];b=keys[i];}
   let f=a===b?0:(t-a.time)/(b.time-a.time);
   if(a.easing==="hold"&&f<1)f=0;else if(a.easing==="smooth")f=f*f*(3-2*f);
-  return {part:track.part,rotation:mix(a.rotation,b.rotation,f),translation:mix(a.translation,b.translation,f)};
+  return {part:track.part,rotation:mix(a.rotation,b.rotation,f),translation:mix(a.translation,b.translation,f),...(m.order?{order:m.order}:{})};
  });
 }
 function editEntityMotion(raw,part,key,remove=false){
@@ -103,7 +103,7 @@ function applyEntityPose(joints,value,T,motion=[]){
   object.quaternion.copy(rest);
   const frame=animated.get(name);
   if(restPosition){object.position.copy(restPosition);if(frame){const [x,y,z]=frame.translation;object.position.x+=x;object.position.y+=y;object.position.z+=z;}}
-  const r=frame?.rotation??angles.get(name);if(r){euler.set(...r.map(v=>v*Math.PI/180),"XYZ");object.quaternion.multiply(delta.setFromEuler(euler));}
+  const r=frame?.rotation??angles.get(name);if(r){euler.set(...r.map(v=>v*Math.PI/180),frame?.order??"XYZ");object.quaternion.multiply(delta.setFromEuler(euler));}
  }
 }
 function disposeModels(objects){
