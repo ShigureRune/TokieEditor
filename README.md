@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.36.2 — Adaptive 3D Subtitle Bevel**
+**v0.36.3 — Local Bevel & 3D Caption Lighting**
 
 時間を描き、映像を創る。
 
@@ -106,6 +106,11 @@ Chromium画素とMP4出力の回帰テスト: Playwright、Chromium、FFmpeg、P
 ## v0.35.0: Persistent Local Media Cache
 
 .tkie saves stable references to images, videos, audio, PSDs, and GLB assets. Their file data stays in the local IndexedDB media cache and automatically reconnects when reopened in the same browser storage. Old projects can be relinked once to populate the cache. The .tkie file does not embed media; another browser, device, Web/EXE origin, or cleared site data still requires relinking. Fonts remain separate.
+
+## v0.36.3: Local Bevel & 3D Caption Lighting
+
+- 局所的な輪郭幅を推定して安全な面取り幅を拡張。境界の交差・三角形分割検査を維持。
+- 3D字幕V2のポイント・スポットライトの距離減衰と環境反射のバランスを調整。既存2D材質の照明は維持。
 
 ## v0.36.2: Adaptive 3D Subtitle Bevel
 

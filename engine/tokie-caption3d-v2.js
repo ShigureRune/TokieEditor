@@ -18,6 +18,29 @@ function insetRing(ring,width,T){
   return new T.Vector2(p.x+dx*width,p.y+dy*width);
  });
 }
+// Estimate a local inset budget by ray-casting along each vertex's inward
+// miter against nonincident edges. The final swept-boundary and cap checks
+// remain authoritative. Bound quadratic work for complex captions.
+function localInsetWidths(rings,requested,T){
+ const count=rings.reduce((n,r)=>n+r.length,0);if(count>360)return null;
+ const edges=rings.flatMap((r,ri)=>r.map((a,i)=>({a,b:r[(i+1)%r.length],ri,i,j:(i+1)%r.length})));
+ return rings.map((r,ri)=>{
+  const unit=insetRing(r,1,T);
+  return r.map((p,i)=>{
+   const dx=unit[i].x-p.x,dy=unit[i].y-p.y;
+   if(Math.hypot(dx,dy)<1e-9)return 0;
+   let budget=requested;
+   for(const e of edges){
+    if(e.ri===ri&&(e.i===i||e.j===i))continue;
+    const ex=e.b.x-e.a.x,ey=e.b.y-e.a.y,den=dx*ey-dy*ex;
+    if(Math.abs(den)<1e-10)continue;
+    const qx=e.a.x-p.x,qy=e.a.y-p.y,at=(qx*ey-qy*ex)/den,u=(qx*dy-qy*dx)/den;
+    if(at>1e-7&&u>=-1e-8&&u<=1+1e-8)budget=Math.min(budget,at*.45);
+   }
+   return budget;
+  });
+ });
+}
 const cross=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
 // Check that non-neighbour boundary edges cannot cross during the offset.
 // Use swept AABBs, then exact candidate times (orientation roots) and the
@@ -193,15 +216,15 @@ function solidGeometry(T,regions,depth,options={}){
   }
   let faces=capFaces(rings);
   if(!faces)throw Error("3D字幕V2: 面の三角形分割に失敗");
-  let width=0,thickness=0,inner=rings;
+  let width=0,maxWidth=0,thickness=0,inner=rings;
   if(requested>0&&requestedDepth>0){
-   function fit(w){
-    const candidate=rings.map(r=>insetRing(r,w,T));
+   function fitCandidate(candidate){
     if(!candidate.every((r,i)=>signedArea(r)*signedArea(rings[i])>0))return null;
     if(!boundariesSafe(rings,candidate))return null;
     const faces=capFaces(candidate);
     return faces?{rings:candidate,faces}:null;
    }
+   const fit=w=>fitCandidate(rings.map(r=>insetRing(r,w,T)));
    let upper=requested,lower=0,best=null;
    for(let w=requested,attempt=0;attempt<13&&w>=.01;attempt++,w/=2){
     const candidate=fit(w);
@@ -214,9 +237,26 @@ function solidGeometry(T,regions,depth,options={}){
      if(candidate){lower=mid;best=candidate;}else upper=mid;
     }
    }
-   if(best){width=lower;thickness=requestedDepth;inner=best.rings;faces=best.faces;}
+   if(best){width=maxWidth=lower;thickness=requestedDepth;inner=best.rings;faces=best.faces;}
+   if(lower<requested-.02){
+    const local=localInsetWidths(rings,requested,T);
+    if(local){
+     const targets=local.map(r=>r.map(w=>Math.max(lower,w))),all=targets.flat();
+     // Uniform shapes keep the proven uniform solution.
+     if(Math.max(...all)-Math.min(...all)>.02&&Math.max(...all)>lower+.02){
+      const directions=rings.map(r=>insetRing(r,1,T));
+      for(const blend of [1,.5,.25,.125,.0625]){
+       const widths=targets.map(r=>r.map(w=>lower+(w-lower)*blend)),values=widths.flat();
+       if(Math.min(...values)<.01)continue;
+       const candidate=rings.map((r,ri)=>r.map((p,i)=>new T.Vector2(p.x+(directions[ri][i].x-p.x)*widths[ri][i],p.y+(directions[ri][i].y-p.y)*widths[ri][i])));
+       const fitted=fitCandidate(candidate);
+       if(fitted){width=Math.min(...values);maxWidth=Math.max(...values);thickness=requestedDepth;inner=fitted.rings;faces=fitted.faces;break;}
+      }
+     }
+    }
+   }
   }
-  report.push({width,depth:thickness});
+  report.push({width,depth:thickness,...(maxWidth>width+.001?{maxWidth}:{})});
   const capPoints=inner.flat(),capArea=inner.reduce((sum,r)=>sum+signedArea(r),0);
   let actual=0;
   for(const face of faces){
@@ -327,7 +367,7 @@ function createMaterials(T,settings={},debug=false){
   }
  }
  update(settings);
- return {materials,update,dispose(){if(disposed)return;disposed=true;for(const m of materials)m.dispose();studio?.dispose();}};
+ return {materials,update,setTimelineLighting(active){if(!debug&&!disposed)for(const m of materials)m.envMapIntensity=active?.35:1.35;},dispose(){if(disposed)return;disposed=true;for(const m of materials)m.dispose();studio?.dispose();}};
 }
 // Decorative color maps are opaque; mesh triangles still determine the silhouette.
 function outlineBounds(regions){
@@ -473,7 +513,7 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
  const model=new T.Mesh(geometry,surface.materials);model.frustumCulled=false;
  let decorations=null,lastTime=0;try{if(!debug){decorations=createDecorations(T,regions,spec,model,patternFactory);decorations.update(pbr);}}catch(error){decorations?.dispose();surface.dispose();geometry.dispose();throw error;}
  return {T,model,projectSized3D:true,outlineSource:source,contourCount:regions.reduce((sum,r)=>sum+1+r.holes.length,0),holeCount:regions.reduce((sum,r)=>sum+r.holes.length,0),
-  updatePBR(next){surface.update(next);decorations?.update(next,lastTime);},updateTime(time){lastTime=time;decorations?.updateTime(time);},updateGeometry(next){const k=key(next);if(k===geometryKey)return;const replacement=make(next),old=model.geometry;decorations?.applyGeometry(replacement);model.geometry=replacement;geometryKey=k;old.dispose();},
+  setTimelineLighting(active){surface.setTimelineLighting(active);},updatePBR(next){surface.update(next);decorations?.update(next,lastTime);},updateTime(time){lastTime=time;decorations?.updateTime(time);},updateGeometry(next){const k=key(next);if(k===geometryKey)return;const replacement=make(next),old=model.geometry;decorations?.applyGeometry(replacement);model.geometry=replacement;geometryKey=k;old.dispose();},
   dispose(){decorations?.dispose();model.geometry.dispose();surface.dispose();}
  };
 }

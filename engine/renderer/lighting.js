@@ -266,15 +266,19 @@
     for (const node of group.children) if (node.isLight) node.shadow?.dispose();
     group.clear();
   }
-  function addPlanePBRLights(THREE, group, rows, selectedShadow = null, extent = 1920) {
+  function addPlanePBRLights(THREE, group, rows, selectedShadow = null, extent = 1920, caption3D = false) {
     for (const row of rows.slice(0, 16)) {
       const {x,y,z,range,color,gain,direction,shape} = row;
       if (gain <= 0) continue;
-      const intensity = 2.5 * gain;
+      const positional=shape[0]===1||(shape[0]===0&&range>0);
+      // Caption geometry uses project-pixel world units. Normalize positional
+      // intensity at a bounded reference distance and honor editor decay.
+      const decay=caption3D&&positional?Math.max(0,Math.min(8,Number.isFinite(row.falloff)?row.falloff:2)):0;
+      const intensity=caption3D&&positional?4*gain*Math.pow(Math.max(1,Math.min(range||512,512)),decay):2.5*gain;
       let light;
       if (shape[0] === 1) {
         light = new THREE.SpotLight(color, intensity, range,
-          Math.min(Math.PI / 2, shape[1]), shape[2], 0);
+          Math.min(Math.PI / 2, shape[1]), shape[2], decay);
         light.position.set(x,y,z);
         light.target.position.set(x+direction[0],y+direction[1],z+direction[2]);
         group.add(light.target);
@@ -283,7 +287,7 @@
         light.position.set(-direction[0]*1000,-direction[1]*1000,-direction[2]*1000);
         group.add(light.target);
       } else if (range > 0 && shape[0] === 0) {
-        light = new THREE.PointLight(color,intensity,range,0);
+        light = new THREE.PointLight(color,intensity,range,decay);
         light.position.set(x,y,z);
       } else if (shape[0] === 0) {
         light = new THREE.AmbientLight(color,gain);

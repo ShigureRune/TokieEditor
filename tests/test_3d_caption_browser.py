@@ -292,11 +292,19 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                     }
                     try{
                         const gold=read();
+                        const lights=new T.Group();scene.add(lights);
+                        loaded.setTimelineLighting(true);
+                        const row={x:0,y:0,z:100,range:400,color:'#ffffff',gain:1,falloff:2,direction:[0,0,0],shape:[0,0,0]};
+                        TokieRendererLighting.addPlanePBRLights(T,lights,[row],null,256,true);
+                        const near=read(),decay=lights.children[0].decay;
+                        TokieRendererLighting.clearLights(lights);
+                        TokieRendererLighting.addPlanePBRLights(T,lights,[{...row,z:-100}],null,256,true);
+                        const behind=read();TokieRendererLighting.clearLights(lights);scene.remove(lights);loaded.setTimelineLighting(false);
                         loaded.updatePBR(TokieMaterials.preset('silver'));const silver=read();
                         loaded.updatePBR(TokieMaterials.preset('glass3d'));const glass=read();
                         const transmission=loaded.model.material[0].transmission;
                         loaded.updatePBR(TokieMaterials.preset('neon'));const neon=read();
-                        return {version:geometry.userData.caption3DVersion,gold,silver,glass,neon,transmission,sameGeometry:loaded.model.geometry===geometry,depth:geometry.boundingBox.max.z-geometry.boundingBox.min.z};
+                        return {version:geometry.userData.caption3DVersion,gold,silver,glass,neon,near,behind,decay,transmission,sameGeometry:loaded.model.geometry===geometry,depth:geometry.boundingBox.max.z-geometry.boundingBox.min.z};
                     }finally{loaded.dispose();renderer.dispose();}
                 }""")
                 self.assertFalse(errors,errors)
@@ -304,6 +312,8 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 self.assertTrue(result["sameGeometry"],result)
                 self.assertEqual(result["depth"],32,result)
                 self.assertGreater(result["gold"]["count"],500,result)
+                self.assertEqual(result["decay"],2,result)
+                self.assertGreater(sum(abs(result["near"][k]-result["behind"][k]) for k in ("r","g","b")),3,result)
                 self.assertEqual(result["gold"]["count"],result["silver"]["count"],result)
                 self.assertGreater(result["gold"]["r"],result["gold"]["b"]+10,result)
                 self.assertGreater(result["silver"]["b"],result["gold"]["b"]+5,result)
