@@ -331,3 +331,20 @@ test("V5 independently sweeps closed cross sections through straight, branched a
   }finally{g.dispose();next.dispose();}
  }
 });
+
+test("V5 uses joined octagonal prisms before generic sweep for exact T outlines",async()=>{
+ const T=await three(),region={outer:[[0,0],[40,0],[40,10],[24,10],[24,32],[14,32],[14,10],[0,10]].map(([x,y])=>({x,y})),holes:[]};
+ const cache=new Map(),o={bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:4,centerlineBevel:true,sweepBevel:true,analysisCache:cache};
+ const g=v2.solidGeometry(T,[region],20,o),next=v2.solidGeometry(T,[region],24,o);
+ try{
+  assert.equal(g.userData.bevelDiagnostics[0].reason,"octagon-t-union-v5");
+  assert.ok(g.userData.bevelDiagnostics[0].octagonJunction);
+  assert.equal(cache.get(region).sweep,undefined);
+  assert.equal(cache.get(region).centerline,undefined);
+  const p=g.attributes.position,edges=new Map(),key=i=>[p.getX(i),p.getY(i),p.getZ(i)].join(",");
+  for(let i=0;i<p.count;i+=3)for(const [a,b] of [[i,i+1],[i+1,i+2],[i+2,i]]){const k=[key(a),key(b)].sort().join("|");edges.set(k,(edges.get(k)||0)+1);}
+  assert.ok([...edges.values()].every(n=>n===2));
+  assert.equal(g.boundingBox.min.x,0);assert.equal(g.boundingBox.max.x,40);assert.equal(g.boundingBox.min.y,0);assert.equal(g.boundingBox.max.y,32);
+  assert.equal(g.boundingBox.min.z,-10);assert.equal(g.boundingBox.max.z,10);assert.equal(next.boundingBox.max.z,12);
+ }finally{g.dispose();next.dispose();}
+});

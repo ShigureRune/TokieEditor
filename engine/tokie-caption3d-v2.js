@@ -521,7 +521,18 @@ function solidGeometry(T,regions,depth,options={}){
   let sweepFailure=null;
   if(options.sweepBevel===true&&requested>0&&requestedDepth>0){
    const engine=typeof module==="object"&&module.exports?require("./tokie-caption3d-sweep.js"):root.TokieCaption3DSweep;
+   const junction=typeof module==="object"&&module.exports?require("./tokie-caption3d-junction.js"):root.TokieCaption3DJunction;
    const cache=options.analysisCache,entry=cache?.get(region)||{};
+   if(!Object.hasOwn(entry,"junctionFit"))entry.junctionFit=junction?.fitT(rings)||null;
+   const joint=entry.junctionFit&&junction.captionSurface(entry.junctionFit,z,requested,requestedDepth);
+   if(joint){
+    if(cache&&(cache.has(region)||cache.size<12))cache.set(region,entry);
+    normalBlocks.push({offset:bevels.length,normals:joint.bevelNormals});
+    for(const q of joint.caps)caps.push(q);for(const q of joint.walls)walls.push(q);for(const q of joint.bevels)bevels.push(q);
+    report.push({width:joint.meanWidth,maxWidth:joint.width,depth:requestedDepth});
+    diagnostics.push({area:joint.area,vertices:rings.reduce((n,r)=>n+r.length,0),perimeter:joint.perimeter,meanWidth:joint.meanWidth,edgeCoverage:joint.edgeCoverage,triangles:joint.triangles,sweepBevel:true,octagonJunction:true,reason:"octagon-t-union-v5"});
+    continue;
+   }
    const budget=Math.max(512,Math.min(8000,Math.floor(24000/regions.length)));
    const sweepKey=JSON.stringify([requested,segments,budget]);
    if(entry.sweepKey!==sweepKey){

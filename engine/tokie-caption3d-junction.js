@@ -7,10 +7,11 @@ const unit=a=>mul(a,1/norm(a)),mean=ps=>mul(ps.reduce(add,[0,0,0]),1/ps.length);
 const near=(a,b)=>norm(sub(a,b))<EPS;
 function clean(ps){const a=[];for(const p of ps)if(!a.length||!near(p,a.at(-1)))a.push(p);if(a.length>1&&near(a[0],a.at(-1)))a.pop();return a;}
 function polygonArea(ps){let n=[0,0,0];for(let i=1;i+1<ps.length;i++)n=add(n,cross(sub(ps[i],ps[0]),sub(ps[i+1],ps[0])));return norm(n)/2;}
-function prism(axis,from,to,width,depth,corner){
+function prism(axis,from,to,width,depth,corner,profileOptions=null){
  if(![from,to,width,depth,corner].every(Number.isFinite)||to<=from||width<=0||depth<=0||corner<=0||corner>=1||!["x","y"].includes(axis))throw Error("Invalid octagonal prism");
  const w=width/2,h=depth/2,c=corner;
- const profile=[[-w*(1-c),-h],[w*(1-c),-h],[w,-h*(1-c)],[w,h*(1-c)],[w*(1-c),h],[-w*(1-c),h],[-w,h*(1-c)],[-w,-h*(1-c)]];
+ const cut=Math.min(w*.98,profileOptions?.width??w*c),rise=Math.min(h*.98,profileOptions?.depth??h*c);
+ const profile=[[-w+cut,-h],[w-cut,-h],[w,-h+rise],[w,h-rise],[w-cut,h],[-w+cut,h],[-w,h-rise],[-w,-h+rise]];
  const ring=t=>profile.map(([u,z])=>axis==="x"?[t,u,z]:[u,t,z]);
  const a=ring(from),b=ring(to),center=axis==="x"?[(from+to)/2,0,0]:[0,(from+to)/2,0];
  const faces=[a.slice(),b.slice(),...a.map((p,i)=>[p,a[(i+1)%8],b[(i+1)%8],b[i]])].map(ps=>{
@@ -95,6 +96,69 @@ function geometry(T,options){
  const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(p,3));g.setAttribute("normal",new T.Float32BufferAttribute(n,3));for(const q of groups)g.addGroup(q.start,q.count,q.materialIndex);
  g.computeBoundingBox();g.computeBoundingSphere();g.userData.junction={closed:m.closed,volume:m.volume,openEdges:m.openEdges,triangles:m.triangles.length};return g;
 }
-const api=Object.freeze({prism,build,geometry});
+// Recognize a complete T-shaped ink region, not an arbitrary subset of a
+// glyph. The exact eight outline corners must match two orthogonal rectangles.
+// Rotated and mirrored Ts are allowed; holes and non-T outlines are rejected.
+function fitT(rings){
+ if(rings.length!==1||rings[0].length<8||rings[0].length>64)return null;
+ const raw=rings[0];let diameter=0;
+ for(const p of raw)diameter=Math.max(diameter,Math.hypot(p.x-raw[0].x,p.y-raw[0].y));
+ const tol=Math.max(1e-7,diameter*1e-7);
+ let ring=raw.filter((p,i)=>Math.hypot(p.x-raw[(i+raw.length-1)%raw.length].x,p.y-raw[(i+raw.length-1)%raw.length].y)>tol);
+ for(let pass=0;pass<2;pass++)ring=ring.filter((p,i,a)=>{
+  const u=a[(i+a.length-1)%a.length],v=a[(i+1)%a.length],dx=v.x-u.x,dy=v.y-u.y,l=Math.hypot(dx,dy);
+  return l<tol||Math.abs((p.x-u.x)*dy-(p.y-u.y)*dx)/l>tol||(p.x-u.x)*(v.x-p.x)+(p.y-u.y)*(v.y-p.y)<0;
+ });
+ if(ring.length!==8)return null;
+ const origin=ring[0],a=ring[1],length=Math.hypot(a.x-origin.x,a.y-origin.y);
+ if(length<tol)return null;
+ const unique=values=>{const out=[];for(const v of values.sort((a,b)=>a-b))if(!out.length||Math.abs(v-out.at(-1))>tol)out.push(v);return out;};
+ for(let turn=0;turn<4;turn++){
+  const ux=(a.x-origin.x)/length,uy=(a.y-origin.y)/length,angle=turn*Math.PI/2;
+  const c=Math.cos(angle),s=Math.sin(angle),x=ux*c-uy*s,y=uy*c+ux*s;
+  const q=ring.map(p=>{const dx=p.x-origin.x,dy=p.y-origin.y;return {x:dx*x+dy*y,y:-dx*y+dy*x};});
+  const xs=unique(q.map(p=>p.x)),ys=unique(q.map(p=>p.y));
+  if(xs.length!==4||ys.length!==3)continue;
+  const [l,sl,sr,r]=xs,[bottom,join,top]=ys;
+  if(Math.min(sl-l,sr-sl,r-sr,join-bottom,top-join)<.1)continue;
+  const expected=[[l,bottom],[r,bottom],[r,join],[sr,join],[sr,top],[sl,top],[sl,join],[l,join]];
+  const ids=q.map(p=>expected.findIndex(([u,v])=>Math.abs(p.x-u)<=tol&&Math.abs(p.y-v)<=tol));
+  if(new Set(ids).size!==8||ids.includes(-1))continue;
+  const direction=(ids[1]-ids[0]+8)%8;
+  if(![1,7].includes(direction)||ids.some((id,i)=>(ids[(i+1)%8]-id+8)%8!==direction))continue;
+  return {l,sl,sr,r,bottom,join,top,x,y,origin,area:(r-l)*(join-bottom)+(sr-sl)*(top-join),perimeter:2*(r-l+top-bottom)};
+ }
+ return null;
+}
+function shift(p,x,y){
+ const delta=[x,y,0];
+ return {center:add(p.center,delta),faces:p.faces.map(f=>({...f,ps:f.ps.map(v=>add(v,delta)),d:f.d+dot(f.n,delta)}))};
+}
+function captionSurface(fit,z,requested,thickness){
+ if(!fit||!Number.isFinite(z)||z<=0||requested<=0||thickness<=0)return null;
+ const {l,sl,sr,r,bottom,join,top,x,y,origin}=fit;
+ const w=join-bottom,bw=sr-sl,center=(join+bottom)/2,stem=(sl+sr)/2;
+ // The second prism penetrates to the center of the first; the union removes
+ // all hidden faces. No extra overlapping mesh remains in the caption.
+ const profile={width:requested,depth:thickness};
+ const a=shift(prism("x",l,r,w,z*2,.35,profile),0,center);
+ const b=shift(prism("y",center,top,bw,z*2,.35,profile),stem,0);
+ const m=mesh([...exposed(a,b,true,0),...exposed(b,a,false,1)]);
+ if(!m.closed||m.volume<=0)return null;
+ const caps=[],walls=[],bevels=[],bevelNormals=[];
+ let bevelArea=0;
+ for(let i=0;i<m.triangles.length;i++){
+  const n=m.normals[i],cap=Math.abs(n[2])>1-EPS,wall=Math.abs(n[2])<EPS,out=cap?caps:wall?walls:bevels;
+  const ps=m.triangles[i].map(j=>m.vertices[j]);
+  for(const p of ps){
+   out.push(origin.x+p[0]*x-p[1]*y,origin.y+p[0]*y+p[1]*x,p[2]);
+   if(!cap&&!wall)bevelNormals.push(n[0]*x-n[1]*y,n[0]*y+n[1]*x,n[2]);
+  }
+  if(!cap&&!wall)bevelArea+=Math.abs(cross(sub(ps[1],ps[0]),sub(ps[2],ps[0]))[2])/2;
+ }
+ const width=Math.min(requested,Math.min(w,bw)*.49);
+ return {caps,walls,bevels,bevelNormals,area:fit.area,width,meanWidth:Math.min(width,bevelArea/(2*fit.perimeter)),perimeter:fit.perimeter,edgeCoverage:1,triangles:m.triangles.length,quads:0,patches:0,sections:0,octagonJunction:true};
+}
+const api=Object.freeze({prism,build,geometry,fitT,captionSurface});
 if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCaption3DJunction=api;
 })(globalThis);
