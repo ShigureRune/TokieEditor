@@ -339,7 +339,7 @@ async function loadBlock(buffer,rows,row,state,coords){
  const slots={up:[1,0],west:[0,1],south:[1,1],east:[2,1],north:[3,1],down:[1,2]};
  async function source(path){
   if(textureCache.has(path))return textureCache.get(path);const r=map.get(path);if(!r)throw Error("PNGが見つかりません: "+path);
-  const bytes=await extract(buffer,r),url=URL.createObjectURL(new Blob([bytes],{type:"image/png"}));
+  const bytes=await extract(buffer,r),header=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength),width=header.getUint32(16),height=header.getUint32(20);if(width!==height||width>128)throw Error("128×128以内の静止正方形PNGのみ対応します。");const url=URL.createObjectURL(new Blob([bytes],{type:"image/png"}));
   try{const img=new Image();await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error("PNGを読み込めません。"));img.src=url;});if(!img.naturalWidth||img.naturalWidth!==img.naturalHeight||img.naturalWidth>128)throw Error("128×128以内の静止正方形PNGのみ対応します。");textureCache.set(path,img);return img;}finally{URL.revokeObjectURL(url);}
  }
  for(const face of blockFaces){
