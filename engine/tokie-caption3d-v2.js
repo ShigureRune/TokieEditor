@@ -286,7 +286,7 @@ function improveTriangles(points,triangles){
   return cross(p,q,r)/Math.max(l,1e-12);
  };
  for(let pass=0;pass<3;pass++){
-  const edges=new Map(),used=new Set();
+  const edges=new Map(),used=new Set(),newEdges=new Set();
   for(let i=0;i<triangles.length;i++)for(let j=0;j<3;j++){
    const tri=triangles[i],a=tri[j],b=tri[(j+1)%3],c=tri[(j+2)%3],k=key(a,b);
    if(!edges.has(k))edges.set(k,[]);edges.get(k).push({i,a,b,c});
@@ -294,11 +294,11 @@ function improveTriangles(points,triangles){
   let changed=0;
   for(const pair of edges.values()){
    if(pair.length!==2)continue;
-   const [u,v]=pair;if(used.has(u.i)||used.has(v.i)||u.a!==v.b||u.b!==v.a||u.c===v.c||edges.has(key(u.c,v.c)))continue;
+   const [u,v]=pair;if(used.has(u.i)||used.has(v.i)||u.a!==v.b||u.b!==v.a||u.c===v.c||(edges.has(key(u.c,v.c))||newEdges.has(key(u.c,v.c))))continue;
    const a=[u.c,u.a,v.c],b=[u.c,v.c,u.b];
    if(cross(...a.map(i=>points[i]))<=1e-10||cross(...b.map(i=>points[i]))<=1e-10)continue;
    if(Math.min(quality(a),quality(b))<=Math.min(quality(triangles[u.i]),quality(triangles[v.i]))+1e-5)continue;
-   triangles[u.i]=a;triangles[v.i]=b;used.add(u.i);used.add(v.i);changed++;
+   triangles[u.i]=a;triangles[v.i]=b;used.add(u.i);used.add(v.i);newEdges.add(key(u.c,v.c));changed++;
   }
   if(!changed)break;
  }
@@ -381,6 +381,33 @@ function refineCenterline(points,triangles,maxTriangles,target){
 // Alternative topology-independent bevel. Refine the original cap into a
 // conforming triangle mesh and lift each vertex by distance to the boundary.
 // No inward ring correspondence, so narrow features may meet at a ridge.
+function boundaryDistance(boundary){
+ const edges=boundary.map(({a,b})=>{
+  const dx=b.x-a.x,dy=b.y-a.y,l=dx*dx+dy*dy;
+  return {x:a.x,y:a.y,dx,dy,inv:l?1/l:0,minX:Math.min(a.x,b.x),minY:Math.min(a.y,b.y),maxX:Math.max(a.x,b.x),maxY:Math.max(a.y,b.y)};
+ });
+ function tree(rows){
+  const box={minX:Infinity,minY:Infinity,maxX:-Infinity,maxY:-Infinity};
+  for(const r of rows){box.minX=Math.min(box.minX,r.minX);box.minY=Math.min(box.minY,r.minY);box.maxX=Math.max(box.maxX,r.maxX);box.maxY=Math.max(box.maxY,r.maxY);}
+  if(rows.length<=8){box.edges=rows;return box;}
+  const x=box.maxX-box.minX>=box.maxY-box.minY;
+  rows.sort((a,b)=>x?(a.minX+a.maxX)-(b.minX+b.maxX):(a.minY+a.maxY)-(b.minY+b.maxY));
+  const mid=rows.length>>1;box.left=tree(rows.slice(0,mid));box.right=tree(rows.slice(mid));return box;
+ }
+ const root=tree(edges);
+ const boxDistance=(p,b)=>{const x=Math.max(0,b.minX-p.x,p.x-b.maxX),y=Math.max(0,b.minY-p.y,p.y-b.maxY);return x*x+y*y;};
+ function visit(p,b,best){
+  // Tiny relative slack protects equal-distance decisions from roundoff.
+  if(boxDistance(p,b)>best+1e-12*Math.max(1,best))return best;
+  if(b.edges){
+   for(const e of b.edges){const x=p.x-e.x,y=p.y-e.y,t=Math.max(0,Math.min(1,(x*e.dx+y*e.dy)*e.inv)),u=x-t*e.dx,v=y-t*e.dy;best=Math.min(best,u*u+v*v);}
+   return best;
+  }
+  const near=boxDistance(p,b.left)<=boxDistance(p,b.right)?b.left:b.right,far=near===b.left?b.right:b.left;
+  return visit(p,far,visit(p,near,best));
+ }
+ return p=>Math.sqrt(visit(p,root,Infinity));
+}
 function distanceBevel(T,rings,faces,z,requested,thickness,centerline=null,cache=null){
  // The XY triangulation and boundary distances do not depend on extrusion
  // depth or bevel height. Keep one exact plan per immutable outline.
@@ -421,15 +448,7 @@ function distanceBevel(T,rings,faces,z,requested,thickness,centerline=null,cache
  if([...edges.values()].some(e=>e.count>2||e.invalid))return null;
  const rim=[...edges.values()].filter(e=>e.count===1),rimPoints=new Set(rim.flatMap(e=>[e.a,e.b]));
  if(!rim.length||points.length*boundary.length>9000000)return null;
- const segments=boundary.map(({a,b})=>{const dx=b.x-a.x,dy=b.y-a.y,l=dx*dx+dy*dy;return {x:a.x,y:a.y,dx,dy,inv:l?1/l:0};});
- const distance=p=>{
-  let best=Infinity;
-  for(const e of segments){
-   const x=p.x-e.x,y=p.y-e.y,t=Math.max(0,Math.min(1,(x*e.dx+y*e.dy)*e.inv)),u=x-t*e.dx,v=y-t*e.dy,d=u*u+v*v;
-   if(d<best)best=d;
-  }
-  return Math.sqrt(best);
- };
+ const distance=boundaryDistance(boundary);
  const distances=points.map((p,i)=>rimPoints.has(i)?0:distance(p));
  let reach=0;for(const d of distances)reach=Math.max(reach,d);
  const width=Math.min(requested,reach);if(width<.05)return null;
@@ -730,7 +749,7 @@ function assignUV(T,g,b){
  for(let i=0;i<p.count;i++){uv[2*i]=(p.getX(i)-b.minX)/b.width;uv[2*i+1]=(p.getY(i)-b.minY)/b.height;}
  g.setAttribute("uv",new T.BufferAttribute(uv,2));
 }
-function createDecorations(T,regions,spec,model,patternFactory){
+function createDecorations(T,regions,spec,model,patternFactory,gpuHighlight=false){
  const bounds=outlineBounds(regions),makeCanvas=()=>document.createElement("canvas");
  const rgba=(hex,a)=>{const v=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));return "rgba("+v.join(",")+","+a+")";};
  const num=(v,def=0)=>Number.isFinite(v)?v:def;
@@ -751,6 +770,29 @@ function createDecorations(T,regions,spec,model,patternFactory){
  const maskCtx=mask.getContext("2d");path(maskCtx,bounds,w,h);maskCtx.fillStyle="#fff";maskCtx.fill("evenodd");
  const tex=c=>{const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;return t;};
  const faceMap=tex(face),normalMap=tex(normalCanvas),roughMap=tex(roughCanvas),overlayMap=tex(overlay);normalMap.colorSpace=roughMap.colorSpace=T.NoColorSpace;
+ // Keep the base artwork immutable during animated highlights. V3 changes
+ // uniforms only; V2 retains its original Canvas diagnostic path.
+ const highlight={tokieHighlightColor:{value:new T.Color("#ffffff")},tokieHighlightSize:{value:new T.Vector2(w,h)},tokieHighlightAngle:{value:new T.Vector2(1,0)},tokieHighlightTravel:{value:0},tokieHighlightHalf:{value:1},tokieHighlightStrength:{value:0}};
+ if(gpuHighlight){
+  const material=model.material[0];
+  material.onBeforeCompile=shader=>{
+   Object.assign(shader.uniforms,highlight);
+   shader.fragmentShader=shader.fragmentShader.replace("#include <common>",`#include <common>
+uniform vec3 tokieHighlightColor;
+uniform vec2 tokieHighlightSize;
+uniform vec2 tokieHighlightAngle;
+uniform float tokieHighlightTravel;
+uniform float tokieHighlightHalf;
+uniform float tokieHighlightStrength;`).replace("#include <map_fragment>",`#include <map_fragment>
+#ifdef USE_MAP
+ vec2 tokieHighlightXY = vec2(vMapUv.x - 0.5, 0.5 - vMapUv.y) * tokieHighlightSize;
+ float tokieHighlightD = abs(dot(tokieHighlightXY,tokieHighlightAngle)-tokieHighlightTravel);
+ diffuseColor.rgb = mix(diffuseColor.rgb,tokieHighlightColor,tokieHighlightStrength * max(0.0,1.0-tokieHighlightD/tokieHighlightHalf));
+#endif`);
+  };
+  material.customProgramCacheKey=()=>"tokie-caption3d-v3-highlight-1";
+  material.needsUpdate=true;
+ }
  const effectMaterial=new T.MeshBasicMaterial({map:overlayMap,transparent:true,depthWrite:false,side:T.DoubleSide,toneMapped:false});
  const plane=new T.Mesh(new T.PlaneGeometry(1,1),effectMaterial);plane.name="Caption3DV2Decorations";plane.visible=false;plane.renderOrder=1;plane.castShadow=false;plane.receiveShadow=false;plane.userData.captionDecoration=true;model.add(plane);
  let settings={},faceKey="",mapKey="",overlayKey="",frameKey="",hasMap=false,patternActive=false,disposed=false;
@@ -779,9 +821,16 @@ function createDecorations(T,regions,spec,model,patternFactory){
  }
  function updateTime(time=0){
   if(disposed||!hasMap)return;
-  const p=settings,active=pct(p.highlightStrength)>0,tick=active?Math.floor(num(time)*30):0,k=faceKey+":"+tick;
+  const p=settings,active=pct(p.highlightStrength)>0,tick=active?Math.floor(num(time)*30):0,k=faceKey+":"+(gpuHighlight?0:tick);
+  if(gpuHighlight){
+   const span=Math.hypot(w,h),period=span*2,angle=num(p.highlightAngle)*Math.PI/180;
+   highlight.tokieHighlightTravel.value=((tick/30*num(p.highlightSpeed)*scale)%period+period)%period-span;
+   highlight.tokieHighlightHalf.value=Math.max(.5,num(p.highlightWidth,16)*scale/2);
+   highlight.tokieHighlightAngle.value.set(Math.cos(angle),Math.sin(angle));
+   highlight.tokieHighlightColor.value.set(color(p.highlightColor));highlight.tokieHighlightStrength.value=active?pct(p.highlightStrength):0;
+  }
   if(k===frameKey)return;frameKey=k;const ctx=face.getContext("2d");ctx.clearRect(0,0,w,h);ctx.drawImage(base,0,0);
-  if(active){
+  if(active&&!gpuHighlight){
    const span=Math.hypot(w,h),period=span*2,travel=((tick/30*num(p.highlightSpeed)*scale)%period+period)%period-span,angle=num(p.highlightAngle)*Math.PI/180,half=Math.max(.5,num(p.highlightWidth,16)*scale/2),c=color(p.highlightColor);
    ctx.save();ctx.translate(w/2,h/2);ctx.rotate(angle);const grad=ctx.createLinearGradient(travel-half,0,travel+half,0);grad.addColorStop(0,rgba(c,0));grad.addColorStop(.5,rgba(c,pct(p.highlightStrength)));grad.addColorStop(1,rgba(c,0));ctx.fillStyle=grad;ctx.fillRect(-span,-span,span*2,span*2);ctx.restore();
   }
@@ -864,6 +913,31 @@ function projectedAgreement(g,reference){
   return maskAgreement(reference.bits,ctx.getImageData(0,0,width,height).data);
  }finally{canvas.width=canvas.height=1;}
 }
+const geometryWorkerURL=root.document?.currentScript?.src?new URL("tokie-caption3d-worker.js?rev=1",root.document.currentScript.src):null;
+function initialGeometryWorker(T,regions,options){
+ if(!geometryWorkerURL||!root.Worker||new URLSearchParams(root.location?.search||"").has("offlineRender")||new URLSearchParams(root.location?.search||"").get("caption3dworker")==="0")return Promise.resolve(null);
+ if(regions.reduce((n,r)=>n+r.outer.length+r.holes.reduce((m,h)=>m+h.length,0),0)<100)return Promise.resolve(null);
+ return new Promise(resolve=>{
+  let worker,timer,settled=false;
+  const finish=value=>{if(settled)return;settled=true;clearTimeout(timer);worker?.terminate();resolve(value);};
+  try{
+   worker=new root.Worker(geometryWorkerURL);
+   worker.onerror=e=>{e.preventDefault();finish(null);};worker.onmessageerror=()=>finish(null);
+   worker.onmessage=e=>{
+    const data=e.data;if(!data?.position||!data.normal){finish(null);return;}
+    let g;
+    try{
+     g=new T.BufferGeometry();g.setAttribute("position",new T.BufferAttribute(data.position,3));g.setAttribute("normal",new T.BufferAttribute(data.normal,3));
+     for(const group of data.groups)g.addGroup(group.start,group.count,group.materialIndex);
+     g.userData=data.userData;g.userData.workerGeometry=true;g.computeBoundingBox();g.computeBoundingSphere();finish(g);
+    }catch{g?.dispose();finish(null);}
+   };
+   timer=setTimeout(()=>finish(null),10000);
+   const {extrusionDepth,bevelEnabled,bevelSize,bevelThickness,bevelSegments}=options;
+   worker.postMessage({regions,options:{extrusionDepth,bevelEnabled,bevelSize,bevelThickness,bevelSegments,distanceBevel:true,centerlineBevel:true}});
+  }catch{finish(null);}
+ });
+}
 async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFactory=null){
  const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d",{willReadFrequently:true});
  if(!ctx)throw Error("3D字幕V2: Canvasを作成できません");
@@ -875,14 +949,14 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
  let regions=null,source="",geometry=null,reference=null;const attempts=[],analysisCache=new Map();
  const key=o=>JSON.stringify([o.extrusionDepth,!!o.bevelEnabled,o.bevelSize,o.bevelThickness,o.bevelSegments]);
  const experimental=options.centerlineBevel??(new URLSearchParams(root.location?.search||"").get("caption3dv3")!=="0");
- const make=o=>{
-  const g=solidGeometry(T,regions,o.extrusionDepth,{...o,distanceBevel:true,centerlineBevel:experimental,analysisCache});
+ const verify=g=>{
   try{
    const iou=projectedAgreement(g,reference);
    if(iou<.92)throw Error("3D字幕V2: 元文字とメッシュの輪郭不一致 "+iou.toFixed(3));
    g.userData.outlineSource=source;g.userData.outlineIoU=iou;g.userData.outlineAttempts=attempts.slice();return g;
   }catch(error){g.dispose();throw error;}
  };
+ const make=o=>verify(solidGeometry(T,regions,o.extrusionDepth,{...o,distanceBevel:true,centerlineBevel:experimental,analysisCache}));
  let geometryKey=key(options),lastError=null;
  try{
   // Raster interpolation can produce coincident threshold vertices or tiny
@@ -898,18 +972,18 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
   };
   const candidates=[["truetype",()=>vectorRegions(T,spec,layout,contours,offsetX,offsetY)],["canvas-raw-rdp",()=>raster(127.5,0,false,true)],["canvas-simplified",()=>raster(96.5,.25,false,true)],["canvas",()=>raster(96.5,.25)],["canvas-simplified",()=>raster(127.5,.05,false,true)],["canvas",()=>raster(127.5,.05)],["canvas-binary",()=>raster(128,.001,true,true)],["canvas-binary",()=>raster(128,.001,true)],["canvas-binary",()=>raster(96,.001,true)],["canvas-raw",()=>raster(127.5,0)]];
   for(const [kind,extract] of candidates){
-   try{const candidate=extract();if(!candidate?.length)continue;regions=candidate;analysisCache.clear();source=kind;geometry=make(options);break;}catch(error){lastError=error;attempts.push({source:kind,reason:String(error.message||error).slice(0,160)});}
+   try{const candidate=extract();if(!candidate?.length)continue;regions=candidate;analysisCache.clear();source=kind;const workerGeometry=experimental?await initialGeometryWorker(T,regions,options):null;geometry=workerGeometry?verify(workerGeometry):make(options);break;}catch(error){lastError=error;attempts.push({source:kind,reason:String(error.message||error).slice(0,160)});}
   }
   if(!geometry)throw lastError||Error("3D字幕V2: 有効な輪郭がありません");
  }finally{canvas.width=canvas.height=1;}
  const surface=createMaterials(T,pbr,debug);
  const model=new T.Mesh(geometry,surface.materials);model.frustumCulled=false;
- let decorations=null,lastTime=0;try{if(!debug){decorations=createDecorations(T,regions,spec,model,patternFactory);decorations.update(pbr);}}catch(error){decorations?.dispose();surface.dispose();geometry.dispose();throw error;}
+ let decorations=null,lastTime=0;try{if(!debug){decorations=createDecorations(T,regions,spec,model,patternFactory,experimental);decorations.update(pbr);}}catch(error){decorations?.dispose();surface.dispose();geometry.dispose();throw error;}
  return {T,model,projectSized3D:true,outlineSource:source,contourCount:regions.reduce((sum,r)=>sum+1+r.holes.length,0),holeCount:regions.reduce((sum,r)=>sum+r.holes.length,0),
   setTimelineLighting(active){surface.setTimelineLighting(active);},updatePBR(next){surface.update(next);decorations?.update(next,lastTime);},updateTime(time){lastTime=time;decorations?.updateTime(time);},updateGeometry(next){const k=key(next);if(k===geometryKey)return;const replacement=make(next),old=model.geometry;decorations?.applyGeometry(replacement);model.geometry=replacement;geometryKey=k;old.dispose();},
   dispose(){analysisCache.clear();decorations?.dispose();model.geometry.dispose();surface.dispose();}
  };
 }
-const api=Object.freeze({solidGeometry,distanceBevel,improveTriangles,polishHeights,polishedNormals,regionsFromMask,simplifyRasterRing,maskBits,maskAgreement,load,parseTrueType,flattenQuadraticRing,registerFont,unregisterFont,vectorRegions,smoothNormals,createMaterials,outlineBounds,assignUV});
+const api=Object.freeze({solidGeometry,distanceBevel,boundaryDistance,improveTriangles,polishHeights,polishedNormals,regionsFromMask,simplifyRasterRing,maskBits,maskAgreement,load,parseTrueType,flattenQuadraticRing,registerFont,unregisterFont,vectorRegions,smoothNormals,createMaterials,outlineBounds,assignUV});
 if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCaption3DV2=api;
 })(globalThis);

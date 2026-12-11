@@ -302,3 +302,10 @@ test("quality flips keep the same projected area and boundary",()=>{
  const rim=boundary(triangles),next=v2.improveTriangles(points,triangles);
  assert.deepEqual(boundary(next),rim);assert.equal(area(next),old);
 });
+
+test("bounded boundary search equals exact brute force for a complex closed polygon",()=>{
+ const ring=Array.from({length:96},(_,i)=>{const a=i*Math.PI/48,r=i%2?12:16;return {x:r*Math.cos(a),y:r*Math.sin(a)};});
+ const edges=ring.map((a,i)=>({a,b:ring[(i+1)%ring.length]})),dist=v2.boundaryDistance(edges);
+ const brute=p=>Math.min(...edges.map(({a,b})=>{const dx=b.x-a.x,dy=b.y-a.y,t=Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy)));return Math.hypot(p.x-a.x-t*dx,p.y-a.y-t*dy);}));
+ for(let i=0;i<120;i++){const p={x:Math.sin(i*17)*20,y:Math.cos(i*13)*20};assert.ok(Math.abs(dist(p)-brute(p))<1e-9);}
+});
