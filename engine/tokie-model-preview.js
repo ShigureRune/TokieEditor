@@ -519,7 +519,9 @@ function timelineRenderer({host,onChange,onError}){
  }
  function draw(rows,width,height,{motion=false}={}){
   const moving=motion&&rows.some(row=>row.kind==="caption3d");
-  const renderScale=moving?Math.min(1,960/Math.max(width,height)):1,highlightFPS=moving?15:30;
+  // timelinePose already caps WebGL at 1280px; scale that surface, not the
+  // original project dimensions, to avoid applying the downscale twice.
+  const renderScale=moving?Math.min(1,960/Math.min(1280,Math.max(width,height))):1,highlightFPS=moving?15:30;
   const ready=[],rendered=new Set(),keep=new Set(rows.map(r=>r.id)),frame=++frameSerial;
   for(const [id,n] of nodes)if(!keep.has(id)){
    if(n.kind!=="caption3d"||!n.loaded||n.error||n.loading){remove(id,n);continue;}

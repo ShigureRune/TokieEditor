@@ -296,7 +296,8 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                     self.assertTrue(result[key],result)
                 self.assertEqual(result["silver"],result["resumedSize"],result)
                 self.assertEqual(result["moving"],[960,540],result)
-                self.assertEqual(result["paused"],[1920,1080],result)
+                # Existing timelinePose limits the normal WebGL surface to 1280px.
+                self.assertEqual(result["paused"],[1280,720],result)
             finally:chromium.close()
 
     def test_v2_pbr_changes_color_without_changing_mesh(self):
