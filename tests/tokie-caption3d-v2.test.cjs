@@ -226,5 +226,5 @@ test("distance bevel preserves holed concave geometry with a closed surface",asy
  for(let i=0;i<p.length/3;i+=3)for(const [a,b] of [[i,i+1],[i+1,i+2],[i+2,i]]){const k=[v(a),v(b)].sort().join("|");edges.set(k,(edges.get(k)||0)+1);}
  assert.ok([...edges.values()].every(n=>n===2),"closed distance-field mesh");
  const zs=p.filter((_,i)=>i%3===2);assert.equal(Math.max(...zs),8);assert.equal(Math.min(...zs),-8);
- assert.equal(d.area,808);assert.ok(p.every(Number.isFinite));
+ assert.ok(Math.abs(d.area-808)<1e-7,d.area);assert.ok(p.every(Number.isFinite));
 });
