@@ -19,10 +19,12 @@ MAX_DOC=32*1024*1024
 ROOT=Path(__file__).resolve().parent
 
 def validate(payload):
-    if not isinstance(payload,dict) or not {"project","backend","format","fps","sizes"}<=set(payload) or set(payload)-{"project","backend","format","fps","sizes","quality","start","end"}:raise ValueError("invalid render request")
+    if not isinstance(payload,dict) or not {"project","backend","format","fps","sizes"}<=set(payload) or set(payload)-{"project","backend","format","fps","sizes","quality","start","end","caption3d"}:raise ValueError("invalid render request")
     doc=payload["project"]
     if not isinstance(doc,dict) or doc.get("schema")!="tokie-project/1":raise ValueError("invalid project")
     if payload["backend"] not in ("ffmpeg","browser") or payload["format"] not in ("mp4","webm"):raise ValueError("invalid output")
+    engine=payload.get("caption3d","v1")
+    if engine not in ("v1","v2") or engine=="v2" and payload["backend"]!="browser":raise ValueError("V2 captions require Chromium browser renderer")
     validate_camera_fields(doc)
     if any(key in doc for key in CAMERA_FIELDS) and payload["backend"]!="browser":raise ValueError("independent camera requires Chromium browser renderer")
     rate=payload["fps"]
@@ -72,7 +74,7 @@ class JobManager:
                 root=Path(tmp.name);(root/"media").mkdir()
                 (root/"project.tkie").write_text(json.dumps(payload["project"],ensure_ascii=False),encoding="utf-8")
                 a,b=frame_range(payload["fps"],frames,payload.get("start"),payload.get("end"))
-                j=dict(token=secrets.token_hex(24),tmp=tmp,root=root,files=files,uploaded=set(),state="uploading",phase="upload",frames=frames,output_frames=b-a,done=0,rate=payload["fps"],backend=payload["backend"],format=payload["format"],quality=payload.get("quality","standard"),start=payload.get("start"),end=payload.get("end"),error="",proc=None,thread=None)
+                j=dict(token=secrets.token_hex(24),tmp=tmp,root=root,files=files,uploaded=set(),state="uploading",phase="upload",frames=frames,output_frames=b-a,done=0,rate=payload["fps"],backend=payload["backend"],format=payload["format"],quality=payload.get("quality","standard"),caption3d=payload.get("caption3d","v1"),start=payload.get("start"),end=payload.get("end"),error="",proc=None,thread=None)
                 self.job=j
                 return self.status(j["token"])
             except Exception:
@@ -112,6 +114,7 @@ class JobManager:
         out=j["root"]/("output."+j["format"])
         cmd=[sys.executable,str(ROOT/script),str(j["root"]/"project.tkie"),"--media-dir",str(j["root"]/"media"),"--output",str(out),"--fps",str(j["rate"])]
         cmd.extend(["--quality",j["quality"]])
+        if j["backend"]=="browser":cmd.extend(["--caption3d",j["caption3d"]])
         if j["start"] is not None:cmd.extend(["--start",str(j["start"]),"--end",str(j["end"])])
         keys=("ag_psd","chromium") if j["backend"]=="browser" else ("font","bold_font")
         for k in keys:

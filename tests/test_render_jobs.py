@@ -11,6 +11,12 @@ def fixture():
     return {"project":{"schema":"tokie-project/1","width":160,"height":90,"assets":[{"id":1,"name":"a.png"}],"items":[{"start":0,"length":1}]},"backend":"ffmpeg","format":"mp4","fps":10,"sizes":{"1":3}}
 
 class JobsTests(unittest.TestCase):
+    def test_caption_engine_preflight(self):
+        x=fixture();x["caption3d"]="v2"
+        with self.assertRaisesRegex(ValueError,"Chromium"):j.validate(x)
+        x["backend"]="browser";self.assertEqual(j.validate(x)[1],10)
+        x["caption3d"]="unknown"
+        with self.assertRaises(ValueError):j.validate(x)
     def test_validate(self):
         files,frames=j.validate(fixture())
         self.assertEqual(frames,10)

@@ -116,6 +116,281 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
             finally:
                 chromium.close()
 
+    def test_v2_side_view_extrusion_depth(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":self.fail("Playwright is required for V2 caption rendering")
+            self.skipTest("optional V2 caption integration test")
+        prefix="http://tokie.test/TokieEditor/"
+        def route_static(route):
+            if not route.request.url.startswith(prefix):route.abort();return
+            path=browser.local_static(unquote(route.request.url[len(prefix):].split("?",1)[0]))
+            if path is None:route.abort();return
+            route.fulfill(path=str(path),headers={"Cache-Control":"no-store"})
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path)
+            executable=shutil.which("chromium") if not bundled.is_file() else None
+            try:chromium=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            except Exception as error:
+                if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":raise
+                self.skipTest(f"optional V2 caption integration test: {error}")
+            try:
+                page=chromium.new_page(viewport={"width":640,"height":480},service_workers="block")
+                page.route("**/*",route_static)
+                page.goto(prefix+"?caption3dv2=1&caption3dsolid=1",wait_until="load")
+                page.wait_for_function("typeof TokieCaption3DV2 !== 'undefined' && typeof TokieModelPreview !== 'undefined'")
+                result=page.evaluate("""async () => {
+                    await document.fonts.ready;
+                    const T=await import('three'),p=TokieMaterials.preset('gold');
+                    const spec={text:'O',size:64,lineHeight:1,stroke:0,font:'700 64px sans-serif',anchor:[50,50]};
+                    const opts={extrusionDepth:16,bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:4};
+                    const loaded=await TokieModelPreview.loadCaption3D(spec,opts,p);
+                    const scene=new T.Scene();scene.add(loaded.model);
+                    const camera=new T.OrthographicCamera(-128,128,90,-90,.1,1000);
+                    camera.position.set(300,0,0);camera.lookAt(0,0,0);camera.updateMatrixWorld();
+                    const renderer=new T.WebGLRenderer({alpha:true,antialias:false,preserveDrawingBuffer:true});
+                    renderer.setSize(256,180,false);renderer.setClearColor(0,0);
+                    function measure(){
+                        renderer.render(scene,camera);
+                        const gl=renderer.getContext(),pixels=new Uint8Array(256*180*4);
+                        gl.readPixels(0,0,256,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+                        let left=256,right=-1;
+                        for(let y=0;y<180;y++)for(let x=0;x<256;x++)if(pixels[(y*256+x)*4+3]>127){left=Math.min(left,x);right=Math.max(right,x);}
+                        return right>=left?right-left+1:0;
+                    }
+                    try{
+                        const version=loaded.model.geometry.userData.caption3DVersion,holes=loaded.holeCount,small=measure();
+                        loaded.updateGeometry({...opts,extrusionDepth:100});
+                        const large=measure(),geometry=loaded.model.geometry;
+                        loaded.updatePBR(TokieMaterials.preset('silver'));
+                        return {version,holes,small,large,depth:geometry.boundingBox.max.z-geometry.boundingBox.min.z,sameGeometry:geometry===loaded.model.geometry};
+                    }finally{loaded.dispose();renderer.dispose();}
+                }""")
+                self.assertEqual(result["version"],2,result)
+                self.assertGreater(result["holes"],0,result)
+                self.assertGreater(result["small"],12,result)
+                self.assertLess(result["small"],20,result)
+                self.assertGreater(result["large"],95,result)
+                self.assertLess(result["large"],105,result)
+                self.assertEqual(result["depth"],100,result)
+                self.assertTrue(result["sameGeometry"],result)
+            finally:chromium.close()
+
+    def test_v2_timeline_rotation_depth_and_camera(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":self.fail("Playwright is required for V2 timeline rendering")
+            self.skipTest("optional V2 timeline test")
+        prefix="http://tokie.test/TokieEditor/"
+        def route_static(route):
+            if not route.request.url.startswith(prefix):route.abort();return
+            path=browser.local_static(unquote(route.request.url[len(prefix):].split("?",1)[0]))
+            if path is None:route.abort();return
+            route.fulfill(path=str(path),headers={"Cache-Control":"no-store"})
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path)
+            executable=shutil.which("chromium") if not bundled.is_file() else None
+            try:chromium=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            except Exception as error:
+                if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":raise
+                self.skipTest(f"optional V2 timeline test: {error}")
+            try:
+                page=chromium.new_page(viewport={"width":640,"height":480},service_workers="block")
+                page.route("**/*",route_static)
+                page.goto(prefix+"?caption3dv2=1&caption3dsolid=1",wait_until="load")
+                page.wait_for_function("typeof TokieCaption3DV2 !== 'undefined' && typeof TokieModelPreview !== 'undefined'")
+                result=page.evaluate("""async () => {
+                    await document.fonts.ready;
+                    const p=TokieMaterials.preset('gold'),spec={text:'O',size:64,lineHeight:1,stroke:0,font:'700 64px sans-serif',anchor:[50,50]};
+                    const host=document.createElement('div');host.style.cssText='position:relative;width:320px;height:180px';document.body.append(host);
+                    const errors=[],renderer=TokieModelPreview.timelineRenderer({host,onChange:()=>{},onError:(id,error)=>errors.push(String(error))});
+                    const make=(depth,rotation,scale=1,rig=TokieCamera.defaultItem(),pbr=p)=>{
+                        const geometry={extrusionDepth:depth,bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:4};
+                        return {id:1,kind:'caption3d',caption:spec,captionKey:JSON.stringify(spec),geometry,geometryKey:JSON.stringify(geometry),captionTime:0,pose:TokieCamera.legacyPoseToWorld({x:0,y:0,z:0,rx:0,ry:rotation,rz:0,scale}),rig,opacity:1,lights:[],exposure:[],pbr,hasTimelineLights:false,shadowCaster:false,shadowScope:[],order:1};
+                    };
+                    async function measure(row){
+                        renderer.draw([row],320,180);await renderer.settle();
+                        const ids=renderer.draw([row],320,180),canvas=[...host.querySelectorAll('canvas')].find(node=>!node.classList.contains('tokieModelPlane')&&!node.hidden);
+                        if(!ids.has(1)||!canvas)return {width:0,height:0};
+                        const gl=canvas.getContext('webgl2'),data=new Uint8Array(320*180*4);gl.readPixels(0,0,320,180,gl.RGBA,gl.UNSIGNED_BYTE,data);
+                        let l=320,r=-1,b=180,t=-1;
+                        for(let y=0;y<180;y++)for(let x=0;x<320;x++)if(data[(y*320+x)*4+3]>127){l=Math.min(l,x);r=Math.max(r,x);b=Math.min(b,y);t=Math.max(t,y);}
+                        return {width:Math.max(0,r-l+1),height:Math.max(0,t-b+1)};
+                    }
+                    try{
+                        const front=await measure(make(16,0)),side16=await measure(make(16,90)),side100=await measure(make(100,90)),side45=await measure(make(100,45)),half=await measure(make(100,90,.5));
+                        const cameraSide=await measure(make(100,0,1,{...TokieCamera.defaultItem(),x:2000,z:0,rotationY:90}));
+                        const silver=await measure(make(100,90,1,TokieCamera.defaultItem(),TokieMaterials.preset('silver')));
+                        return {front,side16,side100,side45,half,cameraSide,silver,errors};
+                    }finally{renderer.clear();host.remove();}
+                }""")
+                self.assertFalse(result["errors"],result)
+                self.assertGreater(result["front"]["width"],30,result)
+                self.assertGreater(result["front"]["height"],30,result)
+                for key,target in [("side16",16),("side100",100),("half",50),("cameraSide",100),("silver",100)]:
+                    self.assertLessEqual(abs(result[key]["width"]-target),3,result)
+                self.assertGreater(result["side45"]["width"],70,result)
+                self.assertEqual(result["side100"],result["silver"],result)
+            finally:chromium.close()
+
+    def test_v2_pbr_changes_color_without_changing_mesh(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":self.fail("Playwright is required for V2 PBR")
+            self.skipTest("optional V2 PBR test")
+        prefix="http://tokie.test/TokieEditor/"
+        def route_static(route):
+            if not route.request.url.startswith(prefix):route.abort();return
+            path=browser.local_static(unquote(route.request.url[len(prefix):].split("?",1)[0]))
+            if path is None:route.abort();return
+            route.fulfill(path=str(path),headers={"Cache-Control":"no-store"})
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path)
+            executable=shutil.which("chromium") if not bundled.is_file() else None
+            try:chromium=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            except Exception as error:
+                if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":raise
+                self.skipTest(f"optional V2 PBR test: {error}")
+            try:
+                page=chromium.new_page(viewport={"width":640,"height":480},service_workers="block")
+                errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
+                page.on("console",lambda m:errors.append(m.text) if m.type=="error" and ("Shader Error" in m.text or "THREE.WebGLProgram" in m.text) else None)
+                page.route("**/*",route_static)
+                page.goto(prefix+"?caption3dv2=1",wait_until="load")
+                page.wait_for_function("typeof TokieCaption3DV2 !== 'undefined' && typeof TokieModelPreview !== 'undefined'")
+                result=page.evaluate("""async () => {
+                    await document.fonts.ready;
+                    const T=await import('three'),p=TokieMaterials.preset('gold');
+                    const spec={text:'O',size:64,lineHeight:1,stroke:0,font:'700 64px sans-serif',anchor:[50,50]};
+                    const opts={extrusionDepth:32,bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:4};
+                    const loaded=await TokieModelPreview.loadCaption3D(spec,opts,p),geometry=loaded.model.geometry;
+                    const scene=new T.Scene();scene.add(loaded.model);loaded.model.rotation.y=.45;
+                    const camera=new T.OrthographicCamera(-128,128,90,-90,.1,1000);camera.position.z=300;camera.updateMatrixWorld();
+                    const renderer=new T.WebGLRenderer({alpha:true,antialias:false,preserveDrawingBuffer:true});renderer.setSize(256,180,false);renderer.setClearColor(0,0);
+                    function read(){
+                        renderer.render(scene,camera);
+                        const gl=renderer.getContext(),pixels=new Uint8Array(256*180*4);
+                        gl.readPixels(0,0,256,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+                        let count=0,r=0,g=0,b=0;
+                        for(let i=0;i<pixels.length;i+=4)if(pixels[i+3]>127){count++;r+=pixels[i];g+=pixels[i+1];b+=pixels[i+2];}
+                        return {count,r:r/Math.max(1,count),g:g/Math.max(1,count),b:b/Math.max(1,count)};
+                    }
+                    try{
+                        const gold=read();
+                        loaded.updatePBR(TokieMaterials.preset('silver'));const silver=read();
+                        loaded.updatePBR(TokieMaterials.preset('glass3d'));const glass=read();
+                        const transmission=loaded.model.material[0].transmission;
+                        loaded.updatePBR(TokieMaterials.preset('neon'));const neon=read();
+                        return {gold,silver,glass,neon,transmission,sameGeometry:loaded.model.geometry===geometry,depth:geometry.boundingBox.max.z-geometry.boundingBox.min.z};
+                    }finally{loaded.dispose();renderer.dispose();}
+                }""")
+                self.assertFalse(errors,errors)
+                self.assertTrue(result["sameGeometry"],result)
+                self.assertEqual(result["depth"],32,result)
+                self.assertGreater(result["gold"]["count"],500,result)
+                self.assertEqual(result["gold"]["count"],result["silver"]["count"],result)
+                self.assertGreater(result["gold"]["r"],result["gold"]["b"]+10,result)
+                self.assertGreater(result["silver"]["b"],result["gold"]["b"]+5,result)
+                self.assertAlmostEqual(result["transmission"],.94)
+                self.assertGreater(result["neon"]["count"],500,result)
+            finally:chromium.close()
+
+    def test_v2_decorations_leave_solid_mesh_unchanged(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":self.fail("Playwright is required for V2 decorations")
+            self.skipTest("optional V2 decorations test")
+        prefix="http://tokie.test/TokieEditor/"
+        def route_static(route):
+            if not route.request.url.startswith(prefix):route.abort();return
+            path=browser.local_static(unquote(route.request.url[len(prefix):].split("?",1)[0]))
+            if path is None:route.abort();return
+            route.fulfill(path=str(path),headers={"Cache-Control":"no-store"})
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path)
+            executable=shutil.which("chromium") if not bundled.is_file() else None
+            try:chromium=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            except Exception as error:
+                if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":raise
+                self.skipTest(f"optional V2 decorations test: {error}")
+            try:
+                page=chromium.new_page(viewport={"width":640,"height":480},service_workers="block")
+                errors=[];page.on("pageerror",lambda e:errors.append(str(e)));page.on("console",lambda m:errors.append(m.text) if m.type=="error" and ("Shader Error" in m.text or "THREE.WebGLProgram" in m.text) else None)
+                page.route("**/*",route_static)
+                page.goto(prefix+"?caption3dv2=1",wait_until="load")
+                page.wait_for_function("typeof TokieCaption3DV2 !== 'undefined' && typeof TokieModelPreview !== 'undefined'")
+                result=page.evaluate("""async () => {
+                    await document.fonts.ready;
+                    const T=await import('three'),p=TokieMaterials.preset('gold'),spec={text:'上 O',size:64,lineHeight:1,stroke:0,font:'700 64px sans-serif',anchor:[20,75]},opts={extrusionDepth:32,bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:4};
+                    const loaded=await TokieModelPreview.loadCaption3D(spec,opts,p),g=loaded.model.geometry,positions=g.attributes.position.array.slice(),m=loaded.model.material[0];
+                    const decorated={...p,textureStyle:'gradient',gradientStart:'#ff2244',gradientEnd:'#22aaff',outline1Width:10,outline1Color:'#000000',outline2Width:4,outline2Color:'#ffffff',outerGlowStrength:70,innerGlowStrength:30,innerShadowStrength:20,shadowStrength:50,highlightStrength:80,highlightSpeed:120};
+                    const scene=new T.Scene();scene.add(loaded.model);const camera=new T.OrthographicCamera(-160,160,120,-120,.1,1000);camera.position.z=300;camera.updateMatrixWorld();
+                    const renderer=new T.WebGLRenderer({alpha:true,antialias:false,preserveDrawingBuffer:true});renderer.setSize(320,240,false);renderer.setClearColor(0,0);
+                    const lit=()=>{renderer.render(scene,camera);const gl=renderer.getContext(),a=new Uint8Array(320*240*4);gl.readPixels(0,0,320,240,gl.RGBA,gl.UNSIGNED_BYTE,a);let n=0;for(let i=3;i<a.length;i+=4)if(a[i]>30)n++;return n;};
+                    try{
+                        const plain=lit();loaded.updatePBR(decorated);const plane=loaded.model.getObjectByName('Caption3DV2Decorations'),map=m.map,version=map.version;
+                        const painted=lit();loaded.updateTime(.8);const animated=map.version>version;
+                        const opaque=map.image.getContext('2d').getImageData(0,0,map.image.width,map.image.height).data.every((v,i)=>i%4!==3||v===255);
+                        const same=loaded.model.geometry===g&&positions.every((v,i)=>v===g.attributes.position.array[i]),mapped=!!m.normalMap&&!!m.roughnessMap,visible=plane.visible;
+                        loaded.updatePBR(p);const restored=!m.map&&!m.normalMap&&!m.roughnessMap&&!plane.visible;
+                        loaded.updateGeometry({...opts,extrusionDepth:100});const depth=loaded.model.geometry.boundingBox.max.z-loaded.model.geometry.boundingBox.min.z;
+                        return {plain,painted,animated,opaque,same,mapped,visible,restored,depth,overlayZ:plane.position.z};
+                    }finally{loaded.dispose();renderer.dispose();}
+                }""")
+                self.assertFalse(errors,errors)
+                for key in ["animated","opaque","same","mapped","visible","restored"]:self.assertTrue(result[key],result)
+                self.assertGreater(result["plain"],100,result)
+                self.assertGreater(result["painted"],result["plain"],result)
+                self.assertEqual(result["depth"],100,result)
+                self.assertAlmostEqual(result["overlayZ"],-50.05)
+            finally:chromium.close()
+
+    def test_v2_offline_export_preserves_side_view_and_project(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":self.fail("Playwright is required for V2 offline rendering")
+            self.skipTest("optional V2 offline test")
+        prefix="http://127.0.0.1:8765/"
+        def route_static(route):
+            if not route.request.url.startswith(prefix):route.abort();return
+            path=browser.local_static(unquote(route.request.url[len(prefix):].split("?",1)[0]))
+            if path is None:route.abort();return
+            route.fulfill(path=str(path),headers={"Cache-Control":"no-store"})
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path)
+            executable=shutil.which("chromium") if not bundled.is_file() else None
+            try:chromium=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            except Exception as error:
+                if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":raise
+                self.skipTest(f"optional V2 offline test: {error}")
+            try:
+                page=chromium.new_page(viewport={"width":320,"height":180},service_workers="block")
+                errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
+                page.route("**/*",route_static)
+                page.goto(browser.render_url("v2"),wait_until="load")
+                page.wait_for_function("typeof TokieOfflineFrames !== 'undefined'")
+                result=page.evaluate("""async () => {
+                    await document.fonts.ready;
+                    const doc={schema:'tokie-project/1',name:'V2 export',fps:24,width:320,height:180,layerCount:4,position:0,initialProjection:'orthographic',assets:[],items:[{id:1,kind:'text',text:'上 O',name:'V2',asset:null,start:0,length:1,offset:0,fadeIn:0,fadeOut:0,layer:0,props:{x:0,y:0,fontSize:64,rotationY:90},animation:{},effects:{},material:{...TokieMaterials.preset('gold'),extrusionDepth:100}}]};
+                    const saved=JSON.stringify(doc);await TokieOfflineFrames.init(doc,320,180);await TokieOfflineFrames.frameAt(.5);
+                    const canvas=[...document.querySelectorAll('#cameraStage canvas')].find(node=>!node.classList.contains('tokieModelPlane')&&!node.hidden);
+                    if(!canvas)return {ready:false,width:0};
+                    const gl=canvas.getContext('webgl2'),data=new Uint8Array(canvas.width*canvas.height*4);gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,data);
+                    let l=canvas.width,r=-1;
+                    for(let y=0;y<canvas.height;y++)for(let x=0;x<canvas.width;x++)if(data[(y*canvas.width+x)*4+3]>127){l=Math.min(l,x);r=Math.max(r,x);}
+                    return {ready:true,width:r-l+1,unchanged:JSON.stringify(doc)===saved,mesh:!!document.querySelector('[data-caption3d-state="v2-mesh"]')};
+                }""")
+                self.assertTrue(result["ready"] and result["mesh"],result)
+                self.assertTrue(result["unchanged"],result)
+                self.assertLessEqual(abs(result["width"]-100),3,result)
+                self.assertFalse(errors,errors)
+            finally:chromium.close()
+
     def test_offline_export_frame_uses_3d_caption_renderer(self):
         try:
             from playwright.sync_api import sync_playwright

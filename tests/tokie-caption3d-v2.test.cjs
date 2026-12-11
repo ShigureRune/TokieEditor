@@ -1,0 +1,142 @@
+const test=require("node:test"),assert=require("node:assert/strict"),path=require("node:path");
+const {pathToFileURL}=require("node:url");
+const v2=require("../engine/tokie-caption3d-v2.js"),contours=require("../engine/tokie-3d-text.js");
+const three=()=>import(pathToFileURL(path.resolve(__dirname,"../engine/vendor/three-r170/build/three.module.min.js")).href);
+const rect=(a,b,c,d)=>[{x:a,y:b},{x:c,y:b},{x:c,y:d},{x:a,y:d}];
+
+test("V2 explicitly closes caps and side walls, keeps holes, and preserves exact Z depth",async()=>{
+ const T=await three(),region={outer:rect(-10,-8,10,8),holes:[rect(-3,-3,3,3)]};
+ for(const depth of [1,16,100,256]){
+  const g=v2.solidGeometry(T,[region],depth);
+  try{
+   assert.equal(g.boundingBox.min.z,-depth/2);assert.equal(g.boundingBox.max.z,depth/2);
+   assert.equal(g.boundingBox.min.x,-10);assert.equal(g.boundingBox.max.x,10);
+   assert.equal(g.groups.length,2);assert.equal(g.groups[1].count,48);
+   const p=g.attributes.position,n=g.attributes.normal,edges=new Map();let area=0;
+   const vertex=i=>[p.getX(i),p.getY(i),p.getZ(i)];
+   for(let i=0;i<p.count;i+=3){
+    const a=vertex(i),b=vertex(i+1),c=vertex(i+2);
+    for(const [u,v] of [[a,b],[b,c],[c,a]]){const k=[u.join(","),v.join(",")].sort().join("|");edges.set(k,(edges.get(k)||0)+1);}
+    if(i<g.groups[0].count){
+     assert.ok(Math.abs(n.getZ(i)-Math.sign(a[2]))<1e-6);
+     if(a[2]>0)area+=Math.abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))/2;
+    }else{assert.ok(Math.abs(n.getZ(i))<1e-6);assert.ok(Math.hypot(n.getX(i),n.getY(i))>.99);}
+   }
+   assert.equal(area,20*16-6*6);assert.ok([...edges.values()].every(n=>n===2),"all geometric edges have two incident triangles");
+  }finally{g.dispose();}
+ }
+});
+test("V2 mask regions retain disconnected islands and holes, with anchor and raster scale",async()=>{
+ const size=40,data=new Uint8Array(size*size);for(let y=0;y<size;y++)for(let x=0;x<size;x++)if(x>=2&&x<=23&&y>=2&&y<=30&&!(x>=8&&x<=17&&y>=8&&y<=23)||x>=29&&x<=35&&y>=9&&y<=16)data[y*size+x]=255;
+ const loops=contours.traceAlpha(data,size,size,{minArea:0,tolerance:.25}),regions=v2.regionsFromMask(contours,loops,size,size,2,4,-3);
+ assert.equal(regions.length,2);assert.equal(regions.reduce((sum,r)=>sum+r.holes.length,0),1);
+ const T=await three(),g=v2.solidGeometry(T,regions,32);
+ try{assert.equal(g.boundingBox.max.z-g.boundingBox.min.z,32);assert.ok([...g.attributes.position.array].every(Number.isFinite));assert.ok([...g.attributes.normal.array].every(Number.isFinite));}
+ finally{g.dispose();}
+ assert.throws(()=>v2.solidGeometry(T,regions,0),/深さ/);
+});
+
+test("V2 inset bevel preserves exact depth, silhouette, holes and closed mesh",async()=>{
+ const T=await three(),region={outer:rect(-10,-8,10,8),holes:[rect(-3,-3,3,3)]};
+ const g=v2.solidGeometry(T,[region],16,{bevelEnabled:true,bevelSize:1,bevelThickness:2,bevelSegments:4});
+ try{
+  assert.deepEqual(g.userData.bevelRegions,[{width:1,depth:2}]);
+  assert.equal(g.boundingBox.min.z,-8);assert.equal(g.boundingBox.max.z,8);
+  assert.equal(g.boundingBox.min.x,-10);assert.equal(g.boundingBox.max.x,10);
+  assert.equal(g.boundingBox.min.y,-8);assert.equal(g.boundingBox.max.y,8);
+  assert.ok(g.groups.find(r=>r.materialIndex===2)?.count>0);
+  const p=g.attributes.position,edges=new Map(),vertex=i=>[p.getX(i),p.getY(i),p.getZ(i)];let area=0;
+  for(let i=0;i<p.count;i+=3){
+   const a=vertex(i),b=vertex(i+1),c=vertex(i+2);
+   for(const [u,v] of [[a,b],[b,c],[c,a]]){const k=[u.join(","),v.join(",")].sort().join("|");edges.set(k,(edges.get(k)||0)+1);}
+   if(i<g.groups[0].count&&a[2]===8)area+=Math.abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))/2;
+  }
+  assert.equal(area,18*14-8*8);assert.ok([...edges.values()].every(n=>n===2));
+  assert.ok([...g.attributes.normal.array].every(Number.isFinite));
+ }finally{g.dispose();}
+});
+test("V2 bevel shrinks before collapsing a thin stroke and keeps independent components",async()=>{
+ const T=await three(),regions=[{outer:rect(-10,-10,10,10),holes:[rect(-9,-9,9,9)]},{outer:rect(20,0,30,10),holes:[]}];
+ const g=v2.solidGeometry(T,regions,2,{bevelEnabled:true,bevelSize:8,bevelThickness:10,bevelSegments:5});
+ try{
+  const [thin,wide]=g.userData.bevelRegions;
+  assert.ok(thin.width<.5,"one-unit wall must not collapse");
+  assert.ok(wide.width>thin.width,"each disconnected component may use its own safe inset");
+  assert.ok(thin.depth<1&&wide.depth<1);
+  assert.equal(g.boundingBox.min.z,-1);assert.equal(g.boundingBox.max.z,1);
+  assert.equal(g.boundingBox.min.x,-10);assert.equal(g.boundingBox.max.x,30);
+  assert.ok([...g.attributes.position.array].every(Number.isFinite));
+ }finally{g.dispose();}
+});
+test("V2 concave glyph bevel never expands the outer silhouette",async()=>{
+ const T=await three(),region={outer:[[0,0],[12,0],[12,2],[3,2],[3,12],[0,12]].map(([x,y])=>({x,y})),holes:[]};
+ const g=v2.solidGeometry(T,[region],8,{bevelEnabled:true,bevelSize:4,bevelThickness:3,bevelSegments:4});
+ try{
+  assert.ok(g.userData.bevelRegions[0].width<1);
+  assert.equal(g.boundingBox.min.x,0);assert.equal(g.boundingBox.min.y,0);
+  assert.equal(g.boundingBox.max.x,12);assert.equal(g.boundingBox.max.y,12);
+  assert.equal(g.boundingBox.max.z-g.boundingBox.min.z,8);
+  assert.ok([...g.attributes.normal.array].every(Number.isFinite));
+ }finally{g.dispose();}
+});
+
+test("quadratic outline flattening preserves implied on-curve points",()=>{
+ const p=v2.flattenQuadraticRing([{x:0,y:0,on:true},{x:0,y:10,on:false},{x:10,y:10,on:false},{x:10,y:0,on:true}],.1);
+ assert.ok(p.length>6);assert.deepEqual(p[0],{x:0,y:0});
+ assert.ok(p.some(v=>v.x===5&&v.y===10));assert.ok(p.every(v=>Number.isFinite(v.x)&&Number.isFinite(v.y)));
+});
+test("minimal TrueType sfnt decodes a simple glyph and rejects missing characters",()=>{
+ const sizes={head:54,maxp:6,loca:6,glyf:34,hhea:36,hmtx:8,cmap:44},tags=Object.keys(sizes),buffer=new ArrayBuffer(512),v=new DataView(buffer);
+ const offsets={};let pos=12+16*tags.length;v.setUint32(0,0x10000);v.setUint16(4,tags.length);
+ tags.forEach((tag,i)=>{const p=12+i*16;[...tag].forEach((c,j)=>v.setUint8(p+j,c.charCodeAt(0)));v.setUint32(p+8,pos);v.setUint32(p+12,sizes[tag]);offsets[tag]=pos;pos+=sizes[tag];});
+ v.setUint16(offsets.head+18,1000);v.setUint16(offsets.maxp+4,2);v.setUint16(offsets.loca+4,17);v.setUint16(offsets.hhea+34,2);v.setUint16(offsets.hmtx+4,600);
+ let p=offsets.glyf;v.setInt16(p,1);v.setUint16(p+10,3);v.setUint16(p+12,0);for(let i=0;i<4;i++)v.setUint8(p+14+i,1);
+ [0,400,0,-400,0,0,500,0].forEach((x,i)=>v.setInt16(p+18+2*i,x));
+ p=offsets.cmap;v.setUint16(p+2,1);v.setUint16(p+4,3);v.setUint16(p+6,1);v.setUint32(p+8,12);p+=12;v.setUint16(p,4);v.setUint16(p+2,32);v.setUint16(p+6,4);
+ v.setUint16(p+14,65);v.setUint16(p+16,65535);v.setUint16(p+20,65);v.setUint16(p+22,65535);v.setInt16(p+24,-64);v.setInt16(p+26,1);
+ const font=v2.parseTrueType(buffer),glyph=font.glyph(65);
+ assert.equal(glyph.advance,600);assert.equal(glyph.units,1000);
+ assert.deepEqual(glyph.rings[0].map(p=>[p.x,p.y]),[[0,0],[400,0],[400,500],[0,500]]);
+ assert.equal(font.glyph(66),null);
+ assert.throws(()=>v2.parseTrueType(new ArrayBuffer(8)));
+});
+test("bevel normals remain normalized and caps stay planar",async()=>{
+ const T=await three(),g=v2.solidGeometry(T,[{outer:rect(-10,-10,10,10),holes:[]}],16,{bevelEnabled:true,bevelSize:2,bevelThickness:2,bevelSegments:6});
+ try{const n=g.attributes.normal,p=g.attributes.position;let tilted=0;
+ for(let i=0;i<n.count;i++){const x=n.getX(i),y=n.getY(i),z=n.getZ(i);assert.ok(Math.abs(Math.hypot(x,y,z)-1)<1e-5);if(i<g.groups[0].count)assert.equal(z,Math.sign(p.getZ(i)));else if(Math.abs(z)>.05&&Math.abs(z)<.95)tilted++;}
+ assert.ok(tilted>0);
+ }finally{g.dispose();}
+});
+
+test("V2 material switching leaves the mesh and vertex buffers untouched",async()=>{
+ const T=await three(),presets=require("../engine/tokie-materials.js");
+ const geometry=v2.solidGeometry(T,[{outer:rect(-10,-10,10,10),holes:[]}],32,{bevelEnabled:true,bevelSize:2,bevelThickness:2,bevelSegments:4});
+ const surface=v2.createMaterials(T,presets.preset("gold")),mesh=new T.Mesh(geometry,surface.materials);
+ try{
+  const position=geometry.attributes.position,normal=geometry.attributes.normal,original=position.array.slice(),map=mesh.material[0].envMap;
+  assert.equal(mesh.material.length,3);assert.equal(mesh.material[0].metalness,1);
+  assert.equal(mesh.material[0].color.getHexString(),"ffd36a");
+  assert.equal(mesh.material[1].color.getHexString(),"8a4d0c");assert.equal(mesh.material[2].color.getHexString(),"fff1b7");
+  assert.equal(map.mapping,T.EquirectangularReflectionMapping);
+  for(const name of ["silver","platinum","chrome","diamond","ruby","sapphire","emerald","amethyst","crystal","rainbowCrystal","glass3d","ice","neon","hologram","opal","pearl"]){
+   const p=presets.preset(name);surface.update(p);
+   assert.equal(mesh.geometry,geometry);assert.equal(geometry.attributes.position,position);assert.equal(geometry.attributes.normal,normal);
+   for(const m of mesh.material){assert.ok(m.isMeshPhysicalMaterial);assert.equal(m.transmission,p.transmission/100);assert.equal(m.metalness,p.metallic/100);assert.equal(m.alphaTest,0);assert.equal(m.map,null);assert.equal(m.envMap,map);assert.equal(m.side,T.FrontSide);}
+  }
+  surface.update({...presets.preset("glass3d"),opacity:45});assert.equal(mesh.material[0].opacity,.45);assert.equal(mesh.material[0].transparent,true);assert.equal(mesh.material[0].depthWrite,false);
+  surface.update(presets.preset("gold"));assert.equal(mesh.material[0].transparent,false);assert.equal(mesh.material[0].depthWrite,true);
+  assert.deepEqual(position.array,original);assert.equal(geometry.boundingBox.max.z-geometry.boundingBox.min.z,32);
+ }finally{surface.dispose();geometry.dispose();}
+});
+test("V2 shared studio texture is disposed only after the final user",async()=>{
+ const T=await three(),a=v2.createMaterials(T),b=v2.createMaterials(T),debug=v2.createMaterials(T,{},true);
+ const map=a.materials[0].envMap;let disposed=0;map.addEventListener("dispose",()=>disposed++);
+ try{assert.equal(b.materials[0].envMap,map);assert.ok(debug.materials.every(m=>m.isMeshBasicMaterial));a.dispose();assert.equal(disposed,0);b.dispose();assert.equal(disposed,1);}
+ finally{a.dispose();b.dispose();debug.dispose();}
+});
+
+test("V2 decoration UVs follow original XY bounds without modifying geometry",async()=>{
+ const T=await three(),regions=[{outer:rect(-10,-8,10,8),holes:[]}],g=v2.solidGeometry(T,regions,16,{bevelEnabled:true,bevelSize:1,bevelThickness:2,bevelSegments:4});
+ try{const original=g.attributes.position.array.slice();v2.assignUV(T,g,v2.outlineBounds(regions));const uv=g.attributes.uv,p=g.attributes.position;assert.equal(uv.count,p.count);for(let i=0;i<p.count;i++){assert.ok(Math.abs(uv.getX(i)-(p.getX(i)+10)/20)<1e-6);assert.ok(Math.abs(uv.getY(i)-(p.getY(i)+8)/16)<1e-6);}assert.deepEqual(p.array,original);assert.equal(g.boundingBox.max.z-g.boundingBox.min.z,16);}
+ finally{g.dispose();}
+});

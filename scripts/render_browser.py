@@ -67,8 +67,9 @@ def local_static(path):
         return p
     return None
 
-def capture(doc, paths, project, directory, ag_psd=None, executable=None):
+def capture(doc, paths, project, directory, ag_psd=None, executable=None, caption3d="v1"):
     from playwright.sync_api import sync_playwright
+    url=render_url(caption3d)
     w,h,rate,duration,_,_=project
     frames=round(duration*rate)
     if frames>36000 or w*h>4096*2160:raise ValueError("browser export: max 36,000 frames and 8,847,360 pixels")
@@ -96,7 +97,7 @@ def capture(doc, paths, project, directory, ag_psd=None, executable=None):
             context.route("**/*",route_request)
             page=context.new_page()
             page.set_default_timeout(30000)
-            page.goto(ORIGIN+"/?offlineRender=1",wait_until="load")
+            page.goto(url,wait_until="load")
             page.wait_for_function("typeof TokieOfflineFrames !== 'undefined'")
             page.evaluate("async ([doc,w,h])=>TokieOfflineFrames.init(doc,w,h)",[doc,w,h])
             node=page.locator("#tlPreview")
@@ -118,7 +119,12 @@ def capture(doc, paths, project, directory, ag_psd=None, executable=None):
         finally:browser.close()
     return out
 
-def render(doc,media,output,fps=None,ag_psd=None,executable=None,quality="standard",start=None,end=None):
+def render_url(caption3d="v1"):
+    if caption3d not in ("v1","v2"):raise ValueError("invalid caption engine")
+    return ORIGIN+"/?offlineRender=1"+("&caption3dv2=1" if caption3d=="v2" else "")
+
+def render(doc,media,output,fps=None,ag_psd=None,executable=None,quality="standard",start=None,end=None,caption3d="v1"):
+    render_url(caption3d)
     output=output.resolve()
     if output.exists() or output.suffix.lower() not in (".mp4",".webm"):raise ValueError("choose a new MP4/WebM output")
     if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):raise ValueError("FFmpeg/ffprobe required")
@@ -130,7 +136,7 @@ def render(doc,media,output,fps=None,ag_psd=None,executable=None,quality="standa
         rate,duration=project[2:4]
         frame_range(rate,round(duration*rate),start,end)
         codec=codec_options(output.suffix,quality)
-        video=capture(doc,paths,project,directory,ag_psd,executable)
+        video=capture(doc,paths,project,directory,ag_psd,executable,caption3d)
         stage=directory/("video"+output.suffix)
         progress=["-progress","pipe:1","-nostats"] if os.environ.get("TOKIE_RENDER_PROGRESS")=="1" else []
         if progress:print("TOKIE_PHASE encode",flush=True)
@@ -146,12 +152,13 @@ def main():
     p.add_argument("--fps",type=float)
     p.add_argument("--ag-psd",type=Path,help="local ag-psd 30.2.0 dist/bundle.js")
     p.add_argument("--chromium",type=Path,help="optional installed Chromium executable")
+    p.add_argument("--caption3d",choices=("v1","v2"),default="v1",help="3D caption engine (V2 is experimental)")
     add_cli_options(p)
     a=p.parse_args()
     try:
         if a.project.stat().st_size>32*1024*1024:raise ValueError("project too large")
         doc=json.loads(a.project.read_text(encoding="utf-8-sig"))
-        print(render(doc,a.media_dir,a.output,a.fps,a.ag_psd,a.chromium,a.quality,a.start,a.end))
+        print(render(doc,a.media_dir,a.output,a.fps,a.ag_psd,a.chromium,a.quality,a.start,a.end,a.caption3d))
     except Exception as exc:p.exit(1,f"browser render failed: {exc}\n")
 
 if __name__=="__main__":main()
