@@ -291,7 +291,118 @@ function createMaterials(T,settings={},debug=false){
  update(settings);
  return {materials,update,dispose(){if(disposed)return;disposed=true;for(const m of materials)m.dispose();studio?.dispose();}};
 }
-async function load(T,spec,options,layout,contours,pbr={},debug=false){
+// Decorative color maps are opaque; mesh triangles still determine the silhouette.
+function outlineBounds(regions){
+ let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+ for(const r of regions)for(const p of r.outer){minX=Math.min(minX,p.x);minY=Math.min(minY,p.y);maxX=Math.max(maxX,p.x);maxY=Math.max(maxY,p.y);}
+ if(!Number.isFinite(minX)||maxX<=minX||maxY<=minY)throw Error("Invalid caption bounds");
+ return {minX,minY,maxX,maxY,width:maxX-minX,height:maxY-minY};
+}
+function assignUV(T,g,b){
+ const p=g.attributes.position,uv=new Float32Array(p.count*2);
+ for(let i=0;i<p.count;i++){uv[2*i]=(p.getX(i)-b.minX)/b.width;uv[2*i+1]=(p.getY(i)-b.minY)/b.height;}
+ g.setAttribute("uv",new T.BufferAttribute(uv,2));
+}
+function createDecorations(T,regions,spec,model,patternFactory){
+ const bounds=outlineBounds(regions),makeCanvas=()=>document.createElement("canvas");
+ const rgba=(hex,a)=>{const v=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));return "rgba("+v.join(",")+","+a+")";};
+ const num=(v,def=0)=>Number.isFinite(v)?v:def;
+ const pct=v=>Math.max(0,Math.min(1,num(v)/100));
+ const color=(v,def="#ffffff")=>typeof v==="string"&&/^#[0-9a-f]{6}$/i.test(v)?v:def;
+ const face=makeCanvas(),base=makeCanvas(),mask=makeCanvas(),layer=makeCanvas(),normalCanvas=makeCanvas(),roughCanvas=makeCanvas(),overlay=makeCanvas(),overlayMask=makeCanvas(),effectLayer=makeCanvas();
+ const canvases=[face,base,mask,layer,normalCanvas,roughCanvas,overlay,overlayMask,effectLayer];
+ const scale=Math.min(2,1536/Math.max(bounds.width,bounds.height),Math.sqrt(800000/(bounds.width*bounds.height)));
+ const w=Math.max(2,Math.ceil(bounds.width*scale)),h=Math.max(2,Math.ceil(bounds.height*scale));
+ for(const c of [face,base,mask,layer]){c.width=w;c.height=h;}
+ normalCanvas.width=normalCanvas.height=roughCanvas.width=roughCanvas.height=128;
+ function path(ctx,b,width,height){
+  ctx.beginPath();const sx=width/b.width,sy=height/b.height;
+  for(const region of regions)for(const ring of [region.outer,...region.holes]){
+   ring.forEach((p,i)=>{const x=(p.x-b.minX)*sx,y=(b.maxY-p.y)*sy;i?ctx.lineTo(x,y):ctx.moveTo(x,y);});ctx.closePath();
+  }
+ }
+ const maskCtx=mask.getContext("2d");path(maskCtx,bounds,w,h);maskCtx.fillStyle="#fff";maskCtx.fill("evenodd");
+ const tex=c=>{const t=new T.CanvasTexture(c);t.colorSpace=T.SRGBColorSpace;return t;};
+ const faceMap=tex(face),normalMap=tex(normalCanvas),roughMap=tex(roughCanvas),overlayMap=tex(overlay);normalMap.colorSpace=roughMap.colorSpace=T.NoColorSpace;
+ const effectMaterial=new T.MeshBasicMaterial({map:overlayMap,transparent:true,depthWrite:false,side:T.DoubleSide,toneMapped:false});
+ const plane=new T.Mesh(new T.PlaneGeometry(1,1),effectMaterial);plane.name="Caption3DV2Decorations";plane.visible=false;plane.renderOrder=1;plane.castShadow=false;plane.receiveShadow=false;plane.userData.captionDecoration=true;model.add(plane);
+ let settings={},faceKey="",mapKey="",overlayKey="",frameKey="",hasMap=false,patternActive=false,disposed=false;
+ function setDepth(depth){plane.position.z=-depth/2-.05;}
+ function innerEffect(ctx,c,strength,radius,dx=0,dy=0){
+  if(!(strength>0&&radius>0))return;
+  const l=layer.getContext("2d");l.clearRect(0,0,w,h);l.save();l.shadowColor=c;l.shadowBlur=radius*scale;l.shadowOffsetX=dx*scale;l.shadowOffsetY=dy*scale;l.strokeStyle=c;l.lineWidth=radius*scale*2;path(l,bounds,w,h);l.stroke();l.restore();
+  l.globalCompositeOperation="destination-in";l.drawImage(mask,0,0);l.globalCompositeOperation="source-over";
+  ctx.save();ctx.globalAlpha=pct(strength);ctx.drawImage(layer,0,0);ctx.restore();
+ }
+ function buildSurface(p,pattern){
+  const n=128,ctx=normalCanvas.getContext("2d"),rctx=roughCanvas.getContext("2d"),scratch=makeCanvas();scratch.width=scratch.height=n;
+  const sc=scratch.getContext("2d");if(pattern)sc.drawImage(pattern,0,0,n,n);const pix=pattern?sc.getImageData(0,0,n,n).data:null;
+  const ni=ctx.createImageData(n,n),ri=rctx.createImageData(n,n),lum=(x,y)=>{if(!pix)return .5;const i=(Math.max(0,Math.min(n-1,y))*n+Math.max(0,Math.min(n-1,x)))*4;return (.2126*pix[i]+.7152*pix[i+1]+.0722*pix[i+2])/255;};
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+   const i=(y*n+x)*4,nx=(lum(x-1,y)-lum(x+1,y))*pct(p.normalMapStrength)*4,ny=(lum(x,y+1)-lum(x,y-1))*pct(p.normalMapStrength)*4,len=Math.hypot(nx,ny,1);
+   ni.data[i]=Math.round(255*(nx/len*.5+.5));ni.data[i+1]=Math.round(255*(ny/len*.5+.5));ni.data[i+2]=Math.round(255*(1/len*.5+.5));ni.data[i+3]=255;
+   const gray=Math.round(255*(1-pct(p.roughnessMapStrength)*(1-lum(x,y))));ri.data[i]=ri.data[i+1]=ri.data[i+2]=gray;ri.data[i+3]=255;
+  }
+  ctx.putImageData(ni,0,0);rctx.putImageData(ri,0,0);normalMap.needsUpdate=roughMap.needsUpdate=true;scratch.width=scratch.height=1;
+ }
+ function bind(){
+  const m=model.material[0],nextMap=hasMap?faceMap:null,nextNormal=patternActive&&pct(settings.normalMapStrength)>0?normalMap:null,nextRough=patternActive&&pct(settings.roughnessMapStrength)>0?roughMap:null;
+  if(m.map!==nextMap||m.normalMap!==nextNormal||m.roughnessMap!==nextRough){m.map=nextMap;m.normalMap=nextNormal;m.roughnessMap=nextRough;m.needsUpdate=true;}
+  if(hasMap)m.color.set("#ffffff");
+ }
+ function updateTime(time=0){
+  if(disposed||!hasMap)return;
+  const p=settings,active=pct(p.highlightStrength)>0,tick=active?Math.floor(num(time)*30):0,k=faceKey+":"+tick;
+  if(k===frameKey)return;frameKey=k;const ctx=face.getContext("2d");ctx.clearRect(0,0,w,h);ctx.drawImage(base,0,0);
+  if(active){
+   const span=Math.hypot(w,h),period=span*2,travel=((tick/30*num(p.highlightSpeed)*scale)%period+period)%period-span,angle=num(p.highlightAngle)*Math.PI/180,half=Math.max(.5,num(p.highlightWidth,16)*scale/2),c=color(p.highlightColor);
+   ctx.save();ctx.translate(w/2,h/2);ctx.rotate(angle);const grad=ctx.createLinearGradient(travel-half,0,travel+half,0);grad.addColorStop(0,rgba(c,0));grad.addColorStop(.5,rgba(c,pct(p.highlightStrength)));grad.addColorStop(1,rgba(c,0));ctx.fillStyle=grad;ctx.fillRect(-span,-span,span*2,span*2);ctx.restore();
+  }
+  faceMap.needsUpdate=true;
+ }
+ function updateOverlay(p){
+  const outlines=[];if(num(spec.stroke)>0)outlines.push({width:spec.stroke,color:color(spec.strokeColor)});
+  for(let i=1;i<=4;i++)if(num(p["outline"+i+"Width"])>0)outlines.push({width:p["outline"+i+"Width"],color:color(p["outline"+i+"Color"])});
+  outlines.sort((a,b)=>b.width-a.width);
+  const k=JSON.stringify([outlines,p.outerGlowColor,p.outerGlowStrength,p.outerGlowBlur,p.shadowColor,p.shadowStrength,p.shadowBlur,p.shadowOffsetX,p.shadowOffsetY,p.opacity]);
+  if(k===overlayKey)return;overlayKey=k;
+  const glow=pct(p.outerGlowStrength),shadow=pct(p.shadowStrength);plane.visible=!!(outlines.length||glow||shadow);effectMaterial.opacity=pct(p.opacity??100);if(!plane.visible)return;
+  const pad=Math.ceil(Math.max(2,(outlines[0]?.width||0)/2,glow?num(p.outerGlowBlur)*3:0,shadow?num(p.shadowBlur)*3+Math.max(Math.abs(num(p.shadowOffsetX)),Math.abs(num(p.shadowOffsetY))):0)+2);
+  const b={minX:bounds.minX-pad,maxY:bounds.maxY+pad,width:bounds.width+2*pad,height:bounds.height+2*pad};
+  const s=Math.min(2,1536/Math.max(b.width,b.height),Math.sqrt(800000/(b.width*b.height))),ow=Math.max(2,Math.ceil(b.width*s)),oh=Math.max(2,Math.ceil(b.height*s));
+  for(const c of [overlay,overlayMask,effectLayer]){c.width=ow;c.height=oh;}
+  const ctx=overlay.getContext("2d"),mc=overlayMask.getContext("2d"),lc=effectLayer.getContext("2d");
+  path(mc,b,ow,oh);mc.fillStyle="#fff";mc.fill("evenodd");
+  function halo(c,a,blur,x,y){
+   if(!a)return;
+   lc.clearRect(0,0,ow,oh);lc.save();lc.shadowColor=rgba(c,a);lc.shadowBlur=Math.max(0,num(blur)*s);lc.shadowOffsetX=num(x)*s;lc.shadowOffsetY=num(y)*s;lc.drawImage(overlayMask,0,0);lc.restore();
+   lc.globalCompositeOperation="destination-out";lc.drawImage(overlayMask,0,0);lc.globalCompositeOperation="source-over";ctx.drawImage(effectLayer,0,0);
+  }
+  halo(color(p.shadowColor,"#000000"),shadow,p.shadowBlur,p.shadowOffsetX,p.shadowOffsetY);halo(color(p.outerGlowColor),glow,p.outerGlowBlur,0,0);
+  for(const o of outlines){ctx.lineJoin="round";ctx.strokeStyle=o.color;ctx.lineWidth=o.width*s;path(ctx,b,ow,oh);ctx.stroke();}
+  ctx.globalCompositeOperation="destination-out";ctx.drawImage(overlayMask,0,0);ctx.globalCompositeOperation="source-over";
+  plane.scale.set(b.width,b.height,1);plane.position.x=(bounds.minX+bounds.maxX)/2;plane.position.y=(bounds.minY+bounds.maxY)/2;overlayMap.needsUpdate=true;
+ }
+ function update(p,time=0){
+  settings=p||{};p=settings;
+  const next=JSON.stringify([p.textureStyle,p.gradientStart,p.gradientEnd,p.gradientAngle,p.color,p.innerGlowColor,p.innerGlowStrength,p.innerGlowRadius,p.innerShadowColor,p.innerShadowStrength,p.innerShadowRadius,p.innerShadowOffsetX,p.innerShadowOffsetY,p.highlightColor,p.highlightStrength,p.highlightWidth,p.highlightSpeed,p.highlightAngle]);
+  const nextMapKey=JSON.stringify([p.textureStyle,p.gradientStart,p.gradientEnd,p.gradientAngle,p.normalMapStrength,p.roughnessMapStrength]);
+  const style=p.textureStyle||"none";patternActive=style!=="none"&&typeof patternFactory==="function";hasMap=patternActive||pct(p.innerGlowStrength)>0||pct(p.innerShadowStrength)>0||pct(p.highlightStrength)>0;
+  if(next!==faceKey||nextMapKey!==mapKey){
+   const pattern=patternActive?patternFactory(style,w,h,p):null;
+   if(next!==faceKey){faceKey=next;frameKey="";const ctx=base.getContext("2d");ctx.globalCompositeOperation="source-over";ctx.fillStyle=color(p.color);ctx.fillRect(0,0,w,h);
+    if(pattern){ctx.drawImage(pattern,0,0,w,h);ctx.globalCompositeOperation="multiply";ctx.fillStyle=color(p.color);ctx.fillRect(0,0,w,h);ctx.globalCompositeOperation="source-over";}
+    innerEffect(ctx,color(p.innerGlowColor),p.innerGlowStrength,p.innerGlowRadius);innerEffect(ctx,color(p.innerShadowColor,"#000000"),p.innerShadowStrength,p.innerShadowRadius,p.innerShadowOffsetX,p.innerShadowOffsetY);
+   }
+   if(nextMapKey!==mapKey){mapKey=nextMapKey;buildSurface(p,pattern);}
+   if(pattern)pattern.width=pattern.height=1;
+  }
+  bind();updateTime(time);updateOverlay(p);
+ }
+ assignUV(T,model.geometry,bounds);setDepth(model.geometry.userData.extrusionDepth);
+ return {update,updateTime,plane,applyGeometry(g){assignUV(T,g,bounds);setDepth(g.userData.extrusionDepth);},dispose(){if(disposed)return;disposed=true;model.remove(plane);plane.geometry.dispose();effectMaterial.dispose();for(const t of [faceMap,normalMap,roughMap,overlayMap])t.dispose();for(const c of canvases)c.width=c.height=1;}};
+}
+async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFactory=null){
  const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d",{willReadFrequently:true});
  if(!ctx)throw Error("3D字幕V2: Canvasを作成できません");
  const scale=Math.min(3,4096/Math.max(layout.width,layout.height),Math.sqrt(3500000/(layout.width*layout.height)));
@@ -308,11 +419,12 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false){
  try{try{geometry=make(options);}catch(error){if(source!=="truetype")throw error;regions=rasterRegions();source="canvas";geometry=make(options);}}finally{canvas.width=canvas.height=1;}
  const surface=createMaterials(T,pbr,debug);
  const model=new T.Mesh(geometry,surface.materials);model.frustumCulled=false;
+ let decorations=null,lastTime=0;try{if(!debug){decorations=createDecorations(T,regions,spec,model,patternFactory);decorations.update(pbr);}}catch(error){decorations?.dispose();surface.dispose();geometry.dispose();throw error;}
  return {T,model,projectSized3D:true,outlineSource:source,contourCount:regions.reduce((sum,r)=>sum+1+r.holes.length,0),holeCount:regions.reduce((sum,r)=>sum+r.holes.length,0),
-  updatePBR(next){surface.update(next);},updateTime(){},updateGeometry(next){const k=key(next);if(k===geometryKey)return;const replacement=make(next),old=model.geometry;model.geometry=replacement;geometryKey=k;old.dispose();},
-  dispose(){model.geometry.dispose();surface.dispose();}
+  updatePBR(next){surface.update(next);decorations?.update(next,lastTime);},updateTime(time){lastTime=time;decorations?.updateTime(time);},updateGeometry(next){const k=key(next);if(k===geometryKey)return;const replacement=make(next),old=model.geometry;decorations?.applyGeometry(replacement);model.geometry=replacement;geometryKey=k;old.dispose();},
+  dispose(){decorations?.dispose();model.geometry.dispose();surface.dispose();}
  };
 }
-const api=Object.freeze({solidGeometry,regionsFromMask,load,parseTrueType,flattenQuadraticRing,registerFont,unregisterFont,vectorRegions,smoothNormals,createMaterials});
+const api=Object.freeze({solidGeometry,regionsFromMask,load,parseTrueType,flattenQuadraticRing,registerFont,unregisterFont,vectorRegions,smoothNormals,createMaterials,outlineBounds,assignUV});
 if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCaption3DV2=api;
 })(globalThis);

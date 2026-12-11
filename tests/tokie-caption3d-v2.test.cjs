@@ -134,3 +134,9 @@ test("V2 shared studio texture is disposed only after the final user",async()=>{
  try{assert.equal(b.materials[0].envMap,map);assert.ok(debug.materials.every(m=>m.isMeshBasicMaterial));a.dispose();assert.equal(disposed,0);b.dispose();assert.equal(disposed,1);}
  finally{a.dispose();b.dispose();debug.dispose();}
 });
+
+test("V2 decoration UVs follow original XY bounds without modifying geometry",async()=>{
+ const T=await three(),regions=[{outer:rect(-10,-8,10,8),holes:[]}],g=v2.solidGeometry(T,regions,16,{bevelEnabled:true,bevelSize:1,bevelThickness:2,bevelSegments:4});
+ try{const original=g.attributes.position.array.slice();v2.assignUV(T,g,v2.outlineBounds(regions));const uv=g.attributes.uv,p=g.attributes.position;assert.equal(uv.count,p.count);for(let i=0;i<p.count;i++){assert.ok(Math.abs(uv.getX(i)-(p.getX(i)+10)/20)<1e-6);assert.ok(Math.abs(uv.getY(i)-(p.getY(i)+8)/16)<1e-6);}assert.deepEqual(p.array,original);assert.equal(g.boundingBox.max.z-g.boundingBox.min.z,16);}
+ finally{g.dispose();}
+});
