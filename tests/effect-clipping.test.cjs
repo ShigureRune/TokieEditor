@@ -23,3 +23,4 @@ test("all component passes execute in a mock canvas",()=>{
   }
  }
 });
+test("billboard is independent and not drawn through attached effect pass",()=>{const p=ep.normalize({type:ep.billboardType});ep.drawAttachedPass(new Proxy({},{get(){throw Error("attached renderer must not touch canvas");}}),p,.5,960,540,10,"effect",()=>true);});

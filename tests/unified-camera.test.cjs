@@ -212,6 +212,7 @@ test("camera inspector auto-applies without storing draft values in snapshots",(
  assert.ok(html.includes('input.addEventListener("change",()=>cameraItemAutoChange(true))'));
  assert.ok(html.includes('cameraItemPreview={clip:c,value:next}'));
  assert.ok(html.includes('cameraItemPreview=null;const before=beginNormalHistory();c.cameraItem=value'));
- assert.equal(html.split('scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem()').length-1,5);
+ assert.equal(html.split('scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem()').length-1,6);
+ assert.ok(html.includes('rig=billboard?(scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem()):null'));
  assert.ok(html.includes('function cameraItemSettings(c){return TokieCamera.cameraItem(c.cameraItem);}'));
 });

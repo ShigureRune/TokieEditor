@@ -1903,6 +1903,7 @@ function drawAudio(active){
   if(playing&&el.paused&&el.readyState>=2)el.play().catch(()=>{});else if(!playing)el.pause();
  }
 }
+const minecraftGlintRenderer=TokieMinecraftGlint.renderer(document,overlay);
 function show(){
  if(!projectMode||(!offlinePreview&&document.hidden&&!playing))return;
  const m=perfMeasure;if(!m){showFrame();return;}
@@ -1910,7 +1911,6 @@ function show(){
  try{showFrame();}finally{const elapsed=performance.now()-at;m.count++;m.sum+=elapsed;m.max=Math.max(m.max,elapsed);}
 }
 let modelTimeline=null;
-const minecraftGlintRenderer=TokieMinecraftGlint.renderer(document,overlay);
 function minecraftGlintAllowed(p){return !p||minecraftFeatureEnabled("glint")&&(!p.texture||minecraftFeatureEnabled("originalGlint"));}
 function minecraftGlintCSS(c){const p=c.workspaceEffects?.minecraftGlint;return p&&minecraftGlintAllowed(p)&&TokieMinecraftGlint.supported(c)?minecraftGlintRenderer.filter(c.id,p,Math.max(0,position-c.start)+(c.offset||0)):"";}
 function useThreePlanes(active){

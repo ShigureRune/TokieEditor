@@ -392,6 +392,8 @@ function clipEnabled(config,part){return config.mode==="all"||config.mode==="aut
 function clipComposite(config){return config.inverse?"destination-out":"destination-in";}
 function burnSourceHidden(config){return !(config.inverse&&config.mode!=="none");}
 function drawAttachedPass(ctx,p,t,w,h,count,part,accept){
+ // Minecraft billboards are independent 3D items, not attached 2D effects.
+ if(p.type===billboardType)return;
  if(p.type==="dissolveBurn")return drawBurn(ctx,p,t,w,h,count,part,accept);
  if(isShatter(p.type))return drawShatter(ctx,p,t,w,h,count,part);
  if(p.type==="lightning"){
