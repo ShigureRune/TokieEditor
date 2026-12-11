@@ -7,10 +7,10 @@ import render_browser as b
 
 class BrowserTests(unittest.TestCase):
     def test_caption_engine_url(self):
-        self.assertEqual(b.render_url(),"http://127.0.0.1:8765/?offlineRender=1&caption3dv3=1")
+        self.assertEqual(b.render_url(),"http://127.0.0.1:8765/?offlineRender=1&caption3dv5=1")
         self.assertEqual(b.render_url("v1"),"http://127.0.0.1:8765/?offlineRender=1&caption3dv2=0")
         self.assertEqual(b.render_url("v2"),"http://127.0.0.1:8765/?offlineRender=1&caption3dv2=1&caption3dv3=0")
-        self.assertEqual(b.render_url("v3"),b.render_url())
+        self.assertEqual(b.render_url("v3"),"http://127.0.0.1:8765/?offlineRender=1&caption3dv3=1")
         self.assertEqual(b.render_url("v5"),"http://127.0.0.1:8765/?offlineRender=1&caption3dv5=1")
         with self.assertRaises(ValueError):b.render_url("invalid")
     def test_local_only(self):

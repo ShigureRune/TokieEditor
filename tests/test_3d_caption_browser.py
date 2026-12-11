@@ -370,13 +370,13 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                         loaded.updatePBR(TokieMaterials.preset('glass3d'));const glass=read();
                         const transmission=loaded.model.material[0].transmission;
                         loaded.updatePBR(TokieMaterials.preset('neon'));const neon=read();
-                        return {version:geometry.userData.caption3DVersion,selected:TokieModelPreview.caption3DVersion(),centerline:geometry.userData.bevelDiagnostics.some(r=>r.centerlineBevel),gold,silver,glass,neon,near,behind,decay,transmission,sameGeometry:loaded.model.geometry===geometry,depth:geometry.boundingBox.max.z-geometry.boundingBox.min.z};
+                        return {version:geometry.userData.caption3DVersion,selected:TokieModelPreview.caption3DVersion(),sweep:geometry.userData.bevelDiagnostics.some(r=>r.sweepBevel),gold,silver,glass,neon,near,behind,decay,transmission,sameGeometry:loaded.model.geometry===geometry,depth:geometry.boundingBox.max.z-geometry.boundingBox.min.z};
                     }finally{loaded.dispose();renderer.dispose();}
                 }""")
                 self.assertFalse(errors,errors)
-                self.assertEqual(result["version"],3,result)
-                self.assertEqual(result["selected"],"v3",result)
-                self.assertTrue(result["centerline"],result)
+                self.assertEqual(result["version"],5,result)
+                self.assertEqual(result["selected"],"v5",result)
+                self.assertTrue(result["sweep"],result)
                 self.assertTrue(result["sameGeometry"],result)
                 self.assertEqual(result["depth"],32,result)
                 self.assertGreater(result["gold"]["count"],500,result)

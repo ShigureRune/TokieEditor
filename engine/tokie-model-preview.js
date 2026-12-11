@@ -417,11 +417,13 @@ function caption3DVersion(search=root.location?.search||""){
  const params=new URLSearchParams(search);
  if(params.get("caption3dv2")==="0")return "v1";
  if(params.get("caption3dv5")==="1")return "v5";
- return params.get("caption3dv3")==="0"?"v2":"v3";
+ if(params.get("caption3dv3")==="0")return "v2";
+ if(params.get("caption3dv3")==="1"||params.get("caption3dv5")==="0")return "v3";
+ return "v5";
 }
 async function loadCaption3D(spec,geometryOptions,pbr){
  if(!spec||typeof spec.text!=="string"||!spec.text.trim()||spec.text.length>600||/[\r\n\t]/.test(spec.text))return null;
- // V3 is the default. Legacy versions remain explicit diagnostic options.
+ // V5 is the default. Legacy versions remain explicit diagnostic options.
  const version=caption3DVersion();
  if(version!=="v1"){
   if(!root.TokieCaption3DV2)throw Error("3D字幕V2エンジンを読み込めませんでした。");

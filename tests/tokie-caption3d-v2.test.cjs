@@ -142,8 +142,9 @@ test("V2 decoration UVs follow original XY bounds without modifying geometry",as
 });
 
 const preview=require("../engine/tokie-model-preview.js");
-test("V3 is the default; V2 and V1 require explicit diagnostic opt-out",()=>{
- for(const query of ["","?caption3dv2=1","?caption3dsolid=1","?caption3dv2=invalid","?offlineRender=1","?caption3dv3=1"])assert.equal(preview.caption3DVersion(query),"v3");
+test("V5 is the default; V3, V2 and V1 remain explicit diagnostic options",()=>{
+ for(const query of ["","?caption3dv2=1","?caption3dsolid=1","?caption3dv2=invalid","?offlineRender=1"])assert.equal(preview.caption3DVersion(query),"v5");
+ for(const query of ["?caption3dv3=1","?caption3dv5=0"])assert.equal(preview.caption3DVersion(query),"v3");
  assert.equal(preview.caption3DVersion("?caption3dv3=0"),"v2");
  assert.equal(preview.caption3DVersion("?caption3dv2=0"),"v1");
 });
@@ -396,4 +397,18 @@ test("V5.2 grid junctions keep the outer boundary and close L, T and cross shape
    assert.ok(cache.get(region).sweep.patchVertices.size>0);
   }finally{g.dispose();}
  }
+});
+
+test("v0.37.2 section spacing changes frame density and invalidates the cached plan",async()=>{
+ const T=await three(),region={outer:rect(0,0,80,12),holes:[]},cache=new Map();
+ const opts={bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:4,centerlineBevel:true,sweepBevel:true,analysisCache:cache};
+ const a=v2.solidGeometry(T,[region],20,{...opts,sectionSpacing:1}),plan=cache.get(region).sweep;
+ const b=v2.solidGeometry(T,[region],20,{...opts,sectionSpacing:4});
+ try{
+  const next=cache.get(region).sweep;
+  assert.notEqual(next,plan);assert.ok(next.localFrames.length<plan.localFrames.length);
+  assert.equal(b.userData.bevelDiagnostics[0].sectionSpacing,4);
+  assert.ok(Math.abs(next.area-plan.area)<1e-5);
+  assert.equal(b.boundingBox.max.z,10);
+ }finally{a.dispose();b.dispose();}
 });

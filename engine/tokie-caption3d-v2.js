@@ -535,7 +535,8 @@ function solidGeometry(T,regions,depth,options={}){
     continue;
    }
    const budget=Math.max(512,Math.min(8000,Math.floor(24000/regions.length)));
-   const sweepKey=JSON.stringify([requested,segments,budget,localEnabled,gridEnabled]);
+   const sectionSpacing=Math.max(1,Math.min(4,Number(options.sectionSpacing)||1));
+   const sweepKey=JSON.stringify([requested,segments,budget,localEnabled,gridEnabled,sectionSpacing]);
    if(entry.sweepKey!==sweepKey){
     entry.sweep=null;
     if(localEnabled){
@@ -543,8 +544,8 @@ function solidGeometry(T,regions,depth,options={}){
      const local=typeof module==="object"&&module.exports?require("./tokie-caption3d-local-sweep.js"):root.TokieCaption3DLocalSweep;
      if(!Object.hasOwn(entry,"localAnalysis"))entry.localAnalysis=analyzer?.analyze(rings,{branches:true})||null;
      if(entry.localAnalysis?.paths){
-      entry.sweep=local?.plan(rings,originalFaces,entry.localAnalysis.paths,requested,segments,budget,{junctionGrid:gridEnabled})||null;
-      if(!entry.sweep&&gridEnabled)entry.sweep=local?.plan(rings,originalFaces,entry.localAnalysis.paths,requested,segments,budget,{junctionGrid:false})||null;
+      entry.sweep=local?.plan(rings,originalFaces,entry.localAnalysis.paths,requested,segments,budget,{junctionGrid:gridEnabled,sectionSpacing})||null;
+      if(!entry.sweep&&gridEnabled)entry.sweep=local?.plan(rings,originalFaces,entry.localAnalysis.paths,requested,segments,budget,{junctionGrid:false,sectionSpacing})||null;
      }
     }
     if(!entry.sweep)entry.sweep=engine?.plan(rings,requested,segments,budget)||null;
@@ -556,7 +557,7 @@ function solidGeometry(T,regions,depth,options={}){
     normalBlocks.push({offset:bevels.length,normals:mesh.bevelNormals});
     for(const v of mesh.caps)caps.push(v);for(const v of mesh.walls)walls.push(v);for(const v of mesh.bevels)bevels.push(v);
     report.push({width:Math.min(mesh.meanWidth,mesh.width),maxWidth:mesh.width,depth:requestedDepth});
-    diagnostics.push({area:mesh.area,vertices:rings.reduce((n,r)=>n+r.length,0),perimeter:mesh.perimeter,meanWidth:mesh.meanWidth,edgeCoverage:mesh.edgeCoverage,triangles:mesh.triangles,sweepBevel:true,quads:mesh.quads,junctionPatches:mesh.patches,gridPatches:entry.sweep.gridPatches||0,cutoffPatches:entry.sweep.cutoffPatches||0,gridFallback:gridEnabled&&!entry.sweep.junctionGrid,sections:mesh.sections,localSections:entry.sweep.localFrames?.length||0,branchCount:entry.sweep.branchCount||0,axisFallback:localEnabled&&!entry.sweep.localFrames,reason:entry.sweep.localFrames?"local-tangent-sweep-v5":"section-sweep-v5"});
+    diagnostics.push({area:mesh.area,vertices:rings.reduce((n,r)=>n+r.length,0),perimeter:mesh.perimeter,meanWidth:mesh.meanWidth,edgeCoverage:mesh.edgeCoverage,triangles:mesh.triangles,sweepBevel:true,quads:mesh.quads,junctionPatches:mesh.patches,gridPatches:entry.sweep.gridPatches||0,cutoffPatches:entry.sweep.cutoffPatches||0,gridFallback:gridEnabled&&!entry.sweep.junctionGrid,sections:mesh.sections,sectionSpacing,localSections:entry.sweep.localFrames?.length||0,branchCount:entry.sweep.branchCount||0,axisFallback:localEnabled&&!entry.sweep.localFrames,reason:entry.sweep.localFrames?"local-tangent-sweep-v5":"section-sweep-v5"});
     continue;
    }
    sweepFailure="sweep-limit-or-invalid";
@@ -929,7 +930,7 @@ function projectedAgreement(g,reference){
 async function initialGeometry(T,regions,options){
  if(typeof root.Worker!=="function"||typeof document==="undefined"||new URLSearchParams(root.location?.search||"").get("caption3dworker")==="0")return null;
  let worker;
- try{worker=new root.Worker(new URL("engine/tokie-caption3d-worker.js",document.baseURI),{type:"module"});}catch{return null;}
+ try{worker=new root.Worker(new URL("engine/tokie-caption3d-worker.js?rev=0.37.2",document.baseURI),{type:"module"});}catch{return null;}
  let timer;
  try{
   const result=await new Promise(resolve=>{
@@ -958,7 +959,7 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
  ctx.setTransform(s,0,0,s,(canvas.width-layout.width*s)/2,(canvas.height-layout.height*s)/2);
  ctx.font=spec.font;ctx.textAlign="center";ctx.textBaseline="alphabetic";ctx.fillStyle="#fff";ctx.fillText(spec.text,layout.x,layout.y);
  let regions=null,source="",geometry=null,reference=null;const attempts=[],analysisCache=new Map();
- const key=o=>JSON.stringify([o.extrusionDepth,!!o.bevelEnabled,o.bevelSize,o.bevelThickness,o.bevelSegments]);
+ const key=o=>JSON.stringify([o.extrusionDepth,!!o.bevelEnabled,o.bevelSize,o.bevelThickness,o.bevelSegments,Math.max(1,Math.min(4,Number(o.sectionSpacing)||1))]);
  const sweep=options.sweepBevel===true;
  const experimental=sweep||(options.centerlineBevel??(new URLSearchParams(root.location?.search||"").get("caption3dv3")!=="0"));
  const localSweep=options.localSweep??(new URLSearchParams(root.location?.search||"").get("caption3daxis")!=="global");
