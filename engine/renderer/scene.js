@@ -32,7 +32,9 @@
 
       // Use studio lights only as a fallback; otherwise they flatten scoped timeline lighting.
       const hasTimelineLights=pass.some(row=>row.hasTimelineLights);
-      fill.visible = key.visible = !first.pbr&&!hasTimelineLights;
+      fill.visible = key.visible = first.pbr
+        ? first.text3d&&first.receiveLight&&!hasTimelineLights
+        : !hasTimelineLights;
       const shadowId = first.shadowId;
       const borrowed = [], temporary = [], hiddenNodes = [];
       // Separate compositing passes still share eligible shadow geometry. Borrow

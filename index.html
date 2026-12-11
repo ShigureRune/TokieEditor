@@ -332,14 +332,15 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-spatial.js?rev=0.35.0"></script>
 <script type="importmap">{"imports":{"three":"./engine/vendor/three-r170/build/three.module.min.js?rev=0.34.8","three/addons/":"./engine/vendor/three-r170/examples/jsm/"}}</script>
 <script src="engine/renderer/core.js?rev=shadow1"></script>
-<script src="engine/renderer/scene.js?rev=shadow1"></script>
+<script src="engine/renderer/scene.js?rev=0.36.0-pbrtext2"></script>
 <script src="engine/renderer/lighting.js?rev=shadow1"></script>
-<script src="engine/tokie-model-preview.js?rev=shadow1-mcglint"></script>
+<script src="engine/tokie-3d-text.js?rev=0.36.0-pbrtext2"></script>
+<script src="engine/tokie-model-preview.js?rev=0.36.0-pbrtext2"></script>
 <script src="engine/tokie-modeling.js?rev=0.35.0-timeline-glb"></script>
 <script src="engine/tokie-camera.js?rev=0.35.0"></script>
 <script src="engine/tokie-lights.js"></script>
 <script src="engine/tokie-light-render.js?rev=shadow1"></script>
-<script src="engine/tokie-materials.js?rev=82"></script>
+<script src="engine/tokie-materials.js?rev=83-pbrtext"></script>
 <script src="engine/environment-particles.js?rev=0.35.0-mc5"></script>
 <script src="engine/subtitle-effects.js?rev=0.35.0"></script>
 <script src="engine/preset-core.js?rev=0.35.0"></script>
@@ -845,33 +846,54 @@ by("lightKeyAdd").onclick=()=>{const c=find();try{if(c?.kind!=="light"||by("ligh
 by("lightKeyDelete").onclick=()=>{const c=find();try{const k=c?.light?.keys?.[Number(by("lightKeyList").value)];if(!k)throw Error("キーを選択してください。");commitLight(c,TokieLights.removeKey(lightSettings(c),k.field,k.time),"光源キー削除");}catch(e){by("lightStatus").textContent=e.message;}};
 by("lightKeyLoad").onclick=()=>{const c=find();try{lightControls(TokieLights.sample(lightSettings(c),lightSourceTime(c)));}catch(e){by("lightStatus").textContent=e.message;}};
 const materialGroup=document.createElement("details");materialGroup.className="ipGroup";materialGroup.open=true;materialGroup.hidden=true;
-materialGroup.innerHTML='<summary>マテリアル設定</summary><div class="ipGrid"><label class="ipField ipWide">プリセット<select id="materialPreset"></select></label><div id="materialFields" class="ipGrid ipWide"></div><button id="materialApply" type="button" class="ipWide">材質を適用</button><button id="materialRemove" type="button" class="ipWide">材質を解除</button><div id="materialStatus" class="ipHint ipWide" role="status">対応する画像・動画はPBR試験描画。粗さ・金属感・反射感で光沢を調整。透過・落ち影・鏡像などは従来の近似。環境反射・屈折は未対応。</div></div>';lightGroup.after(materialGroup);
-for(const [key,label] of Object.entries(TokieMaterials.names))by("materialPreset").append(new Option(label,key));
-function materialControls(p){
- const host=by("materialFields");if(host.contains(motionGroup))ipForm.append(motionGroup);host.replaceChildren();
+materialGroup.innerHTML='<summary>マテリアル設定</summary><div class="ipGrid"><label class="ipField ipWide">プリセット<select id="materialPreset"></select></label><div id="materialFields" class="ipGrid ipWide"></div><details id="materialTextGroup" class="ipWide"><summary>3D字幕の形状と光学設定</summary><p class="ipHint">字幕を押し出しメッシュへ変換します。ベベル幅・深さ・分割数で角の丸み、縁取りは4層まで設定できます。結晶模様は法線／粗さマップを生成し、グラデーション、内外の発光、内外の影、流れるハイライトを適用できます。</p><div id="materialTextFields" class="ipGrid"></div></details><div class="ipWide" style="display:flex;gap:6px;flex-wrap:wrap"><button id="materialPresetSave" type="button">自作プリセットに保存</button><button id="materialPresetExport" type="button">プリセットJSONを書き出す</button><button id="materialPresetImport" type="button">プリセットJSONを読み込む</button><input id="materialPresetFile" type="file" accept="application/json,.json" hidden></div><button id="materialApply" type="button" class="ipWide">材質を適用</button><button id="materialRemove" type="button" class="ipWide">材質を解除</button><div id="materialStatus" class="ipHint ipWide" role="status">字幕は押し出し3DメッシュとMeshPhysicalMaterialで描画します。HDRIアップロード、専用ブルーム、画像・動画の文字クリッピングは未対応です。</div></div>';lightGroup.after(materialGroup);
+const materialPresetStorageKey="tokie.materialPresets.v1";
+function readCustomMaterialPresets(){try{const value=JSON.parse(localStorage.getItem(materialPresetStorageKey)||"[]");if(!Array.isArray(value)||value.length>50)return [];const seen=new Set();return value.flatMap(row=>{if(!row||typeof row.name!=="string"||row.name.length>40||!row.name.trim()||/[\u0000-\u001f]/.test(row.name)||seen.has(row.name.trim()))return [];try{const name=row.name.trim();seen.add(name);return [{name,material:TokieMaterials.normalize(row.material)}];}catch{return [];}});}catch{return [];}}
+let customMaterialPresets=readCustomMaterialPresets();
+function refreshMaterialPresetOptions(selected=""){
+ const select=by("materialPreset");select.replaceChildren();for(const [key,label] of Object.entries(TokieMaterials.names))select.append(new Option(label,key));
+ if(customMaterialPresets.length){const group=document.createElement("optgroup");group.label="自作プリセット";customMaterialPresets.forEach((row,index)=>group.append(new Option(row.name,"user:"+index)));select.append(group);}
+ if(selected)select.value=selected;
+}
+function saveCustomMaterialPresets(rows=customMaterialPresets){const data=JSON.stringify(rows);if(data.length>256*1024)throw Error("自作プリセットの保存容量を超えています。");localStorage.setItem(materialPresetStorageKey,data);}
+refreshMaterialPresetOptions();
+function materialDraft(){const p={};for(const input of materialGroup.querySelectorAll("[data-material-prop]")){const k=input.dataset.materialProp,r=TokieMaterials.schema[k];p[k]=r.kind==="boolean"?input.checked:r.kind==="number"?(input.value.trim()===""?NaN:Number(input.value)):input.value;}return TokieMaterials.normalize(p);}
+function materialPresetName(raw){if(typeof raw!=="string")throw Error("プリセット名が必要です。");const name=raw.trim();if(!name||name.length>40||/[\u0000-\u001f]/.test(name))throw Error("名前は1〜40文字で入力してください。");return name;}
+function storeMaterialPreset(name,material){const next=customMaterialPresets.slice(),existing=next.findIndex(row=>row.name===name);if(existing<0&&next.length>=50)throw Error("自作プリセットは50件まで保存できます。");const row={name,material:TokieMaterials.normalize(material)};if(existing<0)next.push(row);else next[existing]=row;saveCustomMaterialPresets(next);customMaterialPresets=next;const index=customMaterialPresets.findIndex(item=>item.name===name);refreshMaterialPresetOptions("user:"+index);return index;}
+function exportMaterialPreset(name,material){const blob=new Blob([JSON.stringify({schema:"tokie-material-preset/1",name,material:TokieMaterials.normalize(material)},null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="tokie-material-"+(name.normalize("NFKD").replace(/[^a-z0-9_-]+/gi,"-").replace(/^-|-$/g,"")||"preset")+".json";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+function materialControls(p,c=find()){
+ const host=by("materialFields"),textHost=by("materialTextFields");if(host.contains(motionGroup))ipForm.append(motionGroup);host.replaceChildren();textHost.replaceChildren();
  for(const [key,rule] of Object.entries(TokieMaterials.schema)){
   const label=document.createElement("label");label.className="ipField";label.textContent=rule.label;
-  const input=document.createElement("input");input.dataset.materialProp=key;input.type=rule.kind==="boolean"?"checkbox":rule.kind;
-  if(rule.kind==="number"){input.min=rule.min;input.max=rule.max;input.step=1;}
+  const input=rule.kind==="select"?document.createElement("select"):document.createElement("input");input.dataset.materialProp=key;if(rule.kind!=="select")input.type=rule.kind==="boolean"?"checkbox":rule.kind;
+  if(rule.kind==="number"){input.min=rule.min;input.max=rule.max;input.step=rule.step||1;}
+  if(rule.kind==="select")for(const value of rule.options)input.append(new Option(({none:"なし",facets:"結晶ファセット",holographic:"ホログラム",opalescent:"オパール干渉",gradient:"色グラデーション"})[value]||value,value));
   if(rule.kind==="boolean")input.checked=p[key];else input.value=String(p[key]);
-  label.append(input);host.append(label);
+  label.append(input);(rule.textOnly?textHost:host).append(label);
  }
- installInspectorSliders(host);installInlineMotionButtons();refreshInlineMotion(find());
+ by("materialTextGroup").hidden=c?.kind!=="text";installInspectorSliders(host);installInspectorSliders(textHost);installInlineMotionButtons();refreshInlineMotion(find());
 }
 function materialRefresh(c){
  materialGroup.hidden=!!ymDocument||!TokieMaterials.supported(c.kind)||c.ymType==="VoiceItem";
  if(materialGroup.hidden)return;
- by("materialPreset").value=c.material?"custom":"matte";materialControls(c.material?TokieMaterials.normalize(c.material):TokieMaterials.preset("matte"));
- by("materialRemove").disabled=!c.material;by("materialStatus").textContent=(c.material?"材質設定あり":"材質未設定（アニメーションは材質適用後に利用可能）")+"。入力欄を変更後、「材質を適用」で確定します。画像・動画のPBRは試験描画です。透過・落ち影・鏡像などは従来近似。";
+ let p=c.material?TokieMaterials.normalize(c.material):TokieMaterials.preset("matte");if(!c.material&&c.kind==="text")p.color=props(c).color;
+ const builtin=Object.keys(TokieMaterials.names).find(k=>k!=="custom"&&JSON.stringify(TokieMaterials.preset(k))===JSON.stringify(p));
+ const custom=customMaterialPresets.findIndex(row=>JSON.stringify(row.material)===JSON.stringify(p));
+ refreshMaterialPresetOptions(c.material?(builtin||(custom>=0?"user:"+custom:"custom")):"matte");materialControls(p,c);
+ by("materialRemove").disabled=!c.material;by("materialStatus").textContent=c.kind==="text"?(p.text3D?"3D字幕を有効化中。保存・Undo/Redo・通常の字幕位置／回転設定を共有し、形状変更時はメッシュを再生成します。現在は折り返しなしの単行に対応し、下線・取り消し線・字幕エフェクト使用時は通常字幕に戻ります。":"通常字幕のままです。『字幕を3Dメッシュ化』を有効にし、材質を適用すると3D形状・PBR材質が使えます。")+" HDRI、専用ブルーム、画像／動画クリッピングは未対応。":(c.material?"材質設定あり":"材質未設定")+"。平面素材の描画は従来の近似PBRです。";
 }
 function commitMaterial(c,next){
  if(!c||!TokieMaterials.supported(c.kind)||c.ymType==="VoiceItem"||ymDocument||layerClipLocked(c)||nativeBusy||presetBusy||mediaLoading||pauseBusy||dragging)throw Error("材質を編集できません。");
  const before=beginNormalHistory();stopClock();if(next===null)delete c.material;else c.material=TokieMaterials.normalize(next);pruneSpecialAnimation(c,"material");
  finishNormalHistory(before,"材質設定変更");render();show();
 }
-by("materialPreset").onchange=()=>materialControls(TokieMaterials.preset(by("materialPreset").value));
-by("materialApply").onclick=()=>{try{if(groupSelection.size!==1)throw Error("アイテムを1件選択してください。");const p={};for(const input of by("materialFields").querySelectorAll("[data-material-prop]")){const k=input.dataset.materialProp,r=TokieMaterials.schema[k];p[k]=r.kind==="boolean"?input.checked:r.kind==="number"?(input.value.trim()===""?NaN:Number(input.value)):input.value;}commitMaterial(find(),p);}catch(e){by("materialStatus").textContent=e.message;}};
+by("materialPreset").onchange=()=>{const c=find(),key=by("materialPreset").value,user=key.match(/^user:(\d+)$/);if(user){const row=customMaterialPresets[Number(user[1])];if(row){materialControls(row.material,c);return;}}const p=TokieMaterials.preset(key);if(c?.kind==="text"&&["matte","metal","glass","emissive","custom"].includes(key))p.color=props(c).color;materialControls(p,c);};
+by("materialApply").onclick=()=>{try{if(groupSelection.size!==1)throw Error("アイテムを1件選択してください。");commitMaterial(find(),materialDraft());}catch(e){by("materialStatus").textContent=e.message;}};
 by("materialRemove").onclick=()=>{try{if(groupSelection.size!==1)throw Error("アイテムを1件選択してください。");commitMaterial(find(),null);}catch(e){by("materialStatus").textContent=e.message;}};
+by("materialPresetSave").onclick=()=>{try{const name=materialPresetName(prompt("自作プリセット名（同じ名前は上書き）"));const p=materialDraft(),index=storeMaterialPreset(name,p);materialControls(p,find());by("materialPreset").value="user:"+index;by("materialStatus").textContent="「"+name+"」をこのブラウザーに保存しました。共有用JSONは書き出しボタンから作れます。";}catch(e){if(e.name!=="AbortError")by("materialStatus").textContent=e.message;}};
+by("materialPresetExport").onclick=()=>{try{const selected=by("materialPreset").selectedOptions[0]?.textContent||"カスタム";const name=materialPresetName(prompt("共有するJSONプリセット名",selected));exportMaterialPreset(name,materialDraft());by("materialStatus").textContent="「"+name+"」のJSONを書き出しました。";}catch(e){by("materialStatus").textContent=e.message;}};
+by("materialPresetImport").onclick=()=>by("materialPresetFile").click();
+by("materialPresetFile").onchange=async event=>{const file=event.target.files?.[0];if(!file)return;try{if(file.size>256*1024)throw Error("JSONファイルは256KB以下にしてください。");const data=JSON.parse(await file.text());if(!data||data.schema!=="tokie-material-preset/1")throw Error("Tokieの材質プリセットJSONではありません。");const name=materialPresetName(data.name),material=TokieMaterials.normalize(data.material),index=storeMaterialPreset(name,material);materialControls(material,find());by("materialPreset").value="user:"+index;by("materialStatus").textContent="「"+name+"」を読み込みました。「材質を適用」で選択中の素材へ反映できます。";}catch(e){by("materialStatus").textContent="読み込み失敗: "+e.message;}finally{event.target.value="";}};
 function minecraftFeatureEnabled(feature){
  const minimum={ui:"0.1.0",audio:"0.2.0",particle:"0.3.0",behavior:"0.4.0",expanded:"0.5.0",item:"0.6.0",glint:"0.7.0",originalGlint:"0.8.0",block:"0.9.0"}[feature];
  return !!minimum&&TokiePlugins.builtinEnabled(localStorage,TokieCommands,"minecraft-ui-importer",minimum);
@@ -1270,7 +1292,8 @@ function applyLook(el,c){
  }else if(workspace3D(c)&&supportedSpatial(c)){el.style.left="50%";el.style.top="50%";el.style.transform=spatialTransform({x:groupLook.x,y:groupLook.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:groupLook.rotation,scale:groupLook.scale/100},ax,ay,projectWidth);}else el.style.transform="translate("+(-ax)+"%,"+(-ay)+"%) rotate("+groupLook.rotation+"deg) scale("+groupLook.scale/100+")";
  const elapsed=bounded(position-c.start,0,c.length),remaining=bounded(c.start+c.length-position,0,c.length),fadeIn=bounded(number(c.fadeIn,0),0,c.length),fadeOut=bounded(number(c.fadeOut,0),0,c.length);
  const fade=Math.min(fadeIn?bounded(elapsed/fadeIn,0,1):1,fadeOut?bounded(remaining/fadeOut,0,1):1);
- el.style.opacity=String(cameraHidden?0:bounded(groupLook.opacity,0,100)/100*fade*extra.opacity*(c.material&&objectLightTargets.has(c.id)?1-materialRenderSettings(c).transmission/100:1));
+ const pbr=c.material?materialRenderSettings(c):null;
+ el.style.opacity=String(cameraHidden?0:bounded(groupLook.opacity,0,100)/100*fade*extra.opacity*(pbr?pbr.opacity/100*(objectLightTargets.has(c.id)?1-pbr.transmission/100:1):1));
 }
 function spatialEditReady(c){
  return !!c&&supportedSpatial(c)&&groupSelection.size===1&&!layerClipLocked(c)&&!nativeBusy&&!presetBusy&&!mediaLoading&&!pauseBusy&&!dragging&&!analysisJob&&!pythonWorker;
@@ -1965,6 +1988,17 @@ function drawModels(active,order){
   const lights=lightTarget?TokieLightRender.modelLights(objectLightRows,c.id,{x:g.x,y:g.y,z:pose.z},c.layer):[];
   return {id:c.id,file:a.modelPreviewFile.file,pose,rig,glint:minecraftGlintCSS(c),opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights,hasTimelineLights,...shadowParticipation(c),order:order.get(c.id)||1};
  });
+ const text3D=active.filter(c=>c.kind==="text"&&c.ymType!=="VoiceItem"&&!readLayerSettings(c.layer).hidden&&materialRenderSettings(c)?.text3D&&!Object.keys(c.workspaceEffects||{}).length&&order.has(c.id)).slice(-4);
+ for(const c of text3D){
+  const q=props(c),p=materialRenderSettings(c),g=spatialGroupLook(c),text=String(c.text),[ax,ay]=anchor(q.basePoint),size=evaluated(c,"fontSize");
+  if(q.wrap||q.underline||q.strike||q.letterSpacing!==0||!text.trim()||text.length>600||/[\r\n\t]/.test(text)||!fontState(q).good||document.fonts?.status==="loading")continue;
+  const spec={text,size,lineHeight:q.lineHeight/100,stroke:q.strokeWidth,strokeColor:q.strokeColor,font:(q.italic?"italic ":"normal ")+(q.bold?"700 ":"400 ")+size+"px "+fontFamily(q),anchor:[ax,ay]};
+  const geometry={extrusionDepth:p.extrusionDepth,bevelEnabled:p.bevelEnabled,bevelSize:p.bevelSize,bevelThickness:p.bevelThickness,bevelSegments:p.bevelSegments,outline1Width:p.outline1Width,outline2Width:p.outline2Width,outline3Width:p.outline3Width,outline4Width:p.outline4Width};
+  const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
+  const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem(),exposure=p.receiveLight?planeExposure(c):[];
+  const fade=Math.min(c.fadeIn?bounded((position-c.start)/c.fadeIn,0,1):1,c.fadeOut?bounded((c.start+c.length-position)/c.fadeOut,0,1):1),extra=workspaceVisual(c.workspaceEffects,Math.max(0,position-c.start));
+  rows.push({id:c.id,kind:"caption3d",caption:spec,captionKey:JSON.stringify(spec),geometry,geometryKey:JSON.stringify(geometry),captionTime:Math.max(0,position-c.start),pose,rig,opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights:[],exposure,pbr:p,hasTimelineLights:exposure.length>0||!p.receiveLight,...shadowParticipation(c),order:order.get(c.id)});
+ }
  // Keep the original CSS path for noneligible media, including lighting,
  // material filters, animation effects and older project cameras.
  if(useThreePlanes(active)){
@@ -1987,7 +2021,7 @@ function drawModels(active,order){
   }
   // Canvas2D text is an approximation of DOM typography. Restrict the
   // experimental path to simple single-line center-anchored native text.
-  const captions=active.filter(c=>c.kind==="text"&&supportedSpatial(c)&&!readLayerSettings(c.layer).hidden&&!Object.keys(c.workspaceEffects||{}).length&&order.has(c.id)).slice(-4);
+  const captions=active.filter(c=>c.kind==="text"&&supportedSpatial(c)&&!materialRenderSettings(c)?.text3D&&!readLayerSettings(c.layer).hidden&&!Object.keys(c.workspaceEffects||{}).length&&order.has(c.id)).slice(-4);
   for(const c of captions){
    const q=props(c),g=spatialGroupLook(c),text=String(c.text),[ax,ay]=anchor(q.basePoint);
    if(ax!==50||ay!==50||q.wrap||q.underline||q.strike||q.letterSpacing!==0||g.opacity!==100||c.fadeIn||c.fadeOut||!text.trim()||text.length>600||/[\r\n\t]/.test(text)||!fontState(q).good||document.fonts?.status==="loading")continue;
@@ -2027,7 +2061,7 @@ function showFrame(){
  drawLights(active);drawAudio(active);
  const media=active.filter(c=>["image","video"].includes(c.kind)&&!c.portrait&&assets.get(c.asset)?.url),visual=media.at(-1), asset=visual?assets.get(visual.asset):null;
  const scopes=lowerBurnScopes(active,position,particleRenderSettings);
- const scopedCameraActive=active.some(c=>c.kind==="camera"&&!readLayerSettings(c.layer).hidden);const depthMode=cameraView.enabled||active.some(c=>supportedSpatial(c)&&workspace3D(c));
+ const scopedCameraActive=active.some(c=>c.kind==="camera"&&!readLayerSettings(c.layer).hidden);const depthMode=cameraView.enabled||active.some(c=>supportedSpatial(c)&&workspace3D(c))||active.some(c=>c.kind==="text"&&materialRenderSettings(c)?.text3D);
  // Center-depth sorting for planar objects, not a per-pixel Z buffer.
  const groups=active.some(c=>c.kind==="psd"&&assets.get(c.asset)?.psd),stackMode=useThreePlanes(active)||depthMode||groups||active.some(c=>c.kind==="model")||active.some(c=>c.portrait)||media.length>1||active.some(c=>c.kind==="particle"||c.workspaceEffects?.burn||c.workspaceEffects?.attached);
  const visible=active.filter(c=>c.kind==="text"||c.kind==="psd"||c.kind==="particle"||c.kind==="model"||c.portrait||media.includes(c));
@@ -2037,6 +2071,7 @@ function showFrame(){
  // Render after the existing video source/seek/play operations, never before.
  function finishPlanes(){
   const planeIds=drawModels(active,depthOrder||new Map());
+  for(const c of active)if(c.kind==="text"&&materialRenderSettings(c)?.text3D){const el=textNodes.get(c.id);if(el)el.style.visibility=planeIds.has(c.id)?"hidden":"";}
   drawLightEmitters(objectLightRows,planeIds);
   pimage.style.visibility=visual?.kind==="image"&&planeIds.has(visual.id)?"hidden":"";
   pvideo.style.visibility=visual?.kind==="video"&&planeIds.has(visual.id)?"hidden":"";
@@ -3691,7 +3726,7 @@ function validateSpecialAnimationOwner(c,tracks){
 function pruneSpecialAnimation(c,domain){
  for(const key of Object.keys(c.workspaceAnimation||{}))if(key.startsWith(domain+".")&&!specialAnimationRule(c,key))delete c.workspaceAnimation[key];
 }
-const specialIntegerFields=new Set(["light.dotCount","particle.count","particle.seed","particle.loop","particle.shape","particle.direction","particle.applyBelow"]);
+const specialIntegerFields=new Set(["light.dotCount","particle.count","particle.seed","particle.loop","particle.shape","particle.direction","particle.applyBelow","material.bevelSegments"]);
 function sampleColorTrack(track,t){
  const u=track.mode==="hold"?(t>=1?1:0):track.mode==="smooth"?t*t*(3-2*t):t;
  return "#"+[1,3,5].map(i=>Math.round(parseInt(track.values[0].slice(i,i+2),16)*(1-u)+parseInt(track.values[1].slice(i,i+2),16)*u).toString(16).padStart(2,"0")).join("");
@@ -5786,7 +5821,7 @@ function setupOfflineFrames(){
 
 function setupRenderExport(){
  const d=document.createElement("dialog");d.className="codeDialog";d.id="renderDialog";
- d.innerHTML='<div class="codeHead"><strong>動画書き出し — FFmpeg</strong><button id="renderClose" type="button">閉じる</button></div><div class="codeBody"><p>PC / Linux用のオフライン書き出し。時描のプロジェクトを保存して、同名の素材を1フォルダに揃え、CLIで出力します。ローカル版では下の開始ボタンから直接出力できます。公開版はCLI利用のみ。</p><label class="ipField">レンダラー<select id="renderBackend"><option value="ffmpeg">従来FFmpeg/Pillow</option><option value="browser">Chromiumプレビュー試験版（粒子・PSD・カメラ・光源）</option></select></label><label class="ipField">出力形式<select id="renderFormat"><option value="mp4">MP4 (H.264 / AAC)</option><option value="webm">WebM (VP9 / Opus)</option></select></label><label class="ipField">出力FPS<input id="renderFps" type="number" min="1" max="120" step="any"></label><label class="ipField">画質<select id="renderQuality"><option value="fast">高速・軽量</option><option value="standard" selected>標準</option><option value="high">高画質</option></select></label><label class="ipField">出力範囲<select id="renderRange"><option value="all">全体</option><option value="custom">指定区間</option></select></label><div id="renderRangeFields" hidden><label class="ipField">開始秒<input id="renderFrom" type="number" min="0" step="any" value="0"></label><label class="ipField">終了秒<input id="renderTo" type="number" min="0" step="any"></label><button id="renderSetFrom" type="button">現在位置を開始に設定</button><button id="renderSetTo" type="button">現在位置を終了に設定</button></div><p id="renderEstimate" role="status"></p><pre id="renderCommand" style="white-space:pre-wrap"></pre><p>従来方式の字幕にはPillowと日本語対応フォントの指定が必要。Chromium試験版は既存プレビューの粒子・燃焼・PSD・字幕・3Dを描画。Python PlaywrightとChromium、PSD使用時はag-psd 30.2.0のbundle.js指定が必要。音声は従来FFmpeg方式の制約があります。従来方式も選択可能です。</p><button id="renderSave" type="button">書き出し用プロジェクトを保存</button><button id="renderCopy" type="button">コマンドをコピー</button><hr><p id="renderLocalHint">直接書き出しはローカル版専用です。</p><button id="renderStart" type="button" disabled>書き出し開始</button><button id="renderCancel" type="button" disabled>中断</button><progress id="renderProgress" max="1" value="0" style="width:100%"></progress><p id="renderJobStatus" role="status"></p><a id="renderDownload" hidden download>完成動画を保存</a><button id="renderDiscard" type="button" disabled>ジョブと一時ファイルを削除</button><p id="renderStatus" role="status"></p><a href="https://github.com/ShigureRune/TokieEditor/blob/main/README.md" target="_blank" rel="noopener noreferrer">CLI利用手順</a></div>';document.body.append(d);
+ d.innerHTML='<div class="codeHead"><strong>動画書き出し — FFmpeg</strong><button id="renderClose" type="button">閉じる</button></div><div class="codeBody"><p>PC / Linux用のオフライン書き出し。時描のプロジェクトを保存して、同名の素材を1フォルダに揃え、CLIで出力します。ローカル版では下の開始ボタンから直接出力できます。公開版はCLI利用のみ。</p><label class="ipField">レンダラー<select id="renderBackend"><option value="ffmpeg">従来FFmpeg/Pillow</option><option value="browser">Chromiumプレビュー試験版（3D字幕・材質・粒子・PSD・カメラ・光源）</option></select></label><label class="ipField">出力形式<select id="renderFormat"><option value="mp4">MP4 (H.264 / AAC)</option><option value="webm">WebM (VP9 / Opus)</option></select></label><label class="ipField">出力FPS<input id="renderFps" type="number" min="1" max="120" step="any"></label><label class="ipField">画質<select id="renderQuality"><option value="fast">高速・軽量</option><option value="standard" selected>標準</option><option value="high">高画質</option></select></label><label class="ipField">出力範囲<select id="renderRange"><option value="all">全体</option><option value="custom">指定区間</option></select></label><div id="renderRangeFields" hidden><label class="ipField">開始秒<input id="renderFrom" type="number" min="0" step="any" value="0"></label><label class="ipField">終了秒<input id="renderTo" type="number" min="0" step="any"></label><button id="renderSetFrom" type="button">現在位置を開始に設定</button><button id="renderSetTo" type="button">現在位置を終了に設定</button></div><p id="renderEstimate" role="status"></p><pre id="renderCommand" style="white-space:pre-wrap"></pre><p>従来方式の字幕にはPillowと日本語対応フォントの指定が必要。Chromium試験版はプレビューと同じブラウザー描画経路で各フレームを確定描画します。3D字幕の書き出しにはこちらを選んでください。Python PlaywrightとChromium、PSD使用時はag-psd 30.2.0のbundle.js指定が必要。音声は従来FFmpeg方式の制約があります。従来方式も選択可能です。</p><button id="renderSave" type="button">書き出し用プロジェクトを保存</button><button id="renderCopy" type="button">コマンドをコピー</button><hr><p id="renderLocalHint">直接書き出しはローカル版専用です。</p><button id="renderStart" type="button" disabled>書き出し開始</button><button id="renderCancel" type="button" disabled>中断</button><progress id="renderProgress" max="1" value="0" style="width:100%"></progress><p id="renderJobStatus" role="status"></p><a id="renderDownload" hidden download>完成動画を保存</a><button id="renderDiscard" type="button" disabled>ジョブと一時ファイルを削除</button><p id="renderStatus" role="status"></p><a href="https://github.com/ShigureRune/TokieEditor/blob/main/README.md" target="_blank" rel="noopener noreferrer">CLI利用手順</a></div>';document.body.append(d);
  const local=location.origin==="http://127.0.0.1:8765"&&!new URLSearchParams(location.search).has("offlineRender");
  let enabled=false,job=null,uploading=false,polling=false,phaseSample=null;
  const jobStatus=by("renderJobStatus"),progress=by("renderProgress");

@@ -251,6 +251,144 @@ async function loadCaptionPlane(spec){
  const setExposure=root.TokieRendererLighting.attachPlaneExposure(T,material);
  return {T,model,imageSize:[layout.width,layout.height],projectSized:true,setExposure,dispose(){geometry.dispose();material.dispose();texture.dispose();source.width=source.height=1;}};
 }
+function caption3DPatternCanvas(style,width,height,settings={}){
+ if(style==="none")return null;
+ const canvas=document.createElement("canvas"),size=192;canvas.width=canvas.height=size;const ctx=canvas.getContext("2d");if(!ctx)return null;
+ if(style==="gradient"){
+  const angle=(settings.gradientAngle||0)*Math.PI/180,dx=Math.cos(angle),dy=Math.sin(angle),extent=size*.5*(Math.abs(dx)+Math.abs(dy));
+  const g=ctx.createLinearGradient(size/2-dx*extent,size/2-dy*extent,size/2+dx*extent,size/2+dy*extent);
+  g.addColorStop(0,settings.gradientStart||"#ff3d8f");g.addColorStop(1,settings.gradientEnd||"#ffd43b");ctx.fillStyle=g;ctx.fillRect(0,0,size,size);return canvas;
+ }
+ if(style==="holographic"){
+  const g=ctx.createLinearGradient(0,0,size,size);for(const [at,color] of [[0,"#ff5378"],[.18,"#ffce58"],[.36,"#8ff77a"],[.54,"#66e7ff"],[.72,"#7789ff"],[.9,"#ed75ff"],[1,"#ff5378"]])g.addColorStop(at,color);ctx.fillStyle=g;ctx.fillRect(0,0,size,size);
+  ctx.globalAlpha=.28;ctx.strokeStyle="#ffffff";ctx.lineWidth=3;for(let x=-size;x<size*2;x+=24){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x+size,size);ctx.stroke();}return canvas;
+ }
+ const rainbow=style==="opalescent",points=[],colors=rainbow?["#fff3f8","#f5e5ff","#e0f7ff","#e7fff2","#fff4d9","#e8e6ff"]:["#ffffff","#c8f5ff","#90cde6","#f3fcff","#a5ddeb","#e0faff"];
+ let seed=0x51f15e;const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)|0;return(seed>>>0)/4294967296;};
+ for(let y=-1;y<6;y++)for(let x=-1;x<6;x++)points.push({x:(x+random())*size/5,y:(y+random())*size/5,color:colors[Math.floor(random()*colors.length)]});
+ const image=ctx.createImageData(size,size);
+ for(let y=0;y<size;y++)for(let x=0;x<size;x++){
+  let d1=Infinity,d2=Infinity,best=null;
+  for(const p of points){const d=(p.x-x)*(p.x-x)+(p.y-y)*(p.y-y);if(d<d1){d2=d1;d1=d;best=p.color;}else if(d<d2)d2=d;}
+  const rgb=[1,3,5].map(i=>parseInt(best.slice(i,i+2),16)),edge=d2-d1<Math.max(14,Math.sqrt(d1)*2.2),k=(y*size+x)*4;
+  image.data[k]=edge?Math.round(rgb[0]*.7):rgb[0];image.data[k+1]=edge?Math.round(rgb[1]*.7):rgb[1];image.data[k+2]=edge?Math.round(rgb[2]*.7):rgb[2];image.data[k+3]=255;
+ }
+ ctx.putImageData(image,0,0);return canvas;
+}
+function caption3DOutlineRows(spec,settings){
+ const rows=[];if(spec.stroke>0)rows.push({color:spec.strokeColor||"#ffffff",width:spec.stroke});
+ for(let i=1;i<=4;i++){const width=settings["outline"+i+"Width"];if(width>0)rows.push({color:settings["outline"+i+"Color"],width});}
+ return rows.sort((a,b)=>b.width-a.width);
+}
+function drawCaption3DMask(canvas,spec,settings,layout,scale){
+ const ctx=canvas.getContext("2d");if(!ctx)throw Error("3D字幕のマスクを作成できません。");ctx.clearRect(0,0,canvas.width,canvas.height);ctx.setTransform(scale,0,0,scale,0,0);ctx.font=spec.font;ctx.textAlign="center";ctx.textBaseline="alphabetic";ctx.lineJoin="round";ctx.fillStyle="#ffffff";
+ for(const row of caption3DOutlineRows(spec,settings)){ctx.strokeStyle="#ffffff";ctx.lineWidth=row.width;ctx.strokeText(spec.text,layout.x,layout.y);}
+ ctx.fillText(spec.text,layout.x,layout.y);ctx.setTransform(1,0,0,1,0,0);
+}
+function caption3DTextures(T,mask,fillMask,settings,spec,layout,scale){
+ const makeCanvas=()=>{const canvas=document.createElement("canvas");canvas.width=mask.width;canvas.height=mask.height;return canvas;},canvas=makeCanvas(),fillCanvas=makeCanvas(),innerCanvas=makeCanvas(),normalCanvas=document.createElement("canvas"),roughCanvas=document.createElement("canvas");normalCanvas.width=roughCanvas.width=192;normalCanvas.height=roughCanvas.height=192;const ctx=canvas.getContext("2d"),fillCtx=fillCanvas.getContext("2d"),innerCtx=innerCanvas.getContext("2d"),normalCtx=normalCanvas.getContext("2d"),roughCtx=roughCanvas.getContext("2d");
+ if(!ctx||!fillCtx||!innerCtx||!normalCtx||!roughCtx)throw Error("3D字幕テクスチャを作成できません。");
+ const texture=new T.CanvasTexture(canvas),normalMap=new T.CanvasTexture(normalCanvas),roughnessMap=new T.CanvasTexture(roughCanvas);texture.colorSpace=T.SRGBColorSpace;texture.anisotropy=1;normalMap.colorSpace=roughnessMap.colorSpace=T.NoColorSpace;
+ let faceSignature="",surfaceSignature="",patternSignature="",pattern=null;
+ function update(p){
+  const nextPattern=JSON.stringify([p.textureStyle,p.gradientStart,p.gradientEnd,p.gradientAngle]);
+  if(patternSignature!==nextPattern){pattern?.width&&(pattern.width=pattern.height=1);pattern=caption3DPatternCanvas(p.textureStyle,canvas.width,canvas.height,p);patternSignature=nextPattern;}
+  const nextFace=JSON.stringify([nextPattern,p.color,spec.stroke,spec.strokeColor,...Array.from({length:4},(_,i)=>[p["outline"+(i+1)+"Color"],p["outline"+(i+1)+"Width"]]),p.innerGlowColor,p.innerGlowStrength,p.innerGlowRadius,p.innerShadowColor,p.innerShadowStrength,p.innerShadowRadius,p.innerShadowOffsetX,p.innerShadowOffsetY]);
+  if(faceSignature!==nextFace){
+   ctx.clearRect(0,0,canvas.width,canvas.height);ctx.setTransform(scale,0,0,scale,0,0);ctx.font=spec.font;ctx.textAlign="center";ctx.textBaseline="alphabetic";ctx.lineJoin="round";
+   for(const row of caption3DOutlineRows(spec,p)){ctx.strokeStyle=row.color;ctx.lineWidth=row.width;ctx.strokeText(spec.text,layout.x,layout.y);}
+   if(pattern){fillCtx.clearRect(0,0,fillCanvas.width,fillCanvas.height);fillCtx.drawImage(fillMask,0,0);fillCtx.globalCompositeOperation="source-in";fillCtx.drawImage(pattern,0,0,fillCanvas.width,fillCanvas.height);fillCtx.globalCompositeOperation="multiply";fillCtx.fillStyle=p.color;fillCtx.fillRect(0,0,fillCanvas.width,fillCanvas.height);fillCtx.globalCompositeOperation="destination-in";fillCtx.drawImage(fillMask,0,0);fillCtx.globalCompositeOperation="source-over";ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(fillCanvas,0,0);}
+   else{ctx.fillStyle=p.color;ctx.fillText(spec.text,layout.x,layout.y);ctx.setTransform(1,0,0,1,0,0);}
+   const innerEffect=(color,strength,radius,x,y)=>{if(strength<=0||radius<=0)return;innerCtx.clearRect(0,0,innerCanvas.width,innerCanvas.height);innerCtx.save();innerCtx.setTransform(scale,0,0,scale,0,0);innerCtx.font=spec.font;innerCtx.textAlign="center";innerCtx.textBaseline="alphabetic";innerCtx.lineJoin="round";innerCtx.shadowColor=color;innerCtx.shadowBlur=radius*scale;innerCtx.shadowOffsetX=x*scale;innerCtx.shadowOffsetY=y*scale;innerCtx.strokeStyle=color;innerCtx.lineWidth=radius*2;innerCtx.strokeText(spec.text,layout.x,layout.y);innerCtx.restore();innerCtx.globalCompositeOperation="destination-in";innerCtx.drawImage(fillMask,0,0);innerCtx.globalCompositeOperation="source-over";ctx.save();ctx.globalAlpha=strength/100;ctx.drawImage(innerCanvas,0,0);ctx.restore();};
+   innerEffect(p.innerGlowColor,p.innerGlowStrength,p.innerGlowRadius,0,0);innerEffect(p.innerShadowColor,p.innerShadowStrength,p.innerShadowRadius,p.innerShadowOffsetX,p.innerShadowOffsetY);
+   texture.needsUpdate=true;faceSignature=nextFace;
+  }
+  const nextSurface=JSON.stringify([nextPattern,p.normalMapStrength,p.roughnessMapStrength]);if(surfaceSignature===nextSurface)return false;surfaceSignature=nextSurface;
+  const width=normalCanvas.width,height=normalCanvas.height,patternCtx=pattern?.getContext("2d");if(pattern){patternCtx.clearRect(0,0,width,height);patternCtx.drawImage(pattern,0,0,width,height);}const patternData=pattern?patternCtx.getImageData(0,0,width,height).data:null,normal=normalCtx.createImageData(width,height),rough=roughCtx.createImageData(width,height),strength=p.normalMapStrength/100,roughStrength=p.roughnessMapStrength/100;
+  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+   const k=(y*width+x)*4,lum=i=>patternData?(.2126*patternData[i]+.7152*patternData[i+1]+.0722*patternData[i+2])/255:.5;
+   const left=lum((y*width+Math.max(0,x-1))*4),right=lum((y*width+Math.min(width-1,x+1))*4),up=lum((Math.max(0,y-1)*width+x)*4),down=lum((Math.min(height-1,y+1)*width+x)*4),nx=-(right-left)*strength*4,ny=-(down-up)*strength*4,nz=1,len=Math.hypot(nx,ny,nz)||1;
+   normal.data[k]=Math.round((nx/len*.5+.5)*255);normal.data[k+1]=Math.round((ny/len*.5+.5)*255);normal.data[k+2]=Math.round((nz/len*.5+.5)*255);normal.data[k+3]=255;
+   const value=patternData?lum(k):.5,multiplier=1+(value-.5)*roughStrength;const gray=Math.round(Math.max(.15,Math.min(1,multiplier))*255);rough.data[k]=rough.data[k+1]=rough.data[k+2]=gray;rough.data[k+3]=255;
+  }
+  normalCtx.putImageData(normal,0,0);roughCtx.putImageData(rough,0,0);normalMap.needsUpdate=roughnessMap.needsUpdate=true;
+  return true;
+ }
+ update(settings);
+ return {texture,normalMap,roughnessMap,canvas,update,dispose(){texture.dispose();normalMap.dispose();roughnessMap.dispose();pattern?.width&&(pattern.width=pattern.height=1);for(const target of [canvas,fillCanvas,innerCanvas,normalCanvas,roughCanvas])target.width=target.height=1;}};
+}
+function caption3DEffects(T,mask,settings,layout,scale,offset,depth,bevelDepth){
+ const canvas=document.createElement("canvas");canvas.width=mask.width;canvas.height=mask.height;const ctx=canvas.getContext("2d");if(!ctx)throw Error("3D字幕の発光テクスチャを作成できません。");
+ const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;const geometry=new T.PlaneGeometry(layout.width,layout.height),material=new T.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,side:T.DoubleSide,toneMapped:false}),plane=new T.Mesh(geometry,material);plane.position.set(offset.offsetX,offset.offsetY,depth/2+bevelDepth-.15);plane.renderOrder=-1;plane.frustumCulled=false;plane.castShadow=false;plane.receiveShadow=false;
+ let signature="";
+ function rgba(hex,alpha){const values=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));return `rgba(${values[0]},${values[1]},${values[2]},${alpha})`;}
+ function drawLayer(color,strength,blur,x,y){if(strength<=0)return;ctx.save();ctx.shadowColor=rgba(color,strength/100);ctx.shadowBlur=blur*scale;ctx.shadowOffsetX=x*scale;ctx.shadowOffsetY=y*scale;ctx.drawImage(mask,0,0);ctx.restore();ctx.globalCompositeOperation="destination-out";ctx.drawImage(mask,0,0);ctx.globalCompositeOperation="source-over";}
+ function update(p){const key=JSON.stringify([p.outerGlowColor,p.outerGlowStrength,p.outerGlowBlur,p.shadowColor,p.shadowStrength,p.shadowBlur,p.shadowOffsetX,p.shadowOffsetY,p.outline1Width,p.outline2Width,p.outline3Width,p.outline4Width,p.opacity]);if(signature===key)return false;signature=key;ctx.clearRect(0,0,canvas.width,canvas.height);drawLayer(p.outerGlowColor,p.outerGlowStrength,p.outerGlowBlur,0,0);drawLayer(p.shadowColor,p.shadowStrength,p.shadowBlur,p.shadowOffsetX,p.shadowOffsetY);texture.needsUpdate=true;material.opacity=p.opacity/100;plane.visible=p.outerGlowStrength>0||p.shadowStrength>0;return true;}
+ update(settings);
+ return {plane,update,dispose(){geometry.dispose();material.dispose();texture.dispose();canvas.width=canvas.height=1;}};
+}
+function caption3DHighlight(T,mask,layout,scale,offset,depth,bevelDepth){
+ const canvas=document.createElement("canvas");canvas.width=mask.width;canvas.height=mask.height;const ctx=canvas.getContext("2d");if(!ctx)throw Error("3D字幕のハイライトを作成できません。");
+ const texture=new T.CanvasTexture(canvas);texture.colorSpace=T.SRGBColorSpace;const geometry=new T.PlaneGeometry(layout.width,layout.height),material=new T.MeshBasicMaterial({map:texture,transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,toneMapped:false}),plane=new T.Mesh(geometry,material);plane.position.set(offset.offsetX,offset.offsetY,depth/2+bevelDepth+.05);plane.renderOrder=1;plane.frustumCulled=false;plane.castShadow=false;plane.receiveShadow=false;
+ let signature="";
+ function rgba(hex,alpha){const values=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));return `rgba(${values[0]},${values[1]},${values[2]},${alpha})`;}
+ function update(p,time=0){const active=p.highlightStrength>0,tick=active?Math.floor(time*30):0,key=JSON.stringify([p.highlightColor,p.highlightStrength,p.highlightWidth,p.highlightSpeed,p.highlightAngle,p.opacity,tick]);if(signature===key)return false;signature=key;ctx.clearRect(0,0,canvas.width,canvas.height);if(active){const span=Math.max(layout.width,layout.height)*1.5,period=span*2,travel=((time*p.highlightSpeed)%period+period)%period,center=-span+travel,angle=p.highlightAngle*Math.PI/180;ctx.save();ctx.setTransform(scale,0,0,scale,0,0);ctx.translate(layout.width/2,layout.height/2);ctx.rotate(angle);const gradient=ctx.createLinearGradient(center-p.highlightWidth/2,0,center+p.highlightWidth/2,0),color=p.highlightColor;gradient.addColorStop(0,rgba(color,0));gradient.addColorStop(.42,rgba(color,0));gradient.addColorStop(.5,rgba(color,p.highlightStrength/100));gradient.addColorStop(.58,rgba(color,0));gradient.addColorStop(1,rgba(color,0));ctx.fillStyle=gradient;ctx.fillRect(-span,-span,span*2,span*2);ctx.restore();ctx.globalCompositeOperation="destination-in";ctx.drawImage(mask,0,0);ctx.globalCompositeOperation="source-over";texture.needsUpdate=true;}material.opacity=p.opacity/100;plane.visible=active;return true;}
+ return {plane,update,dispose(){geometry.dispose();material.dispose();texture.dispose();canvas.width=canvas.height=1;}};
+}
+function caption3DGeometry(T,loops,width,height,rasterScale,spec,geometryOptions){
+ const o=geometryOptions,shapes=root.Tokie3DText.shapesFromLoops(T,loops,width,height,rasterScale,spec.offsetX||0,spec.offsetY||0);
+ if(!shapes.length)throw Error("字幕の輪郭から3D形状を作れませんでした。");
+ const raw=new T.ExtrudeGeometry(shapes,{depth:o.extrusionDepth,steps:1,curveSegments:4,bevelEnabled:o.bevelEnabled,bevelSegments:o.bevelSegments,bevelSize:o.bevelEnabled?o.bevelSize:0,bevelThickness:o.bevelEnabled?o.bevelThickness:0});
+ raw.computeVertexNormals();const attrs=raw.attributes,index=raw.index?.array,vertexCount=index?index.length:attrs.position.count,buckets=[[],[],[]],names=Object.keys(attrs);
+ for(let i=0;i+2<vertexCount;i+=3){
+  const ids=[0,1,2].map(j=>index?index[i+j]:i+j),a=ids.map(id=>[attrs.position.getX(id),attrs.position.getY(id),attrs.position.getZ(id)]),u=a[1].map((v,k)=>v-a[0][k]),v=a[2].map((n,k)=>n-a[0][k]),normal=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],length=Math.hypot(...normal)||1,nz=Math.abs(normal[2])/length;
+  const surface=nz>.985?0:nz>.04?2:1;buckets[surface].push(...ids);
+ }
+ const geometry=new T.BufferGeometry(),smooth=!!o.bevelEnabled,grouped=smooth?[[],[],[]]:buckets,total=buckets.reduce((sum,ids)=>sum+ids.length,0);
+ if(smooth){
+  const map=new Map(),unique=Object.fromEntries(names.map(name=>[name,[]]));
+  for(let surface=0;surface<3;surface++)for(const rawId of buckets[surface]){
+   const p=attrs.position,key=[0,1,2].map(k=>Math.round(p.array[rawId*3+k]*10000)).join(":"),identity=map.get(key);
+   let id=identity;if(id===undefined){id=map.size;map.set(key,id);for(const name of names){const attr=attrs[name];for(let k=0;k<attr.itemSize;k++)unique[name].push(attr.array[rawId*attr.itemSize+k]);}}
+   grouped[surface].push(id);
+  }
+  for(const name of names){const source=attrs[name];geometry.setAttribute(name,new T.BufferAttribute(new Float32Array(unique[name]),source.itemSize,source.normalized));}
+  const indexArray=grouped.flat(),IndexArray=map.size>65535?Uint32Array:Uint16Array;geometry.setIndex(new T.BufferAttribute(new IndexArray(indexArray),1));geometry.computeVertexNormals();
+ }else{
+  for(const name of names){const source=attrs[name],array=new Float32Array(total*source.itemSize);let at=0;for(const ids of buckets)for(const id of ids)for(let k=0;k<source.itemSize;k++)array[at++]=source.array[id*source.itemSize+k];geometry.setAttribute(name,new T.BufferAttribute(array,source.itemSize,source.normalized));}
+ }
+ const counts=grouped.map(ids=>ids.length);let start=0;for(let surface=0;surface<3;surface++){const count=counts[surface];if(count){geometry.addGroup(start,count,surface);start+=count;}}
+ raw.dispose();geometry.translate(0,0,-o.extrusionDepth/2);root.Tokie3DText.setUvFromXY(T,geometry,width,height,rasterScale);geometry.computeBoundingBox();geometry.computeBoundingSphere();return geometry;
+}
+async function loadCaption3D(spec,geometryOptions,pbr){
+ if(!spec||typeof spec.text!=="string"||!spec.text.trim()||spec.text.length>600||/[\r\n\t]/.test(spec.text))return null;
+ const source=document.createElement("canvas"),ctx=source.getContext("2d");if(!ctx)return null;
+ ctx.font=spec.font;const outlineMax=Math.max(spec.stroke,...[1,2,3,4].map(i=>pbr["outline"+i+"Width"]||0)),effectPad=Math.max(pbr.outerGlowBlur||0,pbr.shadowBlur||0)+Math.max(Math.abs(pbr.shadowOffsetX||0),Math.abs(pbr.shadowOffsetY||0)),layout=captionPlaneLayout(ctx.measureText(spec.text),spec.size,spec.lineHeight,Math.max(32,outlineMax,2*(effectPad+2)));if(!layout)return null;
+ const rasterScale=Math.max(1,Math.min(3,4096/Math.max(layout.width,layout.height),Math.sqrt(3_500_000/(layout.width*layout.height))));
+ source.width=Math.max(1,Math.ceil(layout.width*rasterScale));source.height=Math.max(1,Math.ceil(layout.height*rasterScale));const actualScale=Math.min(source.width/layout.width,source.height/layout.height);
+ drawCaption3DMask(source,spec,pbr,layout,actualScale);
+ const mask=ctx.getImageData(0,0,source.width,source.height).data;let loops=root.Tokie3DText.traceAlpha(mask,source.width,source.height,{threshold:96,tolerance:.35,minArea:.5});if(!loops.length)throw Error("字幕の3D輪郭を検出できませんでした。");
+ const T=await import("three"),fillMask=document.createElement("canvas");fillMask.width=source.width;fillMask.height=source.height;const fillCtx=fillMask.getContext("2d");fillCtx.setTransform(actualScale,0,0,actualScale,0,0);fillCtx.font=spec.font;fillCtx.textAlign="center";fillCtx.textBaseline="alphabetic";fillCtx.fillStyle="#ffffff";fillCtx.fillText(spec.text,layout.x,layout.y);fillCtx.setTransform(1,0,0,1,0,0);
+ const opts={...geometryOptions},anchor=spec.anchor||[50,50],shapeOffset={offsetX:(.5-anchor[0]/100)*layout.width,offsetY:(anchor[1]/100-.5)*layout.height},geometry=caption3DGeometry(T,loops,source.width,source.height,actualScale,shapeOffset,opts),mapped=caption3DTextures(T,source,fillMask,pbr,spec,layout,actualScale),effects=caption3DEffects(T,source,pbr,layout,actualScale,shapeOffset,pbr.extrusionDepth,pbr.bevelEnabled?pbr.bevelThickness:0),highlight=caption3DHighlight(T,fillMask,layout,actualScale,shapeOffset,pbr.extrusionDepth,pbr.bevelEnabled?pbr.bevelThickness:0),color=(c,d)=>c||d;
+ function makeMaterial(base,texture=null){return new T.MeshPhysicalMaterial({color:base,map:texture,roughness:.75,metalness:0,side:T.DoubleSide,transparent:!!texture,alphaTest:texture?0.01:0,depthWrite:true,toneMapped:false});}
+ const materials=[makeMaterial(pbr.color,mapped.texture),makeMaterial(color(pbr.sideColor,pbr.color)),makeMaterial(color(pbr.bevelColor,pbr.color))],model=new T.Mesh(geometry,materials);model.frustumCulled=false;model.add(effects.plane,highlight.plane);let pbrState=pbr,lastHighlightTime=0;
+ const materialFeatures=[];
+ const apply=(settings)=>{
+  const p=TokieMaterialsForPreview(settings);
+  for(let i=0;i<materials.length;i++){
+   const m=materials[i],useNormal=i===0&&p.textureStyle!=="none"&&p.normalMapStrength>0,useRoughness=i===0&&p.textureStyle!=="none"&&p.roughnessMapStrength>0,features=[p.transmission>0,p.clearcoat>0,p.iridescence>0,p.anisotropy>0,useNormal,useRoughness].join(":");
+   if(materialFeatures[i]!==undefined&&materialFeatures[i]!==features)m.needsUpdate=true;materialFeatures[i]=features;
+   m.color.set(i===0?"#ffffff":[p.sideColor,p.bevelColor][i-1]||p.color);m.roughness=Math.max(.04,p.roughness/100);m.metalness=p.metallic/100;m.specularIntensity=p.reflectivity/100;m.ior=p.ior;m.transmission=p.transmission/100;m.thickness=p.thickness;m.clearcoat=p.clearcoat/100;m.clearcoatRoughness=Math.max(.04,p.clearcoatRoughness/100);m.iridescence=p.iridescence/100;m.iridescenceIOR=p.iridescenceIor;m.iridescenceThicknessRange=[p.iridescenceThicknessMin,p.iridescenceThicknessMax];m.anisotropy=p.anisotropy;m.dispersion=p.dispersion/100;m.emissive.set(p.emissionColor);m.emissiveIntensity=p.emission/100;m.opacity=p.opacity/100;m.transparent=i===0||p.opacity<100;m.depthWrite=p.opacity===100;m.normalMap=useNormal?mapped.normalMap:null;m.roughnessMap=useRoughness?mapped.roughnessMap:null;
+  }
+ };
+ apply(pbr);
+ function updatePBR(settings){const p=TokieMaterialsForPreview(settings);pbrState=p;mapped.update(p);effects.update(p);highlight.update(p,lastHighlightTime);apply(p);}
+ function updateTime(time,settings=pbrState){lastHighlightTime=time;highlight.update(settings,time);}
+ let contourCount=loops.length,holeCount=root.Tokie3DText.nestLoops(loops).filter(loop=>loop.depth%2).length;
+ function updateGeometry(next){const value={...geometryOptions,...next},nextLoops=(drawCaption3DMask(source,spec,value,layout,actualScale),root.Tokie3DText.traceAlpha(source.getContext("2d").getImageData(0,0,source.width,source.height).data,source.width,source.height,{threshold:96,tolerance:.35,minArea:.5}));if(!nextLoops.length)throw Error("字幕の3D輪郭を検出できませんでした。");const replacement=caption3DGeometry(T,nextLoops,source.width,source.height,actualScale,shapeOffset,value),old=model.geometry;model.geometry=replacement;old.dispose();geometryOptions=value;loops=nextLoops;contourCount=loops.length;holeCount=root.Tokie3DText.nestLoops(loops).filter(loop=>loop.depth%2).length;const frontZ=value.extrusionDepth/2+(value.bevelEnabled?value.bevelThickness:0);effects.plane.position.z=frontZ-.15;highlight.plane.position.z=frontZ+.05;mapped.update({...pbrState,...value});effects.update({...pbrState,...value});highlight.update({...pbrState,...value},lastHighlightTime);}
+ return {T,model,projectSized3D:true,get contourCount(){return contourCount;},get holeCount(){return holeCount;},updatePBR,updateGeometry,updateTime,dispose(){model.geometry.dispose();for(const material of materials)material.dispose();mapped.dispose();effects.dispose();highlight.dispose();source.width=source.height=fillMask.width=fillMask.height=1;}};
+}
+function TokieMaterialsForPreview(raw){return raw;}
 // Borrow the already composited PSD/portrait canvas; its owner remains the editor.
 function canvasPlaneReady(source,size,revision){
  return !!source&&source.tagName==="CANVAS"&&Array.isArray(size)&&size.length===2&&size.every(n=>Number.isFinite(n)&&n>0)&&
@@ -289,15 +427,15 @@ function timelineRenderer({host,onChange,onError}){
     const T=await import("three");
     if(token!==revision||nodes.get(n.id)!==n)return;
     loaded=root.TokieRendererLighting.emitter(T);
-   }else loaded=row.kind==="canvas"?await loadCanvasPlane(row.source,row.sourceSize):row.kind==="caption"?await loadCaptionPlane(row.caption):row.kind==="video"?await loadVideoPlane(row.video):row.kind==="image"?await loadImagePlane(row.file,row.url):await loadModel(row.file);
+   }else loaded=row.kind==="canvas"?await loadCanvasPlane(row.source,row.sourceSize):row.kind==="caption"?await loadCaptionPlane(row.caption):row.kind==="caption3d"?await loadCaption3D(row.caption,row.geometry,row.pbr):row.kind==="video"?await loadVideoPlane(row.video):row.kind==="image"?await loadImagePlane(row.file,row.url):await loadModel(row.file);
    if(token!==revision||nodes.get(n.id)!==n)return;
    if(!loaded){n.unsupported=true;return;}
    const {T,model,min,max}=loaded;
    const pivot=new T.Group(),centered=new T.Group();
    if(loaded.imageSize)n.imagePlane=centered;
-   else if(!loaded.emitter){const fit=modelFit(min,max,256);centered.scale.setScalar(fit.scale);centered.position.set(...fit.offset);}
+   else if(!loaded.emitter&&!loaded.projectSized3D){const fit=modelFit(min,max,256);centered.scale.setScalar(fit.scale);centered.position.set(...fit.offset);}
    centered.add(model);pivot.add(centered);
-   n.opaque=shareableModel(model,T);n.transmissive=hasTransmission(model);n.loaded=loaded;n.pivot=pivot;n.extraLights=new T.Group();loaded=null;
+   n.opaque=shareableModel(model,T);n.transmissive=hasTransmission(model);n.loaded=loaded;n.pivot=pivot;n.extraLights=new T.Group();n.geometryKey=row.geometryKey||null;n.pbrKey=row.pbr?JSON.stringify(row.pbr):null;loaded=null;
   }catch(e){if(token===revision&&nodes.get(n.id)===n){n.error=true;onError(n.id,e);}}
   finally{loaded?.dispose();n.loading=false;pending--;onChange();}})();
   loading.add(task);
@@ -309,13 +447,16 @@ function timelineRenderer({host,onChange,onError}){
   for(const row of rows){
    let n=nodes.get(row.id);
    if(n&&(n.file!==row.file||n.kind!==row.kind||n.url!==row.url||n.video!==row.video||n.videoSize!==row.videoSize||n.captionKey!==row.captionKey||n.source!==row.source||n.sourceKey!==row.sourceKey)){remove(row.id,n);n=null;}
-   if(!n){const canvas=document.createElement("canvas");canvas.className="tokieModelPlane";canvas.style.cssText=planeStyle;host.append(canvas);n={id:row.id,file:row.file,kind:row.kind,url:row.url,video:row.video,videoSize:row.videoSize,captionKey:row.captionKey,source:row.source,sourceKey:row.sourceKey,canvas,serial:++serial};nodes.set(row.id,n);}
+   if(!n){const canvas=document.createElement("canvas");canvas.className="tokieModelPlane";canvas.style.cssText=planeStyle;host.append(canvas);n={id:row.id,file:row.file,kind:row.kind,url:row.url,video:row.video,videoSize:row.videoSize,captionKey:row.captionKey,geometryKey:row.geometryKey||null,pbrKey:row.pbr?JSON.stringify(row.pbr):null,source:row.source,sourceKey:row.sourceKey,canvas,serial:++serial};nodes.set(row.id,n);}
    n.canvas.style.zIndex=String(row.order);n.canvas.style.opacity=String(row.opacity);n.canvas.style.filter=row.glint||"";n.canvas.hidden=true;
    start(n,row);if(!n.loaded||n.error)continue;
    try{
+    if(row.kind==="caption3d"&&n.geometryKey!==row.geometryKey){n.loaded.updateGeometry(row.geometry);n.geometryKey=row.geometryKey;n.key=null;directKey=null;}
+    if(row.kind==="caption3d"&&n.pbrKey!==JSON.stringify(row.pbr)){n.loaded.updatePBR(row.pbr);n.pbrKey=JSON.stringify(row.pbr);n.highlightTick=null;n.transmissive=hasTransmission(n.loaded.model);n.opaque=shareableModel(n.loaded.model,n.loaded.T);n.key=null;directKey=null;}
+    if(row.kind==="caption3d"){const tick=row.pbr?.highlightStrength>0?Math.floor((row.captionTime||0)*30):-1;if(n.highlightTick!==tick){n.loaded.updateTime(row.captionTime||0,row.pbr);n.highlightTick=tick;}}
     const v=timelinePose(row.pose,width,height,row.rig),lights=row.lights||[];
     const shadow=root.TokieRendererLighting.strongestShadow(row.pbr?(row.pbr.receiveLight?row.exposure||[]:[]):lights);
-    const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadow,width,height]),key=JSON.stringify([v,lights,!!row.hasTimelineLights,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope]);
+    const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadow,width,height]),highlightTick=row.kind==="caption3d"&&row.pbr?.highlightStrength>0?Math.floor((row.captionTime||0)*30):-1,key=JSON.stringify([v,lights,!!row.hasTimelineLights,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope,highlightTick]);
     if(!renderer){
      scene=root.TokieRendererScene.create(n.loaded.T);
      renderer=root.TokieRendererCore.create(n.loaded.T,invalidateSurface);
@@ -382,7 +523,7 @@ function timelineRenderer({host,onChange,onError}){
      }
      n.lightKey=lightKey;
     }
-    ready.push({id:row.id,kind:row.kind,order:row.order,opacity:row.opacity,opaque:n.opaque&&!row.pbr&&!row.glint,transmissive:n.transmissive&&!row.glint,glint:row.glint||"",camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,node:n,v,key,pbr:!!row.pbr,emitter:n.loaded.emitter,shadowId:shadow?.id,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
+    ready.push({id:row.id,kind:row.kind,order:row.order,opacity:row.opacity,opaque:n.opaque&&!row.pbr&&!row.glint,transmissive:n.transmissive&&!row.glint,glint:row.glint||"",camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,shadowId:shadow?.id,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
    }catch(e){n.error=true;n.canvas.width=n.canvas.height=1;onError(n.id,e);}
   }
   if(!renderer)return rendered;
@@ -436,5 +577,5 @@ function timelineRenderer({host,onChange,onError}){
  }
  return {draw,clear,settle};
 }
-const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,canvasPlaneReady,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,canvasPlaneReady,caption3DGeometry,loadCaption3D,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);
