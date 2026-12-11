@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.36.6 — Verified Caption Outlines**
+**v0.36.7 — Distance Field Caption Bevel**
 
 時間を描き、映像を創る。
 
@@ -106,6 +106,11 @@ Chromium画素とMP4出力の回帰テスト: Playwright、Chromium、FFmpeg、P
 ## v0.35.0: Persistent Local Media Cache
 
 .tkie saves stable references to images, videos, audio, PSDs, and GLB assets. Their file data stays in the local IndexedDB media cache and automatically reconnects when reopened in the same browser storage. Old projects can be relinked once to populate the cache. The .tkie file does not embed media; another browser, device, Web/EXE origin, or cleared site data still requires relinking. Fonts remain separate.
+
+## v0.36.7: Distance Field Caption Bevel
+
+- 輪郭移動が制限される領域向けに、元の三角形分割を細分化し輪郭への距離から面の高さを生成する方式を追加。従来より面取り範囲が改善する場合のみ使用。
+- 元文字との一致率検証を維持。距離場方式の診断と閉じたメッシュの回帰テストを追加。
 
 ## v0.36.6: Verified Caption Outlines
 

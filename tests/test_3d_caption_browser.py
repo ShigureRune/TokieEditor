@@ -179,9 +179,9 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                             for(const text of ['h','幕','充電しろ']){
                                 const glyph=await TokieModelPreview.loadCaption3D({...spec,text,size:64,font:'700 64px "Noto Sans CJK JP", sans-serif'},opts,p);
                                 try{
-                                    const bevel=glyph.model.geometry.userData.outlineIoU;
+                                    const bevel=glyph.model.geometry.userData.outlineIoU,diagnostics=glyph.model.geometry.userData.bevelDiagnostics;
                                     glyph.updateGeometry({...opts,bevelEnabled:false});
-                                    glyphChecks.push({text,bevel,flat:glyph.model.geometry.userData.outlineIoU});
+                                    glyphChecks.push({text,bevel,flat:glyph.model.geometry.userData.outlineIoU,diagnostics});
                                 }finally{glyph.dispose();}
                             }
                             const significant=report.filter(r=>r.area>=total*.05);
