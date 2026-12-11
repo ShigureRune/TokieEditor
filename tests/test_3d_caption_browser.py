@@ -174,7 +174,6 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 self.assertGreater(result["large"],95,result)
                 self.assertLess(result["large"],105,result)
                 self.assertEqual(result["depth"],100,result)
-                self.assertEqual(result["version"],2,result)
                 self.assertTrue(result["sameGeometry"],result)
             finally:chromium.close()
 
@@ -289,6 +288,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                     }finally{loaded.dispose();renderer.dispose();}
                 }""")
                 self.assertFalse(errors,errors)
+                self.assertEqual(result["version"],2,result)
                 self.assertTrue(result["sameGeometry"],result)
                 self.assertEqual(result["depth"],32,result)
                 self.assertGreater(result["gold"]["count"],500,result)
