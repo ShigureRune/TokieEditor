@@ -45,6 +45,8 @@
             if (proxy && (mesh.isLight || mesh.isSprite || mesh.isLine || mesh.isPoints)) {hiddenNodes.push([mesh,mesh.visible]);mesh.visible=false;}
             return;
           }
+          // The V2 decorative plane is visual only, never a physical shadow caster.
+          if(mesh.userData.captionDecoration){if(proxy){hiddenNodes.push([mesh,mesh.visible]);mesh.visible=false;}return;}
           const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
           const old = {mesh, material:mesh.material, cast:mesh.castShadow, receive:mesh.receiveShadow};
           borrowed.push(old);
