@@ -86,6 +86,39 @@ function entityMotionForParts(raw,parts){
  if(m.tracks.some(t=>!names.has(t.part)))throw Error("選択モデルにない部位が含まれています。");
  return m;
 }
+// Independent timeline approximation of Warden render state.
+const wardenNames=["bone","body","head","right_arm","left_arm","right_leg","left_leg","right_tendril","left_tendril","right_ribcage","left_ribcage"];
+function isWardenParts(parts){return Array.isArray(parts)&&wardenNames.every(p=>parts.includes(p));}
+function normalizeWarden(v){
+ const defaults={idle:true,walk:0,pace:1,yaw:0,pitch:0,tendril:0,anger:0,glow:true};
+ if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).some(k=>!Object.hasOwn(defaults,k)))throw Error("ウォーデン動作設定が不正です。");
+ const out={...defaults,...v};
+ for(const k of ["idle","glow"])if(typeof out[k]!=="boolean")throw Error("真偽値が必要です。");
+ for(const [k,lo,hi] of [["walk",0,1],["pace",0,4],["yaw",-180,180],["pitch",-90,90],["tendril",0,1],["anger",0,1]])if(!Number.isFinite(out[k])||out[k]<lo||out[k]>hi)throw Error("設定範囲外: "+k);
+ return out;
+}
+function wardenFrame(raw,seconds){
+ const v=normalizeWarden(raw),ticks=Math.max(0,Number.isFinite(seconds)?seconds:0)*20;
+ const phase=ticks*v.pace*v.walk*.8662,amp=Math.min(.5,3*v.walk),lean=Math.min(.35,amp),cos=Math.cos(phase),sin=Math.sin(phase);
+ const idle=v.idle?1:0,ic=Math.cos(ticks*.1)*idle,is=Math.sin(ticks*.1)*idle,deg=180/Math.PI;
+ const r=(part,x,y=0,z=0)=>({part,rotation:[x*deg,y*deg,z*deg],translation:[0,0,0],order:"ZYX"});
+ const feel=v.tendril*Math.cos(ticks*2.25)*Math.PI*.1;
+ const motion=[r("head",v.pitch/deg-1.2*sin*lean+.06*is,-v.yaw/deg,-(.3*sin*amp+.06*ic)),r("body",cos*lean+.025*ic,0,-(.1*sin*amp+.025*is)),r("left_leg",cos*amp),r("right_leg",-cos*amp),r("left_arm",-.8*cos*amp),r("right_arm",-.8*sin*amp),r("left_tendril",feel),r("right_tendril",-feel)];
+ const period=40-Math.floor(30*v.anger),heart=Math.max(0,1-(ticks%period)/10),spot=Math.cos(ticks*.045)*.25;
+ return {motion,lights:{bio:v.glow?1:0,spot1:v.glow?Math.max(0,spot):0,spot2:v.glow?Math.max(0,-spot):0,tendril:v.glow?v.tendril:0,heart:v.glow?heart:0}};
+}
+function combineWardenMotion(dynamic,fixed){const names=new Set((fixed??[]).map(p=>p.part));return [...dynamic.filter(p=>!names.has(p.part)),...(fixed??[])];}
+function wardenLayers(model){
+ const result=new Map();
+ model.traverse(obj=>{if(!obj.isMesh)return;for(const mat of (Array.isArray(obj.material)?obj.material:[obj.material])){
+  const key=/^tokie_warden_(bio|spot1|spot2|tendril|heart)$/.exec(mat?.name??"")?.[1];if(!key)continue;
+  mat.transparent=true;mat.depthWrite=false;mat.polygonOffset=true;mat.polygonOffsetFactor=-1;mat.polygonOffsetUnits=-1;mat.toneMapped=false;mat.opacity=0;
+  obj.renderOrder=1+["bio","spot1","spot2","tendril","heart"].indexOf(key);
+  if(!result.has(key))result.set(key,new Set());result.get(key).add(mat);
+ }});
+ return result;
+}
+function applyWardenLayers(layers,lights){for(const [key,mats] of layers)for(const mat of mats){mat.opacity=lights?.[key]??0;mat.visible=mat.opacity>0;}}
 function entityJoints(doc,associations,model){
  const parts=entityPartsFromDoc(doc),indices=new Map(parts.map(p=>[p.index,p.name])),joints=new Map();
  if(!parts.length)return joints;
@@ -138,7 +171,7 @@ async function loadModel(f){
   const box=new T.Box3().setFromObject(loaded.scene);
   if(box.isEmpty())throw Error("モデルのサイズが不正です。");
   const min=box.min.toArray(),max=box.max.toArray();modelFit(min,max);
-  return {T,model:loaded.scene,min,max,dispose,entityJoints:entityJoints(doc,loaded.parser?.associations,loaded.scene)};
+  return {T,model:loaded.scene,min,max,dispose,entityJoints:entityJoints(doc,loaded.parser?.associations,loaded.scene),warden:isWardenParts(entityPartsFromDoc(doc).map(p=>p.name)),wardenLayers:doc.asset?.extras?.tokieEntity==="warden"?wardenLayers(loaded.scene):new Map()};
  }catch(e){dispose();throw e;}
 }
 // Inventory retains the source File, not a live WebGL scene or a rasterized preview.
@@ -405,7 +438,7 @@ function timelineRenderer({host,onChange,onError}){
    try{
     const v=timelinePose(row.pose,width,height,row.rig),lights=row.lights||[];
     const shadow=root.TokieRendererLighting.strongestShadow(row.pbr?(row.pbr.receiveLight?row.exposure||[]:[]):lights);
-    const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadow,width,height]),key=JSON.stringify([v,lights,!!row.hasTimelineLights,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope,row.entityPose??null,row.entityMotion??null]);
+    const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadow,width,height]),key=JSON.stringify([v,lights,!!row.hasTimelineLights,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope,row.entityPose??null,row.entityMotion??null,row.warden??null]);
     if(!renderer){
      scene=root.TokieRendererScene.create(n.loaded.T);
      renderer=root.TokieRendererCore.create(n.loaded.T,invalidateSurface);
@@ -416,7 +449,12 @@ function timelineRenderer({host,onChange,onError}){
     }
     const {pivot}=n;
     pivot.position.set(...v.position);pivot.rotation.set(...v.rotation,"ZYX");pivot.scale.setScalar(v.scale);
-    if(n.loaded.entityJoints?.size){const poseKey=JSON.stringify([row.entityPose??[],row.entityMotion??[]]);if(n.entityPoseKey!==poseKey){if(row.entityMotion?.length)applyEntityPose(n.loaded.entityJoints,row.entityPose,n.loaded.T,row.entityMotion);else applyEntityPose(n.loaded.entityJoints,row.entityPose,n.loaded.T);n.entityPoseKey=poseKey;}}
+    if(n.loaded.entityJoints?.size){
+ const w=n.loaded.warden?row.warden:null,animation=w?combineWardenMotion(w.motion,row.entityMotion):row.entityMotion;
+ const poseKey=JSON.stringify([row.entityPose??[],animation??[]]);
+ if(n.entityPoseKey!==poseKey){applyEntityPose(n.loaded.entityJoints,row.entityPose,n.loaded.T,animation??[]);n.entityPoseKey=poseKey;}
+ if(n.loaded.wardenLayers?.size)applyWardenLayers(n.loaded.wardenLayers,w?.lights);
+}
     if(n.loaded.emitter){
      const e=row.emitter,sourceOpacity=e.opacity||0;
      const beam=e.beam||{},sourceVisible=!!e.visible&&beam.cameraFacing!==false;
@@ -527,5 +565,5 @@ function timelineRenderer({host,onChange,onError}){
  }
  return {draw,clear,settle};
 }
-const api={validate,entityParts,normalizeEntityPose,normalizeEntityMotion,newEntityMotion,motionTime,sampleEntityMotion,editEntityMotion,entityMotionForParts,entityJoints,applyEntityPose,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,canvasPlaneReady,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={validate,entityParts,normalizeEntityPose,isWardenParts,normalizeWarden,wardenFrame,combineWardenMotion,applyWardenLayers,normalizeEntityMotion,newEntityMotion,motionTime,sampleEntityMotion,editEntityMotion,entityMotionForParts,entityJoints,applyEntityPose,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,canvasPlaneReady,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);
