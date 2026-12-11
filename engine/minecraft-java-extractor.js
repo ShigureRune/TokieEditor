@@ -1,7 +1,7 @@
 /* Static reader of a restricted Minecraft Java model/animation builder grammar.
  * No JVM, class loading, reflection, or execution. Reject unsupported instructions.
  * Named model and animation definitions. No game assets or motion constants are bundled. */
-const TokieMinecraftJava=(()=>{
+let TokieMinecraftJava=(()=>{
 "use strict";
 const bad=()=>{throw Error("未対応のJavaモデル/アニメーション定義です（命令形式を確認）。");};
 function classMethod(bytes,name){

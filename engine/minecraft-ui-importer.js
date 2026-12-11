@@ -1,5 +1,5 @@
 /* Local, bounded ZIP reader. Never executes JAR code or extracts to disk. */
-const TokieMinecraftUI=(()=>{
+let TokieMinecraftUI=(()=>{
 "use strict";
 const MAX_ARCHIVE=128*1024*1024,MAX_PNG=8*1024*1024,MAX_AUDIO=64*1024*1024,MAX_INDEX=16*1024*1024;
 const pngPath=/^assets\/[a-z0-9_.-]+\/textures\/gui\/(?:[a-z0-9_.-]+\/)*[a-z0-9_.-]+\.png$/;

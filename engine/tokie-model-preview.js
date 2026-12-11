@@ -31,7 +31,8 @@ function entityPartsFromDoc(j){
  return parts;
 }
 function entityParts(buffer){return entityPartsFromDoc(validate(buffer)).map(p=>p.name);}
-function normalizeEntityPose(value){
+function normalizeEntityPose(...args){const external=globalThis.TokieMinecraftRenderHooks?.entity?.normalizeEntityPose;return (external||fallback_normalizeEntityPose)(...args);}
+function fallback_normalizeEntityPose(value){
  if(!Array.isArray(value)||value.length>64)throw Error("部位ポーズは最大64部位です。");
  const names=new Set();
  return value.map(p=>{
@@ -41,7 +42,8 @@ function normalizeEntityPose(value){
 }
 // Local joint animation interchange. Times are seconds; angles are degrees;
 // translations use model-local pixel units. No script evaluation.
-function normalizeEntityMotion(raw){
+function normalizeEntityMotion(...args){const external=globalThis.TokieMinecraftRenderHooks?.entity?.normalizeEntityMotion;return (external||fallback_normalizeEntityMotion)(...args);}
+function fallback_normalizeEntityMotion(raw){
  const obj=(v,keys)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).every(k=>keys.includes(k));
  const num=(v,lo,hi)=>Number.isFinite(v)&&v>=lo&&v<=hi;
  const vec=(v,limit)=>Array.isArray(v)&&v.length===3&&v.every(n=>num(n,-limit,limit));
@@ -58,10 +60,13 @@ function normalizeEntityMotion(raw){
  });
  return {schema:raw.schema,name:raw.name,source:raw.source,duration:raw.duration,speed:raw.speed,loop:raw.loop,...(raw.order?{order:raw.order}:{}),tracks};
 }
-function newEntityMotion(duration=1){return normalizeEntityMotion({schema:"tokie-entity-animation/1",name:"カスタム",source:"custom",duration,speed:100,loop:true,tracks:[]});}
-function motionTime(m,local){const t=Math.max(0,Number.isFinite(local)?local:0)*m.speed/100;return m.loop?t%m.duration:Math.min(t,m.duration);}
+function newEntityMotion(...args){const external=globalThis.TokieMinecraftRenderHooks?.entity?.newEntityMotion;return (external||fallback_newEntityMotion)(...args);}
+function fallback_newEntityMotion(duration=1){return normalizeEntityMotion({schema:"tokie-entity-animation/1",name:"カスタム",source:"custom",duration,speed:100,loop:true,tracks:[]});}
+function motionTime(...args){const external=globalThis.TokieMinecraftRenderHooks?.entity?.motionTime;return (external||fallback_motionTime)(...args);}
+function fallback_motionTime(m,local){const t=Math.max(0,Number.isFinite(local)?local:0)*m.speed/100;return m.loop?t%m.duration:Math.min(t,m.duration);}
 const motionCache=new WeakMap();
-function sampleEntityMotion(raw,local){
+function sampleEntityMotion(...args){const external=globalThis.TokieMinecraftRenderHooks?.entity?.sampleEntityMotion;return (external||fallback_sampleEntityMotion)(...args);}
+function fallback_sampleEntityMotion(raw,local){
  if(!raw)return [];
  let m=motionCache.get(raw);if(!m){m=normalizeEntityMotion(raw);motionCache.set(raw,m);}
  const t=motionTime(m,local),mix=(a,b,f)=>a.map((v,i)=>v+(b[i]-v)*f);
@@ -74,22 +79,26 @@ function sampleEntityMotion(raw,local){
   return {part:track.part,rotation:mix(a.rotation,b.rotation,f),translation:mix(a.translation,b.translation,f),...(a.scale||b.scale?{scale:mix(a.scale??[1,1,1],b.scale??[1,1,1],f)}:{}),...(m.order?{order:m.order}:{})};
  });
 }
-function editEntityMotion(raw,part,key,remove=false){
+function editEntityMotion(...args){const external=globalThis.TokieMinecraftRenderHooks?.entity?.editEntityMotion;return (external||fallback_editEntityMotion)(...args);}
+function fallback_editEntityMotion(raw,part,key,remove=false){
  const m=normalizeEntityMotion(raw);if(m.source!=="custom")throw Error("カスタムに変換してから編集してください。");
  if(typeof part!=="string"||! /^[a-zA-Z0-9_-]{1,64}$/.test(part)||!Number.isFinite(key.time))throw Error("部位または時刻が不正です。");
  const tracks=m.tracks.filter(t=>t.part!==part),previous=m.tracks.find(t=>t.part===part),keys=(previous?.keys??[]).filter(k=>Math.abs(k.time-key.time)>1e-7);
  if(!remove)keys.push(key);keys.sort((a,b)=>a.time-b.time);if(keys.length)tracks.push({part,keys});
  return normalizeEntityMotion({...m,tracks});
 }
-function entityMotionForParts(raw,parts){
+function entityMotionForParts(...args){const external=globalThis.TokieMinecraftRenderHooks?.entity?.entityMotionForParts;return (external||fallback_entityMotionForParts)(...args);}
+function fallback_entityMotionForParts(raw,parts){
  const m=normalizeEntityMotion(raw),names=new Set(parts);
  if(m.tracks.some(t=>!names.has(t.part)))throw Error("選択モデルにない部位が含まれています。");
  return m;
 }
 // Independent timeline approximation of Warden render state.
 const wardenNames=["bone","body","head","right_arm","left_arm","right_leg","left_leg","right_tendril","left_tendril","right_ribcage","left_ribcage"];
-function isWardenParts(parts){return Array.isArray(parts)&&wardenNames.every(p=>parts.includes(p));}
-function normalizeWarden(v){
+function isWardenParts(...args){const external=globalThis.TokieMinecraftRenderHooks?.entity?.isWardenParts;return (external||fallback_isWardenParts)(...args);}
+function fallback_isWardenParts(parts){return Array.isArray(parts)&&wardenNames.every(p=>parts.includes(p));}
+function normalizeWarden(...args){const external=globalThis.TokieMinecraftRenderHooks?.entity?.normalizeWarden;return (external||fallback_normalizeWarden)(...args);}
+function fallback_normalizeWarden(v){
  const defaults={idle:true,walk:0,pace:1,yaw:0,pitch:0,tendril:0,anger:0,glow:true};
  if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).some(k=>!Object.hasOwn(defaults,k)))throw Error("ウォーデン動作設定が不正です。");
  const out={...defaults,...v};
@@ -97,7 +106,8 @@ function normalizeWarden(v){
  for(const [k,lo,hi] of [["walk",0,1],["pace",0,4],["yaw",-180,180],["pitch",-90,90],["tendril",0,1],["anger",0,1]])if(!Number.isFinite(out[k])||out[k]<lo||out[k]>hi)throw Error("設定範囲外: "+k);
  return out;
 }
-function wardenFrame(raw,seconds){
+function wardenFrame(...args){const external=globalThis.TokieMinecraftRenderHooks?.entity?.wardenFrame;return (external||fallback_wardenFrame)(...args);}
+function fallback_wardenFrame(raw,seconds){
  const v=normalizeWarden(raw),ticks=Math.max(0,Number.isFinite(seconds)?seconds:0)*20;
  const phase=ticks*v.pace*v.walk*.8662,amp=Math.min(.5,3*v.walk),lean=Math.min(.35,amp),cos=Math.cos(phase),sin=Math.sin(phase);
  const idle=v.idle?1:0,ic=Math.cos(ticks*.1)*idle,is=Math.sin(ticks*.1)*idle,deg=180/Math.PI;
@@ -107,8 +117,10 @@ function wardenFrame(raw,seconds){
  const period=40-Math.floor(30*v.anger),heart=Math.max(0,1-(ticks%period)/10),spot=Math.cos(ticks*.045)*.25;
  return {motion,lights:{bio:v.glow?1:0,spot1:v.glow?Math.max(0,spot):0,spot2:v.glow?Math.max(0,-spot):0,tendril:v.glow?v.tendril:0,heart:v.glow?heart:0}};
 }
-function combineWardenMotion(dynamic,fixed){const names=new Set((fixed??[]).map(p=>p.part));return [...dynamic.filter(p=>!names.has(p.part)),...(fixed??[])];}
-function wardenLayers(model){
+function combineWardenMotion(...args){const external=globalThis.TokieMinecraftRenderHooks?.entity?.combineWardenMotion;return (external||fallback_combineWardenMotion)(...args);}
+function fallback_combineWardenMotion(dynamic,fixed){const names=new Set((fixed??[]).map(p=>p.part));return [...dynamic.filter(p=>!names.has(p.part)),...(fixed??[])];}
+function wardenLayers(...args){const external=globalThis.TokieMinecraftRenderHooks?.entity?.wardenLayers;return (external||fallback_wardenLayers)(...args);}
+function fallback_wardenLayers(model){
  const result=new Map();
  model.traverse(obj=>{if(!obj.isMesh)return;for(const mat of (Array.isArray(obj.material)?obj.material:[obj.material])){
   const key=/^tokie_warden_(bio|spot1|spot2|tendril|heart)$/.exec(mat?.name??"")?.[1];if(!key)continue;
@@ -118,7 +130,8 @@ function wardenLayers(model){
  }});
  return result;
 }
-function applyWardenLayers(layers,lights){for(const [key,mats] of layers)for(const mat of mats){mat.opacity=lights?.[key]??0;mat.visible=mat.opacity>0;}}
+function applyWardenLayers(...args){const external=globalThis.TokieMinecraftRenderHooks?.entity?.applyWardenLayers;return (external||fallback_applyWardenLayers)(...args);}
+function fallback_applyWardenLayers(layers,lights){for(const [key,mats] of layers)for(const mat of mats){mat.opacity=lights?.[key]??0;mat.visible=mat.opacity>0;}}
 function entityJoints(doc,associations,model){
  const parts=entityPartsFromDoc(doc),indices=new Map(parts.map(p=>[p.index,p.name])),joints=new Map();
  if(!parts.length)return joints;
@@ -128,7 +141,8 @@ function entityJoints(doc,associations,model){
  });
  return joints;
 }
-function applyEntityPose(joints,value,T,motion=[]){
+function applyEntityPose(...args){const external=globalThis.TokieMinecraftRenderHooks?.entity?.applyEntityPose;return (external||fallback_applyEntityPose)(...args);}
+function fallback_applyEntityPose(joints,value,T,motion=[]){
  if(!joints?.size)return;
  const angles=new Map(normalizeEntityPose(value??[]).map(p=>[p.part,p.rotation])),animated=new Map(motion.map(p=>[p.part,p]));
  const euler=new T.Euler(0,0,0,"XYZ"),delta=new T.Quaternion();

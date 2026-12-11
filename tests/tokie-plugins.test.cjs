@@ -77,5 +77,5 @@ test("newer built-in manifest must not masquerade as newer engine",()=>{
  assert.throws(()=>plugins.checkBuiltinVersion({...builtin,version:"999.0.0"},builtin),/外部JS/);
  const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
  assert.ok(html.includes('d.addEventListener("dragover"'));assert.ok(html.includes('d.addEventListener("drop"'));assert.ok(html.includes('application/zip"><span>'));
- assert.ok(html.includes("const builtin="+JSON.stringify(builtin)));assert.ok(html.includes("TokiePlugins.checkBuiltinVersion(TokiePlugins.parse(draft.value,TokieCommands),builtin)"));
+ assert.ok(html.includes("const builtin=TokieMinecraftHost.manifest()"));assert.ok(html.includes("TokiePlugins.checkBuiltinVersion(TokiePlugins.parse(draft.value,TokieCommands),builtin)"));
 });

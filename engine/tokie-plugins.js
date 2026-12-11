@@ -43,7 +43,7 @@ function builtinEnabled(storage,api,id,minimum="0.0.0"){
 /* ZIP import reads only a bounded root manifest. Packaged scripts are never loaded. */
 const maxZip=4*1024*1024,maxManifestBytes=maxSource*4,maxEntries=256;
 function zipCRC(bytes){let c=0xffffffff;for(const b of bytes){c^=b;for(let j=0;j<8;j++)c=(c>>>1)^((c&1)?0xedb88320:0);}return(c^0xffffffff)>>>0;}
-async function zipManifest(buffer){
+async function zipManifest(buffer,wanted=["manifest.json","plugin.json"]){
  const v=new DataView(buffer),n=v.byteLength,fail=()=>{throw Error("ZIPの形式が不正、または未対応です。");};
  if(n<22||n>maxZip)fail();
  const u16=p=>v.getUint16(p,true),u32=p=>v.getUint32(p,true),bytes=(p,len)=>new Uint8Array(buffer,p,len),decoder=new TextDecoder("utf-8",{fatal:true});
@@ -56,7 +56,7 @@ async function zipManifest(buffer){
   const flags=u16(p+8),method=u16(p+10),crc=u32(p+16),packed=u32(p+20),length=u32(p+24),nl=u16(p+28),xl=u16(p+30),cl=u16(p+32),offset=u32(p+42),next=p+46+nl+xl+cl;
   if(next>end||u16(p+34)||!nl)fail();
   const name=decoder.decode(bytes(p+46,nl));p=next;
-  if(name!=="manifest.json"&&name!=="plugin.json")continue;
+  if(!wanted.includes(name))continue;
   if(found||flags&~0x080e||![0,8].includes(method)||!length||length>maxManifestBytes||packed>maxZip||offset+30>start||u32(offset)!==0x04034b50)fail();
   const ln=u16(offset+26),lx=u16(offset+28),data=offset+30+ln+lx;
   if(data+packed>start||u16(offset+6)!==flags||u16(offset+8)!==method||decoder.decode(bytes(offset+30,ln))!==name)fail();
@@ -95,6 +95,6 @@ const examples=()=>[
  {schema,id:"center-image",name:"中央配置",version:"1.0.0",description:"選択アイテムのX・Yを0に変更",commands:["/set @s x 0","/set @s y 0"]},
  {schema,id:"caption-size",name:"字幕サイズ56",version:"1.0.0",description:"選択字幕の文字サイズを56に変更",commands:["/set @s fontSize 56"]}
 ];
-return Object.freeze({schema,storageKey,parse,normalize,decode,registry,builtinEnabled,examples,readFile,checkBuiltinVersion});
+return Object.freeze({schema,storageKey,parse,normalize,decode,registry,builtinEnabled,examples,readFile,checkBuiltinVersion,zipManifest});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokiePlugins;
