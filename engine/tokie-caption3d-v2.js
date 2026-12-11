@@ -578,6 +578,41 @@ function createDecorations(T,regions,spec,model,patternFactory){
  assignUV(T,model.geometry,bounds);setDepth(model.geometry.userData.extrusionDepth);
  return {update,updateTime,plane,applyGeometry(g){assignUV(T,g,bounds);setDepth(g.userData.extrusionDepth);},dispose(){if(disposed)return;disposed=true;model.remove(plane);plane.geometry.dispose();effectMaterial.dispose();for(const t of [faceMap,normalMap,roughMap,overlayMap])t.dispose();for(const c of canvases)c.width=c.height=1;}};
 }
+// Validate the projected solid against the source font raster.
+function maskBits(rgba){
+ const bits=new Uint8Array(Math.ceil(rgba.length/32));
+ for(let i=0;i<rgba.length/4;i++)if(rgba[i*4+3]>=128)bits[i>>3]|=1<<(i&7);
+ return bits;
+}
+function maskAgreement(bits,rgba){
+ let intersection=0,union=0;
+ for(let i=0;i<rgba.length/4;i++){
+  const a=!!(bits[i>>3]&(1<<(i&7))),b=rgba[i*4+3]>=128;
+  if(a&&b)intersection++;if(a||b)union++;
+ }
+ return union?intersection/union:0;
+}
+function projectedAgreement(g,reference){
+ const p=g.attributes.position;
+ if(!p||p.count%3!==0||p.count>1800000)throw Error("3D字幕V2: 輪郭検証の頂点上限");
+ const canvas=document.createElement("canvas");canvas.width=reference.width;canvas.height=reference.height;
+ try{
+  const ctx=canvas.getContext("2d",{willReadFrequently:true});
+  if(!ctx)throw Error("3D字幕V2: 輪郭検証Canvasを作成できません");
+  const {scale,offsetX,offsetY,width,height}=reference;
+  ctx.setTransform(scale,0,0,-scale,width/2-offsetX*scale,height/2+offsetY*scale);
+  ctx.beginPath();
+  for(let i=0;i<p.count;i+=3){
+   const a={x:p.getX(i),y:p.getY(i)},b={x:p.getX(i+1),y:p.getY(i+1)},c={x:p.getX(i+2),y:p.getY(i+2)};
+   const orientation=cross(a,b,c);if(Math.abs(orientation)<1e-10)continue;
+   // Common winding makes the nonzero fill the union of projected triangles.
+   const [u,v]=orientation>0?[b,c]:[c,b];
+   ctx.moveTo(a.x,a.y);ctx.lineTo(u.x,u.y);ctx.lineTo(v.x,v.y);ctx.closePath();
+  }
+  ctx.fillStyle="#fff";ctx.fill("nonzero");
+  return maskAgreement(reference.bits,ctx.getImageData(0,0,width,height).data);
+ }finally{canvas.width=canvas.height=1;}
+}
 async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFactory=null){
  const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d",{willReadFrequently:true});
  if(!ctx)throw Error("3D字幕V2: Canvasを作成できません");
@@ -586,24 +621,32 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
  const s=Math.min(canvas.width/layout.width,canvas.height/layout.height),anchor=spec.anchor||[50,50],offsetX=(.5-anchor[0]/100)*layout.width,offsetY=(anchor[1]/100-.5)*layout.height;
  ctx.setTransform(s,0,0,s,(canvas.width-layout.width*s)/2,(canvas.height-layout.height*s)/2);
  ctx.font=spec.font;ctx.textAlign="center";ctx.textBaseline="alphabetic";ctx.fillStyle="#fff";ctx.fillText(spec.text,layout.x,layout.y);
- let regions=null,source="",geometry=null;
+ let regions=null,source="",geometry=null,reference=null;const attempts=[];
  const key=o=>JSON.stringify([o.extrusionDepth,!!o.bevelEnabled,o.bevelSize,o.bevelThickness,o.bevelSegments]);
- const make=o=>{const g=solidGeometry(T,regions,o.extrusionDepth,o);g.userData.outlineSource=source;return g;};
+ const make=o=>{
+  const g=solidGeometry(T,regions,o.extrusionDepth,o);
+  try{
+   const iou=projectedAgreement(g,reference);
+   if(iou<.92)throw Error("3D字幕V2: 元文字とメッシュの輪郭不一致 "+iou.toFixed(3));
+   g.userData.outlineSource=source;g.userData.outlineIoU=iou;g.userData.outlineAttempts=attempts.slice();return g;
+  }catch(error){g.dispose();throw error;}
+ };
  let geometryKey=key(options),lastError=null;
  try{
   // Raster interpolation can produce coincident threshold vertices or tiny
   // self-intersections after simplification. Retry at half-integer thresholds
   // and finally a binary mask with essentially unsimplified boundary geometry.
   const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
+  reference={bits:maskBits(pixels),width:canvas.width,height:canvas.height,scale:s,offsetX,offsetY};
   const raster=(threshold,tolerance,binary=false,simplify=false)=>{
    let data=pixels;
    if(binary){data=new Uint8Array(canvas.width*canvas.height);for(let i=0;i<data.length;i++)data[i]=pixels[i*4+3]>=threshold?255:0;threshold=127.5;}
    const loops=contours.traceAlpha(data,canvas.width,canvas.height,{threshold,tolerance,minArea:.5});
-   return regionsFromMask(contours,simplify?simplifyRasterLoops(contours,loops):loops,canvas.width,canvas.height,s,offsetX,offsetY);
+   return regionsFromMask(contours,simplify?simplifyRasterLoops(contours,loops):loops,canvas.width,canvas.height,s,offsetX+.5/s,offsetY-.5/s);
   };
-  const candidates=[["truetype",()=>vectorRegions(T,spec,layout,contours,offsetX,offsetY)],["canvas-simplified",()=>raster(96.5,.25,false,true)],["canvas",()=>raster(96.5,.25)],["canvas-simplified",()=>raster(127.5,.05,false,true)],["canvas",()=>raster(127.5,.05)],["canvas-binary",()=>raster(128,.001,true,true)],["canvas-binary",()=>raster(128,.001,true)],["canvas-binary",()=>raster(96,.001,true)]];
+  const candidates=[["truetype",()=>vectorRegions(T,spec,layout,contours,offsetX,offsetY)],["canvas-raw-rdp",()=>raster(127.5,0,false,true)],["canvas-simplified",()=>raster(96.5,.25,false,true)],["canvas",()=>raster(96.5,.25)],["canvas-simplified",()=>raster(127.5,.05,false,true)],["canvas",()=>raster(127.5,.05)],["canvas-binary",()=>raster(128,.001,true,true)],["canvas-binary",()=>raster(128,.001,true)],["canvas-binary",()=>raster(96,.001,true)],["canvas-raw",()=>raster(127.5,0)]];
   for(const [kind,extract] of candidates){
-   try{const candidate=extract();if(!candidate?.length)continue;regions=candidate;source=kind;geometry=make(options);break;}catch(error){lastError=error;}
+   try{const candidate=extract();if(!candidate?.length)continue;regions=candidate;source=kind;geometry=make(options);break;}catch(error){lastError=error;attempts.push({source:kind,reason:String(error.message||error).slice(0,160)});}
   }
   if(!geometry)throw lastError||Error("3D字幕V2: 有効な輪郭がありません");
  }finally{canvas.width=canvas.height=1;}
@@ -615,6 +658,6 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
   dispose(){decorations?.dispose();model.geometry.dispose();surface.dispose();}
  };
 }
-const api=Object.freeze({solidGeometry,regionsFromMask,simplifyRasterRing,load,parseTrueType,flattenQuadraticRing,registerFont,unregisterFont,vectorRegions,smoothNormals,createMaterials,outlineBounds,assignUV});
+const api=Object.freeze({solidGeometry,regionsFromMask,simplifyRasterRing,maskBits,maskAgreement,load,parseTrueType,flattenQuadraticRing,registerFont,unregisterFont,vectorRegions,smoothNormals,createMaterials,outlineBounds,assignUV});
 if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCaption3DV2=api;
 })(globalThis);
