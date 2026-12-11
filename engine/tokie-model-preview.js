@@ -39,22 +39,71 @@ function normalizeEntityPose(value){
   names.add(p.part);return {part:p.part,rotation:[...p.rotation]};
  }).sort((a,b)=>a.part.localeCompare(b.part,"en"));
 }
+// Local joint animation interchange. Times are seconds; angles are degrees;
+// translations use model-local pixel units. No script evaluation.
+function normalizeEntityMotion(raw){
+ const obj=(v,keys)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).every(k=>keys.includes(k));
+ const num=(v,lo,hi)=>Number.isFinite(v)&&v>=lo&&v<=hi;
+ const vec=(v,limit)=>Array.isArray(v)&&v.length===3&&v.every(n=>num(n,-limit,limit));
+ if(!obj(raw,["schema","name","source","duration","speed","loop","tracks"])||raw.schema!=="tokie-entity-animation/1"||typeof raw.name!=="string"||!raw.name.trim()||raw.name.length>100||!["custom","archive"].includes(raw.source)||!num(raw.duration,.01,3600)||!num(raw.speed,0,300)||typeof raw.loop!=="boolean"||!Array.isArray(raw.tracks)||raw.tracks.length>64)throw Error("エンティティアニメーションの定義が不正です。");
+ const parts=new Set();let total=0;
+ const tracks=raw.tracks.map(track=>{
+  if(!obj(track,["part","keys"])||typeof track.part!=="string"||! /^[a-zA-Z0-9_-]{1,64}$/.test(track.part)||parts.has(track.part)||!Array.isArray(track.keys)||!track.keys.length||track.keys.length>128)throw Error("部位トラックが不正です。");
+  parts.add(track.part);let last=-1;
+  const keys=track.keys.map(k=>{
+   if(!obj(k,["time","rotation","translation","easing"])||++total>512||!num(k.time,0,raw.duration)||k.time<=last||!vec(k.rotation,180)||!vec(k.translation,256)||!["linear","smooth","hold"].includes(k.easing))throw Error("キーフレームが不正です（時刻の重複・上限・回転・移動量を確認）。");
+   last=k.time;return {time:k.time,rotation:[...k.rotation],translation:[...k.translation],easing:k.easing};
+  });
+  return {part:track.part,keys};
+ });
+ return {schema:raw.schema,name:raw.name,source:raw.source,duration:raw.duration,speed:raw.speed,loop:raw.loop,tracks};
+}
+function newEntityMotion(duration=1){return normalizeEntityMotion({schema:"tokie-entity-animation/1",name:"カスタム",source:"custom",duration,speed:100,loop:true,tracks:[]});}
+function motionTime(m,local){const t=Math.max(0,Number.isFinite(local)?local:0)*m.speed/100;return m.loop?t%m.duration:Math.min(t,m.duration);}
+const motionCache=new WeakMap();
+function sampleEntityMotion(raw,local){
+ if(!raw)return [];
+ let m=motionCache.get(raw);if(!m){m=normalizeEntityMotion(raw);motionCache.set(raw,m);}
+ const t=motionTime(m,local),mix=(a,b,f)=>a.map((v,i)=>v+(b[i]-v)*f);
+ return m.tracks.map(track=>{
+  const keys=track.keys;let a=keys[0],b=a;
+  if(t>=keys.at(-1).time)a=b=keys.at(-1);
+  else if(t>a.time){let i=1;while(keys[i].time<t)i++;a=keys[i-1];b=keys[i];}
+  let f=a===b?0:(t-a.time)/(b.time-a.time);
+  if(a.easing==="hold"&&f<1)f=0;else if(a.easing==="smooth")f=f*f*(3-2*f);
+  return {part:track.part,rotation:mix(a.rotation,b.rotation,f),translation:mix(a.translation,b.translation,f)};
+ });
+}
+function editEntityMotion(raw,part,key,remove=false){
+ const m=normalizeEntityMotion(raw);if(m.source!=="custom")throw Error("カスタムに変換してから編集してください。");
+ if(typeof part!=="string"||! /^[a-zA-Z0-9_-]{1,64}$/.test(part)||!Number.isFinite(key.time))throw Error("部位または時刻が不正です。");
+ const tracks=m.tracks.filter(t=>t.part!==part),previous=m.tracks.find(t=>t.part===part),keys=(previous?.keys??[]).filter(k=>Math.abs(k.time-key.time)>1e-7);
+ if(!remove)keys.push(key);keys.sort((a,b)=>a.time-b.time);if(keys.length)tracks.push({part,keys});
+ return normalizeEntityMotion({...m,tracks});
+}
+function entityMotionForParts(raw,parts){
+ const m=normalizeEntityMotion(raw),names=new Set(parts);
+ if(m.tracks.some(t=>!names.has(t.part)))throw Error("選択モデルにない部位が含まれています。");
+ return m;
+}
 function entityJoints(doc,associations,model){
  const parts=entityPartsFromDoc(doc),indices=new Map(parts.map(p=>[p.index,p.name])),joints=new Map();
  if(!parts.length)return joints;
  model.traverse(obj=>{
   const name=indices.get(associations?.get(obj)?.nodes);
-  if(name!==undefined&&!joints.has(name))joints.set(name,{object:obj,rest:obj.quaternion.clone()});
+  if(name!==undefined&&!joints.has(name))joints.set(name,{object:obj,rest:obj.quaternion.clone(),restPosition:obj.position?.clone?.()});
  });
  return joints;
 }
-function applyEntityPose(joints,value,T){
+function applyEntityPose(joints,value,T,motion=[]){
  if(!joints?.size)return;
- const angles=new Map(normalizeEntityPose(value??[]).map(p=>[p.part,p.rotation]));
+ const angles=new Map(normalizeEntityPose(value??[]).map(p=>[p.part,p.rotation])),animated=new Map(motion.map(p=>[p.part,p]));
  const euler=new T.Euler(0,0,0,"XYZ"),delta=new T.Quaternion();
- for(const [name,{object,rest}] of joints){
+ for(const [name,{object,rest,restPosition}] of joints){
   object.quaternion.copy(rest);
-  const r=angles.get(name);if(r){euler.set(...r.map(v=>v*Math.PI/180),"XYZ");object.quaternion.multiply(delta.setFromEuler(euler));}
+  const frame=animated.get(name);
+  if(restPosition){object.position.copy(restPosition);if(frame){const [x,y,z]=frame.translation;object.position.x+=x;object.position.y+=y;object.position.z+=z;}}
+  const r=frame?.rotation??angles.get(name);if(r){euler.set(...r.map(v=>v*Math.PI/180),"XYZ");object.quaternion.multiply(delta.setFromEuler(euler));}
  }
 }
 function disposeModels(objects){
@@ -356,7 +405,7 @@ function timelineRenderer({host,onChange,onError}){
    try{
     const v=timelinePose(row.pose,width,height,row.rig),lights=row.lights||[];
     const shadow=root.TokieRendererLighting.strongestShadow(row.pbr?(row.pbr.receiveLight?row.exposure||[]:[]):lights);
-    const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadow,width,height]),key=JSON.stringify([v,lights,!!row.hasTimelineLights,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope,row.entityPose??null]);
+    const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadow,width,height]),key=JSON.stringify([v,lights,!!row.hasTimelineLights,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope,row.entityPose??null,row.entityMotion??null]);
     if(!renderer){
      scene=root.TokieRendererScene.create(n.loaded.T);
      renderer=root.TokieRendererCore.create(n.loaded.T,invalidateSurface);
@@ -367,7 +416,7 @@ function timelineRenderer({host,onChange,onError}){
     }
     const {pivot}=n;
     pivot.position.set(...v.position);pivot.rotation.set(...v.rotation,"ZYX");pivot.scale.setScalar(v.scale);
-    if(n.loaded.entityJoints?.size){const poseKey=JSON.stringify(row.entityPose??[]);if(n.entityPoseKey!==poseKey){applyEntityPose(n.loaded.entityJoints,row.entityPose,n.loaded.T);n.entityPoseKey=poseKey;}}
+    if(n.loaded.entityJoints?.size){const poseKey=JSON.stringify([row.entityPose??[],row.entityMotion??[]]);if(n.entityPoseKey!==poseKey){if(row.entityMotion?.length)applyEntityPose(n.loaded.entityJoints,row.entityPose,n.loaded.T,row.entityMotion);else applyEntityPose(n.loaded.entityJoints,row.entityPose,n.loaded.T);n.entityPoseKey=poseKey;}}
     if(n.loaded.emitter){
      const e=row.emitter,sourceOpacity=e.opacity||0;
      const beam=e.beam||{},sourceVisible=!!e.visible&&beam.cameraFacing!==false;
@@ -478,5 +527,5 @@ function timelineRenderer({host,onChange,onError}){
  }
  return {draw,clear,settle};
 }
-const api={validate,entityParts,normalizeEntityPose,entityJoints,applyEntityPose,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,canvasPlaneReady,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={validate,entityParts,normalizeEntityPose,normalizeEntityMotion,newEntityMotion,motionTime,sampleEntityMotion,editEntityMotion,entityMotionForParts,entityJoints,applyEntityPose,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,canvasPlaneReady,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);

@@ -327,14 +327,14 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/portraits.js?rev=0.35.0"></script>
 <script src="engine/tokie-commands.js?rev=0.35.0"></script>
 <script src="engine/tokie-plugins.js?rev=0.35.0-mc3"></script>
-<script src="engine/minecraft-ui-importer.js?rev=10"></script>
+<script src="engine/minecraft-ui-importer.js?rev=12"></script>
 <script src="engine/tokie-minecraft-glint.js?rev=2"></script>
 <script src="engine/tokie-spatial.js?rev=0.35.0"></script>
 <script type="importmap">{"imports":{"three":"./engine/vendor/three-r170/build/three.module.min.js?rev=0.34.8","three/addons/":"./engine/vendor/three-r170/examples/jsm/"}}</script>
 <script src="engine/renderer/core.js?rev=shadow1"></script>
 <script src="engine/renderer/scene.js?rev=shadow1"></script>
 <script src="engine/renderer/lighting.js?rev=shadow1"></script>
-<script src="engine/tokie-model-preview.js?rev=mc-entity-pose11"></script>
+<script src="engine/tokie-model-preview.js?rev=mc-entity-motion12"></script>
 <script src="engine/tokie-modeling.js?rev=0.35.0-timeline-glb"></script>
 <script src="engine/tokie-camera.js?rev=0.35.0"></script>
 <script src="engine/tokie-lights.js"></script>
@@ -796,7 +796,7 @@ function entityPoseFill(){
 }
 function entityPoseRefresh(c){
  const token=++entityPoseToken,file=assets.get(c?.asset)?.file,previous=c===entityPoseClip&&file===entityPoseFile?by("mcPosePart").value:"";
- entityPosePanel.hidden=true;entityPoseClip=null;entityPoseFile=null;entityPoseParts=[];
+ entityPosePanel.hidden=true;entityMotionPanel.hidden=true;entityPoseClip=null;entityPoseFile=null;entityPoseParts=[];
  if(!file||!entityPoseEligible(c))return;
  // Cache only the source's validated joint names; pose belongs to the clip.
  entityPoseNames(file).then(parts=>{
@@ -804,7 +804,7 @@ function entityPoseRefresh(c){
   entityPoseClip=c;entityPoseFile=file;entityPoseParts=parts;
   const select=by("mcPosePart");select.replaceChildren(...parts.map(name=>new Option(({head:"頭",body:"胴体",right_arm:"右腕",left_arm:"左腕",right_leg:"右足",left_leg:"左足"})[name]||name,name)));
   if(parts.includes(previous))select.value=previous;
-  entityPoseFill();by("mcPoseStatus").textContent="部位ローカル回転・静止ポーズ（元モデルは変更しません）";entityPosePanel.hidden=false;
+  entityPoseFill();by("mcPoseStatus").textContent="部位ローカル回転・静止ポーズ（元モデルは変更しません）";entityPosePanel.hidden=false;entityMotionRefresh(c);
  }).catch(()=>{});
 }
 function entityPoseCommit(mode){
@@ -822,6 +822,61 @@ function entityPoseCommit(mode){
  }catch(e){by("mcPoseStatus").textContent=e.message;}
 }
 by("mcPosePart").onchange=entityPoseFill;by("mcPoseApply").onclick=()=>entityPoseCommit("apply");by("mcPoseReset").onclick=()=>entityPoseCommit("part");by("mcPoseResetAll").onclick=()=>entityPoseCommit("all");
+const entityMotionPanel=document.createElement("fieldset");entityMotionPanel.className="ipAxisGroup ipWide";entityMotionPanel.hidden=true;
+entityMotionPanel.innerHTML='<legend>エンティティアニメーション</legend><div class="ipGrid"><p class="ipHint ipWide" id="mcMotionMode"></p><button type="button" id="mcMotionNew">自作を開始</button><button type="button" id="mcMotionConvert">自作へ変換</button><label class="ipField ipWide">JAR / ZIPからモーションJSONを読み込む<input type="file" accept=".jar,.zip" id="mcMotionArchive"></label><label class="ipField ipWide">収録モーション<select id="mcMotionArchiveEntry"></select></label><button type="button" class="ipWide" id="mcMotionImport">選択モーションを読み込む</button><label class="ipField ipWide">外部モーションJSON<input type="file" accept=".json" id="mcMotionJSON"></label><label class="ipField ipWide">名前<input id="mcMotionName" maxlength="100" value="カスタム"></label><label class="ipField">長さ 秒<input type="number" id="mcMotionDuration" min=".01" max="3600" step=".01" value="1"></label><label class="ipField">速度 %<input type="number" id="mcMotionSpeed" min="0" max="300" step="1" value="100"></label><label class="ipField ipWide"><input type="checkbox" id="mcMotionLoop" checked>ループ</label><button type="button" class="ipWide" id="mcMotionSettings">再生設定を適用</button><label class="ipField ipWide">部位<select id="mcMotionPart"></select></label><label class="ipField">時刻 秒<input type="number" id="mcMotionTime" min="0" step=".001" value="0"></label><button type="button" id="mcMotionAtHead">再生位置から取得</button><label class="ipField ipWide">登録済みキー<select id="mcMotionKeys"></select></label><label class="ipField">X回転 °<input type="number" id="mcMotionRX" min="-180" max="180" step="1" value="0"></label><label class="ipField">Y回転 °<input type="number" id="mcMotionRY" min="-180" max="180" step="1" value="0"></label><label class="ipField">Z回転 °<input type="number" id="mcMotionRZ" min="-180" max="180" step="1" value="0"></label><label class="ipField">X移動<input type="number" id="mcMotionTX" min="-256" max="256" step=".1" value="0"></label><label class="ipField">Y移動<input type="number" id="mcMotionTY" min="-256" max="256" step=".1" value="0"></label><label class="ipField">Z移動<input type="number" id="mcMotionTZ" min="-256" max="256" step=".1" value="0"></label><label class="ipField ipWide">次のキーまでの補間<select id="mcMotionEase"><option value="linear">直線</option><option value="smooth">滑らか</option><option value="hold">保持</option></select></label><button type="button" id="mcMotionKeyAdd">キー追加・更新</button><button type="button" id="mcMotionKeyDelete">時刻のキー削除</button><button type="button" id="mcMotionExport">JSONを保存</button><button type="button" id="mcMotionClear">モーション解除</button><p id="mcMotionStatus" class="ipHint ipWide" role="status"></p></div>';
+transformGrid.append(entityMotionPanel);
+let entityMotionOwner=null,entityMotionBuffer=null,entityMotionRows=[],entityMotionRead=0;
+const motionFields=["mcMotionRX","mcMotionRY","mcMotionRZ","mcMotionTX","mcMotionTY","mcMotionTZ"];
+function motionMessage(s){by("mcMotionStatus").textContent=s;}
+function activeEntityMotion(c){return c?.workspaceEffects?.minecraftEntityMotion??null;}
+function entityMotionTarget(){const c=find();return c&&c===entityPoseClip&&assets.get(c.asset)?.file===entityPoseFile&&entityPoseEligible(c)&&minecraftFeatureEnabled("entityMotion")?c:null;}
+function entityMotionResetArchive(){entityMotionRead++;entityMotionBuffer=null;entityMotionRows=[];by("mcMotionArchive").value="";by("mcMotionArchiveEntry").replaceChildren();by("mcMotionImport").disabled=true;}
+function entityMotionKeyList(){
+ const m=activeEntityMotion(entityMotionTarget()),part=by("mcMotionPart").value,keys=m?.tracks.find(t=>t.part===part)?.keys??[];
+ const list=by("mcMotionKeys");list.replaceChildren(new Option("キーを選択",""),...keys.map(k=>new Option(k.time.toFixed(3)+" 秒",String(k.time))));list.value="";
+}
+function entityMotionRefresh(c){
+ if(entityMotionOwner!==c){entityMotionOwner=c;entityMotionResetArchive();by("mcMotionJSON").value="";by("mcMotionTime").value="0";for(const id of motionFields)by(id).value="0";}
+ if(!minecraftFeatureEnabled("entityMotion")){entityMotionPanel.hidden=true;entityMotionResetArchive();return;}
+ const m=activeEntityMotion(c),previous=by("mcMotionPart").value,parts=by("mcMotionPart");
+ parts.replaceChildren(...entityPoseParts.map(p=>new Option(p,p)));if(entityPoseParts.includes(previous))parts.value=previous;
+ by("mcMotionMode").textContent=m?(m.source==="archive"?"読み込みモード（自作へ変換で編集）":"自作モード")+" / "+m.tracks.reduce((n,t)=>n+t.keys.length,0)+"キー":"モーションなし・静止ポーズ";
+ by("mcMotionName").value=m?.name??"カスタム";by("mcMotionDuration").value=String(m?.duration??Math.max(.01,Math.min(3600,c.length)));by("mcMotionSpeed").value=String(m?.speed??100);by("mcMotionLoop").checked=m?.loop??true;by("mcMotionTime").max=by("mcMotionDuration").value;
+ by("mcMotionConvert").disabled=m?.source!=="archive";
+ for(const id of ["mcMotionSettings","mcMotionExport","mcMotionClear"])by(id).disabled=!m;
+ for(const id of ["mcMotionKeyAdd","mcMotionKeyDelete",...motionFields,"mcMotionEase"])by(id).disabled=m?.source!=="custom";
+ entityMotionKeyList();entityMotionPanel.hidden=false;
+}
+function motionNumber(id){const v=by(id).value.trim();return v===""?NaN:Number(v);}
+function entityMotionCommit(raw,c=entityMotionTarget()){
+ if(!c||entityMotionTarget()!==c)throw Error("編集中のエンティティが変わりました。");
+ const next=raw===null?null:TokieModelPreview.entityMotionForParts(raw,entityPoseParts),before=beginNormalHistory();
+ stopClock();c.workspaceEffects={...c.workspaceEffects};if(next)c.workspaceEffects.minecraftEntityMotion=next;else delete c.workspaceEffects.minecraftEntityMotion;
+ finishNormalHistory(before,"エンティティアニメーション");if(position<c.start||position>=c.start+c.length)setPosition(c.start);else show();
+ entityMotionRefresh(c);motionMessage("適用しました。");
+}
+function motionAction(fn){return ()=>{try{fn();}catch(e){motionMessage(e.message);}};}
+function currentMotion(){const c=entityMotionTarget(),m=activeEntityMotion(c);if(!m)throw Error("先にモーションを作成してください。");return m;}
+by("mcMotionNew").onclick=motionAction(()=>{const c=entityMotionTarget();if(!c)return;if(activeEntityMotion(c)&&!confirm("現在のモーションを新規モーションに置き換えますか？"))return;entityMotionCommit(TokieModelPreview.newEntityMotion(Math.max(.01,Math.min(3600,c.length))),c);});
+by("mcMotionConvert").onclick=motionAction(()=>entityMotionCommit({...currentMotion(),source:"custom"}));
+by("mcMotionSettings").onclick=motionAction(()=>entityMotionCommit({...currentMotion(),name:by("mcMotionName").value,duration:motionNumber("mcMotionDuration"),speed:motionNumber("mcMotionSpeed"),loop:by("mcMotionLoop").checked}));
+by("mcMotionPart").onchange=entityMotionKeyList;
+by("mcMotionAtHead").onclick=motionAction(()=>{const c=entityMotionTarget(),m=currentMotion();by("mcMotionTime").value=String(Number(TokieModelPreview.motionTime(m,Math.max(0,position-c.start)).toFixed(6)));});
+by("mcMotionKeys").onchange=motionAction(()=>{const s=by("mcMotionKeys").value;if(s==="")return;const k=currentMotion().tracks.find(t=>t.part===by("mcMotionPart").value)?.keys.find(k=>k.time===Number(s));if(!k)return;by("mcMotionTime").value=String(k.time);motionFields.forEach((id,i)=>by(id).value=String([...k.rotation,...k.translation][i]));by("mcMotionEase").value=k.easing;});
+function motionEdit(remove){const m=currentMotion(),part=by("mcMotionPart").value,time=motionNumber("mcMotionTime");if(!Number.isFinite(time)||time<0||time>m.duration)throw Error("キー時刻はモーションの範囲内にしてください。");const values=motionFields.map(motionNumber);entityMotionCommit(TokieModelPreview.editEntityMotion(m,part,{time,rotation:values.slice(0,3),translation:values.slice(3),easing:by("mcMotionEase").value},remove));}
+by("mcMotionKeyAdd").onclick=motionAction(()=>motionEdit(false));by("mcMotionKeyDelete").onclick=motionAction(()=>motionEdit(true));
+by("mcMotionClear").onclick=motionAction(()=>entityMotionCommit(null));
+by("mcMotionExport").onclick=motionAction(()=>{const m=currentMotion(),blob=new Blob([JSON.stringify(m,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="entity-motion.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);});
+by("mcMotionArchive").onchange=async()=>{
+ const c=entityMotionTarget(),f=by("mcMotionArchive").files?.[0],token=++entityMotionRead;entityMotionBuffer=null;entityMotionRows=[];by("mcMotionArchiveEntry").replaceChildren();by("mcMotionImport").disabled=true;if(!c||!f)return;
+ try{if(f.size>128*1024*1024)throw Error("JAR/ZIPは128MiB以内です。");const buffer=await f.arrayBuffer();if(token!==entityMotionRead||entityMotionTarget()!==c)return;
+  const rows=TokieMinecraftUI.entityMotionRows(buffer);if(!rows.length)throw Error("対応するモーションJSONがありません。Javaクラス内の本家モーションは自動抽出できません。");
+  entityMotionBuffer=buffer;entityMotionRows=rows;by("mcMotionArchiveEntry").replaceChildren(...rows.map(r=>new Option(r.path,r.path)));by("mcMotionImport").disabled=false;motionMessage(rows.length+"件のモーションJSON候補");
+ }catch(e){if(token===entityMotionRead)motionMessage(e.message);}
+};
+by("mcMotionImport").onclick=async()=>{const c=entityMotionTarget(),buffer=entityMotionBuffer,row=entityMotionRows.find(r=>r.path===by("mcMotionArchiveEntry").value),token=entityMotionRead;if(!c||!buffer||!row)return;try{const data=await TokieMinecraftUI.readEntityMotion(buffer,row);if(token!==entityMotionRead||entityMotionTarget()!==c)return;entityMotionCommit({...TokieModelPreview.normalizeEntityMotion(data),source:"archive"},c);}catch(e){if(token===entityMotionRead)motionMessage(e.message);}};
+by("mcMotionJSON").onchange=async()=>{const c=entityMotionTarget(),f=by("mcMotionJSON").files?.[0],token=++entityMotionRead;if(!c||!f)return;try{if(f.size>256*1024)throw Error("JSONは256KiB以内です。");const data=JSON.parse(await f.text());if(token!==entityMotionRead||entityMotionTarget()!==c)return;entityMotionCommit({...TokieModelPreview.normalizeEntityMotion(data),source:"archive"},c);}catch(e){if(token===entityMotionRead)motionMessage(e.message);}};
+
 
 effectGroup.after(spatialGroup);
 const psdGroup=document.createElement("details");psdGroup.className="ipGroup";psdGroup.open=true;psdGroup.hidden=true;psdGroup.innerHTML="<summary>PSD / レイヤーグループ</summary><div class=\"ipGrid\"><div class=\"ipHint ipWide\" id=\"psdInfo\"></div><label class=\"ipField ipWide\">内部レイヤー<select id=\"psdLayer\"></select></label><label class=\"ipField ipWide\">表示<select id=\"psd_visible\"><option value=\"original\">PSD初期状態</option><option value=\"true\">表示</option><option value=\"false\">非表示</option></select></label><label class=\"ipField \">不透明度 %<input id=\"psd_opacity\" type=\"number\" min=\"0\" max=\"100\" step=\"1\"></label><label class=\"ipField \">X移動 px<input id=\"psd_x\" type=\"number\" min=\"-2000\" max=\"2000\" step=\"1\"></label><label class=\"ipField \">Y移動 px<input id=\"psd_y\" type=\"number\" min=\"-2000\" max=\"2000\" step=\"1\"></label><label class=\"ipField \">揺れ幅 px<input id=\"psd_shake\" type=\"number\" min=\"0\" max=\"150\" step=\"1\"></label><label class=\"ipField \">揺れ Hz<input id=\"psd_hz\" type=\"number\" min=\"0.1\" max=\"12\" step=\"0.1\"></label><label class=\"ipField \">ゆらゆら回転 °<input id=\"psd_sway\" type=\"number\" min=\"0\" max=\"45\" step=\"0.5\"></label><label class=\"ipField \">回転 Hz<input id=\"psd_swayHz\" type=\"number\" min=\"0.1\" max=\"5\" step=\"0.1\"></label><label class=\"ipField ipWide\">瞬き<select id=\"psd_blink\"><option value=\"off\">なし</option><option value=\"hide\">開き目：瞬き中に非表示</option><option value=\"show\">閉じ目：瞬き中のみ表示</option></select></label><label class=\"ipField \">周期 秒<input id=\"psd_period\" type=\"number\" min=\"0.3\" max=\"60\" step=\"0.1\"></label><label class=\"ipField \">閉じる時間 秒<input id=\"psd_closed\" type=\"number\" min=\"0.03\" max=\"2\" step=\"0.01\"></label><label class=\"ipField \">位相 秒<input id=\"psd_phase\" type=\"number\" min=\"-60\" max=\"60\" step=\"0.1\"></label><button id=\"psdApply\" type=\"button\" class=\"ipWide\">このレイヤーに適用</button><button id=\"psdReset\" type=\"button\" class=\"ipWide\">このレイヤーを初期化</button><div class=\"ipHint ipWide\" id=\"psdStatus\"></div></div>";spatialGroup.after(psdGroup);
@@ -917,7 +972,7 @@ by("materialPreset").onchange=()=>materialControls(TokieMaterials.preset(by("mat
 by("materialApply").onclick=()=>{try{if(groupSelection.size!==1)throw Error("アイテムを1件選択してください。");const p={};for(const input of by("materialFields").querySelectorAll("[data-material-prop]")){const k=input.dataset.materialProp,r=TokieMaterials.schema[k];p[k]=r.kind==="boolean"?input.checked:r.kind==="number"?(input.value.trim()===""?NaN:Number(input.value)):input.value;}commitMaterial(find(),p);}catch(e){by("materialStatus").textContent=e.message;}};
 by("materialRemove").onclick=()=>{try{if(groupSelection.size!==1)throw Error("アイテムを1件選択してください。");commitMaterial(find(),null);}catch(e){by("materialStatus").textContent=e.message;}};
 function minecraftFeatureEnabled(feature){
- const minimum={ui:"0.1.0",audio:"0.2.0",particle:"0.3.0",behavior:"0.4.0",expanded:"0.5.0",item:"0.6.0",glint:"0.7.0",originalGlint:"0.8.0",block:"0.9.0",entity:"0.10.0",entityPose:"0.11.0"}[feature];
+ const minimum={ui:"0.1.0",audio:"0.2.0",particle:"0.3.0",behavior:"0.4.0",expanded:"0.5.0",item:"0.6.0",glint:"0.7.0",originalGlint:"0.8.0",block:"0.9.0",entity:"0.10.0",entityPose:"0.11.0",entityMotion:"0.12.0"}[feature];
  return !!minimum&&TokiePlugins.builtinEnabled(localStorage,TokieCommands,"minecraft-ui-importer",minimum);
 }
 function minecraftParticleAllowed(p){
@@ -2007,7 +2062,7 @@ function drawModels(active,order){
   const lightTarget=!readLayerSettings(c.layer).hidden;
   const hasTimelineLights=lightTarget&&objectLightRows.slice(0,16).some(row=>TokieLightRender.affectsRow(row,c.id,c.layer));
   const lights=lightTarget?TokieLightRender.modelLights(objectLightRows,c.id,{x:g.x,y:g.y,z:pose.z},c.layer):[];
-  return {id:c.id,file:a.modelPreviewFile.file,pose,rig,entityPose:minecraftFeatureEnabled("entityPose")?c.workspaceEffects?.minecraftEntityPose:undefined,glint:minecraftGlintCSS(c),opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights,hasTimelineLights,...shadowParticipation(c),order:order.get(c.id)||1};
+  return {id:c.id,file:a.modelPreviewFile.file,pose,rig,entityPose:minecraftFeatureEnabled("entityPose")?c.workspaceEffects?.minecraftEntityPose:undefined,entityMotion:minecraftFeatureEnabled("entityMotion")?TokieModelPreview.sampleEntityMotion(c.workspaceEffects?.minecraftEntityMotion,Math.max(0,position-c.start)):undefined,glint:minecraftGlintCSS(c),opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights,hasTimelineLights,...shadowParticipation(c),order:order.get(c.id)||1};
  });
  // Keep the original CSS path for noneligible media, including lighting,
  // material filters, animation effects and older project cameras.
@@ -2556,7 +2611,7 @@ function nativeValidate(doc){
   if(c.kind==="psd")psdValidateSettings(c.psdLayers||{},a.psdMeta);else if(c.psdLayers!==undefined)throw Error("psdLayers はPSD専用です。");if(c.kind==="particle")EnvironmentParticles.normalize(c.particle);else if(c.particle!==undefined)throw Error("particle はパーティクル専用です。");if(c.kind==="light"){nativeObject(c.light,["lightType","props","keys"],"light");nativeObject(c.light.props,Object.keys(TokieLights.schema(c.light.lightType)),"light.props");lightSettings(c);}else if(c.light!==undefined)throw Error("light は光源専用です。");if(c.kind==="camera"){cameraItemSettings(c);}else if(c.cameraItem!==undefined)throw Error("cameraItem はカメラ専用です。");if(c.material!==undefined){if(!TokieMaterials.supported(c.kind))throw Error("材質は映像素材専用です。");TokieMaterials.normalize(c.material);}const d=defaults(c.kind);nativeObject(c.props,Object.keys(d),"props");
   const filtered={};for(const [k,v] of Object.entries(c.props)){if(k==="visible"||k==="muted"){if(typeof v!=="boolean")throw Error(k+" が不正です。");}else if(k==="volume")validateCodeNumber(v,k,0,100);else if(k==="pan")validateCodeNumber(v,k,-100,100);else filtered[k]=v;}
   validateCodeProps(filtered,"props");const p={...d,...c.props};
-  if(!c.animation||!c.effects)throw Error("animation / effects が必要です。");validateWorkspaceAnimation(c.animation);validateSpecialAnimationOwner(c,c.animation);validateWorkspaceEffects(c.effects);if(Object.keys(c.effects).some(k=>TokieAudio.isAudioEffect(k))&&!audioItem(c))throw Error("音声エフェクトは音声・動画専用です。");if((c.effects.subtitle||c.effects.captionStyle)&&c.kind!=="text")throw Error("実況字幕はテキスト専用です。");if(c.effects.minecraftEntityPose&&c.kind!=="model")throw Error("エンティティポーズは3Dモデル専用です。");if(c.effects.minecraftGlint&&!TokieMinecraftGlint.supported(c))throw Error("エンチャントの対象が不正です。");if(c.effects.attached&&!attachedTarget(c))throw Error("素材エフェクトの対象が不正です。");
+  if(!c.animation||!c.effects)throw Error("animation / effects が必要です。");validateWorkspaceAnimation(c.animation);validateSpecialAnimationOwner(c,c.animation);validateWorkspaceEffects(c.effects);if(Object.keys(c.effects).some(k=>TokieAudio.isAudioEffect(k))&&!audioItem(c))throw Error("音声エフェクトは音声・動画専用です。");if((c.effects.subtitle||c.effects.captionStyle)&&c.kind!=="text")throw Error("実況字幕はテキスト専用です。");if(c.effects.minecraftEntityMotion&&c.kind!=="model")throw Error("エンティティアニメーションは3Dモデル専用です。");if(c.effects.minecraftEntityPose&&c.kind!=="model")throw Error("エンティティポーズは3Dモデル専用です。");if(c.effects.minecraftGlint&&!TokieMinecraftGlint.supported(c))throw Error("エンチャントの対象が不正です。");if(c.effects.attached&&!attachedTarget(c))throw Error("素材エフェクトの対象が不正です。");
   if(Object.values(c.animation).some(v=>v===null)||Object.values(c.effects).some(v=>v===null))throw Error("保存済み設定にnullは使用できません。");
   if(c.kind!=="text"&&c.animation.fontSize)throw Error("fontSizeはテキスト専用です。");
    if(!["audio","video"].includes(c.kind)&&(c.animation.volume||c.animation.pan||p.pan!==0))throw Error("音声設定は音声・動画専用です。");
@@ -4265,10 +4320,11 @@ function validateWorkspaceAnimation(value){
 function validateWorkspaceEffects(value){
  if(value===null)return;if(!value||typeof value!=="object"||Array.isArray(value))throw Error("effects はオブジェクトまたは null にしてください。");
  for(const [k,v] of Object.entries(value)){
-  if(!["shake","blur","blink","burn","attached","subtitle","captionStyle","color","shadow","glow","outline","audioEQ","audioCompressor","minecraftGlint","minecraftEntityPose"].includes(k))throw Error("未対応エフェクト: "+k);if(v===null)continue;
+  if(!["shake","blur","blink","burn","attached","subtitle","captionStyle","color","shadow","glow","outline","audioEQ","audioCompressor","minecraftGlint","minecraftEntityPose","minecraftEntityMotion"].includes(k))throw Error("未対応エフェクト: "+k);if(v===null)continue;
   if(k==="audioEQ"||k==="audioCompressor"){TokieAudio.validateEffect(k,v);continue;}
   if(k==="minecraftGlint"){TokieMinecraftGlint.normalize(v);continue;}
   if(k==="minecraftEntityPose"){TokieModelPreview.normalizeEntityPose(v);continue;}
+  if(k==="minecraftEntityMotion"){TokieModelPreview.normalizeEntityMotion(v);continue;}
   if(k==="subtitle"){SubtitleEffects.normalize(v);continue;}
   if(k==="captionStyle"){TokieCharacters.captionStyle(v);continue;}
   if(k==="blur"){validateCodeNumber(v,"blur",0,50);continue;}
@@ -4294,6 +4350,7 @@ function mergeWorkspaceSettings(c,set){
   if(track===null)delete c.workspaceAnimation[key];else if(advancedNames.has(track.easing)||track.easing==="color")c.workspaceAnimation[key]=effectCopy(track);else c.workspaceAnimation[key]={values:[...track.values],easing:track.easing||"linear",...(track.easing==="bezier"?{control:[...track.control]}:{})};
  }
  if((set.effects?.subtitle||set.effects?.captionStyle)&&c.kind!=="text")throw Error("実況字幕はテキスト専用です。");
+ if(set.effects?.minecraftEntityMotion&&(c.kind!=="model"||ymDocument||!minecraftFeatureEnabled("entityMotion")))throw Error("エンティティアニメーションにはv0.12.0以上のプラグインが必要です。");
  if(set.effects?.minecraftEntityPose&&(c.kind!=="model"||ymDocument||!minecraftFeatureEnabled("entityPose")))throw Error("エンティティポーズにはv0.11.0以上のプラグインと3Dモデルが必要です。");
  if(set.effects?.minecraftGlint&&(!minecraftGlintAllowed(set.effects.minecraftGlint)||ymDocument||!TokieMinecraftGlint.supported(c)))throw Error("対応するMinecraftプラグインを有効にして映像素材を選択してください。");
  if(set.effects?.attached&&!attachedTarget(c))throw Error("素材エフェクトは動画・画像・PSD・字幕専用です。");

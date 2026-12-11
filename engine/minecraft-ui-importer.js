@@ -12,6 +12,7 @@ const blockModelPath=/^assets\/[a-z0-9_.-]+\/models\/block\/(?:[a-z0-9_.-]+\/)*[
 const blockTexturePath=/^assets\/[a-z0-9_.-]+\/textures\/block\/(?:[a-z0-9_.-]+\/)*[a-z0-9_.-]+\.png$/;
 const entityTexturePath=/^assets\/[a-z0-9_.-]+\/textures\/entity\/(?:[a-z0-9_.-]+\/)*[a-z0-9_.-]+\.png$/;
 const entityModelPath=/^assets\/[a-z0-9_.-]+\/models\/entity\/(?:[a-z0-9_.-]+\/)*[a-z0-9_.-]+\.json$/;
+const entityMotionPath=/^assets\/[a-z0-9_.-]+\/animations\/entity\/(?:[a-z0-9_.-]+\/)*[a-z0-9_.-]+\.json$/;
 const itemJson=p=>itemDefPath.test(p)||itemModelPath.test(p)||blockStatePath.test(p)||blockModelPath.test(p);
 const glintPaths=Object.freeze({item:"assets/minecraft/textures/misc/enchanted_glint_item.png",armor:"assets/minecraft/textures/misc/enchanted_glint_armor.png",legacy:"assets/minecraft/textures/misc/enchanted_item_glint.png"});
 const glintPath=p=>Object.values(glintPaths).includes(p);
@@ -21,7 +22,7 @@ const logicalAudio=/^[a-z0-9_.-]+\/sounds\/(?:[a-z0-9_.-]+\/)*[a-z0-9_.-]+\.ogg$
 const safePath=p=>!p.split("/").some(x=>x==="."||x==="..");
 const fail=()=>{throw Error("ZIP/JAR形式が不正、または未対応です。");};
 function ascii(bytes){return Array.from(bytes,b=>String.fromCharCode(b)).join("");}
-function index(buffer,includeGlint=false,includeBlocks=false,includeEntities=false){
+function index(buffer,includeGlint=false,includeBlocks=false,includeEntities=false,includeMotions=false){
  const b=new Uint8Array(buffer),v=new DataView(buffer),n=b.length;
  if(n<22||n>MAX_ARCHIVE)fail();
  let e=-1;
@@ -35,11 +36,11 @@ function index(buffer,includeGlint=false,includeBlocks=false,includeEntities=fal
   const flags=v.getUint16(at+8,true),method=v.getUint16(at+10,true),crc=v.getUint32(at+16,true),packed=v.getUint32(at+20,true),raw=v.getUint32(at+24,true),nl=v.getUint16(at+28,true),xl=v.getUint16(at+30,true),cl=v.getUint16(at+32,true),disk=v.getUint16(at+34,true),offset=v.getUint32(at+42,true),next=at+46+nl+xl+cl;
   if(next>e||disk)fail();
   const path=ascii(b.subarray(at+46,at+46+nl));at=next;
-  const audio=oggPath.test(path),definition=definitionPath.test(path)||itemJson(path)&&(!blockModelPath.test(path)||includeBlocks)||includeEntities&&entityModelPath.test(path),max=definition?65536:audio?MAX_AUDIO:MAX_PNG;
+  const audio=oggPath.test(path),definition=definitionPath.test(path)||itemJson(path)&&(!blockModelPath.test(path)||includeBlocks)||includeEntities&&entityModelPath.test(path)||includeMotions&&entityMotionPath.test(path),max=definition?65536:audio?MAX_AUDIO:MAX_PNG;
   if((!audio&&!definition&&!pngPath.test(path)&&!particlePath.test(path)&&!itemTexturePath.test(path)&&!(includeBlocks&&blockTexturePath.test(path))&&!(includeEntities&&entityTexturePath.test(path))&&!(includeGlint&&glintPath(path)))||!safePath(path))continue;
   if(seen.has(path))fail();seen.add(path);
   if(flags&0x2041||![0,8].includes(method)||raw<(definition?2:audio?27:33)||raw>max||packed>max||offset+30>start)continue;
-  if(rows.length>=(includeEntities?24000:includeBlocks?18000:10000))throw Error("素材数上限を超えています。");
+  if(rows.length>=(includeEntities||includeMotions?24000:includeBlocks?18000:10000))throw Error("素材数上限を超えています。");
   rows.push({path,flags,method,crc,packed,raw,offset,start});
  }
  if(at!==e)fail();
@@ -64,7 +65,7 @@ async function extract(buffer,row){
   if(length!==out.length)fail();bytes=out;
  }
  if(bytes.length!==row.raw||crc32(bytes)!==row.crc)fail();
- if(definitionPath.test(row.path)||itemJson(row.path)||entityModelPath.test(row.path))return bytes;
+ if(definitionPath.test(row.path)||itemJson(row.path)||entityModelPath.test(row.path)||entityMotionPath.test(row.path))return bytes;
  if(oggPath.test(row.path)){validateOgg(bytes);return bytes;}
  const signature=[137,80,78,71,13,10,26,10];
  if(!signature.every((x,i)=>bytes[i]===x)||ascii(bytes.subarray(12,16))!=="IHDR")fail();
@@ -457,6 +458,11 @@ async function loadEntity(buffer,rows,row,external){
  const png=await extract(buffer,row),glb=entityGLB(raw,png),name=row.path.replace(/^assets\//,"").replaceAll("/","__").replace(/\.png$/,".glb");
  return {file:new File([glb],name,{type:"model/gltf-binary"}),png:new Blob([png],{type:"image/png"}),source,parts:raw.parts.length};
 }
+function entityMotionRows(buffer){return index(buffer,false,false,false,true).filter(r=>entityMotionPath.test(r.path));}
+async function readEntityMotion(buffer,row){
+ if(!row||!entityMotionPath.test(row.path)||!safePath(row.path))throw Error("モーションJSONのパスが不正です。");
+ return JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(await extract(buffer,row)));
+}
 function open({blocked,insert,insertParticle,insertItem,allowed}){
  if(!allowed?.("ui"))throw Error("Minecraftプラグインを有効にしてください。");
  const available=row=>allowed("ui")&&(entityModelPath.test(row.path)?false:entityTexturePath.test(row.path)?allowed("entity"):blockStatePath.test(row.path)?allowed("block"):blockModelPath.test(row.path)||blockTexturePath.test(row.path)?false:itemDefPath.test(row.path)?allowed("item")&&!blockItems.has(row.path):itemJson(row.path)||itemTexturePath.test(row.path)?false:oggPath.test(row.path)?allowed("audio"):definitionPath.test(row.path)?allowed("behavior"):particlePath.test(row.path)?allowed("particle"):true);
@@ -497,6 +503,6 @@ function open({blocked,insert,insertParticle,insertItem,allowed}){
  preview.hidden=true;
  dialog.showModal();
 }
-return Object.freeze({index,extract,crc32,validateOgg,assetFolder,assetIndex,extractAsset,definitionTextures,motionProfile,itemCandidates,itemLayers,itemMesh,itemGLB,readGlintTexture,glintPaths,blockHash,blockVariant,blockVariantKeys,blockFacePlan,blockGeometry,blockGLB,entityPreset,entityModelPathFor,entityModel,entityCube,entityGLB,loadEntity,open});
+return Object.freeze({index,extract,crc32,validateOgg,assetFolder,assetIndex,extractAsset,definitionTextures,motionProfile,itemCandidates,itemLayers,itemMesh,itemGLB,readGlintTexture,glintPaths,blockHash,blockVariant,blockVariantKeys,blockFacePlan,blockGeometry,blockGLB,entityPreset,entityModelPathFor,entityModel,entityCube,entityGLB,loadEntity,entityMotionRows,readEntityMotion,open});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMinecraftUI;
