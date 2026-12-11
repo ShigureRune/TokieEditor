@@ -313,7 +313,11 @@ function refineCenterline(points,triangles,maxTriangles,target){
 // Alternative topology-independent bevel. Refine the original cap into a
 // conforming triangle mesh and lift each vertex by distance to the boundary.
 // No inward ring correspondence, so narrow features may meet at a ridge.
-function distanceBevel(T,rings,faces,z,requested,thickness,centerline=null){
+function distanceBevel(T,rings,faces,z,requested,thickness,centerline=null,cache=null){
+ // The XY triangulation and boundary distances do not depend on extrusion
+ // depth or bevel height. Keep one exact plan per immutable outline.
+ let plan=cache?.plan;
+ if(!plan||plan.requested!==requested||plan.centerline!==centerline){
  const points=rings.flat().map(p=>({x:p.x,y:p.y})),boundary=rings.flatMap(r=>r.map((a,i)=>({a,b:r[(i+1)%r.length]})));
  if(!faces.length||boundary.length>1200||faces.length>4000)return null;
  const edgeKey=(a,b)=>a<b?a+":"+b:b+":"+a;
@@ -362,6 +366,11 @@ function distanceBevel(T,rings,faces,z,requested,thickness,centerline=null){
  let reach=0;for(const d of distances)reach=Math.max(reach,d);
  const width=Math.min(requested,reach);if(width<.05)return null;
  const widths=points.map((p,i)=>centerline&&!rimPoints.has(i)?Math.max(.05,Math.min(width,(centerline.sample(p)||width)*.85)):width);
+ plan={requested,centerline,points,triangles,rim,distances,widths,width};
+ if(cache)cache.plan=plan;
+ }
+ const {points,triangles,rim,distances,widths,width}=plan;
+ const length=(a,b)=>Math.hypot(points[a].x-points[b].x,points[a].y-points[b].y);
  const heights=distances.map((d,i)=>{const t=Math.min(1,d/widths[i]);return z-thickness+thickness*Math.sqrt(Math.max(0,t*(2-t)));});
  const caps=[],walls=[],bevels=[],put=(out,i,h)=>out.push(points[i].x,points[i].y,h);
  let area=0,bevelArea=0,perimeter=0,covered=0;
@@ -430,8 +439,16 @@ function solidGeometry(T,regions,depth,options={}){
   let centerlineFailure=null;
   if(options.centerlineBevel===true&&requested>0&&requestedDepth>0){
    const analyzer=typeof module==="object"&&module.exports?require("./tokie-caption3d-centerline.js"):root.TokieCaption3DCenterline;
-   const centerline=analyzer?.analyze(rings);
-   const mesh=centerline&&distanceBevel(T,rings,originalFaces,z,requested,requestedDepth,centerline);
+   // Scoped to one loaded caption; never share mutable outline data across
+   // fonts or captions. Bound the number of retained analysis grids/plans.
+   const cache=options.analysisCache;
+   let entry=cache?.get(region);
+   if(!entry){
+    entry={centerline:analyzer?.analyze(rings)??null};
+    if(cache&&cache.size<12)cache.set(region,entry);
+   }
+   const centerline=entry.centerline;
+   const mesh=centerline&&distanceBevel(T,rings,originalFaces,z,requested,requestedDepth,centerline,entry);
    if(mesh){
     for(const v of mesh.caps)caps.push(v);for(const v of mesh.walls)walls.push(v);for(const v of mesh.bevels)bevels.push(v);
     report.push({width:Math.min(mesh.meanWidth,mesh.width),maxWidth:mesh.width,depth:requestedDepth});
@@ -781,11 +798,11 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
  const s=Math.min(canvas.width/layout.width,canvas.height/layout.height),anchor=spec.anchor||[50,50],offsetX=(.5-anchor[0]/100)*layout.width,offsetY=(anchor[1]/100-.5)*layout.height;
  ctx.setTransform(s,0,0,s,(canvas.width-layout.width*s)/2,(canvas.height-layout.height*s)/2);
  ctx.font=spec.font;ctx.textAlign="center";ctx.textBaseline="alphabetic";ctx.fillStyle="#fff";ctx.fillText(spec.text,layout.x,layout.y);
- let regions=null,source="",geometry=null,reference=null;const attempts=[];
+ let regions=null,source="",geometry=null,reference=null;const attempts=[],analysisCache=new Map();
  const key=o=>JSON.stringify([o.extrusionDepth,!!o.bevelEnabled,o.bevelSize,o.bevelThickness,o.bevelSegments]);
  const experimental=options.centerlineBevel??(new URLSearchParams(root.location?.search||"").get("caption3dv3")!=="0");
  const make=o=>{
-  const g=solidGeometry(T,regions,o.extrusionDepth,{...o,distanceBevel:true,centerlineBevel:experimental});
+  const g=solidGeometry(T,regions,o.extrusionDepth,{...o,distanceBevel:true,centerlineBevel:experimental,analysisCache});
   try{
    const iou=projectedAgreement(g,reference);
    if(iou<.92)throw Error("3D字幕V2: 元文字とメッシュの輪郭不一致 "+iou.toFixed(3));
@@ -807,7 +824,7 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
   };
   const candidates=[["truetype",()=>vectorRegions(T,spec,layout,contours,offsetX,offsetY)],["canvas-raw-rdp",()=>raster(127.5,0,false,true)],["canvas-simplified",()=>raster(96.5,.25,false,true)],["canvas",()=>raster(96.5,.25)],["canvas-simplified",()=>raster(127.5,.05,false,true)],["canvas",()=>raster(127.5,.05)],["canvas-binary",()=>raster(128,.001,true,true)],["canvas-binary",()=>raster(128,.001,true)],["canvas-binary",()=>raster(96,.001,true)],["canvas-raw",()=>raster(127.5,0)]];
   for(const [kind,extract] of candidates){
-   try{const candidate=extract();if(!candidate?.length)continue;regions=candidate;source=kind;geometry=make(options);break;}catch(error){lastError=error;attempts.push({source:kind,reason:String(error.message||error).slice(0,160)});}
+   try{const candidate=extract();if(!candidate?.length)continue;regions=candidate;analysisCache.clear();source=kind;geometry=make(options);break;}catch(error){lastError=error;attempts.push({source:kind,reason:String(error.message||error).slice(0,160)});}
   }
   if(!geometry)throw lastError||Error("3D字幕V2: 有効な輪郭がありません");
  }finally{canvas.width=canvas.height=1;}
@@ -816,7 +833,7 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
  let decorations=null,lastTime=0;try{if(!debug){decorations=createDecorations(T,regions,spec,model,patternFactory);decorations.update(pbr);}}catch(error){decorations?.dispose();surface.dispose();geometry.dispose();throw error;}
  return {T,model,projectSized3D:true,outlineSource:source,contourCount:regions.reduce((sum,r)=>sum+1+r.holes.length,0),holeCount:regions.reduce((sum,r)=>sum+r.holes.length,0),
   setTimelineLighting(active){surface.setTimelineLighting(active);},updatePBR(next){surface.update(next);decorations?.update(next,lastTime);},updateTime(time){lastTime=time;decorations?.updateTime(time);},updateGeometry(next){const k=key(next);if(k===geometryKey)return;const replacement=make(next),old=model.geometry;decorations?.applyGeometry(replacement);model.geometry=replacement;geometryKey=k;old.dispose();},
-  dispose(){decorations?.dispose();model.geometry.dispose();surface.dispose();}
+  dispose(){analysisCache.clear();decorations?.dispose();model.geometry.dispose();surface.dispose();}
  };
 }
 const api=Object.freeze({solidGeometry,distanceBevel,regionsFromMask,simplifyRasterRing,maskBits,maskAgreement,load,parseTrueType,flattenQuadraticRing,registerFont,unregisterFont,vectorRegions,smoothNormals,createMaterials,outlineBounds,assignUV});
