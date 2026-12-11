@@ -107,3 +107,30 @@ test("bevel normals remain normalized and caps stay planar",async()=>{
  assert.ok(tilted>0);
  }finally{g.dispose();}
 });
+
+test("V2 material switching leaves the mesh and vertex buffers untouched",async()=>{
+ const T=await three(),presets=require("../engine/tokie-materials.js");
+ const geometry=v2.solidGeometry(T,[{outer:rect(-10,-10,10,10),holes:[]}],32,{bevelEnabled:true,bevelSize:2,bevelThickness:2,bevelSegments:4});
+ const surface=v2.createMaterials(T,presets.preset("gold")),mesh=new T.Mesh(geometry,surface.materials);
+ try{
+  const position=geometry.attributes.position,normal=geometry.attributes.normal,original=position.array.slice(),map=mesh.material[0].envMap;
+  assert.equal(mesh.material.length,3);assert.equal(mesh.material[0].metalness,1);
+  assert.equal(mesh.material[0].color.getHexString(),"ffd36a");
+  assert.equal(mesh.material[1].color.getHexString(),"8a4d0c");assert.equal(mesh.material[2].color.getHexString(),"fff1b7");
+  assert.equal(map.mapping,T.EquirectangularReflectionMapping);
+  for(const name of ["silver","platinum","chrome","diamond","ruby","sapphire","emerald","amethyst","crystal","rainbowCrystal","glass3d","ice","neon","hologram","opal","pearl"]){
+   const p=presets.preset(name);surface.update(p);
+   assert.equal(mesh.geometry,geometry);assert.equal(geometry.attributes.position,position);assert.equal(geometry.attributes.normal,normal);
+   for(const m of mesh.material){assert.ok(m.isMeshPhysicalMaterial);assert.equal(m.transmission,p.transmission/100);assert.equal(m.metalness,p.metallic/100);assert.equal(m.alphaTest,0);assert.equal(m.map,null);assert.equal(m.envMap,map);assert.equal(m.side,T.FrontSide);}
+  }
+  surface.update({...presets.preset("glass3d"),opacity:45});assert.equal(mesh.material[0].opacity,.45);assert.equal(mesh.material[0].transparent,true);assert.equal(mesh.material[0].depthWrite,false);
+  surface.update(presets.preset("gold"));assert.equal(mesh.material[0].transparent,false);assert.equal(mesh.material[0].depthWrite,true);
+  assert.deepEqual(position.array,original);assert.equal(geometry.boundingBox.max.z-geometry.boundingBox.min.z,32);
+ }finally{surface.dispose();geometry.dispose();}
+});
+test("V2 shared studio texture is disposed only after the final user",async()=>{
+ const T=await three(),a=v2.createMaterials(T),b=v2.createMaterials(T),debug=v2.createMaterials(T,{},true);
+ const map=a.materials[0].envMap;let disposed=0;map.addEventListener("dispose",()=>disposed++);
+ try{assert.equal(b.materials[0].envMap,map);assert.ok(debug.materials.every(m=>m.isMeshBasicMaterial));a.dispose();assert.equal(disposed,0);b.dispose();assert.equal(disposed,1);}
+ finally{a.dispose();b.dispose();debug.dispose();}
+});

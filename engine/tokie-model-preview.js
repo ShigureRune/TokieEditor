@@ -402,7 +402,7 @@ async function loadCaption3D(spec,geometryOptions,pbr){
  if(root.TokieCaption3DV2&&new URLSearchParams(root.location?.search||"").get("caption3dv2")==="1"){
   const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");if(!ctx)return null;
   ctx.font=spec.font;const layout=captionPlaneLayout(ctx.measureText(spec.text),spec.size,spec.lineHeight,4);if(!layout)return null;
-  return root.TokieCaption3DV2.load(await import("three"),spec,geometryOptions,layout,root.Tokie3DText);
+  return root.TokieCaption3DV2.load(await import("three"),spec,geometryOptions,layout,root.Tokie3DText,pbr,new URLSearchParams(root.location?.search||"").get("caption3dsolid")==="1");
  }
  const source=document.createElement("canvas"),ctx=source.getContext("2d");if(!ctx)return null;
  ctx.font=spec.font;const outlineMax=Math.max(spec.stroke,...[1,2,3,4].map(i=>pbr["outline"+i+"Width"]||0)),effectPad=Math.max(pbr.outerGlowBlur||0,pbr.shadowBlur||0)+Math.max(Math.abs(pbr.shadowOffsetX||0),Math.abs(pbr.shadowOffsetY||0)),layout=captionPlaneLayout(ctx.measureText(spec.text),spec.size,spec.lineHeight,Math.max(32,outlineMax,2*(effectPad+2)));if(!layout)return null;

@@ -246,7 +246,52 @@ function regionsFromMask(contours,loops,width,height,scale,offsetX=0,offsetY=0){
  const points=row=>row.points.map(p=>({x:(p.x-width/2)/scale+offsetX,y:(height/2-p.y)/scale+offsetY}));
  return rows.filter(row=>row.depth%2===0).map(row=>({outer:points(row),holes:rows.filter(h=>h.parent===row&&h.depth===row.depth+1).map(points)}));
 }
-async function load(T,spec,options,layout,contours){
+// Shared procedural studio reflection map. No external assets or requests.
+const studioMaps=new WeakMap();
+function acquireStudio(T){
+ let entry=studioMaps.get(T);
+ if(!entry){
+  const w=256,h=128,data=new Uint8Array(w*h*4);
+  const panels=[{x: .55,y:.65,z:.52,k:34,a:.90},{x:-.85,y:.36,z:.38,k:25,a:.82},{x:.15,y:.94,z:-.31,k:16,a:.70},{x:0,y:.15,z:-.99,k:38,a:.58}];
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+   const phi=(x+.5)/w*2*Math.PI,theta=(y+.5)/h*Math.PI,dx=Math.cos(phi)*Math.sin(theta),dy=Math.cos(theta),dz=Math.sin(phi)*Math.sin(theta);
+   let light=.09+.22*Math.max(0,dy)+.05*Math.max(0,-dy);
+   for(const p of panels)light+=p.a*Math.exp(p.k*(Math.min(1,dx*p.x+dy*p.y+dz*p.z)-1));
+   const i=(y*w+x)*4,value=Math.round(255*Math.min(1,light));
+   data[i]=value;data[i+1]=value;data[i+2]=value;data[i+3]=255;
+  }
+  const texture=new T.DataTexture(data,w,h,T.RGBAFormat,T.UnsignedByteType);
+  texture.mapping=T.EquirectangularReflectionMapping;texture.colorSpace=T.LinearSRGBColorSpace;texture.minFilter=T.LinearFilter;texture.magFilter=T.LinearFilter;texture.needsUpdate=true;
+  entry={texture,refs:0};studioMaps.set(T,entry);
+ }
+ entry.refs++;let released=false;
+ return {texture:entry.texture,dispose(){if(released)return;released=true;if(--entry.refs===0){entry.texture.dispose();studioMaps.delete(T);}}};
+}
+function createMaterials(T,settings={},debug=false){
+ const studio=debug?null:acquireStudio(T),materials=debug?[0xffffff,0x9ba3af,0xd9e0e8].map(color=>new T.MeshBasicMaterial({color,side:T.FrontSide,toneMapped:false})):Array.from({length:3},()=>new T.MeshPhysicalMaterial({side:T.FrontSide,envMap:studio.texture,envMapIntensity:1.35,toneMapped:false}));
+ let disposed=false;
+ function update(p={}){
+  if(debug||disposed)return;
+  const num=(key,fallback,min,max)=>Number.isFinite(p[key])?Math.max(min,Math.min(max,p[key])):fallback;
+  const pct=(key,fallback=0)=>num(key,fallback,0,100)/100;
+  const colors=[p.color||"#ffffff",p.sideColor||p.color||"#ffffff",p.bevelColor||p.color||"#ffffff"];
+  for(let i=0;i<materials.length;i++){
+   const m=materials[i],before=[m.transparent,m.transmission>0,m.clearcoat>0,m.iridescence>0,m.anisotropy>0,m.dispersion>0].join(":");
+   m.color.set(colors[i]);m.roughness=Math.max(.04,pct("roughness",75));m.metalness=pct("metallic");m.specularIntensity=pct("reflectivity",20);
+   m.transmission=pct("transmission");m.ior=num("ior",1.5,1,2.333);m.thickness=num("thickness",1,0,256);
+   m.clearcoat=pct("clearcoat");m.clearcoatRoughness=Math.max(.04,pct("clearcoatRoughness",20));
+   m.anisotropy=num("anisotropy",0,0,1);m.iridescence=pct("iridescence");m.iridescenceIOR=num("iridescenceIor",1.3,1,2.333);
+   const a=num("iridescenceThicknessMin",100,0,1000),b=num("iridescenceThicknessMax",400,0,1000);m.iridescenceThicknessRange=[Math.min(a,b),Math.max(a,b)];m.dispersion=pct("dispersion");
+   m.emissive.set(p.emissionColor||"#ffffff");m.emissiveIntensity=pct("emission");m.opacity=pct("opacity",100);m.transparent=m.opacity<1;m.depthWrite=!m.transparent;
+   // The closed mesh defines every silhouette; no alpha-cutout or displacement.
+   m.alphaTest=0;
+   const after=[m.transparent,m.transmission>0,m.clearcoat>0,m.iridescence>0,m.anisotropy>0,m.dispersion>0].join(":");if(before!==after)m.needsUpdate=true;
+  }
+ }
+ update(settings);
+ return {materials,update,dispose(){if(disposed)return;disposed=true;for(const m of materials)m.dispose();studio?.dispose();}};
+}
+async function load(T,spec,options,layout,contours,pbr={},debug=false){
  const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d",{willReadFrequently:true});
  if(!ctx)throw Error("3D字幕V2: Canvasを作成できません");
  const scale=Math.min(3,4096/Math.max(layout.width,layout.height),Math.sqrt(3500000/(layout.width*layout.height)));
@@ -261,13 +306,13 @@ async function load(T,spec,options,layout,contours){
  const make=o=>{const g=solidGeometry(T,regions,o.extrusionDepth,o);g.userData.outlineSource=source;return g;};
  let geometryKey=key(options),geometry;
  try{try{geometry=make(options);}catch(error){if(source!=="truetype")throw error;regions=rasterRegions();source="canvas";geometry=make(options);}}finally{canvas.width=canvas.height=1;}
- const materials=[0xffffff,0x9ba3af,0xd9e0e8].map(color=>new T.MeshBasicMaterial({color,side:T.FrontSide,toneMapped:false}));
- const model=new T.Mesh(geometry,materials);model.frustumCulled=false;
+ const surface=createMaterials(T,pbr,debug);
+ const model=new T.Mesh(geometry,surface.materials);model.frustumCulled=false;
  return {T,model,projectSized3D:true,outlineSource:source,contourCount:regions.reduce((sum,r)=>sum+1+r.holes.length,0),holeCount:regions.reduce((sum,r)=>sum+r.holes.length,0),
-  updatePBR(){},updateTime(){},updateGeometry(next){const k=key(next);if(k===geometryKey)return;const replacement=make(next),old=model.geometry;model.geometry=replacement;geometryKey=k;old.dispose();},
-  dispose(){model.geometry.dispose();for(const m of materials)m.dispose();}
+  updatePBR(next){surface.update(next);},updateTime(){},updateGeometry(next){const k=key(next);if(k===geometryKey)return;const replacement=make(next),old=model.geometry;model.geometry=replacement;geometryKey=k;old.dispose();},
+  dispose(){model.geometry.dispose();surface.dispose();}
  };
 }
-const api=Object.freeze({solidGeometry,regionsFromMask,load,parseTrueType,flattenQuadraticRing,registerFont,unregisterFont,vectorRegions,smoothNormals});
+const api=Object.freeze({solidGeometry,regionsFromMask,load,parseTrueType,flattenQuadraticRing,registerFont,unregisterFont,vectorRegions,smoothNormals,createMaterials});
 if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCaption3DV2=api;
 })(globalThis);

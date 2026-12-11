@@ -138,7 +138,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
             try:
                 page=chromium.new_page(viewport={"width":640,"height":480},service_workers="block")
                 page.route("**/*",route_static)
-                page.goto(prefix+"?caption3dv2=1",wait_until="load")
+                page.goto(prefix+"?caption3dv2=1&caption3dsolid=1",wait_until="load")
                 page.wait_for_function("typeof TokieCaption3DV2 !== 'undefined' && typeof TokieModelPreview !== 'undefined'")
                 result=page.evaluate("""async () => {
                     await document.fonts.ready;
@@ -199,7 +199,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
             try:
                 page=chromium.new_page(viewport={"width":640,"height":480},service_workers="block")
                 page.route("**/*",route_static)
-                page.goto(prefix+"?caption3dv2=1",wait_until="load")
+                page.goto(prefix+"?caption3dv2=1&caption3dsolid=1",wait_until="load")
                 page.wait_for_function("typeof TokieCaption3DV2 !== 'undefined' && typeof TokieModelPreview !== 'undefined'")
                 result=page.evaluate("""async () => {
                     await document.fonts.ready;
@@ -233,6 +233,69 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                     self.assertLessEqual(abs(result[key]["width"]-target),3,result)
                 self.assertGreater(result["side45"]["width"],70,result)
                 self.assertEqual(result["side100"],result["silver"],result)
+            finally:chromium.close()
+
+    def test_v2_pbr_changes_color_without_changing_mesh(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":self.fail("Playwright is required for V2 PBR")
+            self.skipTest("optional V2 PBR test")
+        prefix="http://tokie.test/TokieEditor/"
+        def route_static(route):
+            if not route.request.url.startswith(prefix):route.abort();return
+            path=browser.local_static(unquote(route.request.url[len(prefix):].split("?",1)[0]))
+            if path is None:route.abort();return
+            route.fulfill(path=str(path),headers={"Cache-Control":"no-store"})
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path)
+            executable=shutil.which("chromium") if not bundled.is_file() else None
+            try:chromium=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            except Exception as error:
+                if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":raise
+                self.skipTest(f"optional V2 PBR test: {error}")
+            try:
+                page=chromium.new_page(viewport={"width":640,"height":480},service_workers="block")
+                errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
+                page.on("console",lambda m:errors.append(m.text) if m.type=="error" and ("Shader Error" in m.text or "THREE.WebGLProgram" in m.text) else None)
+                page.route("**/*",route_static)
+                page.goto(prefix+"?caption3dv2=1",wait_until="load")
+                page.wait_for_function("typeof TokieCaption3DV2 !== 'undefined' && typeof TokieModelPreview !== 'undefined'")
+                result=page.evaluate("""async () => {
+                    await document.fonts.ready;
+                    const T=await import('three'),p=TokieMaterials.preset('gold');
+                    const spec={text:'O',size:64,lineHeight:1,stroke:0,font:'700 64px sans-serif',anchor:[50,50]};
+                    const opts={extrusionDepth:32,bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:4};
+                    const loaded=await TokieModelPreview.loadCaption3D(spec,opts,p),geometry=loaded.model.geometry;
+                    const scene=new T.Scene();scene.add(loaded.model);loaded.model.rotation.y=.45;
+                    const camera=new T.OrthographicCamera(-128,128,90,-90,.1,1000);camera.position.z=300;camera.updateMatrixWorld();
+                    const renderer=new T.WebGLRenderer({alpha:true,antialias:false,preserveDrawingBuffer:true});renderer.setSize(256,180,false);renderer.setClearColor(0,0);
+                    function read(){
+                        renderer.render(scene,camera);
+                        const gl=renderer.getContext(),pixels=new Uint8Array(256*180*4);
+                        gl.readPixels(0,0,256,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+                        let count=0,r=0,g=0,b=0;
+                        for(let i=0;i<pixels.length;i+=4)if(pixels[i+3]>127){count++;r+=pixels[i];g+=pixels[i+1];b+=pixels[i+2];}
+                        return {count,r:r/Math.max(1,count),g:g/Math.max(1,count),b:b/Math.max(1,count)};
+                    }
+                    try{
+                        const gold=read();
+                        loaded.updatePBR(TokieMaterials.preset('silver'));const silver=read();
+                        loaded.updatePBR(TokieMaterials.preset('glass3d'));const glass=read();
+                        const transmission=loaded.model.material[0].transmission;
+                        loaded.updatePBR(TokieMaterials.preset('neon'));const neon=read();
+                        return {gold,silver,glass,neon,transmission,sameGeometry:loaded.model.geometry===geometry,depth:geometry.boundingBox.max.z-geometry.boundingBox.min.z};
+                    }finally{loaded.dispose();renderer.dispose();}
+                }""")
+                self.assertFalse(errors,errors)
+                self.assertTrue(result["sameGeometry"],result)
+                self.assertEqual(result["depth"],32,result)
+                self.assertGreater(result["gold"]["count"],500,result)
+                self.assertEqual(result["gold"]["count"],result["silver"]["count"],result)
+                self.assertGreater(result["gold"]["r"],result["gold"]["b"]+10,result)
+                self.assertGreater(result["silver"]["b"],result["gold"]["b"]+5,result)
+                self.assertAlmostEqual(result["transmission"],.94)
+                self.assertGreater(result["neon"]["count"],500,result)
             finally:chromium.close()
 
     def test_offline_export_frame_uses_3d_caption_renderer(self):
