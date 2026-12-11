@@ -118,12 +118,12 @@ function parseTrueType(buffer){
  }
  return {glyph};
 }
-function flattenQuadraticRing(ring,tolerance){
+function flattenQuadraticRing(ring,tolerance,limit=18000){
  if(!ring.length)return [];
  const mid=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2,on:true});
  const first=ring[0],last=ring.at(-1),start=first.on?first:last.on?last:mid(last,first),points=[{x:start.x,y:start.y}];
  let current=start,i=first.on?1:0,remaining=first.on||last.on?ring.length-1:ring.length;
- function append(p){const a=points.at(-1);if(a.x!==p.x||a.y!==p.y)points.push({x:p.x,y:p.y});}
+ function append(p){const a=points.at(-1);if(a.x!==p.x||a.y!==p.y){if(points.length>=limit)throw Error("Outline vertex limit");points.push({x:p.x,y:p.y});}}
  function curve(a,b,c,depth=0){
   if(depth>=12||Math.hypot(a.x-2*b.x+c.x,a.y-2*b.y+c.y)/4<=tolerance){append(c);return;}
   const ab=mid(a,b),bc=mid(b,c),m=mid(ab,bc);curve(a,ab,m,depth+1);curve(m,bc,c,depth+1);
@@ -143,7 +143,7 @@ function vectorRegions(T,spec,layout,contours,offsetX,offsetY){
  try{
   const glyph=font.glyph(chars[0].codePointAt(0));if(!glyph)return null;
   const scale=spec.size/glyph.units;if(!Number.isFinite(scale)||scale<=0)return null;
-  const loops=glyph.rings.map(r=>flattenQuadraticRing(r,Math.max(.01,.18/scale))).filter(r=>r.length>=3).map(points=>({points,area:signedArea(points)}));
+  let remaining=18000;const loops=[];for(const ring of glyph.rings){const points=flattenQuadraticRing(ring,Math.max(.01,.18/scale),remaining);remaining-=points.length;if(remaining<=0)return null;if(points.length>=3)loops.push({points,area:signedArea(points)});else return null;}
   if(!loops.length||loops.some(l=>Math.abs(l.area)<1e-8)||!boundariesSafe(loops.map(l=>l.points),loops.map(l=>l.points)))return null;
   const rows=contours.nestLoops(loops);
   // TrueType nonzero winding: reject nested rings with the same orientation,
@@ -255,11 +255,12 @@ async function load(T,spec,options,layout,contours){
  ctx.setTransform(s,0,0,s,(canvas.width-layout.width*s)/2,(canvas.height-layout.height*s)/2);
  ctx.font=spec.font;ctx.textAlign="center";ctx.textBaseline="alphabetic";ctx.fillStyle="#fff";ctx.fillText(spec.text,layout.x,layout.y);
  let regions=vectorRegions(T,spec,layout,contours,offsetX,offsetY),source=regions?"truetype":"canvas";
- if(!regions){const loops=contours.traceAlpha(ctx.getImageData(0,0,canvas.width,canvas.height).data,canvas.width,canvas.height,{threshold:96,tolerance:.25,minArea:.5});regions=regionsFromMask(contours,loops,canvas.width,canvas.height,s,offsetX,offsetY);}
- canvas.width=canvas.height=1;
+ const rasterRegions=()=>{const loops=contours.traceAlpha(ctx.getImageData(0,0,canvas.width,canvas.height).data,canvas.width,canvas.height,{threshold:96,tolerance:.25,minArea:.5});return regionsFromMask(contours,loops,canvas.width,canvas.height,s,offsetX,offsetY);};
+ if(!regions)regions=rasterRegions();
  const key=o=>JSON.stringify([o.extrusionDepth,!!o.bevelEnabled,o.bevelSize,o.bevelThickness,o.bevelSegments]);
- const make=o=>{try{const g=solidGeometry(T,regions,o.extrusionDepth,o);g.userData.outlineSource=source;return g;}catch(error){throw error;}};
- let geometryKey=key(options);const geometry=make(options);
+ const make=o=>{const g=solidGeometry(T,regions,o.extrusionDepth,o);g.userData.outlineSource=source;return g;};
+ let geometryKey=key(options),geometry;
+ try{try{geometry=make(options);}catch(error){if(source!=="truetype")throw error;regions=rasterRegions();source="canvas";geometry=make(options);}}finally{canvas.width=canvas.height=1;}
  const materials=[0xffffff,0x9ba3af,0xd9e0e8].map(color=>new T.MeshBasicMaterial({color,side:T.FrontSide,toneMapped:false}));
  const model=new T.Mesh(geometry,materials);model.frustumCulled=false;
  return {T,model,projectSized3D:true,outlineSource:source,contourCount:regions.reduce((sum,r)=>sum+1+r.holes.length,0),holeCount:regions.reduce((sum,r)=>sum+r.holes.length,0),

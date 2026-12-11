@@ -335,7 +335,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/renderer/scene.js?rev=0.36.1-pbrtext2"></script>
 <script src="engine/renderer/lighting.js?rev=shadow1"></script>
 <script src="engine/tokie-3d-text.js?rev=0.36.1-pbrtext-inset1"></script>
-<script src="engine/tokie-caption3d-v2.js?rev=3"></script>
+<script src="engine/tokie-caption3d-v2.js?rev=4"></script>
 <script src="engine/tokie-model-preview.js?rev=0.36.1-caption3dv2-1"></script>
 <script src="engine/tokie-modeling.js?rev=0.36.1-timeline-glb"></script>
 <script src="engine/tokie-camera.js?rev=0.36.1"></script>
@@ -1194,7 +1194,7 @@ by("fontDetect").onclick=async()=>{
  }catch(err){by("fontStatus").textContent="フォント一覧を取得できませんでした。手動登録は利用できます。";}
  finally{fontBusy=false;refreshFonts();show();}
 };
-by("fontRemove").onclick=()=>{const key=fontKey(by("fontTarget").value,by("fontVariant").value),reg=fontRegistry.get(key);if(reg){document.fonts.delete(reg.face);fontRegistry.delete(key);fontProbeCache.clear();refreshFonts();show();by("fontStatus").textContent="登録を解除しました。PCフォントまたは代替フォントに戻ります。";}};
+by("fontRemove").onclick=()=>{const key=fontKey(by("fontTarget").value,by("fontVariant").value),reg=fontRegistry.get(key);if(reg){document.fonts.delete(reg.face);window.TokieCaption3DV2?.unregisterFont(reg.alias);fontRegistry.delete(key);fontProbeCache.clear();refreshFonts();show();by("fontStatus").textContent="登録を解除しました。PCフォントまたは代替フォントに戻ります。";}};
 
 function worldInspector(c){return initialOrthographic&&!ymDocument&&supportedSpatial(c);}
 function refreshInspector(c){
