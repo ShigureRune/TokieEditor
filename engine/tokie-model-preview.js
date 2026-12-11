@@ -16,6 +16,130 @@ function validate(buffer){
  while(offset<buffer.byteLength){if(offset+8>buffer.byteLength)throw Error("GLBチャンクが不正です。");const size=v.getUint32(offset,true);if(size%4||offset+8+size>buffer.byteLength)throw Error("GLBチャンク長が不正です。");offset+=8+size;}
  return j;
 }
+// Named entity joints are identified by the original glTF node index, not
+// loader-renamed display names. Rotations are offsets in each joint's local XYZ axes.
+function entityPartsFromDoc(j){
+ if(j?.asset?.generator!=="Tokie Entity Cuboids")return [];
+ const nodes=j.nodes;
+ if(!Array.isArray(nodes)||!nodes.length||nodes.length>64)return [];
+ const names=new Set(),parts=[];
+ for(let i=0;i<nodes.length;i++){
+  const name=nodes[i]?.name;
+  if(typeof name!=="string"||! /^[a-zA-Z0-9_-]{1,64}$/.test(name)||names.has(name))return [];
+  names.add(name);parts.push({name,index:i});
+ }
+ return parts;
+}
+function entityParts(buffer){return entityPartsFromDoc(validate(buffer)).map(p=>p.name);}
+function normalizeEntityPose(value){
+ if(!Array.isArray(value)||value.length>64)throw Error("部位ポーズは最大64部位です。");
+ const names=new Set();
+ return value.map(p=>{
+  if(!p||typeof p!=="object"||Array.isArray(p)||Object.keys(p).length!==2||typeof p.part!=="string"||! /^[a-zA-Z0-9_-]{1,64}$/.test(p.part)||names.has(p.part)||!Array.isArray(p.rotation)||p.rotation.length!==3||!p.rotation.every(v=>Number.isFinite(v)&&v>=-180&&v<=180))throw Error("エンティティ部位の回転が不正です。");
+  names.add(p.part);return {part:p.part,rotation:[...p.rotation]};
+ }).sort((a,b)=>a.part.localeCompare(b.part,"en"));
+}
+// Local joint animation interchange. Times are seconds; angles are degrees;
+// translations use model-local pixel units. No script evaluation.
+function normalizeEntityMotion(raw){
+ const obj=(v,keys)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).every(k=>keys.includes(k));
+ const num=(v,lo,hi)=>Number.isFinite(v)&&v>=lo&&v<=hi;
+ const vec=(v,limit)=>Array.isArray(v)&&v.length===3&&v.every(n=>num(n,-limit,limit));
+ if(!obj(raw,["schema","name","source","duration","speed","loop","tracks","order"])||raw.schema!=="tokie-entity-animation/1"||typeof raw.name!=="string"||!raw.name.trim()||raw.name.length>100||!["custom","archive"].includes(raw.source)||!num(raw.duration,.01,3600)||!num(raw.speed,0,300)||typeof raw.loop!=="boolean"||raw.order!==undefined&&!["XYZ","ZYX"].includes(raw.order)||!Array.isArray(raw.tracks)||raw.tracks.length>64)throw Error("エンティティアニメーションの定義が不正です。");
+ const parts=new Set();let total=0;
+ const tracks=raw.tracks.map(track=>{
+  if(!obj(track,["part","keys"])||typeof track.part!=="string"||! /^[a-zA-Z0-9_-]{1,64}$/.test(track.part)||parts.has(track.part)||!Array.isArray(track.keys)||!track.keys.length||track.keys.length>128)throw Error("部位トラックが不正です。");
+  parts.add(track.part);let last=-1;
+  const keys=track.keys.map(k=>{
+   if(!obj(k,["time","rotation","translation","scale","easing"])||++total>512||!num(k.time,0,raw.duration)||k.time<=last||!vec(k.rotation,720)||!vec(k.translation,256)||k.scale!==undefined&&!vec(k.scale,16)||!["linear","smooth","hold"].includes(k.easing))throw Error("キーフレームが不正です（時刻の重複・上限・回転・移動量を確認）。");
+   last=k.time;return {time:k.time,rotation:[...k.rotation],translation:[...k.translation],...(k.scale?{scale:[...k.scale]}:{}),easing:k.easing};
+  });
+  return {part:track.part,keys};
+ });
+ return {schema:raw.schema,name:raw.name,source:raw.source,duration:raw.duration,speed:raw.speed,loop:raw.loop,...(raw.order?{order:raw.order}:{}),tracks};
+}
+function newEntityMotion(duration=1){return normalizeEntityMotion({schema:"tokie-entity-animation/1",name:"カスタム",source:"custom",duration,speed:100,loop:true,tracks:[]});}
+function motionTime(m,local){const t=Math.max(0,Number.isFinite(local)?local:0)*m.speed/100;return m.loop?t%m.duration:Math.min(t,m.duration);}
+const motionCache=new WeakMap();
+function sampleEntityMotion(raw,local){
+ if(!raw)return [];
+ let m=motionCache.get(raw);if(!m){m=normalizeEntityMotion(raw);motionCache.set(raw,m);}
+ const t=motionTime(m,local),mix=(a,b,f)=>a.map((v,i)=>v+(b[i]-v)*f);
+ return m.tracks.map(track=>{
+  const keys=track.keys;let a=keys[0],b=a;
+  if(t>=keys.at(-1).time)a=b=keys.at(-1);
+  else if(t>a.time){let i=1;while(keys[i].time<t)i++;a=keys[i-1];b=keys[i];}
+  let f=a===b?0:(t-a.time)/(b.time-a.time);
+  if(a.easing==="hold"&&f<1)f=0;else if(a.easing==="smooth")f=f*f*(3-2*f);
+  return {part:track.part,rotation:mix(a.rotation,b.rotation,f),translation:mix(a.translation,b.translation,f),...(a.scale||b.scale?{scale:mix(a.scale??[1,1,1],b.scale??[1,1,1],f)}:{}),...(m.order?{order:m.order}:{})};
+ });
+}
+function editEntityMotion(raw,part,key,remove=false){
+ const m=normalizeEntityMotion(raw);if(m.source!=="custom")throw Error("カスタムに変換してから編集してください。");
+ if(typeof part!=="string"||! /^[a-zA-Z0-9_-]{1,64}$/.test(part)||!Number.isFinite(key.time))throw Error("部位または時刻が不正です。");
+ const tracks=m.tracks.filter(t=>t.part!==part),previous=m.tracks.find(t=>t.part===part),keys=(previous?.keys??[]).filter(k=>Math.abs(k.time-key.time)>1e-7);
+ if(!remove)keys.push(key);keys.sort((a,b)=>a.time-b.time);if(keys.length)tracks.push({part,keys});
+ return normalizeEntityMotion({...m,tracks});
+}
+function entityMotionForParts(raw,parts){
+ const m=normalizeEntityMotion(raw),names=new Set(parts);
+ if(m.tracks.some(t=>!names.has(t.part)))throw Error("選択モデルにない部位が含まれています。");
+ return m;
+}
+// Independent timeline approximation of Warden render state.
+const wardenNames=["bone","body","head","right_arm","left_arm","right_leg","left_leg","right_tendril","left_tendril","right_ribcage","left_ribcage"];
+function isWardenParts(parts){return Array.isArray(parts)&&wardenNames.every(p=>parts.includes(p));}
+function normalizeWarden(v){
+ const defaults={idle:true,walk:0,pace:1,yaw:0,pitch:0,tendril:0,anger:0,glow:true};
+ if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).some(k=>!Object.hasOwn(defaults,k)))throw Error("ウォーデン動作設定が不正です。");
+ const out={...defaults,...v};
+ for(const k of ["idle","glow"])if(typeof out[k]!=="boolean")throw Error("真偽値が必要です。");
+ for(const [k,lo,hi] of [["walk",0,1],["pace",0,4],["yaw",-180,180],["pitch",-90,90],["tendril",0,1],["anger",0,1]])if(!Number.isFinite(out[k])||out[k]<lo||out[k]>hi)throw Error("設定範囲外: "+k);
+ return out;
+}
+function wardenFrame(raw,seconds){
+ const v=normalizeWarden(raw),ticks=Math.max(0,Number.isFinite(seconds)?seconds:0)*20;
+ const phase=ticks*v.pace*v.walk*.8662,amp=Math.min(.5,3*v.walk),lean=Math.min(.35,amp),cos=Math.cos(phase),sin=Math.sin(phase);
+ const idle=v.idle?1:0,ic=Math.cos(ticks*.1)*idle,is=Math.sin(ticks*.1)*idle,deg=180/Math.PI;
+ const r=(part,x,y=0,z=0)=>({part,rotation:[x*deg,y*deg,z*deg],translation:[0,0,0],order:"ZYX"});
+ const feel=v.tendril*Math.cos(ticks*2.25)*Math.PI*.1;
+ const motion=[r("head",v.pitch/deg-1.2*sin*lean+.06*is,-v.yaw/deg,-(.3*sin*amp+.06*ic)),r("body",cos*lean+.025*ic,0,-(.1*sin*amp+.025*is)),r("left_leg",cos*amp),r("right_leg",-cos*amp),r("left_arm",-.8*cos*amp),r("right_arm",-.8*sin*amp),r("left_tendril",feel),r("right_tendril",-feel)];
+ const period=40-Math.floor(30*v.anger),heart=Math.max(0,1-(ticks%period)/10),spot=Math.cos(ticks*.045)*.25;
+ return {motion,lights:{bio:v.glow?1:0,spot1:v.glow?Math.max(0,spot):0,spot2:v.glow?Math.max(0,-spot):0,tendril:v.glow?v.tendril:0,heart:v.glow?heart:0}};
+}
+function combineWardenMotion(dynamic,fixed){const names=new Set((fixed??[]).map(p=>p.part));return [...dynamic.filter(p=>!names.has(p.part)),...(fixed??[])];}
+function wardenLayers(model){
+ const result=new Map();
+ model.traverse(obj=>{if(!obj.isMesh)return;for(const mat of (Array.isArray(obj.material)?obj.material:[obj.material])){
+  const key=/^tokie_warden_(bio|spot1|spot2|tendril|heart)$/.exec(mat?.name??"")?.[1];if(!key)continue;
+  mat.transparent=true;mat.depthWrite=false;mat.polygonOffset=true;mat.polygonOffsetFactor=-1;mat.polygonOffsetUnits=-1;mat.toneMapped=false;mat.opacity=0;
+  obj.renderOrder=1+["bio","spot1","spot2","tendril","heart"].indexOf(key);
+  if(!result.has(key))result.set(key,new Set());result.get(key).add(mat);
+ }});
+ return result;
+}
+function applyWardenLayers(layers,lights){for(const [key,mats] of layers)for(const mat of mats){mat.opacity=lights?.[key]??0;mat.visible=mat.opacity>0;}}
+function entityJoints(doc,associations,model){
+ const parts=entityPartsFromDoc(doc),indices=new Map(parts.map(p=>[p.index,p.name])),joints=new Map();
+ if(!parts.length)return joints;
+ model.traverse(obj=>{
+  const name=indices.get(associations?.get(obj)?.nodes);
+  if(name!==undefined&&!joints.has(name))joints.set(name,{object:obj,rest:obj.quaternion.clone(),restPosition:obj.position?.clone?.(),restScale:obj.scale?.clone?.()});
+ });
+ return joints;
+}
+function applyEntityPose(joints,value,T,motion=[]){
+ if(!joints?.size)return;
+ const angles=new Map(normalizeEntityPose(value??[]).map(p=>[p.part,p.rotation])),animated=new Map(motion.map(p=>[p.part,p]));
+ const euler=new T.Euler(0,0,0,"XYZ"),delta=new T.Quaternion();
+ for(const [name,{object,rest,restPosition,restScale}] of joints){
+  object.quaternion.copy(rest);
+  const frame=animated.get(name);
+  if(restScale){object.scale.copy(restScale);if(frame?.scale){object.scale.x*=frame.scale[0];object.scale.y*=frame.scale[1];object.scale.z*=frame.scale[2];}}
+  if(restPosition){object.position.copy(restPosition);if(frame){const [x,y,z]=frame.translation;object.position.x+=x;object.position.y+=y;object.position.z+=z;}}
+  const r=frame?.rotation??angles.get(name);if(r){euler.set(...r.map(v=>v*Math.PI/180),frame?.order??"XYZ");object.quaternion.multiply(delta.setFromEuler(euler));}
+ }
+}
 function disposeModels(objects){
  const geometries=new Set(),materials=new Set(),textures=new Set(),skeletons=new Set();
  for(const obj of objects)obj?.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.skeleton)skeletons.add(o.skeleton);for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m){materials.add(m);for(const t of Object.values(m))if(t?.isTexture)textures.add(t);}});
@@ -34,7 +158,7 @@ function modelFit(min,max,extent=2){
 }
 async function loadModel(f){
  if(!f||!/\.glb$/i.test(f.name)||!Number.isFinite(f.size)||f.size>LIMIT||f.size<20)throw Error("32MiB以下の.glbを選んでください。");
- const bytes=await f.arrayBuffer();validate(bytes);
+ const bytes=await f.arrayBuffer(),doc=validate(bytes);
  const [T,{GLTFLoader}]=await Promise.all([import("three"),import("three/addons/loaders/GLTFLoader.js")]);
  const manager=new T.LoadingManager();
  manager.setURLModifier(u=>{if(!/^(data:|blob:)/i.test(u))throw Error("外部リソースの読み込みを拒否しました。");return u;});
@@ -48,7 +172,7 @@ async function loadModel(f){
   const box=new T.Box3().setFromObject(loaded.scene);
   if(box.isEmpty())throw Error("モデルのサイズが不正です。");
   const min=box.min.toArray(),max=box.max.toArray();modelFit(min,max);
-  return {T,model:loaded.scene,min,max,dispose};
+  return {T,model:loaded.scene,min,max,dispose,entityJoints:entityJoints(doc,loaded.parser?.associations,loaded.scene),warden:isWardenParts(entityPartsFromDoc(doc).map(p=>p.name)),wardenLayers:doc.asset?.extras?.tokieEntity==="warden"?wardenLayers(loaded.scene):new Map()};
  }catch(e){dispose();throw e;}
 }
 // Inventory retains the source File, not a live WebGL scene or a rasterized preview.
@@ -315,7 +439,7 @@ function timelineRenderer({host,onChange,onError}){
    try{
     const v=timelinePose(row.pose,width,height,row.rig),lights=row.lights||[];
     const shadow=root.TokieRendererLighting.strongestShadow(row.pbr?(row.pbr.receiveLight?row.exposure||[]:[]):lights);
-    const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadow,width,height]),key=JSON.stringify([v,lights,!!row.hasTimelineLights,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope]);
+    const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadow,width,height]),key=JSON.stringify([v,lights,!!row.hasTimelineLights,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope,row.entityPose??null,row.entityMotion??null,row.warden??null]);
     if(!renderer){
      scene=root.TokieRendererScene.create(n.loaded.T);
      renderer=root.TokieRendererCore.create(n.loaded.T,invalidateSurface);
@@ -326,6 +450,12 @@ function timelineRenderer({host,onChange,onError}){
     }
     const {pivot}=n;
     pivot.position.set(...v.position);pivot.rotation.set(...v.rotation,"ZYX");pivot.scale.setScalar(v.scale);
+    if(n.loaded.entityJoints?.size){
+ const w=n.loaded.warden?row.warden:null,animation=w?combineWardenMotion(w.motion,row.entityMotion):row.entityMotion;
+ const poseKey=JSON.stringify([row.entityPose??[],animation??[]]);
+ if(n.entityPoseKey!==poseKey){applyEntityPose(n.loaded.entityJoints,row.entityPose,n.loaded.T,animation??[]);n.entityPoseKey=poseKey;}
+ if(n.loaded.wardenLayers?.size)applyWardenLayers(n.loaded.wardenLayers,w?.lights);
+}
     if(n.loaded.emitter){
      const e=row.emitter,sourceOpacity=e.opacity||0;
      const beam=e.beam||{},sourceVisible=!!e.visible&&beam.cameraFacing!==false;
@@ -436,5 +566,5 @@ function timelineRenderer({host,onChange,onError}){
  }
  return {draw,clear,settle};
 }
-const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,canvasPlaneReady,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={validate,entityParts,normalizeEntityPose,isWardenParts,normalizeWarden,wardenFrame,combineWardenMotion,applyWardenLayers,normalizeEntityMotion,newEntityMotion,motionTime,sampleEntityMotion,editEntityMotion,entityMotionForParts,entityJoints,applyEntityPose,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,canvasPlaneReady,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);
