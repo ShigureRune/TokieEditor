@@ -39,11 +39,62 @@ function builtinEnabled(storage,api,id,minimum="0.0.0"){
   return true;
  }catch{return false;}
 }
+
+/* ZIP import reads only a bounded root manifest. Packaged scripts are never loaded. */
+const maxZip=4*1024*1024,maxManifestBytes=maxSource*4,maxEntries=256;
+function zipCRC(bytes){let c=0xffffffff;for(const b of bytes){c^=b;for(let j=0;j<8;j++)c=(c>>>1)^((c&1)?0xedb88320:0);}return(c^0xffffffff)>>>0;}
+async function zipManifest(buffer){
+ const v=new DataView(buffer),n=v.byteLength,fail=()=>{throw Error("ZIPの形式が不正、または未対応です。");};
+ if(n<22||n>maxZip)fail();
+ const u16=p=>v.getUint16(p,true),u32=p=>v.getUint32(p,true),bytes=(p,len)=>new Uint8Array(buffer,p,len),decoder=new TextDecoder("utf-8",{fatal:true});
+ let end=-1;for(let p=n-22;p>=Math.max(0,n-65557);p--){if(u32(p)===0x06054b50&&p+22+u16(p+20)===n){end=p;break;}}
+ if(end<0||u16(end+4)||u16(end+6)||u16(end+8)!==u16(end+10))fail();
+ const count=u16(end+10),size=u32(end+12),start=u32(end+16);if(!count||count>maxEntries||start+size!==end)fail();
+ let p=start,found=null;
+ for(let i=0;i<count;i++){
+  if(p+46>end||u32(p)!==0x02014b50)fail();
+  const flags=u16(p+8),method=u16(p+10),crc=u32(p+16),packed=u32(p+20),length=u32(p+24),nl=u16(p+28),xl=u16(p+30),cl=u16(p+32),offset=u32(p+42),next=p+46+nl+xl+cl;
+  if(next>end||u16(p+34)||!nl)fail();
+  const name=decoder.decode(bytes(p+46,nl));p=next;
+  if(name!=="manifest.json"&&name!=="plugin.json")continue;
+  if(found||flags&~0x080e||![0,8].includes(method)||!length||length>maxManifestBytes||packed>maxZip||offset+30>start||u32(offset)!==0x04034b50)fail();
+  const ln=u16(offset+26),lx=u16(offset+28),data=offset+30+ln+lx;
+  if(data+packed>start||u16(offset+6)!==flags||u16(offset+8)!==method||decoder.decode(bytes(offset+30,ln))!==name)fail();
+  if(!(flags&8)&&(u32(offset+14)!==crc||u32(offset+18)!==packed||u32(offset+22)!==length))fail();
+  found={method,crc,packed,length,data};
+ }
+ if(p!==end)fail();
+ if(!found)throw Error("ZIP直下にmanifest.jsonまたはplugin.jsonがありません。配布用まとめZIPは先に展開してください。");
+ const {method,crc,packed,length,data}=found;let out;
+ if(method===0){if(packed!==length)fail();out=bytes(data,packed);}
+ else{
+  if(typeof DecompressionStream!=="function")throw Error("この環境ではZIP展開に未対応です。先にZIPを解凍してください。");
+  const reader=new Blob([bytes(data,packed)]).stream().pipeThrough(new DecompressionStream("deflate-raw")).getReader();
+  out=new Uint8Array(length);let pos=0;
+  try{for(;;){const {done,value}=await reader.read();if(done)break;if(pos+value.length>length)fail();out.set(value,pos);pos+=value.length;}if(pos!==length)fail();}
+  finally{try{await reader.cancel();}catch{}reader.releaseLock();}
+ }
+ if(zipCRC(out)!==crc)fail();return decoder.decode(out);
+}
+async function readFile(file,api){
+ if(!file||typeof file.name!=="string"||!Number.isSafeInteger(file.size)||file.size<0)throw Error("ファイルを選択してください。");
+ const isZip=/\.zip$/i.test(file.name);
+ if(isZip){if(file.size>maxZip)throw Error("ZIPは4MiB以内です。");return parse(await zipManifest(await file.arrayBuffer()),api);}
+ if(!/\.(json|tkplugin)$/i.test(file.name))throw Error("JSON・.tkplugin・ZIPのみ対応します。");
+ if(file.size>maxManifestBytes)throw Error("定義ファイルが大きすぎます。");return parse(await file.text(),api);
+}
+function checkBuiltinVersion(p,supported){
+ if(!p.builtin)return p;
+ const a=p.version.split(".").map(Number),b=supported.version.split(".").map(Number);
+ for(let i=0;i<3;i++){if(a[i]<b[i])return p;if(a[i]>b[i])throw Error("この本体の同梱Minecraftエンジンはv"+supported.version+"まで対応しています。v"+p.version+"の外部JSは読み込めません。サンプルから同梱版を登録するか、対応する本体に更新してください。");}
+ return p;
+}
+
 const examples=()=>[
  {schema,id:"soft-opacity",name:"半透明",version:"1.0.0",description:"選択アイテムの不透明度を50%に変更",commands:["/set @s opacity 50"]},
  {schema,id:"center-image",name:"中央配置",version:"1.0.0",description:"選択アイテムのX・Yを0に変更",commands:["/set @s x 0","/set @s y 0"]},
  {schema,id:"caption-size",name:"字幕サイズ56",version:"1.0.0",description:"選択字幕の文字サイズを56に変更",commands:["/set @s fontSize 56"]}
 ];
-return Object.freeze({schema,storageKey,parse,normalize,decode,registry,builtinEnabled,examples});
+return Object.freeze({schema,storageKey,parse,normalize,decode,registry,builtinEnabled,examples,readFile,checkBuiltinVersion});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokiePlugins;

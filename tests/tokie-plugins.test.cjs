@@ -47,3 +47,35 @@ test("GUI is reachable and uses non-mutating preview and confirmed edit",()=>{
  assert.ok(body.includes("tokiePreviewEdit(compiled())"));assert.ok(body.includes("applyCodeText(json,true)"));
  assert.ok(body.includes("if(!d.open||token!==readToken)return"));assert.ok(body.includes("r.replace(p)"));assert.ok(body.includes("r.install(p)"));
 });
+
+function zipFixture(entries,deflated=false){
+ const zlib=require("node:zlib"),local=[],central=[];let offset=0;
+ function crc(bytes){let c=0xffffffff;for(const b of bytes){c^=b;for(let i=0;i<8;i++)c=(c>>>1)^((c&1)?0xedb88320:0);}return(c^0xffffffff)>>>0;}
+ for(const [name,raw] of entries){const n=Buffer.from(name),data=Buffer.from(raw),packed=deflated?zlib.deflateRawSync(data):data,method=deflated?8:0,c=crc(data),l=Buffer.alloc(30),r=Buffer.alloc(46);
+ l.writeUInt32LE(0x04034b50);l.writeUInt16LE(20,4);l.writeUInt16LE(method,8);l.writeUInt32LE(c,14);l.writeUInt32LE(packed.length,18);l.writeUInt32LE(data.length,22);l.writeUInt16LE(n.length,26);
+ r.writeUInt32LE(0x02014b50);r.writeUInt16LE(20,4);r.writeUInt16LE(20,6);r.writeUInt16LE(method,10);r.writeUInt32LE(c,16);r.writeUInt32LE(packed.length,20);r.writeUInt32LE(data.length,24);r.writeUInt16LE(n.length,28);r.writeUInt32LE(offset,42);
+ local.push(l,n,packed);central.push(r,n);offset+=l.length+n.length+packed.length;}
+ const cd=Buffer.concat(central),end=Buffer.alloc(22);end.writeUInt32LE(0x06054b50);end.writeUInt16LE(entries.length,8);end.writeUInt16LE(entries.length,10);end.writeUInt32LE(cd.length,12);end.writeUInt32LE(offset,16);
+ return Buffer.concat([...local,cd,end]);
+}
+const fakeFile=(name,b)=>({name,size:b.length,text:async()=>b.toString(),arrayBuffer:async()=>b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength)});
+test("ZIP file imports only root declarative manifest and does not execute scripts",async()=>{
+ const entries=[["manifest.json",JSON.stringify(def)],["engine/evil.js","throw new Error('must not run')"]];
+ assert.deepEqual(await plugins.readFile(fakeFile("plugin.zip",zipFixture(entries)),api),def);
+ if(typeof DecompressionStream==="function"){let supported=true;try{new DecompressionStream("deflate-raw");}catch{supported=false;}if(supported)assert.deepEqual(await plugins.readFile(fakeFile("plugin.zip",zipFixture(entries,true)),api),def);}
+ assert.deepEqual(await plugins.readFile(fakeFile("plugin.tkplugin",Buffer.from(JSON.stringify(def))),api),def);
+ await assert.rejects(plugins.readFile(fakeFile("bundle.zip",zipFixture([["nested.zip","data"]])),api),/ZIP直下/);
+ await assert.rejects(plugins.readFile(fakeFile("duplicate.zip",zipFixture([entries[0],entries[0]])),api));
+ const bad=zipFixture(entries);bad[30+"manifest.json".length]^=1;await assert.rejects(plugins.readFile(fakeFile("bad.zip",bad),api));
+ await assert.rejects(plugins.readFile(fakeFile("bad.zip",Buffer.from("not a ZIP")),api));
+ await assert.rejects(plugins.readFile(fakeFile("bad.js",Buffer.from(JSON.stringify(def))),api));
+ await assert.rejects(plugins.readFile({name:"large.zip",size:4*1024*1024+1},api));
+});
+test("newer built-in manifest must not masquerade as newer engine",()=>{
+ const builtin=require("../plugins/minecraft-ui-importer.json");
+ assert.equal(plugins.checkBuiltinVersion(builtin,builtin),builtin);
+ assert.throws(()=>plugins.checkBuiltinVersion({...builtin,version:"999.0.0"},builtin),/外部JS/);
+ const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+ assert.ok(html.includes('d.addEventListener("dragover"'));assert.ok(html.includes('d.addEventListener("drop"'));assert.ok(html.includes('application/zip"><span>'));
+ assert.ok(html.includes("const builtin="+JSON.stringify(builtin)));assert.ok(html.includes("TokiePlugins.checkBuiltinVersion(TokiePlugins.parse(draft.value,TokieCommands),builtin)"));
+});
