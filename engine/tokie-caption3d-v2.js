@@ -277,6 +277,74 @@ function smoothNormals(g,crease=50){
 }
 // Refine only long shared edges. Each pass marks at most one edge per face;
 // both incident faces split together, preserving the closed mesh.
+// Improve the worst angle without adding vertices or changing the boundary.
+// Only flip an interior diagonal of a strictly convex quad.
+function improveTriangles(points,triangles){
+ const key=(a,b)=>a<b?a+":"+b:b+":"+a;
+ const quality=([a,b,c])=>{
+  const p=points[a],q=points[b],r=points[c],l=(p.x-q.x)**2+(p.y-q.y)**2+(q.x-r.x)**2+(q.y-r.y)**2+(r.x-p.x)**2+(r.y-p.y)**2;
+  return cross(p,q,r)/Math.max(l,1e-12);
+ };
+ for(let pass=0;pass<3;pass++){
+  const edges=new Map(),used=new Set();
+  for(let i=0;i<triangles.length;i++)for(let j=0;j<3;j++){
+   const tri=triangles[i],a=tri[j],b=tri[(j+1)%3],c=tri[(j+2)%3],k=key(a,b);
+   if(!edges.has(k))edges.set(k,[]);edges.get(k).push({i,a,b,c});
+  }
+  let changed=0;
+  for(const pair of edges.values()){
+   if(pair.length!==2)continue;
+   const [u,v]=pair;if(used.has(u.i)||used.has(v.i)||u.a!==v.b||u.b!==v.a||u.c===v.c||edges.has(key(u.c,v.c)))continue;
+   const a=[u.c,u.a,v.c],b=[u.c,v.c,u.b];
+   if(cross(...a.map(i=>points[i]))<=1e-10||cross(...b.map(i=>points[i]))<=1e-10)continue;
+   if(Math.min(quality(a),quality(b))<=Math.min(quality(triangles[u.i]),quality(triangles[v.i]))+1e-5)continue;
+   triangles[u.i]=a;triangles[v.i]=b;used.add(u.i);used.add(v.i);changed++;
+  }
+  if(!changed)break;
+ }
+ return triangles;
+}
+// Smooth only the scalar height field. Original XY, boundary, holes and
+// full-height plateau stay fixed; clamping prevents overshoot and inversion.
+function polishHeights(points,triangles,distances,widths,z,thickness){
+ const base=z-thickness,heights=distances.map((d,i)=>{const t=Math.min(1,d/widths[i]);return base+thickness*Math.sqrt(Math.max(0,t*(2-t)));});
+ const adjacent=points.map(()=>new Set());
+ for(const [a,b,c] of triangles){adjacent[a].add(b).add(c);adjacent[b].add(a).add(c);adjacent[c].add(a).add(b);}
+ const fixed=distances.map((d,i)=>d<=1e-9||d>=widths[i]-1e-8);
+ // A small Taubin pair attenuates local ripples while avoiding net shrinkage.
+ for(const factor of [.32,-.20,.24,-.14]){
+  const next=heights.slice();
+  for(let i=0;i<points.length;i++){
+   if(fixed[i]||!adjacent[i].size)continue;
+   let sum=0,weight=0;
+   for(const j of adjacent[i]){const w=1/Math.max(.1,Math.hypot(points[i].x-points[j].x,points[i].y-points[j].y));sum+=heights[j]*w;weight+=w;}
+   next[i]=Math.max(base,Math.min(z,heights[i]+factor*(sum/weight-heights[i])));
+  }
+  for(let i=0;i<heights.length;i++)heights[i]=next[i];
+ }
+ return heights;
+}
+// Shared top-surface normals include adjacent cap faces but never side walls.
+function polishedNormals(points,triangles,heights,distances,widths){
+ const normals=new Float64Array(points.length*3);
+ for(const [a,b,c] of triangles){
+  const p=points[a],q=points[b],r=points[c],ux=q.x-p.x,uy=q.y-p.y,uz=heights[b]-heights[a],vx=r.x-p.x,vy=r.y-p.y,vz=heights[c]-heights[a];
+  const nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;
+  const l=Math.hypot(nx,ny,nz);if(l<1e-12)continue;
+  for(const [i,j,k] of [[a,b,c],[b,c,a],[c,a,b]]){
+   const u=points[j],v=points[k],o=points[i],ax=u.x-o.x,ay=u.y-o.y,az=heights[j]-heights[i],bx=v.x-o.x,by=v.y-o.y,bz=heights[k]-heights[i];
+   const den=Math.hypot(ax,ay,az)*Math.hypot(bx,by,bz);
+   const weight=den?Math.acos(Math.max(-1,Math.min(1,(ax*bx+ay*by+az*bz)/den)))/Math.sqrt(l):0;
+   normals[i*3]+=nx*weight;normals[i*3+1]+=ny*weight;normals[i*3+2]+=nz*weight;
+  }
+ }
+ for(let i=0;i<points.length;i++){
+  const k=i*3,l=Math.hypot(normals[k],normals[k+1],normals[k+2]);
+  if(distances[i]>=widths[i]-1e-8||l<1e-10){normals[k]=normals[k+1]=0;normals[k+2]=1;}
+  else{normals[k]/=l;normals[k+1]/=l;normals[k+2]/=l;}
+ }
+ return normals;
+}
 function refineCenterline(points,triangles,maxTriangles,target){
  const key=(a,b)=>a<b?a+":"+b:b+":"+a;
  for(let pass=0;pass<16&&triangles.length<maxTriangles;pass++){
@@ -334,7 +402,7 @@ function distanceBevel(T,rings,faces,z,requested,thickness,centerline=null,cache
  const length=(a,b)=>Math.hypot(points[a].x-points[b].x,points[a].y-points[b].y);
  const maxTriangles=Math.min(centerline?4000:24000,Math.floor(6000000/Math.max(1,boundary.length))*2);
  if(triangles.length>maxTriangles)return null;
- if(centerline)triangles=refineCenterline(points,triangles,maxTriangles,Math.max(.75,requested/2.5));
+ if(centerline)triangles=improveTriangles(points,refineCenterline(points,triangles,maxTriangles,Math.max(.75,requested/2.5)));
  else for(let level=0;level<5&&triangles.length*4<=maxTriangles;level++){
   let longest=0;for(const [a,b,c] of triangles)longest=Math.max(longest,length(a,b),length(b,c),length(c,a));
   if(longest<=Math.max(.45,requested/3))break;
@@ -371,8 +439,10 @@ function distanceBevel(T,rings,faces,z,requested,thickness,centerline=null,cache
  }
  const {points,triangles,rim,distances,widths,width}=plan;
  const length=(a,b)=>Math.hypot(points[a].x-points[b].x,points[a].y-points[b].y);
- const heights=distances.map((d,i)=>{const t=Math.min(1,d/widths[i]);return z-thickness+thickness*Math.sqrt(Math.max(0,t*(2-t)));});
+ const heights=centerline?polishHeights(points,triangles,distances,widths,z,thickness):distances.map((d,i)=>{const t=Math.min(1,d/widths[i]);return z-thickness+thickness*Math.sqrt(Math.max(0,t*(2-t)));});
+ const normals=centerline?polishedNormals(points,triangles,heights,distances,widths):null,bevelNormals=[];
  const caps=[],walls=[],bevels=[],put=(out,i,h)=>out.push(points[i].x,points[i].y,h);
+ const normal=(i,sign)=>bevelNormals.push(normals[i*3],normals[i*3+1],sign*normals[i*3+2]);
  let area=0,bevelArea=0,perimeter=0,covered=0;
  for(const [a,b,c] of triangles){
   const ar=cross(points[a],points[b],points[c])/2;if(ar<=1e-12)return null;area+=ar;
@@ -380,6 +450,7 @@ function distanceBevel(T,rings,faces,z,requested,thickness,centerline=null,cache
   if(!cap)bevelArea+=ar;
   put(out,a,heights[a]);put(out,b,heights[b]);put(out,c,heights[c]);
   put(out,c,-heights[c]);put(out,b,-heights[b]);put(out,a,-heights[a]);
+  if(!cap&&normals){normal(a,1);normal(b,1);normal(c,1);normal(c,-1);normal(b,-1);normal(a,-1);}
  }
  const base=z-thickness;
  for(const {a,b,c} of rim){
@@ -390,12 +461,12 @@ function distanceBevel(T,rings,faces,z,requested,thickness,centerline=null,cache
  const expected=rings.reduce((sum,r)=>sum+signedArea(r),0);
  if(Math.abs(area-expected)>Math.max(1e-5,expected*1e-5)||!bevels.length||!perimeter)return null;
  const meanWidth=bevelArea/perimeter;
- return {caps,walls,bevels,width,meanWidth,perimeter,edgeCoverage:covered/perimeter,bevelArea,area,triangles:triangles.length};
+ return {caps,walls,bevels,bevelNormals,width,meanWidth,perimeter,edgeCoverage:covered/perimeter,bevelArea,area,triangles:triangles.length};
 }
 function solidGeometry(T,regions,depth,options={}){
  if(!T?.ShapeUtils||!T?.BufferGeometry||!Number.isFinite(depth)||depth<=0||depth>256)throw Error("3D字幕V2: 不正な押し出し深さ");
  if(!Array.isArray(regions)||!regions.length)throw Error("3D字幕V2: 輪郭がありません");
- const caps=[],walls=[],bevels=[],z=depth/2,report=[],diagnostics=[];
+ const caps=[],walls=[],bevels=[],polished=[],z=depth/2,report=[],diagnostics=[];
  const requested=options.bevelEnabled?Math.max(0,Math.min(32,Number(options.bevelSize)||0)):0;
  const requestedDepth=Math.max(0,Math.min(z*.98,Number(options.bevelThickness)||0));
  const segments=Math.max(1,Math.min(12,Math.round(Number(options.bevelSegments)||1)));
@@ -450,6 +521,7 @@ function solidGeometry(T,regions,depth,options={}){
    const centerline=entry.centerline;
    const mesh=centerline&&distanceBevel(T,rings,originalFaces,z,requested,requestedDepth,centerline,entry);
    if(mesh){
+    if(mesh.bevelNormals.length)polished.push({offset:bevels.length,normals:mesh.bevelNormals});
     for(const v of mesh.caps)caps.push(v);for(const v of mesh.walls)walls.push(v);for(const v of mesh.bevels)bevels.push(v);
     report.push({width:Math.min(mesh.meanWidth,mesh.width),maxWidth:mesh.width,depth:requestedDepth});
     const vertices=rings.reduce((n,r)=>n+r.length,0);
@@ -560,7 +632,9 @@ function solidGeometry(T,regions,depth,options={}){
  const g=new T.BufferGeometry(),positions=new Float32Array(caps.length+walls.length+bevels.length);positions.set(caps);positions.set(walls,caps.length);positions.set(bevels,caps.length+walls.length);
  g.setAttribute("position",new T.BufferAttribute(positions,3));g.addGroup(0,caps.length/3,0);g.addGroup(caps.length/3,walls.length/3,1);
  if(bevels.length)g.addGroup((caps.length+walls.length)/3,bevels.length/3,2);
- g.computeVertexNormals();if(bevels.length)smoothNormals(g);g.computeBoundingBox();g.computeBoundingSphere();
+ g.computeVertexNormals();if(bevels.length)smoothNormals(g);
+ for(const patch of polished)g.attributes.normal.array.set(patch.normals,caps.length+walls.length+patch.offset);
+ g.attributes.normal.needsUpdate=true;g.computeBoundingBox();g.computeBoundingSphere();
  g.userData.caption3DVersion=options.centerlineBevel===true?3:2;g.userData.extrusionDepth=depth;g.userData.bevelRegions=report;g.userData.bevelDiagnostics=diagnostics;
  return g;
 }
@@ -836,6 +910,6 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
   dispose(){analysisCache.clear();decorations?.dispose();model.geometry.dispose();surface.dispose();}
  };
 }
-const api=Object.freeze({solidGeometry,distanceBevel,regionsFromMask,simplifyRasterRing,maskBits,maskAgreement,load,parseTrueType,flattenQuadraticRing,registerFont,unregisterFont,vectorRegions,smoothNormals,createMaterials,outlineBounds,assignUV});
+const api=Object.freeze({solidGeometry,distanceBevel,improveTriangles,polishHeights,polishedNormals,regionsFromMask,simplifyRasterRing,maskBits,maskAgreement,load,parseTrueType,flattenQuadraticRing,registerFont,unregisterFont,vectorRegions,smoothNormals,createMaterials,outlineBounds,assignUV});
 if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCaption3DV2=api;
 })(globalThis);

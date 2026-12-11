@@ -283,3 +283,22 @@ test("V3 caches immutable outline analysis and exact XY plan across depth change
   assert.deepEqual(width.attributes.normal.array,freshWidth.attributes.normal.array);
  }finally{for(const g of [a,b,fresh,width,freshWidth])g.dispose();}
 });
+
+test("V3 polish preserves boundary and cap heights and creates finite normalized shared normals",()=>{
+ const points=[{x:0,y:0},{x:6,y:0},{x:6,y:6},{x:0,y:6},{x:3,y:3},{x:3,y:1}];
+ const triangles=[[0,1,5],[1,4,5],[4,0,5],[1,2,4],[2,3,4],[3,0,4]];
+ const distances=[0,0,0,0,3,1],widths=[2,2,2,2,2,2];
+ const heights=v2.polishHeights(points,triangles,distances,widths,5,2);
+ assert.deepEqual(heights.slice(0,5),[3,3,3,3,5]);
+ assert.ok(heights[5]>=3&&heights[5]<=5);
+ const n=v2.polishedNormals(points,triangles,heights,distances,widths);
+ assert.deepEqual([...n.slice(12,15)],[0,0,1]);
+ for(let i=0;i<n.length;i+=3){assert.ok(Math.abs(Math.hypot(...n.slice(i,i+3))-1)<1e-6);assert.ok(n[i+2]>=0);}
+});
+test("quality flips keep the same projected area and boundary",()=>{
+ const points=[{x:0,y:0},{x:5,y:0},{x:4,y:1},{x:0,y:3}],triangles=[[0,1,3],[1,2,3]];
+ const area=ts=>ts.reduce((a,[i,j,k])=>a+((points[j].x-points[i].x)*(points[k].y-points[i].y)-(points[j].y-points[i].y)*(points[k].x-points[i].x))/2,0);
+ const old=area(triangles),boundary=ts=>{const edges=new Map();for(const tri of ts)for(let i=0;i<3;i++){const k=[tri[i],tri[(i+1)%3]].sort().join(":");edges.set(k,(edges.get(k)||0)+1);}return [...edges].filter(([,n])=>n===1).map(([k])=>k).sort();};
+ const rim=boundary(triangles),next=v2.improveTriangles(points,triangles);
+ assert.deepEqual(boundary(next),rim);assert.equal(area(next),old);
+});

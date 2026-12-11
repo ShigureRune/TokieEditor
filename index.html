@@ -336,8 +336,8 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/renderer/lighting.js?rev=caption-light2"></script>
 <script src="engine/tokie-3d-text.js?rev=0.37.1-pbrtext-inset1"></script>
 <script src="engine/tokie-caption3d-centerline.js?rev=0.37.1"></script>
-<script src="engine/tokie-caption3d-v2.js?rev=17-default-v3"></script>
-<script src="engine/tokie-model-preview.js?rev=0.37.1-default-v3"></script>
+<script src="engine/tokie-caption3d-v2.js?rev=18-polish"></script>
+<script src="engine/tokie-model-preview.js?rev=0.37.1-polish"></script>
 <script src="engine/tokie-modeling.js?rev=0.37.1-timeline-glb"></script>
 <script src="engine/tokie-camera.js?rev=0.37.1"></script>
 <script src="engine/tokie-lights.js"></script>
@@ -2054,9 +2054,9 @@ function drawModels(active,order){
    rows.push({id:row.id,kind:"emitter",pose,rig,emitter,opacity:1,order:1000});
   }
  }
- if(!rows.length){modelTimeline?.clear();modelTimeline=null;return new Set();}
+ if(!rows.length){modelTimeline?.draw([],projectWidth,projectHeight);return new Set();}
  if(!modelTimeline)modelTimeline=TokieModelPreview.timelineRenderer({host:overlay,onChange:()=>{if(projectMode&&!playing)show();},onError:(id,e)=>{note("3D描画失敗（"+id+"）: "+e.message);}});
- return modelTimeline.draw(rows,projectWidth,projectHeight);
+ return modelTimeline.draw(rows,projectWidth,projectHeight,{interactive:!offlinePreview&&(playing||scrub||dragging)});
 }
 function showFrame(){
  refreshProjectCamera();
@@ -2278,7 +2278,7 @@ function render(){
  function scrubAt(e){setPosition((e.clientX-rl.getBoundingClientRect().left)/px);}
  rl.addEventListener("pointerdown",e=>{if(e.button!==0)return;stopClock();scrub=true;rl.setPointerCapture(e.pointerId);scrubAt(e);});
  rl.addEventListener("pointermove",e=>{if(scrub&&rl.hasPointerCapture(e.pointerId))scrubAt(e);});
- rl.addEventListener("lostpointercapture",()=>{scrub=false;});
+ rl.addEventListener("lostpointercapture",()=>{scrub=false;show();});
  const trackCounts=new Map();for(const c of clips)trackCounts.set(c.layer,(trackCounts.get(c.layer)||0)+1);
  for(let n=0;n<layerCount;n++){
   const row=document.createElement("div");row.className="tlrow";
@@ -2697,8 +2697,9 @@ function recoveryDecode(record,validate){
  if(!record||typeof record.json!=="string"||new Blob([record.json]).size>RECOVERY_MAX_BYTES)throw Error("復元データが不正です。");
  return validate(JSON.parse(record.json));
 }
+let recoveryCapacityBlocked=false;
 let recoveryKey=null,recoveryLast=null,recoveryBusy=false,recoveryOn=true,recoveryReady=false,recoveryListGeneration=0;
-function resetRecoverySession(){recoveryKey=null;recoveryLast=null;}
+function resetRecoverySession(){recoveryKey=null;recoveryLast=null;recoveryCapacityBlocked=false;}
 function recoverySession(){return {key:recoveryKey,last:recoveryLast};}
 function restoreRecoverySession(session){recoveryKey=session?.key??null;recoveryLast=session?.last??null;}
 function recoveryAllowed(){return recoveryReady&&!offlinePreview&&!ymDocument&&!presetEdit&&!nativeBusy&&!presetBusy&&!mediaLoading&&!pauseBusy&&!analysisJob&&!dragging&&!playing;}
@@ -2741,23 +2742,24 @@ function recoveryStatus(message,notify=false){
 }
 async function saveRecovery(manual=false){
  if(recoveryBusy||!recoveryAllowed()){if(manual)recoveryStatus("現在は保存できません。再生・編集中の処理を停止してください。");return;}
- if(!manual&&(!recoveryOn||document.hidden||(!clips.length&&!recoveryKey)))return;
+ if(!manual&&(!recoveryOn||document.hidden||recoveryCapacityBlocked||(!clips.length&&!recoveryKey)))return;
  recoveryBusy=true;
  try{
   const doc=nativeSnapshot(),signature=recoverySignature(doc);
   if(!manual&&signature===recoveryLast)return;
   if(!recoveryKey)recoveryKey=crypto.randomUUID?crypto.randomUUID():Array.from(crypto.getRandomValues(new Uint32Array(4)),x=>x.toString(16).padStart(8,"0")).join("");
   const key=recoveryKey,record=recoveryRecord(key,doc,Date.now());
-  await recoveryPut(record);
+  await recoveryPut(record);recoveryCapacityBlocked=false;
   if(recoveryKey===key){recoveryLast=signature;recoveryStatus("自動保存済み: "+new Date(record.at).toLocaleString("ja-JP"),manual);}
   if(by("recoveryDialog").open)await showRecoveryRows();
- }catch(e){recoveryStatus("自動保存失敗: "+e.message+" 手動保存を推奨します。",true);}
+ }catch(e){if(String(e.message).includes("復元候補が5件"))recoveryCapacityBlocked=true;recoveryStatus("自動保存失敗: "+e.message+" 手動保存を推奨します。",true);}
  finally{recoveryBusy=false;}
 }
 async function showRecoveryRows(){
  const rows=by("recoveryRows"),generation=++recoveryListGeneration;rows.replaceChildren();
  try{
   const records=(await recoveryList()).sort((a,b)=>b.at-a.at);if(generation!==recoveryListGeneration)return;
+  if(recoveryCanPut(records,recoveryKey))recoveryCapacityBlocked=false;
   by("recoveryOpen").textContent="自動保存・復元…"+(records.length?" ("+records.length+")":"");
   if(!records.length){const li=document.createElement("li");li.textContent="復元候補はありません。";rows.append(li);return;}
   for(const record of records){
@@ -2773,7 +2775,7 @@ async function showRecoveryRows(){
    };
    del.onclick=async()=>{
     if(recoveryBusy)return;if(!confirm("この復元候補を削除しますか？ 元のプロジェクトファイルは削除しません。"))return;
-    recoveryBusy=true;try{await recoveryDelete(record);if(recoveryKey===record.key)resetRecoverySession();recoveryStatus("復元候補を削除しました。");await showRecoveryRows();}catch(e){recoveryStatus(e.message);}finally{recoveryBusy=false;}
+    recoveryBusy=true;try{await recoveryDelete(record);recoveryCapacityBlocked=false;if(recoveryKey===record.key)resetRecoverySession();recoveryStatus("復元候補を削除しました。");await showRecoveryRows();}catch(e){recoveryStatus(e.message);}finally{recoveryBusy=false;}
    };
    info.append(name,meta);li.append(info,restore,del);rows.append(li);
   }
