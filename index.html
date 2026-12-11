@@ -335,7 +335,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/renderer/scene.js?rev=0.36.1-pbrtext2"></script>
 <script src="engine/renderer/lighting.js?rev=shadow1"></script>
 <script src="engine/tokie-3d-text.js?rev=0.36.1-pbrtext-inset1"></script>
-<script src="engine/tokie-caption3d-v2.js?rev=1"></script>
+<script src="engine/tokie-caption3d-v2.js?rev=2"></script>
 <script src="engine/tokie-model-preview.js?rev=0.36.1-caption3dv2-1"></script>
 <script src="engine/tokie-modeling.js?rev=0.36.1-timeline-glb"></script>
 <script src="engine/tokie-camera.js?rev=0.36.1"></script>
@@ -2081,7 +2081,7 @@ function showFrame(){
     el.dataset.caption3dState=rendered?"v2-mesh":"flat-fallback";
     if(find()?.id===c.id&&!materialGroup.hidden){
      const q=props(c),font=fontState(q),reason=q.wrap||q.underline||q.strike||q.letterSpacing!==0||/[\r\n\t]/.test(String(c.text))?"単行・折り返しなし・下線なし・取り消し線なし・文字間隔0にしてください。":Object.keys(c.workspaceEffects||{}).length?"字幕エフェクトは未対応。":document.fonts?.status==="loading"?"フォント読み込み中。":"メッシュ読み込み中、表示上限、または描画に失敗。";
-     by("materialStatus").textContent=rendered?"V2: 立体メッシュ描画中（厚み "+materialRenderSettings(c).extrusionDepth+"px）。白・灰色の検証表示。"+(!font.good?" 代替フォント使用。":""):"V2: 現在は平面表示。"+reason;
+     by("materialStatus").textContent=rendered?"V2: 立体メッシュ描画中（厚み "+materialRenderSettings(c).extrusionDepth+"px）。白・灰色の立体・面取り検証表示。"+(!font.good?" 代替フォント使用。":""):"V2: 現在は平面表示。"+reason;
     }
    }else delete el.dataset.caption3dState;
   }

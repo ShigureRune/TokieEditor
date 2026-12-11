@@ -35,3 +35,47 @@ test("V2 mask regions retain disconnected islands and holes, with anchor and ras
  finally{g.dispose();}
  assert.throws(()=>v2.solidGeometry(T,regions,0),/深さ/);
 });
+
+test("V2 inset bevel preserves exact depth, silhouette, holes and closed mesh",async()=>{
+ const T=await three(),region={outer:rect(-10,-8,10,8),holes:[rect(-3,-3,3,3)]};
+ const g=v2.solidGeometry(T,[region],16,{bevelEnabled:true,bevelSize:1,bevelThickness:2,bevelSegments:4});
+ try{
+  assert.deepEqual(g.userData.bevelRegions,[{width:1,depth:2}]);
+  assert.equal(g.boundingBox.min.z,-8);assert.equal(g.boundingBox.max.z,8);
+  assert.equal(g.boundingBox.min.x,-10);assert.equal(g.boundingBox.max.x,10);
+  assert.equal(g.boundingBox.min.y,-8);assert.equal(g.boundingBox.max.y,8);
+  assert.ok(g.groups.find(r=>r.materialIndex===2)?.count>0);
+  const p=g.attributes.position,edges=new Map(),vertex=i=>[p.getX(i),p.getY(i),p.getZ(i)];let area=0;
+  for(let i=0;i<p.count;i+=3){
+   const a=vertex(i),b=vertex(i+1),c=vertex(i+2);
+   for(const [u,v] of [[a,b],[b,c],[c,a]]){const k=[u.join(","),v.join(",")].sort().join("|");edges.set(k,(edges.get(k)||0)+1);}
+   if(i<g.groups[0].count&&a[2]===8)area+=Math.abs((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))/2;
+  }
+  assert.equal(area,18*14-8*8);assert.ok([...edges.values()].every(n=>n===2));
+  assert.ok([...g.attributes.normal.array].every(Number.isFinite));
+ }finally{g.dispose();}
+});
+test("V2 bevel shrinks before collapsing a thin stroke and keeps independent components",async()=>{
+ const T=await three(),regions=[{outer:rect(-10,-10,10,10),holes:[rect(-9,-9,9,9)]},{outer:rect(20,0,30,10),holes:[]}];
+ const g=v2.solidGeometry(T,regions,2,{bevelEnabled:true,bevelSize:8,bevelThickness:10,bevelSegments:5});
+ try{
+  const [thin,wide]=g.userData.bevelRegions;
+  assert.ok(thin.width<.5,"one-unit wall must not collapse");
+  assert.ok(wide.width>thin.width,"each disconnected component may use its own safe inset");
+  assert.ok(thin.depth<1&&wide.depth<1);
+  assert.equal(g.boundingBox.min.z,-1);assert.equal(g.boundingBox.max.z,1);
+  assert.equal(g.boundingBox.min.x,-10);assert.equal(g.boundingBox.max.x,30);
+  assert.ok([...g.attributes.position.array].every(Number.isFinite));
+ }finally{g.dispose();}
+});
+test("V2 concave glyph bevel never expands the outer silhouette",async()=>{
+ const T=await three(),region={outer:[[0,0],[12,0],[12,2],[3,2],[3,12],[0,12]].map(([x,y])=>({x,y})),holes:[]};
+ const g=v2.solidGeometry(T,[region],8,{bevelEnabled:true,bevelSize:4,bevelThickness:3,bevelSegments:4});
+ try{
+  assert.ok(g.userData.bevelRegions[0].width<1);
+  assert.equal(g.boundingBox.min.x,0);assert.equal(g.boundingBox.min.y,0);
+  assert.equal(g.boundingBox.max.x,12);assert.equal(g.boundingBox.max.y,12);
+  assert.equal(g.boundingBox.max.z-g.boundingBox.min.z,8);
+  assert.ok([...g.attributes.normal.array].every(Number.isFinite));
+ }finally{g.dispose();}
+});
