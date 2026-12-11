@@ -18,3 +18,13 @@ test("optional actual named JAR regression",{skip:!process.env.TOKIE_TEST_MINECR
   if(animation){const motions=java.readAnimations(read("net/minecraft/client/animation/definitions/"+animation+"Animation.class"));assert.equal(motions.length,expected);for(const motion of motions)model.entityMotionForParts(motion,shape.parts.map(p=>p.name));}
  }
 });
+
+function animationTokens(duration,time){
+ const ref=(op,owner,name,desc="")=>({op,ref:{owner:"x/"+owner,name,desc}}),n=val=>({op:18,val}),x=op=>({op}),cl=(op,name)=>({op,val:"x/"+name});
+ return [n(duration),ref(184,"AnimationDefinition$Builder","withLength"),n("head"),cl(187,"AnimationChannel"),x(89),ref(178,"AnimationChannel$Targets","SCALE"),n(1),cl(189,"Keyframe"),x(89),n(0),cl(187,"Keyframe"),x(89),n(time),n(1),n(1),n(1),ref(184,"KeyframeAnimations","scaleVec","(DDD)Lorg/joml/Vector3f;"),ref(178,"AnimationChannel$Interpolations","LINEAR"),ref(183,"Keyframe","<init>","(FLorg/joml/Vector3fc;Lnet/minecraft/client/animation/AnimationChannel$Interpolation;)V"),x(83),ref(183,"AnimationChannel","<init>"),ref(182,"AnimationDefinition$Builder","addAnimation"),ref(182,"AnimationDefinition$Builder","build"),ref(179,"Demo","DEMO","Lnet/minecraft/client/animation/AnimationDefinition;"),x(177)];
+}
+test("zero duration static transform and rounded endpoint tolerance",()=>{
+ const a=java.animationDefinitions(animationTokens(0,0))[0];assert.equal(a.duration,.01);assert.equal(a.channels[0].keys[0].time,0);
+ const b=java.animationDefinitions(animationTokens(1.04167,1.0417))[0];assert.equal(b.channels[0].keys[0].time,1.04167);
+ assert.throws(()=>java.animationDefinitions(animationTokens(1,1.01)));
+});

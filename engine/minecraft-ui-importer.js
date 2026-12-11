@@ -22,7 +22,6 @@ const javaModelPaths=Object.freeze({
  "frog/frog_warm":"animal/frog/FrogModel",
  "sniffer/sniffer":"animal/sniffer/SnifferModel"
 });
-const javaAnimationNames=["Warden","Bat","Frog","Sniffer"];
 const javaModelPath=/^net\/minecraft\/client\/model\/(?:monster\/warden\/WardenModel|WardenModel|ambient\/BatModel|animal\/allay\/AllayModel|animal\/frog\/FrogModel|animal\/sniffer\/SnifferModel)\.class$/;
 const javaAnimationPath=/^net\/minecraft\/client\/animation\/definitions\/(?:Warden|Bat|Frog|Sniffer)Animation\.class$/;
 const wardenClassPath=p=>/(?:WardenModel|WardenAnimation)\.class$/.test(p);

@@ -61,7 +61,8 @@ const rounded=x=>Number(x.toFixed(6));
 function animationDefinitions(tokens){
  const r=reader(tokens),result=[];
  while(r.peek()?.op!==177){
-  const duration=rounded(r.num());if(!(duration>=.01&&duration<=3600))bad();
+  const authoredDuration=rounded(r.num());if(!(authoredDuration>=0&&authoredDuration<=3600))bad();
+  const duration=Math.max(.01,authoredDuration);
   r.call(184,"AnimationDefinition$Builder","withLength");let loop=false;
   if(r.peek()?.ref?.name==="looping"){r.call(182,"AnimationDefinition$Builder","looping");loop=true;}
   const channels=[];
@@ -73,7 +74,8 @@ function animationDefinitions(tokens){
    for(let i=0;i<count;i++){
     r.take(89);if(r.num()!==i)bad();r.clazz(187,"Keyframe");r.take(89);
     let time=rounded(r.num());const vec=[r.num(),r.num(),r.num()];
-    if(time<0||time>duration+.00001||keys.length&&time<=keys.at(-1).time)bad();time=Math.min(time,duration);
+    if(time<0||time>authoredDuration+.0001)bad();time=Math.min(time,authoredDuration);
+    if(keys.length&&time<=keys.at(-1).time)bad();
     r.call(184,"KeyframeAnimations",target.name==="ROTATION"?"degreeVec":target.name==="SCALE"?"scaleVec":"posVec",target.name==="SCALE"?"(DDD)Lorg/joml/Vector3f;":"(FFF)Lorg/joml/Vector3f;");
     const ease=r.take(178).ref;if(!ease.owner.endsWith("/AnimationChannel$Interpolations")||!["LINEAR","CATMULLROM"].includes(ease.name))bad();
     r.call(183,"Keyframe","<init>","(FLorg/joml/Vector3fc;Lnet/minecraft/client/animation/AnimationChannel$Interpolation;)V");r.take(83);

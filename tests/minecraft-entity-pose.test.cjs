@@ -18,5 +18,5 @@ test("joint mapping uses glTF indices and rotation always starts from rest",()=>
 test("pose persists in existing clip effect pipeline and participates in render cache",()=>{
  const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8"),renderer=fs.readFileSync(path.join(__dirname,"../engine/tokie-model-preview.js"),"utf8");
  for(const fragment of ['entityPose:"0.11.0"','c.workspaceEffects.minecraftEntityPose=next','finishNormalHistory(before,"エンティティ部位ポーズ")','effects:effectCopy(c.workspaceEffects||{})','workspaceEffects:effectCopy(c.effects)','entityPose:minecraftFeatureEnabled("entityPose")'])assert.ok(html.includes(fragment),fragment);
- assert.ok(renderer.includes("row.entityPose??null"));assert.ok(renderer.includes("applyEntityPose(n.loaded.entityJoints,row.entityPose,n.loaded.T)"));
+ assert.ok(renderer.includes("row.entityPose??null"));assert.ok(renderer.includes("applyEntityPose(n.loaded.entityJoints,row.entityPose,n.loaded.T,animation??[])"));
 });
