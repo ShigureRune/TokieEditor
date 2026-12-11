@@ -327,7 +327,8 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/portraits.js?rev=0.36.1"></script>
 <script src="engine/tokie-commands.js?rev=0.36.1"></script>
 <script src="engine/tokie-plugins.js?rev=0.36.1-mc3"></script>
-<script src="engine/minecraft-ui-importer.js?rev=9"></script>
+<script src="engine/minecraft-java-extractor.js?rev=15"></script>
+<script src="engine/minecraft-ui-importer.js?rev=15"></script>
 <script src="engine/tokie-minecraft-glint.js?rev=2"></script>
 <script src="engine/tokie-spatial.js?rev=0.36.1"></script>
 <script type="importmap">{"imports":{"three":"./engine/vendor/three-r170/build/three.module.min.js?rev=0.34.8","three/addons/":"./engine/vendor/three-r170/examples/jsm/"}}</script>
@@ -336,7 +337,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/renderer/lighting.js?rev=shadow1"></script>
 <script src="engine/tokie-3d-text.js?rev=0.36.1-pbrtext-inset1"></script>
 <script src="engine/tokie-caption3d-v2.js?rev=7"></script>
-<script src="engine/tokie-model-preview.js?rev=0.36.1-caption3dv2-default1"></script>
+<script src="engine/tokie-model-preview.js?rev=mc-multi15"></script>
 <script src="engine/tokie-modeling.js?rev=0.36.1-timeline-glb"></script>
 <script src="engine/tokie-camera.js?rev=0.36.1"></script>
 <script src="engine/tokie-lights.js"></script>
@@ -781,6 +782,132 @@ function transformField(key){return transformGroup.querySelector(`[data-prop="${
 function transformAxisSet(title,keys){const fieldset=document.createElement("fieldset");fieldset.className="ipAxisGroup ipWide";const legend=document.createElement("legend");legend.textContent=title;const grid=document.createElement("div");grid.className="ipGrid";fieldset.append(legend,grid);for(const key of keys)grid.append(transformField(key));return fieldset;}
 transformGrid.replaceChildren(transformAxisSet("位置",["x","y","z"]),transformAxisSet("回転",["rotationX","rotationY","rotation"]),...(["scale","opacity","visible"].map(transformField)));
 const modelInspectorHint=document.createElement("p");modelInspectorHint.id="modelInspectorHint";modelInspectorHint.className="ipHint ipWide";modelInspectorHint.textContent="GLBモデルは対応する光源の落ち影を自動で使用します。材質編集とX/Y/Z別拡縮は未対応です。";transformGrid.append(modelInspectorHint);
+const entityPosePanel=document.createElement("fieldset");entityPosePanel.className="ipAxisGroup ipWide";entityPosePanel.hidden=true;
+entityPosePanel.innerHTML='<legend>エンティティ部位編集</legend><div class="ipGrid"><label class="ipField ipWide">部位<select id="mcPosePart"></select></label><label class="ipField">X回転 °<input id="mcPoseX" type="number" min="-180" max="180" step="1" value="0"></label><label class="ipField">Y回転 °<input id="mcPoseY" type="number" min="-180" max="180" step="1" value="0"></label><label class="ipField">Z回転 °<input id="mcPoseZ" type="number" min="-180" max="180" step="1" value="0"></label><button type="button" class="ipWide" id="mcPoseApply">部位に適用</button><button type="button" id="mcPoseReset">この部位を初期化</button><button type="button" id="mcPoseResetAll">全ポーズ初期化</button><p class="ipHint ipWide" id="mcPoseStatus" role="status"></p></div>';
+transformGrid.append(entityPosePanel);
+const entityPoseCache=new WeakMap();let entityPoseToken=0,entityPoseClip=null,entityPoseFile=null,entityPoseParts=[];
+const entityPoseInputs=["mcPoseX","mcPoseY","mcPoseZ"].map(by);
+function entityPoseNames(file){
+ let promise=entityPoseCache.get(file);
+ if(!promise){promise=file.arrayBuffer().then(TokieModelPreview.entityParts);entityPoseCache.set(file,promise);}
+ return promise;
+}
+function entityPoseEligible(c){return !!c&&c.kind==="model"&&!ymDocument&&minecraftFeatureEnabled("entityPose")&&groupSelection.size<=1&&!layerClipLocked(c)&&!nativeBusy&&!presetBusy&&!mediaLoading&&!dragging;}
+function entityPoseFill(){
+ const name=by("mcPosePart").value,c=entityPoseClip,r=c?.workspaceEffects?.minecraftEntityPose?.find(p=>p.part===name)?.rotation??[0,0,0];
+ entityPoseInputs.forEach((el,i)=>el.value=String(r[i]));
+}
+function entityPoseRefresh(c){
+ const token=++entityPoseToken,file=assets.get(c?.asset)?.file,previous=c===entityPoseClip&&file===entityPoseFile?by("mcPosePart").value:"";
+ entityPosePanel.hidden=true;entityMotionPanel.hidden=true;wardenPanel.hidden=true;entityPoseClip=null;entityPoseFile=null;entityPoseParts=[];
+ if(entityMotionOwner!==c||!file||!entityPoseEligible(c)){entityMotionOwner=null;entityMotionResetArchive();}
+ if(!file||!entityPoseEligible(c))return;
+ // Cache only the source's validated joint names; pose belongs to the clip.
+ entityPoseNames(file).then(parts=>{
+  if(token!==entityPoseToken||find()!==c||assets.get(c.asset)?.file!==file||!entityPoseEligible(c)||!parts.length)return;
+  entityPoseClip=c;entityPoseFile=file;entityPoseParts=parts;
+  const select=by("mcPosePart");select.replaceChildren(...parts.map(name=>new Option(({head:"頭",body:"胴体",right_arm:"右腕",left_arm:"左腕",right_leg:"右足",left_leg:"左足"})[name]||name,name)));
+  if(parts.includes(previous))select.value=previous;
+  entityPoseFill();by("mcPoseStatus").textContent="部位ローカル回転・静止ポーズ（元モデルは変更しません）";entityPosePanel.hidden=false;entityMotionRefresh(c);wardenRefresh(c);
+ }).catch(()=>{});
+}
+function entityPoseCommit(mode){
+ const c=find(),part=by("mcPosePart").value;
+ if(c!==entityPoseClip||assets.get(c?.asset)?.file!==entityPoseFile||!entityPoseEligible(c)||!entityPoseParts.includes(part))return;
+ try{
+  const old=c.workspaceEffects?.minecraftEntityPose??[];
+  const rotation=mode==="apply"?entityPoseInputs.map(el=>el.value.trim()===""?NaN:Number(el.value)):[0,0,0];
+  if(mode==="apply")TokieModelPreview.normalizeEntityPose([{part,rotation}]);
+  const next=mode==="all"?[]:TokieModelPreview.normalizeEntityPose([...old.filter(p=>p.part!==part),...(rotation.some(v=>v!==0)?[{part,rotation}]:[])]);
+  const before=beginNormalHistory();stopClock();c.workspaceEffects={...c.workspaceEffects};
+  if(next.length)c.workspaceEffects.minecraftEntityPose=next;else delete c.workspaceEffects.minecraftEntityPose;
+  finishNormalHistory(before,"エンティティ部位ポーズ");if(position<c.start||position>=c.start+c.length)setPosition(c.start);else show();
+  refreshInspector(c);note("エンティティ部位ポーズを適用しました。");
+ }catch(e){by("mcPoseStatus").textContent=e.message;}
+}
+by("mcPosePart").onchange=entityPoseFill;by("mcPoseApply").onclick=()=>entityPoseCommit("apply");by("mcPoseReset").onclick=()=>entityPoseCommit("part");by("mcPoseResetAll").onclick=()=>entityPoseCommit("all");
+const entityMotionPanel=document.createElement("fieldset");entityMotionPanel.className="ipAxisGroup ipWide";entityMotionPanel.hidden=true;
+entityMotionPanel.innerHTML='<legend>エンティティアニメーション</legend><div class="ipGrid"><p class="ipHint ipWide" id="mcMotionMode"></p><button type="button" id="mcMotionNew">自作を開始</button><button type="button" id="mcMotionConvert">自作へ変換</button><label class="ipField ipWide">JAR / ZIPからモーションを読み込む<input type="file" accept=".jar,.zip" id="mcMotionArchive"></label><label class="ipField ipWide">収録モーション<select id="mcMotionArchiveEntry"></select></label><button type="button" class="ipWide" id="mcMotionImport">選択モーションを読み込む</button><label class="ipField ipWide">外部モーションJSON<input type="file" accept=".json" id="mcMotionJSON"></label><label class="ipField ipWide">名前<input id="mcMotionName" maxlength="100" value="カスタム"></label><label class="ipField">長さ 秒<input type="number" id="mcMotionDuration" min=".01" max="3600" step=".01" value="1"></label><label class="ipField">速度 %<input type="number" id="mcMotionSpeed" min="0" max="300" step="1" value="100"></label><label class="ipField ipWide"><input type="checkbox" id="mcMotionLoop" checked>ループ</label><button type="button" class="ipWide" id="mcMotionSettings">再生設定を適用</button><label class="ipField ipWide">部位<select id="mcMotionPart"></select></label><label class="ipField">時刻 秒<input type="number" id="mcMotionTime" min="0" step=".001" value="0"></label><button type="button" id="mcMotionAtHead">再生位置から取得</button><label class="ipField ipWide">登録済みキー<select id="mcMotionKeys"></select></label><label class="ipField">X回転 °<input type="number" id="mcMotionRX" min="-720" max="720" step="1" value="0"></label><label class="ipField">Y回転 °<input type="number" id="mcMotionRY" min="-720" max="720" step="1" value="0"></label><label class="ipField">Z回転 °<input type="number" id="mcMotionRZ" min="-720" max="720" step="1" value="0"></label><label class="ipField">X移動<input type="number" id="mcMotionTX" min="-256" max="256" step=".1" value="0"></label><label class="ipField">Y移動<input type="number" id="mcMotionTY" min="-256" max="256" step=".1" value="0"></label><label class="ipField">Z移動<input type="number" id="mcMotionTZ" min="-256" max="256" step=".1" value="0"></label><label class="ipField mcMotionScale">X拡縮 倍<input type="number" id="mcMotionSX" min="-16" max="16" step=".01" value="1"></label><label class="ipField mcMotionScale">Y拡縮 倍<input type="number" id="mcMotionSY" min="-16" max="16" step=".01" value="1"></label><label class="ipField mcMotionScale">Z拡縮 倍<input type="number" id="mcMotionSZ" min="-16" max="16" step=".01" value="1"></label><label class="ipField ipWide">次のキーまでの補間<select id="mcMotionEase"><option value="linear">直線</option><option value="smooth">滑らか</option><option value="hold">保持</option></select></label><button type="button" id="mcMotionKeyAdd">キー追加・更新</button><button type="button" id="mcMotionKeyDelete">時刻のキー削除</button><button type="button" id="mcMotionExport">JSONを保存</button><button type="button" id="mcMotionClear">モーション解除</button><p id="mcMotionStatus" class="ipHint ipWide" role="status"></p></div>';
+transformGrid.append(entityMotionPanel);
+const wardenPanel=document.createElement("fieldset");wardenPanel.className="ipAxisGroup ipWide";wardenPanel.hidden=true;
+const wardenFields={walk:["歩行強度",0,1,.05],pace:["歩行速度倍率",0,4,.1],yaw:["視線 左右 °",-180,180,1],pitch:["視線 上下 °",-90,90,1],tendril:["触角反応",0,1,.05],anger:["怒り度",0,1,.05]};
+wardenPanel.innerHTML='<legend>ウォーデン動作・発光</legend><div class="ipGrid"><label class="ipField ipWide"><input type="checkbox" id="mcWardenIdle" checked>待機の揺れ</label>'+Object.entries(wardenFields).map(([k,[label,min,max,step]])=>'<label class="ipField">'+label+'<input type="number" id="mcWarden_'+k+'" min="'+min+'" max="'+max+'" step="'+step+'"></label>').join("")+'<label class="ipField ipWide"><input type="checkbox" id="mcWardenGlow" checked>発光（v0.14で再取り込み）</label><button type="button" id="mcWardenApply">適用</button><button type="button" id="mcWardenClear">解除</button><p id="mcWardenStatus" class="ipHint ipWide" role="status"></p></div>';
+transformGrid.append(wardenPanel);
+function wardenRefresh(c){
+ const enabled=minecraftFeatureEnabled("wardenDynamics")&&TokieModelPreview.isWardenParts(entityPoseParts);
+ wardenPanel.hidden=!enabled;if(!enabled)return;
+ const raw=c.workspaceEffects?.minecraftWarden,v=TokieModelPreview.normalizeWarden(raw??{});
+ for(const k of Object.keys(wardenFields))by("mcWarden_"+k).value=String(v[k]);by("mcWardenIdle").checked=v.idle;by("mcWardenGlow").checked=v.glow;
+ by("mcWardenStatus").textContent=raw?"動作有効 / 固定モーション優先":"未適用 / 初期ポーズ";
+}
+function wardenCommit(clear){
+ const c=entityMotionTarget();if(!c||!minecraftFeatureEnabled("wardenDynamics")||!TokieModelPreview.isWardenParts(entityPoseParts))return;
+ try{
+  const next=clear?null:TokieModelPreview.normalizeWarden({...Object.fromEntries(Object.keys(wardenFields).map(k=>[k,motionNumber("mcWarden_"+k)])),idle:by("mcWardenIdle").checked,glow:by("mcWardenGlow").checked});
+  const before=beginNormalHistory();stopClock();c.workspaceEffects={...c.workspaceEffects};
+  if(next)c.workspaceEffects.minecraftWarden=next;else delete c.workspaceEffects.minecraftWarden;
+  finishNormalHistory(before,"ウォーデン動作");if(position<c.start||position>=c.start+c.length)setPosition(c.start);else show();wardenRefresh(c);
+ }catch(e){by("mcWardenStatus").textContent=e.message;}
+}
+by("mcWardenApply").onclick=()=>wardenCommit(false);by("mcWardenClear").onclick=()=>wardenCommit(true);
+
+let entityMotionOwner=null,entityMotionBuffer=null,entityMotionRows=[],entityMotionRead=0;
+const motionFields=["mcMotionRX","mcMotionRY","mcMotionRZ","mcMotionTX","mcMotionTY","mcMotionTZ","mcMotionSX","mcMotionSY","mcMotionSZ"];
+function motionMessage(s){by("mcMotionStatus").textContent=s;}
+function activeEntityMotion(c){return c?.workspaceEffects?.minecraftEntityMotion??null;}
+function entityMotionTarget(){const c=find();return c&&c===entityPoseClip&&assets.get(c.asset)?.file===entityPoseFile&&entityPoseEligible(c)&&minecraftFeatureEnabled("entityMotion")?c:null;}
+function entityMotionResetArchive(){entityMotionRead++;entityMotionBuffer=null;entityMotionRows=[];by("mcMotionArchive").value="";by("mcMotionArchiveEntry").replaceChildren();by("mcMotionImport").disabled=true;}
+function entityMotionKeyList(){
+ const m=activeEntityMotion(entityMotionTarget()),part=by("mcMotionPart").value,keys=m?.tracks.find(t=>t.part===part)?.keys??[];
+ const list=by("mcMotionKeys");list.replaceChildren(new Option("キーを選択",""),...keys.map(k=>new Option(k.time.toFixed(3)+" 秒",String(k.time))));list.value="";
+}
+function entityMotionRefresh(c){
+ if(entityMotionOwner!==c){entityMotionOwner=c;entityMotionResetArchive();by("mcMotionJSON").value="";by("mcMotionTime").value="0";motionFields.forEach((id,i)=>by(id).value=i<6?"0":"1");}
+ if(!minecraftFeatureEnabled("entityMotion")){entityMotionPanel.hidden=true;entityMotionResetArchive();return;}
+ const m=activeEntityMotion(c),previous=by("mcMotionPart").value,parts=by("mcMotionPart");
+ parts.replaceChildren(...entityPoseParts.map(p=>new Option(p,p)));if(entityPoseParts.includes(previous))parts.value=previous;
+ by("mcMotionMode").textContent=m?(m.source==="archive"?"読み込みモード（自作へ変換で編集）":"自作モード")+" / "+m.tracks.reduce((n,t)=>n+t.keys.length,0)+"キー":"モーションなし・静止ポーズ";
+ by("mcMotionName").value=m?.name??"カスタム";by("mcMotionDuration").value=String(m?.duration??Math.max(.01,Math.min(3600,c.length)));by("mcMotionSpeed").value=String(m?.speed??100);by("mcMotionLoop").checked=m?.loop??true;by("mcMotionTime").max=by("mcMotionDuration").value;
+ by("mcMotionConvert").disabled=m?.source!=="archive";
+ for(const id of ["mcMotionSettings","mcMotionExport","mcMotionClear"])by(id).disabled=!m;
+ for(const id of ["mcMotionKeyAdd","mcMotionKeyDelete",...motionFields,"mcMotionEase"])by(id).disabled=m?.source!=="custom";
+ for(const label of entityMotionPanel.querySelectorAll(".mcMotionScale"))label.hidden=!minecraftFeatureEnabled("multiEntity");
+ entityMotionKeyList();entityMotionPanel.hidden=false;
+}
+function motionNumber(id){const v=by(id).value.trim();return v===""?NaN:Number(v);}
+function entityMotionCommit(raw,c=entityMotionTarget()){
+ if(!c||entityMotionTarget()!==c)throw Error("編集中のエンティティが変わりました。");
+ const next=raw===null?null:TokieModelPreview.entityMotionForParts(raw,entityPoseParts),before=beginNormalHistory();
+ stopClock();c.workspaceEffects={...c.workspaceEffects};if(next)c.workspaceEffects.minecraftEntityMotion=next;else delete c.workspaceEffects.minecraftEntityMotion;
+ finishNormalHistory(before,"エンティティアニメーション");if(position<c.start||position>=c.start+c.length)setPosition(c.start);else show();
+ entityMotionRefresh(c);motionMessage("適用しました。");
+}
+function motionAction(fn){return ()=>{try{fn();}catch(e){motionMessage(e.message);}};}
+function currentMotion(){const c=entityMotionTarget(),m=activeEntityMotion(c);if(!m)throw Error("先にモーションを作成してください。");return m;}
+by("mcMotionNew").onclick=motionAction(()=>{const c=entityMotionTarget();if(!c)return;if(activeEntityMotion(c)&&!confirm("現在のモーションを新規モーションに置き換えますか？"))return;entityMotionCommit(TokieModelPreview.newEntityMotion(Math.max(.01,Math.min(3600,c.length))),c);});
+by("mcMotionConvert").onclick=motionAction(()=>entityMotionCommit({...currentMotion(),source:"custom"}));
+by("mcMotionSettings").onclick=motionAction(()=>entityMotionCommit({...currentMotion(),name:by("mcMotionName").value,duration:motionNumber("mcMotionDuration"),speed:motionNumber("mcMotionSpeed"),loop:by("mcMotionLoop").checked}));
+by("mcMotionPart").onchange=entityMotionKeyList;
+by("mcMotionAtHead").onclick=motionAction(()=>{const c=entityMotionTarget(),m=currentMotion();by("mcMotionTime").value=String(Number(TokieModelPreview.motionTime(m,Math.max(0,position-c.start)).toFixed(6)));});
+by("mcMotionKeys").onchange=motionAction(()=>{const s=by("mcMotionKeys").value;if(s==="")return;const k=currentMotion().tracks.find(t=>t.part===by("mcMotionPart").value)?.keys.find(k=>k.time===Number(s));if(!k)return;by("mcMotionTime").value=String(k.time);motionFields.forEach((id,i)=>by(id).value=String([...k.rotation,...k.translation,...(k.scale??[1,1,1])][i]));by("mcMotionEase").value=k.easing;});
+function motionEdit(remove){const m=currentMotion(),part=by("mcMotionPart").value,time=motionNumber("mcMotionTime");if(!Number.isFinite(time)||time<0||time>m.duration)throw Error("キー時刻はモーションの範囲内にしてください。");const values=motionFields.map(motionNumber);entityMotionCommit(TokieModelPreview.editEntityMotion(m,part,{time,rotation:values.slice(0,3),translation:values.slice(3,6),...(minecraftFeatureEnabled("multiEntity")?{scale:values.slice(6,9)}:{}),easing:by("mcMotionEase").value},remove));}
+by("mcMotionKeyAdd").onclick=motionAction(()=>motionEdit(false));by("mcMotionKeyDelete").onclick=motionAction(()=>motionEdit(true));
+by("mcMotionClear").onclick=motionAction(()=>entityMotionCommit(null));
+by("mcMotionExport").onclick=motionAction(()=>{const m=currentMotion(),blob=new Blob([JSON.stringify(m,null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="entity-motion.json";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);});
+by("mcMotionArchive").onchange=async()=>{
+ const c=entityMotionTarget(),f=by("mcMotionArchive").files?.[0],token=++entityMotionRead;entityMotionBuffer=null;entityMotionRows=[];by("mcMotionArchiveEntry").replaceChildren();by("mcMotionImport").disabled=true;if(!c||!f)return;
+ try{if(f.size>128*1024*1024)throw Error("JAR/ZIPは128MiB以内です。");const buffer=await f.arrayBuffer();if(token!==entityMotionRead||entityMotionTarget()!==c)return;
+  const rows=TokieMinecraftUI.entityMotionRows(buffer);let javaError="";
+  if(minecraftFeatureEnabled("javaEntity"))try{rows.push(...await TokieMinecraftUI.javaMotionRows(buffer,minecraftFeatureEnabled("multiEntity"),entityPoseParts));}catch(e){javaError=e.message;}
+  if(token!==entityMotionRead||entityMotionTarget()!==c)return;
+  if(!rows.length)throw Error(javaError||"選択モデルに対応するモーションJSON・Javaクラスがありません。");
+  entityMotionBuffer=buffer;entityMotionRows=rows;by("mcMotionArchiveEntry").replaceChildren(...rows.map(r=>new Option(r.path,r.path)));by("mcMotionImport").disabled=false;motionMessage(rows.length+"件のモーション候補"+(javaError?" / Java抽出: "+javaError:""));
+ }catch(e){if(token===entityMotionRead)motionMessage(e.message);}
+};
+by("mcMotionImport").onclick=async()=>{const c=entityMotionTarget(),buffer=entityMotionBuffer,row=entityMotionRows.find(r=>r.path===by("mcMotionArchiveEntry").value),token=entityMotionRead;if(!c||!buffer||!row)return;try{const data=await TokieMinecraftUI.readEntityMotion(buffer,row);if(token!==entityMotionRead||entityMotionTarget()!==c)return;entityMotionCommit({...TokieModelPreview.normalizeEntityMotion(data),source:"archive"},c);}catch(e){if(token===entityMotionRead)motionMessage(e.message);}};
+by("mcMotionJSON").onchange=async()=>{const c=entityMotionTarget(),f=by("mcMotionJSON").files?.[0],token=++entityMotionRead;if(!c||!f)return;try{if(f.size>256*1024)throw Error("JSONは256KiB以内です。");const data=JSON.parse(await f.text());if(token!==entityMotionRead||entityMotionTarget()!==c)return;entityMotionCommit({...TokieModelPreview.normalizeEntityMotion(data),source:"archive"},c);}catch(e){if(token===entityMotionRead)motionMessage(e.message);}};
+
+
 effectGroup.after(spatialGroup);
 const psdGroup=document.createElement("details");psdGroup.className="ipGroup";psdGroup.open=true;psdGroup.hidden=true;psdGroup.innerHTML="<summary>PSD / レイヤーグループ</summary><div class=\"ipGrid\"><div class=\"ipHint ipWide\" id=\"psdInfo\"></div><label class=\"ipField ipWide\">内部レイヤー<select id=\"psdLayer\"></select></label><label class=\"ipField ipWide\">表示<select id=\"psd_visible\"><option value=\"original\">PSD初期状態</option><option value=\"true\">表示</option><option value=\"false\">非表示</option></select></label><label class=\"ipField \">不透明度 %<input id=\"psd_opacity\" type=\"number\" min=\"0\" max=\"100\" step=\"1\"></label><label class=\"ipField \">X移動 px<input id=\"psd_x\" type=\"number\" min=\"-2000\" max=\"2000\" step=\"1\"></label><label class=\"ipField \">Y移動 px<input id=\"psd_y\" type=\"number\" min=\"-2000\" max=\"2000\" step=\"1\"></label><label class=\"ipField \">揺れ幅 px<input id=\"psd_shake\" type=\"number\" min=\"0\" max=\"150\" step=\"1\"></label><label class=\"ipField \">揺れ Hz<input id=\"psd_hz\" type=\"number\" min=\"0.1\" max=\"12\" step=\"0.1\"></label><label class=\"ipField \">ゆらゆら回転 °<input id=\"psd_sway\" type=\"number\" min=\"0\" max=\"45\" step=\"0.5\"></label><label class=\"ipField \">回転 Hz<input id=\"psd_swayHz\" type=\"number\" min=\"0.1\" max=\"5\" step=\"0.1\"></label><label class=\"ipField ipWide\">瞬き<select id=\"psd_blink\"><option value=\"off\">なし</option><option value=\"hide\">開き目：瞬き中に非表示</option><option value=\"show\">閉じ目：瞬き中のみ表示</option></select></label><label class=\"ipField \">周期 秒<input id=\"psd_period\" type=\"number\" min=\"0.3\" max=\"60\" step=\"0.1\"></label><label class=\"ipField \">閉じる時間 秒<input id=\"psd_closed\" type=\"number\" min=\"0.03\" max=\"2\" step=\"0.01\"></label><label class=\"ipField \">位相 秒<input id=\"psd_phase\" type=\"number\" min=\"-60\" max=\"60\" step=\"0.1\"></label><button id=\"psdApply\" type=\"button\" class=\"ipWide\">このレイヤーに適用</button><button id=\"psdReset\" type=\"button\" class=\"ipWide\">このレイヤーを初期化</button><div class=\"ipHint ipWide\" id=\"psdStatus\"></div></div>";spatialGroup.after(psdGroup);
 const particleGroup=document.createElement("details");particleGroup.className="ipGroup";particleGroup.open=true;particleGroup.hidden=true;
@@ -896,7 +1023,7 @@ by("materialPresetExport").onclick=()=>{try{const selected=by("materialPreset").
 by("materialPresetImport").onclick=()=>by("materialPresetFile").click();
 by("materialPresetFile").onchange=async event=>{const file=event.target.files?.[0];if(!file)return;try{if(file.size>256*1024)throw Error("JSONファイルは256KB以下にしてください。");const data=JSON.parse(await file.text());if(!data||data.schema!=="tokie-material-preset/1")throw Error("Tokieの材質プリセットJSONではありません。");const name=materialPresetName(data.name),material=TokieMaterials.normalize(data.material),index=storeMaterialPreset(name,material);materialControls(material,find());by("materialPreset").value="user:"+index;by("materialStatus").textContent="「"+name+"」を読み込みました。「材質を適用」で選択中の素材へ反映できます。";}catch(e){by("materialStatus").textContent="読み込み失敗: "+e.message;}finally{event.target.value="";}};
 function minecraftFeatureEnabled(feature){
- const minimum={ui:"0.1.0",audio:"0.2.0",particle:"0.3.0",behavior:"0.4.0",expanded:"0.5.0",item:"0.6.0",glint:"0.7.0",originalGlint:"0.8.0",block:"0.9.0"}[feature];
+ const minimum={ui:"0.1.0",audio:"0.2.0",particle:"0.3.0",behavior:"0.4.0",expanded:"0.5.0",item:"0.6.0",glint:"0.7.0",originalGlint:"0.8.0",block:"0.9.0",entity:"0.10.0",entityPose:"0.11.0",entityMotion:"0.12.0",javaEntity:"0.13.0",wardenDynamics:"0.14.0",multiEntity:"0.15.0"}[feature];
  return !!minimum&&TokiePlugins.builtinEnabled(localStorage,TokieCommands,"minecraft-ui-importer",minimum);
 }
 function minecraftParticleAllowed(p){
@@ -1200,8 +1327,8 @@ function worldInspector(c){return initialOrthographic&&!ymDocument&&supportedSpa
 function refreshInspector(c){
  cameraItemPreview=null;lightPreview=null;clearInspectorSliderPreview();
  const hide=!c||groupSelection.size>1||layerClipLocked(c)||!minecraftParticleAllowed(c.particle);ipForm.hidden=hide;by("ipEmpty").hidden=!hide;by("ipReset").disabled=hide;
- if(hide){closeInlineMotion();refreshWorkspaceInspector(c);return;}
- const p=props(c);modelInspectorHint.hidden=c.kind!=="model";psdRefresh(c);particleRefresh(c);lightRefresh(c);cameraItemRefresh(c);materialRefresh(c);refreshAttachedBurnControls(c);refreshSubtitleControls(c);refreshCaptionStyle(c);refreshVisualFilters(c);refreshMinecraftGlint(c);
+ if(hide){entityPoseRefresh(null);closeInlineMotion();refreshWorkspaceInspector(c);return;}
+ const p=props(c);modelInspectorHint.hidden=c.kind!=="model";entityPoseRefresh(c);psdRefresh(c);particleRefresh(c);lightRefresh(c);cameraItemRefresh(c);materialRefresh(c);refreshAttachedBurnControls(c);refreshSubtitleControls(c);refreshCaptionStyle(c);refreshVisualFilters(c);refreshMinecraftGlint(c);
  if(c.kind==="text")by("ipFontStatus").textContent=fontState(p).label;
  effectGroup.hidden=["audio","unsupported","light","camera"].includes(c.kind)||c.ymType==="VoiceItem";for(const label of spatialAxisLabels)label.hidden=effectGroup.hidden;spatialGroup.hidden=effectGroup.hidden;by("spatialReset").disabled=effectGroup.hidden;by("spatialApply").disabled=effectGroup.hidden||!!ymDocument;by("spatialInfo").textContent=(workspace3D(c)?"3D有効（YMMP保存非対応）":"2D表示 / Z・X軸・Y軸回転で3Dを有効化")+(worldInspector(c)?"。位置Y+上。詳細JSON・数式・編集コードは移行前の従来座標。":"。既存プロジェクトとの座標互換を維持。");by("motionApply").disabled=false;by("motionClear").disabled=false;motionKeyframes.disabled=!keyframeEditable(c);by("effectEdit").disabled=effectGroup.hidden;
  const particleType=c.kind==="particle"?particleSettings(c).type:null;
@@ -1988,7 +2115,7 @@ function drawModels(active,order){
   const lightTarget=!readLayerSettings(c.layer).hidden;
   const hasTimelineLights=lightTarget&&objectLightRows.slice(0,16).some(row=>TokieLightRender.affectsRow(row,c.id,c.layer));
   const lights=lightTarget?TokieLightRender.modelLights(objectLightRows,c.id,{x:g.x,y:g.y,z:pose.z},c.layer):[];
-  return {id:c.id,file:a.modelPreviewFile.file,pose,rig,glint:minecraftGlintCSS(c),opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights,hasTimelineLights,...shadowParticipation(c),order:order.get(c.id)||1};
+  return {id:c.id,file:a.modelPreviewFile.file,pose,rig,entityPose:minecraftFeatureEnabled("entityPose")?c.workspaceEffects?.minecraftEntityPose:undefined,entityMotion:minecraftFeatureEnabled("entityMotion")?TokieModelPreview.sampleEntityMotion(c.workspaceEffects?.minecraftEntityMotion,Math.max(0,position-c.start)):undefined,warden:minecraftFeatureEnabled("wardenDynamics")&&c.workspaceEffects?.minecraftWarden?TokieModelPreview.wardenFrame(c.workspaceEffects.minecraftWarden,Math.max(0,position-c.start)):undefined,glint:minecraftGlintCSS(c),opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights,hasTimelineLights,...shadowParticipation(c),order:order.get(c.id)||1};
  });
  const text3D=active.filter(c=>c.kind==="text"&&c.ymType!=="VoiceItem"&&!readLayerSettings(c.layer).hidden&&materialRenderSettings(c)?.text3D&&!Object.keys(c.workspaceEffects||{}).length&&order.has(c.id)).slice(-4);
  for(const c of text3D){
@@ -2561,7 +2688,7 @@ function nativeValidate(doc){
   if(c.kind==="psd")psdValidateSettings(c.psdLayers||{},a.psdMeta);else if(c.psdLayers!==undefined)throw Error("psdLayers はPSD専用です。");if(c.kind==="particle")EnvironmentParticles.normalize(c.particle);else if(c.particle!==undefined)throw Error("particle はパーティクル専用です。");if(c.kind==="light"){nativeObject(c.light,["lightType","props","keys"],"light");nativeObject(c.light.props,Object.keys(TokieLights.schema(c.light.lightType)),"light.props");lightSettings(c);}else if(c.light!==undefined)throw Error("light は光源専用です。");if(c.kind==="camera"){cameraItemSettings(c);}else if(c.cameraItem!==undefined)throw Error("cameraItem はカメラ専用です。");if(c.material!==undefined){if(!TokieMaterials.supported(c.kind))throw Error("材質は映像素材専用です。");TokieMaterials.normalize(c.material);}const d=defaults(c.kind);nativeObject(c.props,Object.keys(d),"props");
   const filtered={};for(const [k,v] of Object.entries(c.props)){if(k==="visible"||k==="muted"){if(typeof v!=="boolean")throw Error(k+" が不正です。");}else if(k==="volume")validateCodeNumber(v,k,0,100);else if(k==="pan")validateCodeNumber(v,k,-100,100);else filtered[k]=v;}
   validateCodeProps(filtered,"props");const p={...d,...c.props};
-  if(!c.animation||!c.effects)throw Error("animation / effects が必要です。");validateWorkspaceAnimation(c.animation);validateSpecialAnimationOwner(c,c.animation);validateWorkspaceEffects(c.effects);if(Object.keys(c.effects).some(k=>TokieAudio.isAudioEffect(k))&&!audioItem(c))throw Error("音声エフェクトは音声・動画専用です。");if((c.effects.subtitle||c.effects.captionStyle)&&c.kind!=="text")throw Error("実況字幕はテキスト専用です。");if(c.effects.minecraftGlint&&!TokieMinecraftGlint.supported(c))throw Error("エンチャントの対象が不正です。");if(c.effects.attached&&!attachedTarget(c))throw Error("素材エフェクトの対象が不正です。");
+  if(!c.animation||!c.effects)throw Error("animation / effects が必要です。");validateWorkspaceAnimation(c.animation);validateSpecialAnimationOwner(c,c.animation);validateWorkspaceEffects(c.effects);if(Object.keys(c.effects).some(k=>TokieAudio.isAudioEffect(k))&&!audioItem(c))throw Error("音声エフェクトは音声・動画専用です。");if((c.effects.subtitle||c.effects.captionStyle)&&c.kind!=="text")throw Error("実況字幕はテキスト専用です。");if(c.effects.minecraftWarden&&c.kind!=="model")throw Error("ウォーデン動作は3Dモデル専用です。");if(c.effects.minecraftEntityMotion&&c.kind!=="model")throw Error("エンティティアニメーションは3Dモデル専用です。");if(c.effects.minecraftEntityPose&&c.kind!=="model")throw Error("エンティティポーズは3Dモデル専用です。");if(c.effects.minecraftGlint&&!TokieMinecraftGlint.supported(c))throw Error("エンチャントの対象が不正です。");if(c.effects.attached&&!attachedTarget(c))throw Error("素材エフェクトの対象が不正です。");
   if(Object.values(c.animation).some(v=>v===null)||Object.values(c.effects).some(v=>v===null))throw Error("保存済み設定にnullは使用できません。");
   if(c.kind!=="text"&&c.animation.fontSize)throw Error("fontSizeはテキスト専用です。");
    if(!["audio","video"].includes(c.kind)&&(c.animation.volume||c.animation.pan||p.pan!==0))throw Error("音声設定は音声・動画専用です。");
@@ -4274,9 +4401,12 @@ function validateWorkspaceAnimation(value){
 function validateWorkspaceEffects(value){
  if(value===null)return;if(!value||typeof value!=="object"||Array.isArray(value))throw Error("effects はオブジェクトまたは null にしてください。");
  for(const [k,v] of Object.entries(value)){
-  if(!["shake","blur","blink","burn","attached","subtitle","captionStyle","color","shadow","glow","outline","audioEQ","audioCompressor","minecraftGlint"].includes(k))throw Error("未対応エフェクト: "+k);if(v===null)continue;
+  if(!["shake","blur","blink","burn","attached","subtitle","captionStyle","color","shadow","glow","outline","audioEQ","audioCompressor","minecraftGlint","minecraftEntityPose","minecraftEntityMotion","minecraftWarden"].includes(k))throw Error("未対応エフェクト: "+k);if(v===null)continue;
   if(k==="audioEQ"||k==="audioCompressor"){TokieAudio.validateEffect(k,v);continue;}
   if(k==="minecraftGlint"){TokieMinecraftGlint.normalize(v);continue;}
+  if(k==="minecraftEntityPose"){TokieModelPreview.normalizeEntityPose(v);continue;}
+  if(k==="minecraftEntityMotion"){TokieModelPreview.normalizeEntityMotion(v);continue;}
+  if(k==="minecraftWarden"){TokieModelPreview.normalizeWarden(v);continue;}
   if(k==="subtitle"){SubtitleEffects.normalize(v);continue;}
   if(k==="captionStyle"){TokieCharacters.captionStyle(v);continue;}
   if(k==="blur"){validateCodeNumber(v,"blur",0,50);continue;}
@@ -4302,6 +4432,9 @@ function mergeWorkspaceSettings(c,set){
   if(track===null)delete c.workspaceAnimation[key];else if(advancedNames.has(track.easing)||track.easing==="color")c.workspaceAnimation[key]=effectCopy(track);else c.workspaceAnimation[key]={values:[...track.values],easing:track.easing||"linear",...(track.easing==="bezier"?{control:[...track.control]}:{})};
  }
  if((set.effects?.subtitle||set.effects?.captionStyle)&&c.kind!=="text")throw Error("実況字幕はテキスト専用です。");
+ if(set.effects?.minecraftWarden&&(c.kind!=="model"||ymDocument||!minecraftFeatureEnabled("wardenDynamics")))throw Error("ウォーデン動作にはv0.14.0以上が必要です。");
+ if(set.effects?.minecraftEntityMotion&&(c.kind!=="model"||ymDocument||!minecraftFeatureEnabled("entityMotion")))throw Error("エンティティアニメーションにはv0.12.0以上のプラグインが必要です。");
+ if(set.effects?.minecraftEntityPose&&(c.kind!=="model"||ymDocument||!minecraftFeatureEnabled("entityPose")))throw Error("エンティティポーズにはv0.11.0以上のプラグインと3Dモデルが必要です。");
  if(set.effects?.minecraftGlint&&(!minecraftGlintAllowed(set.effects.minecraftGlint)||ymDocument||!TokieMinecraftGlint.supported(c)))throw Error("対応するMinecraftプラグインを有効にして映像素材を選択してください。");
  if(set.effects?.attached&&!attachedTarget(c))throw Error("素材エフェクトは動画・画像・PSD・字幕専用です。");
  if(set.effects===null)c.workspaceEffects={};
@@ -5587,11 +5720,11 @@ function setupCameraBake(){
 function openMinecraftUIImporter(){
  const blocked=()=>!minecraftFeatureEnabled("ui")||!!ymDocument||!!presetEdit||nativeBusy||presetBusy||mediaLoading||pauseBusy||recoveryBusy||dragging||!!analysisJob||!!pythonWorker||focusLocked()||layerLocked(layer);
  if(blocked())throw Error("通常の編集可能なプロジェクトで実行してください。");
- TokieMinecraftUI.open({blocked,allowed:minecraftFeatureEnabled,insertItem:async(file,kind="item")=>{if(!["item","block"].includes(kind)||blocked()||!minecraftFeatureEnabled(kind))throw Error("対応するMinecraftプラグインを有効にしてください。");if(!initialOrthographic)throw Error("3Dアイテムは新規平行投影プロジェクト専用です。");if(!canPlaceClip(position,5,layer))throw Error("タイムラインに5秒分の空きを確保してください。");const prior=new Set(assets.keys()),track=layer,at=position;await addFiles([file],track,at);const a=[...assets.values()].find(a=>!prior.has(a.id)&&a.kind==="model"&&a.file===file);if(!a)throw Error("3Dモデルを読み込めませんでした。");if(blocked()||!minecraftFeatureEnabled(kind)||layer!==track||position!==at)throw Error("素材パネルには追加済みですが、編集状態が変わりました。");const count=clips.length;insertDockAsset(a.id);if(clips.length<=count)throw Error("素材パネルには追加済みですが、タイムラインに配置できませんでした。");},insert:async file=>{if(file.type==="audio/ogg"&&!minecraftFeatureEnabled("audio"))throw Error("Minecraftプラグイン v0.2.0以上を有効にしてください。");if(blocked())throw Error("編集状態が変わりました。");const count=clips.length;await addFiles([file],layer,position);if(clips.length<=count)throw Error("素材を追加できませんでした。タイムラインの空き・音源形式を確認してください。");},insertParticle:async(sprite,name,definition)=>{if(definition&&!minecraftParticleAllowed({type:"minecraftBillboard",...definition}))throw Error("Minecraftプラグイン v0.4.0以上を有効にしてください。");if(!minecraftFeatureEnabled("particle"))throw Error("Minecraftプラグイン v0.3.0以上を有効にしてください。");if(blocked())throw Error("編集状態が変わりました。");const start=frame(position),length=Math.min(5,maxTime-start);if(length<1/fps)throw Error("タイムラインの終端です。");if(!applyCodeText(JSON.stringify([{addParticles:[{name:name.slice(0,200),start,length,layer,particle:{type:EnvironmentParticles.billboardType,sprite,...definition}}]}]),false))throw Error(by("codeStatus").textContent||"粒子を追加できません。");enter();show();}});
+ TokieMinecraftUI.open({blocked,allowed:minecraftFeatureEnabled,insertItem:async(file,kind="item")=>{if(!["item","block","entity"].includes(kind)||blocked()||!minecraftFeatureEnabled(kind))throw Error("対応するMinecraftプラグインを有効にしてください。");if(!initialOrthographic)throw Error("3Dアイテムは新規平行投影プロジェクト専用です。");if(!canPlaceClip(position,5,layer))throw Error("タイムラインに5秒分の空きを確保してください。");const prior=new Set(assets.keys()),track=layer,at=position;await addFiles([file],track,at);const a=[...assets.values()].find(a=>!prior.has(a.id)&&a.kind==="model"&&a.file===file);if(!a)throw Error("3Dモデルを読み込めませんでした。");if(blocked()||!minecraftFeatureEnabled(kind)||layer!==track||position!==at)throw Error("素材パネルには追加済みですが、編集状態が変わりました。");const count=clips.length;insertDockAsset(a.id);if(clips.length<=count)throw Error("素材パネルには追加済みですが、タイムラインに配置できませんでした。");},insert:async file=>{if(file.type==="audio/ogg"&&!minecraftFeatureEnabled("audio"))throw Error("Minecraftプラグイン v0.2.0以上を有効にしてください。");if(blocked())throw Error("編集状態が変わりました。");const count=clips.length;await addFiles([file],layer,position);if(clips.length<=count)throw Error("素材を追加できませんでした。タイムラインの空き・音源形式を確認してください。");},insertParticle:async(sprite,name,definition)=>{if(definition&&!minecraftParticleAllowed({type:"minecraftBillboard",...definition}))throw Error("Minecraftプラグイン v0.4.0以上を有効にしてください。");if(!minecraftFeatureEnabled("particle"))throw Error("Minecraftプラグイン v0.3.0以上を有効にしてください。");if(blocked())throw Error("編集状態が変わりました。");const start=frame(position),length=Math.min(5,maxTime-start);if(length<1/fps)throw Error("タイムラインの終端です。");if(!applyCodeText(JSON.stringify([{addParticles:[{name:name.slice(0,200),start,length,layer,particle:{type:EnvironmentParticles.billboardType,sprite,...definition}}]}]),false))throw Error(by("codeStatus").textContent||"粒子を追加できません。");enter();show();}});
 }
 function setupPluginManager(){
  const d=by("pluginManagerDialog"),list=by("pluginManagerList"),draft=by("pluginManagerDraft"),status=by("pluginManagerStatus"),details=by("pluginManagerDetails"),diff=by("pluginManagerDiff"),file=by("pluginManagerFile"),example=by("pluginManagerExample");
- const builtin={"schema":"tokie-plugin/1","id":"minecraft-ui-importer","name":"Minecraft UI / Audio / Particle / Item / Block Importer","version":"0.9.0","description":"ローカルJARのGUI・音源・3D粒子・非ブロック系アイテム・6面PNGブロック・純正グリント。","commands":[],"builtin":"minecraft-ui-importer"},reg=()=>TokiePlugins.registry(localStorage,TokieCommands),examples=[...TokiePlugins.examples(),builtin];
+ const builtin={"schema":"tokie-plugin/1","id":"minecraft-ui-importer","name":"Minecraft UI / Audio / Particle / Item / Block / Entity Importer","version":"0.15.0","description":"ローカルJARのGUI・音源・3D粒子・アイテム・6面PNGブロック・3Dエンティティ・純正グリント。 エンティティ部位ポーズ編集。 部位別アニメーション・JAR/ZIP内モーションJSON。 ウォーデンJava定義の静的抽出。 ウォーデン動的モーション・発光。 複数エンティティ静的抽出・部位拡縮。","commands":[],"builtin":"minecraft-ui-importer"},reg=()=>TokiePlugins.registry(localStorage,TokieCommands),examples=[...TokiePlugins.examples(),builtin];
  let readToken=0;
  const blocked=()=>by("codeOpen").disabled||nativeBusy||presetBusy||mediaLoading||pauseBusy||dragging||!!analysisJob||!!pythonWorker;
  const msg=s=>{status.textContent=s;};
