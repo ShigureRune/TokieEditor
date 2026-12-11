@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.36.0 — Three.js PBR 3D Subtitles**
+**v0.36.1 — JSON PBR Subtitle Commands**
 
 時間を描き、映像を創る。
 
@@ -106,6 +106,36 @@ Chromium画素とMP4出力の回帰テスト: Playwright、Chromium、FFmpeg、P
 ## v0.35.0: Persistent Local Media Cache
 
 .tkie saves stable references to images, videos, audio, PSDs, and GLB assets. Their file data stays in the local IndexedDB media cache and automatically reconnects when reopened in the same browser storage. Old projects can be relinked once to populate the cache. The .tkie file does not embed media; another browser, device, Web/EXE origin, or cleared site data still requires relinking. Fonts remain separate.
+
+## v0.36.1: JSON PBR Subtitle Commands
+
+`add`, `addSrt`, `addLines`で新しいテキストアイテムと同時に`material`を指定できます。`{"preset":"gold"}`のように組み込みプリセットを選び、金属度・粗さ・縁取り・発光などを個別に上書きできます。`match` / `set`のJSON命令も`material`を設定・解除できます。材質JSONは`.tkie`専用で、YMMP互換プロジェクトでは使えません。
+
+```json
+[
+  {
+    "add": [
+      {
+        "text": "極上の輝き",
+        "start": 0,
+        "length": 3.5,
+        "layer": 2,
+        "fadeIn": 0.35,
+        "fadeOut": 0.35,
+        "props": { "fontSize": 96, "bold": true, "color": "#FFD36A" },
+        "material": {
+          "preset": "gold",
+          "metallic": 65,
+          "roughness": 28,
+          "reflectivity": 72,
+          "outline1Color": "#6D3B00",
+          "outline1Width": 2.5
+        }
+      }
+    ]
+  }
+]
+```
 
 ## v0.36.0: Three.js PBR 3D Subtitles
 

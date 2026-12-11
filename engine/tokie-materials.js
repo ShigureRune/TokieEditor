@@ -110,6 +110,20 @@ function normalize(raw){
  }return p;
 }
 function preset(name){if(!Object.hasOwn(presets,name))throw Error("未対応の材質です。");return normalize(presets[name]);}
+function commandMaterial(raw,kind="text"){
+ if(!raw||typeof raw!=="object"||Array.isArray(raw))throw Error("material は設定オブジェクトにしてください。");
+ let base=normalize({});
+ if(raw.preset!==undefined){if(typeof raw.preset!=="string"||!Object.hasOwn(presets,raw.preset))throw Error("material.preset は利用可能なプリセット名にしてください。");base=preset(raw.preset);}
+ const overrides={};
+ for(const [key,value] of Object.entries(raw)){
+  if(key==="preset")continue;
+  if(!Object.hasOwn(schema,key))throw Error("未対応の材質設定: "+key);
+  if(kind!=="text"&&schema[key].textOnly)throw Error("3D字幕専用の材質設定「"+key+"」はテキストアイテムだけに使えます。");
+  overrides[key]=value;
+ }
+ if(kind!=="text"&&base.text3D)throw Error("3D字幕プリセットはテキストアイテムだけに使えます。");
+ return normalize({...base,...overrides});
+}
 const clamp=x=>Math.max(0,Math.min(1,x));
 const rgb=hex=>[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)/255);
 function appearance(material,light){
@@ -136,6 +150,6 @@ function commandValue(field,raw){
  if(rule.kind==="select"&&typeof raw!=="string")throw Error("選択肢を文字列で指定してください。");
  return normalize({[field]:value})[field];
 }
-return Object.freeze({supported,names,schema,normalize,preset,appearance,reflection,commandValue});
+return Object.freeze({supported,names,schema,normalize,preset,commandMaterial,appearance,reflection,commandValue});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMaterials;
