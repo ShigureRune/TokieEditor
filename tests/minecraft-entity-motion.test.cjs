@@ -9,7 +9,7 @@ test("keyframe editing, interpolation, loop and speed",()=>{
  assert.equal(model.editEntityMotion(m,"head",{time:2},true).tracks[0].keys.length,1);
 });
 test("archive mode requires conversion; reject unknown parts and malformed keys",()=>{
- let m=model.editEntityMotion(model.newEntityMotion(1),"head",key(0,0));assert.throws(()=>model.entityMotionForParts(m,["body"]));assert.throws(()=>model.editEntityMotion({...m,source:"archive"},"head",key(1,1)));assert.throws(()=>model.editEntityMotion(m,"head",key(2,0)));assert.throws(()=>model.editEntityMotion(m,"head",key(1,181)));
+ let m=model.editEntityMotion(model.newEntityMotion(1),"head",key(0,0));assert.throws(()=>model.entityMotionForParts(m,["body"]));assert.throws(()=>model.editEntityMotion({...m,source:"archive"},"head",key(1,1)));assert.throws(()=>model.editEntityMotion(m,"head",key(2,0)));assert.throws(()=>model.editEntityMotion(m,"head",key(1,721)));
  assert.equal(model.entityMotionForParts(m,["head"]).tracks[0].part,"head");
 });
 test("archive path opt-in and JSON extraction",async()=>{

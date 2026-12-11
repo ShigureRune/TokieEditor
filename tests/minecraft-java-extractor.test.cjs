@@ -8,3 +8,14 @@ test("zero-depth cuboid retains two nondegenerate atlas faces",()=>{
  const c=mc.entityModel(shape).parts[0].cubes[0],g=mc.entityCube(c,[32,32]);assert.equal(g.position.length,36);assert.ok(g.uv.every(v=>v>=0&&v<=1));assert.throws(()=>mc.entityModel({...shape,parts:[{...shape.parts[0],cubes:[{...c,size:[0,8,0]}]}]}));
 });
 test("class parser rejects nonclass and unsupported tokens",()=>{assert.throws(()=>java.readAnimations(new Uint8Array(100)));assert.throws(()=>java.animationDefinitions([{op:177}]));});
+
+// Optional real-JAR regression; users supply their own local game JAR.
+test("named Warden model and motions from local research JAR",{skip:!process.env.TOKIE_TEST_MINECRAFT_JAR},()=>{
+ const {execFileSync}=require("node:child_process"),jar=require("node:path").resolve(process.env.TOKIE_TEST_MINECRAFT_JAR),read=path=>execFileSync("unzip",["-p",jar,path],{maxBuffer:2*1024*1024});
+ const shape=mc.entityModel(java.readModel(read("net/minecraft/client/model/monster/warden/WardenModel.class")));
+ assert.equal(shape.parts.length,11);assert.equal(shape.parts.flatMap(p=>p.cubes).filter(c=>c.size.includes(0)).length,4);
+ const glb=mc.entityGLB(shape,read("assets/minecraft/textures/entity/warden/warden.png"));assert.equal(model.entityParts(glb).length,11);
+ const motions=java.readAnimations(read("net/minecraft/client/animation/definitions/WardenAnimation.class"));
+ assert.equal(motions.length,6);
+ for(const m of motions){const checked=model.entityMotionForParts(m,shape.parts.map(p=>p.name));assert.ok(checked.tracks.reduce((n,t)=>n+t.keys.length,0)<=512);assert.ok(model.sampleEntityMotion(checked,checked.duration/2).length>0);}
+});
