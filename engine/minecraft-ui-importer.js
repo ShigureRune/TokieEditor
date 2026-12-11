@@ -10,6 +10,8 @@ const itemTexturePath=/^assets\/[a-z0-9_.-]+\/textures\/item\/(?:[a-z0-9_.-]+\/)
 const blockStatePath=/^assets\/[a-z0-9_.-]+\/blockstates\/(?:[a-z0-9_.-]+\/)*[a-z0-9_.-]+\.json$/;
 const blockModelPath=/^assets\/[a-z0-9_.-]+\/models\/block\/(?:[a-z0-9_.-]+\/)*[a-z0-9_.-]+\.json$/;
 const blockTexturePath=/^assets\/[a-z0-9_.-]+\/textures\/block\/(?:[a-z0-9_.-]+\/)*[a-z0-9_.-]+\.png$/;
+const entityTexturePath=/^assets\/[a-z0-9_.-]+\/textures\/entity\/(?:[a-z0-9_.-]+\/)*[a-z0-9_.-]+\.png$/;
+const entityModelPath=/^assets\/[a-z0-9_.-]+\/models\/entity\/(?:[a-z0-9_.-]+\/)*[a-z0-9_.-]+\.json$/;
 const itemJson=p=>itemDefPath.test(p)||itemModelPath.test(p)||blockStatePath.test(p)||blockModelPath.test(p);
 const glintPaths=Object.freeze({item:"assets/minecraft/textures/misc/enchanted_glint_item.png",armor:"assets/minecraft/textures/misc/enchanted_glint_armor.png",legacy:"assets/minecraft/textures/misc/enchanted_item_glint.png"});
 const glintPath=p=>Object.values(glintPaths).includes(p);
@@ -19,7 +21,7 @@ const logicalAudio=/^[a-z0-9_.-]+\/sounds\/(?:[a-z0-9_.-]+\/)*[a-z0-9_.-]+\.ogg$
 const safePath=p=>!p.split("/").some(x=>x==="."||x==="..");
 const fail=()=>{throw Error("ZIP/JAR形式が不正、または未対応です。");};
 function ascii(bytes){return Array.from(bytes,b=>String.fromCharCode(b)).join("");}
-function index(buffer,includeGlint=false,includeBlocks=false){
+function index(buffer,includeGlint=false,includeBlocks=false,includeEntities=false){
  const b=new Uint8Array(buffer),v=new DataView(buffer),n=b.length;
  if(n<22||n>MAX_ARCHIVE)fail();
  let e=-1;
@@ -33,11 +35,11 @@ function index(buffer,includeGlint=false,includeBlocks=false){
   const flags=v.getUint16(at+8,true),method=v.getUint16(at+10,true),crc=v.getUint32(at+16,true),packed=v.getUint32(at+20,true),raw=v.getUint32(at+24,true),nl=v.getUint16(at+28,true),xl=v.getUint16(at+30,true),cl=v.getUint16(at+32,true),disk=v.getUint16(at+34,true),offset=v.getUint32(at+42,true),next=at+46+nl+xl+cl;
   if(next>e||disk)fail();
   const path=ascii(b.subarray(at+46,at+46+nl));at=next;
-  const audio=oggPath.test(path),definition=definitionPath.test(path)||itemJson(path)&&(!blockModelPath.test(path)||includeBlocks),max=definition?65536:audio?MAX_AUDIO:MAX_PNG;
-  if((!audio&&!definition&&!pngPath.test(path)&&!particlePath.test(path)&&!itemTexturePath.test(path)&&!(includeBlocks&&blockTexturePath.test(path))&&!(includeGlint&&glintPath(path)))||!safePath(path))continue;
+  const audio=oggPath.test(path),definition=definitionPath.test(path)||itemJson(path)&&(!blockModelPath.test(path)||includeBlocks)||includeEntities&&entityModelPath.test(path),max=definition?65536:audio?MAX_AUDIO:MAX_PNG;
+  if((!audio&&!definition&&!pngPath.test(path)&&!particlePath.test(path)&&!itemTexturePath.test(path)&&!(includeBlocks&&blockTexturePath.test(path))&&!(includeEntities&&entityTexturePath.test(path))&&!(includeGlint&&glintPath(path)))||!safePath(path))continue;
   if(seen.has(path))fail();seen.add(path);
   if(flags&0x2041||![0,8].includes(method)||raw<(definition?2:audio?27:33)||raw>max||packed>max||offset+30>start)continue;
-  if(rows.length>=(includeBlocks?18000:10000))throw Error("素材数上限を超えています。");
+  if(rows.length>=(includeEntities?24000:includeBlocks?18000:10000))throw Error("素材数上限を超えています。");
   rows.push({path,flags,method,crc,packed,raw,offset,start});
  }
  if(at!==e)fail();
@@ -62,7 +64,7 @@ async function extract(buffer,row){
   if(length!==out.length)fail();bytes=out;
  }
  if(bytes.length!==row.raw||crc32(bytes)!==row.crc)fail();
- if(definitionPath.test(row.path)||itemJson(row.path))return bytes;
+ if(definitionPath.test(row.path)||itemJson(row.path)||entityModelPath.test(row.path))return bytes;
  if(oggPath.test(row.path)){validateOgg(bytes);return bytes;}
  const signature=[137,80,78,71,13,10,26,10];
  if(!signature.every((x,i)=>bytes[i]===x)||ascii(bytes.subarray(12,16))!=="IHDR")fail();
@@ -358,9 +360,106 @@ async function loadBlock(buffer,rows,row,state,coords){
  const png=await new Promise((resolve,reject)=>net.toBlob(b=>b?resolve(b):reject(Error("展開図生成失敗")),"image/png")),name=row.path.replace(/^assets\//,"").replaceAll("/","__").replace(/\.json$/,"");
  return {png,file:new File([blockGLB(images,plan.variant)],name+"-v"+plan.variant.index+".glb",{type:"model/gltf-binary"}),variant:plan.variant,keys};
 }
+// Entity models are static cuboids with a shared PNG atlas. Coordinates: +Y up, +Z front.
+// This is a local interchange format, not a Minecraft Java class or Bedrock geometry parser.
+function entityPreset(path){
+ const part=(name,pivot,from,size,uv)=>({name,pivot,cubes:[{from,size,uv}]});
+ const head=part("head",[0,24,0],[-4,0,-4],[8,8,8],[0,0]);
+ const body=part("body",[0,24,0],[-4,-12,-2],[8,12,4],[16,16]);
+ if(path==="assets/minecraft/textures/entity/creeper/creeper.png"){
+  return {schema:"tokie-entity-model/1",textureSize:[64,32],parts:[{...head,pivot:[0,18,0]},{...body,pivot:[0,18,0]},...[-1,1].flatMap(x=>[-1,1].map(z=>part("leg_"+(x<0?"left":"right")+"_"+(z<0?"back":"front"),[x*2,6,z*4],[-2,-6,-2],[4,6,4],[0,16])))]};
+ }
+ if(["assets/minecraft/textures/entity/zombie/zombie.png","assets/minecraft/textures/entity/zombie/husk.png"].includes(path)){
+  return {schema:"tokie-entity-model/1",textureSize:[64,64],parts:[head,body,
+   part("right_arm",[-5,22,0],[-3,-10,-2],[4,12,4],[40,16]),part("left_arm",[5,22,0],[-1,-10,-2],[4,12,4],[32,48]),
+   part("right_leg",[-2,12,0],[-2,-12,-2],[4,12,4],[0,16]),part("left_leg",[2,12,0],[-2,-12,-2],[4,12,4],[16,48])]};
+ }
+ return null;
+}
+function entityModelPathFor(path){
+ if(!entityTexturePath.test(path)||!safePath(path))throw Error("エンティティPNGのパスが不正です。");
+ return path.replace("/textures/entity/","/models/entity/").replace(/\.png$/,".json");
+}
+function entityModel(data){
+ const object=(v,keys)=>{if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).some(k=>!keys.includes(k)))throw Error("エンティティモデルの項目が不正です。");};
+ const vec=(v,n,lo,hi,integer=false)=>Array.isArray(v)&&v.length===n&&v.every(x=>Number.isFinite(x)&&x>=lo&&x<=hi&&(!integer||Number.isInteger(x)));
+ object(data,["schema","textureSize","parts","alphaMode"]);
+ if(data.schema!=="tokie-entity-model/1"||!vec(data.textureSize,2,1,4096,true)||!Array.isArray(data.parts)||!data.parts.length||data.parts.length>64||!["OPAQUE","MASK","BLEND"].includes(data.alphaMode??"MASK"))throw Error("tokie-entity-model/1 のモデルが必要です。");
+ const [tw,th]=data.textureSize,names=new Set();let count=0;
+ const parts=data.parts.map(p=>{
+  object(p,["name","parent","pivot","rotation","cubes"]);
+  if(typeof p.name!=="string"||! /^[a-zA-Z0-9_-]{1,64}$/.test(p.name)||names.has(p.name)||p.parent!==undefined&&!names.has(p.parent)||!vec(p.pivot,3,-2048,2048)||!vec(p.rotation??[0,0,0],3,-360,360)||!Array.isArray(p.cubes)||p.cubes.length>64)throw Error("モデル部位が不正です。親は子より前に定義してください。");
+  names.add(p.name);
+  const cubes=p.cubes.map(c=>{
+   object(c,["from","size","uv","inflate"]);
+   if(++count>256||!vec(c.from,3,-2048,2048)||!vec(c.size,3,1,256,true)||!vec(c.uv,2,0,4096,true)||!Number.isFinite(c.inflate??0)||Math.abs(c.inflate??0)>16)throw Error("直方体が不正です。");
+   const [w,h,d]=c.size,[u,v]=c.uv,inflate=c.inflate??0;
+   if(u+2*(w+d)>tw||v+d+h>th||c.size.some(x=>x+2*inflate<=0))throw Error("UV範囲または膨張量が不正です。");
+   return {from:[...c.from],size:[...c.size],uv:[...c.uv],inflate};
+  });
+  return {name:p.name,...(p.parent!==undefined?{parent:p.parent}:{}),pivot:[...p.pivot],rotation:[...(p.rotation??[0,0,0])],cubes};
+ });
+ if(!count)throw Error("直方体がありません。");
+ return {schema:data.schema,textureSize:[tw,th],alphaMode:data.alphaMode??"MASK",parts};
+}
+function entityCube(c,textureSize){
+ const [w,h,d]=c.size,[u,v]=c.uv,[tw,th]=textureSize,inflate=c.inflate??0;
+ const rects={south:[u+d,v+d,u+d+w,v+d+h],north:[u+2*d+w,v+d,u+2*d+2*w,v+d+h],west:[u,v+d,u+d,v+d+h],east:[u+d+w,v+d,u+2*d+w,v+d+h],up:[u+d,v,u+d+w,v+d],down:[u+d+w,v,u+d+2*w,v+d]};
+ const position=[],normal=[],uv=[];
+ for(const face of blockFaces){
+  const g=blockGeometry(face),[u0,v0,u1,v1]=rects[face];
+  for(let i=0;i<g.position.length;i+=3){
+   for(let k=0;k<3;k++){position.push(c.from[k]+c.size[k]/2+g.position[i+k]/16*(c.size[k]+2*inflate));normal.push(g.normal[i+k]);}
+   const j=i/3*2;
+   uv.push((u0+g.uv[j]*(u1-u0))/tw,(v0+g.uv[j+1]*(v1-v0))/th);
+  }
+ }
+ return {position,normal,uv};
+}
+function entityGLB(raw,png){
+ const model=entityModel(raw);
+ if(!(png instanceof Uint8Array)||png.length<33||png.length>MAX_PNG||![137,80,78,71,13,10,26,10].every((v,i)=>png[i]===v)||ascii(png.subarray(12,16))!=="IHDR")throw Error("PNGが必要です。");
+ const pv=new DataView(png.buffer,png.byteOffset,png.byteLength),pw=pv.getUint32(16),ph=pv.getUint32(20),[tw,th]=model.textureSize;
+ if(!pw||!ph||pw>4096||ph>4096||pw/tw!==ph/th||!Number.isInteger(pw/tw)||pw<tw)throw Error("PNGサイズとモデルのテクスチャサイズが一致しません。");
+ const doc={asset:{version:"2.0",generator:"Tokie Entity Cuboids"},scene:0,scenes:[{nodes:[]}],nodes:[],meshes:[],materials:[{pbrMetallicRoughness:{baseColorTexture:{index:0},metallicFactor:0,roughnessFactor:1},alphaMode:model.alphaMode,...(model.alphaMode==="MASK"?{alphaCutoff:.5}:{})}],textures:[{source:0,sampler:0}],images:[],samplers:[{magFilter:9728,minFilter:9728,wrapS:33071,wrapT:33071}],buffers:[{byteLength:0}],bufferViews:[],accessors:[]};
+ const chunks=[];let offset=0;
+ function view(bytes,target){const index=doc.bufferViews.length;doc.bufferViews.push({buffer:0,byteOffset:offset,byteLength:bytes.byteLength,...(target?{target}:{})});chunks.push({bytes,offset});offset+=(bytes.byteLength+3)&~3;return index;}
+ function attribute(a,type,bounds=false){
+  const bytes=new Uint8Array(a.length*4),dv=new DataView(bytes.buffer);a.forEach((x,i)=>dv.setFloat32(i*4,x,true));
+  const row={bufferView:view(bytes,34962),componentType:5126,count:a.length/(type==="VEC2"?2:3),type};
+  if(bounds){row.min=[0,1,2].map(k=>Math.min(...a.filter((_,i)=>i%3===k)));row.max=[0,1,2].map(k=>Math.max(...a.filter((_,i)=>i%3===k)));}
+  doc.accessors.push(row);return doc.accessors.length-1;
+ }
+ doc.images.push({bufferView:view(png),mimeType:"image/png"});
+ const names=new Map();
+ for(const p of model.parts){
+  const node={name:p.name,translation:p.pivot},i=doc.nodes.length;
+  const [x,y,z]=p.rotation.map(a=>a*Math.PI/360),sx=Math.sin(x),cx=Math.cos(x),sy=Math.sin(y),cy=Math.cos(y),sz=Math.sin(z),cz=Math.cos(z);
+  node.rotation=[sx*cy*cz+cx*sy*sz,cx*sy*cz-sx*cy*sz,cx*cy*sz+sx*sy*cz,cx*cy*cz-sx*sy*sz];
+  if(p.cubes.length){
+   const mesh={primitives:p.cubes.map(c=>{const g=entityCube(c,model.textureSize);return {attributes:{POSITION:attribute(g.position,"VEC3",true),NORMAL:attribute(g.normal,"VEC3"),TEXCOORD_0:attribute(g.uv,"VEC2")},material:0,mode:4};})};
+   node.mesh=doc.meshes.length;doc.meshes.push(mesh);
+  }
+  doc.nodes.push(node);names.set(p.name,i);
+  if(p.parent!==undefined)(doc.nodes[names.get(p.parent)].children??=[]).push(i);else doc.scenes[0].nodes.push(i);
+ }
+ doc.buffers[0].byteLength=offset;
+ const json=new TextEncoder().encode(JSON.stringify(doc)),pad=(json.length+3)&~3,total=28+pad+offset,out=new ArrayBuffer(total),v=new DataView(out),b=new Uint8Array(out);
+ v.setUint32(0,0x46546c67,true);v.setUint32(4,2,true);v.setUint32(8,total,true);v.setUint32(12,pad,true);v.setUint32(16,0x4e4f534a,true);b.fill(32,20,20+pad);b.set(json,20);v.setUint32(20+pad,offset,true);v.setUint32(24+pad,0x004e4942,true);
+ for(const c of chunks)b.set(c.bytes,28+pad+c.offset);return out;
+}
+async function loadEntity(buffer,rows,row,external){
+ const path=entityModelPathFor(row.path),match=rows.find(r=>r.path===path);
+ let raw=external,source="外部モデルJSON";
+ if(!raw&&match){raw=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(await extract(buffer,match)));source="JAR/ZIP内モデルJSON";}
+ if(!raw){raw=entityPreset(row.path);source="内蔵近似モデル";}
+ if(!raw)throw Error("このエンティティの形状定義がありません。対応する tokie-entity-model/1 JSON を選択してください。");
+ const png=await extract(buffer,row),glb=entityGLB(raw,png),name=row.path.replace(/^assets\//,"").replaceAll("/","__").replace(/\.png$/,".glb");
+ return {file:new File([glb],name,{type:"model/gltf-binary"}),png:new Blob([png],{type:"image/png"}),source,parts:raw.parts.length};
+}
 function open({blocked,insert,insertParticle,insertItem,allowed}){
  if(!allowed?.("ui"))throw Error("Minecraftプラグインを有効にしてください。");
- const available=row=>allowed("ui")&&(blockStatePath.test(row.path)?allowed("block"):blockModelPath.test(row.path)||blockTexturePath.test(row.path)?false:itemDefPath.test(row.path)?allowed("item")&&!blockItems.has(row.path):itemJson(row.path)||itemTexturePath.test(row.path)?false:oggPath.test(row.path)?allowed("audio"):definitionPath.test(row.path)?allowed("behavior"):particlePath.test(row.path)?allowed("particle"):true);
+ const available=row=>allowed("ui")&&(entityModelPath.test(row.path)?false:entityTexturePath.test(row.path)?allowed("entity"):blockStatePath.test(row.path)?allowed("block"):blockModelPath.test(row.path)||blockTexturePath.test(row.path)?false:itemDefPath.test(row.path)?allowed("item")&&!blockItems.has(row.path):itemJson(row.path)||itemTexturePath.test(row.path)?false:oggPath.test(row.path)?allowed("audio"):definitionPath.test(row.path)?allowed("behavior"):particlePath.test(row.path)?allowed("particle"):true);
  const dialog=document.createElement("dialog");dialog.className="codeDialog";dialog.setAttribute("aria-label","Minecraft UI Importer");
  const head=document.createElement("div");head.className="codeHead";
  const title=document.createElement("strong");title.textContent="Minecraft UI / Audio / Particle Importer";
@@ -370,33 +469,34 @@ function open({blocked,insert,insertParticle,insertItem,allowed}){
  const folder=document.createElement("input");folder.type="file";folder.setAttribute("webkitdirectory","");folder.multiple=true;folder.setAttribute("aria-label","Minecraft assetsフォルダ");
  const folderLabel=document.createElement("label");folderLabel.textContent="Minecraft assetsフォルダ（音源） ";folderLabel.append(folder);folderLabel.hidden=!allowed("audio");
  const indexes=document.createElement("select");indexes.setAttribute("aria-label","アセットインデックス");indexes.hidden=true;
- const filter=document.createElement("select");filter.setAttribute("aria-label","素材種類");for(const [v,t] of [["all","すべて"],["image","GUI画像"],["audio","音源（SE・BGM）"],["particle","3Dパーティクル"],["behavior","粒子定義・モーション"],["item","3Dアイテム（非ブロック）"],["block","3Dブロック（6面PNG）"]])if(!["audio","particle","behavior","item","block"].includes(v)||allowed(v))filter.append(new Option(t,v));
+ const filter=document.createElement("select");filter.setAttribute("aria-label","素材種類");for(const [v,t] of [["all","すべて"],["image","GUI画像"],["audio","音源（SE・BGM）"],["particle","3Dパーティクル"],["behavior","粒子定義・モーション"],["item","3Dアイテム（非ブロック）"],["block","3Dブロック（6面PNG）"],["entity","3Dエンティティ"]])if(!["audio","particle","behavior","item","block","entity"].includes(v)||allowed(v))filter.append(new Option(t,v));
  const search=document.createElement("input");search.type="search";search.placeholder="素材名で検索";search.setAttribute("aria-label","素材検索");
  const select=document.createElement("select");select.size=8;select.style.width="100%";select.setAttribute("aria-label","Minecraft素材");
  const blockOptions=document.createElement("div");blockOptions.hidden=true;
  const blockState=document.createElement("select");blockState.setAttribute("aria-label","ブロック状態");blockState.append(new Option("自動（通常状態）",""));
  const coordInputs=["X","Y","Z"].map(axis=>{const l=document.createElement("label");l.textContent=" "+axis+" ";const el=document.createElement("input");el.type="number";el.min="-30000000";el.max="30000000";el.step="1";el.value="0";el.style.width="90px";el.setAttribute("aria-label","ブロック座標 "+axis);l.append(el);blockOptions.append(l);return el;});
  blockOptions.prepend(blockState);
+ const entityOptions=document.createElement("label");entityOptions.hidden=true;entityOptions.textContent="外部モデルJSON（任意・選択PNG専用） ";const entityFile=document.createElement("input");entityFile.type="file";entityFile.accept=".json";entityFile.setAttribute("aria-label","エンティティモデルJSON");entityOptions.append(entityFile);
  const preview=document.createElement("img");preview.alt="選択素材のプレビュー";preview.style.cssText="display:block;max-width:100%;max-height:25vh;object-fit:contain;image-rendering:pixelated";
  const audio=document.createElement("audio");audio.controls=true;audio.preload="metadata";audio.hidden=true;audio.style.width="100%";
  const status=document.createElement("p");status.setAttribute("role","status");status.setAttribute("aria-live","polite");
  const button=document.createElement("button");button.textContent="選択素材をタイムラインに追加";button.disabled=true;
- body.append(file,folderLabel,indexes,filter,search,select,blockOptions,preview,audio,button,status);dialog.append(head,body);document.body.append(dialog);
- let buffer=null,rows=[],archiveToken=0,previewToken=0,url=null,chosen=null,chosenParticle=false,chosenDefinition=null,chosenItem=null,chosenBlock=false,blockItems=new Set(),adding=false,closed=false,local=null,missing=0;
- function clear(){previewToken++;chosen=null;chosenParticle=false;chosenDefinition=null;chosenItem=null;chosenBlock=false;blockOptions.hidden=true;button.textContent="選択素材をタイムラインに追加";button.disabled=true;preview.removeAttribute("src");preview.hidden=true;audio.onloadedmetadata=audio.onerror=null;audio.pause();audio.removeAttribute("src");audio.load();audio.hidden=true;if(url){URL.revokeObjectURL(url);url=null;}}
- function fill(){clear();select.replaceChildren();const q=search.value.toLowerCase();for(const row of rows.filter(r=>available(r)&&r.path.includes(q)&&(filter.value==="all"||filter.value==="audio"&&oggPath.test(r.path)||filter.value==="particle"&&particlePath.test(r.path)||filter.value==="behavior"&&definitionPath.test(r.path)||filter.value==="item"&&itemDefPath.test(r.path)||filter.value==="block"&&blockStatePath.test(r.path)||filter.value==="image"&&pngPath.test(r.path)))){const opt=new Option(row.path.replace(/^assets\/[^/]+\/(?:textures\/gui|textures\/particle|sounds|particles|items|blockstates)\//,""),row.path);select.append(opt);}select.selectedIndex=-1;status.textContent=select.options.length+" 件の素材"+(missing?" / 未ダウンロード・不一致 "+missing+" 件":"");}
+ body.append(file,folderLabel,indexes,filter,search,select,blockOptions,entityOptions,preview,audio,button,status);dialog.append(head,body);document.body.append(dialog);
+ let buffer=null,rows=[],archiveToken=0,previewToken=0,url=null,chosen=null,chosenParticle=false,chosenDefinition=null,chosenItem=null,chosenBlock=false,chosenEntity=false,blockItems=new Set(),adding=false,closed=false,local=null,missing=0;
+ function clear(){previewToken++;chosen=null;chosenParticle=false;chosenDefinition=null;chosenItem=null;chosenBlock=false;chosenEntity=false;blockOptions.hidden=true;entityOptions.hidden=true;button.textContent="選択素材をタイムラインに追加";button.disabled=true;preview.removeAttribute("src");preview.hidden=true;audio.onloadedmetadata=audio.onerror=null;audio.pause();audio.removeAttribute("src");audio.load();audio.hidden=true;if(url){URL.revokeObjectURL(url);url=null;}}
+ function fill(){clear();select.replaceChildren();const q=search.value.toLowerCase();for(const row of rows.filter(r=>available(r)&&r.path.includes(q)&&(filter.value==="all"||filter.value==="audio"&&oggPath.test(r.path)||filter.value==="particle"&&particlePath.test(r.path)||filter.value==="behavior"&&definitionPath.test(r.path)||filter.value==="item"&&itemDefPath.test(r.path)||filter.value==="block"&&blockStatePath.test(r.path)||filter.value==="entity"&&entityTexturePath.test(r.path)||filter.value==="image"&&pngPath.test(r.path)))){const opt=new Option(row.path.replace(/^assets\/[^/]+\/(?:textures\/gui|textures\/particle|sounds|particles|items|blockstates)\//,""),row.path);select.append(opt);}select.selectedIndex=-1;status.textContent=select.options.length+" 件の素材"+(missing?" / 未ダウンロード・不一致 "+missing+" 件":"");}
  function reset(){const token=++archiveToken;clear();buffer=null;rows=[];missing=0;select.replaceChildren();return token;}
- file.onchange=async()=>{const token=reset();local=null;folder.value="";indexes.hidden=true;indexes.replaceChildren();const f=file.files?.[0];if(!f)return;try{if(f.size>MAX_ARCHIVE)throw Error("JAR/ZIPの上限は128MiBです。");status.textContent="読み込み中…";const data=await f.arrayBuffer();if(closed||token!==archiveToken)return;rows=index(data,false,allowed("block"));const candidates=new Set(itemCandidates(rows).map(r=>r.path));blockItems=new Set(rows.filter(r=>itemDefPath.test(r.path)&&!candidates.has(r.path)).map(r=>r.path));buffer=data;fill();}catch(e){if(!closed&&token===archiveToken)status.textContent=e.message;}};
+ file.onchange=async()=>{const token=reset();local=null;folder.value="";indexes.hidden=true;indexes.replaceChildren();const f=file.files?.[0];if(!f)return;try{if(f.size>MAX_ARCHIVE)throw Error("JAR/ZIPの上限は128MiBです。");status.textContent="読み込み中…";const data=await f.arrayBuffer();if(closed||token!==archiveToken)return;rows=index(data,false,allowed("block"),allowed("entity"));const candidates=new Set(itemCandidates(rows).map(r=>r.path));blockItems=new Set(rows.filter(r=>itemDefPath.test(r.path)&&!candidates.has(r.path)).map(r=>r.path));buffer=data;fill();}catch(e){if(!closed&&token===archiveToken)status.textContent=e.message;}};
  async function loadIndex(){const token=reset(),f=local?.indexes.get(indexes.value);if(!f)return;try{status.textContent="音源一覧を読み込み中…";const data=JSON.parse(await f.text());if(closed||token!==archiveToken)return;const result=assetIndex(data,local.objects);rows=result.rows;missing=result.missing;fill();}catch(e){if(!closed&&token===archiveToken)status.textContent=e.message;}}
  folder.onchange=()=>{if(!allowed("audio"))return;reset();file.value="";local=null;indexes.hidden=true;indexes.replaceChildren();try{local=assetFolder(folder.files||[]);for(const name of [...local.indexes.keys()].sort((a,b)=>b.localeCompare(a,undefined,{numeric:true})))indexes.append(new Option(name,name));indexes.hidden=false;filter.value="audio";void loadIndex();}catch(e){status.textContent=e.message;}};
  indexes.onchange=loadIndex;search.oninput=filter.onchange=fill;
- async function chooseBlockOrMaterial(reselect=false){const previous=blockState.value;clear();const token=previewToken,row=rows.find(r=>r.path===select.value);if(!row||!available(row))return;try{if(blockStatePath.test(row.path)){blockOptions.hidden=false;status.textContent="6面のPNGを解析中…";const data=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(await extract(buffer,row)));if(closed||token!==previewToken)return;const keys=blockVariantKeys(data);blockState.replaceChildren(new Option("自動（通常状態）",""));for(const k of keys)blockState.append(new Option(k||"状態なし","s:"+k));blockState.value=reselect&&[...blockState.options].some(o=>o.value===previous)?previous:"";const coords=coordInputs.map(el=>el.value.trim()===""?NaN:Number(el.value));const item=await loadBlock(buffer,rows,row,blockState.value?blockState.value.slice(2):null,coords);if(closed||token!==previewToken||!available(row))return;chosenItem=item.file;chosenBlock=true;url=URL.createObjectURL(item.png);preview.src=url;preview.hidden=false;button.textContent="3Dブロックとして追加";button.disabled=false;status.textContent=row.path+" / 6面展開図 / "+(item.variant.key||"通常")+" / バリアント "+(item.variant.index+1)+"/"+item.variant.count+" / X"+item.variant.x+"° Y"+item.variant.y+"°";return;}if(itemDefPath.test(row.path)){status.textContent="アイテムモデルを解析中…";const item=await loadItem(buffer,rows,row);if(closed||token!==previewToken||!available(row))return;chosenItem=item.file;url=URL.createObjectURL(item.png);preview.src=url;preview.hidden=false;button.textContent="3Dアイテムとして追加";button.disabled=false;status.textContent=row.path+" / ピクセル押し出し3Dモデル";return;}if(definitionPath.test(row.path)){status.textContent="粒子定義を読み込み中…";const def=await loadDefinition(buffer,rows,row,allowed("expanded"));if(closed||token!==previewToken||!available(row))return;chosenDefinition={def,name:row.path.split("/").pop().replace(/\.json$/,"")};button.textContent="粒子定義をタイムラインに追加";button.disabled=false;status.textContent=chosenDefinition.name+" / "+def.spriteFrames.length+"枚 / "+(def.motion==="generic"?"汎用モーション":def.motion+" 近似モーション");return;}const bytes=row.file?await extractAsset(row):await extract(buffer,row);if(closed||token!==previewToken||!available(row))return;const sound=oggPath.test(row.path);chosenParticle=particlePath.test(row.path);if(chosenParticle)button.textContent="3Dパーティクルとして追加";chosen=new File([bytes],row.path.replace(/^assets\//,"").replaceAll("/","__"),{type:sound?"audio/ogg":"image/png"});url=URL.createObjectURL(chosen);status.textContent=row.path;if(sound){audio.hidden=false;audio.onloadedmetadata=()=>{if(!closed&&token===previewToken){if(Number.isFinite(audio.duration)&&audio.duration>0){button.disabled=false;status.textContent=row.path+" / "+audio.duration.toFixed(2)+" 秒";}else status.textContent="音源の長さを取得できません。";}};audio.onerror=()=>{if(!closed&&token===previewToken){button.disabled=true;status.textContent="この環境ではOGG音源を再生できません。";}};audio.src=url;}else{preview.hidden=false;preview.src=url;button.disabled=false;}}catch(e){if(!closed&&token===previewToken)status.textContent=e.message;}}
- select.onchange=()=>chooseBlockOrMaterial(false);blockState.onchange=()=>chooseBlockOrMaterial(true);for(const el of coordInputs)el.onchange=()=>chooseBlockOrMaterial(true);
- button.onclick=async()=>{if(adding||(!chosen&&!chosenDefinition&&!chosenItem)||button.disabled)return;try{if(blocked())throw Error("現在の編集状態では追加できません。");adding=true;button.disabled=true;close.disabled=file.disabled=folder.disabled=indexes.disabled=filter.disabled=search.disabled=select.disabled=blockState.disabled=true;for(const el of coordInputs)el.disabled=true;audio.pause();if(chosenItem){const kind=chosenBlock?"block":"item";if(!allowed(kind)||!insertItem)throw Error("対応するMinecraftプラグインを有効にしてください。");await insertItem(chosenItem,kind);}else if(chosenDefinition){if(!allowed("behavior")||!insertParticle)throw Error("Minecraftプラグイン v0.4.0以上を有効にしてください。");await insertParticle(chosenDefinition.def.sprite,chosenDefinition.name,chosenDefinition.def);}else if(chosenParticle){if(!insertParticle)throw Error("本体のパーティクル対応が必要です。");const sprite=await spriteFromFile(chosen);if(blocked())throw Error("編集状態が変わりました。");await insertParticle(sprite,chosen.name);}else await insert(chosen);if(!closed)dialog.close();}catch(e){if(!closed)status.textContent=e.message;}finally{adding=false;if(!closed){button.disabled=!chosen&&!chosenDefinition&&!chosenItem;close.disabled=file.disabled=folder.disabled=indexes.disabled=filter.disabled=search.disabled=select.disabled=blockState.disabled=false;for(const el of coordInputs)el.disabled=false;}}};
+ async function chooseBlockOrMaterial(reselect=false){const previous=blockState.value;clear();const token=previewToken,row=rows.find(r=>r.path===select.value);if(!row||!available(row))return;try{if(entityTexturePath.test(row.path)){entityOptions.hidden=false;status.textContent="エンティティモデルを組み立て中…";let raw=null;const f=entityFile.files?.[0];if(f){if(f.size>65536)throw Error("モデルJSONは64KiB以内です。");raw=entityModel(JSON.parse(await f.text()));}const item=await loadEntity(buffer,rows,row,raw);if(closed||token!==previewToken||!available(row))return;chosenItem=item.file;chosenEntity=true;url=URL.createObjectURL(item.png);preview.src=url;preview.hidden=false;button.textContent="3Dエンティティとして追加";button.disabled=false;status.textContent=row.path+" / "+item.source+" / "+item.parts+"部位 / 静止モデル（PNGアトラス表示）";return;}if(blockStatePath.test(row.path)){blockOptions.hidden=false;status.textContent="6面のPNGを解析中…";const data=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(await extract(buffer,row)));if(closed||token!==previewToken)return;const keys=blockVariantKeys(data);blockState.replaceChildren(new Option("自動（通常状態）",""));for(const k of keys)blockState.append(new Option(k||"状態なし","s:"+k));blockState.value=reselect&&[...blockState.options].some(o=>o.value===previous)?previous:"";const coords=coordInputs.map(el=>el.value.trim()===""?NaN:Number(el.value));const item=await loadBlock(buffer,rows,row,blockState.value?blockState.value.slice(2):null,coords);if(closed||token!==previewToken||!available(row))return;chosenItem=item.file;chosenBlock=true;url=URL.createObjectURL(item.png);preview.src=url;preview.hidden=false;button.textContent="3Dブロックとして追加";button.disabled=false;status.textContent=row.path+" / 6面展開図 / "+(item.variant.key||"通常")+" / バリアント "+(item.variant.index+1)+"/"+item.variant.count+" / X"+item.variant.x+"° Y"+item.variant.y+"°";return;}if(itemDefPath.test(row.path)){status.textContent="アイテムモデルを解析中…";const item=await loadItem(buffer,rows,row);if(closed||token!==previewToken||!available(row))return;chosenItem=item.file;url=URL.createObjectURL(item.png);preview.src=url;preview.hidden=false;button.textContent="3Dアイテムとして追加";button.disabled=false;status.textContent=row.path+" / ピクセル押し出し3Dモデル";return;}if(definitionPath.test(row.path)){status.textContent="粒子定義を読み込み中…";const def=await loadDefinition(buffer,rows,row,allowed("expanded"));if(closed||token!==previewToken||!available(row))return;chosenDefinition={def,name:row.path.split("/").pop().replace(/\.json$/,"")};button.textContent="粒子定義をタイムラインに追加";button.disabled=false;status.textContent=chosenDefinition.name+" / "+def.spriteFrames.length+"枚 / "+(def.motion==="generic"?"汎用モーション":def.motion+" 近似モーション");return;}const bytes=row.file?await extractAsset(row):await extract(buffer,row);if(closed||token!==previewToken||!available(row))return;const sound=oggPath.test(row.path);chosenParticle=particlePath.test(row.path);if(chosenParticle)button.textContent="3Dパーティクルとして追加";chosen=new File([bytes],row.path.replace(/^assets\//,"").replaceAll("/","__"),{type:sound?"audio/ogg":"image/png"});url=URL.createObjectURL(chosen);status.textContent=row.path;if(sound){audio.hidden=false;audio.onloadedmetadata=()=>{if(!closed&&token===previewToken){if(Number.isFinite(audio.duration)&&audio.duration>0){button.disabled=false;status.textContent=row.path+" / "+audio.duration.toFixed(2)+" 秒";}else status.textContent="音源の長さを取得できません。";}};audio.onerror=()=>{if(!closed&&token===previewToken){button.disabled=true;status.textContent="この環境ではOGG音源を再生できません。";}};audio.src=url;}else{preview.hidden=false;preview.src=url;button.disabled=false;}}catch(e){if(!closed&&token===previewToken)status.textContent=e.message;}}
+ select.onchange=()=>{entityFile.value="";chooseBlockOrMaterial(false);};entityFile.onchange=()=>chooseBlockOrMaterial(false);blockState.onchange=()=>chooseBlockOrMaterial(true);for(const el of coordInputs)el.onchange=()=>chooseBlockOrMaterial(true);
+ button.onclick=async()=>{if(adding||(!chosen&&!chosenDefinition&&!chosenItem)||button.disabled)return;try{if(blocked())throw Error("現在の編集状態では追加できません。");adding=true;button.disabled=true;close.disabled=file.disabled=folder.disabled=indexes.disabled=filter.disabled=search.disabled=select.disabled=blockState.disabled=entityFile.disabled=true;for(const el of coordInputs)el.disabled=true;audio.pause();if(chosenItem){const kind=chosenEntity?"entity":chosenBlock?"block":"item";if(!allowed(kind)||!insertItem)throw Error("対応するMinecraftプラグインを有効にしてください。");await insertItem(chosenItem,kind);}else if(chosenDefinition){if(!allowed("behavior")||!insertParticle)throw Error("Minecraftプラグイン v0.4.0以上を有効にしてください。");await insertParticle(chosenDefinition.def.sprite,chosenDefinition.name,chosenDefinition.def);}else if(chosenParticle){if(!insertParticle)throw Error("本体のパーティクル対応が必要です。");const sprite=await spriteFromFile(chosen);if(blocked())throw Error("編集状態が変わりました。");await insertParticle(sprite,chosen.name);}else await insert(chosen);if(!closed)dialog.close();}catch(e){if(!closed)status.textContent=e.message;}finally{adding=false;if(!closed){button.disabled=!chosen&&!chosenDefinition&&!chosenItem;close.disabled=file.disabled=folder.disabled=indexes.disabled=filter.disabled=search.disabled=select.disabled=blockState.disabled=entityFile.disabled=false;for(const el of coordInputs)el.disabled=false;}}};
  close.onclick=()=>{if(!adding)dialog.close();};dialog.addEventListener("cancel",e=>{if(adding)e.preventDefault();});dialog.addEventListener("close",()=>{closed=true;archiveToken++;clear();buffer=null;rows=[];local=null;dialog.remove();},{once:true});
  preview.hidden=true;
  dialog.showModal();
 }
-return Object.freeze({index,extract,crc32,validateOgg,assetFolder,assetIndex,extractAsset,definitionTextures,motionProfile,itemCandidates,itemLayers,itemMesh,itemGLB,readGlintTexture,glintPaths,blockHash,blockVariant,blockVariantKeys,blockFacePlan,blockGeometry,blockGLB,open});
+return Object.freeze({index,extract,crc32,validateOgg,assetFolder,assetIndex,extractAsset,definitionTextures,motionProfile,itemCandidates,itemLayers,itemMesh,itemGLB,readGlintTexture,glintPaths,blockHash,blockVariant,blockVariantKeys,blockFacePlan,blockGeometry,blockGLB,entityPreset,entityModelPathFor,entityModel,entityCube,entityGLB,loadEntity,open});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMinecraftUI;
