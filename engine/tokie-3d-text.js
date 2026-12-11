@@ -106,7 +106,8 @@ function setUvFromXY(THREE,geometry,width,height,scale=1,offsetX=0,offsetY=0){
  for(let i=0;i<position.count;i++){
   const x=position.getX(i)-offsetX,y=position.getY(i)-offsetY;
   uv[i*2]=Math.max(0,Math.min(1,(x*scale+width/2)/width));
-  uv[i*2+1]=Math.max(0,Math.min(1,1-(y*scale+height/2)/height));
+  // CanvasTexture uses flipY=true; world +Y must sample the top of the canvas.
+   uv[i*2+1]=Math.max(0,Math.min(1,(y*scale+height/2)/height));
  }
  geometry.setAttribute("uv",new THREE.BufferAttribute(uv,2));
 }

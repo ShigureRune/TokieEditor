@@ -335,16 +335,52 @@ function caption3DHighlight(T,mask,layout,scale,offset,depth,bevelDepth){
  function update(p,time=0){const active=p.highlightStrength>0,tick=active?Math.floor(time*30):0,key=JSON.stringify([p.highlightColor,p.highlightStrength,p.highlightWidth,p.highlightSpeed,p.highlightAngle,p.opacity,tick]);if(signature===key)return false;signature=key;ctx.clearRect(0,0,canvas.width,canvas.height);if(active){const span=Math.max(layout.width,layout.height)*1.5,period=span*2,travel=((time*p.highlightSpeed)%period+period)%period,center=-span+travel,angle=p.highlightAngle*Math.PI/180;ctx.save();ctx.setTransform(scale,0,0,scale,0,0);ctx.translate(layout.width/2,layout.height/2);ctx.rotate(angle);const gradient=ctx.createLinearGradient(center-p.highlightWidth/2,0,center+p.highlightWidth/2,0),color=p.highlightColor;gradient.addColorStop(0,rgba(color,0));gradient.addColorStop(.42,rgba(color,0));gradient.addColorStop(.5,rgba(color,p.highlightStrength/100));gradient.addColorStop(.58,rgba(color,0));gradient.addColorStop(1,rgba(color,0));ctx.fillStyle=gradient;ctx.fillRect(-span,-span,span*2,span*2);ctx.restore();ctx.globalCompositeOperation="destination-in";ctx.drawImage(mask,0,0);ctx.globalCompositeOperation="source-over";texture.needsUpdate=true;}material.opacity=p.opacity/100;plane.visible=active;return true;}
  return {plane,update,dispose(){geometry.dispose();material.dispose();texture.dispose();canvas.width=canvas.height=1;}};
 }
+// Three r170 triangulates the original outline, then moves the cap vertices.
+ // Reject insets that collapse or invert any cap triangle at any intermediate offset.
+function captionInsetSafe(flat,candidate){
+ const a=flat.getAttribute("position"),b=candidate.getAttribute("position");
+ const caps=g=>g.groups.filter(group=>group.materialIndex===0);
+ const ag=caps(flat),bg=caps(candidate);if(ag.length!==bg.length)return false;
+ for(let g=0;g<ag.length;g++){
+  if(ag[g].count!==bg[g].count)return false;
+  for(let j=0;j<ag[g].count;j+=3){
+   const u=ag[g].start+j,v=bg[g].start+j;
+   const edges=(p,i)=>[p.getX(i+1)-p.getX(i),p.getY(i+1)-p.getY(i),p.getX(i+2)-p.getX(i),p.getY(i+2)-p.getY(i)];
+   const e=edges(a,u),f=edges(b,v),d=f.map((n,k)=>n-e[k]);
+   const c=e[0]*e[3]-e[1]*e[2],linear=e[0]*d[3]+d[0]*e[3]-e[1]*d[2]-d[1]*e[2],quad=d[0]*d[3]-d[1]*d[2];
+   if(!Number.isFinite(c)||!Number.isFinite(linear)||!Number.isFinite(quad))return false;
+   if(Math.abs(c)<1e-10)continue;
+   const l=linear/c,q=quad/c,at=q>0?Math.max(0,Math.min(1,-l/(2*q))):0;
+   if(Math.min(1,1+l+q,1+l*at+q*at*at)<.05)return false;
+  }
+ }
+ return true;
+}
 function caption3DGeometry(T,loops,width,height,rasterScale,spec,geometryOptions){
  const o=geometryOptions,shapes=root.Tokie3DText.shapesFromLoops(T,loops,width,height,rasterScale,spec.offsetX||0,spec.offsetY||0);
  if(!shapes.length)throw Error("字幕の輪郭から3D形状を作れませんでした。");
- const raw=new T.ExtrudeGeometry(shapes,{depth:o.extrusionDepth,steps:1,curveSegments:4,bevelEnabled:o.bevelEnabled,bevelSegments:o.bevelSegments,bevelSize:o.bevelEnabled?o.bevelSize:0,bevelThickness:o.bevelEnabled?o.bevelThickness:0});
- raw.computeVertexNormals();const attrs=raw.attributes,index=raw.index?.array,vertexCount=index?index.length:attrs.position.count,buckets=[[],[],[]],names=Object.keys(attrs);
- for(let i=0;i+2<vertexCount;i+=3){
-  const ids=[0,1,2].map(j=>index?index[i+j]:i+j),a=ids.map(id=>[attrs.position.getX(id),attrs.position.getY(id),attrs.position.getZ(id)]),u=a[1].map((v,k)=>v-a[0][k]),v=a[2].map((n,k)=>n-a[0][k]),normal=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],length=Math.hypot(...normal)||1,nz=Math.abs(normal[2])/length;
-  const surface=nz>.985?0:nz>.04?2:1;buckets[surface].push(...ids);
+ const base={depth:o.extrusionDepth,steps:1,curveSegments:4};
+ const flat=new T.ExtrudeGeometry(shapes,{...base,bevelEnabled:false});
+ let raw=flat,actualBevel=0;
+ // A negative offset cancels outward expansion at the widest layer.
+ // Cap triangles must remain valid; reduce the inset instead of breaking thin strokes.
+ if(o.bevelEnabled&&o.bevelSize>0&&o.bevelThickness>0){
+  for(let width=o.bevelSize,attempt=0;attempt<8&&width>=.01;attempt++,width/=2){
+   const thickness=o.bevelThickness*(width/o.bevelSize);
+   const candidate=new T.ExtrudeGeometry(shapes,{...base,bevelEnabled:true,bevelSegments:o.bevelSegments,bevelSize:width,bevelOffset:-width,bevelThickness:thickness});
+   if(captionInsetSafe(flat,candidate)){raw=candidate;actualBevel=width;flat.dispose();break;}
+   candidate.dispose();
+  }
  }
- const geometry=new T.BufferGeometry(),smooth=!!o.bevelEnabled,grouped=smooth?[[],[],[]]:buckets,total=buckets.reduce((sum,ids)=>sum+ids.length,0);
+ raw.computeVertexNormals();const attrs=raw.attributes,index=raw.index?.array,vertexCount=index?index.length:attrs.position.count,buckets=[[],[],[]],names=Object.keys(attrs);
+ let groupIndex=0;
+ for(let i=0;i+2<vertexCount;i+=3){
+  while(groupIndex+1<raw.groups.length&&i>=raw.groups[groupIndex].start+raw.groups[groupIndex].count)groupIndex++;
+  const ids=[0,1,2].map(j=>index?index[i+j]:i+j),a=ids.map(id=>[attrs.position.getX(id),attrs.position.getY(id),attrs.position.getZ(id)]);
+  // Cap material is reserved for actual caps, never near-horizontal bevel faces.
+  const surface=raw.groups[groupIndex].materialIndex===0?0:a.some(p=>p[2]<-1e-6||p[2]>o.extrusionDepth+1e-6)?2:1;buckets[surface].push(...ids);
+ }
+ const geometry=new T.BufferGeometry(),smooth=actualBevel>0,grouped=smooth?[[],[],[]]:buckets,total=buckets.reduce((sum,ids)=>sum+ids.length,0);
  if(smooth){
   const map=new Map(),unique=Object.fromEntries(names.map(name=>[name,[]]));
   for(let surface=0;surface<3;surface++)for(const rawId of buckets[surface]){
@@ -358,7 +394,7 @@ function caption3DGeometry(T,loops,width,height,rasterScale,spec,geometryOptions
   for(const name of names){const source=attrs[name],array=new Float32Array(total*source.itemSize);let at=0;for(const ids of buckets)for(const id of ids)for(let k=0;k<source.itemSize;k++)array[at++]=source.array[id*source.itemSize+k];geometry.setAttribute(name,new T.BufferAttribute(array,source.itemSize,source.normalized));}
  }
  const counts=grouped.map(ids=>ids.length);let start=0;for(let surface=0;surface<3;surface++){const count=counts[surface];if(count){geometry.addGroup(start,count,surface);start+=count;}}
- raw.dispose();geometry.translate(0,0,-o.extrusionDepth/2);root.Tokie3DText.setUvFromXY(T,geometry,width,height,rasterScale);geometry.computeBoundingBox();geometry.computeBoundingSphere();return geometry;
+ raw.dispose();geometry.translate(0,0,-o.extrusionDepth/2);root.Tokie3DText.setUvFromXY(T,geometry,width,height,rasterScale,spec.offsetX||0,spec.offsetY||0);geometry.computeBoundingBox();geometry.computeBoundingSphere();return geometry;
 }
 async function loadCaption3D(spec,geometryOptions,pbr){
  if(!spec||typeof spec.text!=="string"||!spec.text.trim()||spec.text.length>600||/[\r\n\t]/.test(spec.text))return null;
@@ -369,7 +405,7 @@ async function loadCaption3D(spec,geometryOptions,pbr){
  drawCaption3DMask(source,spec,pbr,layout,actualScale);
  const mask=ctx.getImageData(0,0,source.width,source.height).data;let loops=root.Tokie3DText.traceAlpha(mask,source.width,source.height,{threshold:96,tolerance:.35,minArea:.5});if(!loops.length)throw Error("字幕の3D輪郭を検出できませんでした。");
  const T=await import("three"),fillMask=document.createElement("canvas");fillMask.width=source.width;fillMask.height=source.height;const fillCtx=fillMask.getContext("2d");fillCtx.setTransform(actualScale,0,0,actualScale,0,0);fillCtx.font=spec.font;fillCtx.textAlign="center";fillCtx.textBaseline="alphabetic";fillCtx.fillStyle="#ffffff";fillCtx.fillText(spec.text,layout.x,layout.y);fillCtx.setTransform(1,0,0,1,0,0);
- const opts={...geometryOptions},anchor=spec.anchor||[50,50],shapeOffset={offsetX:(.5-anchor[0]/100)*layout.width,offsetY:(anchor[1]/100-.5)*layout.height},geometry=caption3DGeometry(T,loops,source.width,source.height,actualScale,shapeOffset,opts),mapped=caption3DTextures(T,source,fillMask,pbr,spec,layout,actualScale),effects=caption3DEffects(T,source,pbr,layout,actualScale,shapeOffset,pbr.extrusionDepth,pbr.bevelEnabled?pbr.bevelThickness:0),highlight=caption3DHighlight(T,fillMask,layout,actualScale,shapeOffset,pbr.extrusionDepth,pbr.bevelEnabled?pbr.bevelThickness:0),color=(c,d)=>c||d;
+ const opts={...geometryOptions},anchor=spec.anchor||[50,50],shapeOffset={offsetX:(.5-anchor[0]/100)*layout.width,offsetY:(anchor[1]/100-.5)*layout.height},geometry=caption3DGeometry(T,loops,source.width,source.height,actualScale,shapeOffset,opts),mapped=caption3DTextures(T,source,fillMask,pbr,spec,layout,actualScale),effects=caption3DEffects(T,source,pbr,layout,actualScale,shapeOffset,pbr.extrusionDepth,geometry.boundingBox.max.z-pbr.extrusionDepth/2),highlight=caption3DHighlight(T,fillMask,layout,actualScale,shapeOffset,pbr.extrusionDepth,geometry.boundingBox.max.z-pbr.extrusionDepth/2),color=(c,d)=>c||d;
  function makeMaterial(base,texture=null){return new T.MeshPhysicalMaterial({color:base,map:texture,roughness:.75,metalness:0,side:T.DoubleSide,transparent:!!texture,alphaTest:texture?0.01:0,depthWrite:true,toneMapped:false});}
  const materials=[makeMaterial(pbr.color,mapped.texture),makeMaterial(color(pbr.sideColor,pbr.color)),makeMaterial(color(pbr.bevelColor,pbr.color))],model=new T.Mesh(geometry,materials);model.frustumCulled=false;model.add(effects.plane,highlight.plane);let pbrState=pbr,lastHighlightTime=0;
  const materialFeatures=[];
@@ -385,7 +421,7 @@ async function loadCaption3D(spec,geometryOptions,pbr){
  function updatePBR(settings){const p=TokieMaterialsForPreview(settings);pbrState=p;mapped.update(p);effects.update(p);highlight.update(p,lastHighlightTime);apply(p);}
  function updateTime(time,settings=pbrState){lastHighlightTime=time;highlight.update(settings,time);}
  let contourCount=loops.length,holeCount=root.Tokie3DText.nestLoops(loops).filter(loop=>loop.depth%2).length;
- function updateGeometry(next){const value={...geometryOptions,...next},nextLoops=(drawCaption3DMask(source,spec,value,layout,actualScale),root.Tokie3DText.traceAlpha(source.getContext("2d").getImageData(0,0,source.width,source.height).data,source.width,source.height,{threshold:96,tolerance:.35,minArea:.5}));if(!nextLoops.length)throw Error("字幕の3D輪郭を検出できませんでした。");const replacement=caption3DGeometry(T,nextLoops,source.width,source.height,actualScale,shapeOffset,value),old=model.geometry;model.geometry=replacement;old.dispose();geometryOptions=value;loops=nextLoops;contourCount=loops.length;holeCount=root.Tokie3DText.nestLoops(loops).filter(loop=>loop.depth%2).length;const frontZ=value.extrusionDepth/2+(value.bevelEnabled?value.bevelThickness:0);effects.plane.position.z=frontZ-.15;highlight.plane.position.z=frontZ+.05;mapped.update({...pbrState,...value});effects.update({...pbrState,...value});highlight.update({...pbrState,...value},lastHighlightTime);}
+ function updateGeometry(next){const value={...geometryOptions,...next},nextLoops=(drawCaption3DMask(source,spec,value,layout,actualScale),root.Tokie3DText.traceAlpha(source.getContext("2d").getImageData(0,0,source.width,source.height).data,source.width,source.height,{threshold:96,tolerance:.35,minArea:.5}));if(!nextLoops.length)throw Error("字幕の3D輪郭を検出できませんでした。");const replacement=caption3DGeometry(T,nextLoops,source.width,source.height,actualScale,shapeOffset,value),old=model.geometry;model.geometry=replacement;old.dispose();geometryOptions=value;loops=nextLoops;contourCount=loops.length;holeCount=root.Tokie3DText.nestLoops(loops).filter(loop=>loop.depth%2).length;const frontZ=replacement.boundingBox.max.z;effects.plane.position.z=frontZ-.15;highlight.plane.position.z=frontZ+.05;mapped.update({...pbrState,...value});effects.update({...pbrState,...value});highlight.update({...pbrState,...value},lastHighlightTime);}
  return {T,model,projectSized3D:true,get contourCount(){return contourCount;},get holeCount(){return holeCount;},updatePBR,updateGeometry,updateTime,dispose(){model.geometry.dispose();for(const material of materials)material.dispose();mapped.dispose();effects.dispose();highlight.dispose();source.width=source.height=fillMask.width=fillMask.height=1;}};
 }
 function TokieMaterialsForPreview(raw){return raw;}

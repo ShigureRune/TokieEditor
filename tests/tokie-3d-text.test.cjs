@@ -26,7 +26,11 @@ test("contours become centered Three.js shapes with explicit holes and UVs",()=>
  assert.equal(shapes.length,1);assert.equal(shapes[0].holes.length,1);assert.ok(shapes[0].closed);assert.ok(shapes[0].points.every(([x,y])=>Number.isFinite(x)&&Number.isFinite(y)));
  let uv=null;const geometry={getAttribute:()=>({count:2,getX:i=>i?5:-5,getY:i=>i?5:-5}),setAttribute:(name,value)=>{if(name==="uv")uv=value;}};
  text.setUvFromXY({BufferAttribute:class{constructor(array,size){this.array=array;this.itemSize=size;}}},geometry,20,20,2);
- assert.deepEqual([...uv.array],[0,1,1,0]);
+ assert.deepEqual([...uv.array],[0,0,1,1]);
+ // A noncentral anchor must translate the mesh without shifting its texture.
+ const shifted={getAttribute:()=>({count:3,getX:i=>[-2,3,8][i],getY:i=>[-9,-4,1][i]}),setAttribute:(name,value)=>{uv=value;}};
+ text.setUvFromXY({BufferAttribute:class{constructor(array,size){this.array=array;this.itemSize=size;}}},shifted,20,20,2,3,-4);
+ assert.deepEqual([...uv.array],[0,0,.5,.5,1,1]);
 });
 
 test("3D material presets enable bevelled meshes and validate geometry controls",()=>{
@@ -42,7 +46,7 @@ test("3D material presets enable bevelled meshes and validate geometry controls"
  assert.equal(materials.commandValue("bevelSegments","5"),5);
  assert.equal(materials.commandValue("opacity","42"),42);
  const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8"),preview=fs.readFileSync(path.join(__dirname,"../engine/tokie-model-preview.js"),"utf8");
- assert.ok(html.includes('engine/tokie-3d-text.js?rev=0.36.1-pbrtext2'));
+ assert.ok(html.includes('engine/tokie-3d-text.js?rev=0.36.1-pbrtext-inset1'));
  assert.ok(html.includes('kind:"caption3d"'));
  assert.ok(preview.includes('row.kind==="caption3d"?await loadCaption3D'));
  for(const marker of ["new T.ExtrudeGeometry","bevelSegments","caption3DGeometry","text3D&&!Object.keys(c.workspaceEffects||{}).length"])assert.ok(html.includes(marker)||preview.includes(marker),marker);
@@ -54,13 +58,21 @@ test("real Three.js extrusion creates rounded bevel geometry and separate materi
  const threePath=path.resolve(__dirname,"../engine/vendor/three-r170/build/three.module.min.js");
  const THREE=await import(pathToFileURL(threePath).href);
  const size=32,ring=mask(size,(x,y)=>x>=3&&x<=28&&y>=3&&y<=28&&!(x>=11&&x<=20&&y>=11&&y<=20));
- const loops=text.traceAlpha(ring,size,size,{minArea:0}),shape={offsetX:0,offsetY:0};
+ const loops=text.traceAlpha(ring,size,size,{minArea:0}),shape={offsetX:13,offsetY:-7};
  const options={extrusionDepth:12,bevelEnabled:true,bevelSize:2,bevelThickness:1.5,bevelSegments:4};
  const beveled=preview.caption3DGeometry(THREE,loops,size,size,1,shape,options);
  const flat=preview.caption3DGeometry(THREE,loops,size,size,1,shape,{...options,bevelEnabled:false});
  try{
   const counts=new Map(beveled.groups.map(group=>[group.materialIndex,group.count]));
   assert.ok(beveled.index,"beveled normals should be shared for smooth corner shading");
+  for(const g of [beveled,flat]){
+   const position=g.getAttribute("position"),uv=g.getAttribute("uv");
+   for(let i=0;i<position.count;i++){
+    const u=Math.max(0,Math.min(1,(position.getX(i)-shape.offsetX+size/2)/size));
+    const v=Math.max(0,Math.min(1,(position.getY(i)-shape.offsetY+size/2)/size));
+    assert.ok(Math.abs(uv.getX(i)-u)<1e-6&&Math.abs(uv.getY(i)-v)<1e-6,"UV must follow translated geometry with upright canvas orientation");
+   }
+  }
   assert.ok((counts.get(0)||0)>0,"front faces have their own material group");
   assert.ok((counts.get(1)||0)>0,"extruded sides have their own material group");
   assert.ok((counts.get(2)||0)>0,"bevel faces have their own material group");
@@ -69,4 +81,25 @@ test("real Three.js extrusion creates rounded bevel geometry and separate materi
   assert.ok(beveled.boundingBox.max.z-beveled.boundingBox.min.z>=options.extrusionDepth);
   assert.equal(flat.index,null,"unbeveled text stays sharp and does not weld normals");
  }finally{beveled.dispose();flat.dispose();}
+});
+
+test("inset bevel preserves the original XY silhouette and protects thin glyphs",async()=>{
+ globalThis.Tokie3DText=text;
+ const preview=require("../engine/tokie-model-preview.js");
+ const THREE=await import(pathToFileURL(path.resolve(__dirname,"../engine/vendor/three-r170/build/three.module.min.js")).href);
+ const size=48,opts={extrusionDepth:16,bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:4};
+ for(const inside of [(x,y)=>x>=4&&x<=40&&y>=4&&y<=40&&!(x>=12&&x<=32&&y>=12&&y<=32),(x,y)=>x>=4&&x<=40&&y>=4&&y<=40&&(x<=6||x>=38||y<=6||y>=38),(x,y)=>x>=4&&x<=40&&y>=4&&y<=40&&(x<=6||y<=6||y>=38||x>=38&&y>=24)]){
+  const loops=text.traceAlpha(mask(size,inside),size,size,{minArea:0});
+  const flat=preview.caption3DGeometry(THREE,loops,size,size,1,{}, {...opts,bevelEnabled:false});
+  const beveled=preview.caption3DGeometry(THREE,loops,size,size,1,{},opts);
+  try{
+   for(const axis of ["x","y"]){
+    assert.ok(Math.abs(flat.boundingBox.min[axis]-beveled.boundingBox.min[axis])<1e-4);
+    assert.ok(Math.abs(flat.boundingBox.max[axis]-beveled.boundingBox.max[axis])<1e-4);
+   }
+   assert.ok([...beveled.attributes.position.array].every(Number.isFinite));
+   assert.ok([...beveled.attributes.normal.array].every(Number.isFinite));
+   assert.ok(beveled.boundingBox.max.z>=opts.extrusionDepth/2);
+  }finally{flat.dispose();beveled.dispose();}
+ }
 });
