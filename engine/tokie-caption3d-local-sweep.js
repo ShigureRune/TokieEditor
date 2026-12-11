@@ -61,7 +61,7 @@ function frames(rings,paths,requested,segmentsCount=4,max=160){
  }
  return out;
 }
-function plan(rings,faces,paths,requested,segmentsCount=4,budget=8000){
+function plan(rings,faces,paths,requested,segmentsCount=4,budget=8000,{junctionGrid=true}={}){
  if(!paths?.length||!faces?.length)return null;
  const all=rings.flat(),edges=segments(rings),cuts=frames(rings,paths,requested,segmentsCount,Math.min(160,Math.max(16,Math.floor(budget/40))));
  if(!cuts.length)return null;
@@ -125,7 +125,7 @@ function plan(rings,faces,paths,requested,segmentsCount=4,budget=8000){
  const polygons=cells.map(c=>c.map(weld));
  for(const f of cuts)for(const p of f.controls)weld(p);
  const boundaryCount=points.length;if(boundaryCount>budget*2||boundaryCount*polygons.length>3500000)return null;
- const triangles=[],edgeMap=new Map();let quads=0,patches=0;
+ const triangles=[],edgeMap=new Map(),patchInterior=new Set();let quads=0,patches=0,gridPatches=0,cutoffPatches=0;
  const add=(a,b,c)=>{if(a!==b&&b!==c&&a!==c&&cross(points[a],points[b],points[c])>EPS*EPS)triangles.push([a,b,c]);};
  for(const ids of polygons){
   const ring=[],runs=[];
@@ -162,8 +162,30 @@ function plan(rings,faces,paths,requested,segmentsCount=4,budget=8000){
    const [a,b,c,d]=ring;
    if(len(points[a],points[c])<=len(points[b],points[d])){add(a,b,c);add(a,c,d);}else{add(a,b,d);add(b,c,d);}quads++;
   }else if(ring.length>2){
-   const c=weld({x:ring.reduce((s,i)=>s+points[i].x,0)/ring.length,y:ring.reduce((s,i)=>s+points[i].y,0)/ring.length});
-   for(let i=0;i<ring.length;i++)add(c,ring[i],ring[(i+1)%ring.length]);patches++;
+   const center={x:ring.reduce((s,i)=>s+points[i].x,0)/ring.length,y:ring.reduce((s,i)=>s+points[i].y,0)/ring.length};
+   // Grid-fill-inspired junction patch: keep the shared outer boundary
+   // untouched, inset a corresponding loop, then fill the small core.
+   // Convex seed cells make this a non-overlapping planar construction.
+   const n=ring.length,outerArea=area(ring.map(i=>points[i]));
+   const canGrid=junctionGrid&&n>=5&&n<=64&&outerArea>.04&&triangles.length+3*n<=budget;
+   if(canGrid){
+    const inner=ring.map(i=>weld({x:center.x+(points[i].x-center.x)*.48,y:center.y+(points[i].y-center.y)*.48}));
+    const valid=new Set(inner).size===n&&inner.every((id,i)=>cross(center,points[id],points[inner[(i+1)%n]])>EPS*EPS);
+    if(valid){
+     for(let i=0;i<n;i++){
+      const j=(i+1)%n,a=ring[i],b=ring[j],c=inner[j],d=inner[i];
+      if(len(points[a],points[c])<=len(points[b],points[d])){add(a,b,c);add(a,c,d);}else{add(a,b,d);add(b,c,d);}
+      quads++;patchInterior.add(d);
+     }
+     const c=weld(center);patchInterior.add(c);
+     for(let i=0;i<n;i++)add(c,inner[i],inner[(i+1)%n]);
+     gridPatches++;patches++;
+    }else{
+     const c=weld(center);for(let i=0;i<n;i++)add(c,ring[i],ring[(i+1)%n]);cutoffPatches++;patches++;
+    }
+   }else{
+    const c=weld(center);for(let i=0;i<n;i++)add(c,ring[i],ring[(i+1)%n]);if(junctionGrid)cutoffPatches++;patches++;
+   }
   }
   if(triangles.length>budget)return null;
  }
@@ -171,7 +193,7 @@ function plan(rings,faces,paths,requested,segmentsCount=4,budget=8000){
  const used=new Set(triangles.flat()),remap=new Map(),compact=[];
  for(const i of used){remap.set(i,compact.length);compact.push(points[i]);}
  for(const ids of triangles)for(let i=0;i<3;i++)ids[i]=remap.get(ids[i]);
- const ps=compact;
+ const ps=compact,patchVertices=new Set([...patchInterior].filter(i=>remap.has(i)).map(i=>remap.get(i)));
  let covered=0;
  for(const [a,b,c] of triangles){
   covered+=cross(ps[a],ps[b],ps[c])/2;
@@ -200,7 +222,7 @@ function plan(rings,faces,paths,requested,segmentsCount=4,budget=8000){
   return Math.abs(dot(sub(a,f.center),f.tangent))<EPS*8&&Math.abs(dot(sub(b,f.center),f.tangent))<EPS*8&&dot(sub(a,f.center),f.normal)>=f.lo-EPS*8&&dot(sub(a,f.center),f.normal)<=f.hi+EPS*8&&dot(sub(b,f.center),f.normal)>=f.lo-EPS*8&&dot(sub(b,f.center),f.normal)<=f.hi+EPS*8;
  }));
  if(!active.length)return null;
- return {points:ps,triangles,rim,rimIds,distances,gradient,rimNormals:normals,width,area:covered,perimeter,quads,patches,sections:active.length,localFrames:active,branchCount:paths.length};
+ return {points:ps,triangles,rim,rimIds,distances,gradient,rimNormals:normals,width,area:covered,perimeter,quads,patches,sections:active.length,localFrames:active,branchCount:paths.length,patchVertices,gridPatches,cutoffPatches,junctionGrid};
 }
 const api=Object.freeze({frames,plan});
 if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCaption3DLocalSweep=api;

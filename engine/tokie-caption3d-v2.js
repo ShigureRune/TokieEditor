@@ -524,7 +524,8 @@ function solidGeometry(T,regions,depth,options={}){
    const junction=typeof module==="object"&&module.exports?require("./tokie-caption3d-junction.js"):root.TokieCaption3DJunction;
    const cache=options.analysisCache,entry=cache?.get(region)||{};
    if(!Object.hasOwn(entry,"junctionFit"))entry.junctionFit=junction?.fitT(rings)||null;
-   const joint=entry.junctionFit&&junction.captionSurface(entry.junctionFit,z,requested,requestedDepth);
+   const localEnabled=options.localSweep!==false,gridEnabled=localEnabled&&options.junctionGrid!==false;
+   const joint=!gridEnabled&&entry.junctionFit&&junction.captionSurface(entry.junctionFit,z,requested,requestedDepth);
    if(joint){
     if(cache&&(cache.has(region)||cache.size<12))cache.set(region,entry);
     normalBlocks.push({offset:bevels.length,normals:joint.bevelNormals});
@@ -534,15 +535,17 @@ function solidGeometry(T,regions,depth,options={}){
     continue;
    }
    const budget=Math.max(512,Math.min(8000,Math.floor(24000/regions.length)));
-   const localEnabled=options.localSweep!==false;
-   const sweepKey=JSON.stringify([requested,segments,budget,localEnabled]);
+   const sweepKey=JSON.stringify([requested,segments,budget,localEnabled,gridEnabled]);
    if(entry.sweepKey!==sweepKey){
     entry.sweep=null;
     if(localEnabled){
      const analyzer=typeof module==="object"&&module.exports?require("./tokie-caption3d-centerline.js"):root.TokieCaption3DCenterline;
      const local=typeof module==="object"&&module.exports?require("./tokie-caption3d-local-sweep.js"):root.TokieCaption3DLocalSweep;
      if(!Object.hasOwn(entry,"localAnalysis"))entry.localAnalysis=analyzer?.analyze(rings,{branches:true})||null;
-     if(entry.localAnalysis?.paths)entry.sweep=local?.plan(rings,originalFaces,entry.localAnalysis.paths,requested,segments,budget)||null;
+     if(entry.localAnalysis?.paths){
+      entry.sweep=local?.plan(rings,originalFaces,entry.localAnalysis.paths,requested,segments,budget,{junctionGrid:gridEnabled})||null;
+      if(!entry.sweep&&gridEnabled)entry.sweep=local?.plan(rings,originalFaces,entry.localAnalysis.paths,requested,segments,budget,{junctionGrid:false})||null;
+     }
     }
     if(!entry.sweep)entry.sweep=engine?.plan(rings,requested,segments,budget)||null;
     entry.sweepKey=sweepKey;
@@ -553,7 +556,7 @@ function solidGeometry(T,regions,depth,options={}){
     normalBlocks.push({offset:bevels.length,normals:mesh.bevelNormals});
     for(const v of mesh.caps)caps.push(v);for(const v of mesh.walls)walls.push(v);for(const v of mesh.bevels)bevels.push(v);
     report.push({width:Math.min(mesh.meanWidth,mesh.width),maxWidth:mesh.width,depth:requestedDepth});
-    diagnostics.push({area:mesh.area,vertices:rings.reduce((n,r)=>n+r.length,0),perimeter:mesh.perimeter,meanWidth:mesh.meanWidth,edgeCoverage:mesh.edgeCoverage,triangles:mesh.triangles,sweepBevel:true,quads:mesh.quads,junctionPatches:mesh.patches,sections:mesh.sections,localSections:entry.sweep.localFrames?.length||0,branchCount:entry.sweep.branchCount||0,axisFallback:localEnabled&&!entry.sweep.localFrames,reason:entry.sweep.localFrames?"local-tangent-sweep-v5":"section-sweep-v5"});
+    diagnostics.push({area:mesh.area,vertices:rings.reduce((n,r)=>n+r.length,0),perimeter:mesh.perimeter,meanWidth:mesh.meanWidth,edgeCoverage:mesh.edgeCoverage,triangles:mesh.triangles,sweepBevel:true,quads:mesh.quads,junctionPatches:mesh.patches,gridPatches:entry.sweep.gridPatches||0,cutoffPatches:entry.sweep.cutoffPatches||0,gridFallback:gridEnabled&&!entry.sweep.junctionGrid,sections:mesh.sections,localSections:entry.sweep.localFrames?.length||0,branchCount:entry.sweep.branchCount||0,axisFallback:localEnabled&&!entry.sweep.localFrames,reason:entry.sweep.localFrames?"local-tangent-sweep-v5":"section-sweep-v5"});
     continue;
    }
    sweepFailure="sweep-limit-or-invalid";
@@ -959,7 +962,8 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
  const sweep=options.sweepBevel===true;
  const experimental=sweep||(options.centerlineBevel??(new URLSearchParams(root.location?.search||"").get("caption3dv3")!=="0"));
  const localSweep=options.localSweep??(new URLSearchParams(root.location?.search||"").get("caption3daxis")!=="global");
- const geometryOptions=o=>({...o,distanceBevel:true,centerlineBevel:experimental,sweepBevel:sweep,localSweep});
+ const junctionGrid=options.junctionGrid??(new URLSearchParams(root.location?.search||"").get("caption3djunction")!=="legacy");
+ const geometryOptions=o=>({...o,distanceBevel:true,centerlineBevel:experimental,sweepBevel:sweep,localSweep,junctionGrid});
  const validateGeometry=g=>{
   try{
    const iou=projectedAgreement(g,reference);
