@@ -534,9 +534,18 @@ function solidGeometry(T,regions,depth,options={}){
     continue;
    }
    const budget=Math.max(512,Math.min(8000,Math.floor(24000/regions.length)));
-   const sweepKey=JSON.stringify([requested,segments,budget]);
+   const localEnabled=options.localSweep!==false;
+   const sweepKey=JSON.stringify([requested,segments,budget,localEnabled]);
    if(entry.sweepKey!==sweepKey){
-    entry.sweep=engine?.plan(rings,requested,segments,budget)||null;entry.sweepKey=sweepKey;
+    entry.sweep=null;
+    if(localEnabled){
+     const analyzer=typeof module==="object"&&module.exports?require("./tokie-caption3d-centerline.js"):root.TokieCaption3DCenterline;
+     const local=typeof module==="object"&&module.exports?require("./tokie-caption3d-local-sweep.js"):root.TokieCaption3DLocalSweep;
+     if(!Object.hasOwn(entry,"localAnalysis"))entry.localAnalysis=analyzer?.analyze(rings,{branches:true})||null;
+     if(entry.localAnalysis?.paths)entry.sweep=local?.plan(rings,originalFaces,entry.localAnalysis.paths,requested,segments,budget)||null;
+    }
+    if(!entry.sweep)entry.sweep=engine?.plan(rings,requested,segments,budget)||null;
+    entry.sweepKey=sweepKey;
     if(cache&&(cache.has(region)||cache.size<12))cache.set(region,entry);
    }
    const mesh=entry.sweep&&engine.surface(entry.sweep,z,requestedDepth);
@@ -544,7 +553,7 @@ function solidGeometry(T,regions,depth,options={}){
     normalBlocks.push({offset:bevels.length,normals:mesh.bevelNormals});
     for(const v of mesh.caps)caps.push(v);for(const v of mesh.walls)walls.push(v);for(const v of mesh.bevels)bevels.push(v);
     report.push({width:Math.min(mesh.meanWidth,mesh.width),maxWidth:mesh.width,depth:requestedDepth});
-    diagnostics.push({area:mesh.area,vertices:rings.reduce((n,r)=>n+r.length,0),perimeter:mesh.perimeter,meanWidth:mesh.meanWidth,edgeCoverage:mesh.edgeCoverage,triangles:mesh.triangles,sweepBevel:true,quads:mesh.quads,junctionPatches:mesh.patches,sections:mesh.sections,reason:"section-sweep-v5"});
+    diagnostics.push({area:mesh.area,vertices:rings.reduce((n,r)=>n+r.length,0),perimeter:mesh.perimeter,meanWidth:mesh.meanWidth,edgeCoverage:mesh.edgeCoverage,triangles:mesh.triangles,sweepBevel:true,quads:mesh.quads,junctionPatches:mesh.patches,sections:mesh.sections,localSections:entry.sweep.localFrames?.length||0,branchCount:entry.sweep.branchCount||0,axisFallback:localEnabled&&!entry.sweep.localFrames,reason:entry.sweep.localFrames?"local-tangent-sweep-v5":"section-sweep-v5"});
     continue;
    }
    sweepFailure="sweep-limit-or-invalid";
@@ -949,7 +958,8 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
  const key=o=>JSON.stringify([o.extrusionDepth,!!o.bevelEnabled,o.bevelSize,o.bevelThickness,o.bevelSegments]);
  const sweep=options.sweepBevel===true;
  const experimental=sweep||(options.centerlineBevel??(new URLSearchParams(root.location?.search||"").get("caption3dv3")!=="0"));
- const geometryOptions=o=>({...o,distanceBevel:true,centerlineBevel:experimental,sweepBevel:sweep});
+ const localSweep=options.localSweep??(new URLSearchParams(root.location?.search||"").get("caption3daxis")!=="global");
+ const geometryOptions=o=>({...o,distanceBevel:true,centerlineBevel:experimental,sweepBevel:sweep,localSweep});
  const validateGeometry=g=>{
   try{
    const iou=projectedAgreement(g,reference);
