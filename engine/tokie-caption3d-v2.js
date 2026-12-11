@@ -256,7 +256,7 @@ function smoothNormals(g,crease=50){
 // Alternative topology-independent bevel. Refine the original cap into a
 // conforming triangle mesh and lift each vertex by distance to the boundary.
 // No inward ring correspondence, so narrow features may meet at a ridge.
-function distanceBevel(T,rings,faces,z,requested,thickness){
+function distanceBevel(T,rings,faces,z,requested,thickness,centerline=null){
  const points=rings.flat().map(p=>({x:p.x,y:p.y})),boundary=rings.flatMap(r=>r.map((a,i)=>({a,b:r[(i+1)%r.length]})));
  if(!faces.length||boundary.length>1200||faces.length>4000)return null;
  const edgeKey=(a,b)=>a<b?a+":"+b:b+":"+a;
@@ -302,12 +302,13 @@ function distanceBevel(T,rings,faces,z,requested,thickness){
  const distances=points.map((p,i)=>rimPoints.has(i)?0:distance(p));
  let reach=0;for(const d of distances)reach=Math.max(reach,d);
  const width=Math.min(requested,reach);if(width<.05)return null;
- const heights=distances.map(d=>{const t=Math.min(1,d/width);return z-thickness+thickness*Math.sqrt(Math.max(0,t*(2-t)));});
+ const widths=points.map((p,i)=>centerline?Math.max(.05,Math.min(width,(centerline.sample(p)||width)*.85)):width);
+ const heights=distances.map((d,i)=>{const t=Math.min(1,d/widths[i]);return z-thickness+thickness*Math.sqrt(Math.max(0,t*(2-t)));});
  const caps=[],walls=[],bevels=[],put=(out,i,h)=>out.push(points[i].x,points[i].y,h);
  let area=0,bevelArea=0,perimeter=0,covered=0;
  for(const [a,b,c] of triangles){
   const ar=cross(points[a],points[b],points[c])/2;if(ar<=1e-12)return null;area+=ar;
-  const cap=[a,b,c].every(i=>distances[i]>=width-1e-8),out=cap?caps:bevels;
+  const cap=[a,b,c].every(i=>distances[i]>=widths[i]-1e-8),out=cap?caps:bevels;
   if(!cap)bevelArea+=ar;
   put(out,a,heights[a]);put(out,b,heights[b]);put(out,c,heights[c]);
   put(out,c,-heights[c]);put(out,b,-heights[b]);put(out,a,-heights[a]);
@@ -365,6 +366,22 @@ function solidGeometry(T,regions,depth,options={}){
   if(!faces&&rings!==original){rings=original;faces=capFaces(rings);}
   if(!faces)throw Error("3D字幕V2: 面の三角形分割に失敗");
   const originalFaces=faces;
+  // V3 is opt-in and keeps V2 as a fallback when the analysis or mesh
+  // exceeds bounds. Reuse the verified polygon, not a redrawn skeleton.
+  let centerlineFailure=null;
+  if(options.centerlineBevel===true&&requested>0&&requestedDepth>0){
+   const analyzer=typeof module==="object"&&module.exports?require("./tokie-caption3d-centerline.js"):root.TokieCaption3DCenterline;
+   const centerline=analyzer?.analyze(rings);
+   const mesh=centerline&&distanceBevel(T,rings,originalFaces,z,requested,requestedDepth,centerline);
+   if(mesh){
+    for(const v of mesh.caps)caps.push(v);for(const v of mesh.walls)walls.push(v);for(const v of mesh.bevels)bevels.push(v);
+    report.push({width:Math.min(mesh.meanWidth,mesh.width),maxWidth:mesh.width,depth:requestedDepth});
+    const vertices=rings.reduce((n,r)=>n+r.length,0);
+    diagnostics.push({area:mesh.area,vertices,removed:original.reduce((n,r)=>n+r.length,0)-vertices,perimeter:mesh.perimeter,meanWidth:mesh.meanWidth,edgeCoverage:mesh.edgeCoverage,centerlineBevel:true,skeletonCount:centerline.skeletonCount,minRadius:centerline.minRadius,maxRadius:centerline.maxRadius,analysisScale:centerline.scale,triangles:mesh.triangles,reason:"centerline-v3"});
+    continue;
+   }
+   centerlineFailure=centerline?"mesh-limit-or-invalid":"analysis-limit-or-invalid";
+  }
   let width=0,maxWidth=0,thickness=0,inner=rings,selectedWidths=null,edgeLimited=false;
   if(requested>0&&requestedDepth>0){
    function fitCandidate(candidate){
@@ -432,13 +449,13 @@ function solidGeometry(T,regions,depth,options={}){
     for(const v of alternative.caps)caps.push(v);for(const v of alternative.walls)walls.push(v);for(const v of alternative.bevels)bevels.push(v);
     report.push({width:Math.min(alternative.meanWidth,alternative.width),maxWidth:alternative.width,depth:requestedDepth});
     const vertices=rings.reduce((n,r)=>n+r.length,0);
-    diagnostics.push({area,vertices,removed:original.reduce((n,r)=>n+r.length,0)-vertices,perimeter:alternative.perimeter,meanWidth:alternative.meanWidth,edgeCoverage:alternative.edgeCoverage,distanceBevel:true,bevelArea:alternative.bevelArea,triangles:alternative.triangles,reason:"distance-field"});
+    diagnostics.push({area,vertices,removed:original.reduce((n,r)=>n+r.length,0)-vertices,perimeter:alternative.perimeter,meanWidth:alternative.meanWidth,edgeCoverage:alternative.edgeCoverage,distanceBevel:true,centerlineFailure,bevelArea:alternative.bevelArea,triangles:alternative.triangles,reason:"distance-field"});
     continue;
    }
   }
   report.push({width,depth:thickness,...(maxWidth>width+.001?{maxWidth}:{})});
   const vertices=rings.reduce((n,r)=>n+r.length,0),removed=original.reduce((n,r)=>n+r.length,0)-vertices;
-  diagnostics.push({area:rings.reduce((n,r)=>n+signedArea(r),0),vertices,removed,...stats,edgeLimited,localEligible:vertices<=900,reason:requested===0||requestedDepth===0?"disabled":maxWidth===0?"no-safe-inset":edgeLimited?"edge-local":maxWidth<requested-.01?vertices>360?"vertex-limit":"boundary-limit":width<requested-.01?"local-limit":"full"});
+  diagnostics.push({area:rings.reduce((n,r)=>n+signedArea(r),0),vertices,removed,...stats,edgeLimited,centerlineFailure,localEligible:vertices<=900,reason:requested===0||requestedDepth===0?"disabled":maxWidth===0?"no-safe-inset":edgeLimited?"edge-local":maxWidth<requested-.01?vertices>360?"vertex-limit":"boundary-limit":width<requested-.01?"local-limit":"full"});
   const capPoints=inner.flat(),capArea=inner.reduce((sum,r)=>sum+signedArea(r),0);
   let actual=0;
   for(const face of faces){
@@ -707,8 +724,9 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
  ctx.font=spec.font;ctx.textAlign="center";ctx.textBaseline="alphabetic";ctx.fillStyle="#fff";ctx.fillText(spec.text,layout.x,layout.y);
  let regions=null,source="",geometry=null,reference=null;const attempts=[];
  const key=o=>JSON.stringify([o.extrusionDepth,!!o.bevelEnabled,o.bevelSize,o.bevelThickness,o.bevelSegments]);
+ const experimental=options.centerlineBevel===true||new URLSearchParams(root.location?.search||"").get("caption3dv3")==="1";
  const make=o=>{
-  const g=solidGeometry(T,regions,o.extrusionDepth,{...o,distanceBevel:true});
+  const g=solidGeometry(T,regions,o.extrusionDepth,{...o,distanceBevel:true,centerlineBevel:experimental});
   try{
    const iou=projectedAgreement(g,reference);
    if(iou<.92)throw Error("3D字幕V2: 元文字とメッシュの輪郭不一致 "+iou.toFixed(3));
