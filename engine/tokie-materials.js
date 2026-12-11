@@ -2,17 +2,71 @@
 const TokieMaterials=(()=>{
 "use strict";
 const supported=kind=>["image","video","text","psd"].includes(kind);
-const names=Object.freeze({matte:"つや消し",metal:"金属",glass:"ガラス風",emissive:"発光",custom:"カスタム"});
+const names=Object.freeze({matte:"つや消し",metal:"金属",glass:"ガラス風",emissive:"発光",gold:"ゴールド",silver:"シルバー",platinum:"プラチナ",chrome:"クロム",diamond:"ダイヤモンド",ruby:"ルビー",sapphire:"サファイア",emerald:"エメラルド",amethyst:"アメジスト",crystal:"クリスタル",rainbowCrystal:"レインボークリスタル",glass3d:"ガラス",ice:"氷",neon:"ネオン",hologram:"ホログラム",opal:"オパール",pearl:"パール",custom:"カスタム"});
 const schema=Object.freeze({
  color:{label:"ベースカラー",kind:"color",value:"#ffffff"},
+ opacity:{label:"不透明度 %",kind:"number",value:100,min:0,max:100},
+ sideColor:{label:"側面カラー",kind:"color",value:"#ffffff",textOnly:true},
+ bevelColor:{label:"ベベルカラー",kind:"color",value:"#ffffff",textOnly:true},
+ outline1Color:{label:"縁取り1 色",kind:"color",value:"#ffffff",textOnly:true},
+ outline1Width:{label:"縁取り1 幅 px",kind:"number",value:0,min:0,max:32,step:.1,textOnly:true},
+ outline2Color:{label:"縁取り2 色",kind:"color",value:"#ff48d8",textOnly:true},
+ outline2Width:{label:"縁取り2 幅 px",kind:"number",value:0,min:0,max:32,step:.1,textOnly:true},
+ outline3Color:{label:"縁取り3 色",kind:"color",value:"#ffffff",textOnly:true},
+ outline3Width:{label:"縁取り3 幅 px",kind:"number",value:0,min:0,max:32,step:.1,textOnly:true},
+ outline4Color:{label:"縁取り4 色",kind:"color",value:"#ffd43b",textOnly:true},
+ outline4Width:{label:"縁取り4 幅 px",kind:"number",value:0,min:0,max:32,step:.1,textOnly:true},
  roughness:{label:"粗さ %",kind:"number",value:75,min:0,max:100},
  metallic:{label:"金属感 %",kind:"number",value:0,min:0,max:100},
  reflectivity:{label:"反射感 %",kind:"number",value:20,min:0,max:100},
  transmission:{label:"透過率 %",kind:"number",value:0,min:0,max:100},
+ ior:{label:"屈折率 IOR",kind:"number",value:1.5,min:1,max:2.333},
+ thickness:{label:"光の厚み",kind:"number",value:1,min:0,max:256},
+ clearcoat:{label:"クリアコート %",kind:"number",value:0,min:0,max:100},
+ clearcoatRoughness:{label:"クリアコート粗さ %",kind:"number",value:20,min:0,max:100},
+ anisotropy:{label:"異方性反射",kind:"number",value:0,min:0,max:1},
+ iridescence:{label:"虹色干渉 %",kind:"number",value:0,min:0,max:100},
+ iridescenceIor:{label:"干渉屈折率",kind:"number",value:1.3,min:1,max:2.333},
+ iridescenceThicknessMin:{label:"干渉厚み 最小 nm",kind:"number",value:100,min:0,max:1000},
+ iridescenceThicknessMax:{label:"干渉厚み 最大 nm",kind:"number",value:400,min:0,max:1000},
+ dispersion:{label:"色分散 %",kind:"number",value:0,min:0,max:100},
+ textureStyle:{label:"表面模様",kind:"select",value:"none",options:["none","facets","holographic","opalescent","gradient"],textOnly:true},
+ gradientStart:{label:"グラデーション開始色",kind:"color",value:"#ff3d8f",textOnly:true},
+ gradientEnd:{label:"グラデーション終了色",kind:"color",value:"#ffd43b",textOnly:true},
+ gradientAngle:{label:"グラデーション角度 °",kind:"number",value:45,min:-360,max:360,step:1,textOnly:true},
+ normalMapStrength:{label:"結晶法線マップ強度 %",kind:"number",value:28,min:0,max:100,textOnly:true},
+ roughnessMapStrength:{label:"粗さマップ変化 %",kind:"number",value:35,min:0,max:100,textOnly:true},
+ outerGlowColor:{label:"外側発光色",kind:"color",value:"#8deaff",textOnly:true},
+ outerGlowStrength:{label:"外側発光強度 %",kind:"number",value:0,min:0,max:100,textOnly:true},
+ outerGlowBlur:{label:"外側発光ぼかし px",kind:"number",value:12,min:0,max:80,step:.1,textOnly:true},
+ innerGlowColor:{label:"内側発光色",kind:"color",value:"#ffffff",textOnly:true},
+ innerGlowStrength:{label:"内側発光強度 %",kind:"number",value:0,min:0,max:100,textOnly:true},
+ innerGlowRadius:{label:"内側発光幅 px",kind:"number",value:4,min:0,max:32,step:.1,textOnly:true},
+ innerShadowColor:{label:"内側シャドウ色",kind:"color",value:"#000000",textOnly:true},
+ innerShadowStrength:{label:"内側シャドウ強度 %",kind:"number",value:0,min:0,max:100,textOnly:true},
+ innerShadowRadius:{label:"内側シャドウ幅 px",kind:"number",value:4,min:0,max:32,step:.1,textOnly:true},
+ innerShadowOffsetX:{label:"内側シャドウ X px",kind:"number",value:0,min:-32,max:32,step:.1,textOnly:true},
+ innerShadowOffsetY:{label:"内側シャドウ Y px",kind:"number",value:0,min:-32,max:32,step:.1,textOnly:true},
+ shadowColor:{label:"3D字幕の影色",kind:"color",value:"#000000",textOnly:true},
+ shadowStrength:{label:"3D字幕の影濃度 %",kind:"number",value:0,min:0,max:100,textOnly:true},
+ shadowBlur:{label:"3D字幕の影ぼかし px",kind:"number",value:8,min:0,max:80,step:.1,textOnly:true},
+ shadowOffsetX:{label:"3D字幕の影 X px",kind:"number",value:4,min:-128,max:128,step:.1,textOnly:true},
+ shadowOffsetY:{label:"3D字幕の影 Y px",kind:"number",value:6,min:-128,max:128,step:.1,textOnly:true},
+ highlightColor:{label:"流れるハイライト色",kind:"color",value:"#ffffff",textOnly:true},
+ highlightStrength:{label:"流れるハイライト強度 %",kind:"number",value:0,min:0,max:100,textOnly:true},
+ highlightWidth:{label:"流れるハイライト幅 px",kind:"number",value:16,min:1,max:128,step:.1,textOnly:true},
+ highlightSpeed:{label:"流れるハイライト速度 px/s",kind:"number",value:160,min:-2000,max:2000,step:.1,textOnly:true},
+ highlightAngle:{label:"流れるハイライト角度 °",kind:"number",value:-45,min:-360,max:360,step:.1,textOnly:true},
  emissionColor:{label:"発光色",kind:"color",value:"#ffffff"},
  emission:{label:"発光強度 %",kind:"number",value:0,min:0,max:100},
  receiveLight:{label:"個別照射を受ける",kind:"boolean",value:true},
  castShadow:{label:"影を落とす",kind:"boolean",value:true},
+ text3D:{label:"字幕を3Dメッシュ化",kind:"boolean",value:false,textOnly:true},
+ extrusionDepth:{label:"押し出し深さ px",kind:"number",value:16,min:.1,max:256,step:.1,textOnly:true},
+ bevelEnabled:{label:"角を丸める（ベベル）",kind:"boolean",value:true,textOnly:true},
+ bevelSize:{label:"ベベル幅 px",kind:"number",value:2,min:0,max:32,step:.1,textOnly:true},
+ bevelThickness:{label:"ベベル深さ px",kind:"number",value:2,min:0,max:32,step:.1,textOnly:true},
+ bevelSegments:{label:"丸みの分割数",kind:"number",value:3,min:1,max:12,step:1,textOnly:true},
  reflectionStrength:{label:"鏡像の不透明度 %",kind:"number",value:0,min:0,max:100},
  reflectionGap:{label:"鏡像との間隔 px",kind:"number",value:0,min:0,max:200},
  reflectionFade:{label:"鏡像のフェード %",kind:"number",value:85,min:0,max:100}
@@ -23,6 +77,23 @@ const presets=Object.freeze({
  metal:Object.freeze({roughness:20,metallic:90,reflectivity:85}),
  glass:Object.freeze({color:"#d9f2ff",roughness:10,reflectivity:55,transmission:65}),
  emissive:Object.freeze({roughness:60,reflectivity:0,emissionColor:"#a6e9ff",emission:65}),
+ gold:Object.freeze({text3D:true,color:"#ffd36a",sideColor:"#8a4d0c",bevelColor:"#fff1b7",metallic:100,roughness:16,reflectivity:90,clearcoat:35,bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:4}),
+ silver:Object.freeze({text3D:true,color:"#dfe6f2",sideColor:"#69778b",bevelColor:"#ffffff",metallic:96,roughness:12,reflectivity:90,clearcoat:45,bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:4}),
+ platinum:Object.freeze({text3D:true,color:"#dbe4f0",sideColor:"#667080",bevelColor:"#ffffff",metallic:100,roughness:10,reflectivity:95,clearcoat:55,bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:4}),
+ chrome:Object.freeze({text3D:true,color:"#f1f4f7",sideColor:"#59606a",bevelColor:"#ffffff",metallic:100,roughness:5,reflectivity:100,clearcoat:80,bevelEnabled:true,bevelSize:2.5,bevelThickness:2,bevelSegments:5}),
+ diamond:Object.freeze({text3D:true,color:"#e3fbff",sideColor:"#65a9c2",bevelColor:"#ffffff",roughness:2,transmission:88,ior:2.333,thickness:3,clearcoat:100,iridescence:22,dispersion:35,textureStyle:"facets",bevelEnabled:true,bevelSize:2.5,bevelThickness:2,bevelSegments:5}),
+ ruby:Object.freeze({text3D:true,color:"#e20e3d",sideColor:"#5f001a",bevelColor:"#ff9bad",roughness:12,transmission:48,ior:1.77,thickness:3,clearcoat:95,textureStyle:"facets",bevelEnabled:true,bevelSize:3,bevelThickness:2.5,bevelSegments:5}),
+ sapphire:Object.freeze({text3D:true,color:"#2248dc",sideColor:"#07104e",bevelColor:"#9bb6ff",roughness:10,transmission:50,ior:1.77,thickness:3,clearcoat:95,textureStyle:"facets",bevelEnabled:true,bevelSize:3,bevelThickness:2.5,bevelSegments:5}),
+ emerald:Object.freeze({text3D:true,color:"#08a86d",sideColor:"#03462f",bevelColor:"#a5ffd2",roughness:12,transmission:44,ior:1.58,thickness:3,clearcoat:95,textureStyle:"facets",bevelEnabled:true,bevelSize:3,bevelThickness:2.5,bevelSegments:5}),
+ amethyst:Object.freeze({text3D:true,color:"#923ae0",sideColor:"#32105e",bevelColor:"#e1b7ff",roughness:12,transmission:48,ior:1.54,thickness:3,clearcoat:95,textureStyle:"facets",bevelEnabled:true,bevelSize:3,bevelThickness:2.5,bevelSegments:5}),
+ crystal:Object.freeze({text3D:true,color:"#eafcff",sideColor:"#88b6c3",bevelColor:"#ffffff",roughness:4,transmission:92,ior:1.46,thickness:4,clearcoat:100,textureStyle:"facets",bevelEnabled:true,bevelSize:2,bevelThickness:2,bevelSegments:5}),
+ rainbowCrystal:Object.freeze({text3D:true,color:"#f4efff",sideColor:"#9378ba",bevelColor:"#ffffff",roughness:5,transmission:84,ior:1.52,thickness:4,clearcoat:100,iridescence:100,iridescenceIor:1.4,iridescenceThicknessMin:120,iridescenceThicknessMax:750,dispersion:70,textureStyle:"opalescent",bevelEnabled:true,bevelSize:2,bevelThickness:2,bevelSegments:5}),
+ glass3d:Object.freeze({text3D:true,color:"#d9f2ff",sideColor:"#7ba6bd",bevelColor:"#ffffff",roughness:4,transmission:94,ior:1.5,thickness:4,clearcoat:100,bevelEnabled:true,bevelSize:2,bevelThickness:2,bevelSegments:5}),
+ ice:Object.freeze({text3D:true,color:"#bdefff",sideColor:"#558aa6",bevelColor:"#e6fbff",roughness:9,transmission:62,ior:1.31,thickness:6,clearcoat:90,textureStyle:"facets",bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:5}),
+ neon:Object.freeze({text3D:true,color:"#ff48d8",sideColor:"#7e176b",bevelColor:"#ffc8f3",roughness:25,clearcoat:40,emissionColor:"#ff28c8",emission:90,bevelEnabled:true,bevelSize:2,bevelThickness:2,bevelSegments:4}),
+ hologram:Object.freeze({text3D:true,color:"#ffffff",sideColor:"#6844a0",bevelColor:"#ffffff",roughness:18,metallic:45,iridescence:100,iridescenceThicknessMin:80,iridescenceThicknessMax:850,clearcoat:80,textureStyle:"holographic",bevelEnabled:true,bevelSize:2,bevelThickness:2,bevelSegments:4}),
+ opal:Object.freeze({text3D:true,color:"#f9e8ff",sideColor:"#a47aa8",bevelColor:"#ffffff",roughness:12,metallic:15,iridescence:78,iridescenceThicknessMin:180,iridescenceThicknessMax:650,clearcoat:90,textureStyle:"opalescent",bevelEnabled:true,bevelSize:2.5,bevelThickness:2,bevelSegments:4}),
+ pearl:Object.freeze({text3D:true,color:"#fff0e4",sideColor:"#a88b82",bevelColor:"#ffffff",roughness:20,metallic:8,iridescence:28,iridescenceThicknessMin:80,iridescenceThicknessMax:420,clearcoat:85,bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:4}),
  custom:Object.freeze({})
 });
 function normalize(raw){
@@ -34,6 +105,7 @@ function normalize(raw){
   if(r.kind==="number"&&(!Number.isFinite(v)||v<r.min||v>r.max))throw Error(k+" の範囲が不正です。");
   if(r.kind==="color"&&(typeof v!=="string"||!/^#[0-9a-f]{6}$/i.test(v)))throw Error("色は #RRGGBB 形式です。");
   if(r.kind==="boolean"&&typeof v!=="boolean")throw Error("真偽値を指定してください。");
+  if(r.kind==="select"&&(!r.options.includes(v)))throw Error(k+" の選択肢が不正です。");
   p[k]=r.kind==="color"?v.toLowerCase():v;
  }return p;
 }
@@ -48,8 +120,8 @@ function appearance(material,light){
  const incident=light.map(v=>p.receiveLight?clamp(v):0);
  // Approximate multiplicative exposure, not PBR. Only explicit material emission may lift black.
  const gain=incident.map((v,i)=>clamp(v*((1-metal)*.75+reflect*(1-rough)*(.35+.65*metal*base[i]))));
- const intercept=em.map(v=>v*emit);
- return {slope:base.map((v,i)=>v*(1+gain[i])*(1-intercept[i])),intercept,opacity:1-p.transmission/100};
+const intercept=em.map(v=>v*emit);
+ return {slope:base.map((v,i)=>v*(1+gain[i])*(1-intercept[i])),intercept,opacity:p.opacity/100*(1-p.transmission/100)};
 }
 function reflection(material){
  if(!material||!material.reflectionStrength)return null;
@@ -61,6 +133,7 @@ function commandValue(field,raw){
  const rule=schema[field];let value=raw;
  if(rule.kind==="number"){if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw))throw Error("数値を指定してください。");value=Number(raw);}
  if(rule.kind==="boolean"){if(!["true","false"].includes(raw))throw Error("true / false を指定してください。");value=raw==="true";}
+ if(rule.kind==="select"&&typeof raw!=="string")throw Error("選択肢を文字列で指定してください。");
  return normalize({[field]:value})[field];
 }
 return Object.freeze({supported,names,schema,normalize,preset,appearance,reflection,commandValue});

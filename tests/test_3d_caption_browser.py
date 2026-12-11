@@ -1,0 +1,140 @@
+"""Chromium integration check for Japanese extruded/PBR caption rendering."""
+import shutil
+import unittest
+import os
+from pathlib import Path
+from urllib.parse import unquote
+
+import sys
+ROOT=Path(__file__).resolve().parent.parent
+sys.path.insert(0,str(ROOT/"scripts"))
+import render_browser as browser
+
+
+class ThreeDimensionalCaptionTests(unittest.TestCase):
+    def test_japanese_glyph_bevel_and_timeline_render(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Playwright is required for 3D caption rendering")
+            self.skipTest("optional Playwright caption integration test")
+
+        prefixes=("http://tokie.test/TokieEditor/","http://127.0.0.1:8765/")
+        def route_static(route):
+            prefix=next((value for value in prefixes if route.request.url.startswith(value)),None)
+            if not prefix:
+                route.abort();return
+            path=browser.local_static(unquote(route.request.url[len(prefix):].split("?",1)[0]))
+            if path is None:
+                route.abort();return
+            route.fulfill(path=str(path),headers={"Cache-Control":"no-store"})
+
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path)
+            executable=shutil.which("chromium") if not bundled.is_file() else None
+            try:
+                chromium=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            except Exception as error:
+                if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":raise
+                self.skipTest(f"optional Chromium 3D caption integration test: {error}")
+            try:
+                page=chromium.new_page(viewport={"width":640,"height":480},service_workers="block")
+                errors=[]
+                page.on("pageerror",lambda error:errors.append(str(error)))
+                page.route("**/*",route_static)
+                page.goto(prefixes[0],wait_until="load")
+                page.wait_for_function("typeof TokieModelPreview !== 'undefined' && typeof Tokie3DText !== 'undefined'")
+                result=page.evaluate("""async () => {
+                    await document.fonts.ready;
+                    const p={...TokieMaterials.preset('gold'),textureStyle:'facets',opacity:82,outline1Width:6,outline1Color:'#ff00cc',outline2Width:3,outline2Color:'#ffffff',outerGlowStrength:75,outerGlowBlur:8,shadowStrength:35,innerGlowStrength:30,innerShadowStrength:25,highlightStrength:70,highlightSpeed:160};
+                    const spec={text:'日',size:64,lineHeight:1,stroke:0,font:'700 64px "Noto Sans CJK JP"',anchor:[50,50]};
+                    const shape={extrusionDepth:18,bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:5,outline1Width:6,outline2Width:3};
+                    const glyph=await TokieModelPreview.loadCaption3D(spec,shape,p);
+                    const geometry=glyph.model.geometry;
+                    const ring=await TokieModelPreview.loadCaption3D({...spec,text:'O',font:'700 64px sans-serif'},shape,p),holes=ring.holeCount,contours=glyph.contourCount;
+                    ring.dispose();
+                    const bevel=geometry.groups.find(group=>group.materialIndex===2);
+                    const faceMaterial=glyph.model.material[0],maps={normal:!!faceMaterial.normalMap,roughness:!!faceMaterial.roughnessMap,opacity:faceMaterial.opacity,textureVersion:faceMaterial.map.version},effectVisible=glyph.model.children[0]?.visible,highlight=glyph.model.children[1],highlightVisible=highlight?.visible,highlightVersion=highlight?.material.map.version;
+                    glyph.updateTime(.75,p);
+                    const movingHighlightVersion=highlight.material.map.version;
+                    glyph.updatePBR({...p,textureStyle:'gradient',gradientStart:'#22aaff',gradientEnd:'#ff55cc',gradientAngle:35});
+                    const gradientMaps={normal:!!faceMaterial.normalMap,roughness:!!faceMaterial.roughnessMap,opacity:faceMaterial.opacity,textureVersion:faceMaterial.map.version};
+                    const groups=geometry.groups.map(group=>({materialIndex:group.materialIndex,count:group.count}));
+                    const beveledVertices=geometry.index?.count||geometry.attributes.position.count;
+                    glyph.updateGeometry({...shape,bevelEnabled:false,bevelSize:0,bevelThickness:0});
+                    const flatVertices=glyph.model.geometry.index?.count||glyph.model.geometry.attributes.position.count;
+                    glyph.dispose();
+
+                    const host=document.createElement('div');host.style.cssText='position:relative;width:320px;height:180px;';document.body.append(host);
+                    const rendererErrors=[];const renderer=TokieModelPreview.timelineRenderer({host,onChange:()=>{},onError:(id,error)=>rendererErrors.push(String(error))});
+                    const row={id:1,kind:'caption3d',caption:spec,captionKey:JSON.stringify(spec),geometry:shape,geometryKey:JSON.stringify(shape),captionTime:.4,pose:TokieCamera.legacyPoseToWorld({x:0,y:0,z:0,rx:0,ry:0,rz:0,scale:1}),rig:TokieCamera.defaultItem(),opacity:1,lights:[],exposure:[],pbr:p,hasTimelineLights:false,shadowCaster:true,shadowScope:[],order:1};
+                    renderer.draw([row],320,180);await renderer.settle();const ids=renderer.draw([row],320,180);
+                    const canvas=[...host.querySelectorAll('canvas')].find(node=>!node.classList.contains('tokieModelPlane'));
+                    const gl=canvas?.getContext('webgl2'),pixels=new Uint8Array(320*180*4);if(gl)gl.readPixels(0,0,320,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+                    let lit=0;for(let i=3;i<pixels.length;i+=4)if(pixels[i]>0&&pixels[i-1]>8)lit++;
+                    renderer.clear();host.remove();
+                    return {contours,holes,bevelCount:bevel?.count||0,groups,beveledVertices,flatVertices,maps,gradientMaps,effectVisible,highlightVisible,highlightVersion,movingHighlightVersion,rendered:ids.has(1),lit,rendererErrors};
+                }""")
+                self.assertTrue(result["rendered"],result)
+                self.assertGreater(result["bevelCount"],0,result)
+                self.assertGreater(result["holes"],0,result)
+                self.assertGreater(result["beveledVertices"],result["flatVertices"],result)
+                self.assertTrue(result["maps"]["normal"] and result["maps"]["roughness"],result)
+                self.assertEqual(result["maps"]["opacity"],.82,result)
+                self.assertTrue(result["gradientMaps"]["normal"] and result["gradientMaps"]["roughness"],result)
+                self.assertEqual(result["gradientMaps"]["opacity"],.82,result)
+                self.assertGreater(result["gradientMaps"]["textureVersion"],result["maps"]["textureVersion"],result)
+                self.assertTrue(result["effectVisible"],result)
+                self.assertTrue(result["highlightVisible"],result)
+                self.assertGreater(result["movingHighlightVersion"],result["highlightVersion"],result)
+                self.assertGreater(result["lit"],50,result)
+                self.assertFalse(result["rendererErrors"],result)
+                self.assertFalse(errors,errors)
+            finally:
+                chromium.close()
+
+    def test_offline_export_frame_uses_3d_caption_renderer(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":self.fail("Playwright is required for offline 3D caption rendering")
+            self.skipTest("optional Playwright offline caption integration test")
+
+        prefixes=("http://127.0.0.1:8765/",)
+        def route_static(route):
+            prefix=next((value for value in prefixes if route.request.url.startswith(value)),None)
+            if not prefix:route.abort();return
+            path=browser.local_static(unquote(route.request.url[len(prefix):].split("?",1)[0]))
+            if path is None:route.abort();return
+            route.fulfill(path=str(path),headers={"Cache-Control":"no-store"})
+
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path)
+            executable=shutil.which("chromium") if not bundled.is_file() else None
+            try:chromium=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            except Exception as error:
+                if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":raise
+                self.skipTest(f"optional offline 3D caption integration test: {error}")
+            try:
+                page=chromium.new_page(viewport={"width":320,"height":180},service_workers="block")
+                errors=[];page.on("pageerror",lambda error:errors.append(str(error)));page.route("**/*",route_static)
+                page.goto("http://127.0.0.1:8765/?offlineRender=1",wait_until="load")
+                page.wait_for_function("typeof TokieOfflineFrames !== 'undefined'")
+                result=page.evaluate("""async () => {
+                    await document.fonts.ready;
+                    const doc={schema:'tokie-project/1',name:'3D caption export',fps:24,width:320,height:180,layerCount:4,position:0,initialProjection:'orthographic',assets:[],items:[{id:1,kind:'text',text:'日',name:'日',asset:null,start:0,length:1,offset:0,fadeIn:0,fadeOut:0,layer:0,props:{y:0},animation:{},effects:{},material:{...TokieMaterials.preset('crystal'),outline1Width:4,outerGlowStrength:25,highlightStrength:35}}]};
+                    await TokieOfflineFrames.init(doc,320,180);
+                    await TokieOfflineFrames.frameAt(.5);
+                    const canvas=[...document.querySelectorAll('#cameraStage canvas')].find(node=>!node.classList.contains('tokieModelPlane')),gl=canvas?.getContext('webgl2'),pixels=new Uint8Array(320*180*4);
+                    if(gl)gl.readPixels(0,0,320,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+                    let lit=0;for(let i=3;i<pixels.length;i+=4)if(pixels[i]>0&&pixels[i-1]>8)lit++;
+                    return {ready:!!canvas,lit};
+                }""")
+                self.assertTrue(result["ready"],result)
+                self.assertGreater(result["lit"],50,result)
+                self.assertFalse(errors,errors)
+            finally:chromium.close()
+
+
+if __name__=="__main__":unittest.main()
