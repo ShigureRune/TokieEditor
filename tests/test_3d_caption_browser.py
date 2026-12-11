@@ -212,6 +212,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 for glyph in result["v3Checks"]:
                     self.assertGreaterEqual(glyph["iou"],.92,glyph)
                     self.assertTrue(glyph["used"],glyph)
+                    self.assertTrue(all(r.get('triangles',0)<=4000 for r in glyph['diagnostics'] if r.get('centerlineBevel')),glyph)
                 for glyph in result["glyphChecks"]:
                     self.assertGreaterEqual(glyph["bevel"],.92,glyph)
                     self.assertGreaterEqual(glyph["flat"],.92,glyph)

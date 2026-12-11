@@ -246,12 +246,69 @@ function vectorRegions(T,spec,layout,contours,offsetX,offsetY){
 // Average incident face normals at coincident vertices only within a crease
 // angle. Use angle weights, preserve sharp glyph corners and planar caps.
 function smoothNormals(g,crease=50){
- const p=g.attributes.position,n=g.attributes.normal,groups=new Map(),capEnd=g.groups[0].count,limit=Math.cos(crease*Math.PI/180);
- const unit=(a,b)=>{const v=b.map((x,i)=>x-a[i]),l=Math.hypot(...v);return l?v.map(x=>x/l):[0,0,0];};
- const vertex=i=>[p.getX(i),p.getY(i),p.getZ(i)],normal=i=>[n.getX(i),n.getY(i),n.getZ(i)];
- for(let i=capEnd;i<p.count;i+=3){const vs=[vertex(i),vertex(i+1),vertex(i+2)];for(let j=0;j<3;j++){const a=unit(vs[j],vs[(j+1)%3]),b=unit(vs[j],vs[(j+2)%3]),weight=Math.acos(Math.max(-1,Math.min(1,a.reduce((s,x,k)=>s+x*b[k],0)))),index=i+j,key=vs[j].join(",");if(!groups.has(key))groups.set(key,[]);groups.get(key).push({index,normal:normal(index),weight});}}
- for(const entries of groups.values()){if(entries.length>128)continue;for(const e of entries){const sum=[0,0,0];for(const f of entries){if(e.normal.reduce((s,x,k)=>s+x*f.normal[k],0)<limit)continue;for(let k=0;k<3;k++)sum[k]+=f.normal[k]*f.weight;}const l=Math.hypot(...sum);if(l>1e-10)n.setXYZ(e.index,...sum.map(x=>x/l));}}
+ const p=g.attributes.position,n=g.attributes.normal,groups=new Map(),capEnd=g.groups[0].count,limit=Math.cos(crease*Math.PI/180),pos=p.array,norm=n.array;
+ // Same corner-angle weighting and crease rule as V2, without temporary
+ // vectors, array reductions or per-corner normal objects.
+ const weights=new Float64Array(p.count-capEnd);
+ for(let i=capEnd;i<p.count;i+=3)for(let j=0;j<3;j++){
+  const index=i+j,k=index*3,u=(i+(j+1)%3)*3,v=(i+(j+2)%3)*3;
+  const x=pos[k],y=pos[k+1],z=pos[k+2],ax=pos[u]-x,ay=pos[u+1]-y,az=pos[u+2]-z,bx=pos[v]-x,by=pos[v+1]-y,bz=pos[v+2]-z;
+  const al=Math.hypot(ax,ay,az),bl=Math.hypot(bx,by,bz);
+  const dot=al&&bl?(ax/al)*(bx/bl)+(ay/al)*(by/bl)+(az/al)*(bz/bl):0;
+  weights[index-capEnd]=Math.acos(Math.max(-1,Math.min(1,dot)));
+  const key=x+","+y+","+z;let group=groups.get(key);
+  if(!group){group=[];groups.set(key,group);}group.push(index);
+ }
+ // Copy originals so averaging never reads a previously smoothed normal.
+ const source=norm.slice(capEnd*3);
+ for(const entries of groups.values()){
+  if(entries.length>128)continue;
+  for(const e of entries){
+   const k=(e-capEnd)*3,ex=source[k],ey=source[k+1],ez=source[k+2];let x=0,y=0,z=0;
+   for(const f of entries){
+    const j=(f-capEnd)*3,fx=source[j],fy=source[j+1],fz=source[j+2];
+    if(ex*fx+ey*fy+ez*fz<limit)continue;
+    const w=weights[f-capEnd];x+=fx*w;y+=fy*w;z+=fz*w;
+   }
+   const l=Math.hypot(x,y,z);if(l>1e-10)n.setXYZ(e,x/l,y/l,z/l);
+  }
+ }
  n.needsUpdate=true;return g;
+}
+// Refine only long shared edges. Each pass marks at most one edge per face;
+// both incident faces split together, preserving the closed mesh.
+function refineCenterline(points,triangles,maxTriangles,target){
+ const key=(a,b)=>a<b?a+":"+b:b+":"+a;
+ for(let pass=0;pass<16&&triangles.length<maxTriangles;pass++){
+  const edges=new Map();
+  for(let i=0;i<triangles.length;i++){
+   const tri=triangles[i];
+   for(let j=0;j<3;j++){
+    const a=tri[j],b=tri[(j+1)%3],k=key(a,b);let e=edges.get(k);
+    if(!e){const p=points[a],q=points[b];e={a,b,len:(p.x-q.x)**2+(p.y-q.y)**2,faces:[]};edges.set(k,e);}
+    e.faces.push(i);
+   }
+  }
+  const marks=new Map(),used=new Uint8Array(triangles.length);let remaining=maxTriangles-triangles.length;
+  const candidates=[...edges.values()].filter(e=>e.len>target*target&&e.faces.length<=2).sort((a,b)=>b.len-a.len);
+  for(const e of candidates){
+   if(e.faces.length>remaining||e.faces.some(i=>used[i]))continue;
+   const p=points[e.a],q=points[e.b],m=points.length;points.push({x:(p.x+q.x)/2,y:(p.y+q.y)/2});
+   marks.set(key(e.a,e.b),m);for(const i of e.faces)used[i]=1;remaining-=e.faces.length;
+   if(!remaining)break;
+  }
+  if(!marks.size)break;
+  const next=[];
+  for(let i=0;i<triangles.length;i++){
+   const t=triangles[i];if(!used[i]){next.push(t);continue;}
+   for(let j=0;j<3;j++){
+    const a=t[j],b=t[(j+1)%3],c=t[(j+2)%3],m=marks.get(key(a,b));
+    if(m!==undefined){next.push([a,m,c],[m,b,c]);break;}
+   }
+  }
+  triangles=next;
+ }
+ return triangles;
 }
 // Alternative topology-independent bevel. Refine the original cap into a
 // conforming triangle mesh and lift each vertex by distance to the boundary.
@@ -271,9 +328,10 @@ function distanceBevel(T,rings,faces,z,requested,thickness,centerline=null){
  }
  if(!triangles.length)return null;
  const length=(a,b)=>Math.hypot(points[a].x-points[b].x,points[a].y-points[b].y);
- const maxTriangles=Math.min(24000,Math.floor(6000000/Math.max(1,boundary.length))*2);
+ const maxTriangles=Math.min(centerline?4000:24000,Math.floor(6000000/Math.max(1,boundary.length))*2);
  if(triangles.length>maxTriangles)return null;
- for(let level=0;level<5&&triangles.length*4<=maxTriangles;level++){
+ if(centerline)triangles=refineCenterline(points,triangles,maxTriangles,Math.max(.75,requested/2.5));
+ else for(let level=0;level<5&&triangles.length*4<=maxTriangles;level++){
   let longest=0;for(const [a,b,c] of triangles)longest=Math.max(longest,length(a,b),length(b,c),length(c,a));
   if(longest<=Math.max(.45,requested/3))break;
   const midpoints=new Map(),mid=(a,b)=>{
@@ -291,18 +349,19 @@ function distanceBevel(T,rings,faces,z,requested,thickness,centerline=null){
  if([...edges.values()].some(e=>e.count>2||e.invalid))return null;
  const rim=[...edges.values()].filter(e=>e.count===1),rimPoints=new Set(rim.flatMap(e=>[e.a,e.b]));
  if(!rim.length||points.length*boundary.length>9000000)return null;
+ const segments=boundary.map(({a,b})=>{const dx=b.x-a.x,dy=b.y-a.y,l=dx*dx+dy*dy;return {x:a.x,y:a.y,dx,dy,inv:l?1/l:0};});
  const distance=p=>{
   let best=Infinity;
-  for(const {a,b} of boundary){
-   const dx=b.x-a.x,dy=b.y-a.y,l=dx*dx+dy*dy,t=l?Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/l)):0;
-   best=Math.min(best,(p.x-a.x-t*dx)**2+(p.y-a.y-t*dy)**2);
+  for(const e of segments){
+   const x=p.x-e.x,y=p.y-e.y,t=Math.max(0,Math.min(1,(x*e.dx+y*e.dy)*e.inv)),u=x-t*e.dx,v=y-t*e.dy,d=u*u+v*v;
+   if(d<best)best=d;
   }
   return Math.sqrt(best);
  };
  const distances=points.map((p,i)=>rimPoints.has(i)?0:distance(p));
  let reach=0;for(const d of distances)reach=Math.max(reach,d);
  const width=Math.min(requested,reach);if(width<.05)return null;
- const widths=points.map((p,i)=>centerline?Math.max(.05,Math.min(width,(centerline.sample(p)||width)*.85)):width);
+ const widths=points.map((p,i)=>centerline&&!rimPoints.has(i)?Math.max(.05,Math.min(width,(centerline.sample(p)||width)*.85)):width);
  const heights=distances.map((d,i)=>{const t=Math.min(1,d/widths[i]);return z-thickness+thickness*Math.sqrt(Math.max(0,t*(2-t)));});
  const caps=[],walls=[],bevels=[],put=(out,i,h)=>out.push(points[i].x,points[i].y,h);
  let area=0,bevelArea=0,perimeter=0,covered=0;

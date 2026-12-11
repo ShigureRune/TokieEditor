@@ -247,3 +247,16 @@ test("V3 produces a closed original-outline mesh with hole and local stroke radi
   assert.ok([...edges.values()].every(n=>n===2));assert.ok([...g.attributes.normal.array].every(Number.isFinite));
  }finally{g.dispose();}
 });
+
+test("V3 adaptive refinement bounds triangle count on a long holed stroke",async()=>{
+ const T=await three(),region={outer:rect(0,0,64,50),holes:[rect(10,8,54,42)]};
+ const opts={bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:4,centerlineBevel:true};
+ const g=v2.solidGeometry(T,[region],16,opts);
+ try{
+  const d=g.userData.bevelDiagnostics[0];assert.ok(d.centerlineBevel,JSON.stringify(d));assert.ok(d.triangles<=4000);assert.ok(d.triangles>8);
+  const p=g.attributes.position,edges=new Map(),v=i=>[p.getX(i),p.getY(i),p.getZ(i)].join(",");
+  for(let i=0;i<p.count;i+=3)for(const [a,b] of [[i,i+1],[i+1,i+2],[i+2,i]]){const k=[v(a),v(b)].sort().join("|");edges.set(k,(edges.get(k)||0)+1);}
+  assert.ok([...edges.values()].every(n=>n===2),"no T junctions or open edges");
+  assert.equal(g.boundingBox.max.z,8);assert.ok([...g.attributes.normal.array].every(Number.isFinite));
+ }finally{g.dispose();}
+});

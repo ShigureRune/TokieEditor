@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.37.0 — Experimental Centerline Caption Bevel**
+**v0.37.1 — Adaptive V3 Mesh Performance**
 
 時間を描き、映像を創る。
 
@@ -106,6 +106,11 @@ Chromium画素とMP4出力の回帰テスト: Playwright、Chromium、FFmpeg、P
 ## v0.35.0: Persistent Local Media Cache
 
 .tkie saves stable references to images, videos, audio, PSDs, and GLB assets. Their file data stays in the local IndexedDB media cache and automatically reconnects when reopened in the same browser storage. Old projects can be relinked once to populate the cache. The .tkie file does not embed media; another browser, device, Web/EXE origin, or cleared site data still requires relinking. Fonts remain separate.
+
+## v0.37.1: Adaptive V3 Mesh Performance
+
+- V3の全域4分割を共有長辺の適応分割へ変更。連結領域あたり前面4000三角形まで。法線の角度加重と細線化を低アロケーション化。
+- 閉メッシュ、穴、厚み、輪郭一致率と分割上限を検証。V3は引き続きURLで選択。
 
 ## v0.37.0: Experimental Centerline Caption Bevel
 
