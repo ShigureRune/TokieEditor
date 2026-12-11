@@ -266,6 +266,13 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                         const front=await measure(make(16,0)),side16=await measure(make(16,90)),side100=await measure(make(100,90)),side45=await measure(make(100,45)),half=await measure(make(100,90,.5));
                         const cameraSide=await measure(make(100,0,1,{...TokieCamera.defaultItem(),x:2000,z:0,rotationY:90}));
                         const silver=await measure(make(100,90,1,TokieCamera.defaultItem(),TokieMaterials.preset('silver')));
+                        const qualityRow=make(100,90,1,TokieCamera.defaultItem(),TokieMaterials.preset('silver'));
+                        renderer.draw([qualityRow],1920,1080,{interactive:true});
+                        const qualityCanvas=[...host.querySelectorAll('canvas')].find(node=>!node.classList.contains('tokieModelPlane')&&!node.hidden);
+                        const previewSize=[qualityCanvas?.width,qualityCanvas?.height];
+                        renderer.draw([qualityRow],1920,1080);
+                        const stopSize=[qualityCanvas?.width,qualityCanvas?.height];
+                        await measure(qualityRow);
                         const cachedCanvas=host.querySelector('.tokieModelPlane');
                         renderer.draw([],320,180);
                         const hidden=cachedCanvas.hidden&&cachedCanvas.width===1&&cachedCanvas.height===1&&host.contains(cachedCanvas);
@@ -275,7 +282,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                         const resumedSize=await measure(make(100,90,1,TokieCamera.defaultItem(),TokieMaterials.preset('silver')));
                         renderer.clear();
                         const cleared=!host.contains(cachedCanvas);
-                        return {front,side16,side100,side45,half,cameraSide,silver,errors,hidden,activeReport,resumed,reused,resumedSize,cleared};
+                        return {front,side16,side100,side45,half,cameraSide,silver,errors,hidden,activeReport,resumed,reused,resumedSize,cleared,previewSize,stopSize};
                     }finally{renderer.clear();host.remove();}
                 }""")
                 self.assertFalse(result["errors"],result)
@@ -288,6 +295,8 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 for key in ["hidden","activeReport","resumed","reused","cleared"]:
                     self.assertTrue(result[key],result)
                 self.assertEqual(result["silver"],result["resumedSize"],result)
+                self.assertEqual(result["previewSize"],[1280,720],result)
+                self.assertEqual(result["stopSize"],[1920,1080],result)
             finally:chromium.close()
 
     def test_v2_pbr_changes_color_without_changing_mesh(self):

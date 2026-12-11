@@ -16,7 +16,7 @@
       perspective: new THREE.PerspectiveCamera()
     };
 
-    function render(surface, pass, casters = []) {
+    function render(surface, pass, casters = [], renderScale = 1) {
       const first = pass[0];
       const {camera: rig, v} = first;
       const camera = cameras[rig.projection];
@@ -72,7 +72,7 @@
           if (pass.includes(row) || !row.shadowCaster || !row.shadowScope?.includes(shadowId)) continue;
           objects.add(row.node.pivot);mark(row,true);
         }
-        return surface.render(scene, camera, v.width, v.height);
+        return surface.render(scene, camera, Math.max(1,Math.round(v.width*renderScale)), Math.max(1,Math.round(v.height*renderScale)));
       } finally {
         for (const {mesh,material,cast,receive} of borrowed) {mesh.material=material;mesh.castShadow=cast;mesh.receiveShadow=receive;}
         for (const [node,visible] of hiddenNodes) node.visible=visible;
