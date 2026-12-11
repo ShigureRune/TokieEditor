@@ -66,6 +66,8 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                     const solid=new T.MeshBasicMaterial({color:0xffffff}),mapped=new T.MeshBasicMaterial({color:0xffffff,map:asym.model.material[0].map,alphaTest:.5});
                     const scene=new T.Scene(),mesh=new T.Mesh(geo,[solid,solid,solid]);scene.add(mesh);
                     function readMask(){render.render(scene,view);const gl=render.getContext(),data=new Uint8Array(320*180*4);gl.readPixels(0,0,320,180,gl.RGBA,gl.UNSIGNED_BYTE,data);return data;}
+                    const faceCanvas=asym.model.material[0].map.image;
+                    const clearCorner=faceCanvas.getContext("2d").getImageData(0,0,1,1).data[3];
                     let intersection=0,union=0,solidPixels=0;
                     try{
                         const reference=readMask();mesh.material=[mapped,solid,solid];const actual=readMask();
@@ -94,10 +96,11 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                     const gl=canvas?.getContext('webgl2'),pixels=new Uint8Array(320*180*4);if(gl)gl.readPixels(0,0,320,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
                     let lit=0;for(let i=3;i<pixels.length;i+=4)if(pixels[i]>0&&pixels[i-1]>8)lit++;
                     renderer.clear();host.remove();
-                    return {silhouetteIoU,solidPixels,contours,holes,bevelCount:bevel?.count||0,groups,beveledVertices,flatVertices,maps,gradientMaps,effectVisible,highlightVisible,highlightVersion,movingHighlightVersion,rendered:ids.has(1),lit,rendererErrors};
+                    return {silhouetteIoU,solidPixels,clearCorner,contours,holes,bevelCount:bevel?.count||0,groups,beveledVertices,flatVertices,maps,gradientMaps,effectVisible,highlightVisible,highlightVersion,movingHighlightVersion,rendered:ids.has(1),lit,rendererErrors};
                 }""")
                 self.assertGreater(result["solidPixels"],500,result)
                 self.assertGreater(result["silhouetteIoU"],.90,result)
+                self.assertEqual(result["clearCorner"],0,result)
                 self.assertTrue(result["rendered"],result)
                 self.assertGreater(result["bevelCount"],0,result)
                 self.assertGreater(result["holes"],0,result)

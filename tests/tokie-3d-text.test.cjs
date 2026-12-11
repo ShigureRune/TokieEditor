@@ -46,7 +46,8 @@ test("3D material presets enable bevelled meshes and validate geometry controls"
  assert.equal(materials.commandValue("bevelSegments","5"),5);
  assert.equal(materials.commandValue("opacity","42"),42);
  const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8"),preview=fs.readFileSync(path.join(__dirname,"../engine/tokie-model-preview.js"),"utf8");
- assert.ok(html.includes('engine/tokie-3d-text.js?rev=0.36.1-pbrtext-inset1'));
+ const appVersion=html.match(/<title>時描 v(\d+\.\d+\.\d+) \| Timeline<\/title>/)[1];
+ assert.ok(html.includes('engine/tokie-3d-text.js?rev='+appVersion+'-pbrtext-inset1'));
  assert.ok(html.includes('kind:"caption3d"'));
  assert.ok(preview.includes('row.kind==="caption3d"?await loadCaption3D'));
  for(const marker of ["new T.ExtrudeGeometry","bevelSegments","caption3DGeometry","text3D&&!Object.keys(c.workspaceEffects||{}).length"])assert.ok(html.includes(marker)||preview.includes(marker),marker);
