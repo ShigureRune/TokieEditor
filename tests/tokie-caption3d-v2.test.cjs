@@ -196,3 +196,16 @@ test("micro chamfer no longer throttles a wide region and mesh remains closed",a
   assert.ok([...edges.values()].every(n=>n===2));assert.ok([...g.attributes.normal.array].every(Number.isFinite));
  }finally{g.dispose();flat.dispose();}
 });
+
+test("short retained chamfer gets an edge-local bevel without throttling the wide strokes",async()=>{
+ const T=await three(),region={outer:[[0,0],[100,0],[100,99.55],[99.55,100],[0,100]].map(([x,y])=>({x,y})),holes:[]};
+ const g=v2.solidGeometry(T,[region],16,{bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:4});
+ try{
+  const r=g.userData.bevelRegions[0],d=g.userData.bevelDiagnostics[0];
+  assert.ok((r.maxWidth??r.width)>2.5,JSON.stringify(g.userData));assert.ok(d.meanWidth>1.2,JSON.stringify(d));assert.ok(d.edgeCoverage>.8);
+  const p=g.attributes.position,edges=new Map(),v=i=>[p.getX(i),p.getY(i),p.getZ(i)].join(",");
+  for(let i=0;i<p.count;i+=3)for(const [a,b] of [[i,i+1],[i+1,i+2],[i+2,i]]){const k=[v(a),v(b)].sort().join("|");edges.set(k,(edges.get(k)||0)+1);}
+  assert.ok([...edges.values()].every(n=>n===2));assert.equal(g.boundingBox.max.z-g.boundingBox.min.z,16);
+  assert.ok([...g.attributes.normal.array].every(Number.isFinite));
+ }finally{g.dispose();}
+});
