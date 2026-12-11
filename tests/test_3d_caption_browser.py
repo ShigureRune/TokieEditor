@@ -141,7 +141,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
             try:
                 page=chromium.new_page(viewport={"width":640,"height":480},service_workers="block")
                 page.route("**/*",route_static)
-                page.goto(prefix+"?caption3dv2=1&caption3dsolid=1",wait_until="load")
+                page.goto(prefix+"?caption3dv2=1&caption3dv3=0&caption3dsolid=1",wait_until="load")
                 page.wait_for_function("typeof TokieCaption3DV2 !== 'undefined' && typeof TokieModelPreview !== 'undefined'")
                 result=page.evaluate("""async () => {
                     await document.fonts.ready;
@@ -212,6 +212,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 for glyph in result["v3Checks"]:
                     self.assertGreaterEqual(glyph["iou"],.92,glyph)
                     self.assertTrue(glyph["used"],glyph)
+                    self.assertTrue(all(r.get('triangles',0)<=4000 for r in glyph['diagnostics'] if r.get('centerlineBevel')),glyph)
                 for glyph in result["glyphChecks"]:
                     self.assertGreaterEqual(glyph["bevel"],.92,glyph)
                     self.assertGreaterEqual(glyph["flat"],.92,glyph)
@@ -241,7 +242,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
             try:
                 page=chromium.new_page(viewport={"width":640,"height":480},service_workers="block")
                 page.route("**/*",route_static)
-                page.goto(prefix+"?caption3dv2=1&caption3dsolid=1",wait_until="load")
+                page.goto(prefix+"?caption3dv2=1&caption3dv3=0&caption3dsolid=1",wait_until="load")
                 page.wait_for_function("typeof TokieCaption3DV2 !== 'undefined' && typeof TokieModelPreview !== 'undefined'")
                 result=page.evaluate("""async () => {
                     await document.fonts.ready;
@@ -334,11 +335,13 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                         loaded.updatePBR(TokieMaterials.preset('glass3d'));const glass=read();
                         const transmission=loaded.model.material[0].transmission;
                         loaded.updatePBR(TokieMaterials.preset('neon'));const neon=read();
-                        return {version:geometry.userData.caption3DVersion,gold,silver,glass,neon,near,behind,decay,transmission,sameGeometry:loaded.model.geometry===geometry,depth:geometry.boundingBox.max.z-geometry.boundingBox.min.z};
+                        return {version:geometry.userData.caption3DVersion,selected:TokieModelPreview.caption3DVersion(),centerline:geometry.userData.bevelDiagnostics.some(r=>r.centerlineBevel),gold,silver,glass,neon,near,behind,decay,transmission,sameGeometry:loaded.model.geometry===geometry,depth:geometry.boundingBox.max.z-geometry.boundingBox.min.z};
                     }finally{loaded.dispose();renderer.dispose();}
                 }""")
                 self.assertFalse(errors,errors)
-                self.assertEqual(result["version"],2,result)
+                self.assertEqual(result["version"],3,result)
+                self.assertEqual(result["selected"],"v3",result)
+                self.assertTrue(result["centerline"],result)
                 self.assertTrue(result["sameGeometry"],result)
                 self.assertEqual(result["depth"],32,result)
                 self.assertGreater(result["gold"]["count"],500,result)
@@ -374,7 +377,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 page=chromium.new_page(viewport={"width":640,"height":480},service_workers="block")
                 errors=[];page.on("pageerror",lambda e:errors.append(str(e)));page.on("console",lambda m:errors.append(m.text) if m.type=="error" and ("Shader Error" in m.text or "THREE.WebGLProgram" in m.text) else None)
                 page.route("**/*",route_static)
-                page.goto(prefix+"?caption3dv2=1",wait_until="load")
+                page.goto(prefix+"?caption3dv2=1&caption3dv3=0",wait_until="load")
                 page.wait_for_function("typeof TokieCaption3DV2 !== 'undefined' && typeof TokieModelPreview !== 'undefined'")
                 result=page.evaluate("""async () => {
                     await document.fonts.ready;

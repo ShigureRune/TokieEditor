@@ -35,21 +35,26 @@ function analyze(rings){
  }
  // Zhang-Suen topology-preserving thinning, bounded work.
  const skeleton=mask.slice(),offsets=[-w,-w+1,1,w+1,w,w-1,-1,-w-1];
+ const eraseTable=[new Uint8Array(256),new Uint8Array(256)];
+ for(let bits=0;bits<256;bits++){
+  const p=Array.from({length:8},(_,j)=>(bits>>j)&1),sum=p.reduce((a,b)=>a+b,0);if(sum<2||sum>6)continue;
+  let transitions=0;for(let j=0;j<8;j++)if(!p[j]&&p[(j+1)%8])transitions++;
+  if(transitions!==1)continue;
+  if(!(p[0]*p[2]*p[4]||p[2]*p[4]*p[6]))eraseTable[0][bits]=1;
+  if(!(p[0]*p[2]*p[6]||p[0]*p[4]*p[6]))eraseTable[1][bits]=1;
+ }
+ const erase=new Int32Array(n);
  let stable=false;
  for(let pass=0;pass<128;pass++){
   let changed=0;
   for(let phase=0;phase<2;phase++){
-   const erase=[];
+   let count=0;const table=eraseTable[phase];
    for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
     const i=y*w+x;if(!skeleton[i])continue;
-    const p=offsets.map(o=>skeleton[i+o]),sum=p.reduce((a,b)=>a+b,0);
-    if(sum<2||sum>6)continue;
-    let transitions=0;for(let j=0;j<8;j++)if(!p[j]&&p[(j+1)%8])transitions++;
-    if(transitions!==1)continue;
-    if(phase===0?(p[0]*p[2]*p[4]||p[2]*p[4]*p[6]):(p[0]*p[2]*p[6]||p[0]*p[4]*p[6]))continue;
-    erase.push(i);
+    const bits=skeleton[i-w]|skeleton[i-w+1]<<1|skeleton[i+1]<<2|skeleton[i+w+1]<<3|skeleton[i+w]<<4|skeleton[i+w-1]<<5|skeleton[i-1]<<6|skeleton[i-w-1]<<7;
+    if(table[bits])erase[count++]=i;
    }
-   for(const i of erase)skeleton[i]=0;changed+=erase.length;
+   for(let j=0;j<count;j++)skeleton[erase[j]]=0;changed+=count;
   }
   if(!changed){stable=true;break;}
  }
