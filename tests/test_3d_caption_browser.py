@@ -197,7 +197,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                                 const glyph=await TokieModelPreview.loadCaption3D({...spec,text,size:64,font:'700 64px "Noto Sans CJK JP", sans-serif'},{...opts,sweepBevel:true,centerlineBevel:true},p);
                                 try{
                                     const d=glyph.model.geometry.userData;
-                                    v5Checks.push({text,version:d.caption3DVersion,iou:d.outlineIoU,worker:!!d.geometryWorker,regions:d.bevelDiagnostics.filter(r=>r.sweepBevel).length,quads:d.bevelDiagnostics.reduce((sum,r)=>sum+(r.quads||0),0),localSections:d.bevelDiagnostics.reduce((sum,r)=>sum+(r.localSections||0),0),axisFallback:d.bevelDiagnostics.filter(r=>r.axisFallback).length});
+                                    v5Checks.push({text,version:d.caption3DVersion,iou:d.outlineIoU,worker:!!d.geometryWorker,regions:d.bevelDiagnostics.filter(r=>r.sweepBevel).length,quads:d.bevelDiagnostics.reduce((sum,r)=>sum+(r.quads||0),0),localSections:d.bevelDiagnostics.reduce((sum,r)=>sum+(r.localSections||0),0),axisFallback:d.bevelDiagnostics.filter(r=>r.axisFallback).length,gridPatches:d.bevelDiagnostics.reduce((sum,r)=>sum+(r.gridPatches||0),0),gridFallback:d.bevelDiagnostics.filter(r=>r.gridFallback).length});
                                 }finally{glyph.dispose();}
                             }
                             const significant=report.filter(r=>r.area>=total*.05);

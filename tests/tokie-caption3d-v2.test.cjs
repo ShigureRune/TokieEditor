@@ -334,7 +334,7 @@ test("V5 independently sweeps closed cross sections through straight, branched a
 
 test("V5 uses joined octagonal prisms before generic sweep for exact T outlines",async()=>{
  const T=await three(),region={outer:[[0,0],[40,0],[40,10],[24,10],[24,32],[14,32],[14,10],[0,10]].map(([x,y])=>({x,y})),holes:[]};
- const cache=new Map(),o={bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:4,centerlineBevel:true,sweepBevel:true,analysisCache:cache};
+ const cache=new Map(),o={bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:4,centerlineBevel:true,sweepBevel:true,junctionGrid:false,analysisCache:cache};
  const g=v2.solidGeometry(T,[region],20,o),next=v2.solidGeometry(T,[region],24,o);
  try{
   assert.equal(g.userData.bevelDiagnostics[0].reason,"octagon-t-union-v5");
@@ -373,4 +373,27 @@ test("V5.1 diagonal stroke uses a local axis and produces a closed caption mesh"
   for(let i=0;i<p.count;i+=3)for(const [a,b] of [[i,i+1],[i+1,i+2],[i+2,i]]){const k=[key(a),key(b)].sort().join("|");edges.set(k,(edges.get(k)||0)+1);}
   assert.ok([...edges.values()].every(n=>n===2));assert.equal(g.boundingBox.max.z,10);
  }finally{g.dispose();}
+});
+
+test("V5.2 grid junctions keep the outer boundary and close L, T and cross shapes",async()=>{
+ const T=await three();
+ const cases=[
+  [[0,0],[40,0],[40,10],[10,10],[10,40],[0,40]],
+  [[0,0],[40,0],[40,10],[25,10],[25,40],[15,40],[15,10],[0,10]],
+  [[15,0],[25,0],[25,15],[40,15],[40,25],[25,25],[25,40],[15,40],[15,25],[0,25],[0,15],[15,15]]
+ ];
+ for(const coords of cases){
+  const region={outer:coords.map(([x,y])=>({x,y})),holes:[]},cache=new Map();
+  const o={bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:4,centerlineBevel:true,sweepBevel:true,analysisCache:cache};
+  const g=v2.solidGeometry(T,[region],20,o);
+  try{
+   const d=g.userData.bevelDiagnostics[0];assert.ok(d.gridPatches>0,JSON.stringify(d));assert.ok(d.localSections>0);
+   const p=g.attributes.position,n=g.attributes.normal,edges=new Map(),key=i=>[p.getX(i),p.getY(i),p.getZ(i)].join(",");
+   for(let i=0;i<p.count;i+=3)for(const [a,b] of [[i,i+1],[i+1,i+2],[i+2,i]]){const k=[key(a),key(b)].sort().join("|");edges.set(k,(edges.get(k)||0)+1);}
+   assert.ok([...edges.values()].every(v=>v===2),"closed");
+   for(let i=0;i<n.count;i++)assert.ok(Math.abs(Math.hypot(n.getX(i),n.getY(i),n.getZ(i))-1)<1e-5);
+   assert.equal(g.boundingBox.min.z,-10);assert.equal(g.boundingBox.max.z,10);
+   assert.ok(cache.get(region).sweep.patchVertices.size>0);
+  }finally{g.dispose();}
+ }
 });

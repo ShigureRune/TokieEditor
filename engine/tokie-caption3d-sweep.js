@@ -131,6 +131,44 @@ function surface(p,z,thickness){
   const [dx,dy]=gradient[i],slope=thickness*(1-t)/(width*Math.max(1e-5,f)),nx=-dx*slope,ny=-dy*slope,l=Math.hypot(nx,ny,1);
   normals.push([nx/l,ny/l,1/l]);
  }
+ // Junction-only, boundary-constrained relaxation. Ordinary stroke sections
+ // and the rim are immutable. This is a rounded transition inspired by
+ // arc miters, not Blender's native bevel algorithm.
+ const patch=p.patchVertices;
+ if(patch?.size){
+  const adjacent=new Map(),addNeighbor=(a,b)=>{
+   if(!patch.has(a))return;let list=adjacent.get(a);if(!list){list=new Set();adjacent.set(a,list);}list.add(b);
+  };
+  for(const [a,b,c] of triangles){addNeighbor(a,b);addNeighbor(a,c);addNeighbor(b,a);addNeighbor(b,c);addNeighbor(c,a);addNeighbor(c,b);}
+  const initial=heights.slice(),limit=thickness*.16,base=z-thickness;
+  for(let pass=0;pass<3;pass++){
+   const old=heights.slice();
+   for(const i of patch){
+    if(rimIds.has(i)||flat[i])continue;
+    let sum=0,weight=0;
+    for(const j of adjacent.get(i)||[]){
+     const d=Math.hypot(points[i].x-points[j].x,points[i].y-points[j].y),w=1/Math.max(.05,d);
+     sum+=w*old[j];weight+=w;
+    }
+    if(weight)heights[i]=clamp(old[i]*.6+sum/weight*.4,Math.max(base,initial[i]-limit),Math.min(z-1e-9,initial[i]+limit));
+   }
+  }
+  // Fit a local tangent plane to the relaxed patch, with the same shared
+  // vertex normal on every incident triangle. The section seam stays fixed.
+  for(const i of patch){
+   if(rimIds.has(i)||flat[i])continue;
+   let xx=0,xy=0,yy=0,xz=0,yz=0;
+   for(const j of adjacent.get(i)||[]){
+    const x=points[j].x-points[i].x,y=points[j].y-points[i].y,h=heights[j]-heights[i],w=1/Math.max(.0025,x*x+y*y);
+    xx+=x*x*w;xy+=x*y*w;yy+=y*y*w;xz+=x*h*w;yz+=y*h*w;
+   }
+   const det=xx*yy-xy*xy;
+   if(det<1e-9)continue;
+   const gx=(xz*yy-yz*xy)/det,gy=(yz*xx-xz*xy)/det,l=Math.hypot(gx,gy,1);
+   const a=normals[i],nx=.25*a[0]-.75*gx/l,ny=.25*a[1]-.75*gy/l,nz=.25*a[2]+.75/l,k=Math.hypot(nx,ny,nz);
+   normals[i]=[nx/k,ny/k,nz/k];
+  }
+ }
  const put=(out,i,h)=>out.push(points[i].x,points[i].y,h);
  let bevelArea=0,covered=0;
  for(const [a,b,c] of triangles){
