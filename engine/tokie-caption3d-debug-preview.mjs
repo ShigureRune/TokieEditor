@@ -37,9 +37,10 @@ export function mount(host,onClose){
   }
   overlay('outline',o);overlay('boundary',bp,true);overlay('paths',p);overlay('patch',j);frameOverlay();
   const count=g.getAttribute('position').count;
-  report={schema:'tokie-caption-debug/2',id:row.id,caption:row.caption,geometry:row.geometry,triangles:(g.index?.count||count)/3,vertexEntries:count,elapsedMs:Math.round(elapsed),outlineIoU:ud.outlineIoU,outlineSource:ud.outlineSource,regions:debug};
+  report={schema:'tokie-caption-debug/2',id:row.id,caption:row.caption,geometry:row.geometry,triangles:(g.index?.count||count)/3,vertexEntries:count,elapsedMs:Math.round(elapsed),outlineIoU:ud.outlineIoU,outlineSource:ud.outlineSource,outlineGraph:ud.outlineGraph,regions:debug};
   $('save').disabled=false;info.textContent=row.caption.text+' | '+report.triangles+' 三角形 / '+frames.length+' 断面 / '+report.elapsedMs+' ms\n'+debug.map((r,i)=>(i+1)+': '+(r.diagnostic?.reason||'不明')).join(' / ')+'\nドラッグ回転・右ドラッグ移動・ホイールズーム・WASD/QE（画面をクリック）';
   for(const [i,r] of debug.entries()){const f=r.diagnostic?.flatCap;if(f)info.textContent+='\n平面 '+(i+1)+': 細長い面 '+f.before.skinny+' → '+f.after.skinny+' / 直線点削減 '+f.collinearRemoved+' / 疎輪郭削減 '+(f.sparseRemoved||0)+' / 輪郭点 '+f.boundaryPoints+' / '+f.method;}
+  if(ud.outlineSummary)info.textContent+='\n共通輪郭: '+ud.outlineSource+' / 元頂点 '+ud.outlineSummary.pointCount+' / '+(ud.outlineSummary.hasNativeCurves?'TrueType制御点あり':'サンプル輪郭');
   if(!frames.length)info.textContent+=debug.length&&debug.every(r=>r.diagnostic?.reason==='disabled')?'\nベベルOFF：局所断面なし。':'\n局所断面なし（フォールバック等）。';fit();visibility();
  }
  async function update(row){if(disposed)return;const key=row?JSON.stringify([row.id,row.captionKey,row.geometryKey]):null;if(key===currentKey)return;currentKey=key;const token=++requestId;if(!row){clear();info.textContent='再生位置に3D字幕を表示して選択してください。';render();return;}info.textContent='デバッグ用メッシュを生成中…';let next=null;try{

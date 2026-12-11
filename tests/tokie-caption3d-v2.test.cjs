@@ -98,6 +98,19 @@ test("minimal TrueType sfnt decodes a simple glyph and rejects missing character
  assert.equal(glyph.advance,600);assert.equal(glyph.units,1000);
  assert.deepEqual(glyph.rings[0].map(p=>[p.x,p.y]),[[0,0],[400,0],[400,500],[0,500]]);
  assert.equal(font.glyph(66),null);
+ v2.registerFont("phase1-fixture",buffer);
+ try{
+  const spec={text:"AA",size:100,vectorFont:"phase1-fixture"},layout={height:100,y:50};
+  assert.equal(v2.vectorRegions(null,spec,layout,contours,0,0),null);
+  let native=null;
+  const rows=v2.vectorRegions(null,spec,layout,contours,0,0,{multi:true,measure:s=>s.length*60,capture:r=>{native=r;}});
+  assert.equal(rows.length,2);assert.equal(native.length,2);
+  assert.equal(Math.min(...rows[1].outer.map(p=>p.x)),0);
+  assert.equal(v2.vectorRegions(null,spec,layout,contours,0,0,{multi:true,measure:s=>s.length*59}),null);
+  const doc=v2.createOutlineDocument(rows,"truetype-multi",native),graph=v2.describeOutline(doc);
+  assert.equal(graph.regions[0].outer.curves.type,"truetype-quadratic-ring");
+  assert.equal(graph.regions[0].outer.curves.controlPoints.length,4);
+ }finally{v2.unregisterFont("phase1-fixture");}
  assert.throws(()=>v2.parseTrueType(new ArrayBuffer(8)));
 });
 test("bevel normals remain normalized and caps stay planar",async()=>{
@@ -465,4 +478,29 @@ test("sparse flat graph does not affect bevel-on geometry",async()=>{
  const T=await three(),region={outer:rect(0,0,40,20),holes:[]},opts={bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:4,sweepBevel:true};
  const a=v2.solidGeometry(T,[region],16,{...opts,sparseFlat:false}),b=v2.solidGeometry(T,[region],16,opts);
  try{assert.deepEqual(a.attributes.position.array,b.attributes.position.array);assert.deepEqual(a.attributes.normal.array,b.attributes.normal.array);assert.equal(b.userData.bevelDiagnostics[0].flatCap,undefined);}finally{a.dispose();b.dispose();}
+});
+
+test("phase 1 common outline is immutable, preserves source winding and describes closed edges",()=>{
+ const regions=[{outer:rect(0,0,20,20),holes:[rect(5,5,10,10)]}];
+ const doc=v2.createOutlineDocument(regions,"canvas-raw-rdp");
+ const graph=v2.describeOutline(doc);
+ assert.equal(doc.schema,"tokie-caption-outline/1");
+ assert.equal(doc.pointCount,8);assert.equal(doc.holeCount,1);
+ assert.deepEqual(doc.regions,regions);
+ assert.equal(graph.regions[0].outer.curves,null);
+ assert.deepEqual(graph.regions[0].outer.segments.at(-1),{from:3,to:0,type:"sample-edge"});
+ assert.equal(graph.regions[0].outer.corners.length,4);
+ assert.equal(graph.regions[0].holes[0].role,"hole");
+ regions[0].outer[0].x=99;assert.equal(doc.regions[0].outer[0].x,0);
+ assert.ok(Object.isFrozen(doc.regions[0].outer[0]));
+ assert.deepEqual(structuredClone(doc).regions,doc.regions);
+});
+test("phase 1 outline adapter preserves existing flat and bevel mesh buffers",async()=>{
+ const T=await three(),regions=[{outer:rect(0,0,40,20),holes:[rect(8,6,15,14)]}];
+ const doc=v2.createOutlineDocument(regions,"canvas");
+ for(const opts of [{bevelEnabled:false},{bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:4,sweepBevel:true}]){
+  const a=v2.solidGeometry(T,regions,16,opts),b=v2.solidGeometry(T,doc,16,opts);
+  try{assert.deepEqual(a.attributes.position.array,b.attributes.position.array);assert.deepEqual(a.attributes.normal.array,b.attributes.normal.array);assert.deepEqual(a.groups,b.groups);}
+  finally{a.dispose();b.dispose();}
+ }
 });

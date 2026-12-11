@@ -4,6 +4,43 @@
 function signedArea(ring){
  let a=0;for(let i=0,j=ring.length-1;i<ring.length;j=i++)a+=ring[j].x*ring[i].y-ring[i].x*ring[j].y;return a/2;
 }
+// Phase 1: common, immutable outline source in project-pixel coordinates.
+// Preserve sample order, winding and the original geometry algorithms.
+// Native quadratic control points are optional; raster samples are not
+// misrepresented as recovered Bezier curves.
+function createOutlineDocument(regions,source="unknown",nativeRings=null){
+ if(!Array.isArray(regions)||!regions.length)throw Error("3D字幕: 輪郭がありません");
+ const copyRing=(ring,native=false)=>{
+  if(!Array.isArray(ring)||ring.length<(native?1:3))throw Error("3D字幕: 不正な輪郭");
+  return Object.freeze(ring.map(p=>{
+   if(!Number.isFinite(p.x)||!Number.isFinite(p.y))throw Error("3D字幕: 不正な座標");
+   return Object.freeze(native?{x:p.x,y:p.y,on:!!p.on}:{x:p.x,y:p.y});
+  }));
+ };
+ const canonical=Object.freeze(regions.map(r=>Object.freeze({outer:copyRing(r.outer),holes:Object.freeze((r.holes||[]).map(h=>copyRing(h)))})));
+ const native=nativeRings?Object.freeze(canonical.map((r,i)=>{
+  const n=nativeRings[i];
+  if(!n||n.holes?.length!==r.holes.length)throw Error("3D字幕: ベクター輪郭の対応不一致");
+  return Object.freeze({outer:copyRing(n.outer,true),holes:Object.freeze(n.holes.map(h=>copyRing(h,true)))});
+ })):null;
+ return Object.freeze({schema:"tokie-caption-outline/1",source,coordinateSpace:"project-px-y-up",regions:canonical,nativeRings:native,bounds:Object.freeze(outlineBounds(canonical)),pointCount:canonical.reduce((n,r)=>n+r.outer.length+r.holes.reduce((a,h)=>a+h.length,0),0),holeCount:canonical.reduce((n,r)=>n+r.holes.length,0)});
+}
+// Graph description is derived on demand (debug or future optimizers), not
+// allocated for every frame. Corners are candidates, not yet constraints.
+function describeOutline(doc){
+ if(doc?.schema!=="tokie-caption-outline/1")throw Error("3D字幕: 不正な輪郭形式");
+ const describe=(points,native,role)=>{
+  const segments=[],corners=[];
+  for(let i=0;i<points.length;i++){
+   const a=points[(i+points.length-1)%points.length],b=points[i],c=points[(i+1)%points.length];
+   const u=b.x-a.x,v=b.y-a.y,w=c.x-b.x,h=c.y-b.y,len=Math.hypot(u,v)*Math.hypot(w,h);
+   segments.push({from:i,to:(i+1)%points.length,type:"sample-edge"});
+   if(len>0){const angle=Math.acos(Math.max(-1,Math.min(1,(u*w+v*h)/len)))*180/Math.PI;if(angle>=30)corners.push({index:i,turnDegrees:angle});}
+  }
+  return {role,points,segments,corners,curves:native?{type:"truetype-quadratic-ring",controlPoints:native}:null};
+ };
+ return {schema:doc.schema,source:doc.source,coordinateSpace:doc.coordinateSpace,bounds:doc.bounds,pointCount:doc.pointCount,holeCount:doc.holeCount,regions:doc.regions.map((r,i)=>({outer:describe(r.outer,doc.nativeRings?.[i]?.outer,"outer"),holes:r.holes.map((h,j)=>describe(h,doc.nativeRings?.[i]?.holes[j],"hole"))}))};
+}
 // All rings have material on their left. Positive offsets shrink solid strokes,
 // including expanding hole boundaries. No Three.js ExtrudeGeometry is used.
 function insetRing(ring,width,T){
@@ -225,22 +262,44 @@ function flattenQuadraticRing(ring,tolerance,limit=18000){
 const fontSources=new Map();
 function registerFont(alias,buffer){try{fontSources.set(alias,parseTrueType(buffer));}catch{fontSources.delete(alias);}}
 function unregisterFont(alias){fontSources.delete(alias);}
-function vectorRegions(T,spec,layout,contours,offsetX,offsetY){
- // Only exact registered face and a single independent glyph. Canvas retains
- // shaping, fallback, composites, synthetic styles and unsupported font formats.
- const chars=Array.from(spec.text),font=fontSources.get(spec.vectorFont);
- if(!font||chars.length!==1||/\p{Mark}/u.test(chars[0]))return null;
+function vectorRegions(T,spec,layout,contours,offsetX,offsetY,settings={}){
+ // Default remains a single exact registered glyph. Experimental multi
+ // accepts only independent simple glyphs with measured matching advances.
+ const chars=Array.from(spec.text),font=fontSources.get(spec.vectorFont),multi=chars.length>1;
+ if(!font||!chars.length||/\p{Mark}/u.test(spec.text))return null;
+ if(multi&&(!settings.multi||typeof settings.measure!=="function"||chars.length>64||!chars.every(c=>/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}A-Za-z0-9]$/u.test(c))))return null;
  try{
-  const glyph=font.glyph(chars[0].codePointAt(0));if(!glyph)return null;
-  const scale=spec.size/glyph.units;if(!Number.isFinite(scale)||scale<=0)return null;
-  let remaining=18000;const loops=[];for(const ring of glyph.rings){const points=flattenQuadraticRing(ring,Math.max(.01,.18/scale),remaining);remaining-=points.length;if(remaining<=0)return null;if(points.length>=3)loops.push({points,area:signedArea(points)});else return null;}
+  const glyphs=chars.map(c=>font.glyph(c.codePointAt(0)));if(glyphs.some(g=>!g))return null;
+  const scale=spec.size/glyphs[0].units;if(!Number.isFinite(scale)||scale<=0||glyphs.some(g=>g.units!==glyphs[0].units))return null;
+  const total=glyphs.reduce((sum,g)=>sum+g.advance,0);
+  if(multi){
+   let prefix="",advance=0;
+   for(let i=0;i<chars.length;i++){
+    prefix+=chars[i];advance+=glyphs[i].advance*scale;
+    const actual=settings.measure(prefix);if(!Number.isFinite(actual)||Math.abs(actual-advance)>.15)return null;
+   }
+  }
+  let remaining=18000,pen=0;const loops=[],native=[];
+  for(const glyph of glyphs){
+   for(const ring of glyph.rings){
+    const points=flattenQuadraticRing(ring,Math.max(.01,.18/scale),remaining);remaining-=points.length;
+    if(remaining<=0||points.length<3)return null;
+    const shift=p=>({x:p.x+pen,y:p.y});
+    const shifted=points.map(shift);
+    loops.push({points:shifted,area:signedArea(shifted)});
+    native.push(ring.map(p=>({...shift(p),on:p.on})));
+   }
+   pen+=glyph.advance;
+  }
   if(!loops.length||loops.some(l=>Math.abs(l.area)<1e-8)||!boundariesSafe(loops.map(l=>l.points),loops.map(l=>l.points)))return null;
   const rows=contours.nestLoops(loops);
-  // TrueType nonzero winding: reject nested rings with the same orientation,
-  // instead of turning overlapping filled outlines into incorrect holes.
   if(rows.some(r=>r.parent&&Math.sign(r.area)===Math.sign(r.parent.area)))return null;
-  const points=r=>r.points.map(p=>({x:offsetX+(p.x-glyph.advance/2)*scale,y:offsetY+layout.height/2-layout.y+p.y*scale}));
-  return rows.filter(r=>r.depth%2===0).map(r=>({outer:points(r),holes:rows.filter(h=>h.parent===r).map(points)}));
+  const project=p=>({x:offsetX+(p.x-total/2)*scale,y:offsetY+layout.height/2-layout.y+p.y*scale});
+  const points=r=>r.points.map(project),controls=r=>native[r.index].map(p=>({...project(p),on:p.on}));
+  const outer=rows.filter(r=>r.depth%2===0);
+  const regions=outer.map(r=>({outer:points(r),holes:rows.filter(h=>h.parent===r).map(points)}));
+  if(settings.capture)settings.capture(outer.map(r=>({outer:controls(r),holes:rows.filter(h=>h.parent===r).map(controls)})));
+  return regions;
  }catch{return null;}
 }
 // Average incident face normals at coincident vertices only within a crease
@@ -577,6 +636,7 @@ function distanceBevel(T,rings,faces,z,requested,thickness,centerline=null,cache
 }
 function solidGeometry(T,regions,depth,options={}){
  if(!T?.ShapeUtils||!T?.BufferGeometry||!Number.isFinite(depth)||depth<=0||depth>256)throw Error("3D字幕V2: 不正な押し出し深さ");
+ if(regions?.schema==="tokie-caption-outline/1")regions=regions.regions;
  if(!Array.isArray(regions)||!regions.length)throw Error("3D字幕V2: 輪郭がありません");
  const caps=[],walls=[],bevels=[],normalBlocks=[],z=depth/2,report=[],diagnostics=[];
  const debugRegions=options.captureDebug===true?[]:null;
@@ -1061,7 +1121,7 @@ function projectedAgreement(g,reference){
 async function initialGeometry(T,regions,options){
  if(typeof root.Worker!=="function"||typeof document==="undefined"||new URLSearchParams(root.location?.search||"").get("caption3dworker")==="0")return null;
  let worker;
- try{worker=new root.Worker(new URL("engine/tokie-caption3d-worker.js?rev=0.37.2-sparse-cap2",document.baseURI),{type:"module"});}catch{return null;}
+ try{worker=new root.Worker(new URL("engine/tokie-caption3d-worker.js?rev=0.37.2-outline1",document.baseURI),{type:"module"});}catch{return null;}
  let timer;
  try{
   const result=await new Promise(resolve=>{
@@ -1089,7 +1149,7 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
  const s=Math.min(canvas.width/layout.width,canvas.height/layout.height),anchor=spec.anchor||[50,50],offsetX=(.5-anchor[0]/100)*layout.width,offsetY=(anchor[1]/100-.5)*layout.height;
  ctx.setTransform(s,0,0,s,(canvas.width-layout.width*s)/2,(canvas.height-layout.height*s)/2);
  ctx.font=spec.font;ctx.textAlign="center";ctx.textBaseline="alphabetic";ctx.fillStyle="#fff";ctx.fillText(spec.text,layout.x,layout.y);
- let regions=null,source="",geometry=null,reference=null;const attempts=[],analysisCache=new Map();
+ let outline=null,regions=null,source="",geometry=null,reference=null;const attempts=[],analysisCache=new Map();
  const key=o=>JSON.stringify([o.extrusionDepth,!!o.bevelEnabled,o.bevelSize,o.bevelThickness,o.bevelSegments,Math.max(1,Math.min(4,Number(o.sectionSpacing)||1))]);
  const sweep=options.sweepBevel===true;
  const experimental=sweep||(options.centerlineBevel??(new URLSearchParams(root.location?.search||"").get("caption3dv3")!=="0"));
@@ -1099,8 +1159,11 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
  const validateGeometry=g=>{
   try{
    const iou=projectedAgreement(g,reference);
-   if(iou<.92)throw Error("3D字幕V2: 元文字とメッシュの輪郭不一致 "+iou.toFixed(3));
-   g.userData.outlineSource=source;g.userData.outlineIoU=iou;g.userData.outlineAttempts=attempts.slice();return g;
+   if(iou<(source==="truetype-multi"?.98:.92))throw Error("3D字幕V2: 元文字とメッシュの輪郭不一致 "+iou.toFixed(3));
+   g.userData.outlineSource=source;g.userData.outlineIoU=iou;g.userData.outlineAttempts=attempts.slice();
+   g.userData.outlineSummary={schema:outline.schema,pointCount:outline.pointCount,holeCount:outline.holeCount,hasNativeCurves:!!outline.nativeRings};
+   if(options.captureDebug===true)g.userData.outlineGraph=describeOutline(outline);
+   return g;
   }catch(error){g.dispose();throw error;}
  };
  const isFlat=o=>!o.bevelEnabled||!(Number(o.bevelSize)>0)||!(Number(o.bevelThickness)>0);
@@ -1112,12 +1175,12 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
   return result;
  };
  const make=o=>{
-  const build=extra=>solidGeometry(T,regions,o.extrusionDepth,{...geometryOptions(o),...extra,analysisCache});
+  const build=extra=>solidGeometry(T,outline,o.extrusionDepth,{...geometryOptions(o),...extra,analysisCache});
   try{return checked(build({}),o);}catch(error){if(!isFlat(o))throw error;return validateGeometry(build({sparseFlat:false}));}
  };
  const firstMake=async o=>{
   try{
-   const g=experimental&&o.captureDebug!==true?await initialGeometry(T,regions,geometryOptions(o)):null;
+   const g=experimental&&o.captureDebug!==true?await initialGeometry(T,outline.regions,geometryOptions(o)):null;
    if(g)return checked(g,o);
   }catch(error){if(!isFlat(o))throw error;}
   return make(o);
@@ -1135,9 +1198,12 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
    const loops=contours.traceAlpha(data,canvas.width,canvas.height,{threshold,tolerance,minArea:.5});
    return regionsFromMask(contours,simplify?simplifyRasterLoops(contours,loops):loops,canvas.width,canvas.height,s,offsetX+.5/s,offsetY-.5/s);
   };
-  const candidates=[["truetype",()=>vectorRegions(T,spec,layout,contours,offsetX,offsetY)],["canvas-raw-rdp",()=>raster(127.5,0,false,true)],["canvas-simplified",()=>raster(96.5,.25,false,true)],["canvas",()=>raster(96.5,.25)],["canvas-simplified",()=>raster(127.5,.05,false,true)],["canvas",()=>raster(127.5,.05)],["canvas-binary",()=>raster(128,.001,true,true)],["canvas-binary",()=>raster(128,.001,true)],["canvas-binary",()=>raster(96,.001,true)],["canvas-raw",()=>raster(127.5,0)]];
+  let nativeRings=null;
+  const capture=r=>{nativeRings=r;};
+  const multi=options.vectorText===true||new URLSearchParams(root.location?.search||"").get("caption3dvector")==="multi";
+  const candidates=[["truetype",()=>vectorRegions(T,spec,layout,contours,offsetX,offsetY,{capture})],...(multi?[["truetype-multi",()=>vectorRegions(T,spec,layout,contours,offsetX,offsetY,{capture,multi:true,measure:text=>ctx.measureText(text).width})]]:[]),["canvas-raw-rdp",()=>raster(127.5,0,false,true)],["canvas-simplified",()=>raster(96.5,.25,false,true)],["canvas",()=>raster(96.5,.25)],["canvas-simplified",()=>raster(127.5,.05,false,true)],["canvas",()=>raster(127.5,.05)],["canvas-binary",()=>raster(128,.001,true,true)],["canvas-binary",()=>raster(128,.001,true)],["canvas-binary",()=>raster(96,.001,true)],["canvas-raw",()=>raster(127.5,0)]];
   for(const [kind,extract] of candidates){
-   try{const candidate=extract();if(!candidate?.length)continue;regions=candidate;analysisCache.clear();source=kind;geometry=await firstMake(options);break;}catch(error){lastError=error;attempts.push({source:kind,reason:String(error.message||error).slice(0,160)});}
+   try{nativeRings=null;const candidate=extract();if(!candidate?.length)continue;outline=createOutlineDocument(candidate,kind,nativeRings);regions=outline.regions;analysisCache.clear();source=kind;geometry=await firstMake(options);break;}catch(error){lastError=error;attempts.push({source:kind,reason:String(error.message||error).slice(0,160)});}
   }
   if(!geometry)throw lastError||Error("3D字幕V2: 有効な輪郭がありません");
  }finally{canvas.width=canvas.height=1;}
@@ -1149,6 +1215,6 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
   dispose(){analysisCache.clear();decorations?.dispose();model.geometry.dispose();surface.dispose();}
  };
 }
-const api=Object.freeze({solidGeometry,distanceBevel,improveTriangles,optimizeFlatCap,flatCollinearRings,sparseFlatRings,regionsFromMask,simplifyRasterRing,maskBits,maskAgreement,load,parseTrueType,flattenQuadraticRing,registerFont,unregisterFont,vectorRegions,smoothNormals,createMaterials,outlineBounds,assignUV});
+const api=Object.freeze({solidGeometry,createOutlineDocument,describeOutline,distanceBevel,improveTriangles,optimizeFlatCap,flatCollinearRings,sparseFlatRings,regionsFromMask,simplifyRasterRing,maskBits,maskAgreement,load,parseTrueType,flattenQuadraticRing,registerFont,unregisterFont,vectorRegions,smoothNormals,createMaterials,outlineBounds,assignUV});
 if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCaption3DV2=api;
 })(globalThis);

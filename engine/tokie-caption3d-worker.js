@@ -4,7 +4,7 @@ import "./tokie-caption3d-centerline.js";
 import "./tokie-caption3d-sweep.js";
 import "./tokie-caption3d-local-sweep.js";
 import "./tokie-caption3d-junction.js";
-import "./tokie-caption3d-v2.js";
+import "./tokie-caption3d-v2.js?rev=25-outline1";
 self.onmessage=({data})=>{
  let g;
  try{
