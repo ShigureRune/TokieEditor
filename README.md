@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.37.1 — Adaptive V3 Mesh Performance**
+**v0.37.2 — Project Save Target**
 
 時間を描き、映像を創る。
 
@@ -106,6 +106,11 @@ Chromium画素とMP4出力の回帰テスト: Playwright、Chromium、FFmpeg、P
 ## v0.35.0: Persistent Local Media Cache
 
 .tkie saves stable references to images, videos, audio, PSDs, and GLB assets. Their file data stays in the local IndexedDB media cache and automatically reconnects when reopened in the same browser storage. Old projects can be relinked once to populate the cache. The .tkie file does not embed media; another browser, device, Web/EXE origin, or cleared site data still requires relinking. Fonts remain separate.
+
+## v0.37.2: Project Save Target
+
+- Ctrl+S（macOSはCmd+S）で初回はファイル保存ダイアログ、以後は同じ `.tkie` に上書き。Ctrl+Shift+Sは名前を付けて保存。ファイル選択API対応環境に限る。
+- `.tkie` をファイル選択ダイアログから開いた場合も同じファイルへ保存可能。新規・復元・テンプレート作成時は保存先を解除し、プリセット編集から戻る時は保持する。非対応ブラウザは従来のダウンロード方式。YMMP/JSONの元ファイルは上書きしない。保存先は現在のセッションのみ保持。
 
 ## v0.37.1: Adaptive V3 Mesh Performance
 
