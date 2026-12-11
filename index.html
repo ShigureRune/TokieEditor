@@ -260,7 +260,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <div class="wsDockTools"><input id="wsAssetSearch" type="search" placeholder="素材を検索" aria-label="素材を検索"><select id="wsAssetKind" aria-label="素材の種類"><option value="all">すべて</option><option value="video">動画</option><option value="image">画像</option><option value="audio">音声</option><option value="psd">PSD</option><option value="model">3Dモデル</option></select></div>
 <div id="wsAssetList" class="wsAssetList" aria-label="素材一覧"></div>
 <div class="wsDockFoot"><button id="wsAssetInsert" type="button" disabled>再生位置に追加</button><button id="wsAssetLocate" type="button" disabled>選択位置を表示</button></div></aside><div class="previewColumn">
-<div class="panelhead"><strong>プレビュー</strong><span id="wsPreviewMode" class="wsBadge">素材</span><span class="wsSpacer"></span><button type="button" id="wsProjectSize" class="wsBadge" title="プロジェクトの画面サイズ設定" aria-label="プロジェクトの画面サイズ設定">1920 × 1080</button><span id="sourceInfo" class="version">1920 × 1080</span></div>
+<div class="panelhead"><strong>プレビュー</strong><span id="wsPreviewMode" class="wsBadge">素材</span><button id="captionDebugToggle" type="button" aria-pressed="false" hidden>デバッグ</button><span class="wsSpacer"></span><button type="button" id="wsProjectSize" class="wsBadge" title="プロジェクトの画面サイズ設定" aria-label="プロジェクトの画面サイズ設定">1920 × 1080</button><span id="sourceInfo" class="version">1920 × 1080</span></div>
 <div id="viewport" class="viewport">
 <div id="screen" class="screen" style="width:320px">
 <video id="video" preload="metadata" playsinline hidden></video>
@@ -339,7 +339,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-caption3d-sweep.js?rev=2-junction"></script>
 <script src="engine/tokie-caption3d-local-sweep.js?rev=3-spacing"></script>
 <script src="engine/tokie-caption3d-junction.js?rev=2"></script>
-<script src="engine/tokie-caption3d-v2.js?rev=22-v5-spacing"></script>
+<script src="engine/tokie-caption3d-v2.js?rev=22-v5-spacing-debug1"></script>
 <script src="engine/tokie-model-preview.js?rev=0.37.2-default-v5"></script>
 <script src="engine/tokie-modeling.js?rev=0.37.2-timeline-glb"></script>
 <script src="engine/tokie-camera.js?rev=0.37.2"></script>
@@ -535,7 +535,7 @@ const fmt=t=>{const n=Math.floor(Math.max(0,t)*100+0.0001),p=x=>String(x).padSta
 function note(msg){const el=by("tlStatus");el.textContent=msg;el.title=msg;}
 function stopClock(){const wasPlaying=playing;playing=false;cancelAnimationFrame(raf);void audioRouter.suspend();pvideo.pause();for(const node of audioNodes.values())node.el.pause();for(const node of extraMediaNodes.values())if(node.el.tagName==="VIDEO")node.el.pause();setPlayIcon(false);if(wasPlaying)updateHead();}
 function enter(){screen.dataset.projectWidth=projectWidth;screen.dataset.projectHeight=projectHeight;by("wsPreviewMode").textContent="本編";by("wsTransport").hidden=false;by("wsPreviewStatus").textContent="本編プレビュー";by("wsProjectSize").textContent=projectWidth+" × "+projectHeight;by("sourceInfo").hidden=true;resize();if(projectMode)return;projectMode=true;video.pause();screen.classList.add("project");document.body.classList.add("project-mode");previewFrame.hidden=false;refreshProjectCamera();}
-function leave(){delete screen.dataset.projectWidth;delete screen.dataset.projectHeight;by("wsPreviewMode").textContent="素材";by("wsTransport").hidden=true;by("wsPreviewStatus").textContent="素材プレビュー";by("sourceInfo").hidden=false;resize();stopClock();projectMode=false;screen.classList.remove("project");document.body.classList.remove("project-mode");previewFrame.hidden=true;}
+function leave(){closeCaptionDebug();captionDebugRows=[];delete screen.dataset.projectWidth;delete screen.dataset.projectHeight;by("wsPreviewMode").textContent="素材";by("wsTransport").hidden=true;by("wsPreviewStatus").textContent="素材プレビュー";by("sourceInfo").hidden=false;resize();stopClock();projectMode=false;screen.classList.remove("project");document.body.classList.remove("project-mode");previewFrame.hidden=true;}
 // Interactive video seeks are coalesced while a previous seek is pending.
 function requestVideoSeek(el,target,tolerance){
  if(el.readyState<1||!Number.isFinite(el.duration)||!Number.isFinite(target))return false;
@@ -853,6 +853,36 @@ by("lightKeyLoad").onclick=()=>{const c=find();try{lightControls(TokieLights.sam
 const materialGroup=document.createElement("details");materialGroup.className="ipGroup";materialGroup.open=true;materialGroup.hidden=true;
 materialGroup.innerHTML='<summary>マテリアル設定</summary><div class="ipGrid"><label class="ipField ipWide">プリセット<select id="materialPreset"></select></label><div id="materialFields" class="ipGrid ipWide"></div><details id="materialTextGroup" class="ipWide"><summary>3D字幕の形状と光学設定</summary><p class="ipHint">字幕を押し出しメッシュへ変換します。ベベル幅・深さ・分割数で角の丸み、断面間隔（1〜4倍）でV5の断面密度を調整。縁取りは4層まで設定できます。結晶模様は法線／粗さマップを生成し、グラデーション、内外の発光、内外の影、流れるハイライトを適用できます。</p><div id="materialTextFields" class="ipGrid"></div><div id="materialBevelStatus" class="ipHint" role="status">面取り実測: 再生位置の3D字幕を表示すると確認できます。</div></details><div class="ipWide" style="display:flex;gap:6px;flex-wrap:wrap"><button id="materialPresetSave" type="button">自作プリセットに保存</button><button id="materialPresetExport" type="button">プリセットJSONを書き出す</button><button id="materialPresetImport" type="button">プリセットJSONを読み込む</button><input id="materialPresetFile" type="file" accept="application/json,.json" hidden></div><button id="materialApply" type="button" class="ipWide">材質を適用</button><button id="materialRemove" type="button" class="ipWide">材質を解除</button><div id="materialStatus" class="ipHint ipWide" role="status">字幕は押し出し3DメッシュとMeshPhysicalMaterialで描画します。HDRIアップロード、専用ブルーム、画像・動画の文字クリッピングは未対応です。</div></div>';lightGroup.after(materialGroup);
 let materialSpacingPreview=null;
+ let captionDebugSession=null,captionDebugRows=[],captionDebugEpoch=0,captionDebugHost=null;
+ const captionDebugToggle=by("captionDebugToggle");
+ function closeCaptionDebug(){
+  captionDebugEpoch++;captionDebugSession?.dispose();captionDebugSession=null;captionDebugHost?.remove();captionDebugHost=null;
+  captionDebugToggle.textContent="デバッグ";captionDebugToggle.setAttribute("aria-pressed","false");
+ }
+ function captionDebugRow(){const c=find();return c?captionDebugRows.find(r=>r.id===c.id):captionDebugRows[0];}
+ function refreshCaptionDebug(rows){
+  if(offlinePreview)return;
+  captionDebugRows=rows.filter(r=>r.kind==="caption3d");
+  if(playing){if(captionDebugHost)closeCaptionDebug();return;}
+  if(captionDebugSession)void captionDebugSession.update(captionDebugRow());
+ }
+ if(!offlinePreview){
+  captionDebugToggle.hidden=false;
+  captionDebugToggle.onclick=async()=>{
+   if(captionDebugHost){closeCaptionDebug();return;}
+   if(!projectMode){note("本編プレビューで3D字幕を表示してください。");return;}
+   stopClock();
+   const viewport=by("viewport"),token=++captionDebugEpoch,host=document.createElement("div");captionDebugHost=host;
+   if(getComputedStyle(viewport).position==="static")viewport.style.position="relative";
+   Object.assign(host.style,{position:"absolute",inset:"0",zIndex:"90",minHeight:"0",overflow:"hidden",background:"#10151e"});
+   viewport.append(host);captionDebugToggle.textContent="通常プレビュー";captionDebugToggle.setAttribute("aria-pressed","true");
+   try{const module=await import("./engine/tokie-caption3d-debug-preview.mjs?rev=1");if(token!==captionDebugEpoch)return;
+    captionDebugSession=module.mount(host,closeCaptionDebug);void captionDebugSession.update(captionDebugRow());
+   }catch(error){if(token===captionDebugEpoch){closeCaptionDebug();note("デバッグモード: "+error.message);}}
+  };
+  window.addEventListener("pagehide",closeCaptionDebug);
+ }
+
 const materialPresetStorageKey="tokie.materialPresets.v1";
 function readCustomMaterialPresets(){try{const value=JSON.parse(localStorage.getItem(materialPresetStorageKey)||"[]");if(!Array.isArray(value)||value.length>50)return [];const seen=new Set();return value.flatMap(row=>{if(!row||typeof row.name!=="string"||row.name.length>40||!row.name.trim()||/[\u0000-\u001f]/.test(row.name)||seen.has(row.name.trim()))return [];try{const name=row.name.trim();seen.add(name);return [{name,material:TokieMaterials.normalize(row.material)}];}catch{return [];}});}catch{return [];}}
 let customMaterialPresets=readCustomMaterialPresets();
@@ -2062,6 +2092,7 @@ function drawModels(active,order){
    rows.push({id:row.id,kind:"emitter",pose,rig,emitter,opacity:1,order:1000});
   }
  }
+ refreshCaptionDebug(rows);
  // Keep recently hidden captions across empty timeline gaps.
  if(!rows.length)return modelTimeline?.draw([],projectWidth,projectHeight)||new Set();
  if(!modelTimeline)modelTimeline=TokieModelPreview.timelineRenderer({host:overlay,onChange:()=>{if(projectMode&&!playing)show();},onError:(id,e)=>{note("3D描画失敗（"+id+"）: "+e.message);}});
@@ -5936,7 +5967,7 @@ function setupRenderExport(){
  function renderOptions(){if(clips.some(c=>c.kind==="model"))throw Error("GLBモデルの動画書き出しは準備中です。モデルを除くか従来のPNG追加を使用してください。");if(initialOrthographic&&clips.some(c=>supportedSpatial(c)&&workspace3D(c))&&by("renderBackend").value!=="browser")throw Error("平行投影3D素材はChromium書き出し専用です。");if(clips.some(c=>c.kind==="light"||c.kind==="camera"||c.material)&&by("renderBackend").value!=="browser")throw Error("光源・カメラ・材質付きプロジェクトはChromium書き出し専用です。");const rate=Number(by("renderFps").value),quality=by("renderQuality").value;if(!Number.isFinite(rate)||rate<1||rate>120)throw Error("FPSは1〜120です。");if(!["fast","standard","high"].includes(quality))throw Error("画質設定が不正");const frames=Math.ceil(total()*rate-1e-8);if(frames<1)throw Error("タイムラインにアイテムが必要です。");if(by("renderRange").value==="all")return {fps:rate,quality};const from=by("renderFrom").value,to=by("renderTo").value,start=Number(from),end=Number(to);if(!from.trim()||!to.trim()||!Number.isFinite(start)||!Number.isFinite(end)||start<0||start>=end||end>frames/rate+1e-8||Math.round(end*rate)<=Math.round(start*rate))throw Error("出力範囲を1フレーム以上の有効な区間にしてください。");return {fps:rate,quality,start,end};}
  function command(){const o=renderOptions();if(hasProjectCamera()&&by("renderBackend").value!=="browser")throw Error("独立カメラはChromium書き出しを選択してください。");return "python scripts/"+(by("renderBackend").value==="browser"?"render_browser.py":"render_project.py")+" render-project.tkie --media-dir media --output output."+by("renderFormat").value+" --fps "+o.fps+" --quality "+o.quality+(by("renderBackend").value==="browser"?" --caption3d "+TokieModelPreview.caption3DVersion():"")+(o.start!==undefined?" --start "+o.start+" --end "+o.end:"");}
  function refresh(){by("renderRangeFields").hidden=by("renderRange").value!=="custom";try{const o=renderOptions(),n=o.start===undefined?Math.ceil(total()*o.fps-1e-8):Math.round(o.end*o.fps)-Math.round(o.start*o.fps);by("renderCommand").textContent=command();by("renderEstimate").textContent=n+"フレーム / 約 "+(n/o.fps).toFixed(2)+"秒（"+projectWidth+"×"+projectHeight+"）";by("renderStatus").textContent="";}catch(e){by("renderCommand").textContent="";by("renderEstimate").textContent="";by("renderStatus").textContent=e.message;}}
- by("renderOpen").onclick=()=>{if(ymDocument||presetEdit){note("通常の時描プロジェクトで利用してください。");return;}stopClock();if(!job&&!uploading){if(hasProjectCamera()||(initialOrthographic&&clips.some(c=>supportedSpatial(c)&&workspace3D(c)))||clips.some(c=>c.kind==="light"||c.kind==="camera"||c.material))by("renderBackend").value="browser";by("renderFps").value=String(Math.min(120,fps));by("renderTo").value=String(total());by("renderFrom").value="0";}refresh();d.showModal();capability();};
+ by("renderOpen").onclick=()=>{closeCaptionDebug();if(ymDocument||presetEdit){note("通常の時描プロジェクトで利用してください。");return;}stopClock();if(!job&&!uploading){if(hasProjectCamera()||(initialOrthographic&&clips.some(c=>supportedSpatial(c)&&workspace3D(c)))||clips.some(c=>c.kind==="light"||c.kind==="camera"||c.material))by("renderBackend").value="browser";by("renderFps").value=String(Math.min(120,fps));by("renderTo").value=String(total());by("renderFrom").value="0";}refresh();d.showModal();capability();};
  by("renderClose").onclick=()=>d.close();by("renderFormat").onchange=refresh;by("renderBackend").onchange=refresh;by("renderFps").oninput=refresh;by("renderQuality").onchange=by("renderRange").onchange=refresh;by("renderFrom").oninput=by("renderTo").oninput=refresh;by("renderSetFrom").onclick=()=>{by("renderFrom").value=String(position);refresh();};by("renderSetTo").onclick=()=>{by("renderTo").value=String(position);refresh();};
  by("renderCopy").onclick=async()=>{try{await navigator.clipboard.writeText(command());by("renderStatus").textContent="コピーしました。";}catch(e){by("renderStatus").textContent=e.message;}};
  by("renderSave").onclick=()=>{try{if(ymDocument||presetEdit||nativeBusy||mediaLoading||presetBusy)throw Error("現在は保存できません。");const doc=nativeSnapshot();const blob=new Blob([JSON.stringify(doc,null,2)],{type:"application/json"});if(blob.size>32*1024*1024)throw Error("プロジェクトが大きすぎます。");const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="render-project.tkie";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);by("renderStatus").textContent="素材本体は別途mediaフォルダに保管してください。";}catch(e){by("renderStatus").textContent=e.message;}};

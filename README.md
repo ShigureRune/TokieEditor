@@ -107,6 +107,12 @@ Chromium画素とMP4出力の回帰テスト: Playwright、Chromium、FFmpeg、P
 
 .tkie saves stable references to images, videos, audio, PSDs, and GLB assets. Their file data stays in the local IndexedDB media cache and automatically reconnects when reopened in the same browser storage. Old projects can be relinked once to populate the cache. The .tkie file does not embed media; another browser, device, Web/EXE origin, or cleared site data still requires relinking. Fonts remain separate.
 
+## 3D字幕デバッグプレビュー（試験版）
+- 本編プレビューで対象の3D字幕を選択し、上部の「デバッグ」を押す。通常プレビューへ戻るボタンまたは画面にフォーカスしてEscで終了。
+- ドラッグ回転、右ドラッグ平行移動、ホイール／ピンチでズーム。WASDで前後左右、QEで上下、Shiftで高速移動。タッチ移動ボタンも用意。
+- 面・ワイヤー・輪郭・中心線・局所断面・制御点・接合パッチを切替。断面選択と診断JSONの保存に対応。
+- 選択字幕を同じ設定で再生成する独立した観察用ビューポート。内部断面は平面投影、接合パッチは内点を含む三角形の近似。通常のシーンカメラ・保存・書き出しは変更しない。
+
 ## v0.37.2: V5 Caption Section Spacing
 - V5.2の局所垂直断面と接合パッチを標準化。通常URLとChromium書き出しで使用。
 - マテリアル設定 → 3D字幕の形状と光学設定 → 断面間隔（倍率）。1〜4倍（0.25刻み）、初期値1倍。既存3D字幕はドラッグ中にプレビューし、確定時に保存・Undo対応。

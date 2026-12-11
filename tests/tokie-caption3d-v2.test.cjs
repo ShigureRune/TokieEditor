@@ -412,3 +412,9 @@ test("v0.37.2 section spacing changes frame density and invalidates the cached p
   assert.equal(b.boundingBox.max.z,10);
  }finally{a.dispose();b.dispose();}
 });
+
+ test("caption debug capture is opt-in and does not alter mesh topology",async()=>{
+ const T=await three(),region={outer:rect(-30,-8,30,8),holes:[]},opts={bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:4,centerlineBevel:true,sweepBevel:true};
+ const normal=v2.solidGeometry(T,[region],20,opts),debug=v2.solidGeometry(T,[region],20,{...opts,captureDebug:true});
+ try{assert.equal(normal.userData.captionDebug,undefined);assert.equal(debug.userData.captionDebug.length,1);assert.ok(debug.userData.captionDebug[0].rings.length);assert.deepEqual(debug.attributes.position.array,normal.attributes.position.array);assert.deepEqual(debug.attributes.normal.array,normal.attributes.normal.array);assert.ok(debug.userData.captionDebug[0].diagnostic);assert.doesNotThrow(()=>JSON.stringify(debug.userData.captionDebug));}finally{normal.dispose();debug.dispose();}
+});

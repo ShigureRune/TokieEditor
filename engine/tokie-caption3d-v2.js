@@ -478,6 +478,7 @@ function solidGeometry(T,regions,depth,options={}){
  if(!T?.ShapeUtils||!T?.BufferGeometry||!Number.isFinite(depth)||depth<=0||depth>256)throw Error("3D字幕V2: 不正な押し出し深さ");
  if(!Array.isArray(regions)||!regions.length)throw Error("3D字幕V2: 輪郭がありません");
  const caps=[],walls=[],bevels=[],normalBlocks=[],z=depth/2,report=[],diagnostics=[];
+ const debugRegions=options.captureDebug===true?[]:null;
  const requested=options.bevelEnabled?Math.max(0,Math.min(32,Number(options.bevelSize)||0)):0;
  const requestedDepth=Math.max(0,Math.min(z*.98,Number(options.bevelThickness)||0));
  const segments=Math.max(1,Math.min(12,Math.round(Number(options.bevelSegments)||1)));
@@ -516,6 +517,8 @@ function solidGeometry(T,regions,depth,options={}){
   if(!faces&&rings!==original){rings=original;faces=capFaces(rings);}
   if(!faces)throw Error("3D字幕V2: 面の三角形分割に失敗");
   const originalFaces=faces;
+  const debugRegion=debugRegions?{rings:rings.map(r=>r.map(({x,y})=>({x,y}))),paths:[],frames:[],points:[],triangles:[],patchVertices:[]}:null;
+  if(debugRegion)debugRegions.push(debugRegion);
   // V5 owns the surface topology. Legacy engines are not evaluated unless
   // the sweep cannot produce a verified closed region within its budget.
   let sweepFailure=null;
@@ -554,6 +557,15 @@ function solidGeometry(T,regions,depth,options={}){
    }
    const mesh=entry.sweep&&engine.surface(entry.sweep,z,requestedDepth);
    if(mesh&&mesh.bevels.length){
+    if(debugRegion){
+     const plan=entry.sweep;
+     debugRegion.paths=(entry.localAnalysis?.paths||[]).map(path=>({closed:path.closed,points:path.points.map(({x,y,radius})=>({x,y,radius}))}));
+     debugRegion.frames=(plan.localFrames||[]).map(({center,tangent,normal,start,end,controls})=>({center,tangent,normal,start,end,controls}));
+     debugRegion.points=plan.points.map(({x,y})=>({x,y}));
+     debugRegion.triangles=plan.triangles.map(t=>Array.from(t));
+     debugRegion.patchVertices=Array.from(plan.patchVertices||[]);
+     debugRegion.width=plan.width;
+    }
     normalBlocks.push({offset:bevels.length,normals:mesh.bevelNormals});
     for(const v of mesh.caps)caps.push(v);for(const v of mesh.walls)walls.push(v);for(const v of mesh.bevels)bevels.push(v);
     report.push({width:Math.min(mesh.meanWidth,mesh.width),maxWidth:mesh.width,depth:requestedDepth});
@@ -696,6 +708,7 @@ function solidGeometry(T,regions,depth,options={}){
  if(normalBlocks.length)g.attributes.normal.needsUpdate=true;
  g.computeBoundingBox();g.computeBoundingSphere();
  g.userData.caption3DVersion=options.sweepBevel===true?5:options.centerlineBevel===true?3:2;g.userData.extrusionDepth=depth;g.userData.bevelRegions=report;g.userData.bevelDiagnostics=diagnostics;
+ if(debugRegions)g.userData.captionDebug=debugRegions.map((r,i)=>({...r,diagnostic:diagnostics[i]||null}));
  return g;
 }
 // Bounded RDP simplification in mask pixels. Keep a stable source outline
@@ -974,7 +987,7 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
  };
  const make=o=>validateGeometry(solidGeometry(T,regions,o.extrusionDepth,{...geometryOptions(o),analysisCache}));
  const firstMake=async o=>{
-  const g=experimental?await initialGeometry(T,regions,geometryOptions(o)):null;
+  const g=experimental&&o.captureDebug!==true?await initialGeometry(T,regions,geometryOptions(o)):null;
   return g?validateGeometry(g):make(o);
  };
  let geometryKey=key(options),lastError=null;

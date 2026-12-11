@@ -1,0 +1,61 @@
+import * as T from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+
+export function mount(host,onClose){
+ const shadow=host.attachShadow({mode:'open'});
+ shadow.innerHTML='<style>:host{display:block;color:#edf3fb;font:12px system-ui;background:#10151e}*{box-sizing:border-box}#root{display:flex;flex-direction:column;height:100%;min-height:0}#tools{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:5px;background:#18202d}button,select{font:inherit;color:inherit;background:#263244;border:1px solid #536178;border-radius:4px;padding:5px;cursor:pointer}label{display:inline-flex;align-items:center;gap:3px}#legend,#move{display:flex;flex-wrap:wrap;gap:6px}#move button{touch-action:none;user-select:none}#stage{flex:1;min-height:0;outline:none;overflow:hidden}#stage canvas{display:block;width:100%;height:100%;touch-action:none}#stage:focus-visible{outline:2px solid #55c8ff;outline-offset:-2px}#info{white-space:pre-wrap;overflow:auto;max-height:25%;padding:5px;color:#c5d5e7}</style><div id="root"><div id="tools"><button id="close">通常プレビュー</button><button id="fit">全体</button><button id="front">正面</button><button id="back">裏面</button><button id="side">側面</button><button id="save" disabled>JSON</button><select id="frame" aria-label="断面"><option value="all">全断面</option></select><div id="legend"></div><div id="move"></div></div><div id="stage" tabindex="0" aria-label="自由視点3D字幕"></div><div id="info" role="status"></div></div>';
+ const $=id=>shadow.getElementById(id),stage=$('stage'),info=$('info');
+ const scene=new T.Scene();scene.background=new T.Color(0x10151e);
+ const camera=new T.PerspectiveCamera(45,1,.01,100000);camera.position.set(0,0,150);
+ const renderer=new T.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(2,devicePixelRatio||1));stage.append(renderer.domElement);
+ const orbit=new OrbitControls(camera,renderer.domElement);orbit.screenSpacePanning=true;
+ const colors={solid:0xb9c5d8,wire:0x57bfff,outline:0xe9eef7,paths:0xf5c851,frames:0x28e2e8,points:0xffffff,patch:0xff536f};
+ const names={solid:'面',wire:'ワイヤー',outline:'輪郭',paths:'中心線',frames:'断面',points:'制御点',patch:'接合パッチ'};
+ const checks=new Map(),layers=new Map();let loaded=null,report=null,currentKey=null,requestId=0,disposed=false,span=100,raf=0,last=0,frames=[],planeZ=0;
+ const keys=new Set();
+ for(const [id,name] of Object.entries(names)){const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.checked=id!=='solid'&&id!=='points';label.style.color='#'+colors[id].toString(16).padStart(6,'0');label.append(input,document.createTextNode(name));$('legend').append(label);checks.set(id,input);input.onchange=visibility;}
+ function render(){if(!disposed)renderer.render(scene,camera);}
+ function resize(){if(disposed)return;const b=stage.getBoundingClientRect();if(b.width<1||b.height<1)return;renderer.setSize(b.width,b.height,false);camera.aspect=b.width/b.height;camera.updateProjectionMatrix();render();}
+ const observer=new ResizeObserver(resize);observer.observe(stage);orbit.addEventListener('change',render);
+ function remove(id){const o=layers.get(id);if(!o)return;layers.delete(id);scene.remove(o);if(o!==loaded?.model)o.traverse(x=>{x.geometry?.dispose();for(const m of Array.isArray(x.material)?x.material:[x.material])m?.dispose();});}
+ function clear(){for(const id of [...layers.keys()])remove(id);loaded?.dispose();loaded=null;report=null;frames=[];$('frame').replaceChildren(new Option('全断面','all'));$('save').disabled=true;}
+ function add(id,o){layers.set(id,o);scene.add(o);}
+ function visibility(){for(const [id,o] of layers)o.visible=checks.get(id).checked;render();}
+ function fit(dir='angle'){if(!loaded)return;const b=loaded.model.geometry.boundingBox,center=b.getCenter(new T.Vector3());span=Math.max(1,b.getSize(new T.Vector3()).length());const angle=Math.min(camera.fov*Math.PI/360,Math.atan(Math.tan(camera.fov*Math.PI/360)*Math.max(.1,camera.aspect)));const distance=span/(2*Math.sin(angle))*1.25;const v=dir==='front'?[0,0,1]:dir==='back'?[0,0,-1]:dir==='side'?[1,0,0]:[.38,.22,1];orbit.target.copy(center);camera.position.copy(center).add(new T.Vector3(...v).normalize().multiplyScalar(distance));camera.near=Math.max(.001,span/10000);camera.far=Math.max(10000,distance*100);camera.updateProjectionMatrix();orbit.update();render();}
+ function line(a,p,q,z=planeZ){if(p&&q)a.push(p.x,p.y,z,q.x,q.y,z);}
+ function poly(a,ps,closed=false){for(let i=1;i<ps.length;i++)line(a,ps[i-1],ps[i]);if(closed&&ps.length>2)line(a,ps.at(-1),ps[0]);}
+ function overlay(id,vertices,points=false){remove(id);if(!vertices.length)return;const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(vertices,3));const material=points?new T.PointsMaterial({color:colors[id],size:4,sizeAttenuation:false,depthTest:false,depthWrite:false}):new T.LineBasicMaterial({color:colors[id],depthTest:false,depthWrite:false,toneMapped:false});const o=points?new T.Points(g,material):new T.LineSegments(g,material);o.renderOrder=points?10:8;add(id,o);}
+ function frameOverlay(){const a=[],p=[],selection=$('frame').value,list=selection==='all'?frames:[frames[Number(selection)]].filter(Boolean);for(const f of list){line(a,f.start,f.end);for(const q of f.controls)p.push(q.x,q.y,planeZ);}overlay('frames',a);overlay('points',p,true);visibility();}
+ function install(next,row,elapsed){clear();loaded=next;const g=next.model.geometry,ud=g.userData,debug=ud.captionDebug||[];add('solid',next.model);
+  add('wire',new T.LineSegments(new T.WireframeGeometry(g),new T.LineBasicMaterial({color:colors.wire,transparent:true,opacity:.65,depthTest:true,toneMapped:false})));
+  planeZ=g.boundingBox.max.z+Math.max(.005,(g.boundingBox.max.z-g.boundingBox.min.z)*.004);
+  const o=[],p=[],j=[];for(const [ri,r] of debug.entries()){
+   for(const ring of r.rings)poly(o,ring,true);for(const path of r.paths)poly(p,path.points,path.closed);
+   const pv=new Set(r.patchVertices);for(const tri of r.triangles)if(tri.some(i=>pv.has(i)))poly(j,tri.map(i=>r.points[i]),true);
+   for(const [fi,f] of r.frames.entries()){$('frame').add(new Option('領域'+(ri+1)+'・断面'+(fi+1),String(frames.length)));frames.push(f);}
+  }
+  overlay('outline',o);overlay('paths',p);overlay('patch',j);frameOverlay();
+  const count=g.getAttribute('position').count;
+  report={schema:'tokie-caption-debug/2',id:row.id,caption:row.caption,geometry:row.geometry,triangles:(g.index?.count||count)/3,vertexEntries:count,elapsedMs:Math.round(elapsed),outlineIoU:ud.outlineIoU,outlineSource:ud.outlineSource,regions:debug};
+  $('save').disabled=false;info.textContent=row.caption.text+' | '+report.triangles+' 三角形 / '+frames.length+' 断面 / '+report.elapsedMs+' ms\n'+debug.map((r,i)=>(i+1)+': '+(r.diagnostic?.reason||'不明')).join(' / ')+'\nドラッグ回転・右ドラッグ移動・ホイールズーム・WASD/QE（画面をクリック）';
+  if(!frames.length)info.textContent+='\n局所断面なし（フォールバック等）。';fit();visibility();
+ }
+ async function update(row){if(disposed)return;const key=row?JSON.stringify([row.id,row.captionKey,row.geometryKey]):null;if(key===currentKey)return;currentKey=key;const token=++requestId;if(!row){clear();info.textContent='再生位置に3D字幕を表示して選択してください。';render();return;}info.textContent='デバッグ用メッシュを生成中…';let next=null;try{
+  const c=document.createElement('canvas').getContext('2d');c.font=row.caption.font;c.textAlign='center';c.textBaseline='alphabetic';const layout=globalThis.TokieModelPreview.captionPlaneLayout(c.measureText(row.caption.text),row.caption.size,row.caption.lineHeight,4,true);if(!layout)throw Error('字幕寸法が不正');
+  const version=globalThis.TokieModelPreview.caption3DVersion();if(version==='v1')throw Error('V1は内部診断に未対応');
+  const start=performance.now();next=await globalThis.TokieCaption3DV2.load(T,row.caption,{...row.geometry,captureDebug:true,sweepBevel:version==='v5',centerlineBevel:version==='v5'||version==='v3'},layout,globalThis.Tokie3DText,row.pbr,true);
+  if(disposed||token!==requestId){next.dispose();return;}install(next,row,performance.now()-start);next=null;
+ }catch(e){if(next&&next!==loaded)next.dispose();if(!disposed&&token===requestId){clear();currentKey=null;info.textContent='デバッグ生成失敗: '+e.message;render();}}}
+ const accepted=new Set(['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','ShiftLeft','ShiftRight']);
+ function startKey(code){keys.add(code);if(!raf){last=performance.now();raf=requestAnimationFrame(move);}}
+ function releaseKeys(){keys.clear();if(raf)cancelAnimationFrame(raf);raf=0;}
+ stage.addEventListener('pointerdown',()=>stage.focus({preventScroll:true}));
+ stage.addEventListener('keydown',e=>{if(e.code==='Escape'){e.preventDefault();e.stopPropagation();onClose();return;}if(!accepted.has(e.code)||e.ctrlKey||e.metaKey||e.altKey)return;e.preventDefault();e.stopPropagation();startKey(e.code);});
+ stage.addEventListener('keyup',e=>{if(accepted.has(e.code)){e.preventDefault();e.stopPropagation();keys.delete(e.code);}});
+ stage.addEventListener('blur',releaseKeys);window.addEventListener('blur',releaseKeys);
+ for(const [code,label] of [['KeyW','前'],['KeyA','左'],['KeyS','後'],['KeyD','右'],['KeyQ','下'],['KeyE','上']]){const b=document.createElement('button');b.textContent=label;$('move').append(b);b.addEventListener('pointerdown',e=>{e.preventDefault();stage.focus({preventScroll:true});b.setPointerCapture(e.pointerId);startKey(code);});for(const ev of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(ev,()=>keys.delete(code));}
+ function move(now){raf=0;if(disposed||!keys.size)return;const dt=Math.min(.05,(now-last)/1000);last=now;const v=new T.Vector3(Number(keys.has('KeyD'))-Number(keys.has('KeyA')),Number(keys.has('KeyE'))-Number(keys.has('KeyQ')),Number(keys.has('KeyS'))-Number(keys.has('KeyW')));if(v.lengthSq()){v.normalize().applyQuaternion(camera.quaternion).multiplyScalar(span*dt*(keys.has('ShiftLeft')||keys.has('ShiftRight')?2:.6));camera.position.add(v);orbit.target.add(v);orbit.update();render();}raf=requestAnimationFrame(move);}
+ $('close').onclick=onClose;$('fit').onclick=()=>fit();$('front').onclick=()=>fit('front');$('back').onclick=()=>fit('back');$('side').onclick=()=>fit('side');$('frame').onchange=frameOverlay;
+ $('save').onclick=()=>{if(!report)return;const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='tokie-caption-debug.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
+ info.textContent='再生位置に3D字幕を表示して選択してください。';resize();return {update,dispose(){if(disposed)return;disposed=true;requestId++;releaseKeys();window.removeEventListener('blur',releaseKeys);observer.disconnect();orbit.dispose();clear();renderer.dispose();renderer.forceContextLoss();shadow.replaceChildren();}};
+}
