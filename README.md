@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.35.0 — Persistent Local Media Cache**
+**v0.36.0 — Three.js PBR 3D Subtitles**
 
 時間を描き、映像を創る。
 
@@ -106,6 +106,10 @@ Chromium画素とMP4出力の回帰テスト: Playwright、Chromium、FFmpeg、P
 ## v0.35.0: Persistent Local Media Cache
 
 .tkie saves stable references to images, videos, audio, PSDs, and GLB assets. Their file data stays in the local IndexedDB media cache and automatically reconnects when reopened in the same browser storage. Old projects can be relinked once to populate the cache. The .tkie file does not embed media; another browser, device, Web/EXE origin, or cleared site data still requires relinking. Fonts remain separate.
+
+## v0.36.0: Three.js PBR 3D Subtitles
+
+通常の字幕を日本語対応の押し出しメッシュに変換し、深さ・ベベルで角の丸み・XYZ変形を設定できます。MeshPhysicalMaterialのPBR値、正面/側面/ベベルの色、3D字幕用プリセット、複数縁取り、発光・影・表面装飾、タイムラインアニメーションに対応。`.tkie`、Undo/Redo、JSONプリセット入出力、Chromium書き出しと統合しました。HDRI環境反射、字幕内画像/動画クリップ、画面全体のBloom/DOF/モーションブラー、面ごとの異なるPBR値は未対応です。詳細は [docs/3d-pbr-text.md](docs/3d-pbr-text.md)。GitHub Pages/Web版のバージョン表示を更新。デスクトップ正式Releaseは別途作成します。
 
 ## v0.34.8: Camera Timeline Lanes
 
