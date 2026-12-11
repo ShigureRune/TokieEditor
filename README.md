@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.36.7 — Distance Field Caption Bevel**
+**v0.37.0 — Experimental Centerline Caption Bevel**
 
 時間を描き、映像を創る。
 
@@ -106,6 +106,12 @@ Chromium画素とMP4出力の回帰テスト: Playwright、Chromium、FFmpeg、P
 ## v0.35.0: Persistent Local Media Cache
 
 .tkie saves stable references to images, videos, audio, PSDs, and GLB assets. Their file data stays in the local IndexedDB media cache and automatically reconnects when reopened in the same browser storage. Old projects can be relinked once to populate the cache. The .tkie file does not embed media; another browser, device, Web/EXE origin, or cleared site data still requires relinking. Fonts remain separate.
+
+## v0.37.0: Experimental Centerline Caption Bevel
+
+- `?caption3dv3=1` で中心線・局所半径を利用する試作ベベルを選択。標準はV2のまま。フォントの取得と中心線解析を分離し、元輪郭は変更しない。
+- 距離変換・細線化・半径伝播を用いた近似局所幅と、既存の三角形メッシュ生成を組み合わせる。解析失敗時はV2に退避。
+- 対応フォント形式、保存形式は据え置き。
 
 ## v0.36.7: Distance Field Caption Bevel
 

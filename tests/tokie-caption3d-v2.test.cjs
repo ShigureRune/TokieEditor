@@ -228,3 +228,22 @@ test("distance bevel preserves holed concave geometry with a closed surface",asy
  const zs=p.filter((_,i)=>i%3===2);assert.equal(Math.max(...zs),8);assert.equal(Math.min(...zs),-8);
  assert.ok(Math.abs(d.area-808)<1e-7,d.area);assert.ok(p.every(Number.isFinite));
 });
+
+test("V3 centerline estimates independent radii for thick and thin connected strokes",()=>{
+ const analyze=require("../engine/tokie-caption3d-centerline.js").analyze;
+ const ring=[[0,0],[40,0],[40,16],[20,16],[20,9],[0,9]].map(([x,y])=>({x,y}));
+ const a=analyze([ring]);assert.ok(a);assert.ok(a.skeletonCount>0);
+ assert.ok(a.sample({x:32,y:8})>a.sample({x:8,y:4.5})+2);
+ assert.ok(a.minRadius>0);assert.ok(a.maxRadius>a.minRadius);
+});
+test("V3 produces a closed original-outline mesh with hole and local stroke radius",async()=>{
+ const T=await three(),region={outer:rect(0,0,30,20),holes:[rect(8,5,22,15)]};
+ const g=v2.solidGeometry(T,[region],16,{bevelEnabled:true,bevelSize:4,bevelThickness:2,bevelSegments:4,centerlineBevel:true});
+ try{
+  const d=g.userData.bevelDiagnostics[0];assert.ok(d.centerlineBevel,JSON.stringify(d));assert.ok(d.skeletonCount>0);
+  assert.equal(g.boundingBox.min.x,0);assert.equal(g.boundingBox.max.x,30);assert.equal(g.boundingBox.max.z,8);
+  const p=g.attributes.position,edges=new Map(),v=i=>[p.getX(i),p.getY(i),p.getZ(i)].join(",");
+  for(let i=0;i<p.count;i+=3)for(const [a,b] of [[i,i+1],[i+1,i+2],[i+2,i]]){const k=[v(a),v(b)].sort().join("|");edges.set(k,(edges.get(k)||0)+1);}
+  assert.ok([...edges.values()].every(n=>n===2));assert.ok([...g.attributes.normal.array].every(Number.isFinite));
+ }finally{g.dispose();}
+});

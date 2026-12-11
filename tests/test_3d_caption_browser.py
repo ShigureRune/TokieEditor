@@ -184,8 +184,16 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                                     glyphChecks.push({text,bevel,flat:glyph.model.geometry.userData.outlineIoU,diagnostics});
                                 }finally{glyph.dispose();}
                             }
+                            const v3Checks=[];
+                            for(const text of ['幕','h','8']){
+                                const glyph=await TokieModelPreview.loadCaption3D({...spec,text,size:64,font:'700 64px "Noto Sans CJK JP", sans-serif'},{...opts,centerlineBevel:true},p);
+                                try{
+                                    const d=glyph.model.geometry.userData;
+                                    v3Checks.push({text,iou:d.outlineIoU,used:d.bevelDiagnostics.some(r=>r.centerlineBevel),diagnostics:d.bevelDiagnostics});
+                                }finally{glyph.dispose();}
+                            }
                             const significant=report.filter(r=>r.area>=total*.05);
-                            return {version,holes,small,large,depth,sameGeometry,report,curtainReport,glyphChecks,coverage,significantMin:Math.min(...significant.map(r=>r.width)),japaneseBevel:Math.max(...report.map(r=>r.width)),japaneseDepth:Math.max(...report.map(r=>r.depth)),japaneseHasBevel:jp.model.geometry.groups.some(r=>r.materialIndex===2)};
+                            return {version,holes,small,large,depth,sameGeometry,report,curtainReport,glyphChecks,v3Checks,coverage,significantMin:Math.min(...significant.map(r=>r.width)),japaneseBevel:Math.max(...report.map(r=>r.width)),japaneseDepth:Math.max(...report.map(r=>r.depth)),japaneseHasBevel:jp.model.geometry.groups.some(r=>r.materialIndex===2)};
                         }finally{jp.dispose();}
                     }finally{loaded.dispose();renderer.dispose();}
                 }""")
@@ -201,6 +209,9 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 self.assertGreater(result["japaneseBevel"],.25,result)
                 self.assertGreaterEqual(result["coverage"],.85,result)
                 self.assertGreater(result["significantMin"],.25,result)
+                for glyph in result["v3Checks"]:
+                    self.assertGreaterEqual(glyph["iou"],.92,glyph)
+                    self.assertTrue(glyph["used"],glyph)
                 for glyph in result["glyphChecks"]:
                     self.assertGreaterEqual(glyph["bevel"],.92,glyph)
                     self.assertGreaterEqual(glyph["flat"],.92,glyph)
