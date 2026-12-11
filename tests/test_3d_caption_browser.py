@@ -197,7 +197,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                                 const glyph=await TokieModelPreview.loadCaption3D({...spec,text,size:64,font:'700 64px "Noto Sans CJK JP", sans-serif'},{...opts,sweepBevel:true,centerlineBevel:true},p);
                                 try{
                                     const d=glyph.model.geometry.userData;
-                                    v5Checks.push({text,version:d.caption3DVersion,iou:d.outlineIoU,worker:!!d.geometryWorker,regions:d.bevelDiagnostics.filter(r=>r.sweepBevel).length,quads:d.bevelDiagnostics.reduce((sum,r)=>sum+(r.quads||0),0)});
+                                    v5Checks.push({text,version:d.caption3DVersion,iou:d.outlineIoU,worker:!!d.geometryWorker,regions:d.bevelDiagnostics.filter(r=>r.sweepBevel).length,quads:d.bevelDiagnostics.reduce((sum,r)=>sum+(r.quads||0),0),localSections:d.bevelDiagnostics.reduce((sum,r)=>sum+(r.localSections||0),0),axisFallback:d.bevelDiagnostics.filter(r=>r.axisFallback).length});
                                 }finally{glyph.dispose();}
                             }
                             const significant=report.filter(r=>r.area>=total*.05);
@@ -225,7 +225,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 for glyph in result["v5Checks"]:
                     self.assertEqual(glyph["version"],5,glyph)
                     self.assertGreaterEqual(glyph["iou"],.92,glyph)
-                self.assertGreater(result["v5Checks"][0]["quads"],0,result["v5Checks"])
+                self.assertGreater(result["v5Checks"][0]["quads"]+result["v5Checks"][0]["localSections"],0,result["v5Checks"])
                 self.assertTrue(result["v5Checks"][0]["worker"],result["v5Checks"])
                 for glyph in result["glyphChecks"]:
                     self.assertGreaterEqual(glyph["bevel"],.92,glyph)

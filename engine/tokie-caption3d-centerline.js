@@ -3,7 +3,7 @@
  * an analysis grid. It never replaces the visible outline. */
 (function(root){
 "use strict";
-function analyze(rings){
+function analyze(rings,{branches=false}={}){
  const edges=rings.flatMap(r=>r.map((a,i)=>({a,b:r[(i+1)%r.length]})));
  if(!edges.length||edges.length>1200)return null;
  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
@@ -80,7 +80,39 @@ function analyze(rings){
   }
   return weight?sum/weight:0;
  }
- return {sample,skeletonCount,minRadius,maxRadius,scale,gridWidth:w,gridHeight:h};
+ // Trace each degree-two chain independently, including closed loops.
+ // Remove diagonal shortcuts when a cardinal connection already exists.
+ let paths=null;
+ if(branches){
+  const ids=Array.from(queue.subarray(0,skeletonCount)),adj=new Map();
+  for(const i of ids){
+   const near=[];
+   for(const o of offsets){
+    const j=i+o;if(!skeleton[j])continue;
+    if(Math.abs(o)!==1&&Math.abs(o)!==w){
+     const dx=o===-w+1||o===w+1?1:-1,dy=o<0?-w:w;
+     if(skeleton[i+dx]||skeleton[i+dy])continue;
+    }
+    near.push(j);
+   }
+   adj.set(i,near);
+  }
+  const visited=new Set(),edge=(i,j)=>i<j?i+":"+j:j+":"+i;
+  const trace=(i,j)=>{
+   const path=[i];let a=i,b=j;
+   while(!visited.has(edge(a,b))){
+    visited.add(edge(a,b));path.push(b);
+    if(b===i||adj.get(b).length!==2)break;
+    const c=adj.get(b).find(v=>v!==a);a=b;b=c;
+   }
+   return path;
+  };
+  const chains=[];
+  for(const i of ids)if(adj.get(i).length!==2)for(const j of adj.get(i))if(!visited.has(edge(i,j)))chains.push(trace(i,j));
+  for(const i of ids)for(const j of adj.get(i))if(!visited.has(edge(i,j)))chains.push(trace(i,j));
+  paths=chains.filter(p=>p.length>=2).map(p=>({closed:p[0]===p.at(-1),startJunction:adj.get(p[0]).length>2,endJunction:adj.get(p.at(-1)).length>2,points:p.map(i=>({x:x0+(i%w+.5)/scale,y:y0+(Math.floor(i/w)+.5)/scale,radius:Math.max(.5,dist[i]-.5)/scale}))}));
+ }
+ return {sample,skeletonCount,minRadius,maxRadius,scale,gridWidth:w,gridHeight:h,paths};
 }
 const api=Object.freeze({analyze});
 if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCaption3DCenterline=api;

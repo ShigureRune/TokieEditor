@@ -348,3 +348,29 @@ test("V5 uses joined octagonal prisms before generic sweep for exact T outlines"
   assert.equal(g.boundingBox.min.z,-10);assert.equal(g.boundingBox.max.z,10);assert.equal(next.boundingBox.max.z,12);
  }finally{g.dispose();next.dispose();}
 });
+
+test("V5.1 builds perpendicular local sections on independent horizontal and vertical branches",async()=>{
+ const T=await three(),analyze=require("../engine/tokie-caption3d-centerline.js").analyze,local=require("../engine/tokie-caption3d-local-sweep.js");
+ const outer=[[0,0],[40,0],[40,10],[25,10],[25,40],[15,40],[15,10],[0,10]].map(([x,y])=>new T.Vector2(x,y));
+ const a=analyze([outer],{branches:true});assert.ok(a.paths.length>=3);
+ const faces=T.ShapeUtils.triangulateShape(outer,[]),p=local.plan([outer],faces,a.paths,3,4,8000);assert.ok(p,"local plan");assert.ok(p.quads>0);
+ assert.ok(Math.abs(p.area-700)<1e-6);
+ assert.ok(p.localFrames.some(f=>Math.abs(f.tangent.x)>.95));assert.ok(p.localFrames.some(f=>Math.abs(f.tangent.y)>.95));
+ for(const f of p.localFrames){
+  const dx=f.end.x-f.start.x,dy=f.end.y-f.start.y;
+  assert.ok(Math.abs(dx*f.tangent.x+dy*f.tangent.y)<1e-7);
+ }
+});
+test("V5.1 diagonal stroke uses a local axis and produces a closed caption mesh",async()=>{
+ const T=await three(),angle=.6,c=Math.cos(angle),s=Math.sin(angle),outer=rect(0,0,40,10).map(p=>({x:p.x*c-p.y*s,y:p.x*s+p.y*c})),region={outer,holes:[]};
+ const cache=new Map(),o={bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:4,centerlineBevel:true,sweepBevel:true,analysisCache:cache};
+ const g=v2.solidGeometry(T,[region],20,o);
+ try{
+  const d=g.userData.bevelDiagnostics[0];assert.equal(d.reason,"local-tangent-sweep-v5",JSON.stringify(d));assert.ok(d.localSections>2);assert.ok(d.quads>0);
+  const plan=cache.get(region).sweep;
+  assert.ok(plan.localFrames.some(f=>Math.abs(f.tangent.x*c+f.tangent.y*s)>.98));
+  const p=g.attributes.position,edges=new Map(),key=i=>[p.getX(i),p.getY(i),p.getZ(i)].join(",");
+  for(let i=0;i<p.count;i+=3)for(const [a,b] of [[i,i+1],[i+1,i+2],[i+2,i]]){const k=[key(a),key(b)].sort().join("|");edges.set(k,(edges.get(k)||0)+1);}
+  assert.ok([...edges.values()].every(n=>n===2));assert.equal(g.boundingBox.max.z,10);
+ }finally{g.dispose();}
+});
