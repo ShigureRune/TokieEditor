@@ -46,7 +46,7 @@ test("3D material presets enable bevelled meshes and validate geometry controls"
  assert.equal(materials.commandValue("bevelSegments","5"),5);
  assert.equal(materials.commandValue("opacity","42"),42);
  const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8"),preview=fs.readFileSync(path.join(__dirname,"../engine/tokie-model-preview.js"),"utf8");
- assert.ok(html.includes('engine/tokie-3d-text.js?rev=0.36.1-pbrtext-uvfix1'));
+ assert.ok(html.includes('engine/tokie-3d-text.js?rev=0.36.1-pbrtext-inset1'));
  assert.ok(html.includes('kind:"caption3d"'));
  assert.ok(preview.includes('row.kind==="caption3d"?await loadCaption3D'));
  for(const marker of ["new T.ExtrudeGeometry","bevelSegments","caption3DGeometry","text3D&&!Object.keys(c.workspaceEffects||{}).length"])assert.ok(html.includes(marker)||preview.includes(marker),marker);
@@ -81,4 +81,25 @@ test("real Three.js extrusion creates rounded bevel geometry and separate materi
   assert.ok(beveled.boundingBox.max.z-beveled.boundingBox.min.z>=options.extrusionDepth);
   assert.equal(flat.index,null,"unbeveled text stays sharp and does not weld normals");
  }finally{beveled.dispose();flat.dispose();}
+});
+
+test("inset bevel preserves the original XY silhouette and protects thin glyphs",async()=>{
+ globalThis.Tokie3DText=text;
+ const preview=require("../engine/tokie-model-preview.js");
+ const THREE=await import(pathToFileURL(path.resolve(__dirname,"../engine/vendor/three-r170/build/three.module.min.js")).href);
+ const size=48,opts={extrusionDepth:16,bevelEnabled:true,bevelSize:3,bevelThickness:2,bevelSegments:4};
+ for(const inside of [(x,y)=>x>=4&&x<=40&&y>=4&&y<=40&&!(x>=12&&x<=32&&y>=12&&y<=32),(x,y)=>x>=4&&x<=40&&y>=4&&y<=40&&(x<=6||x>=38||y<=6||y>=38),(x,y)=>x>=4&&x<=40&&y>=4&&y<=40&&(x<=6||y<=6||y>=38||x>=38&&y>=24)]){
+  const loops=text.traceAlpha(mask(size,inside),size,size,{minArea:0});
+  const flat=preview.caption3DGeometry(THREE,loops,size,size,1,{}, {...opts,bevelEnabled:false});
+  const beveled=preview.caption3DGeometry(THREE,loops,size,size,1,{},opts);
+  try{
+   for(const axis of ["x","y"]){
+    assert.ok(Math.abs(flat.boundingBox.min[axis]-beveled.boundingBox.min[axis])<1e-4);
+    assert.ok(Math.abs(flat.boundingBox.max[axis]-beveled.boundingBox.max[axis])<1e-4);
+   }
+   assert.ok([...beveled.attributes.position.array].every(Number.isFinite));
+   assert.ok([...beveled.attributes.normal.array].every(Number.isFinite));
+   assert.ok(beveled.boundingBox.max.z>=opts.extrusionDepth/2);
+  }finally{flat.dispose();beveled.dispose();}
+ }
 });
