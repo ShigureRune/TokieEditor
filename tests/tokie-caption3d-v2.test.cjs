@@ -418,3 +418,29 @@ test("v0.37.2 section spacing changes frame density and invalidates the cached p
  const normal=v2.solidGeometry(T,[region],20,opts),debug=v2.solidGeometry(T,[region],20,{...opts,captureDebug:true});
  try{assert.equal(normal.userData.captionDebug,undefined);assert.equal(debug.userData.captionDebug.length,1);assert.ok(debug.userData.captionDebug[0].rings.length);assert.deepEqual(debug.attributes.position.array,normal.attributes.position.array);assert.deepEqual(debug.attributes.normal.array,normal.attributes.normal.array);assert.ok(debug.userData.captionDebug[0].diagnostic);assert.doesNotThrow(()=>JSON.stringify(debug.userData.captionDebug));}finally{normal.dispose();debug.dispose();}
 });
+
+test("flat cap optimizer improves a constrained skinny diagonal without adding triangles",()=>{
+ const p=[{x:0,y:0},{x:4,y:0},{x:4,y:1},{x:0,y:4}],seed=[[0,1,3],[1,2,3]],plan=v2.optimizeFlatCap([p],seed);
+ assert.equal(plan.optimized,true);
+ assert.equal(plan.faces.length,seed.length);
+ assert.ok(plan.after.minQuality>plan.before.minQuality);
+ assert.deepEqual(seed,[[0,1,3],[1,2,3]]);
+});
+test("flat cap removes redundant collinear points, preserves hole and closed extrusion",async()=>{
+ const T=await three(),outer=[[0,0],[5,0],[10,0],[20,0],[20,10],[20,20],[10,20],[0,20],[0,10]].map(([x,y])=>({x,y}));
+ const hole=[[4,4],[4,8],[4,12],[12,12],[12,4],[8,4]].map(([x,y])=>({x,y}));
+ const g=v2.solidGeometry(T,[{outer,holes:[hole]}],16,{bevelEnabled:false,captureDebug:true});
+ try{
+  const d=g.userData.bevelDiagnostics[0],p=g.attributes.position,n=g.attributes.normal,edges=new Map(),v=i=>[p.getX(i),p.getY(i),p.getZ(i)].join(",");
+  assert.equal(d.reason,"disabled");assert.ok(d.flatCap.collinearRemoved>=6);assert.equal(d.flatCap.optimized,true);
+  assert.equal(g.boundingBox.min.z,-8);assert.equal(g.boundingBox.max.z,8);assert.equal(g.groups[1].count,48);
+  assert.ok(d.flatCap.after.skinny<=d.flatCap.before.skinny);
+  let area=0;
+  for(let i=0;i<p.count;i+=3){
+   for(const [a,b] of [[i,i+1],[i+1,i+2],[i+2,i]]){const k=[v(a),v(b)].sort().join("|");edges.set(k,(edges.get(k)||0)+1);}
+   if(i<g.groups[0].count&&p.getZ(i)===8){area+=Math.abs((p.getX(i+1)-p.getX(i))*(p.getY(i+2)-p.getY(i))-(p.getY(i+1)-p.getY(i))*(p.getX(i+2)-p.getX(i)))/2;assert.equal(n.getZ(i),1);}
+  }
+  assert.equal(area,400-64);assert.ok([...edges.values()].every(x=>x===2));
+  assert.equal(g.userData.captionDebug[0].triangles.length,d.flatCap.after.triangles);
+ }finally{g.dispose();}
+});

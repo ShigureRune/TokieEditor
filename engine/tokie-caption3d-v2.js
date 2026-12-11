@@ -278,14 +278,14 @@ function smoothNormals(g,crease=50){
 // Refine only long shared edges. Each pass marks at most one edge per face;
 // both incident faces split together, preserving the closed mesh.
 // Improve only shared interior diagonals in a strictly convex quad.
-function improveTriangles(points,triangles){
+function improveTriangles(points,triangles,maxPasses=2){
  const key=(a,b)=>a<b?a+":"+b:b+":"+a;
  const quality=(a,b,c)=>{
   const p=points[a],q=points[b],r=points[c],area=cross(p,q,r);
   const len=(u,v)=>(u.x-v.x)**2+(u.y-v.y)**2;
   return area/(len(p,q)+len(q,r)+len(r,p)||1);
  };
- for(let pass=0;pass<2;pass++){
+ for(let pass=0;pass<maxPasses;pass++){
   const edges=new Map(),used=new Uint8Array(triangles.length),newEdges=new Set();
   for(let i=0;i<triangles.length;i++)for(let j=0;j<3;j++){
    const tri=triangles[i],a=tri[j],b=tri[(j+1)%3],c=tri[(j+2)%3],k=key(a,b);
@@ -304,6 +304,63 @@ function improveTriangles(points,triangles){
   if(!changed)break;
  }
  return triangles;
+}
+// Flat caps: remove only redundant collinear boundary samples and improve
+// unconstrained interior diagonals. Never move a corner or split a wall edge.
+function flatCollinearRings(rings){
+ return rings.map(original=>{
+  const ring=original.slice();
+  for(let pass=0;pass<4;pass++){
+   let changed=false;
+   for(let i=0;i<ring.length&&ring.length>3;i++){
+    const a=ring[(i+ring.length-1)%ring.length],b=ring[i],c=ring[(i+1)%ring.length];
+    const u=b.x-a.x,v=b.y-a.y,w=c.x-b.x,h=c.y-b.y;
+    const scale=Math.max(1,Math.hypot(u,v)*Math.hypot(w,h));
+    if(u*w+v*h<0||Math.abs(u*h-v*w)>1e-12*scale)continue;
+    ring.splice(i,1);i--;changed=true;
+   }
+   if(!changed)break;
+  }
+  const before=signedArea(original),after=signedArea(ring);
+  return before*after>0&&Math.abs(after-before)<=Math.max(1e-9,Math.abs(before)*1e-10)?ring:original;
+ });
+}
+function flatCapQuality(points,faces){
+ let worst=1,sum=0,skinny=0,longest=0;
+ for(const [i,j,k] of faces){
+  const a=points[i],b=points[j],c=points[k],ab=(a.x-b.x)**2+(a.y-b.y)**2,bc=(b.x-c.x)**2+(b.y-c.y)**2,ca=(c.x-a.x)**2+(c.y-a.y)**2;
+  const q=Math.min(1,2*Math.sqrt(3)*Math.abs(cross(a,b,c))/(ab+bc+ca||1));
+  worst=Math.min(worst,q);sum+=q;if(q<.1)skinny++;longest=Math.max(longest,ab,bc,ca);
+ }
+ return {triangles:faces.length,skinny,minQuality:faces.length?worst:0,meanQuality:faces.length?sum/faces.length:0,longestEdge:Math.sqrt(longest)};
+}
+function flatCapValid(rings,points,faces){
+ const key=(a,b)=>a<b?a+":"+b:b+":"+a,boundary=new Set(),edges=new Map();
+ let offset=0,area=0;
+ for(const ring of rings){for(let i=0;i<ring.length;i++)boundary.add(key(offset+i,offset+(i+1)%ring.length));offset+=ring.length;}
+ for(const [a,b,c] of faces){
+  if(a===b||b===c||c===a||!points[a]||!points[b]||!points[c])return false;
+  const q=cross(points[a],points[b],points[c]);if(q<=1e-12)return false;area+=q/2;
+  for(const [u,v] of [[a,b],[b,c],[c,a]]){
+   const k=key(u,v),e=edges.get(k);if(e){if(e.count!==1||e.u!==v||e.v!==u)return false;e.count++;}else edges.set(k,{u,v,count:1});
+  }
+ }
+ const expected=rings.reduce((s,r)=>s+signedArea(r),0);
+ if(Math.abs(area-expected)>Math.max(1e-6,expected*1e-5))return false;
+ for(const k of boundary)if(edges.get(k)?.count!==1)return false;
+ for(const [k,e] of edges)if(e.count!==(boundary.has(k)?1:2))return false;
+ return true;
+}
+function optimizeFlatCap(rings,seed){
+ const points=rings.flat(),faces=seed.map(([a,b,c])=>cross(points[a],points[b],points[c])<0?[a,c,b]:[a,b,c]);
+ const before=flatCapQuality(points,faces);
+ if(!flatCapValid(rings,points,faces))return {faces:seed,before,after:before,optimized:false,reason:"seed-boundary"};
+ // Work bound: fewer passes on complex captions; no added triangles.
+ const maxPasses=Math.max(2,Math.min(24,Math.floor(48000/Math.max(1,faces.length))));
+ const next=improveTriangles(points,faces.map(f=>f.slice()),maxPasses),after=flatCapQuality(points,next);
+ // Accept only when the global metrics are not worse; topology is rechecked.
+ if(after.skinny>before.skinny||after.minQuality+1e-10<before.minQuality||after.meanQuality+1e-10<before.meanQuality||!flatCapValid(rings,points,next))return {faces:seed,before,after:before,optimized:false,reason:"quality-or-boundary"};
+ return {faces:next,before,after,optimized:true,reason:"quality-flip"};
 }
 function refineCenterline(points,triangles,maxTriangles,target){
  const key=(a,b)=>a<b?a+":"+b:b+":"+a;
@@ -504,6 +561,8 @@ function solidGeometry(T,regions,depth,options={}){
  for(const region of regions){
   const outer=ringOf(region.outer,true),holes=(region.holes||[]).map(h=>ringOf(h,false)),original=[outer,...holes];
   let rings=cleanMicroEdges(original);
+  const flat=requested===0||requestedDepth===0,preFlatRings=rings;
+  if(flat)rings=flatCollinearRings(rings);
   function capFaces(candidate){
    const pts=candidate.flat(),area=candidate.reduce((sum,r)=>sum+signedArea(r),0);
    if(area<=0)return null;
@@ -514,6 +573,7 @@ function solidGeometry(T,regions,depth,options={}){
    return Math.abs(covered-area)<=Math.max(1e-6,area*1e-5)?faces:null;
   }
   let faces=capFaces(rings);
+  if(!faces&&flat){rings=preFlatRings;faces=capFaces(rings);}
   if(!faces&&rings!==original){rings=original;faces=capFaces(rings);}
   if(!faces)throw Error("3D字幕V2: 面の三角形分割に失敗");
   const originalFaces=faces;
@@ -675,6 +735,11 @@ function solidGeometry(T,regions,depth,options={}){
   report.push({width,depth:thickness,...(maxWidth>width+.001?{maxWidth}:{})});
   const vertices=rings.reduce((n,r)=>n+r.length,0),removed=original.reduce((n,r)=>n+r.length,0)-vertices;
   diagnostics.push({area:rings.reduce((n,r)=>n+signedArea(r),0),vertices,removed,...stats,edgeLimited,centerlineFailure,localEligible:vertices<=900,reason:requested===0||requestedDepth===0?"disabled":maxWidth===0?"no-safe-inset":edgeLimited?"edge-local":maxWidth<requested-.01?vertices>360?"vertex-limit":"boundary-limit":width<requested-.01?"local-limit":"full"});
+  if(flat){
+   const plan=optimizeFlatCap(inner,faces);faces=plan.faces;
+   const d=diagnostics.at(-1);d.flatCap={method:plan.reason,optimized:plan.optimized,collinearRemoved:Math.max(0,preFlatRings.reduce((s,r)=>s+r.length,0)-rings.reduce((s,r)=>s+r.length,0)),before:plan.before,after:plan.after};
+   if(debugRegion){debugRegion.points=inner.flat().map(({x,y})=>({x,y}));debugRegion.triangles=faces.map(f=>Array.from(f));}
+  }
   const capPoints=inner.flat(),capArea=inner.reduce((sum,r)=>sum+signedArea(r),0);
   let actual=0;
   for(const face of faces){
@@ -943,7 +1008,7 @@ function projectedAgreement(g,reference){
 async function initialGeometry(T,regions,options){
  if(typeof root.Worker!=="function"||typeof document==="undefined"||new URLSearchParams(root.location?.search||"").get("caption3dworker")==="0")return null;
  let worker;
- try{worker=new root.Worker(new URL("engine/tokie-caption3d-worker.js?rev=0.37.2",document.baseURI),{type:"module"});}catch{return null;}
+ try{worker=new root.Worker(new URL("engine/tokie-caption3d-worker.js?rev=0.37.2-flat-cap1",document.baseURI),{type:"module"});}catch{return null;}
  let timer;
  try{
   const result=await new Promise(resolve=>{
@@ -1017,6 +1082,6 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
   dispose(){analysisCache.clear();decorations?.dispose();model.geometry.dispose();surface.dispose();}
  };
 }
-const api=Object.freeze({solidGeometry,distanceBevel,improveTriangles,regionsFromMask,simplifyRasterRing,maskBits,maskAgreement,load,parseTrueType,flattenQuadraticRing,registerFont,unregisterFont,vectorRegions,smoothNormals,createMaterials,outlineBounds,assignUV});
+const api=Object.freeze({solidGeometry,distanceBevel,improveTriangles,optimizeFlatCap,flatCollinearRings,regionsFromMask,simplifyRasterRing,maskBits,maskAgreement,load,parseTrueType,flattenQuadraticRing,registerFont,unregisterFont,vectorRegions,smoothNormals,createMaterials,outlineBounds,assignUV});
 if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCaption3DV2=api;
 })(globalThis);

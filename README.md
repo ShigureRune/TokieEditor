@@ -107,6 +107,10 @@ Chromium画素とMP4出力の回帰テスト: Playwright、Chromium、FFmpeg、P
 
 .tkie saves stable references to images, videos, audio, PSDs, and GLB assets. Their file data stays in the local IndexedDB media cache and automatically reconnects when reopened in the same browser storage. Old projects can be relinked once to populate the cache. The .tkie file does not embed media; another browser, device, Web/EXE origin, or cleared site data still requires relinking. Fonts remain separate.
 
+## ベベルOFFの平面メッシュ改善
+- 表裏の直線上の冗長な境界点を除去し、境界を固定したまま内側の対角線を反復交換。三角形数は増やさず、面品質・境界整合・面積を検証して採用。ベベルONの経路は変更しない。
+- デバッグに形状エッジ（1度以上の稜線）と細長い三角形数の改善前後・削減頂点数を追加。平面上の正常な対角線はワイヤー表示では引き続き見える。
+
 ## 3D字幕デバッグプレビュー（試験版）
 - 本編プレビューで対象の3D字幕を選択し、上部の「デバッグ」を押す。通常プレビューへ戻るボタンまたは画面にフォーカスしてEscで終了。
 - ドラッグ回転、右ドラッグ平行移動、ホイール／ピンチでズーム。WASDで前後左右、QEで上下、Shiftで高速移動。タッチ移動ボタンも用意。
