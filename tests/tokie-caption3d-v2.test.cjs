@@ -146,3 +146,22 @@ test("V2 is the default; legacy requires explicit opt-out",()=>{
  for(const query of ["","?caption3dv2=1","?caption3dsolid=1","?caption3dv2=invalid","?offlineRender=1"])assert.equal(preview.caption3DVersion(query),"v2");
  assert.equal(preview.caption3DVersion("?caption3dv2=0"),"v1");
 });
+
+
+test("oversized bevel keeps independent Z depth and refines safe XY width",async()=>{
+ const T=await three(),region={outer:rect(-10,-10,10,10),holes:[]};
+ const g=v2.solidGeometry(T,[region],16,{bevelEnabled:true,bevelSize:32,bevelThickness:32,bevelSegments:12});
+ try{
+  const r=g.userData.bevelRegions[0];assert.ok(r.width>8&&r.width<10,r.width);assert.equal(r.depth,7.84);
+  assert.equal(g.boundingBox.max.z-g.boundingBox.min.z,16);assert.ok(g.groups.some(r=>r.materialIndex===2));
+  const p=g.attributes.position,edges=new Map(),vertex=i=>[p.getX(i),p.getY(i),p.getZ(i)].join(",");
+  for(let i=0;i<p.count;i+=3)for(const [a,b] of [[i,i+1],[i+1,i+2],[i+2,i]]){const k=[vertex(a),vertex(b)].sort().join("|");edges.set(k,(edges.get(k)||0)+1);}
+  assert.ok([...edges.values()].every(n=>n===2),"closed bevel mesh");
+ }finally{g.dispose();}
+});
+test("raster simplification removes staircase vertices without changing rectangle corners",()=>{
+ const points=[];for(let i=0;i<20;i++)points.push({x:i,y:i%2?.2:0});
+ points.push({x:20,y:0},{x:20,y:20},{x:0,y:20});
+ const simplified=v2.simplifyRasterRing(points);
+ assert.equal(simplified.length,4);assert.equal(Math.abs(contours.area(simplified)),400);
+});

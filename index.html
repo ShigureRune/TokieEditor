@@ -335,8 +335,8 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/renderer/scene.js?rev=0.36.1-caption3dv2-5"></script>
 <script src="engine/renderer/lighting.js?rev=shadow1"></script>
 <script src="engine/tokie-3d-text.js?rev=0.36.1-pbrtext-inset1"></script>
-<script src="engine/tokie-caption3d-v2.js?rev=7"></script>
-<script src="engine/tokie-model-preview.js?rev=0.36.1-caption3dv2-default1"></script>
+<script src="engine/tokie-caption3d-v2.js?rev=8-adaptive-bevel"></script>
+<script src="engine/tokie-model-preview.js?rev=0.36.1-adaptive-bevel1"></script>
 <script src="engine/tokie-modeling.js?rev=0.36.1-timeline-glb"></script>
 <script src="engine/tokie-camera.js?rev=0.36.1"></script>
 <script src="engine/tokie-lights.js"></script>
@@ -847,7 +847,7 @@ by("lightKeyAdd").onclick=()=>{const c=find();try{if(c?.kind!=="light"||by("ligh
 by("lightKeyDelete").onclick=()=>{const c=find();try{const k=c?.light?.keys?.[Number(by("lightKeyList").value)];if(!k)throw Error("キーを選択してください。");commitLight(c,TokieLights.removeKey(lightSettings(c),k.field,k.time),"光源キー削除");}catch(e){by("lightStatus").textContent=e.message;}};
 by("lightKeyLoad").onclick=()=>{const c=find();try{lightControls(TokieLights.sample(lightSettings(c),lightSourceTime(c)));}catch(e){by("lightStatus").textContent=e.message;}};
 const materialGroup=document.createElement("details");materialGroup.className="ipGroup";materialGroup.open=true;materialGroup.hidden=true;
-materialGroup.innerHTML='<summary>マテリアル設定</summary><div class="ipGrid"><label class="ipField ipWide">プリセット<select id="materialPreset"></select></label><div id="materialFields" class="ipGrid ipWide"></div><details id="materialTextGroup" class="ipWide"><summary>3D字幕の形状と光学設定</summary><p class="ipHint">字幕を押し出しメッシュへ変換します。ベベル幅・深さ・分割数で角の丸み、縁取りは4層まで設定できます。結晶模様は法線／粗さマップを生成し、グラデーション、内外の発光、内外の影、流れるハイライトを適用できます。</p><div id="materialTextFields" class="ipGrid"></div></details><div class="ipWide" style="display:flex;gap:6px;flex-wrap:wrap"><button id="materialPresetSave" type="button">自作プリセットに保存</button><button id="materialPresetExport" type="button">プリセットJSONを書き出す</button><button id="materialPresetImport" type="button">プリセットJSONを読み込む</button><input id="materialPresetFile" type="file" accept="application/json,.json" hidden></div><button id="materialApply" type="button" class="ipWide">材質を適用</button><button id="materialRemove" type="button" class="ipWide">材質を解除</button><div id="materialStatus" class="ipHint ipWide" role="status">字幕は押し出し3DメッシュとMeshPhysicalMaterialで描画します。HDRIアップロード、専用ブルーム、画像・動画の文字クリッピングは未対応です。</div></div>';lightGroup.after(materialGroup);
+materialGroup.innerHTML='<summary>マテリアル設定</summary><div class="ipGrid"><label class="ipField ipWide">プリセット<select id="materialPreset"></select></label><div id="materialFields" class="ipGrid ipWide"></div><details id="materialTextGroup" class="ipWide"><summary>3D字幕の形状と光学設定</summary><p class="ipHint">字幕を押し出しメッシュへ変換します。ベベル幅・深さ・分割数で角の丸み、縁取りは4層まで設定できます。結晶模様は法線／粗さマップを生成し、グラデーション、内外の発光、内外の影、流れるハイライトを適用できます。</p><div id="materialTextFields" class="ipGrid"></div><div id="materialBevelStatus" class="ipHint" role="status">面取り実測: 再生位置の3D字幕を表示すると確認できます。</div></details><div class="ipWide" style="display:flex;gap:6px;flex-wrap:wrap"><button id="materialPresetSave" type="button">自作プリセットに保存</button><button id="materialPresetExport" type="button">プリセットJSONを書き出す</button><button id="materialPresetImport" type="button">プリセットJSONを読み込む</button><input id="materialPresetFile" type="file" accept="application/json,.json" hidden></div><button id="materialApply" type="button" class="ipWide">材質を適用</button><button id="materialRemove" type="button" class="ipWide">材質を解除</button><div id="materialStatus" class="ipHint ipWide" role="status">字幕は押し出し3DメッシュとMeshPhysicalMaterialで描画します。HDRIアップロード、専用ブルーム、画像・動画の文字クリッピングは未対応です。</div></div>';lightGroup.after(materialGroup);
 const materialPresetStorageKey="tokie.materialPresets.v1";
 function readCustomMaterialPresets(){try{const value=JSON.parse(localStorage.getItem(materialPresetStorageKey)||"[]");if(!Array.isArray(value)||value.length>50)return [];const seen=new Set();return value.flatMap(row=>{if(!row||typeof row.name!=="string"||row.name.length>40||!row.name.trim()||/[\u0000-\u001f]/.test(row.name)||seen.has(row.name.trim()))return [];try{const name=row.name.trim();seen.add(name);return [{name,material:TokieMaterials.normalize(row.material)}];}catch{return [];}});}catch{return [];}}
 let customMaterialPresets=readCustomMaterialPresets();
@@ -872,7 +872,7 @@ function materialControls(p,c=find()){
   if(rule.kind==="boolean")input.checked=p[key];else input.value=String(p[key]);
   label.append(input);(rule.textOnly?textHost:host).append(label);
  }
- by("materialTextGroup").hidden=c?.kind!=="text";installInspectorSliders(host);installInspectorSliders(textHost);installInlineMotionButtons();refreshInlineMotion(find());
+ by("materialTextGroup").hidden=c?.kind!=="text";by("materialBevelStatus").textContent="面取り実測: 再生位置の3D字幕を表示すると確認できます。";installInspectorSliders(host);installInspectorSliders(textHost);installInlineMotionButtons();refreshInlineMotion(find());
 }
 function materialRefresh(c){
  materialGroup.hidden=!!ymDocument||!TokieMaterials.supported(c.kind)||c.ymType==="VoiceItem";
@@ -2081,6 +2081,10 @@ function showFrame(){
    if(caption3DV2Enabled()){
     el.dataset.caption3dState=rendered?"v2-mesh":"flat-fallback";
     if(find()?.id===c.id&&!materialGroup.hidden){
+     const p=materialRenderSettings(c),report=rendered?modelTimeline?.captionBevelReport(c.id):null;
+     const f=v=>Number(v.toFixed(3)).toString(),range=key=>{const values=report.map(r=>r[key]);const lo=Math.min(...values),hi=Math.max(...values);return f(lo)+(hi-lo>.0005?"〜"+f(hi):"");};
+     const zero=report?.filter(r=>r.width===0).length||0;
+     by("materialBevelStatus").textContent=!p.bevelEnabled||!p.bevelSize||!p.bevelThickness?"面取り: 無効（幅・深さの両方を0より大きく設定）":!report?.length?"面取り実測: 立体メッシュ未表示": "面取り実測: 幅 "+range("width")+"px / 深さ "+range("depth")+"px（設定 "+f(p.bevelSize)+" / "+f(p.bevelThickness)+"px）。"+(report.some(r=>r.width<p.bevelSize-.01)?"輪郭保護により幅を制限。":"")+(p.bevelThickness>p.extrusionDepth*.49?"押し出し厚により深さを制限。":"")+(zero?"面取り不可の領域 "+zero+"/"+report.length+"。":"");
      const q=props(c),font=fontState(q),reason=!window.TokieCaption3DV2?"V2エンジン読み込み失敗。再読み込みしてください。":q.wrap||q.underline||q.strike||q.letterSpacing!==0||/[\r\n\t]/.test(String(c.text))?"単行・折り返しなし・下線なし・取り消し線なし・文字間隔0にしてください。":Object.keys(c.workspaceEffects||{}).length?"字幕エフェクトは未対応。":document.fonts?.status==="loading"?"フォント読み込み中。":String(c.text).length>600?"字幕は600文字以内にしてください。":!String(c.text).trim()?"空の字幕です。":"メッシュ読み込み中、同時表示上限（4個）、または描画に失敗。";
      by("materialStatus").textContent=rendered?"V2: 立体メッシュ描画中（厚み "+materialRenderSettings(c).extrusionDepth+"px）。"+(new URLSearchParams(location.search).get("caption3dsolid")==="1"?"白・灰色の形状検証表示。":"PBR材質表示。")+(!font.good?" 代替フォント使用。":""):"V2: 現在は平面表示。"+reason;
     }

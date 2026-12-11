@@ -19,19 +19,6 @@ function insetRing(ring,width,T){
  });
 }
 const cross=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
-// Quadratic orientation along a linear offset, evaluated at endpoints and
-// its interior extremum: no cap triangle may invert or collapse at any layer.
-function triangleSafe(original,target,faces){
- for(const [i,j,k] of faces){
-  const a=cross(original[i],original[j],original[k]);
-  if(Math.abs(a)<1e-12)continue;
-  const b=cross(target[i],target[j],target[k])/a;
-  const mid=cross({x:(original[i].x+target[i].x)/2,y:(original[i].y+target[i].y)/2},{x:(original[j].x+target[j].x)/2,y:(original[j].y+target[j].y)/2},{x:(original[k].x+target[k].x)/2,y:(original[k].y+target[k].y)/2})/a;
-  const q=2*(b+1-2*mid),l=b-1-q,at=q>0?Math.max(0,Math.min(1,-l/(2*q))):0;
-  if(!Number.isFinite(b)||!Number.isFinite(mid)||Math.min(1,b,1+l*at+q*at*at)<.04)return false;
- }
- return true;
-}
 // Check that non-neighbour boundary edges cannot cross during the offset.
 // Use swept AABBs, then exact candidate times (orientation roots) and the
 // intervals between them. Bound the work for pathological long captions.
@@ -41,6 +28,10 @@ function boundariesSafe(original,target){
   const a=original[r],b=target[r];
   for(let i=0;i<a.length;i++){
    const j=(i+1)%a.length,p=[a[i],a[j],b[i],b[j]];
+   // An adjacent edge must not collapse during the sweep either.
+   const x=a[j].x-a[i].x,y=a[j].y-a[i].y,dx=b[j].x-b[i].x-x,dy=b[j].y-b[i].y-y;
+   const motion=dx*dx+dy*dy,t=motion?Math.max(0,Math.min(1,-(x*dx+y*dy)/motion)):0;
+   if(Math.hypot(x+t*dx,y+t*dy)<1e-8)return false;
    edges.push({r,i,j,a:a[i],b:a[j],c:b[i],d:b[j],minX:Math.min(...p.map(v=>v.x)),maxX:Math.max(...p.map(v=>v.x)),minY:Math.min(...p.map(v=>v.y)),maxY:Math.max(...p.map(v=>v.y))});
   }
  }
@@ -190,22 +181,40 @@ function solidGeometry(T,regions,depth,options={}){
   }
  }
  for(const region of regions){
-  const outer=ringOf(region.outer,true),holes=(region.holes||[]).map(h=>ringOf(h,false)),rings=[outer,...holes],points=rings.flat();
-  const faces=T.ShapeUtils.triangulateShape(outer,holes);
-  const expected=rings.reduce((sum,r)=>sum+signedArea(r),0);if(expected<=0)throw Error("3D字幕V2: 穴の面積が不正です");
+  const outer=ringOf(region.outer,true),holes=(region.holes||[]).map(h=>ringOf(h,false)),rings=[outer,...holes];
+  function capFaces(candidate){
+   const pts=candidate.flat(),area=candidate.reduce((sum,r)=>sum+signedArea(r),0);
+   if(area<=0)return null;
+   // Only the final cap is triangulated. The original cap diagonals need
+   // not survive the offset: all intermediate rings use boundary correspondence.
+   const faces=T.ShapeUtils.triangulateShape(candidate[0],candidate.slice(1));
+   const covered=faces.reduce((sum,[a,b,c])=>sum+Math.abs(cross(pts[a],pts[b],pts[c]))/2,0);
+   return Math.abs(covered-area)<=Math.max(1e-6,area*1e-5)?faces:null;
+  }
+  let faces=capFaces(rings);
+  if(!faces)throw Error("3D字幕V2: 面の三角形分割に失敗");
   let width=0,thickness=0,inner=rings;
   if(requested>0&&requestedDepth>0){
-   for(let w=requested,attempt=0;attempt<8&&w>=.01;attempt++,w/=2){
+   function fit(w){
     const candidate=rings.map(r=>insetRing(r,w,T));
-    if(!candidate.every((r,i)=>signedArea(r)*signedArea(rings[i])>0))continue;
-    const candidatePoints=candidate.flat(),area=candidate.reduce((sum,r)=>sum+signedArea(r),0);
-    // Earcut may omit collinear boundary points. Reject any offset for which
-    // the original triangulation no longer covers the inset cap exactly.
-    const covered=faces.reduce((sum,[a,b,c])=>sum+Math.abs(cross(candidatePoints[a],candidatePoints[b],candidatePoints[c]))/2,0);
-    if(area<=0||Math.abs(covered-area)>Math.max(1e-6,area*1e-5))continue;
-    if(!triangleSafe(points,candidatePoints,faces)||!boundariesSafe(rings,candidate))continue;
-    width=w;thickness=requestedDepth*w/requested;inner=candidate;break;
+    if(!candidate.every((r,i)=>signedArea(r)*signedArea(rings[i])>0))return null;
+    if(!boundariesSafe(rings,candidate))return null;
+    const faces=capFaces(candidate);
+    return faces?{rings:candidate,faces}:null;
    }
+   let upper=requested,lower=0,best=null;
+   for(let w=requested,attempt=0;attempt<13&&w>=.01;attempt++,w/=2){
+    const candidate=fit(w);
+    if(candidate){lower=w;best=candidate;break;}
+    upper=w;
+   }
+   if(best&&lower<upper){
+    for(let step=0;step<6&&upper-lower>.01;step++){
+     const mid=(upper+lower)/2,candidate=fit(mid);
+     if(candidate){lower=mid;best=candidate;}else upper=mid;
+    }
+   }
+   if(best){width=lower;thickness=requestedDepth;inner=best.rings;faces=best.faces;}
   }
   report.push({width,depth:thickness});
   const capPoints=inner.flat(),capArea=inner.reduce((sum,r)=>sum+signedArea(r),0);
@@ -239,6 +248,35 @@ function solidGeometry(T,regions,depth,options={}){
  g.computeVertexNormals();if(bevels.length)smoothNormals(g);g.computeBoundingBox();g.computeBoundingSphere();
  g.userData.caption3DVersion=2;g.userData.extrusionDepth=depth;g.userData.bevelRegions=report;
  return g;
+}
+// Bounded RDP simplification in mask pixels. Keep a stable source outline
+// independent of the bevel sliders, and retain original topology and area.
+function simplifyRasterRing(points,tolerance=.75){
+ if(points.length<5)return points;
+ let split=1,max=0,work=0;
+ const a=points[0];for(let i=1;i<points.length;i++){const d=(points[i].x-a.x)**2+(points[i].y-a.y)**2;if(d>max){max=d;split=i;}}
+ if(!max)return points;
+ const closed=[...points,a],keep=new Set([0,split,points.length]),stack=[[0,split],[split,points.length]],tol2=tolerance*tolerance;
+ while(stack.length){
+  const [l,r]=stack.pop(),a=closed[l],b=closed[r],dx=b.x-a.x,dy=b.y-a.y,len=dx*dx+dy*dy;
+  let far=-1,error=tol2;
+  for(let i=l+1;i<r;i++){
+   if(++work>250000)return points;
+   const p=closed[i],t=len?Math.max(0,Math.min(1,((p.x-a.x)*dx+(p.y-a.y)*dy)/len)):0,d=(p.x-a.x-t*dx)**2+(p.y-a.y-t*dy)**2;
+   if(d>error){error=d;far=i;}
+  }
+  if(far>=0){keep.add(far);stack.push([l,far],[far,r]);}
+ }
+ const result=points.filter((_,i)=>keep.has(i));
+ const before=signedArea(points),after=signedArea(result);
+ return result.length>=3&&before*after>0&&Math.abs(after-before)<=Math.abs(before)*.03?result:points;
+}
+function simplifyRasterLoops(contours,loops){
+ const clean=loops.map(loop=>{const points=simplifyRasterRing(loop.points);return {...loop,points,area:signedArea(points)};});
+ const signature=rows=>rows.slice().sort((a,b)=>a.index-b.index).map(r=>[r.index,r.parent?.index??-1,r.depth]);
+ if(JSON.stringify(signature(contours.nestLoops(clean)))!==JSON.stringify(signature(contours.nestLoops(loops))))return loops;
+ const rings=clean.map(r=>r.points);
+ return boundariesSafe(rings,rings)?clean:loops;
 }
 function regionsFromMask(contours,loops,width,height,scale,offsetX=0,offsetY=0){
  if(!Number.isFinite(scale)||scale<=0)throw Error("3D字幕V2: 不正な輪郭スケール");
@@ -419,13 +457,13 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
   // self-intersections after simplification. Retry at half-integer thresholds
   // and finally a binary mask with essentially unsimplified boundary geometry.
   const pixels=ctx.getImageData(0,0,canvas.width,canvas.height).data;
-  const raster=(threshold,tolerance,binary=false)=>{
+  const raster=(threshold,tolerance,binary=false,simplify=false)=>{
    let data=pixels;
    if(binary){data=new Uint8Array(canvas.width*canvas.height);for(let i=0;i<data.length;i++)data[i]=pixels[i*4+3]>=threshold?255:0;threshold=127.5;}
    const loops=contours.traceAlpha(data,canvas.width,canvas.height,{threshold,tolerance,minArea:.5});
-   return regionsFromMask(contours,loops,canvas.width,canvas.height,s,offsetX,offsetY);
+   return regionsFromMask(contours,simplify?simplifyRasterLoops(contours,loops):loops,canvas.width,canvas.height,s,offsetX,offsetY);
   };
-  const candidates=[["truetype",()=>vectorRegions(T,spec,layout,contours,offsetX,offsetY)],["canvas",()=>raster(96.5,.25)],["canvas",()=>raster(127.5,.05)],["canvas-binary",()=>raster(128,.001,true)],["canvas-binary",()=>raster(96,.001,true)]];
+  const candidates=[["truetype",()=>vectorRegions(T,spec,layout,contours,offsetX,offsetY)],["canvas-simplified",()=>raster(96.5,.25,false,true)],["canvas",()=>raster(96.5,.25)],["canvas-simplified",()=>raster(127.5,.05,false,true)],["canvas",()=>raster(127.5,.05)],["canvas-binary",()=>raster(128,.001,true,true)],["canvas-binary",()=>raster(128,.001,true)],["canvas-binary",()=>raster(96,.001,true)]];
   for(const [kind,extract] of candidates){
    try{const candidate=extract();if(!candidate?.length)continue;regions=candidate;source=kind;geometry=make(options);break;}catch(error){lastError=error;}
   }
@@ -439,6 +477,6 @@ async function load(T,spec,options,layout,contours,pbr={},debug=false,patternFac
   dispose(){decorations?.dispose();model.geometry.dispose();surface.dispose();}
  };
 }
-const api=Object.freeze({solidGeometry,regionsFromMask,load,parseTrueType,flattenQuadraticRing,registerFont,unregisterFont,vectorRegions,smoothNormals,createMaterials,outlineBounds,assignUV});
+const api=Object.freeze({solidGeometry,regionsFromMask,simplifyRasterRing,load,parseTrueType,flattenQuadraticRing,registerFont,unregisterFont,vectorRegions,smoothNormals,createMaterials,outlineBounds,assignUV});
 if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCaption3DV2=api;
 })(globalThis);

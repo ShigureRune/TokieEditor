@@ -164,7 +164,13 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                         loaded.updateGeometry({...opts,extrusionDepth:100});
                         const large=measure(),geometry=loaded.model.geometry;
                         loaded.updatePBR(TokieMaterials.preset('silver'));
-                        return {version,holes,small,large,depth:geometry.boundingBox.max.z-geometry.boundingBox.min.z,sameGeometry:geometry===loaded.model.geometry};
+                        const sameGeometry=geometry===loaded.model.geometry,depth=geometry.boundingBox.max.z-geometry.boundingBox.min.z;
+                        const jp=await TokieModelPreview.loadCaption3D({...spec,text:'字幕',size:128,font:'700 128px "Noto Sans CJK JP", sans-serif'},{...opts,bevelEnabled:false},p);
+                        try{
+                            jp.updateGeometry({...opts,bevelSize:32,bevelThickness:32,bevelSegments:12});
+                            const report=jp.model.geometry.userData.bevelRegions;
+                            return {version,holes,small,large,depth,sameGeometry,japaneseBevel:Math.max(...report.map(r=>r.width)),japaneseDepth:Math.max(...report.map(r=>r.depth)),japaneseHasBevel:jp.model.geometry.groups.some(r=>r.materialIndex===2)};
+                        }finally{jp.dispose();}
                     }finally{loaded.dispose();renderer.dispose();}
                 }""")
                 self.assertEqual(result["version"],2,result)
@@ -175,6 +181,9 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 self.assertLess(result["large"],105,result)
                 self.assertEqual(result["depth"],100,result)
                 self.assertTrue(result["sameGeometry"],result)
+                self.assertTrue(result["japaneseHasBevel"],result)
+                self.assertGreater(result["japaneseBevel"],.25,result)
+                self.assertAlmostEqual(result["japaneseDepth"],7.84)
             finally:chromium.close()
 
     def test_v2_timeline_rotation_depth_and_camera(self):
