@@ -43,7 +43,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 errors=[]
                 page.on("pageerror",lambda error:errors.append(str(error)))
                 page.route("**/*",route_static)
-                page.goto(prefixes[0],wait_until="load")
+                page.goto(prefixes[0]+"?caption3dv2=0",wait_until="load")
                 page.wait_for_function("typeof TokieModelPreview !== 'undefined' && typeof Tokie3DText !== 'undefined'")
                 result=page.evaluate("""async () => {
                     await document.fonts.ready;
@@ -174,6 +174,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 self.assertGreater(result["large"],95,result)
                 self.assertLess(result["large"],105,result)
                 self.assertEqual(result["depth"],100,result)
+                self.assertEqual(result["version"],2,result)
                 self.assertTrue(result["sameGeometry"],result)
             finally:chromium.close()
 
@@ -259,7 +260,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
                 page.on("console",lambda m:errors.append(m.text) if m.type=="error" and ("Shader Error" in m.text or "THREE.WebGLProgram" in m.text) else None)
                 page.route("**/*",route_static)
-                page.goto(prefix+"?caption3dv2=1",wait_until="load")
+                page.goto(prefix,wait_until="load")
                 page.wait_for_function("typeof TokieCaption3DV2 !== 'undefined' && typeof TokieModelPreview !== 'undefined'")
                 result=page.evaluate("""async () => {
                     await document.fonts.ready;
@@ -284,7 +285,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                         loaded.updatePBR(TokieMaterials.preset('glass3d'));const glass=read();
                         const transmission=loaded.model.material[0].transmission;
                         loaded.updatePBR(TokieMaterials.preset('neon'));const neon=read();
-                        return {gold,silver,glass,neon,transmission,sameGeometry:loaded.model.geometry===geometry,depth:geometry.boundingBox.max.z-geometry.boundingBox.min.z};
+                        return {version:geometry.userData.caption3DVersion,gold,silver,glass,neon,transmission,sameGeometry:loaded.model.geometry===geometry,depth:geometry.boundingBox.max.z-geometry.boundingBox.min.z};
                     }finally{loaded.dispose();renderer.dispose();}
                 }""")
                 self.assertFalse(errors,errors)
