@@ -57,3 +57,19 @@ test("editor defaults the public site to web export and preserves local API",()=
  assert.ok(h.includes('URL.createObjectURL(blob)'));
  assert.ok(h.includes('/api/render/capabilities'));
 });
+
+test("capture reports preparation and cropping phases without hiding the original error",async()=>{
+ const f=fixture(),phases=[];
+ await web.open({element:"preview",fps:30,audio:true,prepare:f.prepare,env:f.env,onPhase:p=>phases.push(p)});
+ assert.deepEqual(phases,["permission","prepare","crop","ready"]);
+ const b=fixture({cropFails:true});
+ await assert.rejects(web.open({element:"preview",fps:30,audio:true,prepare:b.prepare,env:b.env}),/プレビュー領域の取得.*wrong tab/);
+ assert.equal(b.stats().stops,b.stream.getTracks().length);
+});
+test("browser export tolerates viewport resize and preserves stop reason",()=>{
+ const h=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ assert.ok(h.includes('window.addEventListener("resize",resizeCapture)'));
+ assert.ok(!h.includes('window.addEventListener("resize",cancel)'));
+ assert.ok(h.includes('if(!checkbox.checked||webExportCapturing)return'));
+ assert.ok(h.includes('書き出し停止 ["+phase+"]'));
+});
