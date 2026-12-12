@@ -40,7 +40,9 @@ PBR第1段階：新規平行投影プロジェクトで画像・動画・単行�
 
 開発中の小規模更新はmain・Web版へ随時反映し、デスクトップ版の公開Releaseは複数の変更をまとめて作成します。PRのCI検証は維持します。タグはまとめて公開する時点で作成します。
 
-GitHub Actions の「Build desktop app」を手動実行するか、`v*` タグを push すると、Windows 用 `TokieEditor.exe` と Linux 用 `TokieEditor` を別々にビルドします。成果物は Actions の実行ページからダウンロードできます。Linux 版は実行権限を付けて起動してください。初回起動時にローカル編集画面をブラウザで開きます。終了するときは実行ウィンドウを閉じます。
+GitHub Actions の「Build desktop app」を手動実行するか、`v*` タグを push すると、Windows 用 `TokieEditor.exe` と Linux 用 `TokieEditor` を別々にビルドします。成果物は Actions の実行ページからダウンロードできます。Linux 版は実行権限を付けて起動してください。Windows版は標準で WebView2 の専用ウィンドウを開きます（ブラウザのタブ・アドレスバーなし）。WebView2 Runtime が必要です。ウィンドウを閉じると内蔵のローカルサーバーも終了します。既存のブラウザ方式に戻す場合は `TokieEditor.exe --browser`、サーバーのみの場合は `--no-browser` を指定してください。Linux版は従来通りブラウザで開きます。
+
+Windows専用ウィンドウのWebデータは `%LOCALAPPDATA%\\TokieEditor\\WebView2` に保存し、再起動後も同じプロファイルを使用します。従来ブラウザのIndexedDBとは別のため、既存プロジェクトを開いた際は素材の再リンクが必要な場合があります。移行試験中は元のブラウザデータを保持してください。ログは `%LOCALAPPDATA%\\TokieEditor\\desktop.log` に出力します。ソース実行では `python scripts/speech_bridge.py --desktop` で専用ウィンドウを選択できます。Windows実機でのWebGL、素材入出力、音声、動画書き出し、更新時の再起動は要検証です。
 
 この実行ファイルはエディタとローカル接続プログラムをまとめたものです。VOICEVOX Engine、AquesTalkPlayer、AquesTalk SDK は同梱していません。ローカル版の音声設定から公式VOICEVOX CPU版を確認・ダウンロード・導入し、起動できます。初回は約2GBのダウンロードと10GB以上の空き容量が必要です。外部インストール済みのVOICEVOX Engineも従来通り利用できます。Windows で AquesTalkPlayer を使う場合は、インストールした `AquesTalkPlayer.exe` を引数で指定して起動します。
 
