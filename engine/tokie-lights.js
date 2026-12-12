@@ -13,13 +13,14 @@ const emitter={
  emitterSize:num("発光サイズ",24,1,1000),
  emitterStrength:num("発光強度 %",100,0,100)
 };
+const flare={flareStrength:num("光条の強度 %",35,0,100),flareLength:num("光条の長さ %",75,0,300),haloSize:num("ハローの大きさ %",65,0,300),haloStrength:num("ハローの強度 %",70,0,100)};
 const fields=Object.freeze({
- point:Object.freeze({...pos,...range,...emitter}),
- spot:Object.freeze({...pos,z:num("Z",0,-4000,4000),...rot,...range,...emitter,angle:num("照射角度",45,1,179),softness:num("境界のぼかし",20,0,100)}),
+ point:Object.freeze({...pos,...range,...emitter,...flare}),
+ spot:Object.freeze({...pos,z:num("Z",0,-4000,4000),...rot,...range,...emitter,...flare,angle:num("照射角度",45,1,179),softness:num("境界のぼかし",20,0,100)}),
  directional:Object.freeze({...rot}),
- area:Object.freeze({...pos,...rot,...range,...emitter,width:num("幅",320,1,10000),height:num("高さ",180,1,10000)}),
+ area:Object.freeze({...pos,...rot,...range,...emitter,...flare,width:num("幅",320,1,10000),height:num("高さ",180,1,10000)}),
  ambient:Object.freeze({}),
- mirrorBall:Object.freeze({...pos,...rot,...range,...emitter,dotCount:num("光点数",64,1,512),dotSize:num("光点サイズ",12,1,200),spinSpeed:num("回転速度（度/秒）",30,-360,360),colorMode:choice("色モード","single",["single","multi","rainbow"]),colorSpeed:num("色変化速度",1,0,20,.1)})
+ mirrorBall:Object.freeze({...pos,...rot,...range,...emitter,emitterSize:num("球体の直径",96,1,1000),dotCount:num("光点数",64,1,512),dotSize:num("光点サイズ",12,1,200),spinSpeed:num("回転速度（度/秒）",30,-360,360),colorMode:choice("色モード","single",["single","multi","rainbow"]),colorSpeed:num("色変化速度",1,0,20,.1)})
 });
 const shadowFields=Object.freeze({shadows:Object.freeze({label:"落ち影を有効化",value:false,kind:"boolean"}),shadowStrength:num("影の濃さ %",65,0,100),shadowSoftness:num("影のぼかし px",16,0,100),shadowDistance:num("影の距離 px",30,0,200)});
 function schema(type){

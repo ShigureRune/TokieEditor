@@ -83,6 +83,37 @@
     }, dispose() {geometry.dispose(); material.dispose();}};
   }
 
+  function mirrorBall(THREE) {
+    const width=256,height=128,data=new Uint8Array(width*height*4);
+    for(let y=0;y<height;y++)for(let x=0;x<width;x++){
+      const i=(y*width+x)*4;
+      data.set(TokieLightRender.mirrorTileColor((x+.5)/width,1-(y+.5)/height),i);
+      data[i+3]=255;
+    }
+    const texture=new THREE.DataTexture(data,width,height);
+    texture.colorSpace=THREE.SRGBColorSpace;
+    texture.magFilter=THREE.NearestFilter;texture.minFilter=THREE.LinearFilter;
+    texture.needsUpdate=true;
+    const geometry=new THREE.SphereGeometry(.5,48,32);
+    const material=new THREE.MeshBasicMaterial({map:texture,toneMapped:false});
+    // View-space shading gives the silver mosaic a spherical silhouette, not a flat luminous disk.
+    material.onBeforeCompile=shader=>{
+      shader.vertexShader="varying vec3 tokieBallNormal;\n"+shader.vertexShader.replace("#include <project_vertex>","tokieBallNormal=normalize(normalMatrix*normal);\n#include <project_vertex>");
+      shader.fragmentShader="varying vec3 tokieBallNormal;\n"+shader.fragmentShader.replace("#include <color_fragment>","#include <color_fragment>\n diffuseColor.rgb *= 0.40+0.60*max(0.0,dot(normalize(tokieBallNormal),normalize(vec3(-1.0,1.0,1.0))));");
+    };
+    material.customProgramCacheKey=()=>"tokie-mosaic-sphere";
+    const mesh=new THREE.Mesh(geometry,material);mesh.visible=false;
+    return {mesh,update(e){
+      mesh.visible=!!e?.visible&&e.opacity>0;
+      if(!mesh.visible)return;
+      mesh.scale.setScalar(e.size);
+      mesh.rotation.y=e.spin||0;
+      material.opacity=Math.min(1,e.opacity*2.2);
+      const transparent=material.opacity<.999;
+      if(material.transparent!==transparent){material.transparent=transparent;material.needsUpdate=true;}
+    },dispose(){geometry.dispose();material.dispose();texture.dispose();}};
+  }
+
   function emitter(THREE) {
     const haloTexture = emitterTexture(THREE, false), coreTexture = emitterTexture(THREE, true);
     const flareMap = starburstTexture(THREE);
@@ -104,24 +135,27 @@
     halo.renderOrder = 3;
     core.renderOrder = 4;
     const beam = spotBeam(THREE);
-    model.add(beam.mesh, flare, halo, core);
-    return {T: THREE, model, halo, core, flare, beam, emitter: true, dispose() {
+    const ball = mirrorBall(THREE);
+    model.add(beam.mesh, flare, halo, core, ball.mesh);
+    return {T: THREE, model, halo, core, flare, beam, ball, emitter: true, dispose() {
       haloMaterial.dispose(); coreMaterial.dispose(); flareMaterial.dispose();
-      haloTexture.dispose(); coreTexture.dispose(); flareMap.dispose(); beam.dispose();
+      haloTexture.dispose(); coreTexture.dispose(); flareMap.dispose(); beam.dispose(); ball.dispose();
     }};
   }
 
   // Neutral base plus colored exposure in linear RGB, except for scoped spotlights.
   // Illumination cannot alter alpha or light a pure black channel.
-  function attachPlaneExposure(THREE, material) {
+  function attachPlaneExposure(THREE, material, mirrorSurface = false) {
     const capacity = 16;
     const count = {value: 0}, spotlightOnlyExposure = {value: false};
     const sources = Array.from({length: capacity}, () => new THREE.Vector4());
     const colors = Array.from({length: capacity}, () => new THREE.Color());
     const directions = Array.from({length: capacity}, () => new THREE.Vector4());
     const shapes = Array.from({length: capacity}, () => new THREE.Vector4());
-    material.customProgramCacheKey = () => "tokie-plane-exposure-spot-r170";
-    material.onBeforeCompile = shader => {
+    const originalCompile=material.onBeforeCompile, originalKey=material.customProgramCacheKey();
+    material.customProgramCacheKey = () => originalKey+(mirrorSurface?"-tokie-mirror-surface-r170":"-tokie-plane-exposure-mirror-r170");
+    material.onBeforeCompile = (shader, renderer) => {
+      originalCompile.call(material,shader,renderer);
       shader.uniforms.tokieLightCount = count;
       shader.uniforms.tokieSpotlightOnlyExposure = spotlightOnlyExposure;
       shader.uniforms.tokieLightSources = {value: sources};
@@ -142,8 +176,8 @@
         uniform vec3 tokieLightColors[${capacity}];
         uniform vec4 tokieLightDirections[${capacity}];
         uniform vec4 tokieLightShapes[${capacity}];
-      ` + shader.fragmentShader.replace("#include <color_fragment>", `
-        #include <color_fragment>
+      ` + shader.fragmentShader.replace(mirrorSurface?"#include <opaque_fragment>":"#include <color_fragment>", `
+        ${mirrorSurface?"":"#include <color_fragment>"}
         vec3 remaining = vec3(1.0);
         for (int i = 0; i < ${capacity}; ++i) {
           if (i >= tokieLightCount) break;
@@ -169,7 +203,9 @@
           } else if (shape.x == 2.0) {
             gain *= abs(dot(tokieWorldNormal, direction.xyz));
           } else if (shape.x == 4.0) {
+            if (source.w <= 0.0 || radialDistance > source.w || abs(delta.z) >= source.w) continue;
             float planeRadius = sqrt(max(0.0, source.w * source.w - delta.z * delta.z));
+            float depthGain = pow(max(0.0, 1.0 - delta.z * delta.z / (source.w * source.w)), max(0.1, direction.w) * 0.5);
             float rotation = atan(direction.y, direction.x);
             vec3 coverage = vec3(0.0);
             int totalDots = max(1, int(shape.z));
@@ -178,11 +214,17 @@
               if (dotIndex >= dots) break;
               int dotNumber = dotIndex * totalDots / dots;
               float q = (float(dotNumber) + 0.5) / float(totalDots);
-              float angle = float(dotNumber) * 2.39996323 + rotation;
+              float angle = rotation - float(dotNumber) * 2.39996323;
               vec2 center = vec2(cos(angle), sin(angle)) * planeRadius * sqrt(q);
               float hit = max(0.0, 1.0 - length(delta.xy - center) / max(0.001, shape.y));
-              float dotGain = gain * hit * pow(1.0 - q, max(0.1, direction.w) * 0.5);
-              coverage = 1.0 - (1.0 - coverage) * (1.0 - tokieLightColors[i] * dotGain);
+              float dotGain = depthGain * hit * pow(1.0 - q, max(0.1, direction.w) * 0.5);
+              vec3 tint = vec3(1.0);
+              if (shape.w > 0.5) {
+                float hue = fract((float(dotNumber)*137.508 + (shape.w > 1.5 ? direction.z : 0.0))/360.0);
+                vec3 srgb = clamp(abs(fract(hue + vec3(0.0, 2.0/3.0, 1.0/3.0))*6.0-3.0)-1.0,0.0,1.0);
+                tint = mix(srgb/12.92,pow((srgb+0.055)/1.055,vec3(2.4)),step(vec3(0.04045),srgb));
+              }
+              coverage = 1.0 - (1.0 - coverage) * (1.0 - tokieLightColors[i] * tint * dotGain);
             }
             remaining *= 1.0 - coverage;
             continue;
@@ -191,10 +233,12 @@
         }
         // Scoped spotlights illuminate only where light reaches the surface.
         // Without a spotlight, keep the established neutral editing baseline.
-        diffuseColor.rgb *= tokieSpotlightOnlyExposure ? 2.0 * (1.0 - remaining) : 2.0 - remaining;
+        ${mirrorSurface?"outgoingLight += diffuseColor.rgb * (1.0 - remaining);\n#include <opaque_fragment>":"diffuseColor.rgb *= tokieSpotlightOnlyExposure ? 2.0 * (1.0 - remaining) : 2.0 - remaining;"}
       `);
     };
+    material.needsUpdate=true;
     return rows => {
+      if(mirrorSurface)rows=rows.filter(row=>row.shape[0]===4);
       count.value = Math.min(rows.length, capacity);
       spotlightOnlyExposure.value = rows.slice(0, capacity).some(row => row.shape[0] === 1 && row.gain > 0);
       for (let i = 0; i < count.value; i++) {
@@ -202,7 +246,7 @@
         sources[i].set(x, y, z, range);
         colors[i].set(color).multiplyScalar(gain);
         directions[i].set(...direction, falloff);
-        shapes[i].set(...shape, 0);
+        shapes[i].set(shape[0],shape[1],shape[2],rows[i].mirrorColorMode||0);
       }
     };
   }

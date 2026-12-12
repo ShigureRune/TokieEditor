@@ -670,19 +670,21 @@ function timelineRenderer({host,onChange,onError}){
     pivot.position.set(...v.position);pivot.rotation.set(...v.rotation,"ZYX");pivot.scale.setScalar(v.scale);
     if(n.loaded.emitter){
      const e=row.emitter,sourceOpacity=e.opacity||0;
-     const beam=e.beam||{},sourceVisible=!!e.visible&&beam.cameraFacing!==false;
-     n.loaded.halo.scale.setScalar(e.size*6);
+     const beam=e.beam||{},sourceVisible=!!e.visible&&!e.mirrorBall&&beam.cameraFacing!==false;
+     n.loaded.ball.update(e.mirrorBall?e:null);
+     const haloSize=(e.haloSize??65)/100,haloStrength=(e.haloStrength??70)/100,flareLength=(e.flareLength??75)/100,flareStrength=(e.flareStrength??35)/100;
+     n.loaded.halo.scale.setScalar(e.size*6*haloSize);
      n.loaded.core.scale.setScalar(e.size*1.35);
-     n.loaded.flare.scale.setScalar(e.size*6.5);
-     n.loaded.halo.visible=sourceVisible;
+     n.loaded.flare.scale.setScalar(e.size*6.5*flareLength);
+     n.loaded.halo.visible=sourceVisible&&haloSize>0&&haloStrength>0;
      n.loaded.core.visible=sourceVisible;
-     n.loaded.flare.visible=sourceVisible;
+     n.loaded.flare.visible=sourceVisible&&flareLength>0&&flareStrength>0;
      n.loaded.halo.material.color.set(e.color);
-     n.loaded.halo.material.opacity=Math.min(1,sourceOpacity*1.8);
+     n.loaded.halo.material.opacity=Math.min(1,sourceOpacity*1.8)*haloStrength;
      n.loaded.core.material.color.set(0xffffff);
      n.loaded.core.material.opacity=Math.min(1,sourceOpacity*2.2);
      n.loaded.flare.material.color.set(e.color);
-     n.loaded.flare.material.opacity=Math.min(1,sourceOpacity*1.25);
+     n.loaded.flare.material.opacity=Math.min(1,sourceOpacity*1.25)*flareStrength;
      n.loaded.beam.update(beam.range||0,beam.angle||1,e.color,beam.opacity||0);
     }
     if(n.imagePlane){const [w,h]=n.loaded.projectSized?n.loaded.imageSize:imagePlaneSize(...n.loaded.imageSize,width,height);n.imagePlane.scale.set(w,h,1);}
@@ -696,6 +698,22 @@ function timelineRenderer({host,onChange,onError}){
      }else{
       mesh.material=n.baseMaterial;
       n.loaded.setExposure(row.exposure||[]);
+     }
+    }
+    // Project mirror-ball dots onto actual surfaces rather than treating a whole
+    // 3D object as a single ambient-light sample. Keep existing material hooks.
+    const mirrorRows=row.pbr?.receiveLight===false?[]:(row.exposure||[]).filter(e=>e.shape[0]===4);
+    if(!n.loaded.emitter&&(!n.imagePlane||row.pbr)){
+     if(mirrorRows.length||n.mirrorUpdates){
+      n.mirrorUpdates??=new Map();
+      n.loaded.model.traverse(mesh=>{
+       if(!mesh.isMesh||mesh.userData.captionDecoration)return;
+       for(const material of Array.isArray(mesh.material)?mesh.material:[mesh.material]){
+        if(!material||!(material.isMeshStandardMaterial||material.isMeshBasicMaterial||material.isMeshPhongMaterial||material.isMeshLambertMaterial))continue;
+        if(!n.mirrorUpdates.has(material)&&mirrorRows.length)n.mirrorUpdates.set(material,root.TokieRendererLighting.attachPlaneExposure(n.loaded.T,material,true));
+       }
+      });
+      for(const update of n.mirrorUpdates.values())update(mirrorRows);
      }
     }
     if(n.loaded.videoTexture)n.loaded.videoTexture.needsUpdate=true;
