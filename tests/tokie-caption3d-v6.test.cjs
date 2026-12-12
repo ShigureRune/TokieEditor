@@ -304,3 +304,15 @@ test("V6 uses exact requested width or flat fallback without shrinking",async()=
   }
  }
 });
+
+// A triangulator may omit a nearly straight boundary point after Float32
+// inset rounding. The cap must still share that exact vertex with the wall.
+test("V6 cap retry restores near-collinear boundary vertices without moving them",()=>{
+ const ring=[{x:100,y:100},{x:110,y:100.00001525878906},{x:120,y:100},{x:120,y:120},{x:100,y:120}];
+ const T={Vector2:class{constructor(x,y){this.x=x;this.y=y;}},ShapeUtils:{triangulateShape(outer){return outer.length===5?[[0,2,3],[0,3,4]]:[[0,1,2],[0,2,3]];}}};
+ const data=v6.capFaces(T,[ring]);assert.deepEqual(data.points.slice(0,5),ring);
+ const edges=new Map();for(const f of data.faces)for(let i=0;i<3;i++){const key=[f[i],f[(i+1)%3]].sort((a,b)=>a-b).join(":");edges.set(key,(edges.get(key)||0)+1);}
+ for(let i=0;i<5;i++)assert.equal(edges.get([i,(i+1)%5].sort((a,b)=>a-b).join(":")),1);
+ assert.equal(edges.get("0:2"),undefined);
+ const invalid=ring.map(p=>({...p}));invalid[1].y=102;assert.throws(()=>v6.capFaces(T,[invalid]),/unmatched cap edge/);
+});
