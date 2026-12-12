@@ -10,10 +10,10 @@ test("V6 foundation is explicitly selected without changing legacy defaults",()=
  assert.equal(preview.caption3DVersion("?caption3dv3=0"),"v2");
  assert.equal(preview.caption3DVersion("?caption3dv2=0"),"v1");
 });
-test("V6 implements flat extrusion, but not bevels",async()=>{
+test("V6 implements flat extrusion and straight inset bevels",async()=>{
  assert.equal(v6.describe().implemented,true);
- assert.equal(v6.describe().stage,"flat-extrusion");
- assert.equal(v6.describe().bevelImplemented,false);
+ assert.equal(v6.describe().stage,"inset-bevel");
+ assert.equal(v6.describe().bevelImplemented,true);
  assert.equal(await v6.load({text:""},{},{}),null);
 });
 test("V6 preview dispatch never enters V2-V5 or the legacy rendering path",async()=>{
@@ -160,7 +160,7 @@ test("V6 independent studio materials restore light response and unlit debug col
  const T=await three(),a=v6.createMaterials(T,{color:"#ffeeaa",metallic:80,opacity:70}),b=v6.createMaterials(T,{}),d=v6.createMaterials(T,{},true);
  const env=a.materials[0].envMap;let disposed=0;env.addEventListener("dispose",()=>disposed++);
  try{
-  assert.equal(a.materials.length,2);assert.ok(a.materials.every(m=>m.isMeshPhysicalMaterial&&m.envMap===env));
+  assert.equal(a.materials.length,3);assert.ok(a.materials.every(m=>m.isMeshPhysicalMaterial&&m.envMap===env));
   assert.equal(b.materials[0].envMap,env);assert.equal(a.materials[0].metalness,.8);assert.equal(a.materials[0].opacity,.7);
   a.setTimelineLighting(true);assert.equal(a.materials[0].envMapIntensity,.35);
   a.setTimelineLighting(false);assert.equal(a.materials[0].envMapIntensity,1.35);
@@ -168,4 +168,96 @@ test("V6 independent studio materials restore light response and unlit debug col
   assert.ok(d.materials.every(m=>m.isMeshBasicMaterial));d.update({color:"#000000"});assert.equal(d.materials[0].color.getHex(),0xffffff);
   a.dispose();assert.equal(disposed,0);b.dispose();assert.equal(disposed,1);
  }finally{a.dispose();b.dispose();d.dispose();}
+});
+
+test("V6 separates disconnected solids without splitting holes or moving points",async()=>{
+ const T=await three(),doc=v6.makeOutline([rectangle(0,0,20,20),rectangle(4,4,16,16),rectangle(7,7,10,10),rectangle(30,0,40,3),rectangle(30,6,40,9)]);
+ const parts=v6.splitRegions(doc);
+ assert.equal(parts.length,4);assert.equal(parts.filter(p=>p.holeCount===1).length,1);
+ assert.equal(parts.reduce((n,p)=>n+p.pointCount,0),doc.pointCount);
+ assert.ok(parts.every(p=>p.regions.length===1&&p.bounds===doc.bounds));
+ const g=v6.flatGeometry(T,doc,16);
+ try{
+  const ranges=g.userData.v6.regions;assert.equal(ranges.length,4);
+  assert.equal(g.groups.length,2);assert.equal(g.userData.v6.bevelApplied,false);
+  const index=g.index.array;
+  for(const r of ranges){
+   const local=v6.flatGeometry(T,parts[r.id],16);
+   try{
+    assert.equal(local.attributes.position.count,r.vertexCount);
+    for(const attr of ["position","normal","uv"]){
+     const a=g.attributes[attr],b=local.attributes[attr],offset=r.vertexStart*a.itemSize;
+     assert.deepEqual(a.array.slice(offset,offset+b.array.length),b.array);
+    }
+    for(const [start,count,group] of [[r.capStart,r.capCount,0],[r.sideStart,r.sideCount,1]]){
+     const actual=Array.from(index.slice(start,start+count));
+     assert.ok(actual.every(i=>i>=r.vertexStart&&i<r.vertexStart+r.vertexCount));
+     const lg=local.groups[group];
+     assert.deepEqual(actual.map(i=>i-r.vertexStart),Array.from(local.index.array.slice(lg.start,lg.start+lg.count)));
+    }
+   }finally{local.dispose();}
+  }
+  assert.equal(ranges.reduce((n,r)=>n+r.vertexCount,0),g.attributes.position.count);
+  assert.equal(ranges.reduce((n,r)=>n+r.capCount+r.sideCount,0),index.length);
+ }finally{g.dispose();}
+});
+
+test("V6 fixed component pivots preserve center offsets under independent scaling and shared movement",async()=>{
+ const T=await three(),doc=v6.makeOutline([rectangle(-8,1,8,5),rectangle(-12,-9,12,-3),rectangle(20,-7,36,9),rectangle(24,-4,32,6)]);
+ const parts=v6.splitRegions(doc),translation={x:123,y:-45},overall={x:12,y:0};
+ assert.equal(parts.length,3);
+ assert.deepEqual(parts[0].captionCenter,overall);
+ const ordered=parts.slice().sort((a,b)=>a.center.x-b.center.x||a.center.y-b.center.y);
+ assert.deepEqual(ordered.map(p=>p.center),[{x:0,y:-6},{x:0,y:3},{x:28,y:1}]);
+ const centers=ordered.map((p,i)=>v6.transformRegionPoint(p,p.center,[.2,.5,.8][i],translation));
+ for(let i=0;i<ordered.length;i++){
+  const p=ordered[i],scale=[.2,.5,.8][i];
+  assert.deepEqual(p.centerOffset,{x:p.center.x-overall.x,y:p.center.y-overall.y});
+  assert.deepEqual(centers[i],{x:p.center.x+translation.x,y:p.center.y+translation.y});
+  for(const ring of [p.regions[0].outer,...p.regions[0].holes])for(const q of ring.points){
+   const moved=v6.transformRegionPoint(p,q,scale,translation);
+   assert.ok(Math.abs(moved.x-centers[i].x-(q.x-p.center.x)*scale)<1e-10);
+   assert.ok(Math.abs(moved.y-centers[i].y-(q.y-p.center.y)*scale)<1e-10);
+  }
+  for(let j=0;j<i;j++){
+   assert.equal(centers[i].x-centers[j].x,p.center.x-ordered[j].center.x);
+   assert.equal(centers[i].y-centers[j].y,p.center.y-ordered[j].center.y);
+  }
+ }
+ const a=v6.flatGeometry(T,doc,16),b=v6.flatGeometry(T,doc,32);
+ try{
+  assert.deepEqual(a.userData.v6.captionCenter,overall);
+  assert.deepEqual(a.userData.v6.regions.map(r=>[r.center,r.centerOffset]),b.userData.v6.regions.map(r=>[r.center,r.centerOffset]));
+  assert.deepEqual(a.userData.v6.regions.map(r=>r.center),parts.map(p=>p.center));
+ }finally{a.dispose();b.dispose();}
+ assert.throws(()=>v6.transformRegionPoint(parts[0],{x:0,y:0},0),/transform/);
+});
+
+test("V6 reverse clipping shrinks outer cap and expands holes, retaining corresponding vertices",async()=>{
+ const T=await three(),doc=v6.makeOutline([rectangle(0,0,20,20),rectangle(5,5,15,15),rectangle(30,0,34,3)]);
+ const before=JSON.stringify(doc),flat=v6.flatGeometry(T,doc,16),g=v6.flatGeometry(T,doc,16,{bevelEnabled:true,bevelSize:2,bevelThickness:3,bevelSegments:8});
+ try{
+  assert.equal(JSON.stringify(doc),before);assert.equal(g.groups.length,3);assert.equal(g.userData.v6.bevelApplied,true);
+  const [a,b]=g.userData.v6.regions;assert.equal(a.clip.width,2);assert.ok(b.clip.width>0&&b.clip.width<2);
+  assert.equal(a.clip.cap[0].length,4);assert.equal(a.clip.cap[1].length,4);
+  assert.deepEqual(a.clip.cap[0][0],{x:2,y:2});
+  const hole=a.clip.cap[1];assert.equal(Math.min(...hole.map(p=>p.x)),3);assert.equal(Math.max(...hole.map(p=>p.x)),17);
+  assert.deepEqual(g.boundingBox.min.toArray(),flat.boundingBox.min.toArray());assert.deepEqual(g.boundingBox.max.toArray(),flat.boundingBox.max.toArray());
+  const {position:p,normal:n}=g.attributes,idx=g.index.array,edge=new Map();
+  const pt=i=>[p.getX(i),p.getY(i),p.getZ(i)];
+  for(let i=0;i<idx.length;i+=3){
+   const a=pt(idx[i]),b=pt(idx[i+1]),c=pt(idx[i+2]),u=b.map((x,k)=>x-a[k]),v=c.map((x,k)=>x-a[k]),cross=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+   assert.ok(cross[0]*n.getX(idx[i])+cross[1]*n.getY(idx[i])+cross[2]*n.getZ(idx[i])>0);
+   for(const [s,t] of [[a,b],[b,c],[c,a]]){const k=[s.join(","),t.join(",")].sort().join("|");edge.set(k,(edge.get(k)||0)+1);}
+  }
+  assert.ok([...edge.values()].every(n=>n===2));
+  for(const r of g.userData.v6.regions)for(let j=r.sideStart;j<r.sideStart+r.sideCount;j+=6){const [a,b,c,d,e,f]=Array.from(idx.slice(j,j+6),pt);assert.deepEqual(a.slice(0,2),f.slice(0,2));assert.deepEqual(b.slice(0,2),c.slice(0,2));}
+  const off=v6.flatGeometry(T,doc,16,{bevelEnabled:false,bevelSize:2,bevelThickness:3});try{assert.deepEqual(off.index.array,flat.index.array);assert.deepEqual(off.attributes.position.array,flat.attributes.position.array);}finally{off.dispose();}
+ }finally{flat.dispose();g.dispose();}
+});
+test("V6 clipped concave cap retains original point order and rejects collapse",()=>{
+ const ring=[{x:0,y:0},{x:4,y:0},{x:4,y:6},{x:12,y:6},{x:12,y:10},{x:0,y:10}];
+ const [cap]=v6.clippedCap([ring],1);
+ assert.deepEqual(cap,[{x:1,y:1},{x:3,y:1},{x:3,y:7},{x:11,y:7},{x:11,y:9},{x:1,y:9}]);
+ assert.throws(()=>v6.clippedCap([ring],3));
 });
