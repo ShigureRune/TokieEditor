@@ -24,7 +24,7 @@ function bitrate(width,height,fps,quality){
  if(!factor||![width,height,fps].every(v=>Number.isFinite(v)&&v>0))throw Error("画質設定が不正です。");
  return Math.round(Math.max(500000,Math.min(40000000,width*height*fps*factor)));
 }
-function abortError(signal){return signal?.reason instanceof Error?signal.reason:Error("中断しました。");}
+function abortError(signal){return signal?.reason instanceof Error&&signal.reason.name!=="AbortError"?signal.reason:Error("中断しました。");}
 async function withTimeout(work,signal,message,ms=15000){
  let timer,abort;
  try{
