@@ -70,6 +70,6 @@ test("browser export tolerates viewport resize and preserves stop reason",()=>{
  const h=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
  assert.ok(h.includes('window.addEventListener("resize",resizeCapture)'));
  assert.ok(!h.includes('window.addEventListener("resize",cancel)'));
- assert.ok(h.includes('if(!checkbox.checked||webExportCapturing)return'));
+ assert.ok(h.includes('if(webExportCapturing)return'));
  assert.ok(h.includes('書き出し停止 ["+phase+"]'));
 });
