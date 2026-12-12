@@ -151,6 +151,9 @@ function commandValue(field,raw){
  if(rule.kind==="select"&&typeof raw!=="string")throw Error("選択肢を文字列で指定してください。");
  return normalize({[field]:value})[field];
 }
-return Object.freeze({supported,names,schema,normalize,preset,commandMaterial,appearance,reflection,commandValue});
+// V6 has one straight bevel and no section-spacing control. Preserve the
+// legacy fields in schema/JSON for existing presets and comparison engines.
+function shapeControlVisible(key,version="v6"){return version!=="v6"||!["bevelSegments","sectionSpacing"].includes(key);}
+return Object.freeze({supported,names,schema,normalize,preset,commandMaterial,appearance,reflection,commandValue,shapeControlVisible});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMaterials;
