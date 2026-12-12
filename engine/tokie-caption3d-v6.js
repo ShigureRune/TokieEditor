@@ -551,6 +551,62 @@ function clippedBands(T,rings,width,collisionCheck){
  }
  return {cap,data:capFaces(T,cap),bands,tolerance,removed:rings.reduce((n,r,i)=>n+r.length-simple[i].length,0)};
 }
+
+// A polygon erosion may split caps or merge holes. Keep the exact shoulder
+// and triangulate the planar difference between original and eroded solids.
+function topologyBevel(T,rings,width){
+ const C=root.ClipperLib||(typeof module==="object"&&module.exports?require("./vendor/clipper-v6.js"):null);
+ const P=root.poly2tri||(typeof module==="object"&&module.exports?require("./vendor/poly2tri-v6.js"):null);
+ if(!C||!P)throw Error("topology bevel dependencies unavailable");
+ const scale=1048576,encode=r=>r.map(p=>({X:Math.round(p.x*scale),Y:Math.round(p.y*scale)}));
+ const offset=new C.ClipperOffset(8,.01*scale),paths=new C.Paths();
+ offset.AddPaths(rings.map(encode),C.JoinType.jtMiter,C.EndType.etClosedPolygon);
+ offset.Execute(paths,-width*scale);
+ const same=(a,b)=>a.x===b.x&&a.y===b.y;
+ const cap=paths.map(r=>{
+  const out=[];for(const p of r){const q={x:Math.fround(p.X/scale),y:Math.fround(p.Y/scale)};if(!out.length||!same(out.at(-1),q))out.push(q);}
+  if(out.length>1&&same(out[0],out.at(-1)))out.pop();
+  return out;
+ }).filter(r=>r.length>=3&&Math.abs(area(r))>1e-8);
+ if(!cap.length)throw Error("topology cap entirely collapsed");
+ if(cap.length+rings.length>MAX_LOOPS||cap.reduce((n,r)=>n+r.length,0)>12000)throw Error("topology cap limit");
+ // Validate actual output boundaries; independent of the optional swept gate.
+ if(!nonIntersecting([...rings,...cap]))throw Error("topology boundaries intersect or exceed validation budget");
+ const inside=p=>contains(rings[0],p)&&!rings.slice(1).some(h=>contains(h,p));
+ if(cap.some(r=>!inside(r[0])))throw Error("topology cap outside solid");
+ const capDoc=makeOutline(cap),bandDoc=makeOutline([...rings,...cap]),capPoints=new Set(cap.flat());
+ const groupRings=r=>[r.outer.points,...r.holes.map(h=>h.points)];
+ const filled=doc=>doc.regions.reduce((n,r)=>n+groupRings(r).reduce((v,p)=>v+area(p),0),0);
+ const originalArea=rings.reduce((n,p)=>n+area(p),0),capArea=filled(capDoc),bandArea=filled(bandDoc);
+ if(!(capArea>0&&bandArea>0)||Math.abs(originalArea-capArea-bandArea)>Math.max(1e-7,originalArea*1e-6))throw Error("topology difference area mismatch");
+ function constrained(rs){
+  const points=rs.flat(),next=[],coords=[],key=(a,b)=>a<b?a+":"+b:b+":"+a;
+  let base=0;for(const ring of rs){
+   coords.push(ring.map((p,i)=>{const q=new P.Point(p.x,p.y);q.tokieIndex=base+i;next[base+i]=base+(i+1)%ring.length;return q;}));base+=ring.length;
+  }
+  const ctx=new P.SweepContext(coords[0],{cloneArrays:true});ctx.addHoles(coords.slice(1));ctx.triangulate();
+  let sum=0;const counts=new Map();
+  const faces=ctx.getTriangles().map(tri=>{
+   const f=tri.getPoints().map(p=>p.tokieIndex);
+   if(f.some(i=>!Number.isInteger(i)||i<0||i>=points.length))throw Error("invalid topology index");
+   const [a,b,c]=f.map(i=>points[i]),s=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+   if(!Number.isFinite(s)||!s)throw Error("degenerate topology triangle");
+   if(s<0)[f[1],f[2]]=[f[2],f[1]];
+   sum+=Math.abs(s)/2;
+   for(let i=0;i<3;i++){const k=key(f[i],f[(i+1)%3]);counts.set(k,(counts.get(k)||0)+1);}
+   return f;
+  });
+  const expected=rs.reduce((n,p)=>n+area(p),0),boundary=new Set(next.map((j,i)=>key(i,j)));
+  if(!faces.length||Math.abs(sum-expected)>Math.max(1e-7,expected*1e-5))throw Error("topology triangle area mismatch");
+  if([...boundary].some(k=>counts.get(k)!==1)||[...counts].some(([k,n])=>n!==(boundary.has(k)?1:2)))throw Error("open topology triangulation");
+  return {points,faces,centroids:[]};
+ }
+ const data={points:[],faces:[]};
+ for(const region of capDoc.regions){const d=constrained(groupRings(region)),base=data.points.length;data.points.push(...d.points);for(const f of d.faces)data.faces.push(f.map(i=>i+base));}
+ const bands=bandDoc.regions.map(region=>{const d=constrained(groupRings(region));return {...d,levels:d.points.map(p=>capPoints.has(p)?1:0)};});
+ return {cap,data,bands,capRegions:capDoc.regions.length,mode:"topology-band",removed:0,tolerance:0};
+}
+
 function bevelSettings(options={}){
  const width=Number(options.bevelSize??0),thickness=Number(options.bevelThickness??0);
  return {width:options.bevelEnabled&&Number.isFinite(width)&&width>0?width:0,thickness:Number.isFinite(thickness)&&thickness>0?thickness:0,collisionCheck:options.collisionCheck!==false};
@@ -560,13 +616,15 @@ function beveledPart(T,part,depth,settings){
  if(!requested||!thickness)return packFlatRegions(T,part,depth);
  const region=part.regions[0],rings=[region.outer,...region.holes].map(r=>r.points.map(p=>({x:Math.fround(p.x),y:Math.fround(p.y)})));
  const z=Math.fround(depth/2);let reason="inset unavailable";
- // Try the requested bevel width exactly once per component.
+ // Try two geometry algorithms at the same requested width per component.
  // Keep same-width cap cleanup; never retry with a narrower width.
  if(rings.reduce((n,r)=>n+r.length,0)<=12000&&z>0&&Number.isFinite(z)){
   const width=requested;
+  for(const mode of ["existing","topology"]){
    try{
     let cap,data,bands=null,cleanup=null;
-    try{cap=clippedCap(rings,width,collisionCheck);data=capFaces(T,cap);}
+    if(mode==="topology"){cleanup=topologyBevel(T,rings,width);({cap,data,bands}=cleanup);}
+    else try{cap=clippedCap(rings,width,collisionCheck);data=capFaces(T,cap);}
     catch(directError){try{cleanup=clippedBands(T,rings,width,collisionCheck);({cap,data,bands}=cleanup);}catch(cleanupError){throw Error('direct: '+String(directError.message||directError)+'; '+String(cleanupError.message||cleanupError));}}
     const shoulder=Math.fround(z-Math.min(depth*.49,thickness));
     if(!(shoulder>0&&shoulder<z))throw Error("unrepresentable bevel depth");
@@ -600,9 +658,10 @@ function beveledPart(T,part,depth,settings){
     const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(positions,3));g.setAttribute("normal",new T.Float32BufferAttribute(normals,3));g.setAttribute("uv",new T.Float32BufferAttribute(uv,2));
     g.setIndex(new T.BufferAttribute(Uint32Array.from([...faces,...sides,...bevels]),1));g.addGroup(0,faces.length,0);g.addGroup(faces.length,sides.length,1);g.addGroup(faces.length+sides.length,bevels.length,2);
     g.computeBoundingBox();g.computeBoundingSphere();
-    g.userData={outlineSource:part.source,outlineIoU:part.validation?.iou,outlineSummary:{pointCount:part.pointCount,holeCount:part.holeCount,ringCount:part.ringCount},bevelRegions:[{width,depth:z-shoulder,removed:cleanup?.removed||0,reason:'ok'}],v6:{stage:"inset-bevel",depth,wallQuads:part.pointCount,capTriangles:faces.length/3,sideTriangles:sides.length/3,bevelTriangles:bevels.length/3,bevelApplied:true,clip:{width,depth:z-shoulder,shoulder,cap,mode:bands?"clipped-band":"correspondence",removed:cleanup?.removed||0,tolerance:cleanup?.tolerance||0,reason:"ok"}}};
+    g.userData={outlineSource:part.source,outlineIoU:part.validation?.iou,outlineSummary:{pointCount:part.pointCount,holeCount:part.holeCount,ringCount:part.ringCount},bevelRegions:[{width,depth:z-shoulder,removed:cleanup?.removed||0,reason:'ok'}],v6:{stage:"inset-bevel",depth,wallQuads:part.pointCount,capTriangles:faces.length/3,sideTriangles:sides.length/3,bevelTriangles:bevels.length/3,bevelApplied:true,clip:{width,depth:z-shoulder,shoulder,cap,mode:cleanup?.mode||(bands?"clipped-band":"correspondence"),capRegions:cleanup?.capRegions||1,removed:cleanup?.removed||0,tolerance:cleanup?.tolerance||0,reason:"ok"}}};
     return g;
-   }catch(e){reason=String(e.message||e);}
+   }catch(e){reason=(mode==="topology"?reason+"; topology: ":"")+String(e.message||e);}
+  }
  }else reason="component point or depth limit";
  reason="bevel rejected (auto shrink off): "+reason;
  const g=packFlatRegions(T,part,depth);g.userData.bevelRegions=[{width:0,depth:0,reason}];g.userData.v6.clip={width:0,depth:0,reason};return g;
