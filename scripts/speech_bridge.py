@@ -23,6 +23,9 @@ HOST, PORT = "127.0.0.1", 8765
 ORIGIN = f"http://{HOST}:{PORT}"
 LIMIT = 32 * 1024 * 1024
 
+from offline_runtime import configure_runtime, render_worker
+
+
 def parse_request(data):
     if not isinstance(data, dict) or set(data) != {"voice", "text"}:
         raise ValueError("invalid request")
@@ -51,7 +54,8 @@ def synthesize(exe, preset, text):
 def static_file(raw, asset_root=ROOT):
     rel = unquote(urlsplit(raw).path).lstrip("/") or "index.html"
     allowed = rel in {"index.html", "sw.js", "manifest.webmanifest", "icon.svg"}
-    allowed = allowed or (rel.split("/")[0] in {"engine", "ui", "assets", "presets"} and Path(rel).suffix in {".js", ".css", ".svg", ".png", ".json"})
+    allowed = allowed or (rel.split("/")[0] in {"engine", "ui", "assets", "presets"} and Path(rel).suffix in {".js", ".mjs", ".css", ".svg", ".png", ".json", ".webp", ".woff", ".woff2"})
+    allowed = allowed or (rel.startswith("engine/vendor/offline/pyodide/") and Path(rel).name in {"pyodide.asm.wasm", "python_stdlib.zip"})
     if not allowed:
         return None
     roots = asset_root if isinstance(asset_root, (list, tuple)) else [asset_root]
@@ -137,7 +141,7 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
             if p is None:
                 self.send_json(404, {"error": "not found"})
                 return
-            typ = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
+            typ = {".mjs":"application/javascript",".wasm":"application/wasm"}.get(p.suffix) or mimetypes.guess_type(p.name)[0] or "application/octet-stream"
             if p.suffix in {".js", ".css", ".html", ".json", ".webmanifest"}:
                 typ += "; charset=utf-8"
             self.send_data(200, p.read_bytes(), typ)
@@ -267,6 +271,10 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
         voicevox_manager.close()
 
 if __name__ == "__main__":
+    bundled = configure_runtime(ROOT)
+    if len(sys.argv)>1 and sys.argv[1]=="--tokie-render-worker":
+        render_worker(sys.argv[2:], bundled)
+        raise SystemExit(0)
     parser = argparse.ArgumentParser()
     parser.add_argument("--aquestalk", type=Path)
     parser.add_argument("--reimu", default="れいむ")
@@ -291,4 +299,5 @@ if __name__ == "__main__":
         parser.error("converter and dictionary must be supplied together")
     if args.converter and (not args.converter.is_file() or not args.dictionary.is_dir()):
         parser.error("converter or dictionary not found")
-    serve(exe, {"reimu": args.reimu, "marisa": args.marisa}, linux_voices, args.converter, args.dictionary, {k:getattr(args,k) for k in ("font","bold_font","ag_psd","chromium")} if args.render else None, not args.no_browser)
+    options = {**bundled, **{k:getattr(args,k) for k in ("font","bold_font","ag_psd","chromium") if getattr(args,k) is not None}}
+    serve(exe, {"reimu": args.reimu, "marisa": args.marisa}, linux_voices, args.converter, args.dictionary, options if args.render or bundled.get("chromium") else None, not args.no_browser)

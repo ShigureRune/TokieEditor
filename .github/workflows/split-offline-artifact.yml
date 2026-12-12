@@ -1,0 +1,132 @@
+name: Split existing offline Windows download
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/split-offline-artifact.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  split:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Fetch verified Windows build
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 48945354993
+          name: TokieEditor-Windows
+          path: original
+      - name: Split existing executable without rebuilding
+        run: |
+          python - <<'PY'
+          import hashlib, pathlib, json
+          src = pathlib.Path("original/TokieEditor.exe")
+          assert src.is_file() and src.stat().st_size > 0
+          out = pathlib.Path("parts")
+          out.mkdir()
+          digest = hashlib.sha256()
+          records = []
+          with src.open("rb") as inp:
+              i = 0
+              while data := inp.read(48 * 1024 * 1024):
+                  i += 1
+                  digest.update(data)
+                  name = f"TokieEditor.exe.part{i:02d}"
+                  (out / name).write_bytes(data)
+                  records.append({"name": name, "size": len(data), "sha256": hashlib.sha256(data).hexdigest()})
+          (out / "manifest.json").write_text(json.dumps({"name": src.name, "size": src.stat().st_size, "sha256": digest.hexdigest(), "parts": records}, indent=2))
+          print("Parts:", len(records), "Total bytes:", src.stat().st_size, "SHA256:", digest.hexdigest())
+          PY
+      - name: Upload individual chunks as independent artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ls -lh parts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offline-part-01
+          path: parts/TokieEditor.exe.part01
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('parts/TokieEditor.exe.part02') != ''
+        with:
+          name: offline-part-02
+          path: parts/TokieEditor.exe.part02
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('parts/TokieEditor.exe.part03') != ''
+        with:
+          name: offline-part-03
+          path: parts/TokieEditor.exe.part03
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('parts/TokieEditor.exe.part04') != ''
+        with:
+          name: offline-part-04
+          path: parts/TokieEditor.exe.part04
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('parts/TokieEditor.exe.part05') != ''
+        with:
+          name: offline-part-05
+          path: parts/TokieEditor.exe.part05
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('parts/TokieEditor.exe.part06') != ''
+        with:
+          name: offline-part-06
+          path: parts/TokieEditor.exe.part06
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('parts/TokieEditor.exe.part07') != ''
+        with:
+          name: offline-part-07
+          path: parts/TokieEditor.exe.part07
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('parts/TokieEditor.exe.part08') != ''
+        with:
+          name: offline-part-08
+          path: parts/TokieEditor.exe.part08
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('parts/TokieEditor.exe.part09') != ''
+        with:
+          name: offline-part-09
+          path: parts/TokieEditor.exe.part09
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('parts/TokieEditor.exe.part10') != ''
+        with:
+          name: offline-part-10
+          path: parts/TokieEditor.exe.part10
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('parts/TokieEditor.exe.part11') != ''
+        with:
+          name: offline-part-11
+          path: parts/TokieEditor.exe.part11
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('parts/TokieEditor.exe.part12') != ''
+        with:
+          name: offline-part-12
+          path: parts/TokieEditor.exe.part12
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('parts/TokieEditor.exe.part13') != ''
+        with:
+          name: offline-part-13
+          path: parts/TokieEditor.exe.part13
+          compression-level: 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offline-manifest
+          path: parts/manifest.json
+      - name: Ensure no parts omitted
+        run: test ! -f parts/TokieEditor.exe.part14

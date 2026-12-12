@@ -24,6 +24,15 @@ class BrowserTests(unittest.TestCase):
             self.assertEqual(b.media_paths(doc,d)[1],d/"img.png")
             doc["assets"][0]["name"]="../img.png"
             with self.assertRaises(ValueError):b.media_paths(doc,d)
+    def test_local_static_canonicalizes_root(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            (root/"index.html").write_text("test",encoding="utf-8")
+            (root/"child").mkdir()
+            with patch.object(b,"ROOT",root/"child"/".."):
+                self.assertEqual(b.local_static("/"),(root/"index.html").resolve())
+                self.assertIsNone(b.local_static("/../secret.txt"))
     def test_camera_audio_projection_preserves_source_document(self):
         with tempfile.TemporaryDirectory() as t:
             d=Path(t)
