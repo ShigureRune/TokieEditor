@@ -107,6 +107,9 @@ test("minimal TrueType sfnt decodes a simple glyph and rejects missing character
   assert.equal(rows.length,2);assert.equal(native.length,2);
   assert.equal(Math.min(...rows[1].outer.map(p=>p.x)),0);
   assert.equal(v2.vectorRegions(null,spec,layout,contours,0,0,{multi:true,measure:s=>s.length*59}),null);
+  const kerned=v2.vectorRegions(null,spec,layout,contours,0,0,{multi:true,measure:s=>({width:s.length===2?118:60})});
+  assert.equal(kerned.length,2);assert.equal(Math.min(...kerned[1].outer.map(p=>p.x)),-1);
+  assert.equal(v2.vectorRegions(null,{...spec,text:"AB"},layout,contours,0,0,{multi:true,measure:s=>s.length*60}),null);
   const doc=v2.createOutlineDocument(rows,"truetype-multi",native),graph=v2.describeOutline(doc);
   assert.equal(graph.regions[0].outer.curves.type,"truetype-quadratic-ring");
   assert.equal(graph.regions[0].outer.curves.controlPoints.length,4);
@@ -567,4 +570,33 @@ test("phase 3 flat mesh stays closed with a hole and exact extrusion depth",asyn
   for(let i=0;i<p.count;i+=3)for(const [u,w] of [[i,i+1],[i+1,i+2],[i+2,i]]){const k=[v(u),v(w)].sort().join("|");edges.set(k,(edges.get(k)||0)+1);}
   assert.ok([...edges.values()].every(n=>n===2));
  }finally{a.dispose();b.dispose();}
+});
+
+test("phase 4 measured advances handle spaces, kerning and reject non-pair shaping",()=>{
+ const chars=[..."A A"],glyphs=[{advance:600},{advance:250},{advance:600}],scale=.1;
+ const measure=s=>({width:[...s].reduce((n,c)=>n+(c===" "?25:60),0)});
+ assert.deepEqual(v2.layoutVectorRun(chars,glyphs,scale,measure),{positions:[0,600,850],total:1450});
+ const pair=v2.layoutVectorRun([..."AV"],[{advance:600},{advance:600}],scale,s=>s.length===2?116:60);
+ assert.deepEqual(pair,{positions:[0,560],total:1160});
+ assert.equal(v2.layoutVectorRun([..."AVA"],[{advance:600},{advance:600},{advance:600}],scale,s=>s.length===3?150:s.length===2?116:60),null);
+});
+test("phase 4 TrueType reads safe XY composites and empty glyph metrics, rejects ambiguous placement",()=>{
+ const sizes={head:54,maxp:6,loca:10,glyf:52,hhea:36,hmtx:16,cmap:44},tags=Object.keys(sizes),buffer=new ArrayBuffer(512),v=new DataView(buffer);
+ const offsets={};let pos=12+16*tags.length;v.setUint32(0,0x10000);v.setUint16(4,tags.length);
+ tags.forEach((tag,i)=>{const p=12+i*16;[...tag].forEach((c,j)=>v.setUint8(p+j,c.charCodeAt(0)));v.setUint32(p+8,pos);v.setUint32(p+12,sizes[tag]);offsets[tag]=pos;pos+=sizes[tag];});
+ v.setUint16(offsets.head+18,1000);v.setUint16(offsets.maxp+4,4);v.setUint16(offsets.hhea+34,4);
+ [0,0,17,26,26].forEach((q,i)=>v.setUint16(offsets.loca+i*2,q));
+ [600,600,700,250].forEach((q,i)=>v.setUint16(offsets.hmtx+i*4,q));
+ let p=offsets.glyf;v.setInt16(p,1);v.setUint16(p+10,3);for(let i=0;i<4;i++)v.setUint8(p+14+i,1);
+ [0,400,0,-400,0,0,500,0].forEach((x,i)=>v.setInt16(p+18+2*i,x));
+ p+=34;v.setInt16(p,-1);v.setUint16(p+10,3);v.setUint16(p+12,1);v.setInt16(p+14,100);v.setInt16(p+16,-50);
+ const composite=p;
+ p=offsets.cmap;v.setUint16(p+2,1);v.setUint16(p+4,3);v.setUint16(p+6,1);v.setUint32(p+8,12);p+=12;v.setUint16(p,4);v.setUint16(p+2,32);v.setUint16(p+6,4);
+ v.setUint16(p+14,67);v.setUint16(p+16,65535);v.setUint16(p+20,65);v.setUint16(p+22,65535);v.setInt16(p+24,-64);v.setInt16(p+26,1);
+ const font=v2.parseTrueType(buffer);
+ assert.equal(font.glyph(66),null);
+ assert.deepEqual(font.glyph(66,{composite:true}).rings[0].map(q=>[q.x,q.y]),[[100,-50],[500,-50],[500,450],[100,450]]);
+ assert.equal(font.glyph(67),null);assert.deepEqual(font.glyph(67,{empty:true}),{rings:[],advance:250,units:1000});
+ v.setUint16(composite+10,1);assert.equal(font.glyph(66,{composite:true}),null);
+ v.setUint16(composite+10,3);v.setUint16(composite+12,2);assert.equal(font.glyph(66,{composite:true}),null);
 });

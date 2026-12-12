@@ -107,6 +107,12 @@ Chromium画素とMP4出力の回帰テスト: Playwright、Chromium、FFmpeg、P
 
 .tkie saves stable references to images, videos, audio, PSDs, and GLB assets. Their file data stays in the local IndexedDB media cache and automatically reconnects when reopened in the same browser storage. Old projects can be relinked once to populate the cache. The .tkie file does not embed media; another browser, device, Web/EXE origin, or cleared site data still requires relinking. Fonts remain separate.
 
+## 3D字幕輪郭基盤 Phase 4：複数文字ベクター直接取得
+- 登録済みの対応TrueTypeフォントで複数文字ベクター経路を標準有効化（`?caption3dvector=off` で無効）。漢字・かな・英数字・句読点・半角/全角スペース、最大64文字の単純な横組みを対象にする。
+- 各文字の送り幅、文字列の累積幅、隣接ペアの幅をCanvasで照合し、通常のペアカーニングを反映する。安全に解釈できるXY配置・正の拡大縮小のTrueType複合グリフに対応し、再帰・点数上限を設ける。
+- 重なった輪郭、点合わせ・回転等の未対応複合グリフ、複雑な組版、欠落グリフ、CFF・可変フォント・未登録システムフォントはCanvasへ退避。複数文字の最終投影IoUは98%以上を必須とする。
+- 既存の単一グリフ経路とベベル生成アルゴリズムは維持。ただし新しい輪郭が採用されればベベルON/OFF双方の入力輪郭が変わり得る。デバッグに採用/退避とIoUを表示。インデックス化・LODは未実装。
+
 ## 3D字幕輪郭基盤 Phase 3：曲率適応サンプリング
 - ベベルOFF限定。共通輪郭の弧長近傍から局所曲率を推定し、急な曲線には小さい誤差上限、緩い曲線には大きい上限を使用。極値・角を固定した区間で辺数最小化を行う。元の頂点を移動しない。
 - 0.70/0.50/0.35/0.25/0.18pxの上限を比較（局所曲率でさらに縮小）。元の輪郭サンプルに対する弦誤差、単調投影、輪郭ごとの面積差1%以内、穴・非交差・閉じた面を検証。Phase 2より点数が少ない場合のみ採用し、投影IoU98%未満ならPhase 2へ戻す。
@@ -121,7 +127,7 @@ Chromium画素とMP4出力の回帰テスト: Playwright、Chromium、FFmpeg、P
 ## 3D字幕輪郭基盤 Phase 1
 - Canvas・TrueTypeのサンプル輪郭を共通の不変形式 `tokie-caption-outline/1` に統一。座標系、元頂点、閉じた辺、穴、境界、角候補、利用できるTrueTypeの二次曲線制御点を記録。ラスターから曲線を復元したわけではない。
 - 既存のメッシュ生成・ベベル・UV・輪郭装飾の処理を維持。Workerへは従来の領域配列を渡す。デバッグJSONに元輪郭グラフを追加（通常描画ではグラフを展開しない）。
-- 実験用 `?caption3dvector=multi` は登録済みの単純なTrueTypeグリフについて、文字列の累積送り幅とCanvas実測が一致し、輪郭が非交差で、投影IoUが98%以上の場合のみ複数文字を使用。未対応フォント、複合グリフ、複雑な組版、字間不一致はCanvasへ退避。標準設定は従来のまま。
+- 実験用 `?caption3dvector=multi` は登録済みの単純なTrueTypeグリフについて、文字列の累積送り幅とCanvas実測が一致し、輪郭が非交差で、投影IoUが98%以上の場合のみ複数文字を使用。未対応フォント、複合グリフ、複雑な組版、字間不一致はCanvasへ退避。Phase 1時点の標準設定は従来のまま（Phase 4で標準有効化）。
 - 新たな直線復元、曲率適応、インデックス化、LODはこの段階では行わない。
 
 ## ベベルOFFの点・辺ベース疎輪郭生成
