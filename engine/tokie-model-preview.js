@@ -446,21 +446,66 @@ function updateCaptionFacePBR(m,p){
  const after=[m.transparent,m.transmission>0,m.clearcoat>0,m.iridescence>0,m.anisotropy>0,m.dispersion>0].join(":");
  if(before!==after)m.needsUpdate=true;
 }
+// Restore the legacy procedural surface maps on the existing V6 UVs.
+// No mesh, outline, index, normal or UV attribute is modified.
+function createV6SurfaceMaps(T,materials){
+ let signature=null,maps=null;
+ function apply(next){
+  for(const m of materials){
+   const map=next?.map||null,normal=next?.normalMap||null,rough=next?.roughnessMap||null;
+   const changed=!!m.map!==!!map||!!m.normalMap!==!!normal||!!m.roughnessMap!==!!rough;
+   m.map=map;m.normalMap=normal;m.roughnessMap=rough;if(changed)m.needsUpdate=true;
+  }
+ }
+ function release(set){if(!set)return;for(const key of ["map","normalMap","roughnessMap"])set[key]?.dispose();if(set.canvas)set.canvas.width=set.canvas.height=1;}
+ function update(p){
+  const style=p.textureStyle||"none",strength=Number.isFinite(p.normalMapStrength)?Math.max(0,Math.min(1,p.normalMapStrength/100)):.28,roughStrength=Number.isFinite(p.roughnessMapStrength)?Math.max(0,Math.min(1,p.roughnessMapStrength/100)):.35;
+  const nextSignature=JSON.stringify([style,p.gradientStart,p.gradientEnd,p.gradientAngle,strength,roughStrength]);
+  if(signature===nextSignature)return;
+  if(style==="none"){apply(null);release(maps);maps=null;signature=nextSignature;return;}
+  const canvas=caption3DPatternCanvas(style,192,192,p);if(!canvas)throw Error("字幕の表面模様を生成できませんでした。");
+  const next={canvas,map:null,normalMap:null,roughnessMap:null};
+  try{
+   next.map=new T.CanvasTexture(canvas);next.map.colorSpace=T.SRGBColorSpace;
+   // Gradient is color-only; crystal, holographic and opalescent patterns
+   // also have the original procedural surface response.
+   if(style!=="gradient"&&(strength>0||roughStrength>0)){
+    const w=canvas.width,h=canvas.height,ctx=canvas.getContext("2d"),data=ctx.getImageData(0,0,w,h).data;
+    const normal=new Uint8Array(w*h*4),rough=new Uint8Array(w*h*4);
+    const lum=(x,y)=>{const i=(Math.max(0,Math.min(h-1,y))*w+Math.max(0,Math.min(w-1,x)))*4;return (.2126*data[i]+.7152*data[i+1]+.0722*data[i+2])/255;};
+    // DataTexture rows match CanvasTexture's flipped UV orientation.
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+     const k=((h-1-y)*w+x)*4,nx=-(lum(x+1,y)-lum(x-1,y))*strength*4,ny=(lum(x,y+1)-lum(x,y-1))*strength*4,len=Math.hypot(nx,ny,1);
+     normal[k]=Math.round((nx/len*.5+.5)*255);normal[k+1]=Math.round((ny/len*.5+.5)*255);normal[k+2]=Math.round((1/len*.5+.5)*255);normal[k+3]=255;
+     const gray=Math.round(Math.max(.15,Math.min(1,1+(lum(x,y)-.5)*roughStrength))*255);rough[k]=rough[k+1]=rough[k+2]=gray;rough[k+3]=255;
+    }
+    function texture(data){const t=new T.DataTexture(data,w,h,T.RGBAFormat,T.UnsignedByteType);t.colorSpace=T.NoColorSpace;t.minFilter=T.LinearFilter;t.magFilter=T.LinearFilter;t.needsUpdate=true;return t;}
+    if(strength>0)next.normalMap=texture(normal);
+    if(roughStrength>0)next.roughnessMap=texture(rough);
+   }
+   apply(next);release(maps);maps=next;signature=nextSignature;
+  }catch(error){release(next);throw error;}
+ }
+ return {update,dispose(){apply(null);release(maps);maps=null;signature=null;}};
+}
+
 function wrapV6MaterialControls(loaded,pbr={}){
  if(!loaded)return loaded;
  const materials=loaded.model?.material;
  if(!Array.isArray(materials)||materials.length!==3||!materials.every(m=>m.isMeshPhysicalMaterial))return loaded;
  const original=loaded.updatePBR.bind(loaded);
- let disposed=false;const dispose=loaded.dispose.bind(loaded);
- loaded.dispose=()=>{if(!disposed){disposed=true;dispose();}};
+ let disposed=false;const dispose=loaded.dispose.bind(loaded),surfaceMaps=loaded.T?createV6SurfaceMaps(loaded.T,materials):null;
+ loaded.dispose=()=>{if(!disposed){disposed=true;try{surfaceMaps?.dispose();}finally{dispose();}}};
  loaded.updatePBR=(p={})=>{
   if(disposed)return;
   if(p.faceMaterialMode==="common"){
-   const color=p.color||"#ffffff";original({...p,sideColor:color,bevelColor:color});return;
+   const color=p.color||"#ffffff";original({...p,sideColor:color,bevelColor:color});
+  }else{
+   // Preserve the original behavior on legacy projects unless overrides are enabled.
+   original(p);
+   for(const [i,face] of [[1,"side"],[2,"bevel"]])if(p[face+"PbrOverride"]===true)updateCaptionFacePBR(materials[i],captionMaterialApi().facePBR(p,face));
   }
-  // Preserve the original behavior on legacy projects unless overrides are enabled.
-  original(p);
-  for(const [i,face] of [[1,"side"],[2,"bevel"]])if(p[face+"PbrOverride"]===true)updateCaptionFacePBR(materials[i],captionMaterialApi().facePBR(p,face));
+  surfaceMaps?.update(p);
  };
  try{loaded.updatePBR(pbr);return loaded;}catch(error){loaded.dispose();throw error;}
 }

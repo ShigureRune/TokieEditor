@@ -160,6 +160,18 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                     const common=normal.model.material.every(m=>m.color.getHex()===normal.model.material[0].color.getHex()&&m.roughness===normal.model.material[0].roughness&&m.metalness===normal.model.material[0].metalness);
                     normal.updatePBR(custom);
                     const restored=normal.model.material[1].roughness===.12&&normal.model.material[2].metalness===.5&&normal.model.geometry===a;
+                    const ice=TokieMaterials.preset('ice');
+                    normal.updatePBR({...ice,faceMaterialMode:'common'});
+                    const map=normal.model.material[0].map,normalMap=normal.model.material[0].normalMap,roughMap=normal.model.material[0].roughnessMap;
+                    const iceMaps=!!map&&!!normalMap&&!!roughMap&&normal.model.material.every(m=>m.map===map&&m.normalMap===normalMap&&m.roughnessMap===roughMap&&m.transmission===.62)&&normal.model.geometry===a;
+                    normal.updatePBR({...ice,faceMaterialMode:'individual',roughness:25});
+                    const reused=normal.model.material[0].map===map;
+                    let released=0;for(const tex of [map,normalMap,roughMap])tex?.addEventListener('dispose',()=>released++);
+                    renderer.render(scene,camera);
+                    normal.updatePBR({...ice,textureStyle:'gradient'});
+                    const gradient=!!normal.model.material[0].map&&!normal.model.material[0].normalMap&&!normal.model.material[0].roughnessMap&&released===3;
+                    normal.updatePBR(TokieMaterials.preset('gold'));
+                    const cleared=normal.model.material.every(m=>!m.map&&!m.normalMap&&!m.roughnessMap)&&normal.model.geometry===a;
                     renderer.dispose();normal.dispose();diagnostic.dispose();
                     const host=document.createElement('div');host.style.cssText='display:block;width:500px;height:400px';document.body.append(host);
                     const mod=await import('./engine/tokie-caption3d-debug-preview.mjs'),view=mod.mount(host,()=>{});
@@ -188,11 +200,11 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                         const checked=checkbox?.checked;checkbox?.click();
                         const centers=[...host.shadowRoot.querySelectorAll('#legend label')].find(l=>l.textContent==='領域中心')?.querySelector('input');
                         const centerChecked=centers?.checked;centers?.click();
-                        return {selected,collisionDefault,same,lit,individual,common,restored,info,save,bevelInfo,actual,kanji,splitInfo,checked,toggled:checkbox?.checked===false,centerChecked,centerToggled:centers?.checked===false};
+                        return {selected,collisionDefault,same,lit,individual,common,restored,iceMaps,reused,gradient,cleared,info,save,bevelInfo,actual,kanji,splitInfo,checked,toggled:checkbox?.checked===false,centerChecked,centerToggled:centers?.checked===false};
                     }finally{view.dispose();host.remove();}
                 }""", os.environ.get("TOKIE_REQUIRE_V6_KANJI_TEST")=="1")
                 self.assertEqual(result["selected"],"v6",result)
-                for key in ("individual","common","restored"): self.assertTrue(result[key],result)
+                for key in ("individual","common","restored","iceMaps","reused","gradient","cleared"): self.assertTrue(result[key],result)
                 self.assertFalse(result["collisionDefault"],result)
                 self.assertIn("オフセット衝突判定 OFF",result["info"])
                 self.assertIn("オフセット衝突判定 ON",result["bevelInfo"])
