@@ -1,0 +1,7 @@
+const test=require("node:test"),assert=require("node:assert/strict");
+const f=require("../engine/tokie-frame-export.js");
+test("frame times use requested FPS instead of wall clock",()=>{const p=f.timeline(2,3,24);assert.equal(p.count,24);assert.equal(p.timeAt(0),2);assert.equal(p.timestampAt(0),0);assert.equal(p.timeAt(23),2+23/24);assert.equal(p.duration,1);assert.throws(()=>f.timeline(0,601,30));});
+test("fixed project dimensions and aspect ratio",()=>{f.checkSize(1920,1080);f.checkSize(3840,2160);assert.throws(()=>f.checkSize(1919,1080));assert.deepEqual(f.contain(1920,1080,100,100),{x:-540,y:-540,w:1080,h:1080});});
+test("layer order and clip boundaries",()=>{const a={id:2,start:0,length:2,layer:1,props:{}},b={...a,id:1,layer:0};assert.deepEqual(f.activeAt([a,b],1),[b,a]);assert.deepEqual(f.activeAt([a,b],2),[]);assert.equal(f.fade({...a,fadeIn:1},.5),.5);});
+test("unsupported features fail before export",()=>{assert.throws(()=>f.checkProject([{kind:"particle",props:{}}]));assert.throws(()=>f.checkProject([{kind:"video",props:{}}],{audio:true}));assert.doesNotThrow(()=>f.checkProject([{kind:"image",props:{}}]));});
+test("UI preserves previous export and exposes experimental frame mode",()=>{const h=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");assert.ok(h.includes('engine/tokie-frame-export.js'));assert.ok(h.includes('await startFrames()'));assert.ok(h.includes('await TokieWebExport.open'));});

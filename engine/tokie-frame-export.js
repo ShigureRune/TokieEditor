@@ -1,0 +1,96 @@
+/* Experimental deterministic, browser-only frame encoder. Independent of the preview. */
+const TokieFrameExport=(()=>{
+"use strict";
+const MAX_BYTES=512*1024*1024,MAX_SECONDS=600;
+const library=()=>import("https://cdn.jsdelivr.net/npm/mediabunny@1.65.2/+esm");
+const supported=(env=globalThis)=>!!(env.isSecureContext&&env.VideoEncoder&&env.VideoFrame);
+function timeline(start,end,fps){
+ if(![start,end,fps].every(Number.isFinite)||start<0||end<=start||fps<1||fps>120||end-start>MAX_SECONDS)throw Error("出力範囲またはFPSが不正です（最大10分）。");
+ const count=Math.ceil((end-start)*fps-1e-8);
+ if(count<1||count>36000)throw Error("フレーム数は1〜36,000です。区間を分割してください。");
+ return {count,timeAt:i=>start+i/fps,timestampAt:i=>i/fps,duration:count/fps};
+}
+function checkSize(w,h){if(!Number.isInteger(w)||!Number.isInteger(h)||w<2||h<2||w%2||h%2||w>4096||h>4096||w*h>4096*2160)throw Error("出力サイズは偶数、最大4096px・8,847,360画素です。");}
+function fade(c,t){const elapsed=t-c.start;return Math.max(0,Math.min(1,c.fadeIn?elapsed/c.fadeIn:1,c.fadeOut?(c.length-elapsed)/c.fadeOut:1));}
+function contain(w,h,sw,sh){if(!(sw>0&&sh>0))throw Error("素材寸法を取得できません。");const s=Math.min(w/sw,h/sh);return {x:-sw*s/2,y:-sh*s/2,w:sw*s,h:sh*s};}
+function activeAt(clips,t){return clips.filter(c=>t>=c.start&&t<c.start+c.length&&c.props.visible!==false).sort((a,b)=>a.layer-b.layer||a.id-b.id);}
+function checkProject(clips,{audio=false}={}){
+ for(const c of clips){
+  if(c.props.visible===false)continue;
+  if(c.kind==="audio"){if(audio&&!c.props.muted)throw Error("新方式の音声ミキシングは未対応です。旧方式を選択してください。");continue;}
+  if(!["image","video","text"].includes(c.kind)||c.portrait||c.material||c.groupPath?.length||Object.keys(c.workspaceEffects||{}).length||["z","rotationX","rotationY"].some(k=>c.props[k]||c.workspaceAnimation?.[k]||c.ymAnim?.[k]))throw Error("新方式未対応の素材・効果: "+(c.text||c.id)+"。旧方式を選択してください。");
+  if(c.kind==="text"&&(c.props.wrap||c.props.underline||c.props.strike||c.props.letterSpacing||c.props.basePoint!=="CenterCenter"||c.props.align!=="center"||String(c.text).includes("\n")||String(c.text).includes("\r")||String(c.text).includes("\t")))throw Error("新方式は中央揃え・単行の平面字幕のみ対応しています。旧方式を選択してください。");
+  if(audio&&c.kind==="video"&&!c.props.muted)throw Error("新方式の動画音声は未対応です。旧方式を選択してください。");
+ }
+}
+function waitMedia(el,event,signal,action){
+ return new Promise((resolve,reject)=>{
+  let timer;const finish=err=>{clearTimeout(timer);el.removeEventListener(event,ok);el.removeEventListener("error",bad);signal?.removeEventListener("abort",abort);err?reject(err):resolve();};
+  const ok=()=>finish(),bad=()=>finish(Error("素材デコードに失敗しました。")),abort=()=>finish(signal.reason||Error("中断しました。"));
+  el.addEventListener(event,ok,{once:true});el.addEventListener("error",bad,{once:true});signal?.addEventListener("abort",abort,{once:true});timer=setTimeout(()=>finish(Error("素材デコードがタイムアウトしました。")),30000);
+  if(signal?.aborted){abort();return;}try{action?.();}catch(e){finish(e);}
+ });
+}
+async function createRenderer({clips,width,height,signal,sample,font,document:doc=globalThis.document}){
+ const media=new Map(),dispose=()=>{for(const el of media.values()){if(el.tagName==="VIDEO"){el.pause();el.removeAttribute("src");el.load();}else el.removeAttribute("src");}media.clear();};
+ try{
+  for(const c of clips){
+   signal.throwIfAborted();if(c.props.visible===false||!["image","video"].includes(c.kind))continue;
+   if(!c.url)throw Error("素材を再リンクしてください: "+c.text);
+   if(c.kind==="image"){const el=doc.createElement("img");media.set(c.id,el);await waitMedia(el,"load",signal,()=>{el.src=c.url;});await el.decode();}
+   else{const el=doc.createElement("video");media.set(c.id,el);el.muted=true;el.playsInline=true;el.preload="auto";await waitMedia(el,"loadeddata",signal,()=>{el.src=c.url;el.load();});}
+  }
+  await doc.fonts?.ready;
+  async function draw(ctx,t){
+   const active=activeAt(clips,t);
+   await Promise.all(active.filter(c=>c.kind==="video").map(async c=>{
+    const el=media.get(c.id),at=Math.max(0,Math.min(c.offset+t-c.start,Math.max(0,el.duration-.000001)));
+    if(!Number.isFinite(at))throw Error("動画素材の長さが不正です。");
+    if(el.seeking||Math.abs(el.currentTime-at)>1e-6)await waitMedia(el,"seeked",signal,()=>{el.currentTime=at;});
+    if(el.readyState<2)await waitMedia(el,"loadeddata",signal);
+   }));
+   signal.throwIfAborted();
+   ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.fillStyle="#000";ctx.fillRect(0,0,width,height);ctx.restore();
+   for(const c of active){
+    if(c.kind==="audio")continue;
+    const value=k=>sample(c,k,t),p=c.props;
+    ctx.save();
+    try{
+     ctx.translate(width/2+value("x"),height/2+value("y"));ctx.rotate(value("rotation")*Math.PI/180);ctx.scale(value("scale")/100,value("scale")/100);ctx.globalAlpha=Math.max(0,Math.min(1,value("opacity")/100*fade(c,t)));
+     if(c.kind==="text"){
+      const size=value("fontSize");ctx.font=(p.italic?"italic ":"")+(p.bold?"700 ":"400 ")+size+"px "+font(c);ctx.textAlign="center";ctx.textBaseline="middle";ctx.lineJoin="round";ctx.fillStyle=p.color;ctx.strokeStyle=p.strokeColor;ctx.lineWidth=p.strokeWidth*2;
+      if(p.strokeWidth>0)ctx.strokeText(String(c.text),0,0);ctx.fillText(String(c.text),0,0);
+     }else{
+      const el=media.get(c.id),rect=contain(width,height,el.videoWidth||el.naturalWidth,el.videoHeight||el.naturalHeight);ctx.drawImage(el,rect.x,rect.y,rect.w,rect.h);
+     }
+    }finally{ctx.restore();}
+   }
+  }
+  return {draw,dispose};
+ }catch(e){dispose();throw e;}
+}
+async function encode({width,height,fps,start,end,format,quality,signal,draw,onProgress=()=>{},load=library,document:doc=globalThis.document}){
+ checkSize(width,height);const plan=timeline(start,end,fps);
+ if(!["mp4","webm"].includes(format))throw Error("出力形式が不正です。");
+ signal.throwIfAborted();
+ const m=await load();signal.throwIfAborted();
+ const codec=await m.getFirstEncodableVideoCodec(format==="mp4"?["avc"]:["vp9","vp8"],{width,height,frameRate:fps});if(!codec)throw Error("この解像度・形式のWebCodecsエンコードは未対応です。");
+ const canvas=doc.createElement("canvas");canvas.width=width;canvas.height=height;const ctx=canvas.getContext("2d",{alpha:false});if(!ctx)throw Error("Canvasを作成できません。");
+ const target=new m.BufferTarget(),output=new m.Output({target,format:format==="mp4"?new m.Mp4OutputFormat():new m.WebMOutputFormat()});
+ let bytes=0;const source=new m.CanvasSource(canvas,{codec,quality:new m.Quality({bitrate:TokieWebExport.bitrate(width,height,fps,quality),bitrateMode:"variable"}),latencyMode:"quality",keyFrameInterval:2,onEncodedPacket:p=>{bytes+=p.data.byteLength;}});
+ output.addVideoTrack(source,{frameRate:fps});output.setMetadataTags({creationTime:null});
+ const cancel=()=>{void output.cancel().catch(()=>{});};signal.addEventListener("abort",cancel,{once:true});
+ try{
+  signal.throwIfAborted();await output.start();
+  for(let i=0;i<plan.count;i++){
+   signal.throwIfAborted();await draw(ctx,plan.timeAt(i));signal.throwIfAborted();await source.add(plan.timestampAt(i),1/fps,{keyFrame:i===0});signal.throwIfAborted();if(bytes>MAX_BYTES)throw Error("512 MiBを超えました。区間を分割してください。");
+   onProgress(i+1,plan.count);await new Promise(resolve=>setTimeout(resolve,0));
+  }
+  source.close();await output.finalize();signal.throwIfAborted();if(!target.buffer?.byteLength||target.buffer.byteLength>MAX_BYTES)throw Error("出力サイズが不正です。");
+  return new Blob([target.buffer],{type:"video/"+format});
+ }catch(e){if(output.state!=="finalized"&&output.state!=="canceled")await output.cancel().catch(()=>{});signal.throwIfAborted();throw e;}
+ finally{signal.removeEventListener("abort",cancel);canvas.width=0;canvas.height=0;}
+}
+return Object.freeze({supported,timeline,checkSize,fade,contain,activeAt,checkProject,createRenderer,encode,MAX_SECONDS,MAX_BYTES});
+})();
+if(typeof module!=="undefined"&&module.exports)module.exports=TokieFrameExport;
