@@ -13,6 +13,52 @@ sys.path.insert(0,str(Path(__file__).resolve().parent.parent/"scripts"))
 import render_browser as browser
 
 class LightBrowserTests(unittest.TestCase):
+    def test_preview_emitter_cannot_paint_over_classic_menu(self):
+        if not find_spec("playwright"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Playwright is required for menu stacking regression")
+            self.skipTest("optional Chromium stacking regression")
+        import io
+        import re
+        from PIL import Image
+        from playwright.sync_api import sync_playwright
+        root=Path(__file__).resolve().parent.parent
+        head=(root/"index.html").read_text(encoding="utf-8").split("</head>",1)[0]
+        styles=[]
+        for m in re.finditer(r'<style\b[^>]*>(.*?)</style>|<link\b[^>]*href="(ui/[^"?]+\.css)(?:\?[^"]*)?"[^>]*>',head,re.S):
+            styles.append(m.group(1) if m.group(1) is not None else (root/m.group(2)).read_text(encoding="utf-8"))
+        fixture='''<nav class="menu wsMenubar wsClassicMenu"><details class="wsMenu" open><summary>File</summary><div class="wsMenuItems" style="height:180px"><button>Save</button></div></details></nav>
+        <div class="viewport" style="position:relative!important;display:block!important;height:240px!important;flex:none!important">
+        <div class="screen project" style="position:absolute!important;inset:0!important;width:100%!important;height:100%!important">
+        <div id="tlPreview" class="tlpreview" style="overflow:hidden"><div id="cameraStage" style="position:absolute;inset:0;overflow:hidden;transform-origin:center;container-type:inline-size">
+        <canvas id="emitter" width="16" height="16" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1000"></canvas>
+        </div></div></div></div>'''
+        with sync_playwright() as pw:
+            instance=pw.chromium.launch()
+            try:
+                for width,mobile in [(1000,False),(390,True)]:
+                    with self.subTest(width=width,mobile=mobile):
+                        page=instance.new_page(viewport={"width":width,"height":844})
+                        page.set_content('<meta name="viewport" content="width=device-width, initial-scale=1"><style>'+'\n'.join(styles)+'</style>'+fixture)
+                        if mobile:
+                            page.evaluate("document.body.className='wsPortrait';document.documentElement.className='wsPortraitRoot'")
+                        pos=page.evaluate("""() => {
+                            const canvas=document.getElementById("emitter"),ctx=canvas.getContext("2d");
+                            ctx.fillStyle="#ff00ff";ctx.fillRect(0,0,16,16);
+                            const a=canvas.getBoundingClientRect(),b=document.querySelector(".wsMenuItems").getBoundingClientRect();
+                            const left=Math.max(a.left,b.left),right=Math.min(a.right,b.right),top=Math.max(a.top,b.top),bottom=Math.min(a.bottom,b.bottom);
+                            if(right-left<10||bottom-top<10)throw Error("test menu does not overlap emitter");
+                            return {x:Math.floor((left+right)/2),y:Math.floor((top+bottom)/2)};
+                        }""")
+                        def pixel():
+                            return Image.open(io.BytesIO(page.screenshot())).convert("RGB").getpixel((pos["x"],pos["y"]))
+                        self.assertNotEqual(pixel(),(255,0,255),"menu must obscure emitter")
+                        page.evaluate('document.querySelector(".wsMenu").open=false')
+                        self.assertEqual(pixel(),(255,0,255),"emitter remains visible after closing menu")
+                        page.close()
+            finally:
+                instance.close()
+
     def test_scoped_shadow_projection_across_render_passes(self):
         if not find_spec("playwright"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
