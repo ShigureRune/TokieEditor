@@ -432,7 +432,7 @@ function capFaces(T,rings){
   return s>0?f:[f[0],f[2],f[1]];
  });
  for(const f of faces)for(let i=0;i<3;i++){const k=key(f[i],f[(i+1)%3]);edges.set(k,(edges.get(k)||0)+1);}
- const result=[];let sum=0;
+ const result=[],centroids=[];let sum=0;
  function add(a,b,c){
   const p=points[a],q=points[b],r=points[c],s=(q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x);
   if(!(s>0))throw Error("invalid cap winding");sum+=s/2;result.push([a,b,c]);
@@ -454,7 +454,7 @@ function capFaces(T,rings){
   }
   if(polygon.length===3)add(...f);
   else{
-   const c=points.length,ps=f.map(i=>points[i]);points.push({x:Math.fround((ps[0].x+ps[1].x+ps[2].x)/3),y:Math.fround((ps[0].y+ps[1].y+ps[2].y)/3)});
+   const c=points.length,ps=f.map(i=>points[i]);centroids.push({index:c,parents:f});points.push({x:Math.fround((ps[0].x+ps[1].x+ps[2].x)/3),y:Math.fround((ps[0].y+ps[1].y+ps[2].y)/3)});
    for(let i=0;i<polygon.length;i++)add(polygon[i],polygon[(i+1)%polygon.length],c);
   }
  }
@@ -463,7 +463,56 @@ function capFaces(T,rings){
  const counts=new Map();for(const f of result)for(let i=0;i<3;i++){const k=key(f[i],f[(i+1)%3]);counts.set(k,(counts.get(k)||0)+1);}
  const boundary=new Set(next.map((j,i)=>key(i,j)));
  if([...boundary].some(k=>counts.get(k)!==1)||[...counts].some(([k,n])=>n!==(boundary.has(k)?1:2)))throw Error("open clipped cap");
- return {points,faces:result};
+ return {points,faces:result,centroids};
+}
+// A tiny raster chamfer or zigzag may disappear long before the actual
+// stroke collapses. Simplify ONLY the cap construction input, not the
+// original side contour. Each retained chord stays within tolerance of
+// the original polyline and retains original winding.
+function simplifyCapRing(r,tolerance){
+ if(r.length<=4)return r;
+ let far=1,best=0;
+ for(let i=1;i<r.length;i++){const d=(r[i].x-r[0].x)**2+(r[i].y-r[0].y)**2;if(d>best){best=d;far=i;}}
+ const keep=new Set([0,far]),stack=[[0,far],[far,r.length]];let work=0;
+ while(stack.length){
+  const [a,b]=stack.pop(),p=r[a],q=r[b%r.length],dx=q.x-p.x,dy=q.y-p.y,l=dx*dx+dy*dy;
+  let split=-1,max=tolerance*tolerance;
+  for(let i=a+1;i<b;i++){
+   if(++work>500000)throw Error("cap simplification work limit");
+   const v=r[i],x=v.x-p.x,y=v.y-p.y,t=l?Math.max(0,Math.min(1,(x*dx+y*dy)/l)):0,d=(x-t*dx)**2+(y-t*dy)**2;
+   if(d>max){max=d;split=i;}
+  }
+  if(split>=0){keep.add(split);stack.push([a,split],[split,b]);}
+ }
+ const out=[...keep].sort((a,b)=>a-b).map(i=>r[i]);
+ if(out.length<3||Math.sign(area(out))!==Math.sign(area(r)))throw Error("simplification collapsed ring");
+ return out;
+}
+// A topology-preserving clipped cap with fewer vertices may still be
+// perfectly valid. Instead of forcing one-to-one edge correspondence,
+// triangulate only the disjoint 2D bands between the exact shoulder
+// outlines and the new cap. Their projected interiors never overlap.
+function clippedBands(T,rings,width){
+ const tolerance=Math.min(.45,width*.45),simple=rings.map(r=>simplifyCapRing(r,tolerance));
+ if(simple.every((r,i)=>r.length===rings[i].length))throw Error("no fine cap vertices to simplify");
+ if(!nonIntersecting(simple))throw Error("simplified contour intersection");
+ const cap=clippedCap(simple,width);
+ if(!nonIntersecting([...rings,...cap]))throw Error("clipped band boundary intersection");
+ // Original outer contains inset outer; expanded holes contain only their
+ // own original hole. Reject contacts, engulfed holes and cross-band nesting.
+ if(!contains(rings[0],cap[0][0]))throw Error("cap outside original outer");
+ for(let i=1;i<rings.length;i++){
+  if(!contains(cap[0],cap[i][0])||!contains(cap[i],rings[i][0]))throw Error("invalid clipped hole band");
+  for(let j=1;j<rings.length;j++)if(i!==j&&(contains(cap[i],cap[j][0])||contains(cap[i],rings[j][0])))throw Error("overlapping clipped holes");
+ }
+ const bands=[];
+ for(let i=0;i<rings.length;i++){
+  const outer=i===0?rings[i]:cap[i].slice().reverse(),hole=i===0?cap[i].slice().reverse():rings[i];
+  const data=capFaces(T,[outer,hole]),levels=data.points.map((p,j)=>j<outer.length?(i===0?0:1):(i===0?1:0));
+  for(const c of data.centroids)levels[c.index]=c.parents.reduce((s,j)=>s+levels[j],0)/3;
+  bands.push({...data,levels});
+ }
+ return {cap,data:capFaces(T,cap),bands,tolerance,removed:rings.reduce((n,r,i)=>n+r.length-simple[i].length,0)};
 }
 function bevelSettings(options={}){
  const width=Number(options.bevelSize??0),thickness=Number(options.bevelThickness??0);
@@ -479,7 +528,9 @@ function beveledPart(T,part,depth,settings){
  if(rings.reduce((n,r)=>n+r.length,0)<=12000&&z>0&&Number.isFinite(z)){
   for(let attempt=0,width=requested;attempt<12&&width>=.005;attempt++,width/=2){
    try{
-    const cap=clippedCap(rings,width),data=capFaces(T,cap);
+    let cap,data,bands=null,cleanup=null;
+    try{cap=clippedCap(rings,width);data=capFaces(T,cap);}
+    catch(directError){cleanup=clippedBands(T,rings,width);({cap,data,bands}=cleanup);}
     const shoulder=Math.fround(z-Math.min(depth*.49,thickness*width/requested));
     if(!(shoulder>0&&shoulder<z))throw Error("unrepresentable bevel depth");
     const positions=[],normals=[],uv=[],faces=[],sides=[],bevels=[],box=part.bounds,w=Math.max(1e-9,box.maxX-box.minX),h=Math.max(1e-9,box.maxY-box.minY);
@@ -498,15 +549,21 @@ function beveledPart(T,part,depth,settings){
      const j=put(a,az,unit);put(b,bz,unit);put(c,cz,unit);put(d,dz,unit);target.push(j,j+1,j+2,j,j+2,j+3);
     }
     for(let r=0;r<rings.length;r++)for(let i=0;i<rings[r].length;i++){
-     const j=(i+1)%rings[r].length,a=rings[r][i],b=rings[r][j],A=cap[r][i],B=cap[r][j];
+     const j=(i+1)%rings[r].length,a=rings[r][i],b=rings[r][j];
      quad(a,-shoulder,b,-shoulder,b,shoulder,a,shoulder,sides);
-     quad(a,shoulder,b,shoulder,B,z,A,z,bevels);
-     quad(A,-z,B,-z,b,-shoulder,a,-shoulder,bevels);
+     if(!bands){const A=cap[r][i],B=cap[r][j];quad(a,shoulder,b,shoulder,B,z,A,z,bevels);quad(A,-z,B,-z,b,-shoulder,a,-shoulder,bevels);}
+    }
+    if(bands)for(const band of bands)for(const face of band.faces)for(const sign of [1,-1]){
+     const order=sign>0?face:[face[0],face[2],face[1]],p=order.map(i=>band.points[i]),Z=order.map(i=>Math.fround(sign*(shoulder+(z-shoulder)*band.levels[i])));
+     const u=[p[1].x-p[0].x,p[1].y-p[0].y,Z[1]-Z[0]],v=[p[2].x-p[0].x,p[2].y-p[0].y,Z[2]-Z[0]];
+     const n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],l=Math.hypot(...n);
+     if(!(l>0&&sign*n[2]>0))throw Error("invalid clipped band triangle");
+     const unit=n.map(x=>x/l),j=positions.length/3;for(let k=0;k<3;k++)put(p[k],Z[k],unit);bevels.push(j,j+1,j+2);
     }
     const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(positions,3));g.setAttribute("normal",new T.Float32BufferAttribute(normals,3));g.setAttribute("uv",new T.Float32BufferAttribute(uv,2));
     g.setIndex(new T.BufferAttribute(Uint32Array.from([...faces,...sides,...bevels]),1));g.addGroup(0,faces.length,0);g.addGroup(faces.length,sides.length,1);g.addGroup(faces.length+sides.length,bevels.length,2);
     g.computeBoundingBox();g.computeBoundingSphere();
-    g.userData={outlineSource:part.source,outlineIoU:part.validation?.iou,outlineSummary:{pointCount:part.pointCount,holeCount:part.holeCount,ringCount:part.ringCount},bevelRegions:[{width,depth:z-shoulder}],v6:{stage:"inset-bevel",depth,wallQuads:part.pointCount,capTriangles:faces.length/3,sideTriangles:sides.length/3,bevelTriangles:bevels.length/3,bevelApplied:true,clip:{width,depth:z-shoulder,shoulder,cap,reason:width<requested?"width-limited":"ok"}}};
+    g.userData={outlineSource:part.source,outlineIoU:part.validation?.iou,outlineSummary:{pointCount:part.pointCount,holeCount:part.holeCount,ringCount:part.ringCount},bevelRegions:[{width,depth:z-shoulder,removed:cleanup?.removed||0}],v6:{stage:"inset-bevel",depth,wallQuads:part.pointCount,capTriangles:faces.length/3,sideTriangles:sides.length/3,bevelTriangles:bevels.length/3,bevelApplied:true,clip:{width,depth:z-shoulder,shoulder,cap,mode:bands?"clipped-band":"correspondence",removed:cleanup?.removed||0,tolerance:cleanup?.tolerance||0,reason:width<requested?"width-limited: "+reason:"ok"}}};
     return g;
    }catch(e){reason=String(e.message||e);}
   }
@@ -543,7 +600,7 @@ function flatGeometry(T,doc,depth,options={}){
   merged.setAttribute("position",new T.BufferAttribute(position,3));merged.setAttribute("normal",new T.BufferAttribute(normal,3));merged.setAttribute("uv",new T.BufferAttribute(uv,2));merged.setIndex(new T.BufferAttribute(indices,1));
   merged.addGroup(0,capCount,0);merged.addGroup(capCount,sideCount,1);if(bevelCount)merged.addGroup(capCount+sideCount,bevelCount,2);merged.computeBoundingBox();merged.computeBoundingSphere();
   const points=parts.reduce((n,p)=>n+p.pointCount,0);
-  merged.userData={outlineSource:doc.source,outlineIoU:doc.validation?.iou,outlineSummary:{pointCount:points,holeCount:doc.holeCount,ringCount:doc.ringCount},bevelRegions:settings.width&&settings.thickness?ranges.map(r=>({width:r.clip?.width||0,depth:r.clip?.depth||0})):[],v6:{stage:bevelCount?"inset-bevel":"flat-extrusion",depth,wallQuads:points,capTriangles:capCount/3,sideTriangles:sideCount/3,bevelTriangles:bevelCount/3,bevelApplied:bevelCount>0,captionCenter:parts[0].captionCenter,regions:ranges}};
+  merged.userData={outlineSource:doc.source,outlineIoU:doc.validation?.iou,outlineSummary:{pointCount:points,holeCount:doc.holeCount,ringCount:doc.ringCount},bevelRegions:settings.width&&settings.thickness?ranges.map(r=>({width:r.clip?.width||0,depth:r.clip?.depth||0,removed:r.clip?.removed||0,reason:r.clip?.reason})):[],v6:{stage:bevelCount?"inset-bevel":"flat-extrusion",depth,wallQuads:points,capTriangles:capCount/3,sideTriangles:sideCount/3,bevelTriangles:bevelCount/3,bevelApplied:bevelCount>0,captionCenter:parts[0].captionCenter,regions:ranges}};
   return merged;
  }catch(e){merged?.dispose();throw e;}finally{for(const g of meshes)g.dispose();}
 }

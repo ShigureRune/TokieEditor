@@ -71,8 +71,9 @@ export function mount(host,onClose){
     }
     for(const [i,q] of ring.points.entries()){
      connections.push(q.x,q.y,-shoulder,q.x,q.y,shoulder);
-     if(cap){const a=cap[i],b=cap[(i+1)%cap.length];for(const sign of [-1,1]){bevelLines.push(q.x,q.y,sign*shoulder,a.x,a.y,sign*front);line(capLines,a,b,sign*front);pts.push(a.x,a.y,sign*front);}}
+     if(cap&&clip.mode!=='clipped-band'){const a=cap[i];for(const sign of [-1,1])bevelLines.push(q.x,q.y,sign*shoulder,a.x,a.y,sign*front);}
     }
+    if(cap)for(let i=0;i<cap.length;i++)for(const sign of [-1,1]){const a=cap[i],b=cap[(i+1)%cap.length];line(capLines,a,b,sign*front);pts.push(a.x,a.y,sign*front);}
     for(const q of ring.nativeControls||[])controls.push(q.x,q.y,front);
    }
    overlay('outline',lines);overlay('boundary',pts,true);overlay('points',controls,true);overlay('connections',connections);overlay('capOutline',capLines);overlay('bevelConnections',bevelLines);
@@ -89,7 +90,7 @@ export function mount(host,onClose){
    overlay('regionCenters',centerPoints,true);
    overlay('captionCenter',[ud.v6.captionCenter.x,ud.v6.captionCenter.y,front],true);
    Object.assign(report,{centerRule:'original-outer-bounds-center',captionCenter:ud.v6.captionCenter,engineState:globalThis.TokieCaption3DV6.describe(),outline:doc,v6:ud.v6,components});
-   info.textContent=row.caption.text+' | V6 | '+report.triangles+' 三角形 / '+report.vertexEntries+' メッシュ頂点 / '+report.elapsedMs+' ms\n表裏 '+ud.v6.capTriangles+' 三角形 / 側面 '+ud.v6.sideTriangles+' 三角形 / 四角形 '+ud.v6.wallQuads+'\n独立領域 '+ud.v6.regions.length+' / 輪郭 '+doc.ringCount+' / 穴 '+doc.holeCount+' / IoU '+(doc.validation.iou*100).toFixed(2)+'% / '+doc.source+'\n固定中心 '+components.length+' 個（外側輪郭の外接矩形中心） / '+(ud.v6.bevelApplied?'1分割ベベル '+(ud.v6.bevelTriangles||0)+' 三角形 / 適用 '+components.filter(r=>r.clip?.width>0).length+'/'+components.length:'ベベルなし')+' / V5への退避なし。\n'+components.map(r=>r.clip?'領域 '+(r.id+1)+': 幅 '+r.clip.width.toFixed(3)+' / 深さ '+r.clip.depth.toFixed(3)+' / '+r.clip.reason:'').filter(Boolean).join('\n');
+   info.textContent=row.caption.text+' | V6 | '+report.triangles+' 三角形 / '+report.vertexEntries+' メッシュ頂点 / '+report.elapsedMs+' ms\n表裏 '+ud.v6.capTriangles+' 三角形 / 側面 '+ud.v6.sideTriangles+' 三角形 / 四角形 '+ud.v6.wallQuads+'\n独立領域 '+ud.v6.regions.length+' / 輪郭 '+doc.ringCount+' / 穴 '+doc.holeCount+' / IoU '+(doc.validation.iou*100).toFixed(2)+'% / '+doc.source+'\n固定中心 '+components.length+' 個（外側輪郭の外接矩形中心） / '+(ud.v6.bevelApplied?'1分割ベベル '+(ud.v6.bevelTriangles||0)+' 三角形 / 適用 '+components.filter(r=>r.clip?.width>0).length+'/'+components.length:'ベベルなし')+' / V5への退避なし。\n'+components.map(r=>r.clip?'領域 '+(r.id+1)+': 幅 '+r.clip.width.toFixed(3)+' / 深さ '+r.clip.depth.toFixed(3)+' / '+(r.clip.mode==='clipped-band'?'フタ微小頂点整理 '+r.clip.removed+'個 / ':'')+r.clip.reason:'').filter(Boolean).join('\n');
    if(!v6Defaults){checks.get('solid').checked=true;checks.get('wire').checked=false;checks.get('outline').checked=false;checks.get('edges').checked=true;v6Defaults=true;}
    fit();visibility();
   }catch(e){if(next&&next!==loaded)next.dispose();if(!disposed&&token===requestId){clear();currentKey=null;info.textContent='V6 デバッグ生成失敗: '+e.message;render();}}
