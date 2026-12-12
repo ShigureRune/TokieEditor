@@ -286,7 +286,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <div class="wsPreviewStatusRow"><span id="time" class="time">00:00:00.00 / 00:00:00.00</span><span class="wsProjectTimes"><span id="wsTimecode" class="wsTimecode">00:00:00.00</span> / <span id="wsDuration">00:00:00.00</span></span><span id="tlStatus" role="status">レイヤー00 / クリップなし</span></div>
 <div class="footer"><span id="status" role="status" aria-live="polite">素材未選択</span><span id="wsPreviewStatus">素材プレビュー</span><span id="ymInfo">60fps・ドラッグ移動・端をドラッグで長さ変更</span></div>
 
-</div><div id="wsInspectorGrip" class="wsGrip wsGripV" role="separator" tabindex="0" aria-label="設定欄の幅" aria-orientation="vertical" aria-valuemin="260" aria-valuemax="620" aria-valuenow="340"></div><aside class="inspector" aria-label="アイテム設定"><div class="ipHead"><strong>インスペクター</strong><button id="ipReset" disabled title="このアイテムに関するすべての設定を初期化">全設定を初期化</button></div><div class="ipBody"><div id="ipEmpty" class="ipEmpty">タイムラインのアイテムを選択すると設定が表示されます</div><section id="wsGroupInspector" class="wsGroupInspector" hidden><strong id="wsGroupTitle"></strong><p id="wsGroupDescription"></p><button id="wsGroupSettings">グループ設定</button><button id="wsGroupCreate">グループ化</button></section><div id="ipForm" hidden><div id="ipType" class="ipType"></div><details class="ipGroup" open ><summary>基本設定</summary><div class="ipGrid"><label class="ipField ipWide">アイテム名<input data-prop="name" type="text" maxlength="200"></label><label class="ipField">レイヤー<input data-prop="layer" type="number" min="0" max="11" step="1"></label><label class="ipField">開始位置（秒）<input data-prop="start" type="number" min="0" max="14400" step="0.0166666667"></label><label class="ipField">長さ（秒）<input data-prop="length" type="number" min="0.0166666667" max="14400" step="0.0166666667"></label><label id="ipOffsetRow" class="ipField">素材開始位置（秒）<input data-prop="offset" type="number" min="0" step="0.01"></label></div></details><details class="ipGroup" open ><summary>描画</summary><div class="ipGrid"><label class="ipField">X（px）<input data-prop="x" type="number" min="-3840" max="3840" step="1"></label><label class="ipField">Y（px）<input data-prop="y" type="number" min="-2160" max="2160" step="1"></label><label class="ipField">拡大率（%）<input data-prop="scale" type="number" min="1" max="1000" step="1"></label><label class="ipField">回転（°）<input data-prop="rotation" type="number" min="-360" max="360" step="1"></label><label class="ipField">不透明度（%）<input data-prop="opacity" type="number" min="0" max="100" step="1"></label><label class="ipField">表示<select data-prop="visible"><option value="true">表示</option><option value="false">非表示</option></select></label></div></details><details class="ipGroup" open id="ipText"><summary>テキスト</summary><div class="ipGrid"><label class="ipField ipWide">本文<textarea data-prop="text" maxlength="5000"></textarea></label><label class="ipField ipWide">フォント<input data-prop="font" type="text" list="fontNames" maxlength="200" placeholder="既定のフォント"></label><div class="ipWide"><button type="button" id="ipFontManage">フォント管理を開く</button><div class="ipHint" id="ipFontStatus"></div></div><label class="ipField">文字サイズ（px）<input data-prop="fontSize" type="number" min="8" max="400" step="1"></label><label class="ipField">文字色<input data-prop="color" type="color"></label><label class="ipField">太さ<select data-prop="bold"><option value="true">太字</option><option value="false">標準</option></select></label><label class="ipField">斜体<select data-prop="italic"><option value="false">オフ</option><option value="true">オン</option></select></label><label class="ipField">下線<select data-prop="underline"><option value="false">オフ</option><option value="true">オン</option></select></label><label class="ipField">取り消し線<select data-prop="strike"><option value="false">オフ</option><option value="true">オン</option></select></label><label class="ipField">行間（%）<input data-prop="lineHeight" type="number" min="10" max="500" step="1"></label><label class="ipField">文字間隔（px）<input data-prop="letterSpacing" type="number" min="-100" max="500" step="1"></label><label class="ipField">縁取り（px）<input data-prop="strokeWidth" type="number" min="0" max="100" step="0.1"></label><label class="ipField">縁取り色<input data-prop="strokeColor" type="color"></label><label class="ipField">配置<select data-prop="align"><option value="center">中央</option><option value="left">左</option><option value="right">右</option></select></label></div></details><details class="ipGroup" open id="ipAudio"><summary>音声</summary><div class="ipGrid"><label class="ipField">音量（%）<input data-prop="volume" type="number" min="0" max="100" step="1"></label><label class="ipField">ミュート<select data-prop="muted"><option value="false">オフ</option><option value="true">オン</option></select></label><label class="ipField ipWide">左右パン（-100 左 / 100 右）<input data-prop="pan" type="number" min="-100" max="100" step="1"></label><button type="button" id="audioWaveBuild">波形を解析</button><button type="button" id="audioKeyOpen">音量・パンのキーフレーム</button><div id="audioWaveStatus" class="ipWide ipHint" role="status"></div><div class="ipWide"><strong>音声エフェクト</strong></div><label class="ipField ipWide">種類<select id="audioFxType"><option value="audioEQ">3バンドEQ</option><option value="audioCompressor">コンプレッサー</option></select></label><div id="audioFxFields" class="ipWide ipGrid"></div><button type="button" id="audioFxApply">適用</button><button type="button" id="audioFxClear">個別解除</button><div id="audioFxStatus" class="ipWide ipHint" role="status"></div></div></details><p class="ipHint">座標は現在のプロジェクト画面の中心が (0,0)。数値は確定時に反映されます。</p></div></div></aside></div>
+</div><div id="wsInspectorGrip" class="wsGrip wsGripV" role="separator" tabindex="0" aria-label="設定欄の幅" aria-orientation="vertical" aria-valuemin="260" aria-valuemax="620" aria-valuenow="340"></div><aside class="inspector" aria-label="アイテム設定"><div class="ipHead"><strong>インスペクター</strong><button id="ipReset" disabled title="このアイテムに関するすべての設定を初期化">全設定を初期化</button></div><div class="ipBody"><div id="ipEmpty" class="ipEmpty">タイムラインのアイテムを選択すると設定が表示されます</div><section id="wsGroupInspector" class="wsGroupInspector" hidden><strong id="wsGroupTitle"></strong><p id="wsGroupDescription"></p><button id="wsGroupSettings">グループ設定</button><button id="wsGroupCreate">グループ化</button></section><div id="ipForm" hidden><div id="ipType" class="ipType"></div><details class="ipGroup" open ><summary>基本設定</summary><div class="ipGrid"><label class="ipField ipWide">アイテム名<input data-prop="name" type="text" maxlength="200"></label><label class="ipField">レイヤー<input data-prop="layer" type="number" min="0" max="11" step="1"></label><label class="ipField">開始位置（秒）<input data-prop="start" type="number" min="0" max="14400" step="0.0166666667"></label><label class="ipField">長さ（秒）<input data-prop="length" type="number" min="0.0166666667" max="14400" step="0.0166666667"></label><label id="ipOffsetRow" class="ipField">素材開始位置（秒）<input data-prop="offset" type="number" min="0" step="0.01"></label></div></details><details class="ipGroup" open ><summary>描画</summary><div class="ipGrid"><label class="ipField">X（px）<input data-prop="x" type="number" min="-3840" max="3840" step="1"></label><label class="ipField">Y（px）<input data-prop="y" type="number" min="-2160" max="2160" step="1"></label><label class="ipField">拡大率（%）<input data-prop="scale" type="number" min="1" max="1000" step="1"></label><label class="ipField">回転（°）<input data-prop="rotation" type="number" min="-360" max="360" step="1"></label><label class="ipField">不透明度（%）<input data-prop="opacity" type="number" min="0" max="100" step="1"></label><label class="ipField">表示<select data-prop="visible"><option value="true">表示</option><option value="false">非表示</option></select></label></div></details><details class="ipGroup" open id="ipText"><summary>テキスト</summary><div class="ipGrid"><label class="ipField ipWide">本文<textarea data-prop="text" maxlength="5000"></textarea></label><label class="ipField ipWide">フォント<input data-prop="font" type="text" list="fontNames" maxlength="200" placeholder="既定のフォント"></label><div class="ipWide"><label class="ipField" id="ipFontChoiceRow">フォント一覧<select id="ipFontChoice"></select></label><button type="button" id="ipFontManage">フォント管理を開く</button><div class="ipHint" id="ipFontStatus"></div></div><label class="ipField">文字サイズ（px）<input data-prop="fontSize" type="number" min="8" max="400" step="1"></label><label class="ipField">文字色<input data-prop="color" type="color"></label><label class="ipField">太さ<select data-prop="bold"><option value="true">太字</option><option value="false">標準</option></select></label><label class="ipField">斜体<select data-prop="italic"><option value="false">オフ</option><option value="true">オン</option></select></label><label class="ipField">下線<select data-prop="underline"><option value="false">オフ</option><option value="true">オン</option></select></label><label class="ipField">取り消し線<select data-prop="strike"><option value="false">オフ</option><option value="true">オン</option></select></label><label class="ipField">行間（%）<input data-prop="lineHeight" type="number" min="10" max="500" step="1"></label><label class="ipField">文字間隔（px）<input data-prop="letterSpacing" type="number" min="-100" max="500" step="1"></label><label class="ipField">縁取り（px）<input data-prop="strokeWidth" type="number" min="0" max="100" step="0.1"></label><label class="ipField">縁取り色<input data-prop="strokeColor" type="color"></label><label class="ipField">配置<select data-prop="align"><option value="center">中央</option><option value="left">左</option><option value="right">右</option></select></label></div></details><details class="ipGroup" open id="ipAudio"><summary>音声</summary><div class="ipGrid"><label class="ipField">音量（%）<input data-prop="volume" type="number" min="0" max="100" step="1"></label><label class="ipField">ミュート<select data-prop="muted"><option value="false">オフ</option><option value="true">オン</option></select></label><label class="ipField ipWide">左右パン（-100 左 / 100 右）<input data-prop="pan" type="number" min="-100" max="100" step="1"></label><button type="button" id="audioWaveBuild">波形を解析</button><button type="button" id="audioKeyOpen">音量・パンのキーフレーム</button><div id="audioWaveStatus" class="ipWide ipHint" role="status"></div><div class="ipWide"><strong>音声エフェクト</strong></div><label class="ipField ipWide">種類<select id="audioFxType"><option value="audioEQ">3バンドEQ</option><option value="audioCompressor">コンプレッサー</option></select></label><div id="audioFxFields" class="ipWide ipGrid"></div><button type="button" id="audioFxApply">適用</button><button type="button" id="audioFxClear">個別解除</button><div id="audioFxStatus" class="ipWide ipHint" role="status"></div></div></details><p class="ipHint">座標は現在のプロジェクト画面の中心が (0,0)。数値は確定時に反映されます。</p></div></div></aside></div>
 <div id="wsTimelineGrip" class="wsGrip wsGripH" role="separator" tabindex="0" aria-label="タイムラインの高さ" aria-orientation="horizontal" aria-valuemin="180" aria-valuemax="800" aria-valuenow="340"></div><section class="timeline" aria-label="タイムライン">
 <div class="tlTab"><span id="wsTimelineTitle">メイン</span><span id="wsBreadcrumb" class="tlTabMeta">タイムライン</span><span class="wsSpacer"></span><span id="wsSelection" class="wsBadge">未選択</span></div>
 <div class="tlbar tlTools" role="toolbar" aria-label="タイムラインツール"><div class="tlGroup wsHistory"><span class="wsToolLabel">履歴</span><button id="wsUndo" class="tlIcon" type="button" title="直前の一括操作を取り消す" aria-label="直前の一括操作を取り消す" disabled>↶</button><button id="wsRedo" class="tlIcon" type="button" title="一括操作をやり直す" aria-label="一括操作をやり直す" disabled>↷</button><button id="wsHistoryOpen" class="tlIcon" type="button" title="編集履歴" aria-label="編集履歴">履歴</button></div>
@@ -621,6 +621,7 @@ function seekMedia(t,tolerance=.035){pendingSeek=t;requestVideoSeek(pvideo,t,tol
 
 const ipForm=by("ipForm"), ipFields=[...ipForm.querySelectorAll("[data-prop]")];
 // Original numeric inputs remain the single source for validation and commits.
+const inspectorPrecisionKeys=new Set(["x","y","z","rotation","rotationX","rotationY","scale"]);
 const inspectorSliders=new WeakMap(),sliderLiveKeys=new Set(["x","y","z","rotation","rotationX","rotationY","scale","opacity"]);
 let inspectorSliderPreview=null;
 function syncInspectorSlider(input){
@@ -656,6 +657,20 @@ function installInspectorSliders(root=ipForm){
     reset.onclick=()=>{const c=find();if(!c||input.disabled||c.workspaceAnimation?.[key]||layerClipLocked(c)||groupSelection.size>1)return;clearInspectorSliderPreview();const value=key==="fadeIn"||key==="fadeOut"?0:defaults(c.kind)[key];input.value=String(TokieCamera.inspectorValue(key,value,worldInspector(c)));input.dispatchEvent(new Event("change",{bubbles:true}));syncInspectorSlider(input);};
    }
    inspectorSliders.set(input,{range,reset,label});
+   if(inspectorPrecisionKeys.has(key)){
+    range.title+=" / Shift＋矢印で微調整";
+    range.addEventListener("keydown",event=>{
+     if(!event.shiftKey||event.altKey||event.ctrlKey||event.metaKey)return;
+     const direction={ArrowLeft:-1,ArrowDown:-1,ArrowRight:1,ArrowUp:1}[event.key];
+     if(!direction||range.disabled||!Number.isFinite(input.valueAsNumber))return;
+     event.preventDefault();
+     const current=input.valueAsNumber;
+     const next=bounded(Math.round((current+direction*.1)*10)/10,Number(input.min),Number(input.max));
+     if(next===current)return;
+     input.value=String(next);
+     input.dispatchEvent(new Event("change",{bubbles:true}));
+    });
+   }
    let draftStart=null;
    range.addEventListener("input",()=>{
     const c=find();if(!c||range.disabled||layerClipLocked(c)||groupSelection.size>1)return;
@@ -1141,6 +1156,29 @@ motionEndpoints.innerHTML='<label class="ipField">開始値<input id="inlineMoti
 const motionValueDetails=document.createElement("details");motionValueDetails.className="ipMotionValues ipWide";
 const motionValueSummary=document.createElement("summary");motionValueSummary.textContent="中間値・複数点";
 motionValuesLabel.before(motionEndpoints,motionValueDetails);motionValueDetails.append(motionValueSummary,motionValuesLabel);
+const swapMotionEndpoints=document.createElement("button");
+swapMotionEndpoints.type="button";
+swapMotionEndpoints.className="ipWide";
+swapMotionEndpoints.textContent="開始値と終了値を入れ替える";
+swapMotionEndpoints.title="中間値・時刻・補間はそのまま";
+motionEndpoints.after(swapMotionEndpoints);
+swapMotionEndpoints.onclick=()=>{
+ if(swapMotionEndpoints.hidden)return;
+ try{
+  const track=motionReadTrack();
+  if(track.easing==="segments"){
+   const last=track.segments.at(-1);
+   [track.start,last.value]=[last.value,track.start];
+   advancedWrite(track);
+  }else{
+   const values=by("motionValues").value.split(",").map(v=>v.trim());
+   const last=values.length-1;
+   [values[0],values[last]]=[values[last],values[0]];
+   by("motionValues").value=values.join(", ");
+  }
+  motionGraph();
+ }catch(error){inlineMotionStatus.textContent=error.message;}
+};
 const inlineMotionStatus=document.createElement("div");inlineMotionStatus.className="ipHint ipWide";inlineMotionStatus.id="inlineMotionStatus";inlineMotionStatus.setAttribute("role","status");by("motionClear").after(inlineMotionStatus);
 by("motionApply").textContent="この項目に適用";by("motionClear").textContent="移動なし（解除）";
 motionKeyframes.onclick=()=>{const key=motionField.value;if(specialAnimationFields.has(key)){try{const c=find(),old=c.workspaceAnimation?.[key];const draft=old?TokieKeyframes.track(TokieKeyframes.points(old,animationBase(c,key))):TokieKeyframes.track(TokieKeyframes.points(null,animationBase(c,key)));by("motionFamily").value="segments";advancedWrite(draft);motionGraph();}catch(e){inlineMotionStatus.textContent=e.message+"（区間補間を選ぶと新規設定できます）";}return;}by("keyframeField").value=motionField.value;by("tlKeyframes").click();};
@@ -1213,6 +1251,8 @@ function commitColorMotion(clear){
 by("colorMotionApply").onclick=()=>commitColorMotion(false);by("colorMotionClear").onclick=()=>commitColorMotion(true);
 function syncInlineMotionEndpoints(advanced){
  motionEndpoints.hidden=motionValueDetails.hidden=advanced;
+ const positionKey=["x","y","z","camera.x","camera.y","camera.z","light.x","light.y","light.z"].includes(motionField.value);
+ swapMotionEndpoints.hidden=!positionKey||(advanced&&motionChoice()!=="segments");
  if(advanced)return;
  const values=by("motionValues").value.split(",").map(v=>v.trim()),key=motionField.value,limits=motionLimits(key);
  if(!limits)return;
@@ -1268,6 +1308,12 @@ function refreshFonts(){
  list.replaceChildren();names.replaceChildren();
  const choices=new Set([...required.map(p=>p.font),...Array.from(fontRegistry.values(),r=>r.name),...(localFontIndex||[]).map(f=>f.family),"Meiryo","Yu Gothic","Noto Sans JP"].filter(Boolean));
  for(const name of choices){const o=document.createElement("option");o.value=name;names.append(o);}
+ const sorted=[...choices].filter(name=>name.length<=200).sort((a,b)=>a.localeCompare(b,"ja"));
+ by("ipFontChoice").replaceChildren(new Option("一覧から選ぶ…",""),...sorted.map(name=>new Option(name,name)));
+ const initial=by("ipFontChoice").options[0];
+ initial.disabled=true;
+ initial.selected=true;
+ by("ipFontChoice").add(new Option("既定のフォント","@default"),1);
  for(const p of required){const state=fontState(p), row=document.createElement("div");row.className="fontRow";const col=document.createElement("div"),title=document.createElement("div"),sub=document.createElement("small"),button=document.createElement("button");
   title.textContent=p.font+" / "+variantLabel(variantOf(p));sub.className=state.good?"fontGood":"fontWarn";sub.textContent=state.label+" · "+p.count+"件";col.append(title,sub);button.textContent="選択";button.onclick=()=>{by("fontTarget").value=p.font;by("fontVariant").value=variantOf(p);updateFontSample();};row.append(col,button);list.append(row);
  }
@@ -1322,7 +1368,11 @@ function refreshInspector(c){
  const hide=!c||groupSelection.size>1||layerClipLocked(c)||!minecraftParticleAllowed(c.particle);ipForm.hidden=hide;by("ipEmpty").hidden=!hide;by("ipReset").disabled=hide;
  if(hide){closeInlineMotion();refreshWorkspaceInspector(c);return;}
  const p=props(c);modelInspectorHint.hidden=c.kind!=="model";psdRefresh(c);particleRefresh(c);lightRefresh(c);cameraItemRefresh(c);materialRefresh(c);refreshAttachedBurnControls(c);refreshMeshShatter(c);refreshSubtitleControls(c);refreshCaptionStyle(c);refreshVisualFilters(c);refreshMinecraftGlint(c);
- if(c.kind==="text")by("ipFontStatus").textContent=fontState(p).label;
+ if(c.kind==="text"){
+  by("ipFontStatus").textContent=fontState(p).label;
+  by("ipFontChoiceRow").hidden=!!c.material?.text3D;
+  by("ipFontChoice").selectedIndex=0;
+ }
  effectGroup.hidden=["audio","unsupported","light","camera"].includes(c.kind)||c.ymType==="VoiceItem";for(const label of spatialAxisLabels)label.hidden=effectGroup.hidden;spatialGroup.hidden=effectGroup.hidden;by("spatialReset").disabled=effectGroup.hidden;by("spatialApply").disabled=effectGroup.hidden||!!ymDocument;by("spatialInfo").textContent=(workspace3D(c)?"3D有効（YMMP保存非対応）":"2D表示 / Z・X軸・Y軸回転で3Dを有効化")+(worldInspector(c)?"。位置Y+上。詳細JSON・数式・編集コードは移行前の従来座標。":"。既存プロジェクトとの座標互換を維持。");by("motionApply").disabled=false;by("motionClear").disabled=false;motionKeyframes.disabled=!keyframeEditable(c);by("effectEdit").disabled=effectGroup.hidden;
  const particleType=c.kind==="particle"?particleSettings(c).type:null;
  by("effectInfo").textContent=particleType===null?Object.keys(c.workspaceAnimation||{}).length+" アニメーション / "+Object.keys(c.workspaceEffects||{}).length+" エフェクト"+(workspacePreviewOnly(c)?"（YMMP保存非対応）":""):particleType==="none"?"エフェクト未設定":EnvironmentParticles.names[particleType];
@@ -1364,6 +1414,13 @@ function changeProp(el){
  finishNormalHistory(before,"設定変更: "+k);enter();if(layout)render();else{refreshInspector(c);updateHead();}refreshFonts();show();
 }
 for(const el of ipFields)el.addEventListener("change",()=>changeProp(el));
+by("ipFontChoice").onchange=()=>{
+ const c=find(),choice=by("ipFontChoice");
+ if(c?.kind!=="text"||c.material?.text3D||choice.selectedIndex<=0)return;
+ const field=ipForm.querySelector('[data-prop="font"]');
+ field.value=choice.selectedIndex===1?"":choice.value;
+ changeProp(field);
+};
 by("ipReset").onclick=()=>{const c=find();if(!c||layerClipLocked(c)||groupSelection.size>1||!minecraftParticleAllowed(c.particle))return;if(!confirm("このアイテムのプロパティ、アニメーション、エフェクト、材質、種類別設定を初期化しますか？（元に戻すで復元できます）"))return;const before=beginNormalHistory();stopClock();c.props=defaults(c.kind);c.ymAnim={};c.workspaceAnimation={};c.workspaceEffects={};if(c.kind==="psd")c.psdLayers={};if(c.kind==="particle")c.particle=EnvironmentParticles.normalize({type:particleSettings(c).type,...(c.particle?.type==="minecraftBillboard"?{sprite:c.particle.sprite,...(c.particle.spriteFrames?{spriteFrames:c.particle.spriteFrames}:{}),...(c.particle.motion?{motion:c.particle.motion}:{}),...(c.particle.motionVersion?{motionVersion:c.particle.motionVersion}:{})}:{})});if(c.kind==="light")c.light=TokieLights.create(c.light.lightType);if(c.kind==="camera")c.cameraItem=TokieCamera.defaultItem();delete c.material;psdSelection=null;motionClipId=null;if(position<c.start||position>=c.start+c.length)position=c.start;finishNormalHistory(before,"アイテム設定初期化");enter();refreshInspector(c);updateHead();refreshFonts();show();};
 function anchor(base){
  const s=String(base||"CenterCenter").toLowerCase();
@@ -5166,7 +5223,7 @@ function setupWorkspaceChrome(){
   for(const section of sections)if(section)ipForm.append(section);
  }
  // Keep original controls and their handlers; only reorder DOM nodes.
- for(const section of [spatialGroup,fadeGroup,effectGroup,particleGroup,materialGroup,psdGroup,subtitleGroup,captionStyleGroup])section.open=false;
+ for(const section of [spatialGroup,fadeGroup,effectGroup,particleGroup,materialGroup,psdGroup,subtitleGroup,captionStyleGroup,by("ipAudio")])section.open=false;
  by("wsGroupSettings").onclick=()=>by("tlGroupEdit").click();by("wsGroupCreate").onclick=()=>by("tlGroupMake").click();by("wsUndo").onclick=()=>applyCodeHistory("undo");by("wsRedo").onclick=()=>applyCodeHistory("redo");
  function grip(key,cssVar,vertical,initial,min,max){
   const el=by(key),root=document.documentElement;let value=initial;
