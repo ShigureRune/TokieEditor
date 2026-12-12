@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.37.2 — V5 Caption Section Spacing**
+**v0.38.0 — 3D Caption V6 Complete**
 
 時間を描き、映像を創る。
 
@@ -107,9 +107,11 @@ Chromium画素とMP4出力の回帰テスト: Playwright、Chromium、FFmpeg、P
 
 .tkie saves stable references to images, videos, audio, PSDs, and GLB assets. Their file data stays in the local IndexedDB media cache and automatically reconnects when reopened in the same browser storage. Old projects can be relinked once to populate the cache. The .tkie file does not embed media; another browser, device, Web/EXE origin, or cleared site data still requires relinking. Fonts remain separate.
 
-## 3D字幕V6：標準エンジン
+## v0.38.0：3D字幕V6完成版
 - 通常URL・Chromium書き出し（CLI・ジョブ）はV6を既定とする。V5比較は `?caption3dv5=1` または `?caption3dv6=0`、CLIは `--caption3d v5`。V1〜V5の実装は維持。
-- 独立領域・固定中心・対応点押し出し・1分割の内側オフセットベベルを実装済み。輪郭保護により幅制限、または当該領域のみV6平面フタ付き押し出しに戻す。多分割ベベルと任意のトポロジー変更は未対応。
+- 独立領域・固定中心・1分割ベベルを実装。既存方式で失敗した場合は同一指定幅のポリゴン内側オフセットと制約付き三角形分割に切り替え、フタの分裂を許容する。幅の自動縮小は行わない。どちらも失敗した領域やフタが完全に消滅する領域はベベルなしの押し出しに戻す。
+- V6で無効な丸みの分割数・断面間隔は通常インスペクターとアニメーション選択肢から除外。旧プロジェクト・プリセットの値とV1〜V5比較時の設定は維持。
+- PBR材質・ライト・デバッグJSONを維持。実データの「字幕」3領域を指定幅3pxで生成する回帰テストを同梱。
 - 以下は開発履歴。
 
 ## 3D字幕V6：第1工程・輪郭取得

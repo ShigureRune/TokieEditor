@@ -47,3 +47,14 @@ test("material UI wires save, JSON export/import and applied project material",(
   'c.material?TokieMaterials.normalize(c.material)'
  ])assert.ok(html.includes(marker),marker);
 });
+
+ test("V6 hides obsolete shape controls without discarding legacy preset values",()=>{
+ const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+ for(const key of ["bevelSegments","sectionSpacing"]){assert.equal(materials.shapeControlVisible(key,"v6"),false);assert.equal(materials.shapeControlVisible(key,"v5"),true);}
+ for(const key of ["text3D","extrusionDepth","bevelEnabled","bevelSize","bevelThickness","bevelColor"])assert.equal(materials.shapeControlVisible(key,"v6"),true);
+ const start=html.indexOf("function materialDraft()"),end=html.indexOf("function materialPresetName",start),base=materials.normalize({bevelSegments:7,sectionSpacing:3,bevelSize:3});
+ const input={dataset:{materialProp:"bevelSize"},value:"1.2"};
+ const draft=new Function("TokieMaterials","materialDraftBase","materialGroup",html.slice(start,end)+";return materialDraft();")(materials,base,{querySelectorAll:()=>[input]});
+ assert.equal(draft.bevelSize,1.2);assert.equal(draft.bevelSegments,7);assert.equal(draft.sectionSpacing,3);
+ assert.ok(html.includes("if(!TokieMaterials.shapeControlVisible(key,TokieModelPreview.caption3DVersion()))continue;"));
+});
