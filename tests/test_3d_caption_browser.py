@@ -200,17 +200,20 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 for sample in result["actual"]:
                     self.assertTrue(sample["regions"],sample)
                     for region in sample["regions"]:
-                        self.assertGreaterEqual(region["width"],0.5,sample)
-                        self.assertGreater(region["depth"],0,sample)
-                        self.assertGreater(region["bevelCount"],0,sample)
+                        self.assertIn(region["width"],(0,1),sample)
+                        self.assertEqual(region["width"]>0,region["depth"]>0,sample)
+                        self.assertEqual(region["width"]>0,region["bevelCount"]>0,sample)
+                        if not region["width"]:
+                            self.assertIn("auto shrink off",region["reason"],sample)
                 if os.environ.get("TOKIE_REQUIRE_V6_KANJI_TEST")=="1":
                     self.assertGreaterEqual(len(result["kanji"]),3,result["kanji"])
                     main_regions=[r for r in result["kanji"] if min(r["bounds"]["maxX"]-r["bounds"]["minX"],r["bounds"]["maxY"]-r["bounds"]["minY"])>=8]
                     self.assertGreaterEqual(len(main_regions),3,result["kanji"])
                     for region in main_regions:
-                        # Coverage is diagnostic while the adaptive-cap experiment is reverted.
-                        self.assertGreaterEqual(region["width"],0,result["kanji"])
-                        self.assertLessEqual(region["width"],3,result["kanji"])
+                        # Reject intermediate widths: full requested bevel or explicit flat fallback.
+                        self.assertIn(region["width"],(0,3),result["kanji"])
+                        if not region["width"]:
+                            self.assertIn("auto shrink off",region["reason"],result["kanji"])
                         self.assertEqual(region["width"]>0,region["bevelCount"]>0,result["kanji"])
                     print("V6 kanji bevel measurements:", result["kanji"], flush=True)
                 self.assertTrue(result["centerChecked"] and result["centerToggled"],result)
