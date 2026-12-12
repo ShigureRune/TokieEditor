@@ -17,7 +17,7 @@ function activeAt(clips,t){return clips.filter(c=>t>=c.start&&t<c.start+c.length
 function checkProject(clips,{audio=false}={}){
  for(const c of clips){
   if(c.props.visible===false)continue;
-  if(c.kind==="audio"){if(audio&&!c.props.muted)throw Error("新方式の音声ミキシングは未対応です。旧方式を選択してください。");continue;}
+  if(c.kind==="audio"){if(audio&&!c.props.muted&&(c.groupPath?.length||Object.keys(c.workspaceEffects||{}).length))throw Error("新方式のグループ音声・音声エフェクトは未対応です。旧方式を選択してください。");continue;}
   if(!["image","video","text"].includes(c.kind)||c.portrait||c.material||c.groupPath?.length||Object.keys(c.workspaceEffects||{}).length||["z","rotationX","rotationY"].some(k=>c.props[k]||c.workspaceAnimation?.[k]||c.ymAnim?.[k]))throw Error("新方式未対応の素材・効果: "+(c.text||c.id)+"。旧方式を選択してください。");
   if(c.kind==="text"&&(c.props.wrap||c.props.underline||c.props.strike||c.props.letterSpacing||c.props.basePoint!=="CenterCenter"||c.props.align!=="center"||String(c.text).includes("\n")||String(c.text).includes("\r")||String(c.text).includes("\t")))throw Error("新方式は中央揃え・単行の平面字幕のみ対応しています。旧方式を選択してください。");
   if(audio&&c.kind==="video"&&!c.props.muted)throw Error("新方式の動画音声は未対応です。旧方式を選択してください。");
@@ -69,7 +69,47 @@ async function createRenderer({clips,width,height,signal,sample,font,document:do
   return {draw,dispose};
  }catch(e){dispose();throw e;}
 }
-async function encode({width,height,fps,start,end,format,quality,signal,draw,onProgress=()=>{},load=library,document:doc=globalThis.document}){
+// Offline stereo mix; no audio playback or recording.
+const AUDIO_RATE=48000,MAX_AUDIO_SECONDS=120,MAX_PCM_BYTES=192*1024*1024;
+function audioSpan(c,start,end,mediaDuration){
+ const from=Math.max(start,c.start),to=Math.min(end,c.start+c.length,c.start+mediaDuration-c.offset);
+ return to>from?{when:from-start,offset:c.offset+from-c.start,duration:to-from,from,to}:null;
+}
+async function mixAudio({clips,start,end,duration,signal,sample,env=globalThis}){
+ if(duration>MAX_AUDIO_SECONDS)throw Error("音声付き試験版は最大120秒です。区間を分割してください。");
+ const C=env.OfflineAudioContext||env.webkitOfflineAudioContext;
+ if(!C)throw Error("OfflineAudioContext非対応です。");
+ const frames=Math.ceil(duration*AUDIO_RATE),ctx=new C(2,frames,AUDIO_RATE),decoded=new Map();
+ let bytes=frames*8;
+ for(const c of clips){
+  signal.throwIfAborted();
+  if(c.kind!=="audio"||c.props.visible===false||c.props.muted||c.start>=end||c.start+c.length<=start)continue;
+  if(!c.url)throw Error("音声素材を再リンクしてください: "+c.text);
+  let buffer=decoded.get(c.url);
+  if(!buffer){
+   const res=await env.fetch(c.url,{signal});if(!res.ok)throw Error("音声素材を取得できません。");
+   const raw=await res.arrayBuffer();signal.throwIfAborted();
+   try{buffer=await ctx.decodeAudioData(raw);}catch{throw Error("音声素材をデコードできません: "+c.text);}
+   signal.throwIfAborted();bytes+=buffer.length*buffer.numberOfChannels*4;
+   if(bytes>MAX_PCM_BYTES)throw Error("音声PCMメモリ上限を超えました。");
+   decoded.set(c.url,buffer);
+  }
+  const span=audioSpan(c,start,end,buffer.duration);if(!span)continue;
+  const source=ctx.createBufferSource(),gain=ctx.createGain(),pan=ctx.createStereoPanner();
+  source.buffer=buffer;source.connect(pan);pan.connect(gain);gain.connect(ctx.destination);
+  const points=Math.max(1,Math.ceil(span.duration*120));
+  for(let i=0;i<=points;i++){
+   const dt=i*span.duration/points,t=span.from+dt,when=span.when+dt;
+   const g=Math.max(0,Math.min(1,sample(c,"volume",t)/100*fade(c,t))),p=Math.max(-1,Math.min(1,sample(c,"pan",t)/100));
+   if(i===0){gain.gain.setValueAtTime(g,when);pan.pan.setValueAtTime(p,when);}
+   else{gain.gain.linearRampToValueAtTime(g,when);pan.pan.linearRampToValueAtTime(p,when);}
+  }
+  source.start(span.when,span.offset,span.duration);
+ }
+ signal.throwIfAborted();
+ const buffer=await ctx.startRendering();signal.throwIfAborted();return buffer;
+}
+async function encode({width,height,fps,start,end,format,quality,signal,draw,audioBuffer=null,onProgress=()=>{},load=library,document:doc=globalThis.document}){
  checkSize(width,height);const plan=timeline(start,end,fps);
  if(!["mp4","webm"].includes(format))throw Error("出力形式が不正です。");
  signal.throwIfAborted();
@@ -79,18 +119,26 @@ async function encode({width,height,fps,start,end,format,quality,signal,draw,onP
  const target=new m.BufferTarget(),output=new m.Output({target,format:format==="mp4"?new m.Mp4OutputFormat():new m.WebMOutputFormat()});
  let bytes=0;const source=new m.CanvasSource(canvas,{codec,quality:new m.Quality({bitrate:TokieWebExport.bitrate(width,height,fps,quality),bitrateMode:"variable"}),latencyMode:"quality",keyFrameInterval:2,onEncodedPacket:p=>{bytes+=p.data.byteLength;}});
  output.addVideoTrack(source,{frameRate:fps});output.setMetadataTags({creationTime:null});
+ let audioSource=null;
+ if(audioBuffer){
+  const audioCodec=await m.getFirstEncodableAudioCodec(format==="mp4"?["aac"]:["opus"],{numberOfChannels:2,sampleRate:AUDIO_RATE});
+  if(!audioCodec)throw Error("選択した形式の音声エンコードに非対応です。");
+  audioSource=new m.AudioBufferSource({codec:audioCodec,quality:new m.Quality({bitrate:128000})});output.addAudioTrack(audioSource);
+ }
  const cancel=()=>{void output.cancel().catch(()=>{});};signal.addEventListener("abort",cancel,{once:true});
  try{
   signal.throwIfAborted();await output.start();
-  for(let i=0;i<plan.count;i++){
+  const encodeVideo=async()=>{for(let i=0;i<plan.count;i++){
    signal.throwIfAborted();await draw(ctx,plan.timeAt(i));signal.throwIfAborted();await source.add(plan.timestampAt(i),1/fps,{keyFrame:i===0});signal.throwIfAborted();if(bytes>MAX_BYTES)throw Error("512 MiBを超えました。区間を分割してください。");
    onProgress(i+1,plan.count);await new Promise(resolve=>setTimeout(resolve,0));
   }
-  source.close();await output.finalize();signal.throwIfAborted();if(!target.buffer?.byteLength||target.buffer.byteLength>MAX_BYTES)throw Error("出力サイズが不正です。");
+  source.close();};
+  const encodeAudio=async()=>{if(audioSource){await audioSource.add(audioBuffer);audioSource.close();}};
+  await Promise.all([encodeVideo(),encodeAudio()]);signal.throwIfAborted();await output.finalize();signal.throwIfAborted();if(!target.buffer?.byteLength||target.buffer.byteLength>MAX_BYTES)throw Error("出力サイズが不正です。");
   return new Blob([target.buffer],{type:"video/"+format});
  }catch(e){if(output.state!=="finalized"&&output.state!=="canceled")await output.cancel().catch(()=>{});signal.throwIfAborted();throw e;}
  finally{signal.removeEventListener("abort",cancel);canvas.width=0;canvas.height=0;}
 }
-return Object.freeze({supported,timeline,checkSize,fade,contain,activeAt,checkProject,createRenderer,encode,MAX_SECONDS,MAX_BYTES});
+return Object.freeze({supported,timeline,checkSize,fade,contain,activeAt,checkProject,createRenderer,audioSpan,mixAudio,encode,MAX_SECONDS,MAX_BYTES});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieFrameExport;
