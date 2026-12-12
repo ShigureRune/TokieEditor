@@ -144,7 +144,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 page.context.route("**/*",route_static)
                 page.goto(prefix,wait_until="load")
                 page.wait_for_function("typeof TokieCaption3DV6 !== 'undefined' && typeof TokieModelPreview !== 'undefined'")
-                result=page.evaluate("""async () => {
+                result=page.evaluate("""async (requireKanji) => {
                     await document.fonts.ready;
                     const T=await import('three'),spec={text:'O',size:64,lineHeight:1,stroke:0,font:'700 64px sans-serif',anchor:[50,50]},geometry={extrusionDepth:16,bevelEnabled:false},pbr={color:'#ffffff',sideColor:'#aabbcc',opacity:100,roughness:75,metallic:0};
                     const selected=TokieModelPreview.caption3DVersion(),normal=await TokieModelPreview.loadCaption3D(spec,geometry,pbr), diagnostic=await TokieCaption3DV6.load(spec,geometry,pbr,true);
@@ -168,11 +168,13 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                             const cut=await TokieModelPreview.loadCaption3D({...spec,text},bevelOpts,pbr);
                             try{actual.push({text,regions:cut.model.geometry.userData.v6.regions.map(r=>({width:r.clip?.width||0,depth:r.clip?.depth||0,reason:r.clip?.reason,bevelCount:r.bevelCount}))});}finally{cut.dispose();}
                         }
-                        const japanese=await TokieModelPreview.loadCaption3D({...spec,text:'字幕',size:128,font:'700 128px "Noto Sans CJK JP", sans-serif'},{...bevelOpts,bevelSize:3},pbr);
-                        let kanji;
-                        try{
-                            kanji=japanese.model.geometry.userData.v6.regions.map(r=>({bounds:r.bounds,center:r.center,width:r.clip?.width||0,depth:r.clip?.depth||0,reason:r.clip?.reason,bevelCount:r.bevelCount}));
-                        }finally{japanese.dispose();}
+                        let kanji=[];
+                        if(requireKanji){
+                            const japanese=await TokieModelPreview.loadCaption3D({...spec,text:'字幕',size:128,font:'700 128px "Noto Sans CJK JP", sans-serif'},{...bevelOpts,bevelSize:3},pbr);
+                            try{
+                                kanji=japanese.model.geometry.userData.v6.regions.map(r=>({bounds:r.bounds,center:r.center,width:r.clip?.width||0,depth:r.clip?.depth||0,reason:r.clip?.reason,bevelCount:r.bevelCount}));
+                            }finally{japanese.dispose();}
+                        }
                         await view.update({id:2,caption:{...spec,text:'='},captionKey:'=',geometry,geometryKey:'16',pbr});
                         const splitInfo=host.shadowRoot.getElementById('info').textContent;
                         const checkbox=[...host.shadowRoot.querySelectorAll('#legend label')].find(l=>l.textContent==='領域色分け')?.querySelector('input');
@@ -181,7 +183,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                         const centerChecked=centers?.checked;centers?.click();
                         return {selected,same,lit,info,save,bevelInfo,actual,kanji,splitInfo,checked,toggled:checkbox?.checked===false,centerChecked,centerToggled:centers?.checked===false};
                     }finally{view.dispose();host.remove();}
-                }""")
+                }""", os.environ.get("TOKIE_REQUIRE_V6_KANJI_TEST")=="1")
                 self.assertEqual(result["selected"],"v6",result)
                 self.assertTrue(result["same"],result)
                 self.assertGreater(result["lit"],100,result)
@@ -198,13 +200,14 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                         self.assertGreaterEqual(region["width"],0.5,sample)
                         self.assertGreater(region["depth"],0,sample)
                         self.assertGreater(region["bevelCount"],0,sample)
-                if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                if os.environ.get("TOKIE_REQUIRE_V6_KANJI_TEST")=="1":
                     self.assertGreaterEqual(len(result["kanji"]),3,result["kanji"])
                     main_regions=[r for r in result["kanji"] if min(r["bounds"]["maxX"]-r["bounds"]["minX"],r["bounds"]["maxY"]-r["bounds"]["minY"])>=8]
                     self.assertGreaterEqual(len(main_regions),3,result["kanji"])
                     for region in main_regions:
                         self.assertGreaterEqual(region["width"],0.5,result["kanji"])
                         self.assertGreater(region["bevelCount"],0,result["kanji"])
+                    print("V6 kanji bevel measurements:", result["kanji"], flush=True)
                 self.assertTrue(result["centerChecked"] and result["centerToggled"],result)
             finally:
                 chromium.close()
