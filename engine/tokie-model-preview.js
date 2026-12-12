@@ -824,6 +824,7 @@ function timelineRenderer({host,onChange,onError}){
      n.lightKey=lightKey;
     }
     const shatterOpacity=updateMeshShatter(n,row);n.canvas.style.opacity=String(row.opacity*shatterOpacity);
+    if(row.shatter&&n.shatterCache&&!n.shatterCache.effect&&!n.shatterCache.warned){n.shatterCache.warned=true;onError(n.id,Error("このメッシュは立体破砕の試験版では未対応です。元の形状を表示します。"));}
     ready.push({id:row.id,kind:row.kind,order:row.order,opacity:row.opacity*shatterOpacity,opaque:n.opaque&&!row.pbr&&!row.glint&&!row.shatter,transmissive:n.transmissive&&!row.glint&&!row.shatter,glint:row.glint||"",camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,shadowId:shadow?.id,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
    }catch(e){n.error=true;n.canvas.width=n.canvas.height=1;onError(n.id,e);}
   }

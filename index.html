@@ -736,8 +736,8 @@ function burnClipConfig(v){
  return EnvironmentParticles.normalizeClip("dissolveBurn",{mode:b.mode??(b.clipping?"auto":"none"),expansion:b.expansion,feather:b.feather,parts:b.parts??{},inverse:b.inverse??false});
 }
 const meshShatterPanel=document.createElement("div");meshShatterPanel.id="meshShatterControls";meshShatterPanel.className="ipGrid";meshShatterPanel.hidden=true;meshShatterPanel.innerHTML='<div class="ipHint ipWide">立体メッシュ破砕（表面分割・試験版）</div>'+[["count","分割目安",8,125,1],["duration","時間（秒）",.1,30,.1],["spread","飛散距離",0,4000,1],["gravity","重力",-2000,2000,1],["spin","回転速度",0,1440,1],["hold","待機割合（%）",0,90,1],["seed","シード",0,4294967295,1]].map(([k,label,min,max,step])=>'<label class="ipField">'+label+'<input type="number" data-mesh-shatter="'+k+'" min="'+min+'" max="'+max+'" step="'+step+'"></label>').join("")+'<button class="ipWide" type="button" id="meshShatterApply">破砕設定を適用</button><button class="ipWide" type="button" id="meshShatterRemove">破砕を解除</button><div class="ipHint ipWide" id="meshShatterStatus"></div>';effectGroup.append(meshShatterPanel);
-function refreshMeshShatter(c){const p=c?.workspaceEffects?.meshShatter;meshShatterPanel.hidden=!p||!meshEffectTarget(c);meshShatterPanel.style.display=meshShatterPanel.hidden?"none":"";if(meshShatterPanel.hidden)return;for(const el of meshShatterPanel.querySelectorAll("[data-mesh-shatter]"))el.value=meshShatterSettings(p)[el.dataset.meshShatter];}
-by("meshShatterApply").onclick=()=>{const c=find();if(!meshEffectTarget(c))return;try{const p=meshShatterSettings(Object.fromEntries([...meshShatterPanel.querySelectorAll("[data-mesh-shatter]")].map(el=>[el.dataset.meshShatter,el.value.trim()===""?NaN:Number(el.value)])));if(!applyCodeText(JSON.stringify([{match:{id:c.id},set:{effects:{meshShatter:p}}}]),false))throw Error(by("codeStatus").textContent);by("meshShatterStatus").textContent="適用しました。";}catch(e){by("meshShatterStatus").textContent=e.message;}};
+function refreshMeshShatter(c){const p=c?.workspaceEffects?.meshShatter;meshShatterPanel.hidden=!p||!meshShatterOwner(c);meshShatterPanel.style.display=meshShatterPanel.hidden?"none":"";if(meshShatterPanel.hidden)return;for(const el of meshShatterPanel.querySelectorAll("[data-mesh-shatter]"))el.value=meshShatterSettings(p)[el.dataset.meshShatter];}
+by("meshShatterApply").onclick=()=>{const c=find();if(!meshShatterOwner(c))return;try{const p=meshShatterSettings(Object.fromEntries([...meshShatterPanel.querySelectorAll("[data-mesh-shatter]")].map(el=>[el.dataset.meshShatter,el.value.trim()===""?NaN:Number(el.value)])));if(!applyCodeText(JSON.stringify([{match:{id:c.id},set:{effects:{meshShatter:p}}}]),false))throw Error(by("codeStatus").textContent);by("meshShatterStatus").textContent="適用しました。";}catch(e){by("meshShatterStatus").textContent=e.message;}};
 by("meshShatterRemove").onclick=()=>{const c=find();if(c)applyCodeText(JSON.stringify([{match:{id:c.id},set:{effects:{meshShatter:null}}}]),false);};
 function attachedTarget(c){return !!c&&["image","video","psd","text"].includes(c.kind)&&c.ymType!=="VoiceItem";}
 function attachedEntries(c){
@@ -2059,7 +2059,7 @@ function drawModels(active,order){
   const hasTimelineLights=lightTarget&&objectLightRows.slice(0,16).some(row=>TokieLightRender.affectsRow(row,c.id,c.layer));
   const lights=lightTarget?TokieLightRender.modelLights(objectLightRows,c.id,{x:g.x,y:g.y,z:pose.z},c.layer).filter(l=>l.type!=="mirrorBall"):[];
   const exposure=lightTarget?planeExposure(c).filter(e=>e.shape[0]===4):[];
-  return {id:c.id,file:a.modelPreviewFile.file,pose,rig,glint:minecraftGlintCSS(c),opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights,exposure,hasTimelineLights,disableStudio:true,...shadowParticipation(c),shatter:c.workspaceEffects?.meshShatter,shatterTime:Math.max(0,position-c.start),order:order.get(c.id)||1};
+  return {id:c.id,file:a.modelPreviewFile.file,pose,rig,glint:minecraftGlintCSS(c),opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights,exposure,hasTimelineLights,disableStudio:true,...shadowParticipation(c),shatter:c.workspaceEffects?.meshShatter?meshShatterSettings(c.workspaceEffects.meshShatter):null,shatterTime:Math.max(0,position-c.start),order:order.get(c.id)||1};
  });
  const text3D=active.filter(c=>c.kind==="text"&&c.ymType!=="VoiceItem"&&!readLayerSettings(c.layer).hidden&&materialRenderSettings(c)?.text3D&&Object.keys(c.workspaceEffects||{}).every(k=>["meshShatter","blink"].includes(k))&&order.has(c.id)).slice(-4);
  for(const c of text3D){
@@ -2071,7 +2071,7 @@ function drawModels(active,order){
   const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
   const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem(),exposure=p.receiveLight?planeExposure(c):[];
   const fade=Math.min(c.fadeIn?bounded((position-c.start)/c.fadeIn,0,1):1,c.fadeOut?bounded((c.start+c.length-position)/c.fadeOut,0,1):1),extra=workspaceVisual(c.workspaceEffects,Math.max(0,position-c.start));
-  rows.push({id:c.id,kind:"caption3d",caption:spec,captionKey:JSON.stringify(spec),geometry,geometryKey:JSON.stringify(geometry),captionTime:Math.max(0,position-c.start),shatter:c.workspaceEffects?.meshShatter,shatterTime:Math.max(0,position-c.start),pose,rig,opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights:[],exposure,pbr:p,hasTimelineLights:exposure.length>0||!p.receiveLight,disableStudio:true,...shadowParticipation(c),order:order.get(c.id)});
+  rows.push({id:c.id,kind:"caption3d",caption:spec,captionKey:JSON.stringify(spec),geometry,geometryKey:JSON.stringify(geometry),captionTime:Math.max(0,position-c.start),shatter:c.workspaceEffects?.meshShatter?meshShatterSettings(c.workspaceEffects.meshShatter):null,shatterTime:Math.max(0,position-c.start),pose,rig,opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights:[],exposure,pbr:p,hasTimelineLights:exposure.length>0||!p.receiveLight,disableStudio:true,...shadowParticipation(c),order:order.get(c.id)});
  }
  // Keep the original CSS path for noneligible media, including lighting,
  // material filters, animation effects and older project cameras.
@@ -2657,7 +2657,7 @@ function nativeValidate(doc){
   if(c.kind==="psd")psdValidateSettings(c.psdLayers||{},a.psdMeta);else if(c.psdLayers!==undefined)throw Error("psdLayers はPSD専用です。");if(c.kind==="particle")EnvironmentParticles.normalize(c.particle);else if(c.particle!==undefined)throw Error("particle はパーティクル専用です。");if(c.kind==="light"){nativeObject(c.light,["lightType","props","keys"],"light");nativeObject(c.light.props,Object.keys(TokieLights.schema(c.light.lightType)),"light.props");lightSettings(c);}else if(c.light!==undefined)throw Error("light は光源専用です。");if(c.kind==="camera"){cameraItemSettings(c);}else if(c.cameraItem!==undefined)throw Error("cameraItem はカメラ専用です。");if(c.material!==undefined){if(!TokieMaterials.supported(c.kind))throw Error("材質は映像素材専用です。");TokieMaterials.normalize(c.material);}const d=defaults(c.kind);nativeObject(c.props,Object.keys(d),"props");
   const filtered={};for(const [k,v] of Object.entries(c.props)){if(k==="visible"||k==="muted"){if(typeof v!=="boolean")throw Error(k+" が不正です。");}else if(k==="volume")validateCodeNumber(v,k,0,100);else if(k==="pan")validateCodeNumber(v,k,-100,100);else filtered[k]=v;}
   validateCodeProps(filtered,"props");const p={...d,...c.props};
-  if(!c.animation||!c.effects)throw Error("animation / effects が必要です。");validateWorkspaceAnimation(c.animation);validateSpecialAnimationOwner(c,c.animation);validateWorkspaceEffects(c.effects);if(Object.keys(c.effects).some(k=>TokieAudio.isAudioEffect(k))&&!audioItem(c))throw Error("音声エフェクトは音声・動画専用です。");if((c.effects.subtitle||c.effects.captionStyle)&&c.kind!=="text")throw Error("実況字幕はテキスト専用です。");if(c.effects.minecraftGlint&&!TokieMinecraftGlint.supported(c))throw Error("エンチャントの対象が不正です。");if(c.effects.attached&&!attachedTarget(c))throw Error("素材エフェクトの対象が不正です。");if(c.effects.meshShatter&&!meshEffectTarget(c))throw Error("立体破砕は3Dモデル・3D字幕専用です。");
+  if(!c.animation||!c.effects)throw Error("animation / effects が必要です。");validateWorkspaceAnimation(c.animation);validateSpecialAnimationOwner(c,c.animation);validateWorkspaceEffects(c.effects);if(Object.keys(c.effects).some(k=>TokieAudio.isAudioEffect(k))&&!audioItem(c))throw Error("音声エフェクトは音声・動画専用です。");if((c.effects.subtitle||c.effects.captionStyle)&&c.kind!=="text")throw Error("実況字幕はテキスト専用です。");if(c.effects.minecraftGlint&&!TokieMinecraftGlint.supported(c))throw Error("エンチャントの対象が不正です。");if(c.effects.attached&&!attachedTarget(c))throw Error("素材エフェクトの対象が不正です。");if(c.effects.meshShatter&&!meshShatterOwner(c))throw Error("立体破砕は3Dモデル・3D字幕専用です。");
   if(Object.values(c.animation).some(v=>v===null)||Object.values(c.effects).some(v=>v===null))throw Error("保存済み設定にnullは使用できません。");
   if(c.kind!=="text"&&c.animation.fontSize)throw Error("fontSizeはテキスト専用です。");
    if(!["audio","video"].includes(c.kind)&&(c.animation.volume||c.animation.pan||p.pan!==0))throw Error("音声設定は音声・動画専用です。");
@@ -4406,7 +4406,7 @@ function mergeWorkspaceSettings(c,set){
  }
  if((set.effects?.subtitle||set.effects?.captionStyle)&&c.kind!=="text")throw Error("実況字幕はテキスト専用です。");
  if(set.effects?.minecraftGlint&&(!minecraftGlintAllowed(set.effects.minecraftGlint)||ymDocument||!TokieMinecraftGlint.supported(c)))throw Error("対応するMinecraftプラグインを有効にして映像素材を選択してください。");
- if(set.effects?.attached&&!attachedTarget(c))throw Error("素材エフェクトは動画・画像・PSD・字幕専用です。");if(set.effects?.meshShatter&&(ymDocument||!meshEffectTarget(c)))throw Error("立体破砕は時描の3Dモデル・3D字幕専用です。");
+ if(set.effects?.attached&&!attachedTarget(c))throw Error("素材エフェクトは動画・画像・PSD・字幕専用です。");if(set.effects?.meshShatter&&(ymDocument||!meshShatterOwner(c)))throw Error("立体破砕は時描の3Dモデル・3D字幕専用です。");
  if(set.effects===null)c.workspaceEffects={};
  else if(set.effects!==undefined)for(const [key,value] of Object.entries(set.effects)){
   if(value===null||value===0)delete c.workspaceEffects[key];else c.workspaceEffects[key]=effectCopy(value);
@@ -4450,9 +4450,10 @@ const sourceEffectCatalog=[
 ];
 const effectCategoryLabels={motion:"動き・変形",source:"素材加工",subtitle:"実況字幕",emotion:"感情タグ",environment:"環境",effect:"演出",shatter:"砕け散り",dissolve:"粒子化",legacy:"旧互換",management:"管理"};
 const effectDimensions={"2d":"2D限定",both:"2D・3D共通","3d":"3D限定"};
-const meshCommonEffects=new Set(["zoom","slide","rotate","opacity","ease","blink","clear"]);
+const meshCommonEffects=new Set(["zoom","slide","rotate","opacity","ease","blink","minecraftGlint","clear"]);
 function effectDimension(kind,id){return kind==="source"&&meshCommonEffects.has(id)||kind==="particle"&&id==="shatter3d"?"both":"2d";}
-function meshEffectTarget(c){return !!c&&(c.kind==="model"||c.kind==="text"&&c.ymType!=="VoiceItem"&&c.material?.text3D===true);}
+function meshShatterOwner(c){return !!c&&(c.kind==="model"||c.kind==="text"&&c.ymType!=="VoiceItem");}
+function meshEffectTarget(c){return meshShatterOwner(c)&&(c.kind==="model"||c.material?.text3D===true);}
 function meshShatterSettings(v={}){
  if(!v||typeof v!=="object"||Array.isArray(v))throw Error("立体破砕の設定が不正です。");
  const defaults={count:64,duration:2,spread:470,gravity:300,spin:240,hold:15,seed:1},limits={count:[8,125],duration:[.1,30],spread:[0,4000],gravity:[-2000,2000],spin:[0,1440],hold:[0,90],seed:[0,4294967295]};
@@ -4469,9 +4470,9 @@ const effectCatalog=[
 function effectTargetAllowed(c){return !!c&&!["audio","unsupported"].includes(c.kind)&&c.ymType!=="VoiceItem";}
 function libraryModes(entry,c,isYm){
  if(!entry)return [];
- if(meshEffectTarget(c)){if(entry.dimension==="2d")return entry.kind==="particle"&&!isYm?["new"]:[];if(entry.kind==="particle"&&entry.id==="shatter3d")return isYm?[]:["new","source"];if(entry.dimension==="3d")return isYm?[]:["source"];}
+ if(meshEffectTarget(c)&&entry.id!=="minecraftBillboard"&&entry.id!=="minecraftGlint"){if(entry.dimension==="2d")return entry.kind==="particle"&&!isYm?["new"]:[];if(entry.kind==="particle"&&entry.id==="shatter3d")return isYm?[]:["new","source"];if(entry.dimension==="3d")return isYm?[]:["source"];}
  if(entry.dimension==="3d")return [];
- if(entry.id==="minecraftGlint")return !isYm&&minecraftFeatureEnabled("glint")&&TokieMinecraftGlint.supported(c)?["source"]:[];
+ if(entry.id==="minecraftGlint")return !(meshEffectTarget(c)&&c.kind==="text")&&!isYm&&minecraftFeatureEnabled("glint")&&TokieMinecraftGlint.supported(c)?["source"]:[];
  if(entry.kind==="subtitle")return c?.kind==="text"&&c.ymType!=="VoiceItem"?["source"]:[];
  if(entry.kind==="source"){if(["color","shadow","glow","outline"].includes(entry.id))return c&&["image","video","psd","text"].includes(c.kind)&&c.ymType!=="VoiceItem"?["source"]:[];return effectTargetAllowed(c)?["source"]:[];}
  if(isYm)return [];
