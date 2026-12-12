@@ -105,7 +105,7 @@ test("spotlight starburst appears only inside its camera-facing cone",()=>{
 test("renderer connected to preview and browser export",()=>{
  const fs=require("node:fs"),path=require("node:path"),h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
  assert.ok(h.includes("TokieLightRender.affectsRow(v,c.id,c.layer)"));
- assert.ok(h.includes("const spatial=initialOrthographic&&!ymDocument;"));
+ assert.ok(h.includes("const spatial=initialOrthographic&&!ymDocument,disableStudio=suppressNeutralLight(c),material=materialRenderSettings(c);"));
  assert.ok(h.includes("c.material?.receiveLight===false?[]:objectLightRows.filter"));
  assert.ok(h.includes("if(p.emitterVisible&&p.emitterStrength>0){"));
  assert.ok(h.includes('if(row.item.lightType!=="spot"||spotFacingCamera)drawEmitterStarburst'));
