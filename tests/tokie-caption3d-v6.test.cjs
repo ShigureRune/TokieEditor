@@ -328,16 +328,16 @@ test("V6 topology-changing bevel restores all three real subtitle regions at 3px
 });
 
 test("V6 material-only adapter switches complete face PBR without touching mesh",async()=>{
- const T=await three(),M=require("../engine/tokie-materials.js"),p=M.normalize({...M.preset("gold"),sidePbrOverride:true,sideRoughness:68,sideMetallic:25,sideOpacity:80,bevelPbrOverride:true,bevelTransmission:45,bevelEmission:20,bevelEmissionColor:"#ff0000"});
+ const T=await three(),M=require("../engine/tokie-materials.js"),p=M.normalize({...M.preset("gold"),sidePbrOverride:true,sideRoughness:68,sideMetallic:25,sideOpacity:80,bevelPbrOverride:true,bevelOpticalThickness:40,bevelTransmission:45,bevelEmission:20,bevelEmissionColor:"#ff0000"});
  const surface=v6.createMaterials(T,p),geometry=v6.flatGeometry(T,v6.makeOutline([rectangle(0,0,20,20)]),16,{bevelEnabled:true,bevelSize:2,bevelThickness:2}),mesh=new T.Mesh(geometry,surface.materials),pos=geometry.attributes.position.array.slice(),idx=geometry.index.array.slice();
  const loaded=preview.wrapV6MaterialControls({model:mesh,updatePBR:surface.update,dispose(){surface.dispose();geometry.dispose();}},p);
  try{
   const [front,side,bevel]=mesh.material;
   assert.equal(side.roughness,.68);assert.equal(side.metalness,.25);assert.equal(side.opacity,.8);assert.equal(side.transparent,true);
-  assert.equal(bevel.transmission,.45);assert.equal(bevel.emissiveIntensity,.2);
+  assert.equal(bevel.transmission,.45);assert.equal(bevel.emissiveIntensity,.2);assert.equal(bevel.thickness,40);assert.equal(p.bevelThickness,2);
   loaded.updatePBR({...p,faceMaterialMode:"common"});
   for(const face of [side,bevel]){for(const key of ["roughness","metalness","opacity","transmission","specularIntensity","ior","thickness","clearcoat","clearcoatRoughness","anisotropy","iridescence","iridescenceIOR","dispersion","emissiveIntensity","transparent","depthWrite"])assert.equal(face[key],front[key],key);assert.equal(face.color.getHex(),front.color.getHex());assert.equal(face.emissive.getHex(),front.emissive.getHex());assert.deepEqual(face.iridescenceThicknessRange,front.iridescenceThicknessRange);}
-  loaded.updatePBR(p);assert.equal(side.roughness,.68);assert.equal(bevel.transmission,.45);assert.equal(side.color.getHexString(),p.sideColor.slice(1));
+  loaded.updatePBR(p);assert.equal(side.roughness,.68);assert.equal(bevel.transmission,.45);assert.equal(bevel.thickness,40);assert.equal(side.color.getHexString(),p.sideColor.slice(1));
   assert.equal(mesh.geometry,geometry);assert.equal(mesh.material,surface.materials);assert.deepEqual(geometry.attributes.position.array,pos);assert.deepEqual(geometry.index.array,idx);
  }finally{loaded.dispose();}
 });

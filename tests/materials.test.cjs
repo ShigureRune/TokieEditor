@@ -82,3 +82,26 @@ test("V6 common material resolves from front without losing individual values",(
  assert.equal(m.shapeControlVisible("sidePbrOverride","v5"),false);assert.equal(m.shapeControlVisible("sideColor","v5"),true);
  assert.throws(()=>m.normalize({faceMaterialMode:"bad"}));assert.throws(()=>m.normalize({sideRoughness:101}));
 });
+
+test("V6 geometry bevel depth and optical thickness are independent in both modes",()=>{
+ assert.equal(m.schema.bevelThickness.label,"ベベル深さ px");
+ assert.equal(m.schema.bevelThickness.max,32);
+ assert.equal(m.schema.bevelOpticalThickness.label,"光の厚み");
+ assert.equal(m.schema.bevelOpticalThickness.max,256);
+ assert.equal(m.surfaceField("bevelThickness"),null);
+ assert.equal(m.surfaceField("bevelOpticalThickness"),"bevel");
+ assert.equal(m.normalize({thickness:9}).bevelThickness,2);
+ for(const mode of ["common","individual"]){
+  const p=m.normalize({faceMaterialMode:mode,bevelThickness:2.5,thickness:7,bevelOpticalThickness:40,bevelPbrOverride:true});
+  assert.equal(p.bevelThickness,2.5);
+  assert.equal(m.faceControlVisible("bevelThickness",p),true);
+  assert.equal(m.faceControlVisible("bevelOpticalThickness",p),mode==="individual");
+  assert.equal(m.facePBR(p,"bevel").thickness,mode==="common"?7:40);
+  assert.deepEqual(m.normalize(p),p);
+ }
+ assert.equal(m.shapeControlVisible("bevelThickness","v5"),true);
+ assert.throws(()=>m.normalize({bevelThickness:33}));
+ const migrated=m.normalize({bevelThickness:40,bevelPbrOverride:true});
+ assert.equal(migrated.bevelThickness,2);assert.equal(migrated.bevelOpticalThickness,40);
+ assert.equal(m.normalize({bevelThickness:3,bevelPbrOverride:true,thickness:6}).bevelThickness,3);
+});

@@ -58,3 +58,17 @@ test("material UI wires save, JSON export/import and applied project material",(
  assert.equal(draft.bevelSize,1.2);assert.equal(draft.bevelSegments,7);assert.equal(draft.sectionSpacing,3);
  assert.ok(html.includes("if(!TokieMaterials.shapeControlVisible(key,TokieModelPreview.caption3DVersion()))continue;"));
 });
+
+test("bevel geometry depth remains editable in the normal inspector in both material modes",()=>{
+ const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+ const start=html.indexOf("function materialDraft()"),end=html.indexOf("function materialPresetName",start);
+ for(const mode of ["common","individual"]){
+  const base=materials.normalize({faceMaterialMode:mode,bevelThickness:2,bevelOpticalThickness:70,bevelPbrOverride:true});
+  assert.equal(materials.shapeControlVisible("bevelThickness","v6"),true);
+  assert.equal(materials.faceControlVisible("bevelThickness",base),true);
+  assert.equal(materials.surfaceField("bevelThickness"),null);
+  const input={dataset:{materialProp:"bevelThickness"},value:"3.5"};
+  const draft=new Function("TokieMaterials","materialDraftBase","materialGroup",html.slice(start,end)+";return materialDraft();")(materials,base,{querySelectorAll:()=>[input]});
+  assert.equal(draft.bevelThickness,3.5);assert.equal(draft.bevelOpticalThickness,70);
+ }
+});
