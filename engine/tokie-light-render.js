@@ -225,7 +225,7 @@ function spatialExposure(rows,id,point,layer,disableStudio){
   if(["spot","mirrorBall"].includes(row.item.lightType)&&p.enabled&&p.intensity>0)spotlight=true;
   const v=atPoint(row,point);out=out.map((a,i)=>1-(1-a)*(1-v[i]));
  }
- // Match WebGL: scoped spotlights and mirror balls replace the neutral base.
+ // Match WebGL: explicit layer-scoped neutral suppression applies to every light type.
  return out.map(v=>(disableStudio??spotlight)?2*v:1+v);
 }
 function exposureMap(rows,id,pose,layer,w,h,disableStudio){

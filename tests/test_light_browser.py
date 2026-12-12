@@ -281,19 +281,26 @@ class LightBrowserTests(unittest.TestCase):
                                      props={"visible": True}, animation={}, effects={},
                                      cameraItem={**camera, **settings}))
         doc["items"].append(dict(id=7, kind="light", asset=None, text="Light", name="Light",
-                                 start=0, length=.5, offset=0, layer=1, fadeIn=0, fadeOut=0,
+                                 start=0, length=.25, offset=0, layer=1, fadeIn=0, fadeOut=0,
                                  props={"visible": True}, animation={}, effects={},
                                  light={"lightType": "point", "props": {
                                      "color": "#00ff00", "intensity": 500, "z": -10,
                                      "targetMode": "selected", "targetIds": "999",
                                      "emitterSize": 3,
                                  }}))
+        # Keep camera geometry assertions in clear air. Separately verify that
+        # a scoped light with a different target still removes neutral illumination.
+        doc["items"].append({**doc["items"][-1], "id": 13, "start": .875, "length": .125,
+                             "light": {"lightType": "point", "props": {
+                                 "targetMode": "selected", "targetIds": "999",
+                                 "intensity": 500, "emitterVisible": False}}})
         doc["items"].append(dict(id=8, kind="light", asset=None, text="Exposure", name="Exposure",
                                  start=1, length=.25, offset=0, layer=1, fadeIn=0, fadeOut=0,
                                  props={"visible": True}, animation={}, effects={},
                                  light={"lightType": "point", "props": {
                                      "color": "#ff0000", "intensity": 1000, "z": 4, "range": 24,
                                      "targetMode": "selected", "targetIds": "2", "emitterVisible": False,
+                                     "autoRange": False,
                                  }}))
         doc["items"].append({**doc["items"][0], "id": 9, "layer": 2, "start": 1,
                              "length": .25, "props": {"visible": True, "x": 8, "z": 1, "scale": 10}})
@@ -308,7 +315,7 @@ class LightBrowserTests(unittest.TestCase):
             doc["items"].append({**exposure_item, "id": item_id, "start": time, "light": {
                 "lightType": light_type, "props": {
                     "color": "#ff0000", "intensity": 1000, "targetMode": "selected",
-                    "targetIds": "2", **extra
+                    "targetIds": "2", "autoRange": False, **extra
                 }
             }})
 
@@ -345,29 +352,33 @@ class LightBrowserTests(unittest.TestCase):
                     self.assertEqual(page.locator("#tlImage").evaluate("el => el.style.visibility"), "hidden")
                     rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
                     self.assertEqual(rgb.getpixel((32, 32)), (0, 0, 0))
+                page.evaluate("TokieOfflineFrames.frameAt(0.875)")
+                self.assertEqual(page.locator("#tlImage").evaluate("el => el.style.visibility"), "hidden")
+                rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
+                self.assertEqual(rgb.getpixel((32, 32)), (0, 0, 0))
+                self.assertEqual(rgb.getpixel((2, 32)), (0, 0, 0))
                 page.evaluate("TokieOfflineFrames.frameAt(1)")
                 self.assertEqual(page.locator("#cameraStage img").evaluate_all(
                     "images => images.map(el => el.style.visibility)"), ["hidden", "hidden"])
                 rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
                 r, g, b = rgb.getpixel((32, 32))
-                self.assertGreater(r, 44)
-                self.assertEqual((g, b), (108, 192))
+                self.assertGreater(r, 40)
+                self.assertLessEqual(max(g, b), 2)
+                # The higher-layer image remains neutral; the unlit area of
+                # the lower image must be dark even though it is still visible.
                 self.assertEqual(rgb.getpixel((40, 32)), (37, 108, 192))
-                self.assertEqual(rgb.getpixel((2, 32)), (37, 108, 192))
+                self.assertLessEqual(max(rgb.getpixel((2, 32))), 2)
                 for time in (1.25, 1.5, 1.75):
                     page.evaluate("time => TokieOfflineFrames.frameAt(time)", time)
                     self.assertEqual(page.locator("#tlImage").evaluate("el => el.style.visibility"), "hidden")
                     rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
                     r, g, b = rgb.getpixel((32, 32))
-                    if time == 1.25:
-                        self.assertGreater(r, 10)
-                        self.assertLessEqual(max(g, b), 2)
+                    self.assertGreater(r, 10 if time == 1.25 else 40)
+                    self.assertLessEqual(max(g, b), 2)
+                    if time != 1.5:
                         self.assertLessEqual(max(rgb.getpixel((2, 32))), 2)
                     else:
-                        self.assertGreater(r, 44)
-                        self.assertEqual((g, b), (108, 192))
-                        if time != 1.5:
-                            self.assertEqual(rgb.getpixel((2, 32)), (37, 108, 192))
+                        self.assertGreater(rgb.getpixel((2, 32))[0], 40)
                 page.evaluate("TokieOfflineFrames.frameAt(0)")
                 rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
                 r, g, b = rgb.getpixel((32, 32))
@@ -706,13 +717,15 @@ class LightBrowserTests(unittest.TestCase):
             self.assertGreater(baseline[0],25)
             self.assertGreater(target[0],baseline[0]+15)
             self.assertLess(max(rgb(2,80,41)),8)
-            self.assertLess(abs(target[1]-baseline[1]),8)
-            self.assertTrue(all(abs(a-b)<8 for a,b in zip(other,rgb(0,38,45))))
+            # Ambient base is off for every lower layer, even the non-target.
+            self.assertLess(max(target[1:]),8)
+            self.assertGreater(rgb(0,38,45)[0],25)
+            self.assertLess(max(other),8)
             self.assertTrue(all(abs(a-b)<8 for a,b in zip(rgb(3,80,45),target)))
-            self.assertGreater(rgb(4,80,45)[2],baseline[2]+10)
+            self.assertGreater(rgb(4,80,45)[2],baseline[2]+5)
             self.assertLess(max(rgb(4,80,41)),8)
             self.assertLess(max(rgb(4,38,41)),8)
-            self.assertLess(abs(rgb(4,80,45)[0]-baseline[0]),8)
+            self.assertLess(max(rgb(4,80,45)[:2]),8)
             for y in (20,70):
                 self.assertGreater(rgb(0,80,y)[0],25)
                 self.assertTrue(all(abs(a-b)<8 for a,b in zip(rgb(4,80,y),rgb(0,80,y))))
