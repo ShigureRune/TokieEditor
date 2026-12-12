@@ -6,6 +6,38 @@ const strength=n=>1-Math.exp(-n/100);
 function rgb(hex){return [1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));}
 function rgba(c,a){return "rgba("+c.join(",")+","+clamp(a,0,1)+")";}
 function hsv(h){const f=n=>{const k=(n+h/60)%6;return Math.round(255*(1-Math.max(0,Math.min(k,4-k,1))));};return [f(5),f(3),f(1)];}
+// A fixed silver mosaic: dark grout, alternating reflective-looking tiles.
+function mirrorTileColor(u,v){
+ const x=((u%1)+1)%1*32,y=clamp(v,0,.999999)*16,i=Math.floor(x),j=Math.floor(y);
+ if(x-i<.065||y-j<.065)return [43,50,61];
+ const n=((i*73+j*151+i*j*31)%101)/100;
+ const shade=Math.round(90+165*n);
+ return [shade,Math.min(255,shade+7),Math.min(255,shade+15)];
+}
+let ballCanvas;
+function drawMirrorBall(ctx,x,y,diameter,p,t,opacity,viewYaw=0){
+ if(!(diameter>0&&opacity>0))return;
+ const size=96;
+ ballCanvas??=document.createElement("canvas");
+ if(ballCanvas.width!==size||ballCanvas.height!==size){ballCanvas.width=ballCanvas.height=size;}
+ const c=ballCanvas.getContext("2d"),image=c.createImageData(size,size),data=image.data;
+ const yaw=((p.rotationY||0)+t*p.spinSpeed-viewYaw)*radians,pitch=(p.rotationX||0)*radians,roll=(p.rotationZ||0)*radians;
+ for(let j=0;j<size;j++)for(let i=0;i<size;i++){
+  const nx=2*(i+.5)/size-1,ny=1-2*(j+.5)/size,r2=nx*nx+ny*ny;if(r2>=1)continue;
+  const nz=Math.sqrt(1-r2),xx=nx*Math.cos(roll)+ny*Math.sin(roll),yy=-nx*Math.sin(roll)+ny*Math.cos(roll);
+  const y1=yy*Math.cos(pitch)+nz*Math.sin(pitch),z1=-yy*Math.sin(pitch)+nz*Math.cos(pitch);
+  const x2=xx*Math.cos(yaw)-z1*Math.sin(yaw),z2=xx*Math.sin(yaw)+z1*Math.cos(yaw);
+  const tile=mirrorTileColor(Math.atan2(z2,x2)/(2*Math.PI)+.5,Math.acos(clamp(y1,-1,1))/Math.PI);
+  const shade=.55+.45*Math.max(0,(-nx+ny+nz)/Math.sqrt(3)),k=(j*size+i)*4;
+  for(let ch=0;ch<3;ch++)data[k+ch]=Math.round(tile[ch]*shade);
+  data[k+3]=255;
+ }
+ c.putImageData(image,0,0);
+ ctx.save();ctx.globalCompositeOperation="source-over";ctx.globalAlpha=clamp(opacity,0,1);
+ ctx.drawImage(ballCanvas,x-diameter/2,y-diameter/2,diameter,diameter);ctx.restore();
+}
+function mirrorPhase(p,t){return axis(p)+t*p.spinSpeed*radians;}
+function mirrorDepthGain(dz,r,falloff){return Math.pow(clamp(1-(dz/r)**2,0,1),Math.max(.1,falloff)*.5);}
 function radial(ctx,x,y,r,c,a,falloff){
  const g=ctx.createRadialGradient(x,y,0,x,y,r);
  for(let i=0;i<=8;i++){const u=i/8;g.addColorStop(u,rgba(c,a*Math.pow(1-u,Math.max(.1,falloff))));}
@@ -41,9 +73,9 @@ function drawOne(ctx,item,t,w,h,scale=1,budget=512){
   const rx=Math.max(1,p.width*scale/2+r),ry=Math.max(1,p.height*scale/2+r);
   ctx.translate(x,y);ctx.rotate(dir-Math.PI/2);ctx.scale(rx,ry);radial(ctx,0,0,1,c,a,p.falloff);break;}
  case "mirrorBall":{
-  const n=Math.min(p.dotCount,Math.max(0,budget)),spin=t*p.spinSpeed*radians,base=dir+spin;
-  for(let i=0;i<n;i++){
-   const q=(i+.5)/p.dotCount,theta=i*2.399963229728653+base,dist=r*Math.sqrt(q);
+  const n=Math.min(p.dotCount,Math.max(0,budget)),base=mirrorPhase(p,t);
+  for(let j=0;j<n;j++){
+   const i=Math.floor(j*p.dotCount/n),q=(i+.5)/p.dotCount,theta=i*2.399963229728653+base,dist=r*Math.sqrt(q);
    const dot=Math.max(.7,p.dotSize*scale),shade=a*Math.pow(1-q,Math.max(.1,p.falloff)*.5);
    const col=p.colorMode==="single"?c:hsv((i*137.508+(p.colorMode==="rainbow"?t*p.colorSpeed*60:0))%360).map((v,j)=>Math.round(v*c[j]/255));
    radial(ctx,x+Math.cos(theta)*dist,y+Math.sin(theta)*dist,dot,col,shade,1);
@@ -81,15 +113,15 @@ function atPoint(row,point){
   const rot=axis(p)-Math.PI/2,xx=dx*Math.cos(rot)+dy*Math.sin(rot),yy=-dx*Math.sin(rot)+dy*Math.cos(rot);
   gain=decay(Math.hypot(Math.max(0,Math.abs(xx)-p.width/2),Math.max(0,Math.abs(yy)-p.height/2),dz));
  }else if(type==="mirrorBall"){
-  const n=Math.min(128,p.dotCount),base=axis(p)+row.time*p.spinSpeed*radians;
+  const n=Math.min(128,p.dotCount),base=mirrorPhase(p,row.time);
   const cross=Math.sqrt(Math.max(0,r*r-dz*dz));let result=[0,0,0];
-  if(!cross)return result;
+  if(!cross||dist>r)return result;
   for(let j=0;j<n;j++){
    const i=Math.floor(j*p.dotCount/n),q=(i+.5)/p.dotCount,theta=i*2.399963229728653+base,d=cross*Math.sqrt(q);
    const hit=Math.max(0,1-Math.hypot(dx-Math.cos(theta)*d,dy-Math.sin(theta)*d)/p.dotSize);
    if(!hit)continue;
    const col=p.colorMode==="single"?c:hsv((i*137.508+(p.colorMode==="rainbow"?row.time*p.colorSpeed*60:0))%360).map((v,k)=>v*c[k]/255);
-   const shade=a*hit*decay(Math.abs(dz))*Math.pow(1-q,Math.max(.1,p.falloff)*.5);
+   const shade=a*hit*mirrorDepthGain(dz,r,p.falloff)*Math.pow(1-q,Math.max(.1,p.falloff)*.5);
    result=result.map((v,k)=>1-(1-v)*(1-col[k]/255*shade));
   }return result;
  }
@@ -207,6 +239,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({draw,drawOne,strength,axis,direction3,affects,affectsRow,appliesToLayer,scopedRows,atPoint,objectLight,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,axis,direction3,affects,affectsRow,appliesToLayer,scopedRows,atPoint,objectLight,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;
