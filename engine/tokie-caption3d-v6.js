@@ -326,14 +326,33 @@ function packFlatRegions(T,doc,depth){
 }
 // Split solid components, not characters. A region owns its immediate holes;
 // nested solid islands are separate. Retain caption-wide UV coordinates.
+// The pivot is fixed from the ORIGINAL outline, never from a scaled contour.
+function boundsCenter(b){
+ const x=b.minX+(b.maxX-b.minX)/2,y=b.minY+(b.maxY-b.minY)/2;
+ if(!Number.isFinite(x)||!Number.isFinite(y))throw Error("V6: invalid center");
+ return {x,y};
+}
 function splitRegions(doc){
  if(doc?.schema!=="tokie-caption-v6-outline/1"||!doc.regions?.length||doc.regions.length>MAX_LOOPS)throw Error("V6: invalid regions");
- let total=0;
+ let total=0;const captionCenter=boundsCenter(doc.bounds);
  return doc.regions.map((region,id)=>{
   const rings=[region.outer,...region.holes],pointCount=rings.reduce((n,r)=>n+r.points.length,0);
   if((total+=pointCount)>MAX_POINTS)throw Error("V6: mesh point limit");
-  return {...doc,regionId:id,regions:[region],pointCount,ringCount:rings.length,holeCount:region.holes.length,regionBounds:bounds(region.outer.points)};
+  const regionBounds=bounds(region.outer.points),center=boundsCenter(regionBounds);
+  const centerOffset={x:center.x-captionCenter.x,y:center.y-captionCenter.y};
+  return {...doc,regionId:id,regions:[region],pointCount,ringCount:rings.length,holeCount:region.holes.length,regionBounds,center,captionCenter,centerOffset};
  });
+}
+// Scale a point about its component's fixed pivot, then apply a SHARED
+// caption translation. All centers retain their original pairwise offsets.
+// Outer and hole points must use the same component transform. This helper
+// does not inset a contour and is not called by the current flat renderer.
+function transformRegionPoint(part,p,scale=1,translation={x:0,y:0}){
+ const c=part?.center;
+ if(!c||![c.x,c.y,p?.x,p?.y,scale,translation?.x,translation?.y].every(Number.isFinite)||scale<=0)throw Error("V6: invalid region transform");
+ const x=c.x+(p.x-c.x)*scale+translation.x,y=c.y+(p.y-c.y)*scale+translation.y;
+ if(!Number.isFinite(x)||!Number.isFinite(y))throw Error("V6: invalid transformed point");
+ return {x,y};
 }
 // Independently generate each component with the existing extrusion routine.
 // Pack only for rendering: no inter-component edges, no extra draw calls.
@@ -347,7 +366,7 @@ function flatGeometry(T,doc,depth){
   const ranges=[];let vertex=0,cap=0,side=capCount;
   if(meshes.length===1){
    const g=meshes[0],p=parts[0];
-   g.userData.v6.regions=[{id:p.regionId,bounds:p.regionBounds,pointCount:p.pointCount,holeCount:p.holeCount,vertexStart:0,vertexCount:count,capStart:0,capCount,sideStart:capCount,sideCount}];
+   g.userData.v6.captionCenter=p.captionCenter;g.userData.v6.regions=[{id:p.regionId,bounds:p.regionBounds,center:p.center,centerOffset:p.centerOffset,pointCount:p.pointCount,holeCount:p.holeCount,vertexStart:0,vertexCount:count,capStart:0,capCount,sideStart:capCount,sideCount}];
    meshes.length=0;return g;
   }
   const position=new Float32Array(count*3),normal=new Float32Array(count*3),uv=new Float32Array(count*2),indices=new Uint32Array(capCount+sideCount);
@@ -356,14 +375,14 @@ function flatGeometry(T,doc,depth){
    position.set(g.attributes.position.array,vertex*3);normal.set(g.attributes.normal.array,vertex*3);uv.set(g.attributes.uv.array,vertex*2);
    for(let j=0;j<a.count;j++)indices[cap+j]=idx[a.start+j]+vertex;
    for(let j=0;j<b.count;j++)indices[side+j]=idx[b.start+j]+vertex;
-   ranges.push({id:p.regionId,bounds:p.regionBounds,pointCount:p.pointCount,holeCount:p.holeCount,vertexStart:vertex,vertexCount:n,capStart:cap,capCount:a.count,sideStart:side,sideCount:b.count});
+   ranges.push({id:p.regionId,bounds:p.regionBounds,center:p.center,centerOffset:p.centerOffset,pointCount:p.pointCount,holeCount:p.holeCount,vertexStart:vertex,vertexCount:n,capStart:cap,capCount:a.count,sideStart:side,sideCount:b.count});
    vertex+=n;cap+=a.count;side+=b.count;
   }
   merged=new T.BufferGeometry();
   merged.setAttribute("position",new T.BufferAttribute(position,3));merged.setAttribute("normal",new T.BufferAttribute(normal,3));merged.setAttribute("uv",new T.BufferAttribute(uv,2));merged.setIndex(new T.BufferAttribute(indices,1));
   merged.addGroup(0,capCount,0);merged.addGroup(capCount,sideCount,1);merged.computeBoundingBox();merged.computeBoundingSphere();
   const points=parts.reduce((n,p)=>n+p.pointCount,0);
-  merged.userData={outlineSource:doc.source,outlineIoU:doc.validation?.iou,outlineSummary:{pointCount:points,holeCount:doc.holeCount,ringCount:doc.ringCount},bevelRegions:[],v6:{stage:"flat-extrusion",depth,wallQuads:points,capTriangles:capCount/3,sideTriangles:sideCount/3,bevelApplied:false,regions:ranges}};
+  merged.userData={outlineSource:doc.source,outlineIoU:doc.validation?.iou,outlineSummary:{pointCount:points,holeCount:doc.holeCount,ringCount:doc.ringCount},bevelRegions:[],v6:{stage:"flat-extrusion",depth,wallQuads:points,capTriangles:capCount/3,sideTriangles:sideCount/3,bevelApplied:false,captionCenter:parts[0].captionCenter,regions:ranges}};
   return merged;
  }catch(e){merged?.dispose();throw e;}finally{for(const g of meshes)g.dispose();}
 }
@@ -437,6 +456,6 @@ async function load(spec,options={},pbr={},debug=false){
   dispose(){if(disposed)return;disposed=true;geometry.dispose();surface.dispose();}
  };
 }
-const api=Object.freeze({version:"v6",describe,load,registerFont,unregisterFont,parseTrueType,flattenQuadraticRing,nativeOutline,traceMask,makeOutline,compareMask,maskOutline,nonIntersecting,topologyMatches,extractOutline,splitRegions,flatGeometry,createMaterials});
+const api=Object.freeze({version:"v6",describe,load,registerFont,unregisterFont,parseTrueType,flattenQuadraticRing,nativeOutline,traceMask,makeOutline,compareMask,maskOutline,nonIntersecting,topologyMatches,extractOutline,splitRegions,transformRegionPoint,flatGeometry,createMaterials});
 if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCaption3DV6=api;
 })(globalThis);

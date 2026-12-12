@@ -201,3 +201,34 @@ test("V6 separates disconnected solids without splitting holes or moving points"
   assert.equal(ranges.reduce((n,r)=>n+r.capCount+r.sideCount,0),index.length);
  }finally{g.dispose();}
 });
+
+test("V6 fixed component pivots preserve center offsets under independent scaling and shared movement",async()=>{
+ const T=await three(),doc=v6.makeOutline([rectangle(-8,1,8,5),rectangle(-12,-9,12,-3),rectangle(20,-7,36,9),rectangle(24,-4,32,6)]);
+ const parts=v6.splitRegions(doc),translation={x:123,y:-45},overall={x:12,y:0};
+ assert.equal(parts.length,3);
+ assert.deepEqual(parts[0].captionCenter,overall);
+ const ordered=parts.slice().sort((a,b)=>a.center.x-b.center.x||a.center.y-b.center.y);
+ assert.deepEqual(ordered.map(p=>p.center),[{x:0,y:-6},{x:0,y:3},{x:28,y:1}]);
+ const centers=ordered.map((p,i)=>v6.transformRegionPoint(p,p.center,[.2,.5,.8][i],translation));
+ for(let i=0;i<ordered.length;i++){
+  const p=ordered[i],scale=[.2,.5,.8][i];
+  assert.deepEqual(p.centerOffset,{x:p.center.x-overall.x,y:p.center.y-overall.y});
+  assert.deepEqual(centers[i],{x:p.center.x+translation.x,y:p.center.y+translation.y});
+  for(const ring of [p.regions[0].outer,...p.regions[0].holes])for(const q of ring.points){
+   const moved=v6.transformRegionPoint(p,q,scale,translation);
+   assert.ok(Math.abs(moved.x-centers[i].x-(q.x-p.center.x)*scale)<1e-10);
+   assert.ok(Math.abs(moved.y-centers[i].y-(q.y-p.center.y)*scale)<1e-10);
+  }
+  for(let j=0;j<i;j++){
+   assert.equal(centers[i].x-centers[j].x,p.center.x-ordered[j].center.x);
+   assert.equal(centers[i].y-centers[j].y,p.center.y-ordered[j].center.y);
+  }
+ }
+ const a=v6.flatGeometry(T,doc,16),b=v6.flatGeometry(T,doc,32);
+ try{
+  assert.deepEqual(a.userData.v6.captionCenter,overall);
+  assert.deepEqual(a.userData.v6.regions.map(r=>[r.center,r.centerOffset]),b.userData.v6.regions.map(r=>[r.center,r.centerOffset]));
+  assert.deepEqual(a.userData.v6.regions.map(r=>r.center),parts.map(p=>p.center));
+ }finally{a.dispose();b.dispose();}
+ assert.throws(()=>v6.transformRegionPoint(parts[0],{x:0,y:0},0),/transform/);
+});
