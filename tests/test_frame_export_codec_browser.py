@@ -12,6 +12,8 @@ class FrameExportCodecBrowserTest(unittest.TestCase):
     def _run_export(self, fmt):
         bundle = os.environ.get("TOKIE_MEDIABUNNY_BUNDLE")
         if not bundle:
+            if os.environ.get("TOKIE_REQUIRE_MP4_CODEC") == "1":
+                self.fail("required codec bundle not configured")
             self.skipTest("codec bundle not configured; dedicated CI step runs this test")
         bundle = Path(bundle)
         self.assertTrue(bundle.is_file(), str(bundle))
@@ -19,7 +21,8 @@ class FrameExportCodecBrowserTest(unittest.TestCase):
         engine = Path(__file__).resolve().parents[1] / "engine"
         cdn = "https://cdn.jsdelivr.net/npm/mediabunny@1.65.2/+esm"
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(headless=True)
+            channel = os.environ.get("TOKIE_CODEC_BROWSER_CHANNEL")
+            browser = pw.chromium.launch(headless=True, **({"channel": channel} if channel else {}))
             try:
                 page = browser.new_page()
                 page.route("http://localhost/", lambda route: route.fulfill(
@@ -71,7 +74,10 @@ class FrameExportCodecBrowserTest(unittest.TestCase):
                 browser.close()
         if result.get("unsupported"):
             if fmt == "mp4":
-                self.skipTest("runner lacks H.264/AAC WebCodecs: " + str(result))
+                message = "runner lacks H.264/AAC WebCodecs: " + str(result)
+                if os.environ.get("TOKIE_REQUIRE_MP4_CODEC") == "1":
+                    self.fail(message)
+                self.skipTest(message)
             self.fail("WebM video/audio codecs unavailable: " + str(result))
         self.assertEqual(result["type"], "video/" + fmt)
         self.assertEqual(len(result["times"]), 12)
