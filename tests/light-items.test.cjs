@@ -262,3 +262,11 @@ test("lens flare controls are independent, bounded, and animatable",()=>{
  }
  for(const type of ["mirrorBall","ambient","directional"])assert.equal(l.schema(type).flareStrength,undefined);
 });
+
+test("scoped mirror ball replaces the neutral planar base only on its target",()=>{
+ const row={item:l.create("mirrorBall",{x:0,y:0,z:0,range:100,dotCount:1,dotSize:5,spinSpeed:0,intensity:1000,color:"#ff0000"}),time:0,layer:2};
+ const off={x:0,y:0,z:0},phase=render.mirrorPhase(row.item.props,0),r=100*Math.sqrt(.5),on={x:r*Math.cos(phase),y:r*Math.sin(phase),z:0};
+ assert.deepEqual(render.spatialExposure([row],1,off,0),[0,0,0]);
+ assert.ok(render.spatialExposure([row],1,on,0)[0]>.5);
+ assert.deepEqual(render.spatialExposure([row],1,off,2),[1,1,1]);
+});
