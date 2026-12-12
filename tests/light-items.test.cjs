@@ -271,10 +271,19 @@ test("scoped mirror ball replaces the neutral planar base only on its target",()
  assert.deepEqual(render.spatialExposure([row],1,off,2),[1,1,1]);
 });
 
-test("editor timeline disables implicit studio illumination for actual 3D rows",()=>{
+test("editor timeline scopes neutral illumination for 3D and planar rows",()=>{
  const fs=require("node:fs"),path=require("node:path"),h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
- assert.ok(h.includes("lights,exposure,hasTimelineLights,disableStudio:true"));
- assert.ok(h.includes("hasTimelineLights:exposure.length>0||!p.receiveLight,disableStudio:true"));
+ assert.ok(h.includes("lights,exposure,hasTimelineLights,disableStudio:suppressNeutralLight(c)"));
+ assert.ok(h.includes("hasTimelineLights:exposure.length>0,disableStudio:suppressNeutralLight(c)"));
+ assert.equal((h.match(/disableStudio:suppressNeutralLight\(c\)/g)||[]).length,5);
  const scene=fs.readFileSync(path.join(__dirname,"../engine/renderer/scene.js"),"utf8");
  assert.ok(scene.includes("row.hasTimelineLights||row.disableStudio"));
+});
+
+test("all active lower-layer lights disable neutral base, not same or upper layers",()=>{
+ const point={x:1000,y:1000,z:0},row={item:l.create("point",{range:100,intensity:100}),layer:2,time:0};
+ for(const layer of [0,1,2,3]){const off=render.suppressesNeutralLight([row],layer);assert.equal(off,layer<2);assert.deepEqual(render.spatialExposure([row],1,point,layer,off),layer<2?[0,0,0]:[1,1,1]);}
+ assert.equal(render.suppressesNeutralLight([],0),false);
+ for(const props of [{enabled:false},{intensity:0}])assert.equal(render.suppressesNeutralLight([{...row,item:l.create("point",props)}],0),false);
+ const selected={...row,item:l.create("point",{targetMode:"selected",targetIds:"9"})};assert.equal(render.suppressesNeutralLight([selected],0),true);assert.deepEqual(render.spatialExposure([selected],1,point,0,true),[0,0,0]);
 });

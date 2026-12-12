@@ -131,6 +131,7 @@ function atPoint(row,point){
 function appliesToLayer(sourceLayer,targetLayer){
  return Number.isInteger(sourceLayer)&&Number.isInteger(targetLayer)&&sourceLayer>targetLayer;
 }
+function suppressesNeutralLight(rows,targetLayer){return rows.slice(0,16).some(row=>appliesToLayer(row.layer,targetLayer)&&row.item.props.enabled&&row.item.props.intensity>0);}
 function scopedRows(rows,targetLayer){
  return rows.filter(row=>appliesToLayer(row.layer,targetLayer));
 }
@@ -205,7 +206,7 @@ function surfacePoint(p,u,v){
  const y1=y*Math.cos(rx),z1=y*Math.sin(rx),x2=x*Math.cos(ry)+z1*Math.sin(ry),z2=-x*Math.sin(ry)+z1*Math.cos(ry);
  return {x:p.x+x2*Math.cos(rz)-y1*Math.sin(rz),y:p.y+x2*Math.sin(rz)+y1*Math.cos(rz),z:p.z+z2};
 }
-function spatialExposure(rows,id,point,layer){
+function spatialExposure(rows,id,point,layer,disableStudio){
  let out=[0,0,0],spotlight=false;
  for(const row of rows.slice(0,16)){
   if(!affectsRow(row,id,layer))continue;
@@ -214,12 +215,12 @@ function spatialExposure(rows,id,point,layer){
   const v=atPoint(row,point);out=out.map((a,i)=>1-(1-a)*(1-v[i]));
  }
  // Match WebGL: scoped spotlights and mirror balls replace the neutral base.
- return out.map(v=>spotlight?2*v:1+v);
+ return out.map(v=>(disableStudio??spotlight)?2*v:1+v);
 }
-function exposureMap(rows,id,pose,layer,w,h){
+function exposureMap(rows,id,pose,layer,w,h,disableStudio){
  const data=new Uint8ClampedArray(w*h*4);
  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-  const gains=spatialExposure(rows,id,surfacePoint(pose,(x+.5)/w,(y+.5)/h),layer),i=(y*w+x)*4;
+  const gains=spatialExposure(rows,id,surfacePoint(pose,(x+.5)/w,(y+.5)/h),layer,disableStudio),i=(y*w+x)*4;
   for(let k=0;k<3;k++)data[i+k]=Math.round(gains[k]*127.5);
   data[i+3]=255;
  }
@@ -239,6 +240,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,axis,direction3,affects,affectsRow,appliesToLayer,scopedRows,atPoint,objectLight,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,axis,direction3,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,atPoint,objectLight,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;

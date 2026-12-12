@@ -772,11 +772,11 @@ function timelineRenderer({host,onChange,onError}){
      n.baseMaterial??=mesh.material;
      if(row.pbr){
       n.pbrMaterial??=root.TokieRendererLighting.planePBR(n.loaded.T,n.baseMaterial);
-      root.TokieRendererLighting.updatePlanePBR(n.pbrMaterial,row.pbr,row.exposure||[]);
+      root.TokieRendererLighting.updatePlanePBR(n.pbrMaterial,row.pbr,row.exposure||[],row.disableStudio);
       mesh.material=n.pbrMaterial;
      }else{
       mesh.material=n.baseMaterial;
-      n.loaded.setExposure(row.exposure||[]);
+      n.loaded.setExposure(row.exposure||[],row.disableStudio);
      }
     }
     // Project mirror-ball dots onto actual surfaces rather than treating a whole
@@ -798,7 +798,7 @@ function timelineRenderer({host,onChange,onError}){
     if(n.loaded.videoTexture)n.loaded.videoTexture.needsUpdate=true;
     if(n.loaded.canvasTexture&&n.sourceRevision!==row.sourceRevision){n.loaded.canvasTexture.needsUpdate=true;n.sourceRevision=row.sourceRevision;}
     const captionLighting=typeof n.loaded.setTimelineLighting==="function";
-    if(captionLighting)n.loaded.setTimelineLighting(!!row.disableStudio||row.pbr?.receiveLight===false||(row.exposure||[]).some(e=>e.gain>0));
+    if(captionLighting)n.loaded.setTimelineLighting(row.disableStudio??(row.exposure||[]).some(e=>e.gain>0));
     if(n.lightKey!==lightKey){
      root.TokieRendererLighting.clearLights(n.extraLights);
      const T=n.loaded.T;

@@ -237,10 +237,10 @@
       `);
     };
     material.needsUpdate=true;
-    return rows => {
+    return (rows,disableStudio) => {
       if(mirrorSurface)rows=rows.filter(row=>row.shape[0]===4);
       count.value = Math.min(rows.length, capacity);
-      spotlightOnlyExposure.value = rows.slice(0, capacity).some(row => (row.shape[0] === 1 || row.shape[0] === 4) && row.gain > 0);
+      spotlightOnlyExposure.value = disableStudio ?? rows.slice(0, capacity).some(row => (row.shape[0] === 1 || row.shape[0] === 4) && row.gain > 0);
       for (let i = 0; i < count.value; i++) {
         const {x, y, z, range, color, gain, falloff, direction, shape} = rows[i];
         sources[i].set(x, y, z, range);
@@ -271,8 +271,8 @@
     return material;
   }
 
-  function updatePlanePBR(material, settings, exposure = []) {
-    material.userData.tokieNeutralBase.value = settings.receiveLight && exposure.slice(0,16).some(row => (row.shape[0] === 1 || row.shape[0] === 4) && row.gain > 0) ? 0 : 1;
+  function updatePlanePBR(material, settings, exposure = [], disableStudio) {
+    material.userData.tokieNeutralBase.value = (disableStudio ?? (settings.receiveLight && exposure.slice(0,16).some(row => (row.shape[0] === 1 || row.shape[0] === 4) && row.gain > 0))) ? 0 : 1;
     material.color.set(settings.color);
     material.roughness = Math.max(0.04, settings.roughness / 100);
     material.metalness = settings.metallic / 100;
