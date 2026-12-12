@@ -73,3 +73,14 @@ test("browser export tolerates viewport resize and preserves stop reason",()=>{
  assert.ok(h.includes('if(webExportCapturing)return'));
  assert.ok(h.includes('書き出し停止 ["+phase+"]'));
 });
+
+test("browser sharing UI can shrink recording viewport without aborting",()=>{
+ const initial=web.captureDimensions(1920,1080,1000,600);
+ assert.deepEqual(initial,[1000,562.5]);
+ const smaller=web.captureDimensions(1920,1080,1000,450,initial);
+ assert.deepEqual(smaller,[800,450]);
+ assert.deepEqual(web.captureDimensions(1920,1080,1200,900,smaller),smaller);
+ const h=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ assert.ok(h.includes("TokieWebExport.captureDimensions"));
+ assert.ok(!h.includes("録画中にプレビューが画面外へ出るほどウィンドウが縮小されました"));
+});
