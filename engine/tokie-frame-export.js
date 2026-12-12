@@ -115,6 +115,79 @@ function createSpecialRenderer({width,height,signal,sample,font,captionRow,parti
  function dispose(){for(const n of nodes.values())disposeNode(n);nodes.clear();canvas.width=canvas.height=0;}
  return {begin,draw,dispose};
 }
+// Composites the actual preview's canvas/media surfaces at a fixed project size.
+// CSS-only effects that cannot be represented faithfully fail explicitly.
+function affineFromPoints(p0,p1,p2,p3,w,h){
+ if(!(w>0&&h>0)||[p0,p1,p2,p3].some(p=>!Number.isFinite(p.x)||!Number.isFinite(p.y)))throw Error("描画座標が不正です。");
+ if(Math.hypot(p0.x+p3.x-p1.x-p2.x,p0.y+p3.y-p1.y-p2.y)>.05)throw Error("CSS遠近投影は新方式未対応です。旧方式を選択してください。");
+ return [(p1.x-p0.x)/w,(p1.y-p0.y)/w,(p2.x-p0.x)/h,(p2.y-p0.y)/h,p0.x,p0.y];
+}
+function paintPreview(ctx,stage,width,height,env=globalThis){
+ const style=el=>env.getComputedStyle(el);
+ function isVisible(el){for(let n=el;n&&n!==stage;n=n.parentElement){const s=style(n);if(n.hidden||s.display==="none"||Number(s.opacity)===0)return false;}return style(el).visibility!=="hidden";}
+ function transform(el,s,w,h){
+  const origin=s.transformOrigin.split(" ").map(parseFloat),ox=origin[0]||0,oy=origin[1]||0,oz=origin[2]||0;
+  const m=new env.DOMMatrix(s.transform==="none"?undefined:s.transform);
+  function point(x,y){const p=m.transformPoint({x:x-ox,y:y-oy,z:-oz,w:1});if(Math.abs(p.w)<1e-9)throw Error("CSS投影が不正です。");return {x:p.x/p.w+ox,y:p.y/p.w+oy};}
+  ctx.transform(...affineFromPoints(point(0,0),point(w,0),point(0,h),point(w,h),w,h));
+ }
+ function clip(el,s,w,h){
+  if(s.clipPath==="none"||!s.clipPath)return;
+  const v=s.clipPath;
+  const unit=(x,n)=>x.endsWith("%")?parseFloat(x)*n/100:parseFloat(x);
+  if(v.startsWith("polygon(")){
+   const points=v.slice(8,-1).split(",").map(x=>x.trim().split(/\s+/));
+   if(points.length<3||points.some(p=>p.length!==2||p.some(x=>!/^[-+.\d]+(?:%|px)?$/.test(x))))throw Error("未対応のクリップ形状です。");
+   ctx.beginPath();points.forEach(([x,y],i)=>{const a=unit(x,w),b=unit(y,h);if(i)ctx.lineTo(a,b);else ctx.moveTo(a,b);});ctx.closePath();ctx.clip();
+  }else if(v.startsWith("inset(")){
+   const a=v.slice(6,-1).trim().split(/\s+/);if(a.length<1||a.length>4||a.some(x=>!/^[-+.\d]+(?:%|px)?$/.test(x)))throw Error("未対応のクリップ形状です。");
+   const [t,r,b,l]=[a[0],a[1]||a[0],a[2]||a[0],a[3]||a[1]||a[0]];ctx.beginPath();ctx.rect(unit(l,w),unit(t,h),Math.max(0,w-unit(l,w)-unit(r,w)),Math.max(0,h-unit(t,h)-unit(b,h)));ctx.clip();
+  }else throw Error("未対応のクリップ形状です。");
+ }
+ function effects(s){
+  if(s.mixBlendMode&&s.mixBlendMode!=="normal"||s.backdropFilter&&s.backdropFilter!=="none"||s.webkitBoxReflect&&s.webkitBoxReflect!=="none"||s.maskImage&&s.maskImage!=="none")throw Error("CSS合成効果は新方式未対応です。旧方式を選択してください。");
+  if(s.filter&&s.filter!=="none"){
+   if(s.filter.includes("url(")||!("filter" in ctx))throw Error("CSS/SVG光源・フィルターは新方式未対応です。旧方式を選択してください。");
+   ctx.filter=s.filter;if(ctx.filter==="none")throw Error("フィルターを再現できません。");
+  }
+ }
+ function dims(el,s){return [parseFloat(s.width)||el.offsetWidth||0,parseFloat(s.height)||el.offsetHeight||0];}
+ function local(el,s,w,h,root=false){
+  if(!root){const x=s.left!=="auto"?parseFloat(s.left):el.offsetLeft,y=s.top!=="auto"?parseFloat(s.top):el.offsetTop;ctx.translate(Number.isFinite(x)?x:0,Number.isFinite(y)?y:0);}
+  transform(el,s,w,h);clip(el,s,w,h);ctx.globalAlpha*=Number(s.opacity);effects(s);
+ }
+ const elements=[...stage.querySelectorAll("canvas,img,video,.tlcaptionItem")].filter(isVisible);
+ // Scope wrappers participate as a single stacking context at their own z-index.
+ const stacking=el=>{let e=el;for(let p=el.parentElement;p&&p!==stage;p=p.parentElement)if(p.classList.contains("effectScopePlane")||p.classList.contains("attachedBurnPlane"))e=p;return Number(style(e).zIndex)||0;};
+ elements.sort((a,b)=>stacking(a)-stacking(b));
+ ctx.save();
+ try{
+  ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.fillStyle="#000";ctx.fillRect(0,0,width,height);
+  ctx.beginPath();ctx.rect(0,0,width,height);ctx.clip();local(stage,style(stage),width,height,true);
+  // The camera stage also clips its contents before applying the project transform.
+  ctx.beginPath();ctx.rect(0,0,width,height);ctx.clip();
+  for(const el of elements){
+   const s=style(el),[w,h]=dims(el,s);if(!(w>0&&h>0))continue;
+   ctx.save();
+   try{
+    const parents=[];for(let p=el.parentElement;p&&p!==stage;p=p.parentElement)parents.unshift(p);
+    for(const p of parents){const ps=style(p);if(ps.display==="contents")continue;const [pw,ph]=dims(p,ps);if(!(pw>0&&ph>0))continue;local(p,ps,pw,ph);}
+    local(el,s,w,h);
+    if(el.tagName==="CANVAS"){if(el.width>0&&el.height>0)ctx.drawImage(el,0,0,w,h);continue;}
+    if(el.tagName==="IMG"||el.tagName==="VIDEO"){
+     const sw=el.videoWidth||el.naturalWidth,sh=el.videoHeight||el.naturalHeight;
+     if(!(sw&&sh))throw Error("素材描画面が準備されていません。");
+     if(s.objectFit!=="contain"&&s.objectFit!=="fill")throw Error("未対応の素材配置です。");
+     if(s.objectFit==="contain"){const r=contain(w,h,sw,sh);ctx.drawImage(el,w/2+r.x,h/2+r.y,r.w,r.h);}else ctx.drawImage(el,0,0,w,h);
+     continue;
+    }
+    if(el.children.length||s.whiteSpace!=="pre"||s.textDecorationLine!=="none"||parseFloat(s.letterSpacing)||/[\r\n\t]/.test(el.textContent))throw Error("装飾・複数行CSS字幕は新方式未対応です。旧方式を選択してください。");
+    ctx.font=s.fontStyle+" "+s.fontWeight+" "+s.fontSize+" "+s.fontFamily;ctx.textAlign="center";ctx.textBaseline="middle";ctx.lineJoin="round";ctx.fillStyle=s.color;
+    const stroke=parseFloat(s.webkitTextStrokeWidth)||0;if(stroke){ctx.strokeStyle=s.webkitTextStrokeColor;ctx.lineWidth=stroke*2;ctx.strokeText(el.textContent,w/2,h/2);}ctx.fillText(el.textContent,w/2,h/2);
+   }finally{ctx.restore();}
+  }
+ }finally{ctx.restore();}
+}
 // Offline stereo mix; no audio playback or recording.
 const AUDIO_RATE=48000,MAX_AUDIO_SECONDS=120,MAX_PCM_BYTES=192*1024*1024;
 function audioSpan(c,start,end,mediaDuration){
@@ -225,6 +298,6 @@ async function encode({width,height,fps,start,end,format,quality,signal,draw,aud
  }catch(e){if(output.state!=="finalized"&&output.state!=="canceled")await output.cancel().catch(()=>{});signal.throwIfAborted();throw e;}
  finally{signal.removeEventListener("abort",cancel);canvas.width=0;canvas.height=0;}
 }
-return Object.freeze({supported,timeline,checkSize,fade,contain,activeAt,checkProject,createRenderer,createSpecialRenderer,audioSpan,videoAudioIntervals,mixAudio,encode,MAX_SECONDS,MAX_BYTES});
+return Object.freeze({supported,timeline,checkSize,fade,contain,activeAt,checkProject,createRenderer,createSpecialRenderer,affineFromPoints,paintPreview,waitMedia,audioSpan,videoAudioIntervals,mixAudio,encode,MAX_SECONDS,MAX_BYTES});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieFrameExport;
