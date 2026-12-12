@@ -3,7 +3,7 @@ const root=path.join(__dirname,".."),html=fs.readFileSync(path.join(root,"index.
 const ep=vm.runInNewContext(fs.readFileSync(path.join(root,"engine/environment-particles.js"),"utf8")+"\nEnvironmentParticles");
 const sub=require("../engine/subtitle-effects.js");
 const code=html.slice(html.indexOf("const sourceEffectCatalog="),html.indexOf("let effectsPreferredMode="));
-const api=new Function("EnvironmentParticles","SubtitleEffects","effectPresetCommand",code+"\nreturn {effectCatalog,libraryModes,libraryCommand,emptyEffectCommand};")(ep,sub,(c,id)=>[{match:{id:c.id},set:{preset:id}}]);
+const api=new Function("EnvironmentParticles","SubtitleEffects","effectPresetCommand",code+"\nreturn {effectCatalog,libraryModes,libraryCommand,emptyEffectCommand,meshShatterSettings};")(ep,sub,(c,id)=>[{match:{id:c.id},set:{preset:id}}]);
 test("catalog contains all presets with unique IDs",()=>{assert.equal(api.effectCatalog.length,111);assert.equal(new Set(api.effectCatalog.map(e=>e.key)).size,111);assert.equal(api.effectCatalog.filter(e=>e.kind==="particle").length,50);});
 test("library commands, selection and YMMP restrictions",()=>{
  const particle=api.effectCatalog.find(e=>e.id==="dissolveBurn"),source=api.effectCatalog.find(e=>e.id==="burn"&&e.kind==="source"),clip={id:5,kind:"image"},p={id:8,kind:"particle"};
@@ -26,3 +26,5 @@ test("library commands, selection and YMMP restrictions",()=>{
  const change=api.libraryCommand(entry,"replace",{id:9,kind:"particle"},2,3,14400,60,false)[0];assert.equal(change.match.id,9);assert.equal(ep.normalize(change.set.particle,empty).type,"snow");assert.equal(ep.normalize({type:"none"},ep.normalize({type:"snow"})).type,"none");
  assert.ok(html.includes('by("tlEffects").onclick=()=>addEmptyEffectItem();'));assert.ok(html.includes('particleSettings(c).type!=="none"'));
  });
+
+test("3D shatter dispatch and dimension metadata",()=>{const shatter=api.effectCatalog.find(e=>e.id==="shatter3d"),model={id:1,kind:"model"},text={id:2,kind:"text",material:{text3D:true}},flat={id:3,kind:"text"};assert.equal(shatter.dimension,"both");for(const c of [model,text]){assert.ok(api.libraryModes(shatter,c,false).includes("source"));assert.ok(!api.libraryModes(shatter,c,true).includes("source"));assert.equal(api.libraryCommand(shatter,"source",c,0,0,10,60,false)[0].set.effects.meshShatter.count,64);}assert.ok(api.libraryCommand(shatter,"source",flat,0,0,10,60,false)[0].set.effects.attached.shatter3d);const blur=api.effectCatalog.find(e=>e.id==="blur");assert.deepEqual(api.libraryModes(blur,model,false),[]);assert.throws(()=>api.meshShatterSettings({count:126}));assert.throws(()=>api.meshShatterSettings({duration:NaN}));});

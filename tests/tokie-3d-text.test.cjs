@@ -50,7 +50,7 @@ test("3D material presets enable bevelled meshes and validate geometry controls"
  assert.ok(html.includes('engine/tokie-3d-text.js?rev='+appVersion+'-pbrtext-inset1'));
  assert.ok(html.includes('kind:"caption3d"'));
  assert.ok(preview.includes('row.kind==="caption3d"?await loadCaption3D'));
- for(const marker of ["new T.ExtrudeGeometry","bevelSegments","caption3DGeometry","text3D&&!Object.keys(c.workspaceEffects||{}).length"])assert.ok(html.includes(marker)||preview.includes(marker),marker);
+ for(const marker of ["new T.ExtrudeGeometry","bevelSegments","caption3DGeometry",'text3D&&Object.keys(c.workspaceEffects||{}).every(k=>["meshShatter","blink"].includes(k))'])assert.ok(html.includes(marker)||preview.includes(marker),marker);
 });
 
 test("real Three.js extrusion creates rounded bevel geometry and separate material groups",async()=>{

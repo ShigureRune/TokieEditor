@@ -584,6 +584,85 @@ async function loadCanvasPlane(source,size){
  const setExposure=root.TokieRendererLighting.attachPlaneExposure(T,material);
  return {T,model,imageSize:[...size],canvasTexture:texture,setExposure,dispose(){geometry.dispose();material.dispose();texture.dispose();}};
 }
+// Surface fracture: retain source attributes/materials and partition triangle
+// indices into spatial cells in pivot-local coordinates. No rasterization.
+function meshShatterPose(p,time,center,index){
+ const u=Math.max(0,Math.min(1,time/p.duration)),hold=p.hold/100,q=Math.max(0,(u-hold)/(1-hold)),secs=q*p.duration*(1-hold);
+ let state=(p.seed^Math.imul(index+1,0x9e3779b1))>>>0;
+ const random=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;};
+ const d=center.map(x=>x+(random()-.5)*.35),len=Math.hypot(...d)||1,impulse=p.spread*q*(.45+.55*random());
+ const translation=d.map(x=>x/len*impulse);translation[1]-=.5*p.gravity*secs*secs;
+ const rotation=d.map(()=> (random()*2-1)*p.spin*Math.PI/180*secs);
+ const fade=Math.max(0,Math.min(1,(q-.7)/.3));
+ return {active:q>0,translation,rotation,opacity:1-fade*fade*(3-2*fade)};
+}
+function buildMeshShatter(T,pivot,source,count){
+ pivot.updateWorldMatrix(true,true);
+ const inv=pivot.matrixWorld.clone().invert(),box=new T.Box3(),parts=[],point=new T.Vector3();
+ let total=0,unsupported=false;
+ function visit(o){
+  if(!o.visible||o.userData?.captionDecoration)return;
+  if(o.isMesh){
+   const g=o.geometry,a=g?.attributes?.position;
+   if(o.isSkinnedMesh||o.isInstancedMesh||o.morphTargetInfluences?.length||!a){unsupported=true;return;}
+   const matrix=inv.clone().multiply(o.matrixWorld),length=g.index?.count??a.count;
+   if(length%3!==0||total+length/3>250000){unsupported=true;return;}total+=length/3;
+   for(let i=0;i<a.count;i++){point.fromBufferAttribute(a,i).applyMatrix4(matrix);box.expandByPoint(point);}
+   parts.push({o,g,a,matrix,length});
+  }else if(o.isLine||o.isPoints||o.isSprite){unsupported=true;return;}
+  for(const child of o.children)visit(child);
+ }
+ visit(source);
+ if(unsupported||!parts.length||box.isEmpty())return null;
+ const size=box.getSize(new T.Vector3()),origin=box.getCenter(new T.Vector3()),extent=Math.max(size.x,size.y,size.z,1e-6),n=Math.max(2,Math.min(5,Math.round(Math.cbrt(count)))),cells=new Map();
+ const cellKey=v=>[0,1,2].map(k=>Math.max(0,Math.min(n-1,Math.floor((v.getComponent(k)-box.min.getComponent(k))/Math.max(size.getComponent(k),1e-6)*n)))).join(",");
+ const centroid=new T.Vector3(),vertex=new T.Vector3();let batches=0;
+ for(const {o,g,a,matrix,length} of parts){
+  const idx=g.index,groups=Array.isArray(o.material)?g.groups:[{start:0,count:length,materialIndex:0}],start=Math.max(0,g.drawRange.start),end=Math.min(length,start+g.drawRange.count);
+  for(const group of groups){
+   const from=Math.max(start,group.start),to=Math.min(end,group.start+group.count),byCell=new Map();
+   for(let i=from;i+2<to;i+=3){
+    const indices=[i,i+1,i+2].map(j=>idx?idx.getX(j):j);
+    centroid.set(0,0,0);for(const j of indices)centroid.add(vertex.fromBufferAttribute(a,j).applyMatrix4(matrix));centroid.multiplyScalar(1/3);
+    const key=cellKey(centroid);
+    let cell=cells.get(key);if(!cell){cell={sum:new T.Vector3(),count:0,batches:[]};cells.set(key,cell);}
+    cell.sum.add(centroid);cell.count++;
+    let batch=byCell.get(key);if(!batch){if(++batches>512)return null;batch={o,g,matrix,materialIndex:group.materialIndex??0,indices:[]};byCell.set(key,batch);cell.batches.push(batch);}
+    batch.indices.push(...indices);
+   }
+  }
+ }
+ if(!cells.size)return null;
+ const group=new T.Group(),fragments=[];
+ for(const [key,cell] of [...cells].sort(([a],[b])=>a.localeCompare(b))){
+  const center=cell.sum.multiplyScalar(1/cell.count),fragment=new T.Group(),local=new T.Group(),meshes=[];
+  local.position.copy(center).negate();fragment.add(local);group.add(fragment);
+  for(const batch of cell.batches){
+   const geometry=new T.BufferGeometry();for(const [name,attr] of Object.entries(batch.g.attributes))geometry.setAttribute(name,attr);
+   geometry.setIndex(batch.indices);
+   const mat=Array.isArray(batch.o.material)?batch.o.material[batch.materialIndex]:batch.o.material;
+   const mesh=new T.Mesh(geometry,mat);mesh.matrixAutoUpdate=false;mesh.matrix.copy(batch.matrix);mesh.frustumCulled=false;local.add(mesh);meshes.push({mesh,batch});
+  }
+  fragments.push({fragment,center,direction:center.clone().sub(origin).divideScalar(extent).toArray(),meshes});
+ }
+ group.visible=false;pivot.add(group);
+ return {group,fragments,update(p,time){let opacity=1;for(let i=0;i<fragments.length;i++){
+  const f=fragments[i],pose=meshShatterPose(p,time,f.direction,i);f.fragment.position.copy(f.center).add(new T.Vector3(...pose.translation));f.fragment.rotation.set(...pose.rotation);opacity=pose.opacity;
+  for(const {mesh,batch} of f.meshes)mesh.material=Array.isArray(batch.o.material)?batch.o.material[batch.materialIndex]:batch.o.material;
+ }return opacity;},dispose(){group.removeFromParent();for(const f of fragments)for(const {mesh} of f.meshes)mesh.geometry.dispose();}};
+}
+function clearMeshShatter(n){if(n.shatterCache?.effect)n.shatterCache.effect.dispose();if(n.loaded&&n.shatterCache)n.loaded.model.visible=n.shatterCache.originalVisible;n.shatterCache=null;}
+function updateMeshShatter(n,row){
+ const p=row.shatter,t=row.shatterTime||0;
+ if(!p){clearMeshShatter(n);return 1;}
+ const signature=JSON.stringify([p.count,row.geometryKey]);
+ if(n.shatterCache?.signature!==signature){clearMeshShatter(n);n.shatterCache={signature,originalVisible:n.loaded.model.visible,effect:buildMeshShatter(n.loaded.T,n.pivot,n.loaded.model,p.count)};if(!n.shatterCache.effect)return 1;}
+ const cache=n.shatterCache;if(!cache.effect)return 1;
+ const pose=meshShatterPose(p,t,[0,0,0],0);
+ cache.effect.group.visible=pose.active&&pose.opacity>0;n.loaded.model.visible=cache.originalVisible&&!pose.active;
+ return pose.active?cache.effect.update(p,t):1;
+}
+
 function timelineRenderer({host,onChange,onError}){
  const nodes=new Map(),loading=new Set();
  // Keep a small, bounded set of recently hidden 3D captions. Geometry and
@@ -591,7 +670,7 @@ function timelineRenderer({host,onChange,onError}){
  const MAX_INACTIVE_CAPTIONS=3,MAX_INACTIVE_VERTICES=120000;
  const planeStyle="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";
  let renderer=null,scene=null,directKey=null,pending=0,revision=0,serial=0,frameSerial=0;
- function remove(id,node){nodes.delete(id);if(node.extraLights)root.TokieRendererLighting.clearLights(node.extraLights);node.pbrMaterial?.dispose();node.loaded?.dispose();node.canvas.width=node.canvas.height=1;node.canvas.remove();}
+ function remove(id,node){clearMeshShatter(node);nodes.delete(id);if(node.extraLights)root.TokieRendererLighting.clearLights(node.extraLights);node.pbrMaterial?.dispose();node.loaded?.dispose();node.canvas.width=node.canvas.height=1;node.canvas.remove();}
  function pruneInactive(keep){
   const inactive=[...nodes.values()].filter(n=>n.inactive&&!keep.has(n.id)).sort((a,b)=>a.inactiveAt-b.inactiveAt);
   let vertices=inactive.reduce((sum,n)=>sum+(n.loaded?.model?.geometry?.attributes?.position?.count||0),0);
@@ -651,13 +730,13 @@ function timelineRenderer({host,onChange,onError}){
    n.canvas.style.zIndex=String(row.order);n.canvas.style.opacity=String(row.opacity);n.canvas.style.filter=row.glint||"";n.canvas.hidden=true;
    start(n,row);if(!n.loaded||n.error)continue;
    try{
-    if(row.kind==="caption3d"&&n.geometryKey!==row.geometryKey){n.loaded.updateGeometry(row.geometry);n.geometryKey=row.geometryKey;n.key=null;directKey=null;}
+    if(row.kind==="caption3d"&&n.geometryKey!==row.geometryKey){clearMeshShatter(n);n.loaded.updateGeometry(row.geometry);n.geometryKey=row.geometryKey;n.key=null;directKey=null;}
     if(row.kind==="caption3d"&&n.pbrKey!==JSON.stringify(row.pbr)){n.loaded.updatePBR(row.pbr);n.pbrKey=JSON.stringify(row.pbr);n.highlightTick=null;n.transmissive=hasTransmission(n.loaded.model);n.opaque=shareableModel(n.loaded.model,n.loaded.T);n.key=null;directKey=null;}
     const highlightTick=row.kind==="caption3d"&&row.pbr?.highlightStrength>0?Math.floor((row.captionTime||0)*highlightFPS)*30/highlightFPS:-1;
     if(row.kind==="caption3d"&&n.highlightTick!==highlightTick){n.loaded.updateTime(highlightTick<0?row.captionTime||0:highlightTick/30+1e-7,row.pbr);n.highlightTick=highlightTick;}
     const v=timelinePose(row.pose,width,height,row.rig),lights=row.lights||[];
     const shadow=root.TokieRendererLighting.strongestShadow(row.pbr?(row.pbr.receiveLight?row.exposure||[]:[]):lights);
-    const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadow,width,height]),key=JSON.stringify([v,lights,!!row.hasTimelineLights,!!row.disableStudio,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope,highlightTick]);
+    const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadow,width,height]),key=JSON.stringify([v,lights,!!row.hasTimelineLights,!!row.disableStudio,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope,highlightTick,row.shatter,row.shatter?row.shatterTime:0]);
     if(!renderer){
      scene=root.TokieRendererScene.create(n.loaded.T);
      renderer=root.TokieRendererCore.create(n.loaded.T,invalidateSurface);
@@ -744,7 +823,9 @@ function timelineRenderer({host,onChange,onError}){
      }
      n.lightKey=lightKey;
     }
-    ready.push({id:row.id,kind:row.kind,order:row.order,opacity:row.opacity,opaque:n.opaque&&!row.pbr&&!row.glint,transmissive:n.transmissive&&!row.glint,glint:row.glint||"",camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,shadowId:shadow?.id,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
+    const shatterOpacity=updateMeshShatter(n,row);n.canvas.style.opacity=String(row.opacity*shatterOpacity);
+    if(row.shatter&&n.shatterCache&&!n.shatterCache.effect&&!n.shatterCache.warned){n.shatterCache.warned=true;onError(n.id,Error("このメッシュは立体破砕の試験版では未対応です。元の形状を表示します。"));}
+    ready.push({id:row.id,kind:row.kind,order:row.order,opacity:row.opacity*shatterOpacity,opaque:n.opaque&&!row.pbr&&!row.glint&&!row.shatter,transmissive:n.transmissive&&!row.glint&&!row.shatter,glint:row.glint||"",camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,shadowId:shadow?.id,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
    }catch(e){n.error=true;n.canvas.width=n.canvas.height=1;onError(n.id,e);}
   }
   if(!renderer)return rendered;
@@ -799,5 +880,5 @@ function timelineRenderer({host,onChange,onError}){
  function captionBevelReport(id){const n=nodes.get(id);if(!n||n.inactive||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource,outlineIoU:data.outlineIoU,outlineAttempts:data.outlineAttempts?.length||0}))||null;}
  return {draw,clear,settle,captionBevelReport};
 }
-const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);
