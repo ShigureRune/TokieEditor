@@ -8,7 +8,7 @@ test("Minecraft built-in capability requires correct ID, version and enabled sta
 });
 test("same ID without builtin is not authorization",()=>{const data=new Map(),s={getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)},r=plugins.registry(s,api);const {builtin,...other}=def;r.install({...other,commands:["/set @s opacity 50"]});r.enable(def.id,true);assert.equal(plugins.builtinEnabled(s,api,def.id,"0.3.0"),false);});
 test("effect library cannot expose Minecraft particles when disabled",()=>{
- const h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8"),source=h.slice(h.indexOf("function libraryModes("),h.indexOf("function libraryCommand("));
+ const h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8"),source=h.slice(h.indexOf("function meshShatterOwner("),h.indexOf("function meshShatterSettings("))+h.slice(h.indexOf("function libraryModes("),h.indexOf("function libraryCommand("));
  for(const enabled of [false,true]){const modes=new Function("minecraftFeatureEnabled",source+";return libraryModes;")(()=>enabled);assert.deepEqual(modes({kind:"particle",id:"minecraftBillboard"},null,false),enabled?["new"]:[]);assert.deepEqual(modes({kind:"particle",id:"snow"},null,false),["new"]);}
 });
 

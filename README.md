@@ -2,7 +2,9 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.38.0 — 3D Caption V6 Complete**
+**v0.39.0 — Native 3D Mesh Shatter**
+
+3Dモデル・3D字幕に立体破砕（試験版）を追加。エフェクトの対応次元を分類し、従来の2D破砕も維持します。詳細は [docs/mesh-shatter.md](docs/mesh-shatter.md)。
 
 時間を描き、映像を創る。
 
