@@ -98,6 +98,6 @@ function router(Audio){
  function release(el){const n=nodes.get(el);if(!n)return;for(const node of [n.source,n.panner,n.g,...(n.fx?.nodes||[])])try{node.disconnect();}catch{}nodes.delete(el);blocked.add(el);}
  return {resume,suspend,apply,release,effectsStatus:el=>nodes.has(el)?(nodes.get(el).fx?"ready":"unsupported"):(failed||!Audio?"unsupported":"pending"),status:()=>failed||!Audio?"unsupported":ctx?.state==="running"?"ready":"pending"};
 }
-return Object.freeze({gain,peaks,windowPeaks,router,effectFields,effectNames,isAudioEffect,effectDefaults,validateEffect});
+return Object.freeze({gain,peaks,windowPeaks,router,effectFields,effectNames,isAudioEffect,effectDefaults,validateEffect,effectGraph,configureEffects});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieAudio;

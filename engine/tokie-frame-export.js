@@ -17,11 +17,11 @@ function activeAt(clips,t){return clips.filter(c=>t>=c.start&&t<c.start+c.length
 function checkProject(clips,{audio=false}={}){
  for(const c of clips){
   if(c.props.visible===false)continue;
-  if(c.kind==="audio"){if(audio&&!c.props.muted&&(c.groupPath?.length||Object.keys(c.workspaceEffects||{}).length))throw Error("新方式のグループ音声・音声エフェクトは未対応です。旧方式を選択してください。");continue;}
-  if(!["image","video","text","particle"].includes(c.kind)||c.portrait||(c.material&&!(c.kind==="text"&&c.material.text3D))||c.groupPath?.length||Object.keys(c.workspaceEffects||{}).length||(!(c.kind==="text"&&c.material?.text3D)&&c.kind!=="particle"&&["z","rotationX","rotationY"].some(k=>c.props[k]||c.workspaceAnimation?.[k]||c.ymAnim?.[k])))throw Error("新方式未対応の素材・効果: "+(c.text||c.id)+"。旧方式を選択してください。");
+  if(c.kind==="audio"){if(audio&&!c.props.muted&&Object.keys(c.workspaceEffects||{}).some(k=>!["audioEQ","audioCompressor"].includes(k)))throw Error("未対応の音声効果があります。");continue;}
+  if(!["image","video","text","particle"].includes(c.kind)||c.portrait||(c.material&&!(c.kind==="text"&&c.material.text3D))||c.groupPath?.length||Object.keys(c.workspaceEffects||{}).some(k=>!["audioEQ","audioCompressor"].includes(k))||(!(c.kind==="text"&&c.material?.text3D)&&c.kind!=="particle"&&["z","rotationX","rotationY"].some(k=>c.props[k]||c.workspaceAnimation?.[k]||c.ymAnim?.[k])))throw Error("新方式未対応の素材・効果: "+(c.text||c.id)+"。旧方式を選択してください。");
   if(c.kind==="particle"&&(!c.particle||c.particle.type==="dissolveBurn"&&c.particle.applyBelow===1||c.workspaceAnimation?.["particle.applyBelow"]||c.particle.type!=="minecraftBillboard"&&["z","rotationX","rotationY"].some(k=>c.props[k]||c.workspaceAnimation?.[k])))throw Error("下位レイヤー合成・立体変形付きの粒子は未対応です。");
   if(c.kind==="text"&&(c.props.wrap||c.props.underline||c.props.strike||c.props.letterSpacing||c.props.basePoint!=="CenterCenter"||c.props.align!=="center"||String(c.text).includes("\n")||String(c.text).includes("\r")||String(c.text).includes("\t")))throw Error("新方式は中央揃え・単行字幕のみ対応しています。旧方式を選択してください。");
-  if(audio&&c.kind==="video"&&!c.props.muted)throw Error("新方式の動画音声は未対応です。旧方式を選択してください。");
+
  }
 }
 function waitMedia(el,event,signal,action){
@@ -121,39 +121,79 @@ function audioSpan(c,start,end,mediaDuration){
  const from=Math.max(start,c.start),to=Math.min(end,c.start+c.length,c.start+mediaDuration-c.offset);
  return to>from?{when:from-start,offset:c.offset+from-c.start,duration:to-from,from,to}:null;
 }
-async function mixAudio({clips,start,end,duration,signal,sample,env=globalThis}){
+// Match the preview: only the highest active non-portrait media supplies video audio.
+function videoAudioIntervals(clips,start,end){
+ const media=clips.filter(c=>["image","video"].includes(c.kind)&&!c.portrait&&c.props.visible!==false&&c.url&&c.start<end&&c.start+c.length>start);
+ const times=[...new Set([start,end,...media.flatMap(c=>[Math.max(start,c.start),Math.min(end,c.start+c.length)])])].sort((a,b)=>a-b),result=new Map();
+ for(let i=0;i<times.length-1;i++){
+  const from=times[i],to=times[i+1],c=activeAt(media,(from+to)/2).at(-1);
+  if(!c||c.kind!=="video"||c.props.muted)continue;
+  const spans=result.get(c.id)||[],last=spans.at(-1);
+  if(last&&last.to===from)last.to=to;else spans.push({from,to});
+  result.set(c.id,spans);
+ }
+ return result;
+}
+async function mixAudio({clips,start,end,duration,signal,sample,groupVolume=()=>1,effects=null,load=library,env=globalThis}){
  if(duration>MAX_AUDIO_SECONDS)throw Error("音声付き試験版は最大120秒です。区間を分割してください。");
- const C=env.OfflineAudioContext||env.webkitOfflineAudioContext;
- if(!C)throw Error("OfflineAudioContext非対応です。");
- const frames=Math.ceil(duration*AUDIO_RATE),ctx=new C(2,frames,AUDIO_RATE),decoded=new Map();
- let bytes=frames*8;
+ const C=env.OfflineAudioContext||env.webkitOfflineAudioContext;if(!C)throw Error("OfflineAudioContext非対応です。");
+ const frames=Math.ceil(duration*AUDIO_RATE),ctx=new C(2,frames,AUDIO_RATE),decoded=new Map(),videoSpans=videoAudioIntervals(clips,start,end);
+ let bytes=frames*8,m=null;
+ const account=buffer=>{bytes+=buffer.length*buffer.numberOfChannels*4;if(bytes>MAX_PCM_BYTES)throw Error("音声PCMメモリ上限を超えました。");};
+ function graph(c,span){
+  const gain=ctx.createGain(),pan=ctx.createStereoPanner();pan.connect(gain);gain.connect(ctx.destination);
+  const fx=effects?.effectGraph(ctx,pan);if(c.workspaceEffects?.audioEQ||c.workspaceEffects?.audioCompressor){if(!fx)throw Error("音声エフェクトを構成できません。");effects.configureEffects(fx,c.workspaceEffects);}
+  const points=Math.max(1,Math.ceil((span.to-span.from)*120));
+  for(let i=0;i<=points;i++){
+   const t=span.from+(span.to-span.from)*i/points,when=t-start;
+   const g=Math.max(0,Math.min(1,sample(c,"volume",t)/100*groupVolume(c)*fade(c,t))),p=Math.max(-1,Math.min(1,sample(c,"pan",t)/100));
+   if(i===0){gain.gain.setValueAtTime(g,when);pan.pan.setValueAtTime(p,when);}
+   else{gain.gain.linearRampToValueAtTime(g,when);pan.pan.linearRampToValueAtTime(p,when);}
+  }
+  return fx?.input||pan;
+ }
+ function schedule(buffer,output,when,offset,length){
+  if(length<=0)return;const source=ctx.createBufferSource();source.buffer=buffer;source.connect(output);source.start(when,offset,length);
+ }
  for(const c of clips){
   signal.throwIfAborted();
-  if(c.kind!=="audio"||c.props.visible===false||c.props.muted||c.start>=end||c.start+c.length<=start)continue;
+  if(!["audio","video"].includes(c.kind)||c.props.visible===false||c.props.muted||c.start>=end||c.start+c.length<=start)continue;
+  if(c.kind==="video"){
+   const spans=videoSpans.get(c.id);if(!spans?.length)continue;
+   if(!c.url)throw Error("動画素材を再リンクしてください: "+c.text);
+   m??=await load();signal.throwIfAborted();
+   const file=c.file instanceof Blob?c.file:await (await env.fetch(c.url,{signal})).blob();
+   const input=new m.Input({source:new m.BlobSource(file),formats:m.ALL_FORMATS});
+   const cancel=()=>input.dispose();signal.addEventListener("abort",cancel,{once:true});
+   try{
+    const track=await input.getPrimaryAudioTrack();if(!track)continue;
+    if(!await track.canDecode())throw Error("動画内音声のコーデックに非対応: "+c.text);
+    const origin=await input.getFirstTimestamp(),sink=new m.AudioBufferSink(track);
+    for(const span of spans){
+     signal.throwIfAborted();
+     const a=origin+c.offset+span.from-c.start,b=origin+c.offset+span.to-c.start,output=graph(c,span);
+     for await(const {buffer,timestamp} of sink.buffers(a,b)){
+      signal.throwIfAborted();
+      const from=Math.max(a,timestamp),to=Math.min(b,timestamp+buffer.duration);
+      if(to<=from)continue;account(buffer);
+      schedule(buffer,output,Math.max(0,span.from-start+from-a),Math.max(0,from-timestamp),to-from);
+     }
+    }
+   }finally{signal.removeEventListener("abort",cancel);input.dispose();}
+   continue;
+  }
   if(!c.url)throw Error("音声素材を再リンクしてください: "+c.text);
   let buffer=decoded.get(c.url);
   if(!buffer){
    const res=await env.fetch(c.url,{signal});if(!res.ok)throw Error("音声素材を取得できません。");
    const raw=await res.arrayBuffer();signal.throwIfAborted();
    try{buffer=await ctx.decodeAudioData(raw);}catch{throw Error("音声素材をデコードできません: "+c.text);}
-   signal.throwIfAborted();bytes+=buffer.length*buffer.numberOfChannels*4;
-   if(bytes>MAX_PCM_BYTES)throw Error("音声PCMメモリ上限を超えました。");
-   decoded.set(c.url,buffer);
+   signal.throwIfAborted();account(buffer);decoded.set(c.url,buffer);
   }
   const span=audioSpan(c,start,end,buffer.duration);if(!span)continue;
-  const source=ctx.createBufferSource(),gain=ctx.createGain(),pan=ctx.createStereoPanner();
-  source.buffer=buffer;source.connect(pan);pan.connect(gain);gain.connect(ctx.destination);
-  const points=Math.max(1,Math.ceil(span.duration*120));
-  for(let i=0;i<=points;i++){
-   const dt=i*span.duration/points,t=span.from+dt,when=span.when+dt;
-   const g=Math.max(0,Math.min(1,sample(c,"volume",t)/100*fade(c,t))),p=Math.max(-1,Math.min(1,sample(c,"pan",t)/100));
-   if(i===0){gain.gain.setValueAtTime(g,when);pan.pan.setValueAtTime(p,when);}
-   else{gain.gain.linearRampToValueAtTime(g,when);pan.pan.linearRampToValueAtTime(p,when);}
-  }
-  source.start(span.when,span.offset,span.duration);
+  schedule(buffer,graph(c,span),span.when,span.offset,span.duration);
  }
- signal.throwIfAborted();
- const buffer=await ctx.startRendering();signal.throwIfAborted();return buffer;
+ signal.throwIfAborted();const buffer=await ctx.startRendering();signal.throwIfAborted();return buffer;
 }
 async function encode({width,height,fps,start,end,format,quality,signal,draw,audioBuffer=null,onProgress=()=>{},load=library,document:doc=globalThis.document}){
  checkSize(width,height);const plan=timeline(start,end,fps);
@@ -185,6 +225,6 @@ async function encode({width,height,fps,start,end,format,quality,signal,draw,aud
  }catch(e){if(output.state!=="finalized"&&output.state!=="canceled")await output.cancel().catch(()=>{});signal.throwIfAborted();throw e;}
  finally{signal.removeEventListener("abort",cancel);canvas.width=0;canvas.height=0;}
 }
-return Object.freeze({supported,timeline,checkSize,fade,contain,activeAt,checkProject,createRenderer,createSpecialRenderer,audioSpan,mixAudio,encode,MAX_SECONDS,MAX_BYTES});
+return Object.freeze({supported,timeline,checkSize,fade,contain,activeAt,checkProject,createRenderer,createSpecialRenderer,audioSpan,videoAudioIntervals,mixAudio,encode,MAX_SECONDS,MAX_BYTES});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieFrameExport;
