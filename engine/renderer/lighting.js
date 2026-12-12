@@ -145,15 +145,17 @@
 
   // Neutral base plus colored exposure in linear RGB, except for scoped spotlights.
   // Illumination cannot alter alpha or light a pure black channel.
-  function attachPlaneExposure(THREE, material) {
+  function attachPlaneExposure(THREE, material, mirrorSurface = false) {
     const capacity = 16;
     const count = {value: 0}, spotlightOnlyExposure = {value: false};
     const sources = Array.from({length: capacity}, () => new THREE.Vector4());
     const colors = Array.from({length: capacity}, () => new THREE.Color());
     const directions = Array.from({length: capacity}, () => new THREE.Vector4());
     const shapes = Array.from({length: capacity}, () => new THREE.Vector4());
-    material.customProgramCacheKey = () => "tokie-plane-exposure-mirror-r170";
-    material.onBeforeCompile = shader => {
+    const originalCompile=material.onBeforeCompile, originalKey=material.customProgramCacheKey();
+    material.customProgramCacheKey = () => originalKey+(mirrorSurface?"-tokie-mirror-surface-r170":"-tokie-plane-exposure-mirror-r170");
+    material.onBeforeCompile = (shader, renderer) => {
+      originalCompile.call(material,shader,renderer);
       shader.uniforms.tokieLightCount = count;
       shader.uniforms.tokieSpotlightOnlyExposure = spotlightOnlyExposure;
       shader.uniforms.tokieLightSources = {value: sources};
@@ -174,8 +176,8 @@
         uniform vec3 tokieLightColors[${capacity}];
         uniform vec4 tokieLightDirections[${capacity}];
         uniform vec4 tokieLightShapes[${capacity}];
-      ` + shader.fragmentShader.replace("#include <color_fragment>", `
-        #include <color_fragment>
+      ` + shader.fragmentShader.replace(mirrorSurface?"#include <opaque_fragment>":"#include <color_fragment>", `
+        ${mirrorSurface?"":"#include <color_fragment>"}
         vec3 remaining = vec3(1.0);
         for (int i = 0; i < ${capacity}; ++i) {
           if (i >= tokieLightCount) break;
@@ -231,10 +233,12 @@
         }
         // Scoped spotlights illuminate only where light reaches the surface.
         // Without a spotlight, keep the established neutral editing baseline.
-        diffuseColor.rgb *= tokieSpotlightOnlyExposure ? 2.0 * (1.0 - remaining) : 2.0 - remaining;
+        ${mirrorSurface?"outgoingLight += diffuseColor.rgb * (1.0 - remaining);\n#include <opaque_fragment>":"diffuseColor.rgb *= tokieSpotlightOnlyExposure ? 2.0 * (1.0 - remaining) : 2.0 - remaining;"}
       `);
     };
+    material.needsUpdate=true;
     return rows => {
+      if(mirrorSurface)rows=rows.filter(row=>row.shape[0]===4);
       count.value = Math.min(rows.length, capacity);
       spotlightOnlyExposure.value = rows.slice(0, capacity).some(row => row.shape[0] === 1 && row.gain > 0);
       for (let i = 0; i < count.value; i++) {
