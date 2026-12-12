@@ -501,6 +501,11 @@ function showSnapGuide(target){
  guide.style.left=(labelW+target*px)+"px";
 }
 function snapEnabled(){return by("tlSnap").checked;}
+function timelineDragAxis(dx,dy,threshold=8,dominance=1.25){
+ if(![dx,dy,threshold,dominance].every(Number.isFinite)||threshold<0||dominance<1)return null;
+ const x=Math.abs(dx),y=Math.abs(dy);if(Math.max(x,y)<threshold)return null;
+ if(x>=y*dominance)return "horizontal";if(y>=x*dominance)return "vertical";return "free";
+}
 function dragWithSnap(initial,edge,dx,dy,limit,media,targets){
  const hit=dragSnapValue(initial,edge,dx/px,limit,media,targets,px,fps,maxTime,snapEnabled());
  const quant=()=>edge==="right"?hit.value-initial.start:hit.value;
@@ -2428,13 +2433,14 @@ function render(){
 }
 function startDrag(e,c,el){
  if(e.button!==0)return;e.preventDefault();e.stopPropagation();if(e.ctrlKey||e.metaKey||e.shiftKey){toggleGroupSelection(c);return;}if(layerClipLocked(c)){select(c);note("ロック中のグループです");return;}const snapHead=position;stopClock();if(!e.altKey&&groupSelection.size===1&&groupUnit(c).length>1)groupSelection.clear();select(c,e.altKey);if(groupSelection.size>1){startGroupDrag(e,c,el,snapHead);return;}enter();if(position<c.start||position>=c.start+c.length){position=c.start;updateHead();}show();dragging=true;
- const x=e.clientX,y=e.clientY,initial={start:c.start,length:c.length,offset:c.offset,layer:c.layer},edge=e.target.classList.contains("left")?"left":e.target.classList.contains("right")?"right":"move";
+ const x=e.clientX,y=e.clientY,initial={start:c.start,length:c.length,offset:c.offset,layer:c.layer},edge=e.target.classList.contains("left")?"left":e.target.classList.contains("right")?"right":"move";let dragAxis=null;
  const {media,limit}=clipTrimMedia(c);
  if(edge!=="move"&&media&&(!Number.isFinite(limit)||limit<=0)){dragging=false;note("素材の再リンク後に伸縮できます");return;}
  const targets=snapTargets(clips,new Set([c.id]),snapHead,timelineMarkers);let next={...initial};
  el.classList.add("dragging");el.setPointerCapture(e.pointerId);
  function move(ev){
-  next=dragWithSnap(initial,edge,ev.clientX-x,ev.clientY-y,limit,media,targets);
+  let dx=ev.clientX-x,dy=ev.clientY-y;if(edge==="move"){if(dragAxis===null)dragAxis=timelineDragAxis(dx,dy);if(dragAxis==="horizontal")dy=0;else if(dragAxis==="vertical")dx=0;}
+  next=dragWithSnap(initial,edge,dx,dy,limit,media,targets);
   el.classList.toggle("tlCollision",timelineCollision([{id:c.id,...next}]));
   el.style.left=next.start*px+"px";el.style.width=next.length*px+"px";el.style.transform="translateY("+((next.layer-initial.layer)*rowH)+"px)";
  }
@@ -5063,10 +5069,10 @@ function ungroupSelected(){
  groupTransaction(()=>{for(const c of items)c.groupPath=GroupCore.path(c).filter(x=>x.id!==g.id);if(groupFocus===g.id)groupFocus=null;groupSelection.clear();selected=items[0]?.id??null;},"グループを解除しました");
 }
 function startGroupDrag(e,c,el,snapHead=position){
- const items=groupSelected();if(!items.length||items.some(layerClipLocked))return;stopClock();dragging=true;const x=e.clientX,y=e.clientY,bounds=GroupCore.bounds(items),targets=snapTargets(clips,new Set(items.map(c=>c.id)),snapHead,timelineMarkers);let next=null;
+ const items=groupSelected();if(!items.length||items.some(layerClipLocked))return;stopClock();dragging=true;const x=e.clientX,y=e.clientY,bounds=GroupCore.bounds(items),targets=snapTargets(clips,new Set(items.map(c=>c.id)),snapHead,timelineMarkers);let next=null,dragAxis=null;
  el.setPointerCapture(e.pointerId);
  const previews=[...stage.querySelectorAll(".tlclip")].filter(n=>groupSelection.has(Number(n.dataset.id)));
- function move(ev){const hit=groupSnapDelta(bounds,(ev.clientX-x)/px,targets,px,fps,maxTime,snapEnabled());showSnapGuide(hit.target);next=GroupCore.move(items,hit.value,Math.round((ev.clientY-y)/rowH),maxTime,layerCount);const anchor=next.find(n=>n.id===c.id);if(!anchor)return;for(const n of previews){n.style.transform="translate("+((anchor.start-c.start)*px)+"px,"+((anchor.layer-c.layer)*rowH)+"px)";}}
+ function move(ev){let dx=ev.clientX-x,dy=ev.clientY-y;if(dragAxis===null)dragAxis=timelineDragAxis(dx,dy);if(dragAxis==="horizontal")dy=0;else if(dragAxis==="vertical")dx=0;const hit=groupSnapDelta(bounds,dx/px,targets,px,fps,maxTime,snapEnabled());showSnapGuide(hit.target);next=GroupCore.move(items,hit.value,Math.round(dy/rowH),maxTime,layerCount);const anchor=next.find(n=>n.id===c.id);if(!anchor)return;for(const n of previews){n.style.transform="translate("+((anchor.start-c.start)*px)+"px,"+((anchor.layer-c.layer)*rowH)+"px)";}}
  function finish(ev){for(const [k,f] of [["pointermove",move],["pointerup",finish],["pointercancel",finish],["lostpointercapture",finish]])el.removeEventListener(k,f);dragging=false;showSnapGuide(null);for(const n of previews)n.style.transform="";if(ev.type==="pointerup"&&next&&!lockedLayerMove(next)&&!timelineCollision(next)&&!items.some(layerClipLocked))groupTransaction(()=>{for(const n of next){const c=clips.find(x=>x.id===n.id);c.start=n.start;c.layer=n.layer;}},"グループを移動しました");else render();}
  el.addEventListener("pointermove",move);for(const k of ["pointerup","pointercancel","lostpointercapture"])el.addEventListener(k,finish);
 }
