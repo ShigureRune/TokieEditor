@@ -19,6 +19,14 @@ function dimensions(width,height,availableWidth,availableHeight){
  const scale=Math.min(1,availableWidth/width,availableHeight/height);
  return [Math.max(1,width*scale),Math.max(1,height*scale)];
 }
+// Preserve the aspect ratio and never grow an active capture. The sharing UI
+// itself can shrink the available viewport after the recorder has started.
+function captureDimensions(width,height,availableWidth,availableHeight,previous=null){
+ const [w,h]=dimensions(width,height,availableWidth,availableHeight);
+ if(!previous)return [w,h];
+ const scale=Math.min(1,w/previous[0],h/previous[1]);
+ return previous.map(v=>Math.max(1,v*scale));
+}
 function bitrate(width,height,fps,quality){
  const factor={fast:.055,standard:.1,high:.18}[quality];
  if(!factor||![width,height,fps].every(v=>Number.isFinite(v)&&v>0))throw Error("画質設定が不正です。");
@@ -108,6 +116,6 @@ async function record({stream,format,audio,quality,fps,width,height,signal,play,
   if(recorder.state!=="inactive")try{recorder.stop();}catch{}
  }
 }
-return Object.freeze({supported,chooseMime,dimensions,bitrate,open,record,MAX_SECONDS,MAX_BYTES});
+return Object.freeze({supported,chooseMime,dimensions,captureDimensions,bitrate,open,record,MAX_SECONDS,MAX_BYTES});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieWebExport;
