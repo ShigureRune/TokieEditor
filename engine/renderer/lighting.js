@@ -232,7 +232,7 @@
           remaining *= 1.0 - tokieLightColors[i] * gain;
         }
         // Scoped spotlights illuminate only where light reaches the surface.
-        // Without a spotlight, keep the established neutral editing baseline.
+        // Without a scoped spotlight or mirror ball, retain normal 2D media colors.
         ${mirrorSurface?"outgoingLight += diffuseColor.rgb * (1.0 - remaining);\n#include <opaque_fragment>":"diffuseColor.rgb *= tokieSpotlightOnlyExposure ? 2.0 * (1.0 - remaining) : 2.0 - remaining;"}
       `);
     };
@@ -240,7 +240,7 @@
     return rows => {
       if(mirrorSurface)rows=rows.filter(row=>row.shape[0]===4);
       count.value = Math.min(rows.length, capacity);
-      spotlightOnlyExposure.value = rows.slice(0, capacity).some(row => row.shape[0] === 1 && row.gain > 0);
+      spotlightOnlyExposure.value = rows.slice(0, capacity).some(row => (row.shape[0] === 1 || row.shape[0] === 4) && row.gain > 0);
       for (let i = 0; i < count.value; i++) {
         const {x, y, z, range, color, gain, falloff, direction, shape} = rows[i];
         sources[i].set(x, y, z, range);
@@ -272,7 +272,7 @@
   }
 
   function updatePlanePBR(material, settings, exposure = []) {
-    material.userData.tokieNeutralBase.value = settings.receiveLight && exposure.slice(0,16).some(row => row.shape[0] === 1 && row.gain > 0) ? 0 : 1;
+    material.userData.tokieNeutralBase.value = settings.receiveLight && exposure.slice(0,16).some(row => (row.shape[0] === 1 || row.shape[0] === 4) && row.gain > 0) ? 0 : 1;
     material.color.set(settings.color);
     material.roughness = Math.max(0.04, settings.roughness / 100);
     material.metalness = settings.metallic / 100;

@@ -210,10 +210,10 @@ function spatialExposure(rows,id,point,layer){
  for(const row of rows.slice(0,16)){
   if(!affectsRow(row,id,layer))continue;
   const p=row.item.props;
-  if(row.item.lightType==="spot"&&p.enabled&&p.intensity>0)spotlight=true;
+  if(["spot","mirrorBall"].includes(row.item.lightType)&&p.enabled&&p.intensity>0)spotlight=true;
   const v=atPoint(row,point);out=out.map((a,i)=>1-(1-a)*(1-v[i]));
  }
- // Match WebGL: scoped spotlights replace the always-on neutral base.
+ // Match WebGL: scoped spotlights and mirror balls replace the neutral base.
  return out.map(v=>spotlight?2*v:1+v);
 }
 function exposureMap(rows,id,pose,layer,w,h){
