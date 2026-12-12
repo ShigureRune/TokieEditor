@@ -63,7 +63,7 @@ def local_static(path):
     p=(ROOT/rel).resolve()
     if not p.is_relative_to(ROOT) or not p.is_file():return None
     if rel in ("index.html","manifest.webmanifest","icon.svg","sw.js"):return p
-    if rel.split("/")[0] in ("ui","engine","assets","presets") and p.suffix.lower() in (".js",".css",".svg",".png",".json",".webp",".woff",".woff2"):
+    if rel.split("/")[0] in ("ui","engine","assets","presets") and p.suffix.lower() in (".js",".mjs",".css",".svg",".png",".json",".webp",".woff",".woff2"):
         return p
     return None
 
@@ -86,7 +86,7 @@ def capture(doc, paths, project, directory, ag_psd=None, executable=None, captio
             else:path=local_static(parts.path)
         if path is None or route.request.method!="GET":
             route.abort();return
-        mime="application/javascript" if path.suffix==".js" else mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        mime="application/javascript" if path.suffix in (".js",".mjs") else mimetypes.guess_type(path.name)[0] or "application/octet-stream"
         route.fulfill(path=str(path),content_type=mime,headers={"Cache-Control":"no-store"})
     with sync_playwright() as pw:
         bundled=Path(pw.chromium.executable_path)
