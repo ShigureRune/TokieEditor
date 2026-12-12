@@ -6039,11 +6039,7 @@ function setupRenderExport(){
   // treat that event as a stop request; keep the crop target within the viewport.
   const layoutCapture=()=>{
    if(!prepared||signal.aborted)return;
-   const [w,h]=TokieWebExport.dimensions(projectWidth,projectHeight,Math.max(1,innerWidth-12),Math.max(1,innerHeight-70));
-   // Always fit the crop target to the actual viewport, including browser sharing UI.
-   // Keep dimensions stable on growth during recording, but shrink as necessary.
-   const scale=recording&&layoutSize?Math.min(1,w/layoutSize[0],h/layoutSize[1]):1;
-   const [cw,ch]=recording&&layoutSize?layoutSize.map(v=>Math.max(1,v*scale)):[w,h];
+   const [cw,ch]=TokieWebExport.captureDimensions(projectWidth,projectHeight,Math.max(1,innerWidth-12),Math.max(1,innerHeight-70),recording?layoutSize:null);
    layoutSize=[cw,ch];previewFrame.style.setProperty("left",Math.max(0,(innerWidth-cw)/2)+"px","important");previewFrame.style.setProperty("width",cw+"px","important");previewFrame.style.setProperty("height",ch+"px","important");
   };
   const resizeCapture=()=>{clearTimeout(resizeTimer);layoutCapture();resizeTimer=setTimeout(layoutCapture,100);};
