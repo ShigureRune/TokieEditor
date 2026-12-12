@@ -46,13 +46,18 @@ class PreviewCoordinateBrowserTests(unittest.TestCase):
                 page.locator("#tlText").click()
                 page.wait_for_function("document.getElementById('screen').classList.contains('project')")
                 rect=page.locator("#screen").evaluate("e=>{const r=e.getBoundingClientRect();return {left:r.left,top:r.top,width:r.width,height:r.height}}")
+                page.evaluate("document.getElementById('screen').addEventListener('contextmenu',e=>window.__coordinateClick={x:e.clientX,y:e.clientY},{once:true})")
                 page.mouse.click(rect["left"]+rect["width"]/2,rect["top"]+rect["height"]/2,button="right")
                 page.wait_for_function("document.getElementById('tlStatus').textContent.includes('座標をコピーしました:')")
                 status=page.locator("#tlStatus").inner_text()
-                self.assertIn('{"x":0,"y":0}',status)
+                copied_value=json.loads(status.split(": ",1)[1].split("（",1)[0])
+                expected=page.evaluate("""()=>{const r=document.getElementById('screen').getBoundingClientRect(),p=window.__coordinateClick;return {x:Math.round(((p.x-r.left)/r.width-.5)*1920),y:Math.round(((p.y-r.top)/r.height-.5)*1080)}}""")
+                self.assertEqual(copied_value,expected)
+                self.assertLessEqual(abs(expected["x"]),4)
+                self.assertLessEqual(abs(expected["y"]),4)
                 if page.evaluate("!!navigator.clipboard"):
                     copied=page.evaluate("navigator.clipboard.readText()")
-                    self.assertEqual(json.loads(copied),{"x":0,"y":0})
+                    self.assertEqual(json.loads(copied),expected)
             finally:
                 browser.close()
 
