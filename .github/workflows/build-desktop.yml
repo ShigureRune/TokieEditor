@@ -58,9 +58,6 @@ jobs:
           - os: windows-latest
             artifact: TokieEditor-Windows
             file: dist/TokieEditor.exe
-          - os: ubuntu-22.04
-            artifact: TokieEditor-Linux
-            file: dist/TokieEditor
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -95,25 +92,18 @@ jobs:
         with:
           name: TokieEditor-Windows
           path: package/windows
-      - uses: actions/download-artifact@v4
-        with:
-          name: TokieEditor-Linux
-          path: package/linux
       - name: Package release and update manifest
         env:
           TOKIE_RELEASE_REF: ${{ github.ref_name }}
         run: |
           python - <<'PY'
           import zipfile
-          for folder, name in (("windows", "TokieEditor-Windows.zip"), ("linux", "TokieEditor-Linux.zip")):
-              source = "TokieEditor.exe" if folder == "windows" else "TokieEditor"
-              with zipfile.ZipFile(name, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
-                  archive.write(f"package/{folder}/{source}", source)
+          with zipfile.ZipFile("TokieEditor-Windows.zip", "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+              archive.write("package/windows/TokieEditor.exe", "TokieEditor.exe")
           PY
-          python scripts/write_update_manifest.py manifest TokieEditor-Windows.zip TokieEditor-Linux.zip update-manifest.json
+          python scripts/write_update_manifest.py manifest TokieEditor-Windows.zip update-manifest.json
       - uses: softprops/action-gh-release@v2
         with:
           files: |
             TokieEditor-Windows.zip
-            TokieEditor-Linux.zip
             update-manifest.json
