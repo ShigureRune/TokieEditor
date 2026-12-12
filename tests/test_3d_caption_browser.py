@@ -131,7 +131,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
             if not route.request.url.startswith(prefix): route.abort(); return
             path=browser.local_static(unquote(route.request.url[len(prefix):].split("?",1)[0]))
             if path is None: route.abort(); return
-            route.fulfill(path=str(path),headers={"Cache-Control":"no-store"})
+            route.fulfill(path=str(path),content_type="application/javascript" if path.suffix in (".js",".mjs") else None,headers={"Cache-Control":"no-store"})
         with sync_playwright() as pw:
             bundled=Path(pw.chromium.executable_path)
             executable=shutil.which("chromium") if not bundled.is_file() else None
