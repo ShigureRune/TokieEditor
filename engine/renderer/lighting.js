@@ -139,7 +139,7 @@
     }};
   }
 
-  // Neutral base plus colored exposure in linear RGB, except for scoped spotlights.
+  // Neutral base plus colored exposure in linear RGB, or timeline-only exposure when a lower-layer light is active.
   // Illumination cannot alter alpha or light a pure black channel.
   function attachPlaneExposure(THREE, material, mirrorSurface = false) {
     const capacity = 16;
@@ -227,8 +227,8 @@
           }
           remaining *= 1.0 - tokieLightColors[i] * gain;
         }
-        // Scoped spotlights illuminate only where light reaches the surface.
-        // Without a scoped spotlight or mirror ball, retain normal 2D media colors.
+        // Any active scoped timeline light removes the neutral base.
+        // In clear air with no scoped light, retain normal 2D media colors.
         ${mirrorSurface?"outgoingLight += diffuseColor.rgb * (1.0 - remaining);\n#include <opaque_fragment>":"diffuseColor.rgb *= tokieSpotlightOnlyExposure ? 2.0 * (1.0 - remaining) : 2.0 - remaining;"}
       `);
     };
