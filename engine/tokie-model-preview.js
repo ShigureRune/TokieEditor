@@ -251,9 +251,9 @@ async function loadCaptionPlane(spec){
  const setExposure=root.TokieRendererLighting.attachPlaneExposure(T,material);
  return {T,model,imageSize:[layout.width,layout.height],projectSized:true,setExposure,dispose(){geometry.dispose();material.dispose();texture.dispose();source.width=source.height=1;}};
 }
-function caption3DPatternCanvas(style,width,height,settings={}){
+function caption3DPatternCanvas(style,width,height,settings={},resolution=192){
  if(style==="none")return null;
- const canvas=document.createElement("canvas"),size=192;canvas.width=canvas.height=size;const ctx=canvas.getContext("2d");if(!ctx)return null;
+ const canvas=document.createElement("canvas"),size=resolution;canvas.width=canvas.height=size;const ctx=canvas.getContext("2d");if(!ctx)return null;
  if(style==="gradient"){
   const angle=(settings.gradientAngle||0)*Math.PI/180,dx=Math.cos(angle),dy=Math.sin(angle),extent=size*.5*(Math.abs(dx)+Math.abs(dy));
   const g=ctx.createLinearGradient(size/2-dx*extent,size/2-dy*extent,size/2+dx*extent,size/2+dy*extent);
@@ -261,12 +261,29 @@ function caption3DPatternCanvas(style,width,height,settings={}){
  }
  if(style==="holographic"){
   const g=ctx.createLinearGradient(0,0,size,size);for(const [at,color] of [[0,"#ff5378"],[.18,"#ffce58"],[.36,"#8ff77a"],[.54,"#66e7ff"],[.72,"#7789ff"],[.9,"#ed75ff"],[1,"#ff5378"]])g.addColorStop(at,color);ctx.fillStyle=g;ctx.fillRect(0,0,size,size);
-  ctx.globalAlpha=.28;ctx.strokeStyle="#ffffff";ctx.lineWidth=3;for(let x=-size;x<size*2;x+=24){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x+size,size);ctx.stroke();}return canvas;
+  ctx.globalAlpha=.28;ctx.strokeStyle="#ffffff";ctx.lineWidth=3*size/192;for(let x=-size;x<size*2;x+=24*size/192){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x+size,size);ctx.stroke();}return canvas;
  }
  const rainbow=style==="opalescent",points=[],colors=rainbow?["#fff3f8","#f5e5ff","#e0f7ff","#e7fff2","#fff4d9","#e8e6ff"]:["#ffffff","#c8f5ff","#90cde6","#f3fcff","#a5ddeb","#e0faff"];
  let seed=0x51f15e;const random=()=>{seed=(Math.imul(seed,1664525)+1013904223)|0;return(seed>>>0)/4294967296;};
  for(let y=-1;y<6;y++)for(let x=-1;x<6;x++)points.push({x:(x+random())*size/5,y:(y+random())*size/5,color:colors[Math.floor(random()*colors.length)]});
  const image=ctx.createImageData(size,size);
+ if(size!==192){
+  // Same deterministic crystal cells, evaluated at native high resolution.
+  // Precompute horizontal distances and colors to avoid per-pixel allocations.
+  const count=points.length,xDistances=new Float64Array(size*count),yDistances=new Float64Array(count),rgb=points.map(p=>[1,3,5].map(i=>parseInt(p.color.slice(i,i+2),16))),scale=size/192;
+  for(let x=0;x<size;x++)for(let i=0;i<count;i++)xDistances[x*count+i]=(points[i].x-x)**2;
+  for(let y=0;y<size;y++){
+   for(let i=0;i<count;i++)yDistances[i]=(points[i].y-y)**2;
+   for(let x=0;x<size;x++){
+    let d1=Infinity,d2=Infinity,best=0;const offset=x*count;
+    for(let i=0;i<count;i++){const dist=xDistances[offset+i]+yDistances[i];if(dist<d1){d2=d1;d1=dist;best=i;}else if(dist<d2)d2=dist;}
+    const threshold=Math.max(14*scale*scale,Math.sqrt(d1)*2.2*scale);
+    const feather=Math.max(1,Math.sqrt(d1)*1.5),edge=Math.max(0,Math.min(1,.5+(threshold-(d2-d1))/feather)),shade=1-.3*edge,k=(y*size+x)*4,c=rgb[best];
+    image.data[k]=Math.round(c[0]*shade);image.data[k+1]=Math.round(c[1]*shade);image.data[k+2]=Math.round(c[2]*shade);image.data[k+3]=255;
+   }
+  }
+  ctx.putImageData(image,0,0);return canvas;
+ }
  for(let y=0;y<size;y++)for(let x=0;x<size;x++){
   let d1=Infinity,d2=Infinity,best=null;
   for(const p of points){const d=(p.x-x)*(p.x-x)+(p.y-y)*(p.y-y);if(d<d1){d2=d1;d1=d;best=p.color;}else if(d<d2)d2=d;}
@@ -448,6 +465,7 @@ function updateCaptionFacePBR(m,p){
 }
 // Restore the legacy procedural surface maps on the existing V6 UVs.
 // No mesh, outline, index, normal or UV attribute is modified.
+const V6_SURFACE_RESOLUTION=1024;
 function createV6SurfaceMaps(T,materials){
  let signature=null,maps=null;
  function apply(next){
@@ -463,23 +481,24 @@ function createV6SurfaceMaps(T,materials){
   const nextSignature=JSON.stringify([style,p.gradientStart,p.gradientEnd,p.gradientAngle,strength,roughStrength]);
   if(signature===nextSignature)return;
   if(style==="none"){apply(null);release(maps);maps=null;signature=nextSignature;return;}
-  const canvas=caption3DPatternCanvas(style,192,192,p);if(!canvas)throw Error("字幕の表面模様を生成できませんでした。");
+  const canvas=caption3DPatternCanvas(style,V6_SURFACE_RESOLUTION,V6_SURFACE_RESOLUTION,p,V6_SURFACE_RESOLUTION);if(!canvas)throw Error("字幕の表面模様を生成できませんでした。");
   const next={canvas,map:null,normalMap:null,roughnessMap:null};
   try{
-   next.map=new T.CanvasTexture(canvas);next.map.colorSpace=T.SRGBColorSpace;
+   next.map=new T.CanvasTexture(canvas);next.map.colorSpace=T.SRGBColorSpace;next.map.minFilter=T.LinearMipmapLinearFilter;next.map.magFilter=T.LinearFilter;next.map.generateMipmaps=true;
    // Gradient is color-only; crystal, holographic and opalescent patterns
    // also have the original procedural surface response.
    if(style!=="gradient"&&(strength>0||roughStrength>0)){
     const w=canvas.width,h=canvas.height,ctx=canvas.getContext("2d"),data=ctx.getImageData(0,0,w,h).data;
-    const normal=new Uint8Array(w*h*4),rough=new Uint8Array(w*h*4);
-    const lum=(x,y)=>{const i=(Math.max(0,Math.min(h-1,y))*w+Math.max(0,Math.min(w-1,x)))*4;return (.2126*data[i]+.7152*data[i+1]+.0722*data[i+2])/255;};
+    const normal=new Uint8Array(w*h*4),rough=new Uint8Array(w*h*4),luminance=new Float32Array(w*h);
+    for(let i=0,j=0;i<luminance.length;i++,j+=4)luminance[i]=(.2126*data[j]+.7152*data[j+1]+.0722*data[j+2])/255;
+    const lum=(x,y)=>luminance[Math.max(0,Math.min(h-1,y))*w+Math.max(0,Math.min(w-1,x))];
     // DataTexture rows match CanvasTexture's flipped UV orientation.
     for(let y=0;y<h;y++)for(let x=0;x<w;x++){
      const k=((h-1-y)*w+x)*4,nx=-(lum(x+1,y)-lum(x-1,y))*strength*4,ny=(lum(x,y+1)-lum(x,y-1))*strength*4,len=Math.hypot(nx,ny,1);
      normal[k]=Math.round((nx/len*.5+.5)*255);normal[k+1]=Math.round((ny/len*.5+.5)*255);normal[k+2]=Math.round((1/len*.5+.5)*255);normal[k+3]=255;
      const gray=Math.round(Math.max(.15,Math.min(1,1+(lum(x,y)-.5)*roughStrength))*255);rough[k]=rough[k+1]=rough[k+2]=gray;rough[k+3]=255;
     }
-    function texture(data){const t=new T.DataTexture(data,w,h,T.RGBAFormat,T.UnsignedByteType);t.colorSpace=T.NoColorSpace;t.minFilter=T.LinearFilter;t.magFilter=T.LinearFilter;t.needsUpdate=true;return t;}
+    function texture(data){const t=new T.DataTexture(data,w,h,T.RGBAFormat,T.UnsignedByteType);t.colorSpace=T.NoColorSpace;t.minFilter=T.LinearMipmapLinearFilter;t.magFilter=T.LinearFilter;t.generateMipmaps=true;t.needsUpdate=true;return t;}
     if(strength>0)next.normalMap=texture(normal);
     if(roughStrength>0)next.roughnessMap=texture(rough);
    }
