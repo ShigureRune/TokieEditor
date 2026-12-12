@@ -47,6 +47,7 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 .tlbar{display:flex;align-items:center;gap:5px;flex-wrap:wrap;padding:5px 8px;border-bottom:1px solid #494949}
 .tlbar label{display:flex;align-items:center;gap:4px}
 .tlscroll{overflow:auto;height:clamp(190px,39dvh,410px);position:relative;overscroll-behavior:contain}
+.tlscroll.pan-active{cursor:grabbing!important}
 .tlstage{position:relative;--label:105px;--step:60px}
 .tlruler,.tlrow{display:flex;position:relative;height:30px;width:100%;border-bottom:1px solid #4a4a4a}
 .tlruler{height:30px;position:sticky;top:0;z-index:6;background:#303030}
@@ -201,7 +202,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <dialog id="batchEditDialog" class="codeDialog" aria-labelledby="batchEditTitle"><div class="codeHead"><strong id="batchEditTitle">複数アイテム一括編集</strong><button type="button" id="batchEditClose">閉じる</button></div><div class="codeBody"><p id="batchEditCount"></p><label class="ipField">操作<select id="batchEditField"><option value="time">時間を相対移動（秒）</option><option value="layer">レイヤーを相対移動</option><option value="x">X座標を設定</option><option value="y">Y座標を設定（従来・下 +）</option><option value="scale">拡大率を設定（%）</option><option value="opacity">不透明度を設定（%）</option><option value="volume">音量を設定（%）</option><option value="fontSize">文字サイズを設定</option></select></label><label class="ipField">値<input type="number" id="batchEditValue" step="any" value="0"></label><p>時間・レイヤー移動は相対値、その他はアイテムごとの設定値です。対象外の種類・アニメーション・ロック・範囲外の値がある場合は全件中止します。</p><p id="batchEditStatus" role="status" aria-live="polite"></p></div><div class="codeActions"><button type="button" id="batchEditApply" class="wsPrimary">一括適用</button></div></dialog>
 <dialog id="wsHistoryDialog" class="codeDialog" aria-labelledby="wsHistoryTitle"><div class="codeHead"><strong id="wsHistoryTitle">編集履歴</strong><button id="wsHistoryClose" type="button">閉じる</button></div><div class="codeBody wsHistoryBody"><p id="wsHistorySummary"></p><p>記録されている編集時点を選択すると、順番にUndoまたはRedoを行います。途中で復元できない操作がある場合は、その時点で停止します。</p><ol id="wsHistoryRows" class="wsHistoryRows" aria-label="編集履歴一覧"></ol><p id="wsHistoryStatus" role="status" aria-live="polite"></p></div></dialog>
 <dialog id="wsAboutDialog" class="codeDialog wsClassicHelp" aria-labelledby="wsAboutTitle"><div class="codeHead"><strong id="wsAboutTitle">時描 について</strong><button type="button" id="wsAboutClose">閉じる</button></div><div class="codeBody"><img class="tokieAboutLogo" src="assets/logo.svg?rev=0.34.8" alt="時描 TokieEditor" width="520" height="192"><h2>時描 v0.40.1</h2><p>TokieEditor — 時間を描き、映像を創る。</p><p>独立型の動画編集ワークスペース（開発版）</p><p>素材、字幕、エフェクト、プリセット、グループ編集をブラウザ内で扱います。</p><p>プロジェクトの保存・素材の再リンクはファイルメニューから操作できます。</p><a href="https://github.com/ShigureRune/TokieEditor" target="_blank" rel="noopener noreferrer">GitHub リポジトリ</a></div></dialog>
-<dialog id="wsShortcutsDialog" class="codeDialog wsClassicHelp" aria-labelledby="wsShortcutsTitle"><div class="codeHead"><strong id="wsShortcutsTitle">キーボード操作</strong><button type="button" id="wsShortcutsClose">閉じる</button></div><div class="codeBody"><dl class="wsShortcutList"><dt>Ctrl+S / ⌘+S</dt><dd>プロジェクトを .tkie 形式で保存</dd><dt>Space</dt><dd>再生・一時停止（本編）</dd><dt>Ctrl+C / Ctrl+V</dt><dd>コピー / 貼り付け</dd><dt>Ctrl+D</dt><dd>複製</dd><dt>Ctrl+G</dt><dd>グループ化</dd><dt>Ctrl+Shift+G</dt><dd>グループ解除</dd><dt>Delete</dt><dd>選択アイテムの削除</dd><dt>Ctrl/Shift+クリック</dt><dd>複数選択</dd><dt>Alt+ドラッグ</dt><dd>グループ内の個別操作</dd><dt>Alt+F/E/V/T/H</dt><dd>各メニューを開く（ブラウザが優先する場合あり）</dd><dt>矢印キー / Escape</dt><dd>メニュー内移動 / 閉じる</dd></dl></div></dialog>
+<dialog id="wsShortcutsDialog" class="codeDialog wsClassicHelp" aria-labelledby="wsShortcutsTitle"><div class="codeHead"><strong id="wsShortcutsTitle">キーボード操作</strong><button type="button" id="wsShortcutsClose">閉じる</button></div><div class="codeBody"><dl class="wsShortcutList"><dt>Ctrl+S / ⌘+S</dt><dd>プロジェクトを .tkie 形式で保存</dd><dt>Space</dt><dd>再生・一時停止（本編）</dd><dt>Ctrl+C / Ctrl+V</dt><dd>コピー / 貼り付け</dd><dt>Ctrl+D</dt><dd>複製</dd><dt>Ctrl+G</dt><dd>グループ化</dd><dt>Ctrl+Shift+G</dt><dd>グループ解除</dd><dt>Delete</dt><dd>選択アイテムの削除</dd><dt>Ctrl/Shift+クリック</dt><dd>複数選択</dd><dt>Ctrl / ⌘ + ドラッグ</dt><dd>タイムラインの空き領域をパン。Shiftで微調整、Altで高速移動</dd><dt>中ボタンドラッグ</dt><dd>タイムラインをパン</dd><dt>Alt+ドラッグ</dt><dd>グループ内の個別操作</dd><dt>Alt+F/E/V/T/H</dt><dd>各メニューを開く（ブラウザが優先する場合あり）</dd><dt>矢印キー / Escape</dt><dd>メニュー内移動 / 閉じる</dd></dl></div></dialog>
 <dialog id="benchDialog" class="codeDialog" aria-labelledby="benchTitle" style="overflow:auto">
 <div class="codeHead"><strong id="benchTitle">Environment Benchmark / v0.8.0</strong><button id="benchClose">閉じる</button></div>
 <div class="codeBody">
@@ -505,6 +506,10 @@ function timelineDragAxis(dx,dy,threshold=8,dominance=1.25){
  if(![dx,dy,threshold,dominance].every(Number.isFinite)||threshold<0||dominance<1)return null;
  const x=Math.abs(dx),y=Math.abs(dy);if(Math.max(x,y)<threshold)return null;
  if(x>=y*dominance)return "horizontal";if(y>=x*dominance)return "vertical";return "free";
+}
+function timelinePanOffset(startOffset,startCoordinate,currentCoordinate,speed=1){
+ if(![startOffset,startCoordinate,currentCoordinate,speed].every(Number.isFinite)||speed<0)return Math.max(0,Number.isFinite(startOffset)?startOffset:0);
+ return Math.max(0,startOffset-(currentCoordinate-startCoordinate)*speed);
 }
 function dragWithSnap(initial,edge,dx,dy,limit,media,targets){
  const hit=dragSnapValue(initial,edge,dx/px,limit,media,targets,px,fps,maxTime,snapEnabled());
@@ -5369,6 +5374,24 @@ function setupTimelineTouch(){
  window.addEventListener("blur",()=>controller.reset());document.addEventListener("visibilitychange",()=>{if(document.hidden)controller.reset();});
  return ()=>controller.reset();
 }
+function setupTimelinePan(){
+ let pan=null;
+ scroller.addEventListener("pointerdown",e=>{
+  if(e.pointerType!=="mouse")return;
+  const middle=e.button===1,blankCtrl=e.button===0&&(e.ctrlKey||e.metaKey)&&!e.target.closest(".tlclip,.tlruler,.tllabel");
+  if(!middle&&!blankCtrl)return;
+  e.preventDefault();e.stopImmediatePropagation();
+  pan={id:e.pointerId,x:e.clientX,y:e.clientY,left:scroller.scrollLeft,top:scroller.scrollTop,speed:e.shiftKey ? 0.35 : e.altKey ? 3 : 1};
+  scroller.classList.add("pan-active");try{scroller.setPointerCapture(e.pointerId);}catch{}
+ },{capture:true});
+ scroller.addEventListener("pointermove",e=>{
+  if(!pan||pan.id!==e.pointerId)return;
+  e.preventDefault();e.stopImmediatePropagation();scroller.scrollLeft=timelinePanOffset(pan.left,pan.x,e.clientX,pan.speed);scroller.scrollTop=timelinePanOffset(pan.top,pan.y,e.clientY,pan.speed);
+ },{capture:true,passive:false});
+ const finish=e=>{if(!pan||pan.id!==e.pointerId)return;e.preventDefault?.();e.stopImmediatePropagation?.();pan=null;scroller.classList.remove("pan-active");};
+ for(const type of ["pointerup","pointercancel","lostpointercapture"])scroller.addEventListener(type,finish,{capture:true});
+}
+setupTimelinePan();
 function setupMobileWorkspace(){
  const bar=document.createElement("nav");bar.id="wsMobileBar";bar.className="wsMobileOnly";bar.setAttribute("aria-label","スマホ編集操作");
  bar.innerHTML='<button type="button" id="mobAdd"><strong>＋</strong><span>追加</span></button><button type="button" id="mobAssets" aria-pressed="false"><strong>▤</strong><span>素材</span></button><button type="button" id="mobSettings" aria-pressed="false"><strong>⚙</strong><span>設定</span></button><button type="button" id="mobMulti" aria-pressed="false"><strong>☑</strong><span>複数選択</span></button><button type="button" id="mobMove" aria-pressed="false"><strong>✥</strong><span>移動・伸縮</span></button>';
