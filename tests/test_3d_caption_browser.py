@@ -163,13 +163,18 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                         const bevelOpts={...geometry,bevelEnabled:true,bevelSize:1,bevelThickness:2};
                         await view.update({id:1,caption:spec,captionKey:'O',geometry:bevelOpts,geometryKey:'bevel',pbr});
                         const bevelInfo=host.shadowRoot.getElementById('info').textContent;
+                        const actual=[];
+                        for(const text of ['O','=']){
+                            const cut=await TokieModelPreview.loadCaption3D({...spec,text},bevelOpts,pbr);
+                            try{actual.push({text,regions:cut.model.geometry.userData.v6.regions.map(r=>({width:r.clip?.width||0,depth:r.clip?.depth||0,reason:r.clip?.reason,bevelCount:r.bevelCount}))});}finally{cut.dispose();}
+                        }
                         await view.update({id:2,caption:{...spec,text:'='},captionKey:'=',geometry,geometryKey:'16',pbr});
                         const splitInfo=host.shadowRoot.getElementById('info').textContent;
                         const checkbox=[...host.shadowRoot.querySelectorAll('#legend label')].find(l=>l.textContent==='領域色分け')?.querySelector('input');
                         const checked=checkbox?.checked;checkbox?.click();
                         const centers=[...host.shadowRoot.querySelectorAll('#legend label')].find(l=>l.textContent==='領域中心')?.querySelector('input');
                         const centerChecked=centers?.checked;centers?.click();
-                        return {selected,same,lit,info,save,bevelInfo,splitInfo,checked,toggled:checkbox?.checked===false,centerChecked,centerToggled:centers?.checked===false};
+                        return {selected,same,lit,info,save,bevelInfo,actual,splitInfo,checked,toggled:checkbox?.checked===false,centerChecked,centerToggled:centers?.checked===false};
                     }finally{view.dispose();host.remove();}
                 }""")
                 self.assertEqual(result["selected"],"v6",result)
@@ -182,6 +187,12 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 self.assertTrue(result["checked"] and result["toggled"],result)
                 self.assertIn("固定中心 2",result["splitInfo"])
                 self.assertIn("領域 1: 幅",result["bevelInfo"])
+                for sample in result["actual"]:
+                    self.assertTrue(sample["regions"],sample)
+                    for region in sample["regions"]:
+                        self.assertGreaterEqual(region["width"],0.5,sample)
+                        self.assertGreater(region["depth"],0,sample)
+                        self.assertGreater(region["bevelCount"],0,sample)
                 self.assertTrue(result["centerChecked"] and result["centerToggled"],result)
             finally:
                 chromium.close()

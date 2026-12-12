@@ -340,7 +340,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-caption3d-local-sweep.js?rev=3-spacing"></script>
 <script src="engine/tokie-caption3d-junction.js?rev=2"></script>
 <script src="engine/tokie-caption3d-v2.js?rev=28-outline4"></script>
-<script src="engine/tokie-caption3d-v6.js?rev=5-inset-bevel"></script>
+<script src="engine/tokie-caption3d-v6.js?rev=6-clipped-band"></script>
 <script src="engine/tokie-model-preview.js?rev=0.37.2-v6-default"></script>
 <script src="engine/tokie-modeling.js?rev=0.37.2-timeline-glb"></script>
 <script src="engine/tokie-camera.js?rev=0.37.2"></script>
@@ -877,7 +877,7 @@ let materialSpacingPreview=null;
    if(getComputedStyle(viewport).position==="static")viewport.style.position="relative";
    Object.assign(host.style,{position:"absolute",inset:"0",zIndex:"90",minHeight:"0",overflow:"hidden",background:"#10151e"});
    viewport.append(host);captionDebugToggle.textContent="通常プレビュー";captionDebugToggle.setAttribute("aria-pressed","true");
-   try{const module=await import("./engine/tokie-caption3d-debug-preview.mjs?rev=12-inset-bevel");if(token!==captionDebugEpoch)return;
+   try{const module=await import("./engine/tokie-caption3d-debug-preview.mjs?rev=13-clipped-band");if(token!==captionDebugEpoch)return;
     captionDebugSession=module.mount(host,closeCaptionDebug);void captionDebugSession.update(captionDebugRow());
    }catch(error){if(token===captionDebugEpoch){closeCaptionDebug();note("デバッグモード: "+error.message);}}
   };

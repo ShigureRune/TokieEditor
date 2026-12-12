@@ -261,3 +261,19 @@ test("V6 clipped concave cap retains original point order and rejects collapse",
  assert.deepEqual(cap,[{x:1,y:1},{x:3,y:1},{x:3,y:7},{x:11,y:7},{x:11,y:9},{x:1,y:9}]);
  assert.throws(()=>v6.clippedCap([ring],3));
 });
+
+test("V6 keeps the original raster shoulder but cuts a visible cap past tiny raster corners",async()=>{
+ const T=await three(),w=100,h=80,data=mask(w,h,(x,y)=>x>=8&&x<=91&&y>=8&&y<=71&&!(x>=32&&x<=67&&y>=28&&y<=51));
+ const doc=v6.maskOutline(data,w,h,4),before=JSON.stringify(doc),g=v6.flatGeometry(T,doc,16,{bevelEnabled:true,bevelSize:1,bevelThickness:2});
+ try{
+  const r=g.userData.v6.regions[0],clip=r.clip;assert.equal(clip.width,1,JSON.stringify({width:clip.width,reason:clip.reason}));
+  assert.equal(clip.mode,"clipped-band");assert.ok(clip.removed>0);assert.equal(JSON.stringify(doc),before);
+  assert.ok(g.groups[2].count>0);assert.equal(clip.depth,2);
+  const p=g.attributes.position,idx=g.index.array,side=new Set();
+  for(let i=r.sideStart;i<r.sideStart+r.sideCount;i++){const k=idx[i];side.add(p.getX(k)+","+p.getY(k));}
+  for(const ring of [doc.regions[0].outer,...doc.regions[0].holes])for(const q of ring.points)assert.ok(side.has(Math.fround(q.x)+","+Math.fround(q.y)));
+  const edges=new Map(),pt=i=>[p.getX(i),p.getY(i),p.getZ(i)].join(",");
+  for(let i=0;i<idx.length;i+=3)for(let j=0;j<3;j++){const key=[pt(idx[i+j]),pt(idx[i+(j+1)%3])].sort().join("|");edges.set(key,(edges.get(key)||0)+1);}
+  assert.ok([...edges.values()].every(n=>n===2),"closed manifold");
+ }finally{g.dispose();}
+});
