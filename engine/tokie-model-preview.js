@@ -247,7 +247,7 @@ async function loadCaptionPlane(spec){
  ctx.font=spec.font;
  const layout=captionPlaneLayout(ctx.measureText(spec.text),spec.size,spec.lineHeight,spec.stroke);if(!layout)return null;
  const rasterScale=captionRasterScale(layout.width,layout.height);
- source.width=Math.ceil(layout.width*rasterScale);source.height=Math.ceil(layout.height*rasterScale);
+ source.width=Math.floor(layout.width*rasterScale);source.height=Math.floor(layout.height*rasterScale);
  ctx.setTransform(rasterScale,0,0,rasterScale,0,0);
  ctx.font=spec.font;ctx.textAlign="center";ctx.textBaseline="alphabetic";ctx.lineJoin="round";
  if(spec.stroke>0){ctx.strokeStyle=spec.strokeColor;ctx.lineWidth=spec.stroke;ctx.strokeText(spec.text,layout.x,layout.y);}

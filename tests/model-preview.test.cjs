@@ -42,7 +42,7 @@ test("2D caption textures supersample within a bounded project-size budget",()=>
  assert.equal(captionRasterScale(4096,1024),1);
  assert.equal(captionRasterScale(4096,20),2); // GPU texture side cap.
  assert.equal(captionRasterScale(0,80),1);
- const scale=captionRasterScale(1200,80),width=Math.ceil(1200*scale),height=Math.ceil(80*scale);
+ const scale=captionRasterScale(4094,1023),width=Math.floor(4094*scale),height=Math.floor(1023*scale);
  assert.ok(width*height<=4_194_304);assert.ok(Math.max(width,height)<=8192);
 });
 test("shared loader rejects invalid GLB before importing WebGL dependencies",async()=>{
