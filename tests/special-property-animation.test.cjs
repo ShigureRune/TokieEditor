@@ -42,6 +42,6 @@ test("owner checks, particle limits and camera clipping",()=>{
  const rig=api.sampleSpecialAnimation(c,"camera",c.cameraItem,1);assert.ok(rig.near<rig.far);Camera.cameraItem(rig);
 });
 test("UI, serialization and renderer connect all four domains",()=>{
- for(const marker of ['input[data-camera-item-field]','input[data-light-prop]','input[data-material-prop]','input[data-particle-prop]','sampleSpecialAnimation(c,"camera",TokieCamera.sampleItem','sampleSpecialAnimation(c,"light",sampled.props)','TokieMaterials.appearance(materialRenderSettings(c),rgb)','scopedBurnSettings(particleRenderSettings(c)','lowerBurnScopes(active,position,particleRenderSettings)','validateSpecialAnimationOwner(c,c.animation)','id="colorMotionStart"','id="colorMotionEnd"'])assert.ok(html.includes(marker),marker);
+ for(const marker of ['input[data-camera-item-field]','input[data-light-prop]','input[data-material-prop]','input[data-particle-prop]','sampleSpecialAnimation(c,"camera",TokieCamera.sampleItem','sampleSpecialAnimation(c,"light",sampled.props)','TokieMaterials.appearance(material,spatial||disableStudio?[0,0,0]:rgb)','scopedBurnSettings(particleRenderSettings(c)','lowerBurnScopes(active,position,particleRenderSettings)','validateSpecialAnimationOwner(c,c.animation)','id="colorMotionStart"','id="colorMotionEnd"'])assert.ok(html.includes(marker),marker);
  for(const m of html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi))if(!/\bsrc=|type="importmap"|type="module"/.test(m[1])&&m[2].trim())assert.doesNotThrow(()=>new Function(m[2]));
 });

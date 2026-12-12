@@ -14,6 +14,8 @@
 - 旧YMM4連携版: [legacy-ymm4-v0.9.7](https://github.com/ShigureRune/TokieEditor/tree/legacy-ymm4-v0.9.7)
 - [ブラウザエディタ](https://shigurerune.github.io/TokieEditor/)
 
+ライトの環境光ルール：ライトが有効な時間帯は、既存の合成順でそのライトより下（小さいレイヤー番号）の全素材で既定環境光を無効化します。画像・動画・字幕・モデルも対象。ライトがない時間帯・同じ／上のレイヤーは既定照明に戻ります。実光源の個別ターゲット指定と材質の自己発光は維持します。
+
 ## Three.js描画移行 — レンダラー基盤
 
 3D字幕の使い方・保存・書き出しと未対応項目は [docs/3d-pbr-text.md](docs/3d-pbr-text.md) を参照。
