@@ -40,6 +40,15 @@ jobs:
         env:
           TOKIE_REQUIRE_BROWSER_TEST: '1'
         run: python -m unittest discover -s tests -p 'test_*_browser.py'
+      # Keep the legacy raster regression on its established font environment.
+      # Run the additional Japanese-font V6 regression after installing Noto.
+      - name: Install Japanese font for V6 regression
+        run: sudo apt-get install -y fonts-noto-cjk
+      - name: Verify V6 Japanese glyph bevel coverage
+        env:
+          TOKIE_REQUIRE_BROWSER_TEST: '1'
+          TOKIE_REQUIRE_V6_KANJI_TEST: '1'
+        run: python -m unittest discover -s tests -p 'test_3d_caption_browser.py' -k test_v6_studio_lighting_and_debug_mesh
   build:
     needs: verify
     strategy:
