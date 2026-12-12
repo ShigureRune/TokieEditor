@@ -270,3 +270,11 @@ test("scoped mirror ball replaces the neutral planar base only on its target",()
  assert.ok(render.spatialExposure([row],1,on,0)[0]>.5);
  assert.deepEqual(render.spatialExposure([row],1,off,2),[1,1,1]);
 });
+
+test("editor timeline disables implicit studio illumination for actual 3D rows",()=>{
+ const fs=require("node:fs"),path=require("node:path"),h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+ assert.ok(h.includes("lights,exposure,hasTimelineLights,disableStudio:true"));
+ assert.ok(h.includes("hasTimelineLights:exposure.length>0||!p.receiveLight,disableStudio:true"));
+ const scene=fs.readFileSync(path.join(__dirname,"../engine/renderer/scene.js"),"utf8");
+ assert.ok(scene.includes("row.hasTimelineLights||row.disableStudio"));
+});
