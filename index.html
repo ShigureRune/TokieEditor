@@ -5848,7 +5848,8 @@ function setupPerformance(){
  document.addEventListener("visibilitychange",()=>{
   if(!document.hidden){if(projectMode&&!playing)show();return;}
   finish(false);
-  if(!checkbox.checked||webExportCapturing)return;
+  if(!checkbox.checked)return;
+  if(webExportCapturing)return;
   if(playing)stopClock();
   video.pause();
  });
