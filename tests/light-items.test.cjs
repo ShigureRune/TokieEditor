@@ -247,3 +247,18 @@ test("mirror-ball mosaic has grout, multiple silver facets and a readable defaul
  assert.equal(l.create("mirrorBall").props.emitterSize,96);
  assert.equal(l.create("mirrorBall",{emitterSize:24}).props.emitterSize,24);
 });
+
+test("lens flare controls are independent, bounded, and animatable",()=>{
+ for(const type of ["point","spot","area"]){
+  const p=l.create(type).props;
+  assert.equal(p.flareStrength,35);assert.equal(p.flareLength,75);
+  assert.equal(p.haloSize,65);assert.equal(p.haloStrength,70);
+  const off=l.create(type,{flareStrength:0,haloSize:0,intensity:500});
+  assert.equal(off.props.intensity,500);assert.equal(off.props.emitterStrength,100);
+  assert.throws(()=>l.create(type,{flareStrength:101}));
+  assert.throws(()=>l.create(type,{flareLength:301}));
+  const keyed=l.create(type,{flareStrength:0},[{time:2,field:"flareStrength",value:100,ease:"linear"}]);
+  assert.equal(l.sample(keyed,1).props.flareStrength,50);
+ }
+ for(const type of ["mirrorBall","ambient","directional"])assert.equal(l.schema(type).flareStrength,undefined);
+});
