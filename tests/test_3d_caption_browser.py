@@ -12,6 +12,50 @@ import render_browser as browser
 
 
 class ThreeDimensionalCaptionTests(unittest.TestCase):
+    def test_timeline_renderer_picks_3d_surface_and_keeps_ordered_alpha_filters(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1": self.fail("Playwright is required for 3D surface picking")
+            self.skipTest("optional Playwright surface-picking integration test")
+        prefixes=("http://tokie.test/TokieEditor/","http://127.0.0.1:8765/")
+        def route_static(route):
+            prefix=next((value for value in prefixes if route.request.url.startswith(value)),None)
+            if not prefix: route.abort(); return
+            path=browser.local_static(unquote(route.request.url[len(prefix):].split("?",1)[0]))
+            if path is None: route.abort(); return
+            route.fulfill(path=str(path),headers={"Cache-Control":"no-store"})
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path)
+            executable=shutil.which("chromium") if not bundled.is_file() else None
+            try: chromium=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            except Exception as error:
+                if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1": raise
+                self.skipTest(str(error))
+            try:
+                page=chromium.new_page(viewport={"width":640,"height":480},service_workers="block")
+                page.context.route("**/*",route_static)
+                page.goto(prefixes[0]+"?caption3dv2=0",wait_until="load")
+                page.wait_for_function("window.TokieModelPreview && typeof TokieVisualFilters !== 'undefined'")
+                result=page.evaluate("""async()=>{
+                    await document.fonts.ready;
+                    const host=document.createElement('div');host.style.cssText='position:relative;width:320px;height:180px';document.body.append(host);
+                    const errors=[],renderer=TokieModelPreview.timelineRenderer({host,onChange:()=>{},onError:(id,e)=>errors.push(String(e))});
+                    const p=TokieMaterials.preset('gold'),spec={text:'日',size:64,lineHeight:1,stroke:0,font:'700 64px sans-serif',anchor:[50,50]},geometry={extrusionDepth:16,bevelEnabled:false,bevelSize:0,bevelThickness:0,bevelSegments:1};
+                    const shatter={count:8,duration:2,spread:30,gravity:0,spin:0,hold:0,seed:1};
+                    const visualChain=[{type:'meshShatter',value:shatter},{type:'outline',value:{width:4,color:'#ffffff'}},{type:'glow',value:{radius:8,color:'#55ddff'}}];
+                    const row={id:99,kind:'caption3d',caption:spec,captionKey:JSON.stringify(spec),geometry,geometryKey:JSON.stringify(geometry),captionTime:0,shatter,shatterTime:1,pose:TokieCamera.legacyPoseToWorld({x:0,y:0,z:0,rx:0,ry:0,rz:0,scale:1}),rig:TokieCamera.defaultItem(),opacity:1,lights:[],exposure:[],pbr:p,glint:TokieVisualFilters.css({visualChain},320),order:1};
+                    renderer.draw([row],320,180);await renderer.settle();renderer.draw([row],320,180);
+                    let picked=null;for(let y=30;y<150&&!picked;y+=4)for(let x=90;x<230&&!picked;x+=4)picked=renderer.pickWorldAt(x,y,{left:0,top:0,width:320,height:180});
+                    const canvas=[...host.querySelectorAll('canvas')].find(c=>!c.classList.contains('tokieModelPlane'));
+                    const filter=canvas?.style.filter||'';renderer.clear();host.remove();return {picked,filter,errors};
+                }""")
+                self.assertIsNotNone(result["picked"],result)
+                self.assertTrue(all(isinstance(result["picked"][axis],(int,float)) for axis in ("x","y","z")),result)
+                self.assertIn("drop-shadow",result["filter"],result)
+                self.assertFalse(result["errors"],result)
+            finally: chromium.close()
+
     def test_japanese_glyph_bevel_and_timeline_render(self):
         try:
             from playwright.sync_api import sync_playwright

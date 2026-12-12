@@ -318,7 +318,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 </section>
 </main>
 <script src="engine/timeline-keyframes.js?rev=0.40.1"></script>
-<script src="engine/visual-filters.js?rev=0.40.1-chain"></script>
+<script src="engine/visual-filters.js?rev=0.40.1-chain3d"></script>
 <script src="engine/audio-engine.js?rev=0.40.1"></script>
 <script src="engine/speech-engine.js?rev=0.40.1"></script>
 <script src="engine/commentary.js?rev=0.40.1"></script>
@@ -335,7 +335,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script type="importmap">{"imports":{"three":"./engine/vendor/three-r170/build/three.module.min.js?rev=0.34.8","three/addons/":"./engine/vendor/three-r170/examples/jsm/"}}</script>
 <script src="engine/renderer/core.js?rev=shadow1"></script>
 <script src="engine/renderer/scene.js?rev=0.40.1-caption3dv2-5"></script>
-<script src="engine/renderer/lighting.js?rev=0.40.1-fog"></script>
+<script src="engine/renderer/lighting.js?rev=0.40.1-shafts"></script>
 <script src="engine/tokie-3d-text.js?rev=0.40.1-pbrtext-inset1"></script>
 <script src="engine/tokie-caption3d-centerline.js?rev=0.40.1-branches"></script>
 <script src="engine/tokie-caption3d-sweep.js?rev=2-junction"></script>
@@ -345,7 +345,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/vendor/clipper-v6.js?rev=6.4.2"></script>
 <script src="engine/vendor/poly2tri-v6.js?rev=1.5.0"></script>
 <script src="engine/tokie-caption3d-v6.js?rev=12-topology-band"></script>
-<script src="engine/tokie-model-preview.js?rev=0.40.1-plane-slice"></script>
+<script src="engine/tokie-model-preview.js?rev=0.40.1-surface-pick"></script>
 <script src="engine/tokie-modeling.js?rev=0.40.1-timeline-glb"></script>
 <script src="engine/tokie-camera.js?rev=0.40.1"></script>
 <script src="engine/tokie-lights.js?rev=0.40.1-fog"></script>
@@ -585,13 +585,19 @@ document.addEventListener("pointerup",e=>{
 },true);
 function previewHasActive3D(){return clips.some(c=>position>=c.start&&position<c.start+c.length&&(c.kind==="camera"||c.kind==="model"||supportedSpatial(c)&&workspace3D(c)||c.kind==="text"&&(props(c).text3D||materialRenderSettings(c)?.text3D)));}
 function canCopyPreviewCoordinates(){return projectMode&&!ymDocument&&!presetEdit&&!mobileQuery.matches&&initialOrthographic&&!cameraView.enabled&&!hasProjectCamera()&&!previewHasActive3D();}
+function active3DSurfaceTarget(){return clips.some(c=>position>=c.start&&position<c.start+c.length&&props(c).visible&&!readLayerSettings(c.layer).hidden&&(c.kind==="model"||c.kind==="text"&&(props(c).text3D||materialRenderSettings(c)?.text3D)));}
+function canPick3DPreviewCoordinates(){return projectMode&&!ymDocument&&!presetEdit&&!mobileQuery.matches&&initialOrthographic&&!cameraView.enabled&&!hasProjectCamera()&&active3DSurfaceTarget();}
 function copyPreviewTextFallback(value){const field=document.createElement("textarea");field.value=value;field.readOnly=true;field.setAttribute("aria-hidden","true");field.style.cssText="position:fixed;left:-9999px;top:0;opacity:0";document.body.append(field);field.focus();field.select();let copied=false;try{copied=document.execCommand("copy");}catch{}field.remove();return copied;}
+function copyPreviewCoordinates(value,label){const fallback=()=>copyPreviewTextFallback(value),status=()=>note("座標をコピーしました: "+value+"（"+label+"）"),fail=()=>note("座標は "+value+"（"+label+"）。クリップボードへのコピーに失敗しました。");try{if(navigator.clipboard?.writeText){navigator.clipboard.writeText(value).then(status,()=>fallback()?status():fail());return;}}catch{}if(fallback())status();else fail();}
 screen.addEventListener("contextmenu",e=>{
+ if(canPick3DPreviewCoordinates()){
+  const point=modelTimeline?.pickWorldAt(e.clientX,e.clientY,screen.getBoundingClientRect());
+  if(!point){note("3Dオブジェクト表面が見つかりません。空間クリックの奥行きは自動推定しません。");return;}
+  e.preventDefault();copyPreviewCoordinates(JSON.stringify(point),"Three.jsワールド座標・Y+上");return;
+ }
  if(!canCopyPreviewCoordinates())return;
  const point=TokiePreviewCoordinates.fromClient(e.clientX,e.clientY,screen.getBoundingClientRect(),projectWidth,projectHeight);if(!point)return;
- e.preventDefault();const value=JSON.stringify(point),fallback=()=>copyPreviewTextFallback(value),status=()=>note("座標をコピーしました: "+value+"（中央原点・Y+下）"),fail=()=>note("座標は "+value+"（中央原点・Y+下）。クリップボードへのコピーに失敗しました。");
- try{if(navigator.clipboard?.writeText){navigator.clipboard.writeText(value).then(status,()=>fallback()?status():fail());return;}}catch{}
- if(fallback())status();else fail();
+ e.preventDefault();copyPreviewCoordinates(JSON.stringify(point),"中央原点・Y+下");
 });
 function stopClock(){const wasPlaying=playing;playing=false;cancelAnimationFrame(raf);void audioRouter.suspend();pvideo.pause();for(const node of audioNodes.values())node.el.pause();for(const node of extraMediaNodes.values())if(node.el.tagName==="VIDEO")node.el.pause();setPlayIcon(false);if(wasPlaying)updateHead();}
 function enter(){screen.dataset.projectWidth=projectWidth;screen.dataset.projectHeight=projectHeight;by("wsPreviewMode").textContent="本編";by("wsTransport").hidden=false;by("wsPreviewStatus").textContent="本編プレビュー";by("wsProjectSize").textContent=projectWidth+" × "+projectHeight;by("sourceInfo").hidden=true;resize();if(projectMode)return;projectMode=true;video.pause();screen.classList.add("project");document.body.classList.add("project-mode");previewFrame.hidden=false;refreshProjectCamera();}
@@ -739,12 +745,13 @@ filterPanel.innerHTML='<label class="ipField ipWide">素材フィルター<selec
 effectGroup.insertBefore(filterPanel,by("attachedBurnControls"));
 const visualChainPanel=document.createElement("details");
 visualChainPanel.className="ipWide";
-visualChainPanel.innerHTML='<summary>順序付きフィルター・多重縁取り</summary><p>上から順に前段の結果へ適用。縁取りは繰り返し追加できます。</p><ol id="visualChainStages"></ol><button id="visualChainAdd" type="button">入力中のフィルターを末尾に追加</button>';
+visualChainPanel.innerHTML='<summary>順序付きフィルター・多重縁取り</summary><p>上から順に前段の結果へ適用。3D破砕は先頭で実行し、その描画結果に続くフィルターを適用します。3D字幕の縁取りは描画後の画面上の縁取りです。</p><ol id="visualChainStages"></ol><button id="visualChainAdd" type="button">入力中のフィルターを末尾に追加</button><button id="visualChainAddShatter" class="ipWide" type="button" hidden>立体破砕を連鎖の先頭に追加</button>';
 filterPanel.append(visualChainPanel);
-function visualChainTarget(c){return visualFilterTarget(c)&&!ymDocument&&!c.material?.text3D;}
+function visualChainTarget(c){return visualFilterTarget(c)&&!ymDocument;}
 function saveVisualChain(c,stages){
  if(!visualChainTarget(c)||layerClipLocked(c)||groupSelection.size!==1)return;
- if(!applyCodeText(JSON.stringify([{match:{id:c.id},set:{effects:{visualChain:stages.length?stages:null}}}]),false)){
+ const effects={visualChain:stages.length?stages:null};if(stages.some(stage=>stage.type==="meshShatter"))effects.meshShatter=null;
+ if(!applyCodeText(JSON.stringify([{match:{id:c.id},set:{effects}}]),false)){
   by("visualFilterStatus").textContent=by("codeStatus").textContent;
  }
 }
@@ -754,10 +761,12 @@ function refreshVisualChain(c){
  list.replaceChildren();
  if(visualChainPanel.hidden)return;
  const stages=c.workspaceEffects?.visualChain||[];
+ const shatterIndex=stages.findIndex(stage=>stage.type==="meshShatter"),addShatter=by("visualChainAddShatter");
+ addShatter.hidden=!meshEffectTarget(c);addShatter.disabled=shatterIndex>=0;
  stages.forEach(({type,value},index)=>{
   const row=document.createElement("li");
-  row.textContent=TokieVisualFilters.names[type]+(type==="outline"?" "+value.width+"px "+value.color:"")+" ";
-  for(const [action,label,disabled] of [["up","上へ",index===0],["down","下へ",index===stages.length-1],["remove","削除",false]]){
+  row.textContent=TokieVisualFilters.names[type]+(type==="outline"?" "+value.width+"px "+value.color:type==="meshShatter"?"（"+value.count+"分割）":"")+" ";
+  for(const [action,label,disabled] of [["up","上へ",index===0||stages[index-1]?.type==="meshShatter"],["down","下へ",index===stages.length-1||type==="meshShatter"],["remove","削除",false]]){
    const button=document.createElement("button");
    button.type="button";button.textContent=label;button.disabled=disabled;
    button.setAttribute("aria-label",(index+1)+"段目 "+label);
@@ -782,8 +791,13 @@ by("visualChainAdd").onclick=()=>{
   saveVisualChain(c,[...(c.workspaceEffects?.visualChain||[]),{type,value}]);
  }catch(error){by("visualFilterStatus").textContent=error.message;}
 };
-for(const [key,label] of Object.entries(TokieVisualFilters.names))by("visualFilterType").append(new Option(label,key));
-function visualFilterTarget(c){return !!c&&["image","video","psd","text"].includes(c.kind)&&c.ymType!=="VoiceItem";}
+by("visualChainAddShatter").onclick=()=>{
+ const c=find();if(!visualChainTarget(c)||!meshEffectTarget(c))return;
+ const stages=c.workspaceEffects?.visualChain||[];if(stages.some(stage=>stage.type==="meshShatter"))return;
+ const value=TokieVisualFilters.defaults("meshShatter");saveVisualChain(c,[{type:"meshShatter",value},...stages]);
+};
+for(const [key,label] of Object.entries(TokieVisualFilters.names))if(key!=="meshShatter")by("visualFilterType").append(new Option(label,key));
+function visualFilterTarget(c){return !!c&&["image","video","psd","text","model"].includes(c.kind)&&c.ymType!=="VoiceItem";}
 function refreshVisualFilters(c){
  filterPanel.hidden=!visualFilterTarget(c);if(filterPanel.hidden)return;
  refreshVisualChain(c);
@@ -866,9 +880,10 @@ function burnClipConfig(v){
  return EnvironmentParticles.normalizeClip("dissolveBurn",{mode:b.mode??(b.clipping?"auto":"none"),expansion:b.expansion,feather:b.feather,parts:b.parts??{},inverse:b.inverse??false});
 }
 const meshShatterPanel=document.createElement("div");meshShatterPanel.id="meshShatterControls";meshShatterPanel.className="ipGrid";meshShatterPanel.hidden=true;meshShatterPanel.innerHTML='<div class="ipHint ipWide">立体メッシュ破砕（平面切断・断面生成）</div>'+[["count","分割目安",8,125,1],["duration","時間（秒）",.1,30,.1],["spread","飛散距離",0,4000,1],["gravity","重力",-2000,2000,1],["spin","回転速度",0,1440,1],["hold","待機割合（%）",0,90,1],["seed","シード",0,4294967295,1]].map(([k,label,min,max,step])=>'<label class="ipField">'+label+'<input type="number" data-mesh-shatter="'+k+'" min="'+min+'" max="'+max+'" step="'+step+'"></label>').join("")+'<button class="ipWide" type="button" id="meshShatterApply">破砕設定を適用</button><button class="ipWide" type="button" id="meshShatterRemove">破砕を解除</button><div class="ipHint ipWide" id="meshShatterStatus"></div>';effectGroup.append(meshShatterPanel);
-function refreshMeshShatter(c){const p=c?.workspaceEffects?.meshShatter;meshShatterPanel.hidden=!p||!meshShatterOwner(c);meshShatterPanel.style.display=meshShatterPanel.hidden?"none":"";if(meshShatterPanel.hidden)return;for(const el of meshShatterPanel.querySelectorAll("[data-mesh-shatter]"))el.value=meshShatterSettings(p)[el.dataset.meshShatter];}
-by("meshShatterApply").onclick=()=>{const c=find();if(!meshShatterOwner(c))return;try{const p=meshShatterSettings(Object.fromEntries([...meshShatterPanel.querySelectorAll("[data-mesh-shatter]")].map(el=>[el.dataset.meshShatter,el.value.trim()===""?NaN:Number(el.value)])));if(!applyCodeText(JSON.stringify([{match:{id:c.id},set:{effects:{meshShatter:p}}}]),false))throw Error(by("codeStatus").textContent);by("meshShatterStatus").textContent="適用しました。";}catch(e){by("meshShatterStatus").textContent=e.message;}};
-by("meshShatterRemove").onclick=()=>{const c=find();if(c)applyCodeText(JSON.stringify([{match:{id:c.id},set:{effects:{meshShatter:null}}}]),false);};
+function chainMeshShatter(c){return c?.workspaceEffects?.visualChain?.find(stage=>stage.type==="meshShatter")||null;}
+function refreshMeshShatter(c){const stage=chainMeshShatter(c),p=stage?.value||c?.workspaceEffects?.meshShatter,eligible=stage?meshEffectTarget(c):meshShatterOwner(c);meshShatterPanel.hidden=!p||!eligible;meshShatterPanel.style.display=meshShatterPanel.hidden?"none":"";if(meshShatterPanel.hidden)return;for(const el of meshShatterPanel.querySelectorAll("[data-mesh-shatter]"))el.value=meshShatterSettings(p)[el.dataset.meshShatter];}
+by("meshShatterApply").onclick=()=>{const c=find();if(!meshShatterOwner(c))return;try{const p=meshShatterSettings(Object.fromEntries([...meshShatterPanel.querySelectorAll("[data-mesh-shatter]")].map(el=>[el.dataset.meshShatter,el.value.trim()===""?NaN:Number(el.value)]))),stage=chainMeshShatter(c);if(stage){saveVisualChain(c,c.workspaceEffects.visualChain.map(item=>item===stage?{...item,value:p}:item));}else if(!applyCodeText(JSON.stringify([{match:{id:c.id},set:{effects:{meshShatter:p}}}]),false))throw Error(by("codeStatus").textContent);by("meshShatterStatus").textContent="適用しました。";}catch(e){by("meshShatterStatus").textContent=e.message;}};
+by("meshShatterRemove").onclick=()=>{const c=find(),stage=chainMeshShatter(c);if(stage)saveVisualChain(c,c.workspaceEffects.visualChain.filter(item=>item!==stage));else if(c)applyCodeText(JSON.stringify([{match:{id:c.id},set:{effects:{meshShatter:null}}}]),false);};
 function attachedTarget(c){return !!c&&["image","video","psd","text"].includes(c.kind)&&c.ymType!=="VoiceItem";}
 function attachedEntries(c){
  if(!attachedTarget(c))return [];
@@ -2244,9 +2259,10 @@ function drawModels(active,order){
   const hasTimelineLights=lightTarget&&objectLightRows.slice(0,16).some(row=>TokieLightRender.affectsRow(row,c.id,c.layer));
   const lights=lightTarget?TokieLightRender.modelLights(objectLightRows,c.id,{x:g.x,y:g.y,z:pose.z},c.layer).filter(l=>l.type!=="mirrorBall"):[];
   const exposure=lightTarget?planeExposure(c).filter(e=>e.shape[0]===4):[];
-  return {id:c.id,file:a.modelPreviewFile.file,pose,rig,glint:minecraftGlintCSS(c),opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights,exposure,hasTimelineLights,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),shatter:c.workspaceEffects?.meshShatter?meshShatterSettings(c.workspaceEffects.meshShatter):null,shatterTime:Math.max(0,position-c.start),order:order.get(c.id)||1};
+  const chainShatter=chainMeshShatter(c),filter=TokieVisualFilters.css(c.workspaceEffects,projectWidth),glint=[minecraftGlintCSS(c),filter==="none"?"":filter].filter(Boolean).join(" ");
+  return {id:c.id,file:a.modelPreviewFile.file,pose,rig,glint,opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights,exposure,hasTimelineLights,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),shatter:chainShatter?meshShatterSettings(chainShatter.value):c.workspaceEffects?.meshShatter?meshShatterSettings(c.workspaceEffects.meshShatter):null,shatterTime:Math.max(0,position-c.start),order:order.get(c.id)||1};
  });
- const text3D=active.filter(c=>c.kind==="text"&&c.ymType!=="VoiceItem"&&!readLayerSettings(c.layer).hidden&&materialRenderSettings(c)?.text3D&&Object.keys(c.workspaceEffects||{}).every(k=>["meshShatter","blink"].includes(k))&&order.has(c.id)).slice(-4);
+ const text3D=active.filter(c=>c.kind==="text"&&c.ymType!=="VoiceItem"&&!readLayerSettings(c.layer).hidden&&materialRenderSettings(c)?.text3D&&Object.keys(c.workspaceEffects||{}).every(k=>["meshShatter","blink","visualChain"].includes(k))&&order.has(c.id)).slice(-4);
  for(const c of text3D){
   const q=props(c),p=materialRenderSettings(c),g=spatialGroupLook(c),text=String(c.text),[ax,ay]=anchor(q.basePoint),size=evaluated(c,"fontSize");
   if(q.wrap||q.underline||q.strike||q.letterSpacing!==0||!text.trim()||text.length>600||/[\r\n\t]/.test(text)||(!caption3DV2Enabled()&&!fontState(q).good)||document.fonts?.status==="loading")continue;
@@ -2256,7 +2272,8 @@ function drawModels(active,order){
   const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
   const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem(),exposure=p.receiveLight?planeExposure(c):[];
   const fade=Math.min(c.fadeIn?bounded((position-c.start)/c.fadeIn,0,1):1,c.fadeOut?bounded((c.start+c.length-position)/c.fadeOut,0,1):1),extra=workspaceVisual(c.workspaceEffects,Math.max(0,position-c.start));
-  rows.push({id:c.id,kind:"caption3d",caption:spec,captionKey:JSON.stringify(spec),geometry,geometryKey:JSON.stringify(geometry),captionTime:Math.max(0,position-c.start),shatter:c.workspaceEffects?.meshShatter?meshShatterSettings(c.workspaceEffects.meshShatter):null,shatterTime:Math.max(0,position-c.start),pose,rig,opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights:[],exposure,pbr:p,hasTimelineLights:exposure.length>0,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),order:order.get(c.id)});
+  const chainShatter=chainMeshShatter(c);
+  rows.push({id:c.id,kind:"caption3d",caption:spec,captionKey:JSON.stringify(spec),geometry,geometryKey:JSON.stringify(geometry),captionTime:Math.max(0,position-c.start),shatter:chainShatter?meshShatterSettings(chainShatter.value):c.workspaceEffects?.meshShatter?meshShatterSettings(c.workspaceEffects.meshShatter):null,shatterTime:Math.max(0,position-c.start),pose,rig,glint:TokieVisualFilters.css(c.workspaceEffects,projectWidth),opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights:[],exposure,pbr:p,hasTimelineLights:exposure.length>0,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),order:order.get(c.id)});
  }
  // Keep the original CSS path for noneligible media, including lighting,
  // material filters, animation effects and older project cameras.
@@ -4598,7 +4615,8 @@ function mergeWorkspaceSettings(c,set){
  }
  if((set.effects?.subtitle||set.effects?.captionStyle)&&c.kind!=="text")throw Error("実況字幕はテキスト専用です。");
  if(set.effects?.minecraftGlint&&(!minecraftGlintAllowed(set.effects.minecraftGlint)||ymDocument||!TokieMinecraftGlint.supported(c)))throw Error("対応するMinecraftプラグインを有効にして映像素材を選択してください。");
- if(set.effects?.visualChain&&!visualChainTarget(c))throw Error("順序付きフィルターは時描の2D素材専用です。");
+ if(set.effects?.visualChain&&!visualChainTarget(c))throw Error("順序付きフィルターは時描の映像素材専用です。");
+ if(set.effects?.visualChain?.some(stage=>stage.type==="meshShatter")&&!meshEffectTarget(c))throw Error("立体破砕を連鎖に入れるには3Dモデルまたは3D字幕を選択してください。");
  if(set.effects?.attached&&!attachedTarget(c))throw Error("素材エフェクトは動画・画像・PSD・字幕専用です。");if(set.effects?.meshShatter&&(ymDocument||!meshShatterOwner(c)))throw Error("立体破砕は時描の3Dモデル・3D字幕専用です。");
  if(set.effects===null)c.workspaceEffects={};
  else if(set.effects!==undefined)for(const [key,value] of Object.entries(set.effects)){

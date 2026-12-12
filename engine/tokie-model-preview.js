@@ -848,7 +848,7 @@ function timelineRenderer({host,onChange,onError}){
  // materials survive a short seek, but inactive canvases release their pixels.
  const MAX_INACTIVE_CAPTIONS=3,MAX_INACTIVE_VERTICES=120000;
  const planeStyle="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";
- let renderer=null,scene=null,directKey=null,pending=0,revision=0,serial=0,frameSerial=0;
+ let renderer=null,scene=null,directKey=null,pending=0,revision=0,serial=0,frameSerial=0,pickRows=[],pickPasses=[],pickWidth=0,pickHeight=0;
  function remove(id,node){clearMeshShatter(node);nodes.delete(id);if(node.extraLights)root.TokieRendererLighting.clearLights(node.extraLights);node.pbrMaterial?.dispose();node.loaded?.dispose();node.canvas.width=node.canvas.height=1;node.canvas.remove();}
  function pruneInactive(keep){
   const inactive=[...nodes.values()].filter(n=>n.inactive&&!keep.has(n.id)).sort((a,b)=>a.inactiveAt-b.inactiveAt);
@@ -861,6 +861,7 @@ function timelineRenderer({host,onChange,onError}){
   revision++;
   for(const [id,n] of nodes)remove(id,n);
   renderer?.dispose();renderer=null;scene=null;directKey=null;
+  pickRows=[];pickPasses=[];pickWidth=pickHeight=0;
  }
  function invalidateSurface(){
   directKey=null;
@@ -891,6 +892,7 @@ function timelineRenderer({host,onChange,onError}){
   task.then(()=>loading.delete(task),()=>loading.delete(task));
  }
  function draw(rows,width,height,{motion=false}={}){
+  pickRows=[];pickPasses=[];
   const moving=motion&&rows.some(row=>row.kind==="caption3d");
   // timelinePose already caps WebGL at 1280px; scale that surface, not the
   // original project dimensions, to avoid applying the downscale twice.
@@ -1007,7 +1009,8 @@ function timelineRenderer({host,onChange,onError}){
     ready.push({id:row.id,kind:row.kind,order:row.order,opacity:row.opacity*shatterOpacity,opaque:n.opaque&&!row.pbr&&!row.glint&&!row.shatter,transmissive:n.transmissive&&!row.glint&&!row.shatter,glint:row.glint||"",camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,shadowId:shadow?.id,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
    }catch(e){n.error=true;n.canvas.width=n.canvas.height=1;onError(n.id,e);}
   }
-  if(!renderer)return rendered;
+  if(!renderer){pickRows=[];pickPasses=[];return rendered;}
+  pickWidth=width;pickHeight=height;
   renderer.canvas.hidden=true;
   if(!renderer.available())return rendered;
   const passes=sharedModelPasses(ready.filter(row=>!row.emitter));
@@ -1051,13 +1054,50 @@ function timelineRenderer({host,onChange,onError}){
     for(const r of pass){r.node.error=true;r.node.key=null;r.node.canvas.width=r.node.canvas.height=1;onError(r.id,e);}
    }
   }
+  pickRows=ready.filter(row=>(row.kind==="model"||row.kind==="caption3d")&&row.opacity>0&&rendered.has(row.id));
+  const pickIds=new Set(pickRows.map(row=>row.id));
+  pickPasses=sharedModelPasses(ready.filter(row=>!row.emitter)).map(pass=>pass.filter(row=>pickIds.has(row.id))).filter(pass=>pass.length);
   return rendered;
+ }
+ function pickWorldAt(clientX,clientY,rect){
+  if(!renderer?.available()||!pickRows.length||!rect||![clientX,clientY,rect.left,rect.top,rect.width,rect.height,pickWidth,pickHeight].every(Number.isFinite)||rect.width<=0||rect.height<=0)return null;
+  const row=pickRows.find(r=>r.node?.loaded?.T&&r.node?.pivot);
+  if(!row)return null;
+  const T=row.node.loaded.T,rig=row.camera,aspect=pickWidth/pickHeight;
+  const camera=rig.projection==="orthographic"
+   ?new T.OrthographicCamera(rig.left,rig.right,rig.top,rig.bottom,rig.near,rig.far)
+   :new T.PerspectiveCamera(rig.fov,rig.aspect||aspect,rig.near,rig.far);
+  camera.zoom=rig.zoom;camera.position.set(...rig.position);camera.rotation.set(...rig.rotation,"ZYX");camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
+  const x=(clientX-rect.left)/rect.width,y=(clientY-rect.top)/rect.height;
+  if(x<0||x>1||y<0||y>1)return null;
+  const raycaster=new T.Raycaster();raycaster.setFromCamera(new T.Vector2(x*2-1,1-y*2),camera);
+  let selected=null;
+  for(const pass of [...pickPasses].reverse()){
+   const intersections=[];
+   for(const target of pass){
+    const pivot=target.node?.pivot;if(!pivot||!pivot.visible)continue;
+    pivot.updateMatrixWorld(true);
+    for(const hit of raycaster.intersectObject(pivot,true)){
+     if(hit.object.userData?.captionDecoration)continue;
+     let visible=true;for(let object=hit.object;object;object=object.parent)if(!object.visible){visible=false;break;}
+     if(!visible)continue;
+     const materials=Array.isArray(hit.object.material)?hit.object.material:[hit.object.material];
+     const material=materials[hit.face?.materialIndex||0];if(material?.visible===false||materials.length&&materials.every(m=>!m||m.opacity<=0))continue;
+     intersections.push(hit);
+    }
+   }
+   if(intersections.length){intersections.sort((a,b)=>a.distance-b.distance);selected=intersections[0];break;}
+  }
+  if(!selected)return null;
+  const point=selected.point;
+  const clean=n=>{const v=Number(n.toFixed(3));return Object.is(v,-0)?0:v;};
+  return {x:clean(point.x),y:clean(point.y),z:clean(point.z)};
  }
  async function settle(){
   while(loading.size)await Promise.all(loading);
  }
  function captionBevelReport(id){const n=nodes.get(id);if(!n||n.inactive||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource,outlineIoU:data.outlineIoU,outlineAttempts:data.outlineAttempts?.length||0}))||null;}
- return {draw,clear,settle,captionBevelReport};
+ return {draw,clear,settle,captionBevelReport,pickWorldAt};
 }
 const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);
