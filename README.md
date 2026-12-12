@@ -2,9 +2,9 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.39.2 — Solid Voronoi mesh fracture**
+**v0.39.3 — Recursive plane-slice fracture**
 
-3Dモデル・3D字幕の立体破砕をVoronoi切断と断面生成に更新。エフェクトの対応次元を分類し、従来の2D破砕も維持します。詳細は [docs/mesh-shatter.md](docs/mesh-shatter.md)。
+3Dモデル・3D字幕の立体破砕を繰り返し平面切断と断面生成に更新。エフェクトの対応次元を分類し、従来の2D破砕も維持します。詳細は [docs/mesh-shatter.md](docs/mesh-shatter.md)。
 
 時間を描き、映像を創る。
 
@@ -42,7 +42,7 @@ PBR第1段階：新規平行投影プロジェクトで画像・動画・単行�
 
 ## Windows デスクトップ実行ファイル
 
-変更の大小を問わず、mainへ反映する更新ごとにアプリのバージョンを必ず上げます。小規模修正はパッチ番号（例: 0.39.2 → 0.39.3）、新機能等は必要に応じてマイナー番号以上を更新します。バージョン表記は index.html、README.md、manifest.webmanifest、scripts/build_info.py で同期し、PRのCI検証を維持します。Web版へ随時反映し、デスクトップ版の公開Release・タグは従来どおり複数の変更をまとめて作成します。詳細は [AGENTS.md](AGENTS.md)。
+変更の大小を問わず、mainへ反映する更新ごとにアプリのバージョンを必ず上げます。小規模修正はパッチ番号（例: 0.39.3 → 0.39.4）、新機能等は必要に応じてマイナー番号以上を更新します。バージョン表記は index.html、README.md、manifest.webmanifest、scripts/build_info.py で同期し、PRのCI検証を維持します。Web版へ随時反映し、デスクトップ版の公開Release・タグは従来どおり複数の変更をまとめて作成します。詳細は [AGENTS.md](AGENTS.md)。
 
 GitHub Actions の「Build desktop app」では Windows 用 `TokieEditor.exe` のみをビルド・配布します。成果物は Actions の実行ページからダウンロードできます。Linux の自動ビルド・新規リリース配布は停止し、Linux は引き続き CI の検証環境として使用します。既存の Linux 互換コードと手動ビルド手順は維持します。Windows版は標準で WebView2 の専用ウィンドウを開きます（ブラウザのタブ・アドレスバーなし）。WebView2 Runtime が必要です。ウィンドウを閉じると内蔵のローカルサーバーも終了します。既存のブラウザ方式に戻す場合は `TokieEditor.exe --browser`、サーバーのみの場合は `--no-browser` を指定してください。Linux版は従来通りブラウザで開きます。
 

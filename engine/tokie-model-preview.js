@@ -595,22 +595,10 @@ function meshShatterPose(p,time,center,index){
  const fade=Math.max(0,Math.min(1,(q-.7)/.3));
  return {active:q>0,translation,rotation,opacity:1-fade*fade*(3-2*fade)};
 }
-// Seeded, spatially balanced Voronoi sites. Thin lettering is not needlessly
-// divided into layers through its depth.
-function fractureSites(T,box,count,seed){
- const size=box.getSize(new T.Vector3()).toArray(),dims=[1,1,1],limit=Math.max(8,Math.min(125,Math.round(count)||64));
- const product=()=>dims[0]*dims[1]*dims[2];
- while(product()<limit){
-  const axes=[0,1,2].filter(k=>size[k]>1e-8&&product()/dims[k]*(dims[k]+1)<=125).sort((a,b)=>size[b]/dims[b]-size[a]/dims[a]);
-  if(!axes.length)break;dims[axes[0]]++;
- }
+// Repeated binary cuts: each accepted plane replaces only one piece with two.
+function fractureRandom(seed){
  let state=(seed>>>0)^0xa511e9b3;
- const rnd=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;};
- const sites=[];
- for(let z=0;z<dims[2];z++)for(let y=0;y<dims[1];y++)for(let x=0;x<dims[0];x++){
-  sites.push(new T.Vector3(...[x,y,z].map((v,k)=>box.min.getComponent(k)+size[k]*(v+.5+(rnd()-.5)*.55)/dims[k])));
- }
- return sites;
+ return ()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;};
 }
 function fractureRead(T,o){
  const g=o.geometry,a=g.attributes.position,length=g.index?.count??a.count;
@@ -725,9 +713,52 @@ function fractureGeometry(T,faces,attrs,epsilon){
  attrs.forEach(([name,a],i)=>g.setAttribute(name,new T.Float32BufferAttribute(values[i],a.itemSize)));
  g.setIndex(indices);if(!g.attributes.normal)g.computeVertexNormals();g.computeBoundingBox();g.computeBoundingSphere();g.userData.fractureCapTriangles=caps.length;return g;
 }
+function fracturePiece(T,parts){
+ const bounds=new T.Box3();let triangles=0;
+ for(const p of parts){
+  bounds.union(p.bounds.clone().applyMatrix4(p.matrix));
+  for(const f of p.faces)triangles+=f.v.length-2;
+ }
+ const size=bounds.getSize(new T.Vector3());
+ return {parts,bounds,triangles,score:size.lengthSq(),blocked:false};
+}
+function fractureVolume(T,faces,center){
+ let sum=0;
+ for(const f of faces){
+  const a=f.v[0].p.clone().sub(center);
+  for(let j=1;j+1<f.v.length;j++)sum+=a.dot(f.v[j].p.clone().sub(center).cross(f.v[j+1].p.clone().sub(center)))/6;
+ }
+ return sum;
+}
+function fractureSplitPiece(T,piece,plane,budget){
+ const sides=[[],[]];
+ for(const part of piece.parts){
+  const {faces,bounds,inverse,attrs,eps,scale,capMat}=part;
+  const local=plane.clone().applyMatrix4(inverse),center=bounds.getCenter(new T.Vector3()),half=bounds.getSize(new T.Vector3()).multiplyScalar(.5);
+  const d=local.distanceToPoint(center),r=Math.abs(local.normal.x)*half.x+Math.abs(local.normal.y)*half.y+Math.abs(local.normal.z)*half.z;
+  if(d+r<=-eps){sides[0].push(part);continue;}
+  if(d-r>=eps){sides[1].push(part);continue;}
+  const first=fractureClip(T,faces,local,attrs,eps,capMat,scale,budget);
+  if(first===null)return null;
+  const second=fractureClip(T,faces,local.clone().negate(),attrs,eps,capMat,scale,budget);
+  if(second===null)return null;
+  if(!first.length&&!second.length)return null;
+  if(first.length&&second.length){
+   // Both sides must be solid and conserve signed volume. A bad cut is
+   // discarded without discarding any previously accepted pieces.
+   const v=fractureVolume(T,faces,center),x=fractureVolume(T,first,center),y=fractureVolume(T,second,center);
+   const tol=Math.max(Math.abs(v)*.002,scale**3*1e-10);
+   if(Math.abs(v)<=tol||x*v<=0||y*v<=0||Math.abs(x+y-v)>tol)return null;
+  }
+  if(first.length)sides[0].push({...part,faces:first,bounds:fractureBounds(T,first)});
+  if(second.length)sides[1].push({...part,faces:second,bounds:fractureBounds(T,second)});
+ }
+ if(sides.some(s=>!s.length))return null;
+ return sides.map(s=>fracturePiece(T,s));
+}
 function buildMeshShatter(T,pivot,source,count,seed=1){
  pivot.updateWorldMatrix(true,true);
- const inv=pivot.matrixWorld.clone().invert(),box=new T.Box3(),parts=[],budget={left:1800000};
+ const inv=pivot.matrixWorld.clone().invert(),parts=[],budget={left:1000000};
  let total=0,unsupported=false;
  function visit(o){
   if(!o.visible||o.userData?.captionDecoration)return;
@@ -737,44 +768,56 @@ function buildMeshShatter(T,pivot,source,count,seed=1){
    const matrix=inv.clone().multiply(o.matrixWorld),length=g.index?.count??a.count;
    if(length%3||total+length/3>50000||Math.abs(matrix.determinant())<1e-15){unsupported=true;return;}total+=length/3;
    const data=fractureRead(T,o);if(data.bounds.isEmpty())return;
-   box.union(data.bounds.clone().applyMatrix4(matrix));
-   parts.push({o,matrix,inverse:matrix.clone().invert(),...data});
+   const scale=Math.max(...data.bounds.getSize(new T.Vector3()).toArray(),1e-6),eps=Math.max(scale*2e-7,1e-9),capMat=Array.isArray(o.material)&&o.material.length>1?1:0;
+   parts.push({o,matrix,inverse:matrix.clone().invert(),scale,eps,capMat,...data});
   }else if(o.isLine||o.isPoints||o.isSprite){unsupported=true;return;}
   for(const child of o.children)visit(child);
  }
  visit(source);
- if(unsupported||!parts.length||box.isEmpty())return null;
- const origin=box.getCenter(new T.Vector3()),extent=Math.max(...box.getSize(new T.Vector3()).toArray(),1e-6),sites=fractureSites(T,box,count,seed),group=new T.Group(),fragments=[];
- let batches=0,outputTriangles=0;
- const fail=()=>{group.traverse(x=>{if(x.isMesh)x.geometry.dispose();});return null;};
- for(let i=0;i<sites.length;i++){
-  const site=sites[i],neighbors=sites.map((s,j)=>({s,j,d:s.distanceToSquared(site)})).filter(x=>x.j!==i&&x.d>1e-16).sort((a,b)=>a.d-b.d||a.j-b.j);
-  const fragment=new T.Group(),local=new T.Group(),meshes=[],cellBounds=new T.Box3();fragment.add(local);group.add(fragment);
-  for(const part of parts){
-   const {o,matrix,inverse,attrs,bounds}=part,scale=Math.max(...bounds.getSize(new T.Vector3()).toArray(),1e-6),eps=Math.max(scale*2e-7,1e-9);
-   let faces=part.faces,b=bounds;
-   const capMat=Array.isArray(o.material)&&o.material.length>1?1:0;
-   for(const {s} of neighbors){
-    const normal=s.clone().sub(site).normalize(),mid=site.clone().add(s).multiplyScalar(.5);
-    const plane=new T.Plane().setFromNormalAndCoplanarPoint(normal,mid).applyMatrix4(inverse);
-    const center=b.getCenter(new T.Vector3()),half=b.getSize(new T.Vector3()).multiplyScalar(.5),d=plane.distanceToPoint(center),r=Math.abs(plane.normal.x)*half.x+Math.abs(plane.normal.y)*half.y+Math.abs(plane.normal.z)*half.z;
-    if(d-r>eps){faces=[];break;}if(d+r<=eps)continue;
-    faces=fractureClip(T,faces,plane,attrs,eps,capMat,scale,budget);
-    if(faces===null)return fail();if(!faces.length)break;b=fractureBounds(T,faces);
-   }
-   if(!faces.length)continue;
+ if(unsupported||!parts.length)return null;
+ const root=fracturePiece(T,parts),origin=root.bounds.getCenter(new T.Vector3()),extent=Math.max(...root.bounds.getSize(new T.Vector3()).toArray(),1e-6);
+ // Flat, genuinely open planes have no solid volume to cut.
+ if(!parts.some(p=>Math.abs(fractureVolume(T,p.faces,p.bounds.getCenter(new T.Vector3())))>p.scale**3*1e-10))return null;
+ const pieces=[root],random=fractureRandom(seed),target=Math.max(8,Math.min(125,Math.round(count)||64));
+ let triangleBudget=root.triangles,batchBudget=parts.length,attempts=0;
+ while(pieces.length<target&&budget.left>0&&attempts<target*8){
+  let index=-1;
+  for(let i=0;i<pieces.length;i++)if(!pieces[i].blocked&&(index<0||pieces[i].score>pieces[index].score))index=i;
+  if(index<0)break;
+  const piece=pieces[index],size=piece.bounds.getSize(new T.Vector3()).toArray(),center=piece.bounds.getCenter(new T.Vector3()),axes=[0,1,2].sort((a,b)=>size[b]-size[a]);
+  let accepted=false;
+  for(let retry=0;retry<6&&budget.left>0;retry++){
+   attempts++;
+   const axis=axes[retry<4?0:retry===4?1:2],longest=Math.max(size[axis],1e-9);
+   const normal=new T.Vector3(...size.map((v,k)=>k===axis?1:(random()-.5)*.9*Math.min(1,v/longest))).normalize();
+   const radius=size.reduce((s,v,k)=>s+Math.abs(normal.getComponent(k))*v*.5,0);
+   if(radius<extent*1e-7)continue;
+   const point=center.clone().addScaledVector(normal,radius*(random()-.5)*.55);
+   const plane=new T.Plane().setFromNormalAndCoplanarPoint(normal,point);
+   const split=fractureSplitPiece(T,piece,plane,budget);if(!split)continue;
+   const nextTriangles=triangleBudget-piece.triangles+split[0].triangles+split[1].triangles,nextBatches=batchBudget-piece.parts.length+split[0].parts.length+split[1].parts.length;
+   if(nextTriangles>350000||nextBatches>512)continue;
+   triangleBudget=nextTriangles;batchBudget=nextBatches;pieces.splice(index,1,...split);accepted=true;break;
+  }
+  if(!accepted)piece.blocked=true;
+ }
+ // A failed individual split or exhausted work budget never erases the
+ // already accepted cuts. Only a source with zero successful cuts stays intact.
+ if(pieces.length<2)return null;
+ const group=new T.Group(),fragments=[];
+ for(const piece of pieces){
+  const fragment=new T.Group(),local=new T.Group(),meshes=[],center=piece.bounds.getCenter(new T.Vector3());
+  fragment.add(local);group.add(fragment);local.position.copy(center).negate();
+  for(const {o,matrix,attrs,eps,faces} of piece.parts){
    const geometry=fractureGeometry(T,faces,attrs,eps);if(!geometry)continue;
-   outputTriangles+=geometry.index.count/3;if(++batches>512||outputTriangles>350000){geometry.dispose();return fail();}
    const mesh=new T.Mesh(geometry,o.material);mesh.matrixAutoUpdate=false;mesh.matrix.copy(matrix);mesh.frustumCulled=false;local.add(mesh);meshes.push({mesh,batch:{o}});
-   cellBounds.union(geometry.boundingBox.clone().applyMatrix4(matrix));
   }
   if(!meshes.length){fragment.removeFromParent();continue;}
-  const center=cellBounds.getCenter(new T.Vector3());local.position.copy(center).negate();
   fragments.push({fragment,center,direction:center.clone().sub(origin).divideScalar(extent).toArray(),meshes});
  }
- if(fragments.length<2)return fail();
+ if(fragments.length<2){group.traverse(x=>{if(x.isMesh)x.geometry.dispose();});return null;}
  group.visible=false;pivot.add(group);
- return {group,fragments,update(p,time){let opacity=1;for(let i=0;i<fragments.length;i++){
+ return {group,fragments,requestedCount:target,attempts,update(p,time){let opacity=1;for(let i=0;i<fragments.length;i++){
   const f=fragments[i],pose=meshShatterPose(p,time,f.direction,i);f.fragment.position.copy(f.center).add(new T.Vector3(...pose.translation));f.fragment.rotation.set(...pose.rotation);opacity=pose.opacity;
   for(const {mesh,batch} of f.meshes)mesh.material=batch.o.material;
  }return opacity;},dispose(){group.removeFromParent();for(const f of fragments)for(const {mesh} of f.meshes)mesh.geometry.dispose();}};
