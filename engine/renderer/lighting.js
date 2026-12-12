@@ -49,38 +49,34 @@
     return texture;
   }
 
+  // Approximate light scattering with softly weighted nested cone shells.
+  // No beam is drawn in clear air; no solid cylinder or opaque end cap.
   function spotBeam(THREE) {
-    const segments = 40, rings = 18, positions = [], colors = [], indices = [];
-    for (let ring = 0; ring <= rings; ring++) {
-      const t = ring / rings, alpha = 0.55 * Math.pow(1 - t, 1.35);
-      for (let segment = 0; segment <= segments; segment++) {
-        const a = segment / segments * Math.PI * 2;
-        positions.push(Math.cos(a) * t, -t, Math.sin(a) * t);
-        colors.push(1, 1, 1, alpha);
+    const segments=40,rings=20,shells=9,positions=[],colors=[],indices=[];
+    for(let shell=0;shell<shells;shell++){
+      const radiusScale=(shell+1)/shells,weight=Math.pow(1-radiusScale,1.6)*.22,base=positions.length/3;
+      for(let ring=0;ring<=rings;ring++){
+        const t=ring/rings,alpha=weight*Math.pow(1-t,1.7)*Math.min(1,t*16);
+        for(let segment=0;segment<=segments;segment++){
+          const angle=2*Math.PI*segment/segments;
+          positions.push(radiusScale*t*Math.cos(angle),-t,radiusScale*t*Math.sin(angle));
+          colors.push(1,1,1,alpha);
+        }
+      }
+      for(let ring=0;ring<rings;ring++)for(let segment=0;segment<segments;segment++){
+        const a=base+ring*(segments+1)+segment,b=a+segments+1;indices.push(a,b,a+1,a+1,b,b+1);
       }
     }
-    for (let ring = 0; ring < rings; ring++) for (let segment = 0; segment < segments; segment++) {
-      const a = ring * (segments + 1) + segment, b = a + segments + 1;
-      indices.push(a, b, a + 1, a + 1, b, b + 1);
-    }
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-    geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 4));
+    const geometry=new THREE.BufferGeometry();
+    geometry.setAttribute("position",new THREE.Float32BufferAttribute(positions,3));
+    geometry.setAttribute("color",new THREE.Float32BufferAttribute(colors,4));
     geometry.setIndex(indices);
-    const material = new THREE.MeshBasicMaterial({
-      color: 0xffffff, vertexColors: true, transparent: true, opacity: 0.9,
-      depthTest: true, depthWrite: false, side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending, toneMapped: false
-    });
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.frustumCulled = false;
-    return {mesh, update(range, angle, color, strength) {
-      const radius = range * Math.tan(THREE.MathUtils.degToRad(angle / 2));
-      mesh.scale.set(radius, range, radius);
-      mesh.visible = range > 0 && strength > 0;
-      material.color.set(color);
-      material.opacity = Math.min(1, strength * 1.25);
-    }, dispose() {geometry.dispose(); material.dispose();}};
+    const material=new THREE.MeshBasicMaterial({color:0xffffff,vertexColors:true,transparent:true,depthTest:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,toneMapped:false});
+    const mesh=new THREE.Mesh(geometry,material);mesh.frustumCulled=false;mesh.visible=false;
+    return {mesh,update(range,angle,color,strength){
+      const radius=range*Math.tan(THREE.MathUtils.degToRad(angle/2));
+      mesh.scale.set(radius,range,radius);mesh.visible=range>0&&strength>0;material.color.set(color);material.opacity=Math.min(1,strength);
+    },dispose(){geometry.dispose();material.dispose();}};
   }
 
   function mirrorBall(THREE) {

@@ -1,6 +1,6 @@
 const test=require("node:test"),assert=require("node:assert/strict"),l=require("../engine/tokie-lights.js");
-test("all six types expose valid common properties",()=>{
- assert.equal(Object.keys(l.types).length,6);
+test("all seven types expose valid common properties",()=>{
+ assert.equal(Object.keys(l.types).length,7);
  for(const type of Object.keys(l.types)){
   const item=l.create(type,{color:"#FF0088",intensity:250,enabled:false});
   assert.equal(item.props.color,"#ff0088");
@@ -49,7 +49,7 @@ function fakeCanvas(){
 test("all six light types produce bounded drawing commands",()=>{
  for(const type of Object.keys(l.types)){
   const ctx=fakeCanvas();render.draw(ctx,[{item:l.create(type),time:1}],960,540,1920);
-  assert.ok(ctx.calls.some(x=>Array.isArray(x)&&x[0]==="fillRect"),type);
+  assert.equal(ctx.calls.some(x=>Array.isArray(x)&&x[0]==="fillRect"),type!=="fog",type);
   assert.equal(ctx.calls.filter(x=>x==="save").length,ctx.calls.filter(x=>x==="restore").length);
   assert.equal(ctx.calls.some(x=>Array.isArray(x)&&x.some(v=>typeof v==="number"&&!Number.isFinite(v))),false);
  }
@@ -109,8 +109,8 @@ test("renderer connected to preview and browser export",()=>{
  assert.ok(h.includes("c.material?.receiveLight===false?[]:objectLightRows.filter"));
  assert.ok(h.includes("if(p.emitterVisible&&p.emitterStrength>0){"));
  assert.ok(h.includes('if(row.item.lightType!=="spot"||spotFacingCamera)drawEmitterStarburst'));
- assert.ok(h.includes('if(row.item.lightType==="spot"&&p.range>0&&spotFacingCamera)'));
- assert.ok(require("node:fs").readFileSync(require("node:path").join(__dirname,"../engine/renderer/lighting.js"),"utf8").includes("const t = ring / rings, alpha"));
+ assert.ok(h.includes('if(row.item.lightType==="spot"&&range>0&&fog>0)'));
+ assert.ok(require("node:fs").readFileSync(require("node:path").join(__dirname,"../engine/renderer/lighting.js"),"utf8").includes("alpha=weight*Math.pow(1-t,1.7)"));
  assert.ok(h.includes("drawLights(active);"));assert.ok(!h.includes("lightPreviewPlane"));
  assert.ok(fs.readFileSync(path.join(__dirname,"../scripts/render_browser.py"),"utf8").includes('c.pop("light",None)'));
 });
@@ -166,7 +166,7 @@ test("object lighting supports explicit IDs, depth falloff, cone and RGB accumul
 });
 test("individual filters are applied before existing scope composition and reset on project switch",()=>{
  const h=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
- for(const marker of ['drawLights(active);drawAudio(active);','applyObjectLight(el,c,groupLook)','feComponentTransfer','prepareObjectLights(lights,active)','resetObjectLights();','timelineMarkers.length=0;layerSettings.clear();'])assert.ok(h.includes(marker),marker);
+ for(const marker of ['drawLights(active);drawAudio(active);','applyObjectLight(el,c,groupLook)','feComponentTransfer','prepareObjectLights(lights.filter(v=>v.item.lightType!=="fog").slice(0,16),active)','resetObjectLights();','timelineMarkers.length=0;layerSettings.clear();'])assert.ok(h.includes(marker),marker);
 });
 
 test("copy and preset light targets follow new item IDs without accidental external binding",()=>{
@@ -226,7 +226,7 @@ test("spatial exposure varies across a plane and respects lower layers",()=>{
 });
 
 test("mirror-ball projection follows rotation, depth, range and color mode",()=>{
- const item=l.create("mirrorBall",{x:0,y:0,z:500,range:600,dotCount:1,dotSize:12,falloff:2,spinSpeed:90,intensity:1000});
+ const item=l.create("mirrorBall",{x:0,y:0,z:500,range:600,autoRange:false,dotCount:1,dotSize:12,falloff:2,spinSpeed:90,intensity:1000});
  const p=item.props,depth=-500,rad=Math.sqrt(p.range*p.range-depth*depth)*Math.sqrt(.5);
  const phase=render.mirrorPhase(p,0),point={x:Math.cos(phase)*rad,y:Math.sin(phase)*rad,z:0};
  const row={item,time:0,layer:1};
@@ -264,7 +264,7 @@ test("lens flare controls are independent, bounded, and animatable",()=>{
 });
 
 test("scoped mirror ball replaces the neutral planar base only on its target",()=>{
- const row={item:l.create("mirrorBall",{x:0,y:0,z:0,range:100,dotCount:1,dotSize:5,spinSpeed:0,intensity:1000,color:"#ff0000"}),time:0,layer:2};
+ const row={item:l.create("mirrorBall",{x:0,y:0,z:0,range:100,autoRange:false,dotCount:1,dotSize:5,spinSpeed:0,intensity:1000,color:"#ff0000"}),time:0,layer:2};
  const off={x:0,y:0,z:0},phase=render.mirrorPhase(row.item.props,0),r=100*Math.sqrt(.5),on={x:r*Math.cos(phase),y:r*Math.sin(phase),z:0};
  assert.deepEqual(render.spatialExposure([row],1,off,0),[0,0,0]);
  assert.ok(render.spatialExposure([row],1,on,0)[0]>.5);
@@ -287,3 +287,6 @@ test("all active lower-layer lights disable neutral base, not same or upper laye
  for(const props of [{enabled:false},{intensity:0}])assert.equal(render.suppressesNeutralLight([{...row,item:l.create("point",props)}],0),false);
  const selected={...row,item:l.create("point",{targetMode:"selected",targetIds:"9"})};assert.equal(render.suppressesNeutralLight([selected],0),true);assert.deepEqual(render.spatialExposure([selected],1,point,0,true),[0,0,0]);
 });
+
+test("effective light reach follows sampled brightness without changing stored base range",()=>{for(const type of ["point","spot","area","mirrorBall"]){const low=l.create(type,{intensity:25,range:100}),high=l.create(type,{intensity:400,range:100});assert.equal(render.effectiveRange(low.props),50);assert.equal(render.effectiveRange(high.props),200);assert.equal(high.props.range,100);assert.equal(render.effectiveRange({...high.props,autoRange:false}),100);}const row={item:l.create("point",{x:0,y:0,z:0,range:100,intensity:400}),layer:2,time:0};assert.ok(render.atPoint(row,{x:150,y:0,z:0})[0]>0);assert.equal(render.modelLights([row],1,{x:150,y:0,z:0},0)[0].range,200);assert.deepEqual(render.atPoint({...row,item:l.create("point",{x:0,y:0,z:0,range:100,intensity:100})},{x:150,y:0,z:0}),[0,0,0]);});
+test("fog is not a light and does not suppress neutral illumination",()=>{const row={item:l.create("fog",{color:"#aabbcc",intensity:250}),layer:2,time:0};assert.equal(render.fogDensity([]),0);assert.ok(render.fogDensity([row])>0);assert.deepEqual(render.fogAppearance([row]).color,[170,187,204]);assert.equal(render.suppressesNeutralLight([row],0),false);assert.deepEqual(render.atPoint(row,{x:0,y:0,z:0}),[0,0,0]);assert.deepEqual(render.modelLights([row],1,{x:0,y:0,z:0},0),[]);});
