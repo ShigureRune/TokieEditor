@@ -699,6 +699,22 @@ function timelineRenderer({host,onChange,onError}){
       n.loaded.setExposure(row.exposure||[]);
      }
     }
+    // Project mirror-ball dots onto actual surfaces rather than treating a whole
+    // 3D object as a single ambient-light sample. Keep existing material hooks.
+    const mirrorRows=row.pbr?.receiveLight===false?[]:(row.exposure||[]).filter(e=>e.shape[0]===4);
+    if(!n.loaded.emitter&&(!n.imagePlane||row.pbr)){
+     if(mirrorRows.length||n.mirrorUpdates){
+      n.mirrorUpdates??=new Map();
+      n.loaded.model.traverse(mesh=>{
+       if(!mesh.isMesh||mesh.userData.captionDecoration)return;
+       for(const material of Array.isArray(mesh.material)?mesh.material:[mesh.material]){
+        if(!material||!(material.isMeshStandardMaterial||material.isMeshBasicMaterial||material.isMeshPhongMaterial||material.isMeshLambertMaterial))continue;
+        if(!n.mirrorUpdates.has(material)&&mirrorRows.length)n.mirrorUpdates.set(material,root.TokieRendererLighting.attachPlaneExposure(n.loaded.T,material,true));
+       }
+      });
+      for(const update of n.mirrorUpdates.values())update(mirrorRows);
+     }
+    }
     if(n.loaded.videoTexture)n.loaded.videoTexture.needsUpdate=true;
     if(n.loaded.canvasTexture&&n.sourceRevision!==row.sourceRevision){n.loaded.canvasTexture.needsUpdate=true;n.sourceRevision=row.sourceRevision;}
     const captionLighting=typeof n.loaded.setTimelineLighting==="function";
