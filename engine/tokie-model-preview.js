@@ -719,7 +719,7 @@ function timelineRenderer({host,onChange,onError}){
     if(n.loaded.videoTexture)n.loaded.videoTexture.needsUpdate=true;
     if(n.loaded.canvasTexture&&n.sourceRevision!==row.sourceRevision){n.loaded.canvasTexture.needsUpdate=true;n.sourceRevision=row.sourceRevision;}
     const captionLighting=typeof n.loaded.setTimelineLighting==="function";
-    if(captionLighting)n.loaded.setTimelineLighting(row.pbr?.receiveLight!==false&&(row.exposure||[]).some(e=>e.gain>0&&(e.shape[0]===1||e.shape[0]===2||e.shape[0]===0&&e.range>0)));
+    if(captionLighting)n.loaded.setTimelineLighting(row.pbr?.receiveLight===false||(row.exposure||[]).some(e=>e.gain>0));
     if(n.lightKey!==lightKey){
      root.TokieRendererLighting.clearLights(n.extraLights);
      const T=n.loaded.T;
