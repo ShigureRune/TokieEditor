@@ -9,11 +9,11 @@ export function mount(host,onClose){
  const camera=new T.PerspectiveCamera(45,1,.01,100000);camera.position.set(0,0,150);
  const renderer=new T.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(2,devicePixelRatio||1));stage.append(renderer.domElement);
  const orbit=new OrbitControls(camera,renderer.domElement);orbit.screenSpacePanning=true;
- const colors={solid:0xb9c5d8,wire:0x57bfff,edges:0xffca65,outline:0xe9eef7,paths:0xf5c851,frames:0x28e2e8,points:0xffffff,boundary:0x7dff9a,restored:0xd8a8ff,curveLow:0x5ce6ae,curveHigh:0xffa555,patch:0xff536f};
- const names={solid:'面',wire:'ワイヤー',edges:'形状エッジ',outline:'輪郭',paths:'中心線',frames:'断面',points:'制御点',boundary:'輪郭頂点',restored:'復元直線',curveLow:'緩い曲線',curveHigh:'急な曲線',patch:'接合パッチ'};
+ const colors={solid:0xb9c5d8,wire:0x57bfff,edges:0xffca65,outline:0xe9eef7,paths:0xf5c851,frames:0x28e2e8,points:0xffffff,boundary:0x7dff9a,restored:0xd8a8ff,curveLow:0x5ce6ae,curveHigh:0xffa555,patch:0xff536f,connections:0x7dff9a};
+ const names={solid:'面',wire:'ワイヤー',edges:'形状エッジ',outline:'輪郭',paths:'中心線',frames:'断面',points:'制御点',boundary:'輪郭頂点',restored:'復元直線',curveLow:'緩い曲線',curveHigh:'急な曲線',patch:'接合パッチ',connections:'対応点接続'};
  const checks=new Map(),layers=new Map();let loaded=null,report=null,currentKey=null,requestId=0,disposed=false,span=100,raf=0,last=0,frames=[],planeZ=0,outlineBox=null;
- const keys=new Set();
- for(const [id,name] of Object.entries(names)){const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.checked=id!=='solid'&&id!=='points'&&id!=='edges'&&id!=='boundary'&&id!=='restored'&&id!=='curveLow'&&id!=='curveHigh';label.style.color='#'+colors[id].toString(16).padStart(6,'0');label.append(input,document.createTextNode(name));$('legend').append(label);checks.set(id,input);input.onchange=visibility;}
+ const keys=new Set();let v6Defaults=false;
+ for(const [id,name] of Object.entries(names)){if(id==='connections'&&globalThis.TokieModelPreview.caption3DVersion()!=='v6')continue;const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.checked=id!=='connections'&&id!=='solid'&&id!=='points'&&id!=='edges'&&id!=='boundary'&&id!=='restored'&&id!=='curveLow'&&id!=='curveHigh';label.style.color='#'+colors[id].toString(16).padStart(6,'0');label.append(input,document.createTextNode(name));$('legend').append(label);checks.set(id,input);input.onchange=visibility;}
  function render(){if(!disposed)renderer.render(scene,camera);}
  function resize(){if(disposed)return;const b=stage.getBoundingClientRect();if(b.width<1||b.height<1)return;renderer.setSize(b.width,b.height,false);camera.aspect=b.width/b.height;camera.updateProjectionMatrix();render();}
  const observer=new ResizeObserver(resize);observer.observe(stage);orbit.addEventListener('change',render);
@@ -50,24 +50,32 @@ export function mount(host,onClose){
  async function update(row){if(disposed)return;const version=globalThis.TokieModelPreview.caption3DVersion();const key=row?JSON.stringify([version,row.id,row.captionKey,row.geometryKey]):null;if(key===currentKey)return;currentKey=key;const token=++requestId;if(!row){clear();info.textContent='再生位置に3D字幕を表示して選択してください。';render();return;}if(version==='v6'){
   clear();
   if(!globalThis.TokieCaption3DV6){info.textContent='V6エンジン読み込み失敗';render();return;}
-  const state=globalThis.TokieCaption3DV6.describe();
+  let next=null;
   try{
-   const c=document.createElement('canvas').getContext('2d');c.font=row.caption.font;c.textAlign='center';c.textBaseline='alphabetic';
-   const layout=globalThis.TokieModelPreview.captionPlaneLayout(c.measureText(row.caption.text),row.caption.size,row.caption.lineHeight,4,true);if(!layout)throw Error('字幕寸法が不正');
-   const start=performance.now(),doc=globalThis.TokieCaption3DV6.extractOutline(row.caption,layout);
-   if(disposed||token!==requestId)return;
-   const lines=[],pts=[],controls=[];planeZ=0;
+   const start=performance.now();
+   next=await globalThis.TokieCaption3DV6.load(row.caption,row.geometry,row.pbr,true);
+   if(disposed||token!==requestId){next?.dispose();return;}
+   if(!next)throw Error('V6 メッシュなし');
+   const doc=next.debugOutline,g=next.model.geometry,ud=g.userData;
+   // Use exactly the same geometry and layout as the timeline, but unlit diagnostic materials.
+   install(next,row,performance.now()-start);next=null;
+   const lines=[],pts=[],controls=[],connections=[],front=g.boundingBox.max.z,back=g.boundingBox.min.z;
    for(const region of doc.regions)for(const ring of [region.outer,...region.holes]){
-    poly(lines,ring.points,true);for(const q of ring.points)pts.push(q.x,q.y,0);
-    for(const q of ring.nativeControls||[])controls.push(q.x,q.y,0);
+    for(const z of [front,back]){
+     for(let i=0;i<ring.points.length;i++){
+      const q=ring.points[i],r=ring.points[(i+1)%ring.points.length];
+      line(lines,q,r,z);pts.push(q.x,q.y,z);
+     }
+    }
+    for(const q of ring.points)connections.push(q.x,q.y,back,q.x,q.y,front);
+    for(const q of ring.nativeControls||[])controls.push(q.x,q.y,front);
    }
-   overlay('outline',lines);overlay('boundary',pts,true);overlay('points',controls,true);
-   const b=doc.bounds;outlineBox=new T.Box3(new T.Vector3(b.minX,b.minY,0),new T.Vector3(b.maxX,b.maxY,0));
-   report={schema:'tokie-caption-debug/2',engineVersion:'v6',engineState:state,id:row.id,caption:row.caption,geometry:row.geometry,triangles:0,vertexEntries:0,outline:doc,regions:[],elapsedMs:Math.round(performance.now()-start)};
-   $('save').disabled=false;
-   info.textContent=row.caption.text+' | V6 | 0 三角形 / 0 メッシュ頂点 / 0 断面\n輪郭 '+doc.ringCount+' / 穴 '+doc.holeCount+' / 輪郭点 '+doc.pointCount+' / '+report.elapsedMs+'ms\n取得: '+doc.source+' / IoU '+(doc.validation.iou*100).toFixed(2)+'%'+(doc.fallbackReason?'\nCanvas取得理由: '+doc.fallbackReason:'')+'\n押し出し・面取り未実装。V5への退避なし。';
-   fit('front');visibility();
-  }catch(e){if(!disposed&&token===requestId){clear();info.textContent='V6 輪郭取得失敗: '+e.message;render();}}
+   overlay('outline',lines);overlay('boundary',pts,true);overlay('points',controls,true);overlay('connections',connections);
+   Object.assign(report,{engineState:globalThis.TokieCaption3DV6.describe(),outline:doc,v6:ud.v6});
+   info.textContent=row.caption.text+' | V6 | '+report.triangles+' 三角形 / '+report.vertexEntries+' メッシュ頂点 / '+report.elapsedMs+' ms\n表裏 '+ud.v6.capTriangles+' 三角形 / 側面 '+ud.v6.sideTriangles+' 三角形 / 四角形 '+ud.v6.wallQuads+'\n輪郭 '+doc.ringCount+' / 穴 '+doc.holeCount+' / IoU '+(doc.validation.iou*100).toFixed(2)+'% / '+doc.source+'\nベベルなし・V5への退避なし。対応線はZ方向のみ。';
+   if(!v6Defaults){checks.get('solid').checked=true;checks.get('wire').checked=false;checks.get('outline').checked=false;checks.get('edges').checked=true;v6Defaults=true;}
+   fit();visibility();
+  }catch(e){if(next&&next!==loaded)next.dispose();if(!disposed&&token===requestId){clear();currentKey=null;info.textContent='V6 デバッグ生成失敗: '+e.message;render();}}
   return;
  }
  info.textContent='デバッグ用メッシュを生成中…';let next=null;try{

@@ -155,3 +155,17 @@ test("V6 extrudes concave, nested and disconnected mask outlines without moving 
   assert.ok([...g.attributes.normal.array].every(Number.isFinite));
  }finally{g.dispose();}
 });
+
+test("V6 independent studio materials restore light response and unlit debug colors",async()=>{
+ const T=await three(),a=v6.createMaterials(T,{color:"#ffeeaa",metallic:80,opacity:70}),b=v6.createMaterials(T,{}),d=v6.createMaterials(T,{},true);
+ const env=a.materials[0].envMap;let disposed=0;env.addEventListener("dispose",()=>disposed++);
+ try{
+  assert.equal(a.materials.length,2);assert.ok(a.materials.every(m=>m.isMeshPhysicalMaterial&&m.envMap===env));
+  assert.equal(b.materials[0].envMap,env);assert.equal(a.materials[0].metalness,.8);assert.equal(a.materials[0].opacity,.7);
+  a.setTimelineLighting(true);assert.equal(a.materials[0].envMapIntensity,.35);
+  a.setTimelineLighting(false);assert.equal(a.materials[0].envMapIntensity,1.35);
+  a.update({color:"#ffffff",sideColor:"#778899",opacity:100,transmission:20});assert.equal(a.materials[1].color.getHexString(),"778899");assert.equal(a.materials[0].transmission,.2);assert.equal(a.materials[0].transparent,false);
+  assert.ok(d.materials.every(m=>m.isMeshBasicMaterial));d.update({color:"#000000"});assert.equal(d.materials[0].color.getHex(),0xffffff);
+  a.dispose();assert.equal(disposed,0);b.dispose();assert.equal(disposed,1);
+ }finally{a.dispose();b.dispose();d.dispose();}
+});

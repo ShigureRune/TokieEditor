@@ -119,6 +119,57 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
             finally:
                 chromium.close()
 
+
+    def test_v6_studio_lighting_and_debug_mesh(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1": self.fail("Playwright is required")
+            self.skipTest("optional V6 integration test")
+        prefix="http://tokie.test/TokieEditor/"
+        def route_static(route):
+            if not route.request.url.startswith(prefix): route.abort(); return
+            path=browser.local_static(unquote(route.request.url[len(prefix):].split("?",1)[0]))
+            if path is None: route.abort(); return
+            route.fulfill(path=str(path),headers={"Cache-Control":"no-store"})
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path)
+            executable=shutil.which("chromium") if not bundled.is_file() else None
+            try: chromium=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            except Exception as error:
+                if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1": raise
+                self.skipTest(str(error))
+            try:
+                page=chromium.new_page(viewport={"width":640,"height":480},service_workers="block")
+                page.context.route("**/*",route_static)
+                page.goto(prefix+"?caption3dv6=1",wait_until="load")
+                page.wait_for_function("typeof TokieCaption3DV6 !== 'undefined' && typeof TokieModelPreview !== 'undefined'")
+                result=page.evaluate("""async () => {
+                    await document.fonts.ready;
+                    const T=await import('three'),spec={text:'O',size:64,lineHeight:1,stroke:0,font:'700 64px sans-serif',anchor:[50,50]},geometry={extrusionDepth:16,bevelEnabled:false},pbr={color:'#ffffff',sideColor:'#aabbcc',opacity:100,roughness:75,metallic:0};
+                    const normal=await TokieModelPreview.loadCaption3D(spec,geometry,pbr), diagnostic=await TokieCaption3DV6.load(spec,geometry,pbr,true);
+                    const a=normal.model.geometry,b=diagnostic.model.geometry,same=a.index.array.every((v,i)=>v===b.index.array[i])&&a.attributes.position.array.every((v,i)=>v===b.attributes.position.array[i]);
+                    const renderer=new T.WebGLRenderer({alpha:true,antialias:false,preserveDrawingBuffer:true}),scene=new T.Scene(),camera=new T.OrthographicCamera(-64,64,64,-64,.1,1000);
+                    renderer.setSize(128,128,false);renderer.setClearColor(0,0);camera.position.z=100;scene.add(normal.model);renderer.render(scene,camera);
+                    const gl=renderer.getContext(),pixels=new Uint8Array(128*128*4);gl.readPixels(0,0,128,128,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+                    let lit=0;for(let i=0;i<pixels.length;i+=4)if(pixels[i+3]>127&&pixels[i]>35)lit++;
+                    renderer.dispose();normal.dispose();diagnostic.dispose();
+                    const host=document.createElement('div');host.style.cssText='display:block;width:500px;height:400px';document.body.append(host);
+                    const mod=await import('./engine/tokie-caption3d-debug-preview.mjs'),view=mod.mount(host,()=>{});
+                    try{
+                        await view.update({id:1,caption:spec,captionKey:'O',geometry,geometryKey:'16',pbr});
+                        const info=host.shadowRoot.getElementById('info').textContent;
+                        return {same,lit,info,save:!host.shadowRoot.getElementById('save').disabled};
+                    }finally{view.dispose();host.remove();}
+                }""")
+                self.assertTrue(result["same"],result)
+                self.assertGreater(result["lit"],100,result)
+                self.assertIn("V6 |",result["info"])
+                self.assertIn("四角形",result["info"])
+                self.assertTrue(result["save"],result)
+            finally:
+                chromium.close()
+
     def test_v2_side_view_extrusion_depth(self):
         try:
             from playwright.sync_api import sync_playwright
