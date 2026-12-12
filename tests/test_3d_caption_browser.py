@@ -148,7 +148,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                     await document.fonts.ready;
                     const T=await import('three'),spec={text:'O',size:64,lineHeight:1,stroke:0,font:'700 64px sans-serif',anchor:[50,50]},geometry={extrusionDepth:16,bevelEnabled:false},pbr={color:'#ffffff',sideColor:'#aabbcc',opacity:100,roughness:75,metallic:0};
                     const selected=TokieModelPreview.caption3DVersion(),normal=await TokieModelPreview.loadCaption3D(spec,geometry,pbr), diagnostic=await TokieCaption3DV6.load(spec,geometry,pbr,true);
-                    const a=normal.model.geometry,b=diagnostic.model.geometry,same=a.index.array.every((v,i)=>v===b.index.array[i])&&a.attributes.position.array.every((v,i)=>v===b.attributes.position.array[i]);
+                    const a=normal.model.geometry,b=diagnostic.model.geometry,collisionDefault=a.userData.v6.collisionCheck,same=a.index.array.every((v,i)=>v===b.index.array[i])&&a.attributes.position.array.every((v,i)=>v===b.attributes.position.array[i]);
                     const renderer=new T.WebGLRenderer({alpha:true,antialias:false,preserveDrawingBuffer:true}),scene=new T.Scene(),camera=new T.OrthographicCamera(-64,64,64,-64,.1,1000);
                     renderer.setSize(128,128,false);renderer.setClearColor(0,0);camera.position.z=100;scene.add(normal.model);renderer.render(scene,camera);
                     const gl=renderer.getContext(),pixels=new Uint8Array(128*128*4);gl.readPixels(0,0,128,128,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
@@ -160,7 +160,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                         await view.update({id:1,caption:spec,captionKey:'O',geometry,geometryKey:'16',pbr});
                         const info=host.shadowRoot.getElementById('info').textContent;
                         const save=!host.shadowRoot.getElementById('save').disabled;
-                        const bevelOpts={...geometry,bevelEnabled:true,bevelSize:1,bevelThickness:2};
+                        const bevelOpts={...geometry,bevelEnabled:true,bevelSize:1,bevelThickness:2,collisionCheck:true};
                         await view.update({id:1,caption:spec,captionKey:'O',geometry:bevelOpts,geometryKey:'bevel',pbr});
                         const bevelInfo=host.shadowRoot.getElementById('info').textContent;
                         const actual=[];
@@ -181,10 +181,13 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                         const checked=checkbox?.checked;checkbox?.click();
                         const centers=[...host.shadowRoot.querySelectorAll('#legend label')].find(l=>l.textContent==='領域中心')?.querySelector('input');
                         const centerChecked=centers?.checked;centers?.click();
-                        return {selected,same,lit,info,save,bevelInfo,actual,kanji,splitInfo,checked,toggled:checkbox?.checked===false,centerChecked,centerToggled:centers?.checked===false};
+                        return {selected,collisionDefault,same,lit,info,save,bevelInfo,actual,kanji,splitInfo,checked,toggled:checkbox?.checked===false,centerChecked,centerToggled:centers?.checked===false};
                     }finally{view.dispose();host.remove();}
                 }""", os.environ.get("TOKIE_REQUIRE_V6_KANJI_TEST")=="1")
                 self.assertEqual(result["selected"],"v6",result)
+                self.assertFalse(result["collisionDefault"],result)
+                self.assertIn("オフセット衝突判定 OFF",result["info"])
+                self.assertIn("オフセット衝突判定 ON",result["bevelInfo"])
                 self.assertTrue(result["same"],result)
                 self.assertGreater(result["lit"],100,result)
                 self.assertIn("V6 |",result["info"])

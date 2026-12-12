@@ -292,3 +292,20 @@ test("V6 adaptively cleans a subpixel protrusion without moving the original sho
   assert.ok([...edges.values()].every(n=>n===2));
  }finally{g.dispose();}
 });
+
+test("V6 offset collision gate can be bypassed independently of winding and area checks",()=>{
+ const ring=rectangle(0,0,4,3);
+ assert.throws(()=>v6.clippedCap([ring],2.5),/offset collision/);
+ const [cap]=v6.clippedCap([ring],2.5,false);
+ assert.equal(cap.length,4);
+ assert.deepEqual(cap[0],{x:2.5,y:2.5});
+ assert.throws(()=>v6.clippedCap([ring],1.5,false),/collapsed ring/);
+ assert.equal(v6.collisionOptions({},"").collisionCheck,false);
+ assert.equal(v6.collisionOptions({},"?caption3dv6collision=1").collisionCheck,true);
+ assert.equal(v6.collisionOptions({collisionCheck:true},"").collisionCheck,true);
+});
+test("V6 collision experiment preserves flat mesh and exposes the selected mode",async()=>{
+ const T=await three(),doc=v6.makeOutline([rectangle(0,0,20,20)]);
+ const g=v6.flatGeometry(T,doc,16,{bevelEnabled:true,bevelSize:2,bevelThickness:2,collisionCheck:false});
+ try{assert.equal(g.userData.v6.collisionCheck,false);assert.equal(g.userData.v6.regions[0].clip.width,2);}finally{g.dispose();}
+});

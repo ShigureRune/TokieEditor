@@ -410,10 +410,12 @@ function sweptSafe(rings,cap){
  }
  return true;
 }
-function clippedCap(rings,width){
+function clippedCap(rings,width,collisionCheck=true){
  const cap=insetRings(rings,width);
  if(cap.some((r,i)=>Math.sign(area(r))!==Math.sign(area(rings[i]))||Math.abs(area(r))<1e-8))throw Error("collapsed ring");
- if(!nonIntersecting(cap)||!sweptSafe(rings,cap))throw Error("offset collision");
+ // Experimental bypass of the offset collision gate only. Keep winding,
+ // cap triangulation and the band containment/mesh validity checks.
+ if(collisionCheck&&(!nonIntersecting(cap)||!sweptSafe(rings,cap)))throw Error("offset collision");
  // A valid inward sweep cannot change containment. Check final holes too.
  if(cap.slice(1).some(h=>!contains(cap[0],h[0])))throw Error("escaped hole");
  const filled=r=>r.reduce((n,p)=>n+area(p),0);
@@ -493,11 +495,11 @@ function simplifyCapRing(r,tolerance,stableSeam=false){
 // perfectly valid. Instead of forcing one-to-one edge correspondence,
 // triangulate only the disjoint 2D bands between the exact shoulder
 // outlines and the new cap. Their projected interiors never overlap.
-function clippedBandCandidate(T,rings,width,tolerance,stableSeam){
+function clippedBandCandidate(T,rings,width,tolerance,stableSeam,collisionCheck){
  const simple=rings.map(r=>simplifyCapRing(r,tolerance,stableSeam));
  if(simple.every((r,i)=>r.length===rings[i].length))throw Error("no fine cap vertices to simplify");
  if(!nonIntersecting(simple))throw Error("simplified contour intersection");
- const cap=clippedCap(simple,width);
+ const cap=clippedCap(simple,width,collisionCheck);
  if(!nonIntersecting([...rings,...cap]))throw Error("clipped band boundary intersection");
  // Original outer contains inset outer; expanded holes contain only their
  // own original hole. Reject contacts, engulfed holes and cross-band nesting.
@@ -519,22 +521,22 @@ function clippedBandCandidate(T,rings,width,tolerance,stableSeam){
 // can remove tiny protrusions whose collapse otherwise forces the entire
 // component to a nearly invisible bevel. The exact shoulder, topology
 // and all band boundary checks remain unchanged.
-function clippedBands(T,rings,width){
+function clippedBands(T,rings,width,collisionCheck){
  const candidates=[[Math.min(.45,width*.45),false],[Math.min(.75,width*.65),true],[Math.min(1.25,width*.8),true]];
  const tried=new Set(),errors=[];
  for(const [tolerance,seam] of candidates){
   const key=tolerance+":"+seam;if(tried.has(key))continue;tried.add(key);
-  try{return clippedBandCandidate(T,rings,width,tolerance,seam);}
+  try{return clippedBandCandidate(T,rings,width,tolerance,seam,collisionCheck);}
   catch(e){errors.push(tolerance.toFixed(3)+": "+String(e.message||e));}
  }
  throw Error("cap cleanup failed ("+errors.join("; ")+")");
 }
 function bevelSettings(options={}){
  const width=Number(options.bevelSize??0),thickness=Number(options.bevelThickness??0);
- return {width:options.bevelEnabled&&Number.isFinite(width)&&width>0?width:0,thickness:Number.isFinite(thickness)&&thickness>0?thickness:0};
+ return {width:options.bevelEnabled&&Number.isFinite(width)&&width>0?width:0,thickness:Number.isFinite(thickness)&&thickness>0?thickness:0,collisionCheck:options.collisionCheck!==false};
 }
 function beveledPart(T,part,depth,settings){
- const {width:requested,thickness}=settings;
+ const {width:requested,thickness,collisionCheck}=settings;
  if(!requested||!thickness)return packFlatRegions(T,part,depth);
  const region=part.regions[0],rings=[region.outer,...region.holes].map(r=>r.points.map(p=>({x:Math.fround(p.x),y:Math.fround(p.y)})));
  const z=Math.fround(depth/2);let reason="inset unavailable";
@@ -544,8 +546,8 @@ function beveledPart(T,part,depth,settings){
   for(let attempt=0,width=requested;attempt<18&&width>=.005;attempt++,width*=.7){
    try{
     let cap,data,bands=null,cleanup=null;
-    try{cap=clippedCap(rings,width);data=capFaces(T,cap);}
-    catch(directError){try{cleanup=clippedBands(T,rings,width);({cap,data,bands}=cleanup);}catch(cleanupError){throw Error('direct: '+String(directError.message||directError)+'; '+String(cleanupError.message||cleanupError));}}
+    try{cap=clippedCap(rings,width,collisionCheck);data=capFaces(T,cap);}
+    catch(directError){try{cleanup=clippedBands(T,rings,width,collisionCheck);({cap,data,bands}=cleanup);}catch(cleanupError){throw Error('direct: '+String(directError.message||directError)+'; '+String(cleanupError.message||cleanupError));}}
     const shoulder=Math.fround(z-Math.min(depth*.49,thickness*width/requested));
     if(!(shoulder>0&&shoulder<z))throw Error("unrepresentable bevel depth");
     const positions=[],normals=[],uv=[],faces=[],sides=[],bevels=[],box=part.bounds,w=Math.max(1e-9,box.maxX-box.minX),h=Math.max(1e-9,box.maxY-box.minY);
@@ -598,7 +600,7 @@ function flatGeometry(T,doc,depth,options={}){
   const ranges=[];let vertex=0,cap=0,side=capCount,bevel=capCount+sideCount;
   if(meshes.length===1){
    const g=meshes[0],p=parts[0];
-   g.userData.v6.captionCenter=p.captionCenter;g.userData.v6.regions=[{id:p.regionId,bounds:p.regionBounds,center:p.center,centerOffset:p.centerOffset,pointCount:p.pointCount,holeCount:p.holeCount,vertexStart:0,vertexCount:count,capStart:0,capCount,sideStart:capCount,sideCount,bevelStart:capCount+sideCount,bevelCount,clip:g.userData.v6.clip}];
+   g.userData.v6.collisionCheck=settings.collisionCheck;g.userData.v6.captionCenter=p.captionCenter;g.userData.v6.regions=[{id:p.regionId,bounds:p.regionBounds,center:p.center,centerOffset:p.centerOffset,pointCount:p.pointCount,holeCount:p.holeCount,vertexStart:0,vertexCount:count,capStart:0,capCount,sideStart:capCount,sideCount,bevelStart:capCount+sideCount,bevelCount,clip:g.userData.v6.clip}];
    meshes.length=0;return g;
   }
   const position=new Float32Array(count*3),normal=new Float32Array(count*3),uv=new Float32Array(count*2),indices=new Uint32Array(capCount+sideCount+bevelCount);
@@ -615,7 +617,7 @@ function flatGeometry(T,doc,depth,options={}){
   merged.setAttribute("position",new T.BufferAttribute(position,3));merged.setAttribute("normal",new T.BufferAttribute(normal,3));merged.setAttribute("uv",new T.BufferAttribute(uv,2));merged.setIndex(new T.BufferAttribute(indices,1));
   merged.addGroup(0,capCount,0);merged.addGroup(capCount,sideCount,1);if(bevelCount)merged.addGroup(capCount+sideCount,bevelCount,2);merged.computeBoundingBox();merged.computeBoundingSphere();
   const points=parts.reduce((n,p)=>n+p.pointCount,0);
-  merged.userData={outlineSource:doc.source,outlineIoU:doc.validation?.iou,outlineSummary:{pointCount:points,holeCount:doc.holeCount,ringCount:doc.ringCount},bevelRegions:settings.width&&settings.thickness?ranges.map(r=>({width:r.clip?.width||0,depth:r.clip?.depth||0,removed:r.clip?.removed||0,reason:r.clip?.reason})):[],v6:{stage:bevelCount?"inset-bevel":"flat-extrusion",depth,wallQuads:points,capTriangles:capCount/3,sideTriangles:sideCount/3,bevelTriangles:bevelCount/3,bevelApplied:bevelCount>0,captionCenter:parts[0].captionCenter,regions:ranges}};
+  merged.userData={outlineSource:doc.source,outlineIoU:doc.validation?.iou,outlineSummary:{pointCount:points,holeCount:doc.holeCount,ringCount:doc.ringCount},bevelRegions:settings.width&&settings.thickness?ranges.map(r=>({width:r.clip?.width||0,depth:r.clip?.depth||0,removed:r.clip?.removed||0,reason:r.clip?.reason})):[],v6:{stage:bevelCount?"inset-bevel":"flat-extrusion",depth,wallQuads:points,capTriangles:capCount/3,sideTriangles:sideCount/3,bevelTriangles:bevelCount/3,bevelApplied:bevelCount>0,collisionCheck:settings.collisionCheck,captionCenter:parts[0].captionCenter,regions:ranges}};
   return merged;
  }catch(e){merged?.dispose();throw e;}finally{for(const g of meshes)g.dispose();}
 }
@@ -677,18 +679,25 @@ function createMaterials(T,settings={},debug=false){
 }
 const status=Object.freeze({version:"v6",schema:"tokie-caption3d-v6/1",implemented:true,outlineImplemented:true,stage:"inset-bevel",bevelImplemented:true,message:"V6: 2D内側オフセットによる1分割ベベル。輪郭を保護するため幅を制限する場合があります。"});
 function describe(){return status;}
+// The interactive/Chromium V6 experiment skips the offset collision
+// gate by default. Explicit ?caption3dv6collision=1 restores the
+// previous behavior. Low-level geometry callers retain checked defaults.
+function collisionOptions(options={},search=root.location?.search||""){
+ return {...options,collisionCheck:options.collisionCheck??(new URLSearchParams(search).get("caption3dv6collision")==="1")};
+}
 async function load(spec,options={},pbr={},debug=false){
  if(!spec||typeof spec.text!=="string"||!spec.text.trim())return null;
  const doc=extractOutline(spec,captionLayout(spec)),T=await import("three");
+ options=collisionOptions(options);
  let depth=Number(options.extrusionDepth??16),key=JSON.stringify(bevelSettings(options)),geometry=flatGeometry(T,doc,depth,options);
  let surface;try{surface=createMaterials(T,pbr,debug);}catch(e){geometry.dispose();throw e;}
  const model=new T.Mesh(geometry,surface.materials);model.frustumCulled=false;
  let disposed=false;
  return {T,model,projectSized3D:true,outlineSource:doc.source,contourCount:doc.ringCount,holeCount:doc.holeCount,debugOutline:debug?doc:undefined,updatePBR:surface.update,setTimelineLighting:surface.setTimelineLighting,updateTime(){},
-  updateGeometry(next={}){if(disposed)return;const d=Number(next.extrusionDepth??depth),k=JSON.stringify(bevelSettings(next));if(d===depth&&k===key)return;const replacement=flatGeometry(T,doc,d,next),old=geometry;geometry=replacement;model.geometry=replacement;depth=d;key=k;old.dispose();},
+  updateGeometry(next={}){if(disposed)return;next=collisionOptions({...options,...next});const d=Number(next.extrusionDepth??depth),k=JSON.stringify(bevelSettings(next));if(d===depth&&k===key)return;const replacement=flatGeometry(T,doc,d,next),old=geometry;geometry=replacement;model.geometry=replacement;depth=d;key=k;options=next;old.dispose();},
   dispose(){if(disposed)return;disposed=true;geometry.dispose();surface.dispose();}
  };
 }
-const api=Object.freeze({version:"v6",describe,load,registerFont,unregisterFont,parseTrueType,flattenQuadraticRing,nativeOutline,traceMask,makeOutline,compareMask,maskOutline,nonIntersecting,topologyMatches,extractOutline,splitRegions,transformRegionPoint,clippedCap,flatGeometry,createMaterials});
+const api=Object.freeze({version:"v6",describe,load,registerFont,unregisterFont,parseTrueType,flattenQuadraticRing,nativeOutline,traceMask,makeOutline,compareMask,maskOutline,nonIntersecting,topologyMatches,extractOutline,splitRegions,transformRegionPoint,clippedCap,collisionOptions,flatGeometry,createMaterials});
 if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCaption3DV6=api;
 })(globalThis);
