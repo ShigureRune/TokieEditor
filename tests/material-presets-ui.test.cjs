@@ -72,3 +72,13 @@ test("bevel geometry depth remains editable in the normal inspector in both mate
   assert.equal(draft.bevelThickness,3.5);assert.equal(draft.bevelOpticalThickness,70);
  }
 });
+
+test("all built-in material presets including ice remain in the inspector",()=>{
+ const {select}=harness();
+ for(const [key,label] of Object.entries(materials.names)){
+  assert.ok(select.options.some(o=>o.value===key&&o.textContent===label),key);
+  assert.deepEqual(materials.normalize(materials.preset(key)),materials.preset(key));
+ }
+ assert.equal(materials.names.ice,"氷");assert.equal(materials.preset("ice").textureStyle,"facets");
+ assert.equal(materials.preset("ice").transmission,62);
+});
