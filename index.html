@@ -805,6 +805,7 @@ function lightControls(item){
   ["位置",["x","y","z"]],["向き",["rotationX","rotationY","rotationZ"]],
   ["照射範囲",["range","falloff","angle","softness","width","height"]],
   ["発光点",["emitterVisible","emitterSize","emitterStrength"]],
+  ["レンズフレア",["flareStrength","flareLength","haloSize","haloStrength"]],
   ["影",["shadows","shadowStrength","shadowSoftness","shadowDistance"]],
   ["ミラーボール",["dotCount","dotSize","spinSpeed","colorMode","colorSpeed"]]
  ];
@@ -1829,6 +1830,7 @@ function spotFacesCamera(p,rig){
  return TokieLightRender.facesCamera(origin,target,p.angle,rig.projection==="perspective");
 }
 function drawEmitterStarburst(ctx,x,y,r,color,opacity){
+ if(!(r>0&&opacity>0))return;
  const rays=[[Math.PI/4,1,.0028],[-Math.PI/4,1,.0028],[0,.58,.0015],[Math.PI/2,.58,.0015],
   [Math.PI/8,.38,.0011],[-Math.PI/8,.38,.0011],[3*Math.PI/8,.38,.0011],[-3*Math.PI/8,.38,.0011]];
  ctx.save();ctx.translate(x,y);ctx.globalCompositeOperation="lighter";ctx.globalAlpha=opacity;
@@ -1857,13 +1859,15 @@ function drawLightEmitters(rows,drawn){
    TokieLightRender.drawMirrorBall(ctx,x,y,r*2,p,row.time,Math.min(1,a*p.emitterStrength/100*2.2),rig.rotationY||0);continue;
   }
   if(p.emitterVisible&&p.emitterStrength>0){
-   const haloRadius=Math.max(r*6,p.emitterSize*3*projected.scale*ratio),halo=ctx.createRadialGradient(x,y,0,x,y,haloRadius);
-   halo.addColorStop(0,p.color+"cc");halo.addColorStop(.12,p.color+"88");halo.addColorStop(1,p.color+"00");
-   ctx.globalAlpha=Math.min(1,a*p.emitterStrength/100*1.8);ctx.fillStyle=halo;ctx.fillRect(x-haloRadius,y-haloRadius,2*haloRadius,2*haloRadius);
+   if(p.haloSize>0&&p.haloStrength>0){
+    const haloRadius=Math.max(.01,p.emitterSize*3*projected.scale*ratio*p.haloSize/100),halo=ctx.createRadialGradient(x,y,0,x,y,haloRadius);
+    halo.addColorStop(0,p.color+"cc");halo.addColorStop(.12,p.color+"88");halo.addColorStop(1,p.color+"00");
+    ctx.globalAlpha=Math.min(1,a*p.emitterStrength/100*1.8)*p.haloStrength/100;ctx.fillStyle=halo;ctx.fillRect(x-haloRadius,y-haloRadius,2*haloRadius,2*haloRadius);
+   }
    const coreRadius=Math.max(1,r*.7),core=ctx.createRadialGradient(x,y,0,x,y,coreRadius);
    core.addColorStop(0,"#ffffff");core.addColorStop(.22,"#ffffff");core.addColorStop(1,p.color+"00");
    ctx.globalAlpha=Math.min(1,a*p.emitterStrength/100*2.2);ctx.fillStyle=core;ctx.fillRect(x-coreRadius,y-coreRadius,2*coreRadius,2*coreRadius);
-   if(row.item.lightType!=="spot"||spotFacingCamera)drawEmitterStarburst(ctx,x,y,Math.max(r*17,p.emitterSize*10*projected.scale*ratio),p.color,Math.min(1,a*p.emitterStrength/100*1.1));
+   if(row.item.lightType!=="spot"||spotFacingCamera)drawEmitterStarburst(ctx,x,y,p.emitterSize*3.25*projected.scale*ratio*p.flareLength/100,p.color,Math.min(1,a*p.emitterStrength/100*1.1)*p.flareStrength/100);
   }
   if(row.item.lightType==="spot"&&p.range>0&&spotFacingCamera){
    const d=TokieLightRender.direction3(p),end=TokieCamera.itemViewPoint({x:p.x+d[0]*p.range,y:p.y+d[1]*p.range,z:p.z+d[2]*p.range},rig),tip=TokieLightRender.emitterProjection(end,rig,projectWidth,projectHeight);
@@ -2111,7 +2115,7 @@ function drawModels(active,order){
   for(const row of objectLightRows.filter(row=>lightHasEmitter(row)||row.item.lightType==="spot")){
    const p=row.item.props,camera=TokieCamera.itemFor(clips,row.layer,position,l=>readLayerSettings(l).hidden),rig=camera?cameraRenderSettings(camera):TokieCamera.defaultItem();
    const pose=TokieCamera.legacyPoseToWorld({x:p.x,y:p.y,z:p.z,rx:p.rotationX||0,ry:p.rotationY||0,rz:p.rotationZ||0,scale:1});
-   const emitter={visible:lightHasEmitter(row),color:p.color,size:p.emitterSize,opacity:TokieLightRender.strength(p.intensity)*p.emitterStrength/100,mirrorBall:row.item.lightType==="mirrorBall",spin:-row.time*(p.spinSpeed||0)*Math.PI/180,beam:row.item.lightType==="spot"?{range:p.range,angle:p.angle,opacity:TokieLightRender.strength(p.intensity),cameraFacing:spotFacesCamera(p,rig)}:null};
+   const emitter={visible:lightHasEmitter(row),color:p.color,size:p.emitterSize,opacity:TokieLightRender.strength(p.intensity)*p.emitterStrength/100,flareStrength:p.flareStrength,flareLength:p.flareLength,haloSize:p.haloSize,haloStrength:p.haloStrength,mirrorBall:row.item.lightType==="mirrorBall",spin:-row.time*(p.spinSpeed||0)*Math.PI/180,beam:row.item.lightType==="spot"?{range:p.range,angle:p.angle,opacity:TokieLightRender.strength(p.intensity),cameraFacing:spotFacesCamera(p,rig)}:null};
    rows.push({id:row.id,kind:"emitter",pose,rig,emitter,opacity:1,order:1000});
   }
  }
