@@ -15,6 +15,7 @@ from render_jobs import JobManager, MAX_DOC, MAX_FILE
 from voicevox_manager import VoicevoxManager
 from update_manager import UpdateManager
 from build_info import APP_VERSION
+from desktop_window import default_desktop, run_desktop, report_start_error, profile_path
 from pathlib import Path
 from urllib.parse import urlsplit, unquote
 
@@ -62,7 +63,7 @@ def static_file(raw, asset_root=ROOT):
             return p
     return None
 
-def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, render_options=None, open_browser=True):
+def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, render_options=None, open_browser=True, desktop=False):
     jobs=JobManager(render_options) if render_options is not None else None
     voicevox_manager = VoicevoxManager()
     updates = UpdateManager(ROOT)
@@ -255,10 +256,13 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
     server = ThreadingHTTPServer((HOST, PORT), Handler)
     url = ORIGIN + "/"
     print(url, flush=True)
-    if open_browser:
-        webbrowser.open_new_tab(url)
     try:
-        server.serve_forever()
+        if desktop:
+            run_desktop(server, url)
+        else:
+            if open_browser:
+                webbrowser.open_new_tab(url)
+            server.serve_forever()
     except KeyboardInterrupt:
         pass
     finally:
@@ -267,6 +271,15 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
         voicevox_manager.close()
 
 if __name__ == "__main__":
+    # PyInstaller windowed builds do not provide standard output streams.
+    if getattr(sys, "frozen", False) and sys.platform == "win32" and (sys.stdout is None or sys.stderr is None):
+        log_dir = profile_path().parent
+        log_dir.mkdir(parents=True, exist_ok=True)
+        log = (log_dir / "desktop.log").open("a", encoding="utf-8", buffering=1)
+        if sys.stdout is None:
+            sys.stdout = log
+        if sys.stderr is None:
+            sys.stderr = log
     parser = argparse.ArgumentParser()
     parser.add_argument("--aquestalk", type=Path)
     parser.add_argument("--reimu", default="れいむ")
@@ -275,7 +288,10 @@ if __name__ == "__main__":
     parser.add_argument("--f2", type=Path)
     parser.add_argument("--converter", type=Path)
     parser.add_argument("--dictionary", type=Path)
-    parser.add_argument("--no-browser", action="store_true", help="start the local server without opening a browser")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--no-browser", action="store_true", help="start the local server without opening a browser")
+    mode.add_argument("--browser", action="store_true", help="open in the default browser instead of the desktop window")
+    mode.add_argument("--desktop", action="store_true", help="open the Windows WebView2 desktop window")
     parser.add_argument("--render", action="store_true", help="enable local GUI render jobs")
     for key in ("font","bold-font","ag-psd","chromium"):parser.add_argument("--"+key,type=Path)
     args = parser.parse_args()
@@ -291,4 +307,12 @@ if __name__ == "__main__":
         parser.error("converter and dictionary must be supplied together")
     if args.converter and (not args.converter.is_file() or not args.dictionary.is_dir()):
         parser.error("converter or dictionary not found")
-    serve(exe, {"reimu": args.reimu, "marisa": args.marisa}, linux_voices, args.converter, args.dictionary, {k:getattr(args,k) for k in ("font","bold_font","ag_psd","chromium")} if args.render else None, not args.no_browser)
+    if args.desktop and sys.platform != "win32":
+        parser.error("--desktop is currently Windows-only")
+    desktop = args.desktop or (default_desktop(getattr(sys, "frozen", False), sys.platform) and not (args.no_browser or args.browser))
+    try:
+        serve(exe, {"reimu": args.reimu, "marisa": args.marisa}, linux_voices, args.converter, args.dictionary, {k:getattr(args,k) for k in ("font","bold_font","ag_psd","chromium")} if args.render else None, not args.no_browser and not desktop, desktop=desktop)
+    except Exception as exc:
+        if desktop:
+            report_start_error(exc)
+        raise
