@@ -18,8 +18,9 @@ function checkProject(clips,{audio=false}={}){
  for(const c of clips){
   if(c.props.visible===false)continue;
   if(c.kind==="audio"){if(audio&&!c.props.muted&&(c.groupPath?.length||Object.keys(c.workspaceEffects||{}).length))throw Error("新方式のグループ音声・音声エフェクトは未対応です。旧方式を選択してください。");continue;}
-  if(!["image","video","text"].includes(c.kind)||c.portrait||c.material||c.groupPath?.length||Object.keys(c.workspaceEffects||{}).length||["z","rotationX","rotationY"].some(k=>c.props[k]||c.workspaceAnimation?.[k]||c.ymAnim?.[k]))throw Error("新方式未対応の素材・効果: "+(c.text||c.id)+"。旧方式を選択してください。");
-  if(c.kind==="text"&&(c.props.wrap||c.props.underline||c.props.strike||c.props.letterSpacing||c.props.basePoint!=="CenterCenter"||c.props.align!=="center"||String(c.text).includes("\n")||String(c.text).includes("\r")||String(c.text).includes("\t")))throw Error("新方式は中央揃え・単行の平面字幕のみ対応しています。旧方式を選択してください。");
+  if(!["image","video","text","particle"].includes(c.kind)||c.portrait||(c.material&&!(c.kind==="text"&&c.material.text3D))||c.groupPath?.length||Object.keys(c.workspaceEffects||{}).length||(!(c.kind==="text"&&c.material?.text3D)&&c.kind!=="particle"&&["z","rotationX","rotationY"].some(k=>c.props[k]||c.workspaceAnimation?.[k]||c.ymAnim?.[k])))throw Error("新方式未対応の素材・効果: "+(c.text||c.id)+"。旧方式を選択してください。");
+  if(c.kind==="particle"&&(!c.particle||c.particle.type==="dissolveBurn"&&c.particle.applyBelow===1||c.workspaceAnimation?.["particle.applyBelow"]||c.particle.type!=="minecraftBillboard"&&["z","rotationX","rotationY"].some(k=>c.props[k]||c.workspaceAnimation?.[k])))throw Error("下位レイヤー合成・立体変形付きの粒子は未対応です。");
+  if(c.kind==="text"&&(c.props.wrap||c.props.underline||c.props.strike||c.props.letterSpacing||c.props.basePoint!=="CenterCenter"||c.props.align!=="center"||String(c.text).includes("\n")||String(c.text).includes("\r")||String(c.text).includes("\t")))throw Error("新方式は中央揃え・単行字幕のみ対応しています。旧方式を選択してください。");
   if(audio&&c.kind==="video"&&!c.props.muted)throw Error("新方式の動画音声は未対応です。旧方式を選択してください。");
  }
 }
@@ -31,7 +32,7 @@ function waitMedia(el,event,signal,action){
   if(signal?.aborted){abort();return;}try{action?.();}catch(e){finish(e);}
  });
 }
-async function createRenderer({clips,width,height,signal,sample,font,document:doc=globalThis.document}){
+async function createRenderer({clips,width,height,signal,sample,font,special=null,document:doc=globalThis.document}){
  const media=new Map(),dispose=()=>{for(const el of media.values()){if(el.tagName==="VIDEO"){el.pause();el.removeAttribute("src");el.load();}else el.removeAttribute("src");}media.clear();};
  try{
   for(const c of clips){
@@ -43,6 +44,7 @@ async function createRenderer({clips,width,height,signal,sample,font,document:do
   await doc.fonts?.ready;
   async function draw(ctx,t){
    const active=activeAt(clips,t);
+   if(special){special.begin(active,t);if(active.some(c=>c.material?.text3D)&&!active.some(c=>c.kind==="particle"))active.sort((a,b)=>Math.max(-4000,Math.min(1000,sample(a,"z",t)||0))-Math.max(-4000,Math.min(1000,sample(b,"z",t)||0))||a.layer-b.layer||a.id-b.id);}
    await Promise.all(active.filter(c=>c.kind==="video").map(async c=>{
     const el=media.get(c.id),at=Math.max(0,Math.min(c.offset+t-c.start,Math.max(0,el.duration-.000001)));
     if(!Number.isFinite(at))throw Error("動画素材の長さが不正です。");
@@ -53,6 +55,7 @@ async function createRenderer({clips,width,height,signal,sample,font,document:do
    ctx.save();ctx.setTransform(1,0,0,1,0,0);ctx.globalAlpha=1;ctx.fillStyle="#000";ctx.fillRect(0,0,width,height);ctx.restore();
    for(const c of active){
     if(c.kind==="audio")continue;
+    if(c.kind==="particle"||c.material?.text3D){if(!special)throw Error("特殊描画エンジン未接続");await special.draw(ctx,c,t);continue;}
     const value=k=>sample(c,k,t),p=c.props;
     ctx.save();
     try{
@@ -68,6 +71,49 @@ async function createRenderer({clips,width,height,signal,sample,font,document:do
   }
   return {draw,dispose};
  }catch(e){dispose();throw e;}
+}
+// Use the existing Three.js caption and EnvironmentParticles engines, not a flat substitute.
+function createSpecialRenderer({width,height,signal,sample,font,captionRow,particleAt,document:doc=globalThis.document,model=globalThis.TokieModelPreview,particles=globalThis.EnvironmentParticles,projectBillboard}){
+ const nodes=new Map(),canvas=doc.createElement("canvas");canvas.width=width;canvas.height=height;
+ let counts=new Map();
+ function disposeNode(n){n.renderer.clear();n.host.replaceChildren();}
+ function begin(active,t){
+  const ids=new Set(active.filter(c=>c.material?.text3D).map(c=>c.id));
+  if(ids.size>4)throw Error("同時3D字幕は最大4個です。");
+  for(const [id,n] of nodes)if(!ids.has(id)){disposeNode(n);nodes.delete(id);}
+  let budget=2400;counts=new Map();
+  const rows=active.filter(c=>c.kind==="particle"&&c.particle.type!=="none").slice().reverse().slice(0,6);
+  for(const c of rows){const p=particleAt(c,t),cost=particles.cost(p.type),count=Math.min(p.count,Math.floor(budget/cost));budget-=count*cost;counts.set(c.id,{p,count});}
+ }
+ async function draw(ctx,c,t){
+  signal.throwIfAborted();
+  if(c.kind==="particle"){
+   const entry=counts.get(c.id);if(!entry)return;
+   const {p,count}=entry;
+   if(p.type==="dissolveBurn"&&p.applyBelow===1)throw Error("下位レイヤー合成粒子は未対応です。");
+   const local=canvas.getContext("2d");if(!local)throw Error("粒子描画面を作成できません。");
+   local.clearRect(0,0,width,height);
+   const at=Math.max(0,t-c.start)+(c.offset||0),v=k=>sample(c,k,t);
+   const billboard=p.type===particles.billboardType;
+   if(billboard)particles.drawBillboards(local,p,at,width,height,count,projectBillboard,{x:v("x"),y:v("y"),z:v("z"),scale:v("scale")/100});
+   else particles.draw(local,p,at,width,height,count);
+   ctx.save();try{ctx.globalAlpha=Math.max(0,Math.min(1,v("opacity")/100*fade(c,t)));if(billboard)ctx.drawImage(canvas,0,0);else{ctx.translate(width/2+v("x"),height/2+v("y"));ctx.rotate(v("rotation")*Math.PI/180);ctx.scale(v("scale")/100,v("scale")/100);ctx.drawImage(canvas,-width/2,-height/2);}}finally{ctx.restore();}
+   return;
+  }
+  if(!String(c.text).trim())return;
+  let n=nodes.get(c.id);
+  if(!n){const host=doc.createElement("div");n={host,error:null};n.renderer=model.timelineRenderer({host,onChange:()=>{},onError:(_id,e)=>{n.error=e;}});nodes.set(c.id,n);}
+  const row=captionRow(c,t);
+  if(!row)throw Error("3D字幕設定が不正です。");
+  n.renderer.draw([row],width,height,{motion:false});await n.renderer.settle();signal.throwIfAborted();
+  const rendered=n.renderer.draw([row],width,height,{motion:false});
+  if(n.error||!rendered.has(c.id))throw Error("3D字幕を立体描画できません: "+(n.error?.message||c.text));
+  const surfaces=[...n.host.querySelectorAll("canvas")].filter(el=>!el.hidden&&el.width>1&&el.height>1);
+  if(!surfaces.length)throw Error("3D字幕描画面がありません。");
+  for(const el of surfaces){ctx.save();try{ctx.globalAlpha=Math.max(0,Math.min(1,Number(el.style.opacity||1)));ctx.drawImage(el,0,0,width,height);}finally{ctx.restore();}}
+ }
+ function dispose(){for(const n of nodes.values())disposeNode(n);nodes.clear();canvas.width=canvas.height=0;}
+ return {begin,draw,dispose};
 }
 // Offline stereo mix; no audio playback or recording.
 const AUDIO_RATE=48000,MAX_AUDIO_SECONDS=120,MAX_PCM_BYTES=192*1024*1024;
@@ -139,6 +185,6 @@ async function encode({width,height,fps,start,end,format,quality,signal,draw,aud
  }catch(e){if(output.state!=="finalized"&&output.state!=="canceled")await output.cancel().catch(()=>{});signal.throwIfAborted();throw e;}
  finally{signal.removeEventListener("abort",cancel);canvas.width=0;canvas.height=0;}
 }
-return Object.freeze({supported,timeline,checkSize,fade,contain,activeAt,checkProject,createRenderer,audioSpan,mixAudio,encode,MAX_SECONDS,MAX_BYTES});
+return Object.freeze({supported,timeline,checkSize,fade,contain,activeAt,checkProject,createRenderer,createSpecialRenderer,audioSpan,mixAudio,encode,MAX_SECONDS,MAX_BYTES});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieFrameExport;
