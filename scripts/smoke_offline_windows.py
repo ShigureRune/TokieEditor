@@ -43,6 +43,7 @@ def main():
                     assert page.evaluate("""async base=>{const {loadPyodide}=await import(base+'pyodide.mjs');const py=await loadPyodide({indexURL:base});return py.runPython('import json; json.loads("[42]")[0]')}""",ORIGIN+"/engine/vendor/offline/pyodide/")==42
                     assert not blocked,blocked
                 finally:browser.close()
+            print("Packaged editor, local PSD library and Python runtime passed; testing frozen video renderer.",flush=True)
             doc={"schema":"tokie-project/1","name":"Offline smoke","width":160,"height":90,"fps":5,"layerCount":4,"position":0,"initialProjection":"orthographic","assets":[],"items":[{"id":1,"kind":"text","text":"字幕","name":"字幕","asset":None,"start":0,"length":0.4,"offset":0,"fadeIn":0,"fadeOut":0,"layer":0,"props":{"fontSize":32},"animation":{},"effects":{},"material":{"text3D":True,"bevelEnabled":True,"bevelSize":1,"bevelThickness":2}}]}
             project=d/"project.tkie";project.write_text(json.dumps(doc,ensure_ascii=False),encoding="utf-8")
             out=d/"smoke.mp4"

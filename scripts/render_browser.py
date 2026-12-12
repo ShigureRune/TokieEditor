@@ -14,7 +14,7 @@ from urllib.parse import urlsplit, unquote
 from render_project import load_project, plan, f
 from render_options import codec_options, range_options, frame_range, add_cli_options, validate_camera_fields
 
-ROOT=Path(sys._MEIPASS) if getattr(sys,"frozen",False) else Path(__file__).resolve().parent.parent
+ROOT=(Path(sys._MEIPASS) if getattr(sys,"frozen",False) else Path(__file__).resolve().parent.parent).resolve()
 ORIGIN="http://127.0.0.1:8765"
 PSD_URL="https://cdn.jsdelivr.net/npm/ag-psd@30.2.0/dist/bundle.js"
 LOCAL_PSD="/engine/vendor/offline/ag-psd/bundle.js"
@@ -62,8 +62,11 @@ def audio_project(doc, media, directory, fps):
 
 def local_static(path):
     rel=unquote(path).lstrip("/") or "index.html"
-    p=(ROOT/rel).resolve()
-    if not p.is_relative_to(ROOT) or not p.is_file():return None
+    # Windows one-file extraction may use an 8.3 temporary directory alias.
+    # Compare canonical paths on both sides of the containment check.
+    root=ROOT.resolve()
+    p=(root/rel).resolve()
+    if not p.is_relative_to(root) or not p.is_file():return None
     if rel in ("index.html","manifest.webmanifest","icon.svg","sw.js"):return p
     if rel.split("/")[0] in ("ui","engine","assets","presets") and p.suffix.lower() in (".js",".mjs",".css",".svg",".png",".json",".webp",".woff",".woff2"):
         return p
@@ -78,6 +81,9 @@ def capture(doc, paths, project, directory, ag_psd=None, executable=None, captio
     if ag_psd is None: ag_psd=local_static(LOCAL_PSD)
     if any(a["kind"]=="psd" for a in doc["assets"]) and (ag_psd is None or not ag_psd.is_file()):raise ValueError("PSD requires local ag-psd 30.2.0 bundle.js (--ag-psd)")
     out=directory/"browser.mkv"
+    if local_static("/index.html") is None:
+        raise RuntimeError(f"Bundled editor index.html is missing: {ROOT}")
+    route_errors=[]
     def route_request(route):
         url=route.request.url;parts=urlsplit(url)
         path=None
@@ -89,9 +95,19 @@ def capture(doc, paths, project, directory, ag_psd=None, executable=None, captio
             elif parts.path==LOCAL_PSD and ag_psd:path=ag_psd
             else:path=local_static(parts.path)
         if path is None or route.request.method!="GET":
+            if f"{parts.scheme}://{parts.netloc}"==ORIGIN and route.request.method=="GET":
+                route_errors.append(f"Missing local resource: {parts.path}")
             route.abort();return
         mime="application/javascript" if path.suffix in (".js",".mjs") else mimetypes.guess_type(path.name)[0] or "application/octet-stream"
-        route.fulfill(path=str(path),content_type=mime,headers={"Cache-Control":"no-store"})
+        try:
+            # Application assets are read by Python instead of the driver.
+            # Media can be large; retain path fulfillment for media files.
+            payload={"path":str(path)} if parts.path.startswith("/__render_media/") else {"body":path.read_bytes()}
+            route.fulfill(status=200,content_type=mime,headers={"Cache-Control":"no-store"},**payload)
+        except Exception as exc:
+            route_errors.append(f"{parts.path}: {exc}")
+            try:route.abort()
+            except Exception:pass
     with sync_playwright() as pw:
         bundled=Path(pw.chromium.executable_path)
         chromium_executable=executable or (shutil.which("chromium") if not bundled.is_file() else None)
@@ -101,8 +117,12 @@ def capture(doc, paths, project, directory, ag_psd=None, executable=None, captio
             context.route("**/*",route_request)
             page=context.new_page()
             page.set_default_timeout(30000)
-            page.goto(url,wait_until="load")
-            page.wait_for_function("typeof TokieOfflineFrames !== 'undefined'")
+            try:
+                page.goto(url,wait_until="load")
+                page.wait_for_function("typeof TokieOfflineFrames !== 'undefined'")
+            except Exception as exc:
+                detail="; ".join(route_errors[:10])
+                raise RuntimeError(f"Offline editor failed to load from {ROOT}: {detail or exc}") from exc
             page.evaluate("async ([doc,w,h])=>TokieOfflineFrames.init(doc,w,h)",[doc,w,h])
             node=page.locator("#tlPreview")
             box=node.bounding_box()
