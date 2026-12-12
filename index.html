@@ -318,7 +318,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 </section>
 </main>
 <script src="engine/timeline-keyframes.js?rev=0.40.1"></script>
-<script src="engine/visual-filters.js?rev=0.40.1"></script>
+<script src="engine/visual-filters.js?rev=0.40.1-chain"></script>
 <script src="engine/audio-engine.js?rev=0.40.1"></script>
 <script src="engine/speech-engine.js?rev=0.40.1"></script>
 <script src="engine/commentary.js?rev=0.40.1"></script>
@@ -632,10 +632,16 @@ function syncInspectorSlider(input){
  range.setAttribute("aria-label",(label.firstChild?.textContent||key||"数値")+" スライダー");
  if(reset)reset.disabled=input.disabled||!!(key&&c?.workspaceAnimation?.[key]);
  if(!valid)return;
- let upper=hi;
+ let lower=lo,upper=hi;
+ if(["x","y","z"].includes(key)){
+  const current=Number.isFinite(value)?value:0;
+  const base=key==="x"?projectWidth/2:key==="y"?projectHeight/2:500;
+  lower=Math.max(lo,Math.min(-base,Math.floor(current*1.25)));
+  upper=Math.min(hi,Math.max(base,Math.ceil(current*1.25)));
+ }
  if(["start","length","offset","fadeIn","fadeOut"].includes(key))upper=Math.min(hi,Math.max(lo+1,key==="fadeIn"||key==="fadeOut"?5:60,Math.ceil((Number.isFinite(value)?value:lo)*1.25)));
  if(key==="scale")upper=Math.min(hi,Math.max(200,Math.ceil((Number.isFinite(value)?value:lo)*1.25)));
- range.min=String(lo);range.max=String(Math.max(lo,upper));
+ range.min=String(lower);range.max=String(Math.max(lower,upper));
  range.step=input.step==="any"||!input.step?(hi-lo<=10?"0.1":"1"):input.step;
  range.value=String(Number.isFinite(value)?value:lo);
 }
@@ -658,6 +664,7 @@ function installInspectorSliders(root=ipForm){
    }
    inspectorSliders.set(input,{range,reset,label});
    if(inspectorPrecisionKeys.has(key)){
+    input.step="any";
     range.title+=" / Shift＋矢印で微調整";
     range.addEventListener("keydown",event=>{
      if(!event.shiftKey||event.altKey||event.ctrlKey||event.metaKey)return;
@@ -730,10 +737,56 @@ by("mcGlintApply").onclick=()=>editMinecraftGlint(false);by("mcGlintClear").oncl
 const filterPanel=document.createElement("div");filterPanel.className="ipGrid";filterPanel.id="visualFilterPanel";
 filterPanel.innerHTML='<label class="ipField ipWide">素材フィルター<select id="visualFilterType"></select></label><div id="visualFilterFields" class="ipWide ipGrid"></div><button id="visualFilterApply" type="button">適用</button><button id="visualFilterClear" type="button">選択フィルター解除</button><div id="visualFilterStatus" class="ipWide ipHint" role="status"></div>';
 effectGroup.insertBefore(filterPanel,by("attachedBurnControls"));
+const visualChainPanel=document.createElement("details");
+visualChainPanel.className="ipWide";
+visualChainPanel.innerHTML='<summary>順序付きフィルター・多重縁取り</summary><p>上から順に前段の結果へ適用。縁取りは繰り返し追加できます。</p><ol id="visualChainStages"></ol><button id="visualChainAdd" type="button">入力中のフィルターを末尾に追加</button>';
+filterPanel.append(visualChainPanel);
+function visualChainTarget(c){return visualFilterTarget(c)&&!ymDocument&&!c.material?.text3D;}
+function saveVisualChain(c,stages){
+ if(!visualChainTarget(c)||layerClipLocked(c)||groupSelection.size!==1)return;
+ if(!applyCodeText(JSON.stringify([{match:{id:c.id},set:{effects:{visualChain:stages.length?stages:null}}}]),false)){
+  by("visualFilterStatus").textContent=by("codeStatus").textContent;
+ }
+}
+function refreshVisualChain(c){
+ visualChainPanel.hidden=!visualChainTarget(c);
+ const list=by("visualChainStages");
+ list.replaceChildren();
+ if(visualChainPanel.hidden)return;
+ const stages=c.workspaceEffects?.visualChain||[];
+ stages.forEach(({type,value},index)=>{
+  const row=document.createElement("li");
+  row.textContent=TokieVisualFilters.names[type]+(type==="outline"?" "+value.width+"px "+value.color:"")+" ";
+  for(const [action,label,disabled] of [["up","上へ",index===0],["down","下へ",index===stages.length-1],["remove","削除",false]]){
+   const button=document.createElement("button");
+   button.type="button";button.textContent=label;button.disabled=disabled;
+   button.setAttribute("aria-label",(index+1)+"段目 "+label);
+   button.onclick=()=>{
+    if(find()!==c)return;
+    const next=stages.slice();
+    const [stage]=next.splice(index,1);
+    if(action!=="remove")next.splice(index+(action==="up"?-1:1),0,stage);
+    saveVisualChain(c,next);
+   };
+   row.append(button);
+  }
+  list.append(row);
+ });
+}
+by("visualChainAdd").onclick=()=>{
+ const c=find(),type=by("visualFilterType").value;
+ if(!visualChainTarget(c))return;
+ try{
+  const value=readVisualFilter(type);
+  TokieVisualFilters.validate(type,value);
+  saveVisualChain(c,[...(c.workspaceEffects?.visualChain||[]),{type,value}]);
+ }catch(error){by("visualFilterStatus").textContent=error.message;}
+};
 for(const [key,label] of Object.entries(TokieVisualFilters.names))by("visualFilterType").append(new Option(label,key));
 function visualFilterTarget(c){return !!c&&["image","video","psd","text"].includes(c.kind)&&c.ymType!=="VoiceItem";}
 function refreshVisualFilters(c){
  filterPanel.hidden=!visualFilterTarget(c);if(filterPanel.hidden)return;
+ refreshVisualChain(c);
  const key=by("visualFilterType").value,raw=c.workspaceEffects?.[key],v=raw??TokieVisualFilters.defaults(key),values=key==="blur"?{value:v}:v;
  const root=by("visualFilterFields");root.replaceChildren();
  for(const [name,label,min,max,step] of TokieVisualFilters.fields[key]){
@@ -742,11 +795,17 @@ function refreshVisualFilters(c){
  }
  by("visualFilterClear").disabled=raw===undefined;by("visualFilterStatus").textContent=(raw===undefined?"未適用":"適用中")+" / 素材単体・プレビュー専用";
 }
+function readVisualFilter(key){
+ const values=Object.fromEntries([...by("visualFilterFields").querySelectorAll("input")].map(input=>{
+  const value=input.type==="color"?input.value:input.valueAsNumber;
+  return [input.dataset.filterField,value];
+ }));
+ return key==="blur"?values.value:values;
+}
 function editVisualFilter(clear){
  const c=find(),key=by("visualFilterType").value;if(!visualFilterTarget(c)||layerClipLocked(c)||groupSelection.size!==1)return;
  try{
-  const o=Object.fromEntries([...by("visualFilterFields").querySelectorAll("input")].map(i=>[i.dataset.filterField,i.type==="color"?i.value:i.value.trim()===""?NaN:Number(i.value)]));
-  const v=clear?null:key==="blur"?o.value:o;TokieVisualFilters.validate(key,v);
+  const v=clear?null:readVisualFilter(key);TokieVisualFilters.validate(key,v);
   if(!applyCodeText(JSON.stringify([{match:{id:c.id},set:{effects:{[key]:v}}}]),false))throw Error(by("codeStatus").textContent);
  }catch(e){by("visualFilterStatus").textContent=e.message;}
 }
@@ -1309,11 +1368,13 @@ function refreshFonts(){
  const choices=new Set([...required.map(p=>p.font),...Array.from(fontRegistry.values(),r=>r.name),...(localFontIndex||[]).map(f=>f.family),"Meiryo","Yu Gothic","Noto Sans JP"].filter(Boolean));
  for(const name of choices){const o=document.createElement("option");o.value=name;names.append(o);}
  const sorted=[...choices].filter(name=>name.length<=200).sort((a,b)=>a.localeCompare(b,"ja"));
- by("ipFontChoice").replaceChildren(new Option("一覧から選ぶ…",""),...sorted.map(name=>new Option(name,name)));
+ const options=document.createDocumentFragment();
+ options.append(new Option("一覧から選ぶ…",""),new Option("既定のフォント",""));
+ for(const name of sorted)options.append(new Option(name,name));
+ by("ipFontChoice").replaceChildren(options);
  const initial=by("ipFontChoice").options[0];
  initial.disabled=true;
  initial.selected=true;
- by("ipFontChoice").add(new Option("既定のフォント","@default"),1);
  for(const p of required){const state=fontState(p), row=document.createElement("div");row.className="fontRow";const col=document.createElement("div"),title=document.createElement("div"),sub=document.createElement("small"),button=document.createElement("button");
   title.textContent=p.font+" / "+variantLabel(variantOf(p));sub.className=state.good?"fontGood":"fontWarn";sub.textContent=state.label+" · "+p.count+"件";col.append(title,sub);button.textContent="選択";button.onclick=()=>{by("fontTarget").value=p.font;by("fontVariant").value=variantOf(p);updateFontSample();};row.append(col,button);list.append(row);
  }
@@ -1418,7 +1479,7 @@ by("ipFontChoice").onchange=()=>{
  const c=find(),choice=by("ipFontChoice");
  if(c?.kind!=="text"||c.material?.text3D||choice.selectedIndex<=0)return;
  const field=ipForm.querySelector('[data-prop="font"]');
- field.value=choice.selectedIndex===1?"":choice.value;
+ field.value=choice.value;
  changeProp(field);
 };
 by("ipReset").onclick=()=>{const c=find();if(!c||layerClipLocked(c)||groupSelection.size>1||!minecraftParticleAllowed(c.particle))return;if(!confirm("このアイテムのプロパティ、アニメーション、エフェクト、材質、種類別設定を初期化しますか？（元に戻すで復元できます）"))return;const before=beginNormalHistory();stopClock();c.props=defaults(c.kind);c.ymAnim={};c.workspaceAnimation={};c.workspaceEffects={};if(c.kind==="psd")c.psdLayers={};if(c.kind==="particle")c.particle=EnvironmentParticles.normalize({type:particleSettings(c).type,...(c.particle?.type==="minecraftBillboard"?{sprite:c.particle.sprite,...(c.particle.spriteFrames?{spriteFrames:c.particle.spriteFrames}:{}),...(c.particle.motion?{motion:c.particle.motion}:{}),...(c.particle.motionVersion?{motionVersion:c.particle.motionVersion}:{})}:{})});if(c.kind==="light")c.light=TokieLights.create(c.light.lightType);if(c.kind==="camera")c.cameraItem=TokieCamera.defaultItem();delete c.material;psdSelection=null;motionClipId=null;if(position<c.start||position>=c.start+c.length)position=c.start;finishNormalHistory(before,"アイテム設定初期化");enter();refreshInspector(c);updateHead();refreshFonts();show();};
@@ -4507,11 +4568,12 @@ function validateWorkspaceAnimation(value){
 function validateWorkspaceEffects(value){
  if(value===null)return;if(!value||typeof value!=="object"||Array.isArray(value))throw Error("effects はオブジェクトまたは null にしてください。");
  for(const [k,v] of Object.entries(value)){
-  if(!["shake","blur","blink","burn","attached","subtitle","captionStyle","color","shadow","glow","outline","audioEQ","audioCompressor","minecraftGlint","meshShatter"].includes(k))throw Error("未対応エフェクト: "+k);if(v===null)continue;
+  if(!["shake","blur","blink","burn","attached","subtitle","captionStyle","color","shadow","glow","outline","visualChain","audioEQ","audioCompressor","minecraftGlint","meshShatter"].includes(k))throw Error("未対応エフェクト: "+k);if(v===null)continue;
   if(k==="audioEQ"||k==="audioCompressor"){TokieAudio.validateEffect(k,v);continue;}
   if(k==="minecraftGlint"){TokieMinecraftGlint.normalize(v);continue;}if(k==="meshShatter"){meshShatterSettings(v);continue;}
   if(k==="subtitle"){SubtitleEffects.normalize(v);continue;}
   if(k==="captionStyle"){TokieCharacters.captionStyle(v);continue;}
+  if(k==="visualChain"){TokieVisualFilters.validateChain(v);continue;}
   if(k==="blur"){validateCodeNumber(v,"blur",0,50);continue;}
   if(["color","shadow","glow","outline"].includes(k)){TokieVisualFilters.validate(k,v);continue;}
   if(k==="attached"){if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).length>8)throw Error("素材エフェクトは最大8種類です。");for(const [type,entry] of Object.entries(v)){if(!Object.hasOwn(EnvironmentParticles.names,type)||(type==="dissolveBurn"||type===EnvironmentParticles.billboardType)||!entry||typeof entry!=="object"||Array.isArray(entry)||Object.keys(entry).some(x=>!["particle","clip"].includes(x))||entry.particle?.type!==type)throw Error("素材エフェクト設定が不正です。");EnvironmentParticles.normalize(entry.particle);EnvironmentParticles.normalizeClip(type,entry.clip);}continue;}
@@ -4536,6 +4598,7 @@ function mergeWorkspaceSettings(c,set){
  }
  if((set.effects?.subtitle||set.effects?.captionStyle)&&c.kind!=="text")throw Error("実況字幕はテキスト専用です。");
  if(set.effects?.minecraftGlint&&(!minecraftGlintAllowed(set.effects.minecraftGlint)||ymDocument||!TokieMinecraftGlint.supported(c)))throw Error("対応するMinecraftプラグインを有効にして映像素材を選択してください。");
+ if(set.effects?.visualChain&&!visualChainTarget(c))throw Error("順序付きフィルターは時描の2D素材専用です。");
  if(set.effects?.attached&&!attachedTarget(c))throw Error("素材エフェクトは動画・画像・PSD・字幕専用です。");if(set.effects?.meshShatter&&(ymDocument||!meshShatterOwner(c)))throw Error("立体破砕は時描の3Dモデル・3D字幕専用です。");
  if(set.effects===null)c.workspaceEffects={};
  else if(set.effects!==undefined)for(const [key,value] of Object.entries(set.effects)){

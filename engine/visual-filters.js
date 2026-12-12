@@ -19,6 +19,13 @@ function validate(key,value){
   const v=obj[k];if(!Object.hasOwn(obj,k)||(min===null?typeof v!=="string"||!/^#[0-9a-f]{6}$/i.test(v):typeof v!=="number"||!Number.isFinite(v)||v<min||v>max))throw Error(names[key]+" / "+l+" の値が不正です。");
  }
 }
+function validateChain(stages){
+ if(!Array.isArray(stages))throw Error("フィルターの順序は配列で指定してください。");
+ for(const stage of stages){
+  if(!stage||typeof stage!=="object"||Object.keys(stage).length!==2||stage.value==null)throw Error("フィルター段の設定が不正です。");
+  validate(stage.type,stage.value);
+ }
+}
 function css(effects,width){
  if(!Number.isFinite(width)||width<=0)return "none";
  const f=[],e=effects||{},px=v=>Number((v*100/width).toFixed(8))+"cqw";
@@ -29,9 +36,16 @@ function css(effects,width){
  if(e.outline?.width){const o=e.outline,d=px(o.width/2),n=px(-o.width/2);for(const [x,y] of [[d,"0px"],[n,"0px"],["0px",d],["0px",n]])f.push("drop-shadow("+x+" "+y+" 0px "+o.color+")");}
  if(e.glow?.radius){const g=e.glow;f.push("drop-shadow(0px 0px "+px(g.radius)+" "+g.color+")");}
  if(e.shadow){const s=e.shadow;f.push("drop-shadow("+px(s.x)+" "+px(s.y)+" "+px(s.radius)+" "+s.color+")");}
+ if(e.visualChain){
+  validateChain(e.visualChain);
+  for(const {type,value} of e.visualChain){
+   const stage=css({[type]:value},width);
+   if(stage!=="none")f.push(stage);
+  }
+ }
  return f.join(" ")||"none";
 }
 for(const rows of Object.values(fields)){for(const row of rows)Object.freeze(row);Object.freeze(rows);}
-return Object.freeze({fields:Object.freeze(fields),names:Object.freeze(names),defaults,validate,css});
+return Object.freeze({fields:Object.freeze(fields),names:Object.freeze(names),defaults,validate,validateChain,css});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieVisualFilters;

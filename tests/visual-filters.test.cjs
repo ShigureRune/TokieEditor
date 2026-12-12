@@ -23,3 +23,14 @@ test("visual filters integrate with saved effects and existing undo",()=>{
  assert.ok(html.includes('TokieVisualFilters.validate(k,v)'));
  assert.ok(html.includes('refreshVisualFilters(c);'));
 });
+
+test("ordered stages consume the previous result and allow repeated outlines",()=>{
+ const outline={type:"outline",value:{width:4,color:"#ffffff"}};
+ const color={type:"color",value:api.defaults("color")};
+ const css=api.css({visualChain:[outline,color,outline]},1000);
+ const stages=css.split("brightness");
+ assert.equal(stages.length,2);
+ assert.equal((stages[0].match(/drop-shadow/g)||[]).length,4);
+ assert.equal((stages[1].match(/drop-shadow/g)||[]).length,4);
+ assert.throws(()=>api.validateChain([{type:"visualChain",value:[]}]));
+});

@@ -2,7 +2,7 @@
 import math
 import re
 
-VISUAL={"blur","color","outline","glow","shadow"}
+VISUAL={"blur","color","outline","glow","shadow","visualChain"}
 AUDIO={"audioEQ","audioCompressor"}
 SCHEMAS={
     "color":{"brightness":(0,200),"contrast":(0,200),"saturation":(0,300),"hue":(-180,180),"grayscale":(0,100)},
@@ -25,7 +25,15 @@ def validate(effects,kind):
     for k,v in effects.items():
         if k not in allowed:raise ValueError("unsupported effect: "+str(k))
         if v is None:continue
-        if k=="blur":num(v,0,50)
+        if k=="visualChain":
+            if not isinstance(v,list):raise ValueError("invalid visual chain")
+            for stage in v:
+                if (not isinstance(stage,dict) or set(stage)!={"type","value"}
+                    or not isinstance(stage["type"],str) or stage["type"] not in VISUAL-{"visualChain"}
+                    or stage["value"] is None):
+                    raise ValueError("invalid visual chain stage")
+                validate({stage["type"]:stage["value"]},kind)
+        elif k=="blur":num(v,0,50)
         else:
             schema=SCHEMAS[k]
             if not isinstance(v,dict) or set(v)!=set(schema):raise ValueError("invalid "+k+" fields")
@@ -73,6 +81,11 @@ def color_adjust(im,c):
 def visual_filter(source,e,zoom):
     from PIL import Image,ImageFilter
     if not VISUAL.intersection(e):return source
+    if "visualChain" in e:
+        output=visual_filter(source,{k:v for k,v in e.items() if k!="visualChain"},zoom)
+        for stage in e["visualChain"]:
+            output=visual_filter(output,{stage["type"]:stage["value"]},zoom)
+        return output
     blur=e.get("blur",0)*zoom
     outline=e.get("outline",{})
     glow=e.get("glow",{})
