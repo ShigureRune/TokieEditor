@@ -3,9 +3,10 @@ const TokieMaterials=(()=>{
 "use strict";
 const supported=kind=>["image","video","text","psd"].includes(kind);
 const names=Object.freeze({matte:"つや消し",metal:"金属",glass:"ガラス風",emissive:"発光",gold:"ゴールド",silver:"シルバー",platinum:"プラチナ",chrome:"クロム",diamond:"ダイヤモンド",ruby:"ルビー",sapphire:"サファイア",emerald:"エメラルド",amethyst:"アメジスト",crystal:"クリスタル",rainbowCrystal:"レインボークリスタル",glass3d:"ガラス",ice:"氷",neon:"ネオン",hologram:"ホログラム",opal:"オパール",pearl:"パール",custom:"カスタム"});
-const schema=Object.freeze({
+const baseSchema={
  color:{label:"ベースカラー",kind:"color",value:"#ffffff"},
  opacity:{label:"不透明度 %",kind:"number",value:100,min:0,max:100},
+ faceMaterialMode:{label:"3D字幕の材質適用",kind:"select",value:"individual",options:["common","individual"],textOnly:true},
  sideColor:{label:"側面カラー",kind:"color",value:"#ffffff",textOnly:true},
  bevelColor:{label:"ベベルカラー",kind:"color",value:"#ffffff",textOnly:true},
  outline1Color:{label:"縁取り1 色",kind:"color",value:"#ffffff",textOnly:true},
@@ -71,7 +72,15 @@ const schema=Object.freeze({
  reflectionStrength:{label:"鏡像の不透明度 %",kind:"number",value:0,min:0,max:100},
  reflectionGap:{label:"鏡像との間隔 px",kind:"number",value:0,min:0,max:200},
  reflectionFade:{label:"鏡像のフェード %",kind:"number",value:85,min:0,max:100}
-});
+};
+const facePBRKeys=Object.freeze(["opacity","roughness","metallic","reflectivity","transmission","ior","thickness","clearcoat","clearcoatRoughness","anisotropy","iridescence","iridescenceIor","iridescenceThicknessMin","iridescenceThicknessMax","dispersion","emissionColor","emission"]);
+const faceKey=(face,key)=>face+key[0].toUpperCase()+key.slice(1);
+const faceRules={},faceFields={sideColor:"side",bevelColor:"bevel"};
+for(const face of ["side","bevel"]){
+ const flag=face+"PbrOverride";faceRules[flag]={label:"PBR材質も個別設定",kind:"boolean",value:false,textOnly:true};faceFields[flag]=face;
+ for(const key of facePBRKeys){const field=faceKey(face,key);faceRules[field]={...baseSchema[key],textOnly:true};faceFields[field]=face;}
+}
+const schema=Object.freeze({...baseSchema,...faceRules});
 for(const rule of Object.values(schema))Object.freeze(rule);
 const presets=Object.freeze({
  matte:Object.freeze({roughness:85,reflectivity:5}),
@@ -108,7 +117,13 @@ function normalize(raw){
   if(r.kind==="boolean"&&typeof v!=="boolean")throw Error("真偽値を指定してください。");
   if(r.kind==="select"&&(!r.options.includes(v)))throw Error(k+" の選択肢が不正です。");
   p[k]=r.kind==="color"?v.toLowerCase():v;
- }return p;
+ }
+ // Missing per-face values in old projects inherit the front settings.
+ // Keep them even in common mode; only rendering resolves the active mode.
+ for(const face of ["side","bevel"])for(const key of facePBRKeys){
+  const field=faceKey(face,key);if(!Object.hasOwn(raw,field))p[field]=p[key];
+ }
+ return p;
 }
 function preset(name){if(!Object.hasOwn(presets,name))throw Error("未対応の材質です。");return normalize(presets[name]);}
 function commandMaterial(raw,kind="text"){
@@ -153,7 +168,24 @@ function commandValue(field,raw){
 }
 // V6 has one straight bevel and no section-spacing control. Preserve the
 // legacy fields in schema/JSON for existing presets and comparison engines.
-function shapeControlVisible(key,version="v6"){return version!=="v6"||!["bevelSegments","sectionSpacing"].includes(key);}
-return Object.freeze({supported,names,schema,normalize,preset,commandMaterial,appearance,reflection,commandValue,shapeControlVisible});
+function shapeControlVisible(key,version="v6"){
+ if(version==="v6")return !["bevelSegments","sectionSpacing"].includes(key);
+ return key!=="faceMaterialMode"&&!Object.hasOwn(faceRules,key);
+}
+function surfaceField(key){return faceFields[key]||null;}
+function faceControlVisible(key,p,version="v6"){
+ const face=surfaceField(key);if(version!=="v6"||!face)return true;
+ if(p.faceMaterialMode==="common")return false;
+ return key===face+"Color"||key===face+"PbrOverride"||p[face+"PbrOverride"]===true;
+}
+function facePBR(p,face){
+ if(face==="front"||p.faceMaterialMode==="common")return {...p};
+ const result={...p,color:p[face+"Color"]||p.color};
+ if(p[face+"PbrOverride"]===true)for(const key of facePBRKeys){
+  const field=faceKey(face,key);if(p[field]!==undefined)result[key]=p[field];
+ }
+ return result;
+}
+return Object.freeze({supported,names,schema,normalize,preset,commandMaterial,appearance,reflection,commandValue,shapeControlVisible,faceControlVisible,surfaceField,facePBR});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMaterials;

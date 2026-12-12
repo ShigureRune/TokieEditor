@@ -423,13 +423,55 @@ function caption3DVersion(search=root.location?.search||""){
  if(params.get("caption3dv6")==="0")return "v5";
  return "v6";
 }
+
+// Material-only adapter for the frozen V6 mesh generator. Never replaces a
+// geometry, material array or shader texture, and retains the engine's disposal
+// and timeline lighting ownership.
+function captionMaterialApi(){
+ if(typeof TokieMaterials!=="undefined")return TokieMaterials;
+ if(typeof module==="object"&&module.exports)return require("./tokie-materials.js");
+ throw Error("字幕材質設定を読み込めませんでした。");
+}
+function updateCaptionFacePBR(m,p){
+ const before=[m.transparent,m.transmission>0,m.clearcoat>0,m.iridescence>0,m.anisotropy>0,m.dispersion>0].join(":");
+ const num=(key,fallback,min,max)=>Number.isFinite(p[key])?Math.max(min,Math.min(max,p[key])):fallback;
+ const pct=(key,fallback=0)=>num(key,fallback,0,100)/100;
+ m.color.set(p.color||"#ffffff");m.roughness=Math.max(.04,pct("roughness",75));m.metalness=pct("metallic");m.specularIntensity=pct("reflectivity",20);
+ m.transmission=pct("transmission");m.ior=num("ior",1.5,1,2.333);m.thickness=num("thickness",1,0,256);
+ m.clearcoat=pct("clearcoat");m.clearcoatRoughness=Math.max(.04,pct("clearcoatRoughness",20));m.anisotropy=num("anisotropy",0,0,1);
+ m.iridescence=pct("iridescence");m.iridescenceIOR=num("iridescenceIor",1.3,1,2.333);
+ const a=num("iridescenceThicknessMin",100,0,1000),b=num("iridescenceThicknessMax",400,0,1000);
+ m.iridescenceThicknessRange=[Math.min(a,b),Math.max(a,b)];m.dispersion=pct("dispersion");
+ m.emissive.set(p.emissionColor||"#ffffff");m.emissiveIntensity=pct("emission");m.opacity=pct("opacity",100);m.transparent=m.opacity<1;m.depthWrite=!m.transparent;
+ const after=[m.transparent,m.transmission>0,m.clearcoat>0,m.iridescence>0,m.anisotropy>0,m.dispersion>0].join(":");
+ if(before!==after)m.needsUpdate=true;
+}
+function wrapV6MaterialControls(loaded,pbr={}){
+ if(!loaded)return loaded;
+ const materials=loaded.model?.material;
+ if(!Array.isArray(materials)||materials.length!==3||!materials.every(m=>m.isMeshPhysicalMaterial))return loaded;
+ const original=loaded.updatePBR.bind(loaded);
+ let disposed=false;const dispose=loaded.dispose.bind(loaded);
+ loaded.dispose=()=>{if(!disposed){disposed=true;dispose();}};
+ loaded.updatePBR=(p={})=>{
+  if(disposed)return;
+  if(p.faceMaterialMode==="common"){
+   const color=p.color||"#ffffff";original({...p,sideColor:color,bevelColor:color});return;
+  }
+  // Preserve the original behavior on legacy projects unless overrides are enabled.
+  original(p);
+  for(const [i,face] of [[1,"side"],[2,"bevel"]])if(p[face+"PbrOverride"]===true)updateCaptionFacePBR(materials[i],captionMaterialApi().facePBR(p,face));
+ };
+ try{loaded.updatePBR(pbr);return loaded;}catch(error){loaded.dispose();throw error;}
+}
+
 async function loadCaption3D(spec,geometryOptions,pbr){
  if(!spec||typeof spec.text!=="string"||!spec.text.trim()||spec.text.length>600||/[\r\n\t]/.test(spec.text))return null;
  // V6 is the default; explicit query flags preserve access to the legacy engines.
  const version=caption3DVersion();
  if(version==="v6"){
   if(!root.TokieCaption3DV6)throw Error("3D字幕V6エンジンを読み込めませんでした。");
-  return root.TokieCaption3DV6.load(spec,geometryOptions,pbr);
+  return wrapV6MaterialControls(await root.TokieCaption3DV6.load(spec,geometryOptions,pbr),pbr);
  }
  if(version!=="v1"){
   if(!root.TokieCaption3DV2)throw Error("3D字幕V2エンジンを読み込めませんでした。");
@@ -675,5 +717,5 @@ function timelineRenderer({host,onChange,onError}){
  function captionBevelReport(id){const n=nodes.get(id);if(!n||n.inactive||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource,outlineIoU:data.outlineIoU,outlineAttempts:data.outlineAttempts?.length||0}))||null;}
  return {draw,clear,settle,captionBevelReport};
 }
-const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);

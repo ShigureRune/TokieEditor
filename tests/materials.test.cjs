@@ -68,3 +68,17 @@ test("section spacing is backward compatible and validated",()=>{
  assert.throws(()=>M.normalize({sectionSpacing:5}));
  assert.throws(()=>M.normalize({sectionSpacing:0}));
 });
+
+test("V6 common material resolves from front without losing individual values",()=>{
+ const legacy=m.normalize({color:"#123456",sideColor:"#abcdef",bevelColor:"#ff0000",roughness:38,metallic:80});
+ assert.equal(legacy.faceMaterialMode,"individual");assert.equal(legacy.sidePbrOverride,false);assert.equal(legacy.sideRoughness,38);
+ assert.equal(m.facePBR(legacy,"side").color,"#abcdef");assert.equal(m.facePBR(legacy,"side").roughness,38);
+ const individual=m.normalize({...legacy,sidePbrOverride:true,sideRoughness:12,bevelPbrOverride:true,bevelMetallic:25});
+ const common=m.normalize({...individual,faceMaterialMode:"common"});
+ for(const face of ["side","bevel"]){assert.equal(m.facePBR(common,face).color,common.color);assert.equal(m.facePBR(common,face).roughness,38);assert.equal(m.facePBR(common,face).metallic,80);assert.equal(m.faceControlVisible(face+"Color",common),false);}
+ const restored=m.normalize({...common,faceMaterialMode:"individual"});
+ assert.deepEqual(restored,individual);assert.equal(m.facePBR(restored,"side").roughness,12);assert.equal(m.facePBR(restored,"bevel").metallic,25);
+ assert.equal(m.faceControlVisible("sideRoughness",restored),true);assert.equal(m.faceControlVisible("sideRoughness",legacy),false);
+ assert.equal(m.shapeControlVisible("sidePbrOverride","v5"),false);assert.equal(m.shapeControlVisible("sideColor","v5"),true);
+ assert.throws(()=>m.normalize({faceMaterialMode:"bad"}));assert.throws(()=>m.normalize({sideRoughness:101}));
+});
