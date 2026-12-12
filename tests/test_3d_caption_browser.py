@@ -179,6 +179,26 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                     normal.updatePBR(TokieMaterials.preset('gold'));
                     const cleared=normal.model.material.every(m=>!m.map&&!m.normalMap&&!m.roughnessMap)&&normal.model.geometry===a;
                     renderer.dispose();normal.dispose();diagnostic.dispose();
+                    // Exercise the timeline renderer, not only the isolated V6 material.
+                    const timelineHost=document.createElement('div');document.body.append(timelineHost);
+                    const timelineErrors=[],timeline=TokieModelPreview.timelineRenderer({host:timelineHost,onChange:()=>{},onError:(id,error)=>timelineErrors.push(String(error))});
+                    const timelineRow={id:1,kind:'caption3d',caption:spec,captionKey:'studio-off',geometry,geometryKey:'16',captionTime:0,pose:TokieCamera.legacyPoseToWorld({x:0,y:0,z:0,rx:0,ry:0,rz:0,scale:1}),rig:TokieCamera.defaultItem(),opacity:1,lights:[],exposure:[],pbr:TokieMaterials.normalize({text3D:true,color:'#ffffff',metallic:0,emission:0}),hasTimelineLights:false,disableStudio:true,shadowCaster:false,shadowScope:[],order:1};
+                    function timelinePixels(){
+                        const canvas=[...timelineHost.querySelectorAll('canvas')].find(node=>!node.classList.contains('tokieModelPlane'));
+                        const g=canvas.getContext('webgl2'),data=new Uint8Array(canvas.width*canvas.height*4);
+                        g.readPixels(0,0,canvas.width,canvas.height,g.RGBA,g.UNSIGNED_BYTE,data);
+                        let opaque=0,bright=0;for(let i=0;i<data.length;i+=4)if(data[i+3]>127){opaque++;if(Math.max(data[i],data[i+1],data[i+2])>5)bright++;}
+                        return {opaque,bright};
+                    }
+                    let timelineDark,timelineLit,timelineDrawn;
+                    try{
+                        timeline.draw([timelineRow],128,128);await timeline.settle();
+                        timelineDrawn=timeline.draw([timelineRow],128,128).has(1);
+                        timelineDark=timelinePixels();
+                        const lamp={x:0,y:0,z:0,range:0,color:'#ffffff',gain:1,falloff:1,direction:[0,0,0],shape:[0,0,0]};
+                        timeline.draw([{...timelineRow,hasTimelineLights:true,exposure:[lamp]}],128,128);
+                        timelineLit=timelinePixels();
+                    }finally{timeline.clear();timelineHost.remove();}
                     const host=document.createElement('div');host.style.cssText='display:block;width:500px;height:400px';document.body.append(host);
                     const mod=await import('./engine/tokie-caption3d-debug-preview.mjs'),view=mod.mount(host,()=>{});
                     try{
@@ -206,7 +226,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                         const checked=checkbox?.checked;checkbox?.click();
                         const centers=[...host.shadowRoot.querySelectorAll('#legend label')].find(l=>l.textContent==='領域中心')?.querySelector('input');
                         const centerChecked=centers?.checked;centers?.click();
-                        return {selected,collisionDefault,same,lit,studioLeak,studioDisabled,studioRestored,individual,common,restored,iceMaps,reused,gradient,cleared,info,save,bevelInfo,actual,kanji,splitInfo,checked,toggled:checkbox?.checked===false,centerChecked,centerToggled:centers?.checked===false};
+                        return {selected,collisionDefault,same,lit,studioLeak,studioDisabled,studioRestored,timelineDark,timelineLit,timelineDrawn,timelineErrors,individual,common,restored,iceMaps,reused,gradient,cleared,info,save,bevelInfo,actual,kanji,splitInfo,checked,toggled:checkbox?.checked===false,centerChecked,centerToggled:centers?.checked===false};
                     }finally{view.dispose();host.remove();}
                 }""", os.environ.get("TOKIE_REQUIRE_V6_KANJI_TEST")=="1")
                 self.assertEqual(result["selected"],"v6",result)
@@ -218,6 +238,11 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 self.assertGreater(result["lit"],100,result)
                 self.assertTrue(result["studioDisabled"] and result["studioRestored"],result)
                 self.assertEqual(result["studioLeak"],0,result)
+                self.assertTrue(result["timelineDrawn"],result)
+                self.assertFalse(result["timelineErrors"],result)
+                self.assertGreater(result["timelineDark"]["opaque"],100,result)
+                self.assertEqual(result["timelineDark"]["bright"],0,result)
+                self.assertGreater(result["timelineLit"]["bright"],100,result)
                 self.assertIn("V6 |",result["info"])
                 self.assertIn("四角形",result["info"])
                 self.assertTrue(result["save"],result)
