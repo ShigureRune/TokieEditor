@@ -417,7 +417,7 @@ function clippedCap(rings,width,collisionCheck=true){
  // cap triangulation and the band containment/mesh validity checks.
  if(collisionCheck&&(!nonIntersecting(cap)||!sweptSafe(rings,cap)))throw Error("offset collision");
  // A valid inward sweep cannot change containment. Check final holes too.
- if(cap.slice(1).some(h=>!contains(cap[0],h[0])))throw Error("escaped hole");
+ const escaped=cap.slice(1).findIndex(h=>!contains(cap[0],h[0]));if(escaped>=0)throw Error("escaped hole (ring "+(escaped+1)+")");
  const filled=r=>r.reduce((n,p)=>n+area(p),0);
  if(!(filled(cap)>0&&filled(cap)<filled(rings)))throw Error("invalid clipped area");
  return cap;
@@ -425,10 +425,42 @@ function clippedCap(rings,width,collisionCheck=true){
 // Earcut may omit exactly collinear boundary vertices. Restore those on the
 // cap, without changing the boundary or connecting different components.
 function capFaces(T,rings){
- const points=rings.flat(),next=[],edges=new Map(),key=(a,b)=>a<b?a+":"+b:b+":"+a;
- let base=0;for(const ring of rings){for(let i=0;i<ring.length;i++)next[base+i]=base+(i+1)%ring.length;base+=ring.length;}
- const vectors=rings.map(r=>r.map(p=>new T.Vector2(p.x,p.y)));
- const faces=T.ShapeUtils.triangulateShape(vectors[0],vectors.slice(1)).map(f=>{
+ // Try the unchanged boundary first. On a triangulator failure, retry at
+ // the same geometry with only near-collinear input vertices omitted.
+ // Reinsert every omitted boundary vertex and validate the full mesh below.
+ try{return capFacesAttempt(T,rings,0,0);}
+ catch(first){
+  const box=bounds(rings.flat()),scale=Math.max(1,Math.abs(box.minX),Math.abs(box.maxX),Math.abs(box.minY),Math.abs(box.maxY));
+  // Float32 coordinate rounding, capped far below a raster pixel.
+  const tolerance=Math.min(.001,Math.max(1e-7,scale*2**-22));
+  const errors=[String(first.message||first)];
+  for(const [tol,shift] of [[tolerance,0],[tolerance,1],[0,1]]){
+   try{return capFacesAttempt(T,rings,tol,shift);}
+   catch(err){errors.push(String(err.message||err));}
+  }
+  throw Error(errors[0]+" (cap retry: "+[...new Set(errors.slice(1))].join("; ")+")");
+ }
+}
+function capFacesAttempt(T,rings,tolerance,shift){
+ const points=rings.flat(),next=[],ringIds=[],edges=new Map(),key=(a,b)=>a<b?a+":"+b:b+":"+a;
+ let base=0;
+ const selection=rings.map((ring,r)=>{
+  const ids=[];
+  for(let i=0;i<ring.length;i++){
+   next[base+i]=base+(i+1)%ring.length;ringIds[base+i]=r;
+   const a=ring[(i+ring.length-1)%ring.length],p=ring[i],b=ring[(i+1)%ring.length],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy);
+   const t=len?((p.x-a.x)*dx+(p.y-a.y)*dy)/(len*len):0;
+   if(!tolerance||!(len>0&&t>0&&t<1&&Math.abs((p.x-a.x)*dy-(p.y-a.y)*dx)<=tolerance*len))ids.push(base+i);
+  }
+  const kept=ids.length>=3?ids:ring.map((_,i)=>base+i);
+  base+=ring.length;
+  if(!shift)return kept;
+  const pivot=Math.floor(kept.length/2);return kept.slice(pivot).concat(kept.slice(0,pivot));
+ });
+ const mapping=selection.flat(),vectors=selection.map(ids=>ids.map(i=>new T.Vector2(points[i].x,points[i].y)));
+ const faces=T.ShapeUtils.triangulateShape(vectors[0],vectors.slice(1)).map(face=>{
+  const f=face.map(i=>mapping[i]);
+  if(f.some(i=>!Number.isInteger(i)))throw Error("invalid cap index");
   const [a,b,c]=f.map(i=>points[i]),s=(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
   if(!Number.isFinite(s)||!s)throw Error("degenerate cap triangle");
   return s>0?f:[f[0],f[2],f[1]];
@@ -444,13 +476,16 @@ function capFaces(T,rings){
   for(let i=0;i<3;i++){
    const a=f[i],b=f[(i+1)%3];polygon.push(a);
    if(edges.get(key(a,b))!==1||next[a]===b)continue;
+   if(ringIds[a]!==ringIds[b])throw Error("unmatched cap edge (cross-ring boundary)");
    const p=points[a],q=points[b],dx=q.x-p.x,dy=q.y-p.y,len=Math.hypot(dx,dy);
-   let j=next[a],steps=0;
+   if(!(len>0))throw Error("unmatched cap edge (zero length)");
+   let j=next[a],steps=0,previous=0;
    while(j!==b&&steps++<next.length){
     if(j===a)throw Error("unmatched cap boundary");
-    const r=points[j],x=r.x-p.x,y=r.y-p.y,t=(x*dx+y*dy)/(len*len);
-    if(Math.abs(x*dy-y*dx)>1e-7*Math.max(1,len)||!(t>0&&t<1))throw Error("unmatched cap edge");
-    polygon.push(j);j=next[j];
+    const r=points[j],x=r.x-p.x,y=r.y-p.y,t=(x*dx+y*dy)/(len*len),distance=Math.abs(x*dy-y*dx)/len;
+    const limit=Math.max(tolerance,1e-7/Math.min(1,len));
+    if(distance>limit||!(t>previous&&t<1))throw Error("unmatched cap edge (ring "+ringIds[a]+", vertex "+j+", deviation "+distance.toFixed(6)+")");
+    polygon.push(j);previous=t;j=next[j];
    }
    if(j!==b)throw Error("cap boundary walk limit");
   }
@@ -683,6 +718,6 @@ async function load(spec,options={},pbr={},debug=false){
   dispose(){if(disposed)return;disposed=true;geometry.dispose();surface.dispose();}
  };
 }
-const api=Object.freeze({version:"v6",describe,load,registerFont,unregisterFont,parseTrueType,flattenQuadraticRing,nativeOutline,traceMask,makeOutline,compareMask,maskOutline,nonIntersecting,topologyMatches,extractOutline,splitRegions,transformRegionPoint,clippedCap,collisionOptions,flatGeometry,createMaterials});
+const api=Object.freeze({version:"v6",describe,load,registerFont,unregisterFont,parseTrueType,flattenQuadraticRing,nativeOutline,traceMask,makeOutline,compareMask,maskOutline,nonIntersecting,topologyMatches,extractOutline,splitRegions,transformRegionPoint,clippedCap,capFaces,collisionOptions,flatGeometry,createMaterials});
 if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCaption3DV6=api;
 })(globalThis);
