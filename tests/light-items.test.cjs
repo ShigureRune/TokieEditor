@@ -224,3 +224,26 @@ test("spatial exposure varies across a plane and respects lower layers",()=>{
  assert.equal(render.emitterProjection({x:0,y:0,distance:1500},{zoom:100,projection:"orthographic",fov:45},1920,1080).x,960);
  assert.equal(render.emitterProjection({x:0,y:0,distance:-1},{zoom:100,projection:"orthographic",fov:45},1920,1080),null);
 });
+
+test("mirror-ball projection follows rotation, depth, range and color mode",()=>{
+ const item=l.create("mirrorBall",{x:0,y:0,z:500,range:600,dotCount:1,dotSize:12,falloff:2,spinSpeed:90,intensity:1000});
+ const p=item.props,depth=-500,rad=Math.sqrt(p.range*p.range-depth*depth)*Math.sqrt(.5);
+ const phase=render.mirrorPhase(p,0),point={x:Math.cos(phase)*rad,y:Math.sin(phase)*rad,z:0};
+ const row={item,time:0,layer:1};
+ const hit=render.atPoint(row,point);
+ assert.ok(hit.every(v=>v>.1),hit);
+ assert.deepEqual(render.atPoint({...row,time:1},point),[0,0,0]);
+ assert.deepEqual(render.atPoint(row,{...point,z:-101}),[0,0,0]);
+ assert.ok(render.mirrorDepthGain(500,600,2)>.3);
+ const rainbow={...row,item:l.create("mirrorBall",{...p,spinSpeed:0,colorMode:"rainbow",colorSpeed:1})};
+ assert.notDeepEqual(render.atPoint(rainbow,point),render.atPoint({...rainbow,time:1},point));
+ assert.deepEqual(render.objectLight([row],5,point,1),[0,0,0]);
+});
+test("mirror-ball mosaic has grout, multiple silver facets and a readable default",()=>{
+ const grout=render.mirrorTileColor(0,0);
+ const a=render.mirrorTileColor(.5/32,.5/16),b=render.mirrorTileColor(1.5/32,.5/16);
+ assert.notDeepEqual(a,b);assert.notDeepEqual(a,grout);
+ assert.deepEqual(render.mirrorTileColor(1+.5/32,.5/16),a);
+ assert.equal(l.create("mirrorBall").props.emitterSize,96);
+ assert.equal(l.create("mirrorBall",{emitterSize:24}).props.emitterSize,24);
+});
