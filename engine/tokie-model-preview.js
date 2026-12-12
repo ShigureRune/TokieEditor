@@ -235,12 +235,20 @@ function captionPlaneLayout(metrics,size,lineHeight,stroke,centered=false){
  if(width<1||height<1||width>4096||height>4096||width*height>4194304)return null;
  return {width,height,x:width/2,y:height/2+baseline};
 }
+// Supersample rasterized 2D captions for the Three.js plane while keeping the
+// plane itself in project-pixel units. Bound texture memory and GPU side size.
+function captionRasterScale(width,height,maxPixels=4_194_304,maxScale=3,maxSide=8192){
+ if(![width,height,maxPixels,maxScale,maxSide].every(Number.isFinite)||width<1||height<1||maxPixels<1||maxScale<1||maxSide<1)return 1;
+ return Math.max(1,Math.min(maxScale,Math.sqrt(maxPixels/(width*height)),maxSide/Math.max(width,height)));
+}
 async function loadCaptionPlane(spec){
  if(!spec||typeof spec.text!=="string"||!spec.text.trim()||spec.text.length>600||/[\r\n\t]/.test(spec.text))return null;
  const source=document.createElement("canvas"),ctx=source.getContext("2d");if(!ctx)return null;
  ctx.font=spec.font;
  const layout=captionPlaneLayout(ctx.measureText(spec.text),spec.size,spec.lineHeight,spec.stroke);if(!layout)return null;
- source.width=layout.width;source.height=layout.height;
+ const rasterScale=captionRasterScale(layout.width,layout.height);
+ source.width=Math.floor(layout.width*rasterScale);source.height=Math.floor(layout.height*rasterScale);
+ ctx.setTransform(rasterScale,0,0,rasterScale,0,0);
  ctx.font=spec.font;ctx.textAlign="center";ctx.textBaseline="alphabetic";ctx.lineJoin="round";
  if(spec.stroke>0){ctx.strokeStyle=spec.strokeColor;ctx.lineWidth=spec.stroke;ctx.strokeText(spec.text,layout.x,layout.y);}
  ctx.fillStyle=spec.color;ctx.fillText(spec.text,layout.x,layout.y);
@@ -1051,5 +1059,5 @@ function timelineRenderer({host,onChange,onError}){
  function captionBevelReport(id){const n=nodes.get(id);if(!n||n.inactive||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource,outlineIoU:data.outlineIoU,outlineAttempts:data.outlineAttempts?.length||0}))||null;}
  return {draw,clear,settle,captionBevelReport};
 }
-const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);
