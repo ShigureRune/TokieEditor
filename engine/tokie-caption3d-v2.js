@@ -1209,7 +1209,7 @@ function createMaterials(T,settings={},debug=false){
   }
  }
  update(settings);
- return {materials,update,setTimelineLighting(active){if(!debug&&!disposed)for(const m of materials)m.envMapIntensity=active ? .35 : 1.35;},dispose(){if(disposed)return;disposed=true;for(const m of materials)m.dispose();studio?.dispose();}};
+ return {materials,update,setTimelineLighting(active){if(!debug&&!disposed)for(const m of materials)m.envMapIntensity=active ? 0 : 1.35;},dispose(){if(disposed)return;disposed=true;for(const m of materials)m.dispose();studio?.dispose();}};
 }
 // Decorative color maps are opaque; mesh triangles still determine the silhouette.
 function outlineBounds(regions){
