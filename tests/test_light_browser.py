@@ -265,7 +265,7 @@ class LightBrowserTests(unittest.TestCase):
                    fps=4, layerCount=3, position=0, initialProjection="orthographic",
                    assets=[dict(id=1, kind="image", name="tile.png", duration=1)],
                    items=[dict(id=2, kind="image", asset=1, text="Tile", name="Tile",
-                               start=.25, length=1.75, offset=0, layer=0, fadeIn=0, fadeOut=0,
+                               start=.25, length=2.0, offset=0, layer=0, fadeIn=0, fadeOut=0,
                                props={"visible": True}, animation={}, effects={})])
         camera = dict(projection="orthographic", x=0, y=0, z=2000,
                       rotationX=0, rotationY=0, rotationZ=0, zoom=100, fov=45)
@@ -290,7 +290,7 @@ class LightBrowserTests(unittest.TestCase):
                                  }}))
         # Keep camera geometry assertions in clear air. Separately verify that
         # a scoped light with a different target still removes neutral illumination.
-        doc["items"].append({**doc["items"][-1], "id": 13, "start": .875, "length": .125,
+        doc["items"].append({**doc["items"][-1], "id": 13, "start": 2, "length": .25,
                              "light": {"lightType": "point", "props": {
                                  "targetMode": "selected", "targetIds": "999",
                                  "intensity": 500, "emitterVisible": False}}})
@@ -352,7 +352,7 @@ class LightBrowserTests(unittest.TestCase):
                     self.assertEqual(page.locator("#tlImage").evaluate("el => el.style.visibility"), "hidden")
                     rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
                     self.assertEqual(rgb.getpixel((32, 32)), (0, 0, 0))
-                page.evaluate("TokieOfflineFrames.frameAt(0.875)")
+                page.evaluate("TokieOfflineFrames.frameAt(2)")
                 self.assertEqual(page.locator("#tlImage").evaluate("el => el.style.visibility"), "hidden")
                 rgb = Image.open(BytesIO(page.locator("#tlPreview").screenshot())).convert("RGB")
                 self.assertEqual(rgb.getpixel((32, 32)), (0, 0, 0))
