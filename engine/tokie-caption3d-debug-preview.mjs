@@ -9,11 +9,11 @@ export function mount(host,onClose){
  const camera=new T.PerspectiveCamera(45,1,.01,100000);camera.position.set(0,0,150);
  const renderer=new T.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(2,devicePixelRatio||1));stage.append(renderer.domElement);
  const orbit=new OrbitControls(camera,renderer.domElement);orbit.screenSpacePanning=true;
- const colors={solid:0xb9c5d8,wire:0x57bfff,edges:0xffca65,outline:0xe9eef7,paths:0xf5c851,frames:0x28e2e8,points:0xffffff,boundary:0x7dff9a,restored:0xd8a8ff,curveLow:0x5ce6ae,curveHigh:0xffa555,patch:0xff536f,connections:0x7dff9a,regionColors:0xc4a8ff,regionCenters:0xffe56b,captionCenter:0xff77ce};
- const names={solid:'面',wire:'ワイヤー',edges:'形状エッジ',outline:'輪郭',paths:'中心線',frames:'断面',points:'制御点',boundary:'輪郭頂点',restored:'復元直線',curveLow:'緩い曲線',curveHigh:'急な曲線',patch:'接合パッチ',connections:'対応点接続',regionColors:'領域色分け',regionCenters:'領域中心',captionCenter:'全体中心'};
+ const colors={solid:0xb9c5d8,wire:0x57bfff,edges:0xffca65,outline:0xe9eef7,paths:0xf5c851,frames:0x28e2e8,points:0xffffff,boundary:0x7dff9a,restored:0xd8a8ff,curveLow:0x5ce6ae,curveHigh:0xffa555,patch:0xff536f,connections:0x7dff9a,regionColors:0xc4a8ff,regionCenters:0xffe56b,captionCenter:0xff77ce,capOutline:0xc4a8ff,bevelConnections:0xffb66d};
+ const names={solid:'面',wire:'ワイヤー',edges:'形状エッジ',outline:'輪郭',paths:'中心線',frames:'断面',points:'制御点',boundary:'輪郭頂点',restored:'復元直線',curveLow:'緩い曲線',curveHigh:'急な曲線',patch:'接合パッチ',connections:'対応点接続',regionColors:'領域色分け',regionCenters:'領域中心',captionCenter:'全体中心',capOutline:'フタ輪郭',bevelConnections:'ベベル接続'};
  const checks=new Map(),layers=new Map();let loaded=null,report=null,currentKey=null,requestId=0,disposed=false,span=100,raf=0,last=0,frames=[],planeZ=0,outlineBox=null;
  const keys=new Set();let v6Defaults=false;
- for(const [id,name] of Object.entries(names)){if((['connections','regionColors','regionCenters','captionCenter'].includes(id))&&globalThis.TokieModelPreview.caption3DVersion()!=='v6')continue;const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.checked=id!=='captionCenter'&&id!=='connections'&&id!=='solid'&&id!=='points'&&id!=='edges'&&id!=='boundary'&&id!=='restored'&&id!=='curveLow'&&id!=='curveHigh';label.style.color='#'+colors[id].toString(16).padStart(6,'0');label.append(input,document.createTextNode(name));$('legend').append(label);checks.set(id,input);input.onchange=visibility;}
+ for(const [id,name] of Object.entries(names)){if((['connections','regionColors','regionCenters','captionCenter','capOutline','bevelConnections'].includes(id))&&globalThis.TokieModelPreview.caption3DVersion()!=='v6')continue;const label=document.createElement('label'),input=document.createElement('input');input.type='checkbox';input.checked=id!=='capOutline'&&id!=='bevelConnections'&&id!=='captionCenter'&&id!=='connections'&&id!=='solid'&&id!=='points'&&id!=='edges'&&id!=='boundary'&&id!=='restored'&&id!=='curveLow'&&id!=='curveHigh';label.style.color='#'+colors[id].toString(16).padStart(6,'0');label.append(input,document.createTextNode(name));$('legend').append(label);checks.set(id,input);input.onchange=visibility;}
  function render(){if(!disposed)renderer.render(scene,camera);}
  function resize(){if(disposed)return;const b=stage.getBoundingClientRect();if(b.width<1||b.height<1)return;renderer.setSize(b.width,b.height,false);camera.aspect=b.width/b.height;camera.updateProjectionMatrix();render();}
  const observer=new ResizeObserver(resize);observer.observe(stage);orbit.addEventListener('change',render);
@@ -60,17 +60,22 @@ export function mount(host,onClose){
    // Use exactly the same geometry and layout as the timeline, but unlit diagnostic materials.
    install(next,row,performance.now()-start);next=null;
    const lines=[],pts=[],controls=[],connections=[],front=g.boundingBox.max.z,back=g.boundingBox.min.z;
-   for(const region of doc.regions)for(const ring of [region.outer,...region.holes]){
-    for(const z of [front,back]){
+   const bevelLines=[],capLines=[];
+   for(const [ri,region] of doc.regions.entries())for(const [ki,ring] of [region.outer,...region.holes].entries()){
+    const clip=ud.v6.regions[ri].clip,cap=clip?.cap?.[ki],shoulder=cap?clip.shoulder:front;
+    for(const z of [shoulder,-shoulder]){
      for(let i=0;i<ring.points.length;i++){
       const q=ring.points[i],r=ring.points[(i+1)%ring.points.length];
       line(lines,q,r,z);pts.push(q.x,q.y,z);
      }
     }
-    for(const q of ring.points)connections.push(q.x,q.y,back,q.x,q.y,front);
+    for(const [i,q] of ring.points.entries()){
+     connections.push(q.x,q.y,-shoulder,q.x,q.y,shoulder);
+     if(cap){const a=cap[i],b=cap[(i+1)%cap.length];for(const sign of [-1,1]){bevelLines.push(q.x,q.y,sign*shoulder,a.x,a.y,sign*front);line(capLines,a,b,sign*front);pts.push(a.x,a.y,sign*front);}}
+    }
     for(const q of ring.nativeControls||[])controls.push(q.x,q.y,front);
    }
-   overlay('outline',lines);overlay('boundary',pts,true);overlay('points',controls,true);overlay('connections',connections);
+   overlay('outline',lines);overlay('boundary',pts,true);overlay('points',controls,true);overlay('connections',connections);overlay('capOutline',capLines);overlay('bevelConnections',bevelLines);
    const palette=new Float32Array(g.attributes.position.count*3);
    const shades=[0xa48bfa,0x77c6e8,0x65d9a0,0xffb66d,0xef86b3,0xe6df72];
    const components=ud.v6.regions.map(r=>{
@@ -84,7 +89,7 @@ export function mount(host,onClose){
    overlay('regionCenters',centerPoints,true);
    overlay('captionCenter',[ud.v6.captionCenter.x,ud.v6.captionCenter.y,front],true);
    Object.assign(report,{centerRule:'original-outer-bounds-center',captionCenter:ud.v6.captionCenter,engineState:globalThis.TokieCaption3DV6.describe(),outline:doc,v6:ud.v6,components});
-   info.textContent=row.caption.text+' | V6 | '+report.triangles+' 三角形 / '+report.vertexEntries+' メッシュ頂点 / '+report.elapsedMs+' ms\n表裏 '+ud.v6.capTriangles+' 三角形 / 側面 '+ud.v6.sideTriangles+' 三角形 / 四角形 '+ud.v6.wallQuads+'\n独立領域 '+ud.v6.regions.length+' / 輪郭 '+doc.ringCount+' / 穴 '+doc.holeCount+' / IoU '+(doc.validation.iou*100).toFixed(2)+'% / '+doc.source+'\n固定中心 '+components.length+' 個（外側輪郭の外接矩形中心） / ベベルなし・V5への退避なし。対応線はZ方向のみ。';
+   info.textContent=row.caption.text+' | V6 | '+report.triangles+' 三角形 / '+report.vertexEntries+' メッシュ頂点 / '+report.elapsedMs+' ms\n表裏 '+ud.v6.capTriangles+' 三角形 / 側面 '+ud.v6.sideTriangles+' 三角形 / 四角形 '+ud.v6.wallQuads+'\n独立領域 '+ud.v6.regions.length+' / 輪郭 '+doc.ringCount+' / 穴 '+doc.holeCount+' / IoU '+(doc.validation.iou*100).toFixed(2)+'% / '+doc.source+'\n固定中心 '+components.length+' 個（外側輪郭の外接矩形中心） / '+(ud.v6.bevelApplied?'1分割ベベル '+(ud.v6.bevelTriangles||0)+' 三角形 / 適用 '+components.filter(r=>r.clip?.width>0).length+'/'+components.length:'ベベルなし')+' / V5への退避なし。\n'+components.map(r=>r.clip?'領域 '+(r.id+1)+': 幅 '+r.clip.width.toFixed(3)+' / 深さ '+r.clip.depth.toFixed(3)+' / '+r.clip.reason:'').filter(Boolean).join('\n');
    if(!v6Defaults){checks.get('solid').checked=true;checks.get('wire').checked=false;checks.get('outline').checked=false;checks.get('edges').checked=true;v6Defaults=true;}
    fit();visibility();
   }catch(e){if(next&&next!==loaded)next.dispose();if(!disposed&&token===requestId){clear();currentKey=null;info.textContent='V6 デバッグ生成失敗: '+e.message;render();}}

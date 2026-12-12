@@ -160,13 +160,16 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                         await view.update({id:1,caption:spec,captionKey:'O',geometry,geometryKey:'16',pbr});
                         const info=host.shadowRoot.getElementById('info').textContent;
                         const save=!host.shadowRoot.getElementById('save').disabled;
+                        const bevelOpts={...geometry,bevelEnabled:true,bevelSize:1,bevelThickness:2};
+                        await view.update({id:1,caption:spec,captionKey:'O',geometry:bevelOpts,geometryKey:'bevel',pbr});
+                        const bevelInfo=host.shadowRoot.getElementById('info').textContent;
                         await view.update({id:2,caption:{...spec,text:'='},captionKey:'=',geometry,geometryKey:'16',pbr});
                         const splitInfo=host.shadowRoot.getElementById('info').textContent;
                         const checkbox=[...host.shadowRoot.querySelectorAll('#legend label')].find(l=>l.textContent==='領域色分け')?.querySelector('input');
                         const checked=checkbox?.checked;checkbox?.click();
                         const centers=[...host.shadowRoot.querySelectorAll('#legend label')].find(l=>l.textContent==='領域中心')?.querySelector('input');
                         const centerChecked=centers?.checked;centers?.click();
-                        return {same,lit,info,save,splitInfo,checked,toggled:checkbox?.checked===false,centerChecked,centerToggled:centers?.checked===false};
+                        return {same,lit,info,save,bevelInfo,splitInfo,checked,toggled:checkbox?.checked===false,centerChecked,centerToggled:centers?.checked===false};
                     }finally{view.dispose();host.remove();}
                 }""")
                 self.assertTrue(result["same"],result)
@@ -177,6 +180,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 self.assertIn("独立領域 2",result["splitInfo"])
                 self.assertTrue(result["checked"] and result["toggled"],result)
                 self.assertIn("固定中心 2",result["splitInfo"])
+                self.assertIn("領域 1: 幅",result["bevelInfo"])
                 self.assertTrue(result["centerChecked"] and result["centerToggled"],result)
             finally:
                 chromium.close()
