@@ -39,7 +39,7 @@ export function mount(host,onClose){
   }
   overlay('outline',o);overlay('boundary',bp,true);overlay('restored',rl);overlay('curveLow',cl);overlay('curveHigh',ch);overlay('paths',p);overlay('patch',j);frameOverlay();
   const count=g.getAttribute('position').count;
-  report={schema:'tokie-caption-debug/2',id:row.id,caption:row.caption,geometry:row.geometry,triangles:(g.index?.count||count)/3,vertexEntries:count,elapsedMs:Math.round(elapsed),outlineIoU:ud.outlineIoU,outlineSource:ud.outlineSource,outlineGraph:ud.outlineGraph,outlineAttempts:ud.outlineAttempts,regions:debug};
+  report={schema:'tokie-caption-debug/2',engineVersion:globalThis.TokieModelPreview.caption3DVersion(),id:row.id,caption:row.caption,geometry:row.geometry,triangles:(g.index?.count||count)/3,vertexEntries:count,elapsedMs:Math.round(elapsed),outlineIoU:ud.outlineIoU,outlineSource:ud.outlineSource,outlineGraph:ud.outlineGraph,outlineAttempts:ud.outlineAttempts,regions:debug};
   $('save').disabled=false;info.textContent=row.caption.text+' | '+report.triangles+' 三角形 / '+frames.length+' 断面 / '+report.elapsedMs+' ms\n'+debug.map((r,i)=>(i+1)+': '+(r.diagnostic?.reason||'不明')).join(' / ')+'\nドラッグ回転・右ドラッグ移動・ホイールズーム・WASD/QE（画面をクリック）';
   for(const [i,r] of debug.entries()){const f=r.diagnostic?.flatCap;if(f)info.textContent+='\n平面 '+(i+1)+': 細長い面 '+f.before.skinny+' → '+f.after.skinny+' / 直線点削減 '+f.collinearRemoved+' / 疎輪郭削減 '+(f.sparseRemoved||0)+' / 輪郭点 '+f.boundaryPoints+' / '+f.method+(f.lineFit?' / 直線復元 -'+f.lineFitRemoved+'点 / 最大誤差 '+f.lineFitMaxError.toFixed(3)+'px':'')+(f.adaptiveCurves?' / 曲率適応 -'+f.curveRemoved+'点 / 最大誤差 '+f.curveMaxError.toFixed(3)+'px':'');}
   if(ud.outlineSummary)info.textContent+='\n共通輪郭: '+ud.outlineSource+' / 元頂点 '+ud.outlineSummary.pointCount+' / '+(ud.outlineSummary.hasNativeCurves?'TrueType制御点あり':'サンプル輪郭');
@@ -47,9 +47,21 @@ export function mount(host,onClose){
   if(ud.outlineSource==='truetype-multi')info.textContent+='\n複数文字ベクター: 有効 / IoU '+(ud.outlineIoU*100).toFixed(2)+'%';
   if(!frames.length)info.textContent+=debug.length&&debug.every(r=>r.diagnostic?.reason==='disabled')?'\nベベルOFF：局所断面なし。':'\n局所断面なし（フォールバック等）。';fit();visibility();
  }
- async function update(row){if(disposed)return;const key=row?JSON.stringify([row.id,row.captionKey,row.geometryKey]):null;if(key===currentKey)return;currentKey=key;const token=++requestId;if(!row){clear();info.textContent='再生位置に3D字幕を表示して選択してください。';render();return;}info.textContent='デバッグ用メッシュを生成中…';let next=null;try{
+ async function update(row){if(disposed)return;const version=globalThis.TokieModelPreview.caption3DVersion();const key=row?JSON.stringify([version,row.id,row.captionKey,row.geometryKey]):null;if(key===currentKey)return;currentKey=key;const token=++requestId;if(!row){clear();info.textContent='再生位置に3D字幕を表示して選択してください。';render();return;}if(version==='v6'){
+  clear();
+  if(!globalThis.TokieCaption3DV6){info.textContent='V6エンジン読み込み失敗';render();return;}
+  const state=globalThis.TokieCaption3DV6.describe();
+  if(!state.implemented){
+   report={schema:'tokie-caption-debug/2',engineVersion:'v6',engineState:state,id:row.id,caption:row.caption,geometry:row.geometry,triangles:0,vertexEntries:0,regions:[]};
+   $('save').disabled=false;
+   info.textContent=row.caption.text+' | V6 | 0 三角形 / 0 頂点 / 0 断面\n'+state.message+'\nV1〜V5への自動退避なし。';
+   render();return;
+  }
+  info.textContent='V6: デバッグ描画入口は未実装です。';render();return;
+ }
+ info.textContent='デバッグ用メッシュを生成中…';let next=null;try{
   const c=document.createElement('canvas').getContext('2d');c.font=row.caption.font;c.textAlign='center';c.textBaseline='alphabetic';const layout=globalThis.TokieModelPreview.captionPlaneLayout(c.measureText(row.caption.text),row.caption.size,row.caption.lineHeight,4,true);if(!layout)throw Error('字幕寸法が不正');
-  const version=globalThis.TokieModelPreview.caption3DVersion();if(version==='v1')throw Error('V1は内部診断に未対応');
+  if(version==='v1')throw Error('V1は内部診断に未対応');
   const start=performance.now();next=await globalThis.TokieCaption3DV2.load(T,row.caption,{...row.geometry,captureDebug:true,sweepBevel:version==='v5',centerlineBevel:version==='v5'||version==='v3'},layout,globalThis.Tokie3DText,row.pbr,true);
   if(disposed||token!==requestId){next.dispose();return;}install(next,row,performance.now()-start);next=null;
  }catch(e){if(next&&next!==loaded)next.dispose();if(!disposed&&token===requestId){clear();currentKey=null;info.textContent='デバッグ生成失敗: '+e.message;render();}}}

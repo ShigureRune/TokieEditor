@@ -107,6 +107,13 @@ Chromium画素とMP4出力の回帰テスト: Playwright、Chromium、FFmpeg、P
 
 .tkie saves stable references to images, videos, audio, PSDs, and GLB assets. Their file data stays in the local IndexedDB media cache and automatically reconnects when reopened in the same browser storage. Old projects can be relinked once to populate the cache. The .tkie file does not embed media; another browser, device, Web/EXE origin, or cleared site data still requires relinking. Fonts remain separate.
 
+## 3D字幕V6：独立基盤
+- `?caption3dv6=1` でV6専用経路を選択（他のバージョン指定より優先）。通常URLは引き続きV5.2。V1〜V5の既存エンジンは変更しない。
+- `engine/tokie-caption3d-v6.js` は独立した空のエンジン。輪郭取得、押し出し、ベベル、メッシュ生成、Worker処理は未実装。V2/V3/V5の生成関数やフォールバックを呼び出さない。
+- 通常プレビューは従来の2D字幕を未実装表示付きで残す。V6を選択したまま3D字幕をChromium出力しようとすると既存のメッシュ未表示検査で停止する。
+- デバッグは0三角形・0頂点・0断面を明示し、V6状態をJSON保存可能。V5のデバッグメッシュは生成しない。
+- 次工程から輪郭取得・押し出し・削り出しをV6専用に設計する。
+
 ## 3D字幕輪郭基盤 Phase 4：複数文字ベクター直接取得
 - 登録済みの対応TrueTypeフォントで複数文字ベクター経路を標準有効化（`?caption3dvector=off` で無効）。漢字・かな・英数字・句読点・半角/全角スペース、最大64文字の単純な横組みを対象にする。
 - 各文字の送り幅、文字列の累積幅、隣接ペアの幅をCanvasで照合し、通常のペアカーニングを反映する。安全に解釈できるXY配置・正の拡大縮小のTrueType複合グリフに対応し、再帰・点数上限を設ける。

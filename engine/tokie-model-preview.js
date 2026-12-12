@@ -415,6 +415,7 @@ function caption3DGeometry(T,loops,width,height,rasterScale,spec,geometryOptions
 }
 function caption3DVersion(search=root.location?.search||""){
  const params=new URLSearchParams(search);
+ if(params.get("caption3dv6")==="1")return "v6";
  if(params.get("caption3dv2")==="0")return "v1";
  if(params.get("caption3dv5")==="1")return "v5";
  if(params.get("caption3dv3")==="0")return "v2";
@@ -423,8 +424,12 @@ function caption3DVersion(search=root.location?.search||""){
 }
 async function loadCaption3D(spec,geometryOptions,pbr){
  if(!spec||typeof spec.text!=="string"||!spec.text.trim()||spec.text.length>600||/[\r\n\t]/.test(spec.text))return null;
- // V5 is the default. Legacy versions remain explicit diagnostic options.
+ // V5 remains the default. V6 is an isolated opt-in development engine.
  const version=caption3DVersion();
+ if(version==="v6"){
+  if(!root.TokieCaption3DV6)throw Error("3D字幕V6エンジンを読み込めませんでした。");
+  return root.TokieCaption3DV6.load(spec,geometryOptions,pbr);
+ }
  if(version!=="v1"){
   if(!root.TokieCaption3DV2)throw Error("3D字幕V2エンジンを読み込めませんでした。");
   const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");if(!ctx)return null;
