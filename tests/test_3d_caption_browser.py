@@ -159,7 +159,12 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                     try{
                         await view.update({id:1,caption:spec,captionKey:'O',geometry,geometryKey:'16',pbr});
                         const info=host.shadowRoot.getElementById('info').textContent;
-                        return {same,lit,info,save:!host.shadowRoot.getElementById('save').disabled};
+                        const save=!host.shadowRoot.getElementById('save').disabled;
+                        await view.update({id:2,caption:{...spec,text:'='},captionKey:'=',geometry,geometryKey:'16',pbr});
+                        const splitInfo=host.shadowRoot.getElementById('info').textContent;
+                        const checkbox=[...host.shadowRoot.querySelectorAll('#legend label')].find(l=>l.textContent==='領域色分け')?.querySelector('input');
+                        const checked=checkbox?.checked;checkbox?.click();
+                        return {same,lit,info,save,splitInfo,checked,toggled:checkbox?.checked===false};
                     }finally{view.dispose();host.remove();}
                 }""")
                 self.assertTrue(result["same"],result)
@@ -167,6 +172,8 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 self.assertIn("V6 |",result["info"])
                 self.assertIn("四角形",result["info"])
                 self.assertTrue(result["save"],result)
+                self.assertIn("独立領域 2",result["splitInfo"])
+                self.assertTrue(result["checked"] and result["toggled"],result)
             finally:
                 chromium.close()
 

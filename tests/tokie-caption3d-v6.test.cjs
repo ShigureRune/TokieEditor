@@ -169,3 +169,35 @@ test("V6 independent studio materials restore light response and unlit debug col
   a.dispose();assert.equal(disposed,0);b.dispose();assert.equal(disposed,1);
  }finally{a.dispose();b.dispose();d.dispose();}
 });
+
+test("V6 separates disconnected solids without splitting holes or moving points",async()=>{
+ const T=await three(),doc=v6.makeOutline([rectangle(0,0,20,20),rectangle(4,4,16,16),rectangle(7,7,10,10),rectangle(30,0,40,3),rectangle(30,6,40,9)]);
+ const parts=v6.splitRegions(doc);
+ assert.equal(parts.length,4);assert.equal(parts.filter(p=>p.holeCount===1).length,1);
+ assert.equal(parts.reduce((n,p)=>n+p.pointCount,0),doc.pointCount);
+ assert.ok(parts.every(p=>p.regions.length===1&&p.bounds===doc.bounds));
+ const g=v6.flatGeometry(T,doc,16);
+ try{
+  const ranges=g.userData.v6.regions;assert.equal(ranges.length,4);
+  assert.equal(g.groups.length,2);assert.equal(g.userData.v6.bevelApplied,false);
+  const index=g.index.array;
+  for(const r of ranges){
+   const local=v6.flatGeometry(T,parts[r.id],16);
+   try{
+    assert.equal(local.attributes.position.count,r.vertexCount);
+    for(const attr of ["position","normal","uv"]){
+     const a=g.attributes[attr],b=local.attributes[attr],offset=r.vertexStart*a.itemSize;
+     assert.deepEqual(a.array.slice(offset,offset+b.array.length),b.array);
+    }
+    for(const [start,count,group] of [[r.capStart,r.capCount,0],[r.sideStart,r.sideCount,1]]){
+     const actual=Array.from(index.slice(start,start+count));
+     assert.ok(actual.every(i=>i>=r.vertexStart&&i<r.vertexStart+r.vertexCount));
+     const lg=local.groups[group];
+     assert.deepEqual(actual.map(i=>i-r.vertexStart),Array.from(local.index.array.slice(lg.start,lg.start+lg.count)));
+    }
+   }finally{local.dispose();}
+  }
+  assert.equal(ranges.reduce((n,r)=>n+r.vertexCount,0),g.attributes.position.count);
+  assert.equal(ranges.reduce((n,r)=>n+r.capCount+r.sideCount,0),index.length);
+ }finally{g.dispose();}
+});

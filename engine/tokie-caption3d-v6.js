@@ -273,7 +273,7 @@ function extractOutline(spec,layout){
 
 /* Two copies of each outline, joined edge-for-edge. Only the planar caps
  * are triangulated. No inset, bevel, resampling or legacy caption engine. */
-function flatGeometry(T,doc,depth){
+function packFlatRegions(T,doc,depth){
  if(!Number.isFinite(depth)||depth<=0||!Number.isFinite(Math.fround(depth/2))||Math.fround(depth/2)<=0)throw Error("V6: invalid extrusion depth");
  if(doc?.schema!=="tokie-caption-v6-outline/1"||!doc.regions?.length)throw Error("V6: invalid outline");
  const regions=[];let count=0,faceCount=0;
@@ -323,6 +323,49 @@ function flatGeometry(T,doc,depth){
  g.computeBoundingBox();g.computeBoundingSphere();
  g.userData={outlineSource:doc.source,outlineIoU:doc.validation?.iou,outlineSummary:{pointCount:count,holeCount:doc.holeCount,ringCount:doc.ringCount},bevelRegions:[],v6:{stage:"flat-extrusion",depth,wallQuads:count,capTriangles:capCount/3,sideTriangles:sideCount/3,bevelApplied:false}};
  return g;
+}
+// Split solid components, not characters. A region owns its immediate holes;
+// nested solid islands are separate. Retain caption-wide UV coordinates.
+function splitRegions(doc){
+ if(doc?.schema!=="tokie-caption-v6-outline/1"||!doc.regions?.length||doc.regions.length>MAX_LOOPS)throw Error("V6: invalid regions");
+ let total=0;
+ return doc.regions.map((region,id)=>{
+  const rings=[region.outer,...region.holes],pointCount=rings.reduce((n,r)=>n+r.points.length,0);
+  if((total+=pointCount)>MAX_POINTS)throw Error("V6: mesh point limit");
+  return {...doc,regionId:id,regions:[region],pointCount,ringCount:rings.length,holeCount:region.holes.length,regionBounds:bounds(region.outer.points)};
+ });
+}
+// Independently generate each component with the existing extrusion routine.
+// Pack only for rendering: no inter-component edges, no extra draw calls.
+function flatGeometry(T,doc,depth){
+ const parts=splitRegions(doc),meshes=[];
+ let merged=null;
+ try{
+  for(const part of parts)meshes.push(packFlatRegions(T,part,depth));
+  const count=meshes.reduce((n,g)=>n+g.attributes.position.count,0);
+  const capCount=meshes.reduce((n,g)=>n+g.groups[0].count,0),sideCount=meshes.reduce((n,g)=>n+g.groups[1].count,0);
+  const ranges=[];let vertex=0,cap=0,side=capCount;
+  if(meshes.length===1){
+   const g=meshes[0],p=parts[0];
+   g.userData.v6.regions=[{id:p.regionId,bounds:p.regionBounds,pointCount:p.pointCount,holeCount:p.holeCount,vertexStart:0,vertexCount:count,capStart:0,capCount,sideStart:capCount,sideCount}];
+   meshes.length=0;return g;
+  }
+  const position=new Float32Array(count*3),normal=new Float32Array(count*3),uv=new Float32Array(count*2),indices=new Uint32Array(capCount+sideCount);
+  for(let i=0;i<meshes.length;i++){
+   const g=meshes[i],p=parts[i],a=g.groups[0],b=g.groups[1],n=g.attributes.position.count,idx=g.index.array;
+   position.set(g.attributes.position.array,vertex*3);normal.set(g.attributes.normal.array,vertex*3);uv.set(g.attributes.uv.array,vertex*2);
+   for(let j=0;j<a.count;j++)indices[cap+j]=idx[a.start+j]+vertex;
+   for(let j=0;j<b.count;j++)indices[side+j]=idx[b.start+j]+vertex;
+   ranges.push({id:p.regionId,bounds:p.regionBounds,pointCount:p.pointCount,holeCount:p.holeCount,vertexStart:vertex,vertexCount:n,capStart:cap,capCount:a.count,sideStart:side,sideCount:b.count});
+   vertex+=n;cap+=a.count;side+=b.count;
+  }
+  merged=new T.BufferGeometry();
+  merged.setAttribute("position",new T.BufferAttribute(position,3));merged.setAttribute("normal",new T.BufferAttribute(normal,3));merged.setAttribute("uv",new T.BufferAttribute(uv,2));merged.setIndex(new T.BufferAttribute(indices,1));
+  merged.addGroup(0,capCount,0);merged.addGroup(capCount,sideCount,1);merged.computeBoundingBox();merged.computeBoundingSphere();
+  const points=parts.reduce((n,p)=>n+p.pointCount,0);
+  merged.userData={outlineSource:doc.source,outlineIoU:doc.validation?.iou,outlineSummary:{pointCount:points,holeCount:doc.holeCount,ringCount:doc.ringCount},bevelRegions:[],v6:{stage:"flat-extrusion",depth,wallQuads:points,capTriangles:capCount/3,sideTriangles:sideCount/3,bevelApplied:false,regions:ranges}};
+  return merged;
+ }catch(e){merged?.dispose();throw e;}finally{for(const g of meshes)g.dispose();}
 }
 function captionLayout(spec){
  const canvas=root.document.createElement("canvas"),ctx=canvas.getContext("2d");if(!ctx)throw Error("V6: Canvas unavailable");
@@ -394,6 +437,6 @@ async function load(spec,options={},pbr={},debug=false){
   dispose(){if(disposed)return;disposed=true;geometry.dispose();surface.dispose();}
  };
 }
-const api=Object.freeze({version:"v6",describe,load,registerFont,unregisterFont,parseTrueType,flattenQuadraticRing,nativeOutline,traceMask,makeOutline,compareMask,maskOutline,nonIntersecting,topologyMatches,extractOutline,flatGeometry,createMaterials});
+const api=Object.freeze({version:"v6",describe,load,registerFont,unregisterFont,parseTrueType,flattenQuadraticRing,nativeOutline,traceMask,makeOutline,compareMask,maskOutline,nonIntersecting,topologyMatches,extractOutline,splitRegions,flatGeometry,createMaterials});
 if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCaption3DV6=api;
 })(globalThis);
