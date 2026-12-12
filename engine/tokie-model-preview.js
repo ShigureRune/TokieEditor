@@ -672,18 +672,19 @@ function timelineRenderer({host,onChange,onError}){
      const e=row.emitter,sourceOpacity=e.opacity||0;
      const beam=e.beam||{},sourceVisible=!!e.visible&&!e.mirrorBall&&beam.cameraFacing!==false;
      n.loaded.ball.update(e.mirrorBall?e:null);
-     n.loaded.halo.scale.setScalar(e.size*6);
+     const haloSize=(e.haloSize??65)/100,haloStrength=(e.haloStrength??70)/100,flareLength=(e.flareLength??75)/100,flareStrength=(e.flareStrength??35)/100;
+     n.loaded.halo.scale.setScalar(e.size*6*haloSize);
      n.loaded.core.scale.setScalar(e.size*1.35);
-     n.loaded.flare.scale.setScalar(e.size*6.5);
-     n.loaded.halo.visible=sourceVisible;
+     n.loaded.flare.scale.setScalar(e.size*6.5*flareLength);
+     n.loaded.halo.visible=sourceVisible&&haloSize>0&&haloStrength>0;
      n.loaded.core.visible=sourceVisible;
-     n.loaded.flare.visible=sourceVisible;
+     n.loaded.flare.visible=sourceVisible&&flareLength>0&&flareStrength>0;
      n.loaded.halo.material.color.set(e.color);
-     n.loaded.halo.material.opacity=Math.min(1,sourceOpacity*1.8);
+     n.loaded.halo.material.opacity=Math.min(1,sourceOpacity*1.8)*haloStrength;
      n.loaded.core.material.color.set(0xffffff);
      n.loaded.core.material.opacity=Math.min(1,sourceOpacity*2.2);
      n.loaded.flare.material.color.set(e.color);
-     n.loaded.flare.material.opacity=Math.min(1,sourceOpacity*1.25);
+     n.loaded.flare.material.opacity=Math.min(1,sourceOpacity*1.25)*flareStrength;
      n.loaded.beam.update(beam.range||0,beam.angle||1,e.color,beam.opacity||0);
     }
     if(n.imagePlane){const [w,h]=n.loaded.projectSized?n.loaded.imageSize:imagePlaneSize(...n.loaded.imageSize,width,height);n.imagePlane.scale.set(w,h,1);}
