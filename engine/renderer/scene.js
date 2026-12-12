@@ -31,7 +31,7 @@
       camera.updateProjectionMatrix();
 
       // Use studio lights only as a fallback; otherwise they flatten scoped timeline lighting.
-      const hasTimelineLights=pass.some(row=>row.hasTimelineLights);
+      const hasTimelineLights=pass.some(row=>row.hasTimelineLights||row.disableStudio);
       fill.visible = key.visible = first.pbr
         ? !!(first.text3d&&first.receiveLight&&!hasTimelineLights)
         : !hasTimelineLights;
