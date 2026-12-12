@@ -107,7 +107,13 @@ Chromium画素とMP4出力の回帰テスト: Playwright、Chromium、FFmpeg、P
 
 .tkie saves stable references to images, videos, audio, PSDs, and GLB assets. Their file data stays in the local IndexedDB media cache and automatically reconnects when reopened in the same browser storage. Old projects can be relinked once to populate the cache. The .tkie file does not embed media; another browser, device, Web/EXE origin, or cleared site data still requires relinking. Fonts remain separate.
 
-## 3D字幕V6：独立基盤
+## 3D字幕V6：第1工程・輪郭取得
+- V6専用のTrueType解析・Canvas輪郭抽出を実装。登録済みの対応TrueTypeはネイティブ制御点を保持し、0.08 project pxの二次曲線細分化で輪郭を確認。未対応のフォント・複雑な組版はV6自身のCanvas抽出へ退避（V5を呼ばない）。
+- Canvasは最大4倍のアルファマスクを格子辺IDで接続し、全閉ループ・外周・穴・孤立領域を保持。簡略化なし。画素中心で再描画した結果がマスクと完全一致しない場合は失敗。TrueTypeは非交差、穴・領域数、輪郭境界、98%以上のIoUを照合。
+- デバッグは輪郭線・輪郭点・利用可能なネイティブ制御点を表示し、JSONに保存。3D三角形数・メッシュ頂点数は0のまま。通常プレビューは2Dのまま。
+- テストは穴・孤立領域・ネスト・斜め接触・単一画素・グレースケール・RGBA・不正入力・96種の決定的マスク・TrueType合成グリフ・複数文字など。V5側のファイルは変更しない。
+
+## 3D字幕V6：独立基盤（初期段階）
 - `?caption3dv6=1` でV6専用経路を選択（他のバージョン指定より優先）。通常URLは引き続きV5.2。V1〜V5の既存エンジンは変更しない。
 - `engine/tokie-caption3d-v6.js` は独立した空のエンジン。輪郭取得、押し出し、ベベル、メッシュ生成、Worker処理は未実装。V2/V3/V5の生成関数やフォールバックを呼び出さない。
 - 通常プレビューは従来の2D字幕を未実装表示付きで残す。V6を選択したまま3D字幕をChromium出力しようとすると既存のメッシュ未表示検査で停止する。

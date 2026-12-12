@@ -1,15 +1,279 @@
-/* Tokie Caption3D V6 — isolated foundation, no geometry algorithm.
- * No V1–V5 generation or fallback. null means no 3D mesh.
- */
+/* V6 independent font-outline stage. No V1-V5 engine calls; no mesh generation. */
 (function(root){
 "use strict";
-const status=Object.freeze({
- version:"v6",schema:"tokie-caption3d-v6/1",implemented:false,
- stage:"foundation",reason:"algorithm-not-implemented",triangles:0,vertices:0,
- message:"V6: 独立基盤のみ。メッシュ生成アルゴリズムは未実装です。"
-});
+function parseTrueType(buffer){
+ const v=new DataView(buffer instanceof ArrayBuffer?buffer:buffer.buffer,buffer instanceof ArrayBuffer?0:buffer.byteOffset,buffer instanceof ArrayBuffer?buffer.byteLength:buffer.byteLength);
+ const u16=p=>v.getUint16(p),i16=p=>v.getInt16(p),u32=p=>v.getUint32(p);
+ if(u32(0)!==0x00010000&&u32(0)!==0x74727565)throw Error("Unsupported sfnt");
+ const count=u16(4),tables=new Map();if(count>256||12+count*16>v.byteLength)throw Error("Too many tables");
+ for(let i=0;i<count;i++){const p=12+i*16,tag=String.fromCharCode(...[0,1,2,3].map(k=>v.getUint8(p+k))),start=u32(p+8),len=u32(p+12);if(tables.has(tag)||start+len>v.byteLength)throw Error("Invalid table");tables.set(tag,{start,len});}
+ if(tables.has("fvar"))throw Error("Variable font");
+ const get=(tag,min)=>{const t=tables.get(tag);if(!t||t.len<min)throw Error("Missing "+tag);return t;};
+ const head=get("head",54),maxp=get("maxp",6),loca=get("loca",2),glyf=get("glyf",0),hhea=get("hhea",36),hmtx=get("hmtx",4),cmap=get("cmap",4);
+ const units=u16(head.start+18),format=i16(head.start+50),num=u16(maxp.start+4),metrics=u16(hhea.start+34);
+ if(units<16||units>16384||!num||![0,1].includes(format)||!metrics||metrics>num||loca.len<(num+1)*(format?4:2)||hmtx.len<metrics*4)throw Error("Invalid metrics");
+ const cmapCount=u16(cmap.start+2);if(4+cmapCount*8>cmap.len)throw Error("Invalid cmap");
+ const maps=[];
+ for(let i=0;i<cmapCount;i++){const p=cmap.start+4+i*8,platform=u16(p),encoding=u16(p+2),offset=u32(p+4);if(platform!==0&&!(platform===3&&(encoding===1||encoding===10)))continue;if(offset+2>cmap.len)continue;const q=cmap.start+offset,fmt=u16(q);if(fmt===4&&offset+8<=cmap.len){const n=u16(q+2);if(n>=16&&offset+n<=cmap.len)maps.push({q,fmt,end:q+n});}else if(fmt===12&&offset+16<=cmap.len){const n=u32(q+4);if(n>=16&&offset+n<=cmap.len)maps.push({q,fmt,end:q+n});}}
+ maps.sort((a,b)=>b.fmt-a.fmt);
+ function glyphId(cp){
+  for(const {q,fmt,end} of maps){
+   if(fmt===12){const n=u32(q+12);if(q+16+n*12>end)continue;let l=0,r=n-1;while(l<=r){const m=(l+r)>>1,p=q+16+m*12,a=u32(p),b=u32(p+4);if(cp<a)r=m-1;else if(cp>b)l=m+1;else return u32(p+8)+cp-a;}}
+   else if(cp<=65535){const n=u16(q+6)/2,ends=q+14,starts=ends+2*n+2,deltas=starts+2*n,ranges=deltas+2*n;if(!Number.isInteger(n)||ranges+2*n>end)continue;for(let i=0;i<n;i++){if(cp>u16(ends+2*i))continue;if(cp<u16(starts+2*i))break;const delta=i16(deltas+2*i),off=u16(ranges+2*i);if(!off)return (cp+delta)&65535;const p=ranges+2*i+off+2*(cp-u16(starts+2*i));if(p+2>end)break;const id=u16(p);return id?(id+delta)&65535:0;}}
+  }return 0;
+ }
+ const advanceOf=id=>u16(hmtx.start+4*Math.min(id,metrics-1));
+ function decode(id,settings,stack,budget){
+  if(id<=0||id>=num||stack.has(id)||stack.size>=8||++budget.components>128)return null;
+  const offset=i=>format?u32(loca.start+4*i):2*u16(loca.start+2*i);
+  const a=offset(id),b=offset(id+1);
+  if(b===a&&a<=glyf.len)return [];
+  if(b<a||b>glyf.len||b-a<10)return null;
+  let p=glyf.start+a;const end=glyf.start+b,n=i16(p);p+=10;
+  if(n===0)return [];
+  if(n<0){
+   // Only unambiguous XY-positioned components. Point matching, shear,
+   // rotations and unspecified scaled offsets retain the Canvas path.
+   if(n!==-1||!settings.composite)return null;
+   const read16=()=>{if(p+2>end)throw Error("Composite bounds");const q=u16(p);p+=2;return q;};
+   const signed=q=>q>=32768?q-65536:q;
+   const read8=()=>{if(p>=end)throw Error("Composite bounds");const q=v.getUint8(p++);return q>=128?q-256:q;};
+   const nextStack=new Set(stack);nextStack.add(id);
+   const rings=[];let flags=0;
+   do{
+    flags=read16();const child=read16();
+    if(!(flags&2)||(flags&128)||(flags&0x1800)===0x1800||(flags&8&&flags&64))return null;
+    let dx=flags&1?signed(read16()):read8(),dy=flags&1?signed(read16()):read8(),sx=1,sy=1;
+    if(flags&8)sx=sy=signed(read16())/16384;
+    else if(flags&64){sx=signed(read16())/16384;sy=signed(read16())/16384;}
+    if(!(sx>0&&sy>0)||((sx!==1||sy!==1)&&(dx||dy)&&!(flags&0x1800)))return null;
+    if(flags&0x800){dx*=sx;dy*=sy;}
+    const parts=decode(child,settings,nextStack,budget);if(!parts)return null;
+    for(const ring of parts)rings.push(ring.map(q=>({x:q.x*sx+dx,y:q.y*sy+dy,on:q.on})));
+   }while(flags&32);
+   if(flags&256){const length=read16();if(p+length>end)return null;}
+   return rings;
+  }
+  if(n>2048)return null;
+  const read8=()=>{if(p>=end)throw Error("Glyph bounds");return v.getUint8(p++);},read16=()=>{if(p+2>end)throw Error("Glyph bounds");const x=u16(p);p+=2;return x;};
+  const ends=Array.from({length:n},read16),total=ends.at(-1)+1;if(total>32768||(budget.points+=total)>32768||ends.some((x,i)=>i>0&&x<=ends[i-1]))return null;
+  const instructions=read16();p+=instructions;if(p>end)return null;
+  const flags=[];while(flags.length<total){const flag=read8();flags.push(flag);if(flag&8){const repeat=read8();if(flags.length+repeat>total)return null;for(let i=0;i<repeat;i++)flags.push(flag);}}
+  const coord=(short,same)=>{let x=0;return flags.map(flag=>{if(flag&short)x+=(flag&same?1:-1)*read8();else if(!(flag&same)){const q=read16();x+=q>=32768?q-65536:q;}return x;});};
+  const xs=coord(2,16),ys=coord(4,32),rings=[];let begin=0;
+  for(const last of ends){const ring=[];for(let i=begin;i<=last;i++)ring.push({x:xs[i],y:ys[i],on:!!(flags[i]&1)});rings.push(ring);begin=last+1;}
+  return rings;
+ }
+ function glyph(cp,settings={}){
+  const id=glyphId(cp);if(!id||id>=num)return null;
+  try{const rings=decode(id,settings,new Set(),{components:0,points:0});
+   if(!rings||(!rings.length&&!settings.empty))return null;
+   return {rings,advance:advanceOf(id),units};
+  }catch{return null;}
+ }
+ return {glyph};
+}
+function flattenQuadraticRing(ring,tolerance,limit=18000){
+ if(!ring.length)return [];
+ const mid=(a,b)=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2,on:true});
+ const first=ring[0],last=ring.at(-1),start=first.on?first:last.on?last:mid(last,first),points=[{x:start.x,y:start.y}];
+ let current=start,i=first.on?1:0,remaining=first.on||last.on?ring.length-1:ring.length;
+ function append(p){const a=points.at(-1);if(a.x!==p.x||a.y!==p.y){if(points.length>=limit)throw Error("Outline vertex limit");points.push({x:p.x,y:p.y});}}
+ function curve(a,b,c,depth=0){
+  if(depth>=12||Math.hypot(a.x-2*b.x+c.x,a.y-2*b.y+c.y)/4<=tolerance){append(c);return;}
+  const ab=mid(a,b),bc=mid(b,c),m=mid(ab,bc);curve(a,ab,m,depth+1);curve(m,bc,c,depth+1);
+ }
+ while(remaining>0){const p=ring[i%ring.length];if(p.on){append(p);current=p;i++;remaining--;}else{const next=remaining>1?ring[(i+1)%ring.length]:start,end=next.on?next:mid(p,next);curve(current,p,end);current=end;i++;remaining--;if(next.on&&remaining>0){i++;remaining--;}}}
+ if(points.length>1&&points[0].x===points.at(-1).x&&points[0].y===points.at(-1).y)points.pop();
+ return points;
+}
+const fontSources=new Map();
+function registerFont(alias,buffer){try{fontSources.set(alias,parseTrueType(buffer));return true;}catch{fontSources.delete(alias);return false;}}
+function unregisterFont(alias){fontSources.delete(alias);}
+// Only simple horizontal runs with independently measurable glyph advances.
+// Pair measurements permit ordinary kerning but not arbitrary shaping.
+function layoutVectorRun(chars,glyphs,scale,measure){
+ if(chars.length!==glyphs.length||!chars.length||!(scale>0)||typeof measure!=="function")return null;
+ const width=s=>{const m=measure(s);return typeof m==="number"?m:m?.width;};
+ const positions=[];let prefix="",previous=0,previousWidth=0;
+ for(let i=0;i<chars.length;i++){
+  const single=width(chars[i]),advance=glyphs[i].advance*scale;
+  if(!Number.isFinite(single)||Math.abs(single-advance)>.15||advance<=0)return null;
+  prefix+=chars[i];const full=width(prefix),delta=full-previous-single;
+  if(!Number.isFinite(full)||full<=previous||Math.abs(delta)>Math.min(advance,previousWidth||advance)*.25+.15)return null;
+  if(i){const pair=width(chars[i-1]+chars[i]),kern=pair-previousWidth-single;if(!Number.isFinite(pair)||Math.abs(kern-delta)>.2)return null;}
+  else if(Math.abs(delta)>.15)return null;
+  positions.push((full-single)/scale);previous=full;previousWidth=single;
+ }
+ return {positions,total:previous/scale};
+}
+
+const MAX_PIXELS=3500000,MAX_POINTS=180000,MAX_LOOPS=1024,THRESHOLD=127.5;
+const area=r=>r.reduce((s,p,i)=>{const q=r[(i+1)%r.length];return s+p.x*q.y-p.y*q.x;},0)/2;
+const bounds=r=>r.reduce((b,p)=>({minX:Math.min(b.minX,p.x),minY:Math.min(b.minY,p.y),maxX:Math.max(b.maxX,p.x),maxY:Math.max(b.maxY,p.y)}),{minX:Infinity,minY:Infinity,maxX:-Infinity,maxY:-Infinity});
+function contains(r,p){let yes=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];if((a.y>p.y)!==(b.y>p.y)&&p.x<(b.x-a.x)*(p.y-a.y)/(b.y-a.y)+a.x)yes=!yes;}return yes;}
+function maskInput(data,w,h){
+ if(!Number.isInteger(w)||!Number.isInteger(h)||w<3||h<3||w>4096||h>4096||w*h>MAX_PIXELS||!data||(data.length!==w*h&&data.length!==4*w*h))throw Error("V6: invalid mask size");
+ const rgba=data.length===4*w*h,alpha=(x,y)=>data[(y*w+x)*(rgba?4:1)+(rgba?3:0)];
+ for(let x=0;x<w;x++)if(alpha(x,0)>THRESHOLD||alpha(x,h-1)>THRESHOLD)throw Error("V6: clipped mask");
+ for(let y=0;y<h;y++)if(alpha(0,y)>THRESHOLD||alpha(w-1,y)>THRESHOLD)throw Error("V6: clipped mask");
+ return alpha;
+}
+// Marching squares on exact grid-edge IDs. Half-integer threshold avoids
+// vertices at grid corners; diagonal foreground pixels stay disconnected.
+function traceMask(data,w,h){
+ const alpha=maskInput(data,w,h),points=new Map(),adj=new Map();
+ const cases=[[],[[0,3]],[[0,1]],[[3,1]],[[1,2]],[[0,3],[1,2]],[[0,2]],[[3,2]],[[2,3]],[[0,2]],[[0,1],[2,3]],[[1,2]],[[3,1]],[[0,1]],[[0,3]],[]];
+ for(let y=0;y<h-1;y++)for(let x=0;x<w-1;x++){
+  const values=[alpha(x,y),alpha(x+1,y),alpha(x+1,y+1),alpha(x,y+1)];
+  const mask=values.reduce((m,v,i)=>m|(v>THRESHOLD?1<<i:0),0);if(!cases[mask].length)continue;
+  const edges=[[x,y,0,values[0],values[1]],[x+1,y,1,values[1],values[2]],[x,y+1,0,values[3],values[2]],[x,y,1,values[0],values[3]]];
+  const id=e=>{const [a,b,d,u,v]=edges[e],k=(b*w+a)*2+d;if(!points.has(k)){const t=(THRESHOLD-u)/(v-u);points.set(k,{x:a+(d?0:t),y:b+(d?t:0)});adj.set(k,[]);if(points.size>MAX_POINTS)throw Error("V6: outline point limit");}return k;};
+  for(const [a,b] of cases[mask]){const u=id(a),v=id(b);adj.get(u).push(v);adj.get(v).push(u);}
+ }
+ if([...adj.values()].some(a=>a.length!==2))throw Error("V6: open or branched outline");
+ const used=new Set(),loops=[];
+ for(const first of points.keys()){
+  if(used.has(first))continue;
+  const ring=[];let prev=-1,cur=first;
+  do{
+   if(used.has(cur))throw Error("V6: repeated outline node");
+   used.add(cur);ring.push(points.get(cur));const a=adj.get(cur),next=a[0]===prev?a[1]:a[0];prev=cur;cur=next;
+  }while(cur!==first);
+  if(ring.length<3||Math.abs(area(ring))<1e-12)throw Error("V6: degenerate outline");
+  loops.push(ring);if(loops.length>MAX_LOOPS)throw Error("V6: outline count limit");
+ }
+ return loops;
+}
+// Validate native polyline topology before assigning containment. Raster
+// topology comes from the closed degree-2 graph above, with no simplification.
+function nonIntersecting(rings){
+ const edges=[];let work=0;
+ const orient=(a,b,c)=>(b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x),sgn=v=>v>1e-9?1:v< -1e-9?-1:0;
+ for(let r=0;r<rings.length;r++)for(let i=0;i<rings[r].length;i++){
+  const a=rings[r][i],j=(i+1)%rings[r].length,b=rings[r][j],c=rings[r][(j+1)%rings[r].length];
+  if(Math.hypot(a.x-b.x,a.y-b.y)<1e-9)return false;
+  if(!sgn(orient(a,b,c))&&(b.x-a.x)*(c.x-b.x)+(b.y-a.y)*(c.y-b.y)<0)return false;
+  edges.push({r,i,j,a,b,minX:Math.min(a.x,b.x),maxX:Math.max(a.x,b.x),minY:Math.min(a.y,b.y),maxY:Math.max(a.y,b.y)});
+ }
+ edges.sort((a,b)=>a.minX-b.minX);
+ for(let i=0;i<edges.length;i++)for(let j=i+1;j<edges.length;j++){
+  const a=edges[i],b=edges[j];if(b.minX>a.maxX+1e-9)break;
+  if(++work>500000)return false;
+  if(a.maxY+1e-9<b.minY||b.maxY+1e-9<a.minY)continue;
+  if(a.r===b.r&&(a.i===b.j||a.j===b.i))continue;
+  if(sgn(orient(a.a,a.b,b.a))*sgn(orient(a.a,a.b,b.b))<=0&&sgn(orient(b.a,b.b,a.a))*sgn(orient(b.a,b.b,a.b))<=0)return false;
+ }
+ return true;
+}
+function makeOutline(rings,source="canvas-mask",native=null){
+ if(!Array.isArray(rings)||!rings.length||rings.length>MAX_LOOPS||rings.reduce((n,r)=>n+r.length,0)>MAX_POINTS)throw Error("V6: missing or excessive outlines");
+ const rows=rings.map((r,index)=>{
+  if(r.length<3||r.some(p=>!Number.isFinite(p.x)||!Number.isFinite(p.y)))throw Error("V6: invalid outline coordinates");
+  const a=area(r);if(Math.abs(a)<1e-12)throw Error("V6: degenerate outline");
+  return {index,points:r,area:a,box:bounds(r),parent:null,depth:0};
+ }).sort((a,b)=>Math.abs(b.area)-Math.abs(a.area));
+ let work=0;
+ for(let i=0;i<rows.length;i++){
+  const r=rows[i],p=r.points[0];
+  for(let j=i-1;j>=0;j--){
+   const q=rows[j],b=q.box;if(p.x<=b.minX||p.x>=b.maxX||p.y<=b.minY||p.y>=b.maxY)continue;
+   if((work+=q.points.length)>2000000)throw Error("V6: containment work limit");
+   if(contains(q.points,p)){r.parent=q;r.depth=q.depth+1;break;}
+  }
+  if(native&&r.parent&&Math.sign(r.area)===Math.sign(r.parent.area))throw Error("V6: unsupported nonzero winding overlap");
+ }
+ const normalize=(r,ccw)=>({points:(r.area>0)===ccw?r.points.slice():r.points.slice().reverse(),nativeControls:native?native[r.index]:null});
+ const regions=rows.filter(r=>r.depth%2===0).map(r=>({outer:normalize(r,true),holes:rows.filter(h=>h.parent===r).map(h=>normalize(h,false))}));
+ const all=regions.flatMap(r=>[r.outer,...r.holes]);
+ const box=rows.reduce((b,r)=>({minX:Math.min(b.minX,r.box.minX),minY:Math.min(b.minY,r.box.minY),maxX:Math.max(b.maxX,r.box.maxX),maxY:Math.max(b.maxY,r.box.maxY)}),rows[0].box);
+ return {schema:"tokie-caption-v6-outline/1",source,coordinateSpace:"project-px-y-up",regions,bounds:box,pointCount:all.reduce((s,r)=>s+r.points.length,0),ringCount:all.length,holeCount:all.length-regions.length};
+}
+// Compare the reconstructed outline at every source pixel center using
+// scanline parity. Bounded work; never accept a partial validation.
+function compareMask(doc,data,w,h,toMask=p=>p){
+ const alpha=maskInput(data,w,h),starts=Array.from({length:h},()=>[]);let work=0;
+ for(const region of doc.regions)for(const ring of [region.outer,...region.holes]){
+  const p=ring.points.map(toMask);
+  for(let i=0;i<p.length;i++){
+   let a=p[i],b=p[(i+1)%p.length];if(a.y>b.y)[a,b]=[b,a];if(a.y===b.y)continue;
+   const from=Math.max(0,Math.ceil(a.y)),until=Math.min(h,Math.ceil(b.y));if(from>=until)continue;
+   starts[from].push({a,b,until});
+  }
+ }
+ let active=[],intersection=0,union=0,missing=0,extra=0;
+ for(let y=0;y<h;y++){
+  active=active.filter(e=>e.until>y);for(const e of starts[y])active.push(e);
+  if((work+=active.length)>4000000)throw Error("V6: mask validation work limit");
+  const xs=active.map(({a,b})=>a.x+(y-a.y)*(b.x-a.x)/(b.y-a.y)).sort((a,b)=>a-b);
+  if(xs.length%2)throw Error("V6: odd scanline intersections");
+  let i=0,inside=false;
+  for(let x=0;x<w;x++){
+   while(i<xs.length&&xs[i]<=x){inside=!inside;i++;}
+   const actual=alpha(x,y)>THRESHOLD;
+   if(actual||inside)union++;if(actual&&inside)intersection++;if(actual&&!inside)missing++;if(!actual&&inside)extra++;
+  }
+ }
+ return {iou:union?intersection/union:1,missing,extra,union};
+}
+function maskOutline(data,w,h,scale=1,offsetX=0,offsetY=0){
+ if(!(scale>0)||![scale,offsetX,offsetY].every(Number.isFinite))throw Error("V6: invalid mask transform");
+ const loops=traceMask(data,w,h);const project=p=>({x:(p.x+.5-w/2)/scale+offsetX,y:(h/2-p.y-.5)/scale+offsetY});
+ const doc=makeOutline(loops.map(r=>r.map(project)));
+ const check=compareMask(doc,data,w,h,p=>({x:(p.x-offsetX)*scale+w/2-.5,y:h/2-(p.y-offsetY)*scale-.5}));
+ if(check.missing||check.extra)throw Error("V6: raster round-trip mismatch");
+ return {...doc,validation:check};
+}
+function nativeOutline(spec,layout,measure,offsetX,offsetY){
+ const font=fontSources.get(spec.vectorFont),chars=Array.from(spec.text);
+ if(!font||!chars.length||chars.length>64||!chars.every(c=>/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{P}A-Za-z0-9 \u3000]$/u.test(c))||/\p{Mark}/u.test(spec.text))return null;
+ const glyphs=chars.map(c=>font.glyph(c.codePointAt(0),{composite:true,empty:/^[ \u3000]$/.test(c)}));
+ if(glyphs.some(g=>!g))return null;
+ const scale=spec.size/glyphs[0].units,run=layoutVectorRun(chars,glyphs,scale,measure);
+ if(!run)return null;
+ const native=[],rings=[];let remaining=18000;
+ for(let i=0;i<glyphs.length;i++)for(const r of glyphs[i].rings){
+  const control=r.map(p=>({x:offsetX+(p.x+run.positions[i]-run.total/2)*scale,y:offsetY+layout.height/2-layout.y+p.y*scale,on:p.on}));
+  const points=flattenQuadraticRing(control,.08,remaining);remaining-=points.length;if(remaining<=0||points.length<3)return null;
+  rings.push(points);native.push(control);
+ }
+ if(!rings.length||!nonIntersecting(rings))return null;
+ return makeOutline(rings,"truetype-direct",native);
+}
+function topologyMatches(a,b,tolerance){
+ if(a.ringCount!==b.ringCount||a.holeCount!==b.holeCount||a.regions.length!==b.regions.length)return false;
+ const list=d=>d.regions.flatMap(r=>[{role:"outer",box:bounds(r.outer.points)},...r.holes.map(h=>({role:"hole",box:bounds(h.points)}))]);
+ const remaining=list(b);
+ for(const r of list(a)){
+  const j=remaining.findIndex(q=>q.role===r.role&&Object.keys(r.box).every(k=>Math.abs(r.box[k]-q.box[k])<=tolerance));
+  if(j<0)return false;remaining.splice(j,1);
+ }return true;
+}
+function extractOutline(spec,layout){
+ if(!spec||typeof spec.text!=="string"||!spec.text.trim()||spec.text.length>600||/[\r\n\t]/.test(spec.text)||!(spec.size>0)||!layout||![layout.width,layout.height,layout.x,layout.y].every(Number.isFinite)||layout.width<=0||layout.height<=0)throw Error("V6: invalid caption");
+ const canvas=root.document.createElement("canvas"),ctx=canvas.getContext("2d",{willReadFrequently:true});if(!ctx)throw Error("V6: Canvas unavailable");
+ const scale=Math.min(4,4096/Math.max(layout.width,layout.height),Math.sqrt(MAX_PIXELS/(layout.width*layout.height)));
+ canvas.width=Math.max(3,Math.floor(layout.width*scale));canvas.height=Math.max(3,Math.floor(layout.height*scale));
+ const w=canvas.width,h=canvas.height,s=Math.min(w/layout.width,h/layout.height),anchor=spec.anchor||[50,50],ox=(.5-anchor[0]/100)*layout.width,oy=(anchor[1]/100-.5)*layout.height;
+ try{
+  ctx.setTransform(s,0,0,s,(w-layout.width*s)/2,(h-layout.height*s)/2);ctx.font=spec.font;ctx.textAlign="center";ctx.textBaseline="alphabetic";ctx.fillStyle="#fff";ctx.fillText(spec.text,layout.x,layout.y);
+  const data=ctx.getImageData(0,0,w,h).data,reference=maskOutline(data,w,h,s,ox,oy);
+  let reason=spec.vectorFont?"unsupported or nonmatching TrueType":"no registered font bytes";
+  if(spec.vectorFont)try{
+   const direct=nativeOutline(spec,layout,t=>ctx.measureText(t),ox,oy);
+   if(direct){
+    const check=compareMask(direct,data,w,h,p=>({x:(p.x-ox)*s+w/2-.5,y:h/2-(p.y-oy)*s-.5}));
+    if(check.iou>=.98&&topologyMatches(direct,reference,1.5/s))return {...direct,validation:check,reference:{scale:s,ringCount:reference.ringCount,holeCount:reference.holeCount}};
+    reason="native shape or topology mismatch (IoU "+check.iou.toFixed(4)+")";
+   }
+  }catch(e){reason=String(e.message||e);}
+  return {...reference,reference:{scale:s,ringCount:reference.ringCount,holeCount:reference.holeCount},fallbackReason:reason};
+ }finally{canvas.width=canvas.height=1;}
+}
+
+const status=Object.freeze({version:"v6",schema:"tokie-caption3d-v6/1",implemented:false,outlineImplemented:true,stage:"outline",reason:"mesh-not-implemented",triangles:0,vertices:0,message:"V6: 輪郭取得まで実装。押し出し・ベベルは未実装です。"});
 function describe(){return status;}
 async function load(){return null;}
-const api=Object.freeze({version:"v6",describe,load});
+const api=Object.freeze({version:"v6",describe,load,registerFont,unregisterFont,parseTrueType,flattenQuadraticRing,nativeOutline,traceMask,makeOutline,compareMask,maskOutline,nonIntersecting,topologyMatches,extractOutline});
 if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCaption3DV6=api;
 })(globalThis);
