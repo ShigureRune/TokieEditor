@@ -10,12 +10,11 @@ test("V6 foundation is explicitly selected without changing legacy defaults",()=
  assert.equal(preview.caption3DVersion("?caption3dv3=0"),"v2");
  assert.equal(preview.caption3DVersion("?caption3dv2=0"),"v1");
 });
-test("V6 is deliberately empty and does not create any mesh",async()=>{
- assert.equal(v6.describe().implemented,false);
- assert.equal(v6.describe().triangles,0);
- assert.equal(v6.describe().vertices,0);
- assert.equal(await v6.load({text:"字幕"},{bevelEnabled:false},{}),null);
- assert.equal(await v6.load({text:"字幕"},{bevelEnabled:true},{}),null);
+test("V6 implements flat extrusion, but not bevels",async()=>{
+ assert.equal(v6.describe().implemented,true);
+ assert.equal(v6.describe().stage,"flat-extrusion");
+ assert.equal(v6.describe().bevelImplemented,false);
+ assert.equal(await v6.load({text:""},{},{}),null);
 });
 test("V6 preview dispatch never enters V2-V5 or the legacy rendering path",async()=>{
  const saved=new Map();
@@ -25,7 +24,7 @@ test("V6 preview dispatch never enters V2-V5 or the legacy rendering path",async
  const fail=()=>{throw Error("legacy path entered");};
  try{
   Object.defineProperty(globalThis,"location",{configurable:true,value:{search:"?caption3dv6=1"}});
-  Object.defineProperty(globalThis,"TokieCaption3DV6",{configurable:true,value:v6});
+  Object.defineProperty(globalThis,"TokieCaption3DV6",{configurable:true,value:{load:async()=>null}});
   Object.defineProperty(globalThis,"TokieCaption3DV2",{configurable:true,get:fail});
   Object.defineProperty(globalThis,"document",{configurable:true,get:fail});
   assert.equal(await preview.loadCaption3D({text:"字幕"},{bevelEnabled:true},{}),null);
@@ -112,4 +111,47 @@ test("V6 registered TrueType sfnt decodes a simple glyph and rejects missing cha
   assert.ok(doc.regions.every(r=>r.outer.nativeControls.length===4));
   assert.equal(v6.nativeOutline({text:"AB",size:100,vectorFont:"v6-fixture"},{height:100,y:50},s=>s.length*60,0,0),null);
  }finally{v6.unregisterFont("v6-fixture");}
+});
+
+const {pathToFileURL}=require("node:url"),path=require("node:path");
+const three=()=>import(pathToFileURL(path.resolve(__dirname,"../engine/vendor/three-r170/build/three.module.min.js")).href);
+const rectangle=(x,y,X,Y)=>[{x,y},{x:X,y},{x:X,y:Y},{x,y:Y}];
+test("V6 connects every corresponding edge, including hole walls and the closing edge",async()=>{
+ const T=await three(),outer=rectangle(-10,-8,10,8),hole=rectangle(-3,-3,3,3),doc=v6.makeOutline([outer,hole]);
+ for(const depth of [1,16,100]){
+  const g=v6.flatGeometry(T,doc,depth);
+  try{
+   assert.equal(g.boundingBox.min.z,-depth/2);assert.equal(g.boundingBox.max.z,depth/2);
+   assert.equal(g.boundingBox.min.x,-10);assert.equal(g.boundingBox.max.x,10);
+   const {position:p,normal:n}=g.attributes,index=g.index.array,wall=g.groups[1];
+   assert.equal(wall.count,doc.pointCount*6);assert.equal(g.userData.v6.bevelApplied,false);
+   const vertex=i=>[p.getX(i),p.getY(i),p.getZ(i)];
+   const edges=new Map();let capArea=0;
+   for(let i=0;i<index.length;i+=3){
+    const a=vertex(index[i]),b=vertex(index[i+1]),c=vertex(index[i+2]);
+    for(const [u,v] of [[a,b],[b,c],[c,a]]){const k=[u.join(","),v.join(",")].sort().join("|");edges.set(k,(edges.get(k)||0)+1);}
+    const u=b.map((x,k)=>x-a[k]),v=c.map((x,k)=>x-a[k]),cross=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+    const id=index[i];assert.ok(cross[0]*n.getX(id)+cross[1]*n.getY(id)+cross[2]*n.getZ(id)>0);
+    if(i<wall.start&&a[2]>0)capArea+=cross[2]/2;
+   }
+   assert.equal(capArea,284);assert.ok([...edges.values()].every(n=>n===2));
+   for(let i=wall.start;i<index.length;i+=6){
+    const [a,b,c,d,e,f]=Array.from(index.slice(i,i+6),vertex);
+    assert.deepEqual(a,d);assert.deepEqual(c,e);assert.deepEqual(a.slice(0,2),f.slice(0,2));assert.deepEqual(b.slice(0,2),c.slice(0,2));
+    assert.equal(a[2],-depth/2);assert.equal(c[2],depth/2);
+    for(let j=i;j<i+6;j++)assert.equal(n.getZ(index[j]),0);
+   }
+  }finally{g.dispose();}
+ }
+ for(const depth of [0,-1,NaN,Infinity])assert.throws(()=>v6.flatGeometry(T,doc,depth),/depth/);
+});
+test("V6 extrudes concave, nested and disconnected mask outlines without moving XY points",async()=>{
+ const T=await three(),w=40,h=32,data=mask(w,h,(x,y)=>(x>=3&&x<=24&&y>=3&&y<=26&&!(x>=8&&x<=19&&y>=8&&y<=21)&&!(x>=20&&y>=23))||(x>=11&&x<=15&&y>=11&&y<=16)||(x>=30&&x<=34&&y>=8&&y<=18));
+ const doc=v6.maskOutline(data,w,h,2,5,-3),g=v6.flatGeometry(T,doc,17);
+ try{
+  assert.equal(g.userData.v6.wallQuads,doc.pointCount);assert.equal(g.boundingBox.max.z-g.boundingBox.min.z,17);
+  const xy=new Set(doc.regions.flatMap(r=>[r.outer,...r.holes]).flatMap(r=>r.points.map(p=>[Math.fround(p.x),Math.fround(p.y)].join(","))));
+  const p=g.attributes.position;for(let i=0;i<p.count;i++)assert.ok(xy.has([p.getX(i),p.getY(i)].join(",")));
+  assert.ok([...g.attributes.normal.array].every(Number.isFinite));
+ }finally{g.dispose();}
 });
