@@ -40,6 +40,13 @@ jobs:
         env:
           TOKIE_REQUIRE_BROWSER_TEST: '1'
         run: python -m unittest discover -s tests -p 'test_*_browser.py'
+      - name: Install pinned Mediabunny for frame export integration
+        run: npm install --prefix "$RUNNER_TEMP/tokie-codec" --no-save --ignore-scripts mediabunny@1.65.2
+      - name: Verify actual frame export and embedded audio
+        env:
+          TOKIE_REQUIRE_BROWSER_TEST: '1'
+          TOKIE_MEDIABUNNY_BUNDLE: ${{ runner.temp }}/tokie-codec/node_modules/mediabunny/dist/bundles/mediabunny.mjs
+        run: python -m unittest discover -s tests -p 'test_frame_export_codec_browser.py'
       # Keep the legacy raster regression on its established font environment.
       # Run the additional Japanese-font V6 regression after installing Noto.
       - name: Install Japanese font for V6 regression
