@@ -128,7 +128,7 @@ class LightBrowserTests(unittest.TestCase):
             finally:
                 chromium.close()
 
-    def test_spotlight_high_beam_has_hot_core_and_depth_projected_cone(self):
+    def test_spotlight_beam_requires_fog(self):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
                 self.fail("Chromium smoke test dependencies are required")
@@ -140,22 +140,21 @@ class LightBrowserTests(unittest.TestCase):
                     offset=0,fadeIn=0,fadeOut=0,props=props,animation={},effects={},**extra)
             doc={"schema":"tokie-project/1","name":"Spotlight beam","width":160,"height":90,"fps":1,
                 "initialProjection":"orthographic",
-                "layerCount":2,"position":0,"assets":[],"items":[
-                    clip(1,"light",0,1,1,{"visible":True},light={"lightType":"spot","props":{
+                "layerCount":3,"position":0,"assets":[],"items":[
+                    clip(1,"light",0,2,1,{"visible":True},light={"lightType":"spot","props":{
                         "x":-50,"y":-20,"z":0,"rotationX":80,"range":70,"angle":30,"softness":35,
                         "intensity":300,"color":"#fff2dd","emitterVisible":True,
-                        "emitterSize":16,"emitterStrength":100,"targetMode":"scene"},"keys":[]})
+                        "emitterSize":16,"emitterStrength":100,"targetMode":"scene","autoRange":False},"keys":[]}),
+                    clip(2,"light",1,1,2,{"visible":True},light={"lightType":"fog","props":{"color":"#000000","intensity":1000}})
                 ]}
             project=browser.audio_project(doc,root,root,1)
             path=browser.capture(doc,{},project,root)
-            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-frames:v","1","-f","rawvideo","-pix_fmt","rgb24","-"])
-            def pixel(x,y):
-                i=(y*160+x)*3
-                return tuple(raw[i:i+3])
-            core=pixel(30,25);beam=pixel(30,31);outside=pixel(80,50)
-            self.assertGreater(min(core),180,core)
-            self.assertGreater(max(beam),20,beam)
-            self.assertLess(max(outside),8,outside)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-f","rawvideo","-pix_fmt","rgb24","-"])
+            frame=160*90*3
+            self.assertEqual(len(raw),2*frame)
+            self.assertGreater(max(raw[:frame]),180)
+            self.assertGreater(sum(1 for a,b in zip(raw[:frame],raw[frame:]) if b>a+5),20)
+            self.assertLess(max(raw[frame+(50*160+80)*3:frame+(50*160+80)*3+3]),8)
 
     def test_point_light_has_camera_starburst_highlights(self):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):

@@ -3,6 +3,16 @@ const TokieLightRender=(()=>{
 "use strict";
 const radians=Math.PI/180, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const strength=n=>1-Math.exp(-n/100);
+// Square-root reach models the distance of a fixed illumination threshold.
+// Keep base range in project JSON; derive only from the sampled intensity.
+function effectiveRange(p){const base=Number(p.range)||0;return base>0?Math.min(32000,base*(p.autoRange===false?1:Math.sqrt(Math.max(0,p.intensity??100)/100))):0;}
+function fogDensity(rows){return 1-rows.reduce((remain,row)=>row.item.lightType==="fog"&&row.item.props.enabled?remain*Math.exp(-Math.max(0,row.item.props.intensity)/450):remain,1);}
+function fogAppearance(rows){
+ let alpha=0,color=[0,0,0];
+ for(const {item} of rows){if(item.lightType!=="fog"||!item.props.enabled)continue;const a=1-Math.exp(-Math.max(0,item.props.intensity)/450),next=alpha+(1-alpha)*a,c=rgb(item.props.color);
+  if(next>0)color=color.map((v,i)=>(v*alpha*(1-a)+c[i]*a)/next);alpha=next;}
+ return {color:color.map(Math.round),alpha};
+}
 function rgb(hex){return [1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));}
 function rgba(c,a){return "rgba("+c.join(",")+","+clamp(a,0,1)+")";}
 function hsv(h){const f=n=>{const k=(n+h/60)%6;return Math.round(255*(1-Math.max(0,Math.min(k,4-k,1))));};return [f(5),f(3),f(1)];}
@@ -52,7 +62,7 @@ function axis(p){
 }
 function drawOne(ctx,item,t,w,h,scale=1,budget=512){
  const p=item.props,c=rgb(p.color),a=strength(p.intensity);if(!p.enabled||a===0)return 0;
- const x=w/2+(p.x||0)*scale,y=h/2+(p.y||0)*scale,r=Math.max(1,(p.range||1)*scale),dir=axis(p);
+ const x=w/2+(p.x||0)*scale,y=h/2+(p.y||0)*scale,r=Math.max(1,(effectiveRange(p)||1)*scale),dir=axis(p);
  ctx.save();try{
  switch(item.lightType){
  case "ambient":ctx.fillStyle=rgba(c,a);ctx.fillRect(0,0,w,h);break;
@@ -100,9 +110,9 @@ function affects(item,id){
 }
 function atPoint(row,point){
  const p=row.item.props,type=row.item.lightType,c=rgb(p.color),a=strength(p.intensity);
- if(!p.enabled||a===0)return [0,0,0];
+ if(!p.enabled||a===0||type==="fog")return [0,0,0];
  if(type==="ambient"||type==="directional")return c.map(v=>v/255*a);
- const dx=point.x-(p.x||0),dy=point.y-(p.y||0),dz=point.z-(p.z||0),r=p.range,dist=Math.hypot(dx,dy,dz);
+ const dx=point.x-(p.x||0),dy=point.y-(p.y||0),dz=point.z-(p.z||0),r=effectiveRange(p),dist=Math.hypot(dx,dy,dz);
  const decay=d=>Math.pow(clamp(1-d/r,0,1),Math.max(.1,p.falloff));
  let gain=decay(dist);
  if(type==="spot"){
@@ -131,11 +141,12 @@ function atPoint(row,point){
 function appliesToLayer(sourceLayer,targetLayer){
  return Number.isInteger(sourceLayer)&&Number.isInteger(targetLayer)&&sourceLayer>targetLayer;
 }
-function suppressesNeutralLight(rows,targetLayer){return rows.slice(0,16).some(row=>appliesToLayer(row.layer,targetLayer)&&row.item.props.enabled&&row.item.props.intensity>0);}
+function suppressesNeutralLight(rows,targetLayer){return rows.slice(0,16).some(row=>appliesToLayer(row.layer,targetLayer)&&row.item.lightType!=="fog"&&row.item.props.enabled&&row.item.props.intensity>0);}
 function scopedRows(rows,targetLayer){
  return rows.filter(row=>appliesToLayer(row.layer,targetLayer));
 }
 function affectsRow(row,id,targetLayer){
+ if(row.item.lightType==="fog")return false;
  if(targetLayer!==undefined&&!appliesToLayer(row.layer,targetLayer))return false;
  return row.item.props.targetMode==="scene"?targetLayer!==undefined:affects(row.item,id);
 }
@@ -152,7 +163,7 @@ function objectLight(rows,id,point,targetLayer){
 function shadowSpec(row){
  const p=row.item.props,type=row.item.lightType;
  if(!p.enabled||!p.shadows||!p.intensity||!p.shadowStrength||!["point","spot","directional","area"].includes(type))return null;
- return {id:row.id,type,strength:p.shadowStrength/100,softness:p.shadowSoftness,range:p.range||0};
+ return {id:row.id,type,strength:p.shadowStrength/100,softness:p.shadowSoftness,range:effectiveRange(p)};
 }
 function modelLights(rows,id,point,targetLayer){
  const out=[];
@@ -172,7 +183,7 @@ function modelLights(rows,id,point,targetLayer){
   // Ambient and mirror-ball samples, or a coincident source, are uniform fill.
   const d=direction3(p);
   out.push({color,gain,direction,type,position:[p.x??0,(-(p.y??0)||0),p.z??0],
-   range:p.range??0,decay:p.falloff??2,sourceGain:strength(p.intensity),
+   range:effectiveRange(p),decay:p.falloff??2,sourceGain:strength(p.intensity),
    cone:type==="spot"?p.angle*radians/2:0,penumbra:type==="spot"?p.softness/100:0,
    aim:type==="spot"?[d[0],-d[1],d[2]]:null,...(shadowSpec(row)?{shadow:shadowSpec(row)}:{})});
  }
@@ -240,6 +251,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,axis,direction3,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,atPoint,objectLight,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({effectiveRange,fogDensity,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,axis,direction3,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,atPoint,objectLight,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;

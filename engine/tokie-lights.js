@@ -1,13 +1,13 @@
 /* Light item property model. Rendering and editor integration are separate. */
 const TokieLights=(()=>{
 "use strict";
-const types=Object.freeze({point:"ポイントライト",spot:"スポットライト",directional:"ディレクショナルライト",area:"エリアライト",ambient:"アンビエントライト",mirrorBall:"ミラーボールライト"});
+const types=Object.freeze({point:"ポイントライト",spot:"スポットライト",directional:"ディレクショナルライト",area:"エリアライト",ambient:"アンビエントライト",mirrorBall:"ミラーボールライト",fog:"霧（フォグ）"});
 const num=(label,value,min,max,step=1)=>Object.freeze({label,value,min,max,step,kind:"number"});
 const choice=(label,value,values)=>Object.freeze({label,value,values:Object.freeze(values),kind:"select"});
 const common=Object.freeze({enabled:Object.freeze({label:"有効",value:true,kind:"boolean"}),color:Object.freeze({label:"色",value:"#ffffff",kind:"color"}),intensity:num("明るさ",100,0,1000),targetMode:choice("照射対象","scene",["scene","items","selected"]),targetIds:Object.freeze({label:"対象アイテムID（カンマ区切り）",value:"",kind:"ids"})});
 const pos={x:num("X",0,-3840,3840),y:num("Y",0,-2160,2160),z:num("Z",500,-4000,4000)};
 const rot={rotationX:num("X回転",0,-360,360),rotationY:num("Y回転",0,-360,360),rotationZ:num("Z回転",0,-360,360)};
-const range={range:num("照射範囲",600,1,10000),falloff:num("減衰",2,0,8,.1)};
+const range={range:num("基準照射範囲（明るさ100%）",600,1,10000),autoRange:Object.freeze({label:"明るさに応じて距離を自動調整",value:true,kind:"boolean"}),falloff:num("減衰",2,0,8,.1)};
 const emitter={
  emitterVisible:Object.freeze({label:"発光点を表示",value:true,kind:"boolean"}),
  emitterSize:num("発光サイズ",24,1,1000),
@@ -20,12 +20,13 @@ const fields=Object.freeze({
  directional:Object.freeze({...rot}),
  area:Object.freeze({...pos,...rot,...range,...emitter,...flare,width:num("幅",320,1,10000),height:num("高さ",180,1,10000)}),
  ambient:Object.freeze({}),
+ fog:Object.freeze({}),
  mirrorBall:Object.freeze({...pos,...rot,...range,...emitter,emitterSize:num("球体の直径",96,1,1000),dotCount:num("光点数",64,1,512),dotSize:num("光点サイズ",12,1,200),spinSpeed:num("回転速度（度/秒）",30,-360,360),colorMode:choice("色モード","single",["single","multi","rainbow"]),colorSpeed:num("色変化速度",1,0,20,.1)})
 });
 const shadowFields=Object.freeze({shadows:Object.freeze({label:"落ち影を有効化",value:false,kind:"boolean"}),shadowStrength:num("影の濃さ %",65,0,100),shadowSoftness:num("影のぼかし px",16,0,100),shadowDistance:num("影の距離 px",30,0,200)});
 function schema(type){
  if(!Object.hasOwn(types,type))throw Error("光源タイプが不正です。");
- return {...common,...fields[type],...(["point","spot","directional","area"].includes(type)?shadowFields:{})};
+ return {...common,...(type==="fog"?{intensity:num("霧の濃度",100,0,1000),color:Object.freeze({label:"霧の色",value:"#aab5c5",kind:"color"})}:{}),...fields[type],...(["point","spot","directional","area"].includes(type)?shadowFields:{})};
 }
 function defaults(type){return Object.fromEntries(Object.entries(schema(type)).map(([k,v])=>[k,v.value]));}
 function normalize(type,props={}){
