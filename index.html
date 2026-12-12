@@ -5979,9 +5979,9 @@ function setupRenderExport(){
  async function startWeb(){
   if(webController||webUrl||job||uploading)return;
   const controller=new AbortController(),signal=controller.signal;
-  let stream=null,shield=null,bar=null,oldStyle=null,parent=null,next=null,savedPosition=position,prepared=false,oldLimit=previewLimit,completed=false;
+  let stream=null,shield=null,recordingBar=null,oldStyle=null,parent=null,next=null,savedPosition=position,prepared=false,oldLimit=previewLimit,completed=false;
   const cancel=()=>controller.abort(),visibility=()=>{if(document.hidden)cancel();};
-  const keyGuard=e=>{e.stopImmediatePropagation();if(e.key==="Escape"){e.preventDefault();cancel();}else if(e.key==="Tab"||!bar?.contains(e.target)||!(e.key==="Enter"||e.key===" "))e.preventDefault();};
+  const keyGuard=e=>{e.stopImmediatePropagation();if(e.key==="Escape"){e.preventDefault();cancel();}else if(e.key==="Tab"||!recordingBar?.contains(e.target)||!(e.key==="Enter"||e.key===" "))e.preventDefault();};
   try{
    if(ymDocument||presetEdit||nativeBusy||mediaLoading||presetBusy||document.hidden)throw Error("現在は書き出せません。");
    const o=renderOptions(),start=o.start??0,end=o.end??total(),format=by("renderFormat").value,audio=by("renderWebAudio").checked;
@@ -6000,13 +6000,13 @@ function setupRenderExport(){
     const [w,h]=TokieWebExport.dimensions(projectWidth,projectHeight,Math.max(1,innerWidth-12),Math.max(1,innerHeight-70));
     document.body.append(previewFrame);prepared=true;
     previewFrame.style.cssText="position:fixed!important;left:"+((innerWidth-w)/2)+"px!important;top:4px!important;width:"+w+"px!important;height:"+h+"px!important;max-width:none!important;max-height:none!important;overflow:hidden!important;display:grid!important;visibility:visible!important;container-type:inline-size!important;z-index:2147483646!important;transform:none!important;border:none!important;border-radius:0!important;background:#000!important;pointer-events:none!important;";
-    bar=document.createElement("div");bar.style.cssText="position:fixed;bottom:0;left:0;right:0;height:58px;display:flex;align-items:center;justify-content:center;gap:12px;color:white;background:#222;z-index:2147483647;";
-    const label=document.createElement("span"),button=document.createElement("button");label.textContent="書き出し準備中";button.textContent="中断";button.type="button";button.onclick=cancel;bar.append(label,button);document.body.append(bar);button.focus({preventScroll:true});
+    recordingBar=document.createElement("div");recordingBar.style.cssText="position:fixed;bottom:0;left:0;right:0;height:58px;display:flex;align-items:center;justify-content:center;gap:12px;color:white;background:#222;z-index:2147483647;";
+    const label=document.createElement("span"),button=document.createElement("button");label.textContent="書き出し準備中";button.textContent="中断";button.type="button";button.onclick=cancel;recordingBar.append(label,button);document.body.append(recordingBar);button.focus({preventScroll:true});
     document.addEventListener("visibilitychange",visibility);window.addEventListener("resize",cancel);window.addEventListener("keydown",keyGuard,true);
     show();await modelTimeline?.settle();show();await document.fonts?.ready;await new Promise((resolve,reject)=>{const timer=setTimeout(()=>done(Error("プレビューの準備がタイムアウトしました。")),5000),abort=()=>done(Error("中断しました。"));function done(error){clearTimeout(timer);signal.removeEventListener("abort",abort);error?reject(error):resolve();}signal.addEventListener("abort",abort,{once:true});if(signal.aborted)abort();else requestAnimationFrame(()=>requestAnimationFrame(()=>done()));});
    }});
    await audioReady;
-   const label=bar.firstChild;
+   const label=recordingBar.firstChild;
    const blob=await TokieWebExport.record({stream,format,audio,quality:o.quality,fps:o.fps,width:projectWidth,height:projectHeight,signal,play:()=>new Promise((resolve,reject)=>{
     const abort=()=>{stopClock();reject(Error("中断しました。"));};signal.addEventListener("abort",abort,{once:true});
     if(signal.aborted){abort();return;}
@@ -6025,7 +6025,7 @@ function setupRenderExport(){
    controller.abort();for(const track of stream?.getTracks()||[])track.stop();stopClock();
    document.removeEventListener("visibilitychange",visibility);window.removeEventListener("resize",cancel);window.removeEventListener("keydown",keyGuard,true);
    if(prepared){parent.insertBefore(previewFrame,next);if(oldStyle===null)previewFrame.removeAttribute("style");else previewFrame.setAttribute("style",oldStyle);}
-   shield?.remove();bar?.remove();previewLimit=oldLimit;position=savedPosition;updateHead();show();webController=null;
+   shield?.remove();recordingBar?.remove();previewLimit=oldLimit;position=savedPosition;updateHead();show();webController=null;
    if(!d.open)d.showModal();if(!completed)progress.value=0;controls();
   }
  }
