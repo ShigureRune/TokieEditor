@@ -168,7 +168,7 @@ class LightBrowserTests(unittest.TestCase):
                 layer=0,offset=0,fadeIn=0,fadeOut=0,props={"visible":True},animation={},effects={},
                 light={"lightType":"point","props":{
                     "x":0,"y":0,"z":0,"range":600,"intensity":1000,"color":"#fff4df",
-                    "emitterVisible":True,"emitterSize":24,"emitterStrength":100,"targetMode":"scene"
+                    "emitterVisible":True,"emitterSize":24,"emitterStrength":100,"flareStrength":100,"flareLength":100,"haloSize":100,"haloStrength":100,"targetMode":"scene"
                 },"keys":[]})
             doc={"schema":"tokie-project/1","name":"Point light flare","width":160,"height":90,"fps":1,
                 "initialProjection":"orthographic","layerCount":1,"position":0,"assets":[],"items":[light]}
@@ -486,6 +486,11 @@ class LightBrowserTests(unittest.TestCase):
                                 shape:[4,10,16], mirrorColorMode:2};
                             rows = [{...row, exposure:[mirror]}];
                         },
+                        flareSettings(strength) {
+                            rows = [{...row, id:21, kind:"emitter",
+                                emitter:{visible:true,color:"#ffffff",size:12,opacity:1,
+                                    flareStrength:strength,flareLength:100,haloStrength:0,haloSize:100}}];
+                        },
                         mirrorSphere(spin) {
                             rows = [{...row, id:20, kind:"emitter", pose:{...row.pose,z:30},
                                 emitter:{visible:true, color:"#ffffff", size:36, opacity:1, mirrorBall:true, spin}}];
@@ -572,6 +577,13 @@ class LightBrowserTests(unittest.TestCase):
                 page.evaluate("surfaceTest.mirrorRainbow(120)")
                 page.wait_for_function("surfaceTest.draw()")
                 self.assertNotEqual(rainbow, page.evaluate("surfaceTest.mirrorSamples()"))
+                page.evaluate("surfaceTest.flareSettings(100)")
+                page.wait_for_function("surfaceTest.draw()")
+                lit = page.evaluate("surfaceTest.mirrorSamples()")
+                page.evaluate("surfaceTest.flareSettings(0)")
+                page.wait_for_function("surfaceTest.draw()")
+                self.assertNotEqual(lit, page.evaluate("surfaceTest.mirrorSamples()"))
+                self.assertGreater(page.evaluate("surfaceTest.pixel(32, 32)")[3], 0)
                 page.evaluate("surfaceTest.mirrorSphere(0)")
                 page.wait_for_function("surfaceTest.draw()")
                 sphere = page.evaluate("surfaceTest.mirrorSamples()")
