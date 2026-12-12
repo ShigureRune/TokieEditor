@@ -579,6 +579,10 @@ const total=()=>clips.reduce((m,c)=>Math.max(m,c.start+c.length),0);
 const find=()=>clips.find(c=>c.id===selected);
 const fmt=t=>{const n=Math.floor(Math.max(0,t)*100+0.0001),p=x=>String(x).padStart(2,"0");return p(Math.floor(n/360000))+":"+p(Math.floor(n/6000)%60)+":"+p(Math.floor(n/100)%60)+"."+p(n%100);};
 function note(msg){const el=by("tlStatus");el.textContent=msg;el.title=msg;}
+document.addEventListener("pointerup",e=>{
+ const input=e.target instanceof HTMLInputElement&&e.target.matches(".ipSliderRow>.ipField>input[type=number]")?e.target:null;
+ if(input)requestAnimationFrame(()=>{if(document.activeElement===input)input.select();});
+},true);
 function previewHasActive3D(){return clips.some(c=>position>=c.start&&position<c.start+c.length&&(c.kind==="camera"||c.kind==="model"||supportedSpatial(c)&&workspace3D(c)||c.kind==="text"&&(props(c).text3D||materialRenderSettings(c)?.text3D)));}
 function canCopyPreviewCoordinates(){return projectMode&&!ymDocument&&!presetEdit&&!mobileQuery.matches&&initialOrthographic&&!cameraView.enabled&&!hasProjectCamera()&&!previewHasActive3D();}
 function copyPreviewTextFallback(value){const field=document.createElement("textarea");field.value=value;field.readOnly=true;field.setAttribute("aria-hidden","true");field.style.cssText="position:fixed;left:-9999px;top:0;opacity:0";document.body.append(field);field.focus();field.select();let copied=false;try{copied=document.execCommand("copy");}catch{}field.remove();return copied;}
