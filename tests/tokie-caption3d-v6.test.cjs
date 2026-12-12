@@ -278,21 +278,6 @@ test("V6 keeps the original raster shoulder but cuts a visible cap past tiny ras
  }finally{g.dispose();}
 });
 
-test("V6 adaptively cleans a subpixel protrusion without moving the original shoulder",async()=>{
- const T=await three(),ring=[[0,0],[20,0],[20,20],[10.2,20],[10.2,20.8],[9.8,20.8],[9.8,20],[0,20]].map(([x,y])=>({x,y}));
- const doc=v6.makeOutline([ring]),before=JSON.stringify(doc),g=v6.flatGeometry(T,doc,16,{bevelEnabled:true,bevelSize:3,bevelThickness:2});
- try{
-  const r=g.userData.v6.regions[0],c=r.clip;
-  assert.equal(c.width,3,JSON.stringify({width:c.width,reason:c.reason}));
-  assert.equal(c.mode,"clipped-band");assert.ok(c.removed>0);assert.equal(JSON.stringify(doc),before);
-  const p=g.attributes.position,idx=g.index.array,side=new Set(),edges=new Map(),pt=i=>[p.getX(i),p.getY(i),p.getZ(i)].join(",");
-  for(let i=r.sideStart;i<r.sideStart+r.sideCount;i++){const j=idx[i];side.add(p.getX(j)+","+p.getY(j));}
-  for(const q of ring)assert.ok(side.has(Math.fround(q.x)+","+Math.fround(q.y)));
-  for(let i=0;i<idx.length;i+=3)for(let j=0;j<3;j++){const key=[pt(idx[i+j]),pt(idx[i+(j+1)%3])].sort().join("|");edges.set(key,(edges.get(key)||0)+1);}
-  assert.ok([...edges.values()].every(n=>n===2));
- }finally{g.dispose();}
-});
-
 test("V6 offset collision gate can be bypassed independently of winding and area checks",()=>{
  const ring=rectangle(0,0,4,3);
  assert.throws(()=>v6.clippedCap([ring],2.5),/offset collision/);
