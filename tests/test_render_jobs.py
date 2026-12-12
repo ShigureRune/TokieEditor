@@ -18,18 +18,20 @@ class JobsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"Chromium"):j.validate(x)
         x["caption3d"]="v5"
         with self.assertRaisesRegex(ValueError,"Chromium"):j.validate(x)
+        x["caption3d"]="v6"
+        with self.assertRaisesRegex(ValueError,"Chromium"):j.validate(x)
         x["backend"]="browser";self.assertEqual(j.validate(x)[1],10)
         x["caption3d"]="unknown"
         with self.assertRaises(ValueError):j.validate(x)
-    def test_browser_job_defaults_to_v5(self):
-        for selection in (None,"v1","v2","v3","v5"):
+    def test_browser_job_defaults_to_v6(self):
+        for selection in (None,"v1","v2","v3","v5","v6"):
             x=fixture();x["backend"]="browser"
             if selection is not None:x["caption3d"]=selection
             manager=j.JobManager()
             try:
                 with patch.object(j.shutil,"which",return_value="/fake"):
                     token=manager.create(x)["token"]
-                self.assertEqual(manager.get(token)["caption3d"],selection or "v5")
+                self.assertEqual(manager.get(token)["caption3d"],selection or "v6")
             finally:manager.close()
     def test_validate(self):
         files,frames=j.validate(fixture())

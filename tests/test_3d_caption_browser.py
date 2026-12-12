@@ -142,12 +142,12 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
             try:
                 page=chromium.new_page(viewport={"width":640,"height":480},service_workers="block")
                 page.context.route("**/*",route_static)
-                page.goto(prefix+"?caption3dv6=1",wait_until="load")
+                page.goto(prefix,wait_until="load")
                 page.wait_for_function("typeof TokieCaption3DV6 !== 'undefined' && typeof TokieModelPreview !== 'undefined'")
                 result=page.evaluate("""async () => {
                     await document.fonts.ready;
                     const T=await import('three'),spec={text:'O',size:64,lineHeight:1,stroke:0,font:'700 64px sans-serif',anchor:[50,50]},geometry={extrusionDepth:16,bevelEnabled:false},pbr={color:'#ffffff',sideColor:'#aabbcc',opacity:100,roughness:75,metallic:0};
-                    const normal=await TokieModelPreview.loadCaption3D(spec,geometry,pbr), diagnostic=await TokieCaption3DV6.load(spec,geometry,pbr,true);
+                    const selected=TokieModelPreview.caption3DVersion(),normal=await TokieModelPreview.loadCaption3D(spec,geometry,pbr), diagnostic=await TokieCaption3DV6.load(spec,geometry,pbr,true);
                     const a=normal.model.geometry,b=diagnostic.model.geometry,same=a.index.array.every((v,i)=>v===b.index.array[i])&&a.attributes.position.array.every((v,i)=>v===b.attributes.position.array[i]);
                     const renderer=new T.WebGLRenderer({alpha:true,antialias:false,preserveDrawingBuffer:true}),scene=new T.Scene(),camera=new T.OrthographicCamera(-64,64,64,-64,.1,1000);
                     renderer.setSize(128,128,false);renderer.setClearColor(0,0);camera.position.z=100;scene.add(normal.model);renderer.render(scene,camera);
@@ -169,9 +169,10 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                         const checked=checkbox?.checked;checkbox?.click();
                         const centers=[...host.shadowRoot.querySelectorAll('#legend label')].find(l=>l.textContent==='領域中心')?.querySelector('input');
                         const centerChecked=centers?.checked;centers?.click();
-                        return {same,lit,info,save,bevelInfo,splitInfo,checked,toggled:checkbox?.checked===false,centerChecked,centerToggled:centers?.checked===false};
+                        return {selected,same,lit,info,save,bevelInfo,splitInfo,checked,toggled:checkbox?.checked===false,centerChecked,centerToggled:centers?.checked===false};
                     }finally{view.dispose();host.remove();}
                 }""")
+                self.assertEqual(result["selected"],"v6",result)
                 self.assertTrue(result["same"],result)
                 self.assertGreater(result["lit"],100,result)
                 self.assertIn("V6 |",result["info"])
@@ -403,7 +404,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 errors=[];page.on("pageerror",lambda e:errors.append(str(e)))
                 page.on("console",lambda m:errors.append(m.text) if m.type=="error" and ("Shader Error" in m.text or "THREE.WebGLProgram" in m.text) else None)
                 page.context.route("**/*",route_static)
-                page.goto(prefix,wait_until="load")
+                page.goto(prefix+"?caption3dv5=1",wait_until="load")
                 page.wait_for_function("typeof TokieCaption3DV2 !== 'undefined' && typeof TokieModelPreview !== 'undefined'")
                 result=page.evaluate("""async () => {
                     await document.fonts.ready;

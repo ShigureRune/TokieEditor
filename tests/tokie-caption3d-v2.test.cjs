@@ -158,8 +158,9 @@ test("V2 decoration UVs follow original XY bounds without modifying geometry",as
 });
 
 const preview=require("../engine/tokie-model-preview.js");
-test("V5 is the default; V3, V2 and V1 remain explicit diagnostic options",()=>{
- for(const query of ["","?caption3dv2=1","?caption3dsolid=1","?caption3dv2=invalid","?offlineRender=1"])assert.equal(preview.caption3DVersion(query),"v5");
+test("V6 is the default; V5, V3, V2 and V1 remain explicit diagnostic options",()=>{
+ for(const query of ["","?caption3dv2=1","?caption3dsolid=1","?caption3dv2=invalid","?offlineRender=1"])assert.equal(preview.caption3DVersion(query),"v6");
+ for(const query of ["?caption3dv5=1","?caption3dv6=0"])assert.equal(preview.caption3DVersion(query),"v5");
  for(const query of ["?caption3dv3=1","?caption3dv5=0"])assert.equal(preview.caption3DVersion(query),"v3");
  assert.equal(preview.caption3DVersion("?caption3dv3=0"),"v2");
  assert.equal(preview.caption3DVersion("?caption3dv2=0"),"v1");

@@ -1,8 +1,8 @@
 const test=require("node:test"),assert=require("node:assert/strict");
 const v6=require("../engine/tokie-caption3d-v6.js"),preview=require("../engine/tokie-model-preview.js");
 
-test("V6 foundation is explicitly selected without changing legacy defaults",()=>{
- assert.equal(preview.caption3DVersion(""),"v5");
+test("V6 is selected by default and explicit legacy flags remain available",()=>{
+ assert.equal(preview.caption3DVersion(""),"v6");
  assert.equal(preview.caption3DVersion("?caption3dv6=0"),"v5");
  assert.equal(preview.caption3DVersion("?caption3dv6=1"),"v6");
  assert.equal(preview.caption3DVersion("?caption3dv6=1&caption3dv2=0"),"v6");
