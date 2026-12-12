@@ -199,7 +199,7 @@ test("local bevel keeps a closed variable-width mesh on an uneven stroke",async(
 });
 test("V2 studio reflection yields to scoped timeline lights without changing materials",async()=>{
  const T=await three(),surface=v2.createMaterials(T,{metallic:100});
- try{const m=surface.materials[0],map=m.envMap;assert.equal(m.envMapIntensity,1.35);surface.setTimelineLighting(true);assert.equal(m.envMapIntensity,.35);surface.update({metallic:90});assert.equal(m.envMapIntensity,.35);surface.setTimelineLighting(false);assert.equal(m.envMapIntensity,1.35);assert.equal(m.envMap,map);}finally{surface.dispose();}
+ try{const m=surface.materials[0],map=m.envMap;assert.equal(m.envMapIntensity,1.35);surface.setTimelineLighting(true);assert.equal(m.envMapIntensity,0);surface.update({metallic:90});assert.equal(m.envMapIntensity,0);surface.setTimelineLighting(false);assert.equal(m.envMapIntensity,1.35);assert.equal(m.envMap,map);}finally{surface.dispose();}
 });
 
 test("micro chamfer no longer throttles a wide region and mesh remains closed",async()=>{

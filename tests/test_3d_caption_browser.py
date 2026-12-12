@@ -153,6 +153,12 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                     renderer.setSize(128,128,false);renderer.setClearColor(0,0);camera.position.z=100;scene.add(normal.model);renderer.render(scene,camera);
                     const gl=renderer.getContext(),pixels=new Uint8Array(128*128*4);gl.readPixels(0,0,128,128,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
                     let lit=0;for(let i=0;i<pixels.length;i+=4)if(pixels[i+3]>127&&pixels[i]>35)lit++;
+                    normal.setTimelineLighting(true);
+                    renderer.render(scene,camera);gl.readPixels(0,0,128,128,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+                    let studioLeak=0;for(let i=0;i<pixels.length;i+=4)if(pixels[i+3]>127&&Math.max(pixels[i],pixels[i+1],pixels[i+2])>5)studioLeak++;
+                    const studioDisabled=normal.model.material.every(m=>m.envMapIntensity===0);
+                    normal.setTimelineLighting(false);
+                    const studioRestored=normal.model.material.every(m=>m.envMapIntensity===1.35);
                     const custom={...pbr,bevelColor:'#123456',sidePbrOverride:true,sideRoughness:12,bevelPbrOverride:true,bevelMetallic:50};
                     normal.updatePBR(custom);
                     const individual=normal.model.material[1].roughness===.12&&normal.model.material[2].metalness===.5;
@@ -200,7 +206,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                         const checked=checkbox?.checked;checkbox?.click();
                         const centers=[...host.shadowRoot.querySelectorAll('#legend label')].find(l=>l.textContent==='領域中心')?.querySelector('input');
                         const centerChecked=centers?.checked;centers?.click();
-                        return {selected,collisionDefault,same,lit,individual,common,restored,iceMaps,reused,gradient,cleared,info,save,bevelInfo,actual,kanji,splitInfo,checked,toggled:checkbox?.checked===false,centerChecked,centerToggled:centers?.checked===false};
+                        return {selected,collisionDefault,same,lit,studioLeak,studioDisabled,studioRestored,individual,common,restored,iceMaps,reused,gradient,cleared,info,save,bevelInfo,actual,kanji,splitInfo,checked,toggled:checkbox?.checked===false,centerChecked,centerToggled:centers?.checked===false};
                     }finally{view.dispose();host.remove();}
                 }""", os.environ.get("TOKIE_REQUIRE_V6_KANJI_TEST")=="1")
                 self.assertEqual(result["selected"],"v6",result)
@@ -210,6 +216,8 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 self.assertIn("オフセット衝突判定 ON",result["bevelInfo"])
                 self.assertTrue(result["same"],result)
                 self.assertGreater(result["lit"],100,result)
+                self.assertTrue(result["studioDisabled"] and result["studioRestored"],result)
+                self.assertEqual(result["studioLeak"],0,result)
                 self.assertIn("V6 |",result["info"])
                 self.assertIn("四角形",result["info"])
                 self.assertTrue(result["save"],result)

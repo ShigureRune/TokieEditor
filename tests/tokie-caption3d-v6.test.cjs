@@ -162,7 +162,7 @@ test("V6 independent studio materials restore light response and unlit debug col
  try{
   assert.equal(a.materials.length,3);assert.ok(a.materials.every(m=>m.isMeshPhysicalMaterial&&m.envMap===env));
   assert.equal(b.materials[0].envMap,env);assert.equal(a.materials[0].metalness,.8);assert.equal(a.materials[0].opacity,.7);
-  a.setTimelineLighting(true);assert.equal(a.materials[0].envMapIntensity,.35);
+  a.setTimelineLighting(true);assert.equal(a.materials[0].envMapIntensity,0);
   a.setTimelineLighting(false);assert.equal(a.materials[0].envMapIntensity,1.35);
   a.update({color:"#ffffff",sideColor:"#778899",opacity:100,transmission:20});assert.equal(a.materials[1].color.getHexString(),"778899");assert.equal(a.materials[0].transmission,.2);assert.equal(a.materials[0].transparent,false);
   assert.ok(d.materials.every(m=>m.isMeshBasicMaterial));d.update({color:"#000000"});assert.equal(d.materials[0].color.getHex(),0xffffff);
