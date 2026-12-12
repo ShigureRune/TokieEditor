@@ -2032,7 +2032,7 @@ function show(){
  const at=performance.now();
  try{showFrame();}finally{const elapsed=performance.now()-at;m.count++;m.sum+=elapsed;m.max=Math.max(m.max,elapsed);}
 }
-let modelTimeline=null,frameExportPlaneIds=new Set();
+let modelTimeline=null,frameExportPlaneIds=new Set(),sharedFrameRendering=false;
 function minecraftGlintAllowed(p){return !p||minecraftFeatureEnabled("glint")&&(!p.texture||minecraftFeatureEnabled("originalGlint"));}
 function minecraftGlintCSS(c){const p=c.workspaceEffects?.minecraftGlint;return p&&minecraftGlintAllowed(p)&&TokieMinecraftGlint.supported(c)?minecraftGlintRenderer.filter(c.id,p,Math.max(0,position-c.start)+(c.offset||0)):"";}
 function useThreePlanes(active){
@@ -2156,7 +2156,7 @@ function drawModels(active,order){
  // Keep recently hidden captions across empty timeline gaps.
  if(!rows.length)return modelTimeline?.draw([],projectWidth,projectHeight)||new Set();
  if(!modelTimeline)modelTimeline=TokieModelPreview.timelineRenderer({host:overlay,onChange:()=>{if(projectMode&&!playing)show();},onError:(id,e)=>{note("3D描画失敗（"+id+"）: "+e.message);}});
- return modelTimeline.draw(rows,projectWidth,projectHeight,{motion:!offlinePreview&&!webExportCapturing&&(playing||scrub||dragging||performance.now()<captionPreviewSeekUntil)});
+ return modelTimeline.draw(rows,projectWidth,projectHeight,{motion:!offlinePreview&&!sharedFrameRendering&&(playing||scrub||dragging||performance.now()<captionPreviewSeekUntil)});
 }
 function showFrame(){
  refreshProjectCamera();
@@ -5990,7 +5990,7 @@ async function createSharedFrameRenderer({width,height,signal,start,end}){
  function dispose(){
   if(disposed)return;disposed=true;
   if(!prepared)return;
-  webExportCapturing=false;previewLimit=saved.limit;position=saved.position;
+  webExportCapturing=false;sharedFrameRendering=false;previewLimit=saved.limit;position=saved.position;
   saved.parent.insertBefore(previewFrame,saved.next);if(saved.style===null)previewFrame.removeAttribute("style");else previewFrame.setAttribute("style",saved.style);
   if(!saved.projectMode)leave();else{updateHead();show();}
  }
@@ -6007,11 +6007,11 @@ async function createSharedFrameRenderer({width,height,signal,start,end}){
    if(c.kind==="particle"&&!minecraftParticleAllowed(c.particle))throw Error("Minecraft粒子プラグインを有効にしてください。");
   }
   await document.fonts?.ready;signal.throwIfAborted();
-  prepared=true;stopClock();enter();webExportCapturing=true;previewLimit=0;captionPreviewSeekUntil=0;clearTimeout(captionPreviewSeekTimer);
+  prepared=true;stopClock();enter();webExportCapturing=true;sharedFrameRendering=true;previewLimit=0;captionPreviewSeekUntil=0;clearTimeout(captionPreviewSeekTimer);
   document.body.append(previewFrame);
   previewFrame.style.cssText="position:fixed!important;inset:0 auto auto 0!important;width:"+width+"px!important;height:"+height+"px!important;max-width:none!important;max-height:none!important;overflow:hidden!important;display:grid!important;visibility:visible!important;container-type:inline-size!important;z-index:1!important;transform:none!important;border:none!important;border-radius:0!important;background:#000!important;pointer-events:none!important;";
   async function draw(ctx,at){
-   signal.throwIfAborted();position=at;showFrame();
+   signal.throwIfAborted();if(overlay.clientWidth!==width||overlay.clientHeight!==height)throw Error("統合描画の寸法が一致しません。");position=at;showFrame();
    const active=relevant.filter(c=>at>=c.start&&at<c.start+c.length).sort((a,b)=>a.layer-b.layer||a.id-b.id);
    const media=active.filter(c=>["image","video"].includes(c.kind)&&!c.portrait),primary=media.at(-1);
    await Promise.all(media.map(async c=>{
@@ -6020,7 +6020,7 @@ async function createSharedFrameRenderer({width,height,signal,start,end}){
     if(c.kind==="image"){await el.decode();return;}
     el.pause();if(el.readyState<2)await TokieFrameExport.waitMedia(el,"loadeddata",signal);
     if(el.seeking)await TokieFrameExport.waitMedia(el,"seeked",signal);
-    const t=bounded(c.offset+at-c.start,0,Math.max(0,el.duration-.000001));
+    const t=bounded((c.offset||0)+at-c.start,0,Math.max(0,el.duration-.000001));
     if(!Number.isFinite(t))throw Error("動画時間が不正です。");
     if(Math.abs(el.currentTime-t)>.000001)await TokieFrameExport.waitMedia(el,"seeked",signal,()=>{el.currentTime=t;});
     if(el.readyState<2)await TokieFrameExport.waitMedia(el,"loadeddata",signal);

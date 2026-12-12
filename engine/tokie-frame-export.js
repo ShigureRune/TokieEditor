@@ -215,7 +215,7 @@ async function mixAudio({clips,start,end,duration,signal,sample,groupVolume=()=>
  const account=buffer=>{bytes+=buffer.length*buffer.numberOfChannels*4;if(bytes>MAX_PCM_BYTES)throw Error("音声PCMメモリ上限を超えました。");};
  function graph(c,span){
   const gain=ctx.createGain(),pan=ctx.createStereoPanner();pan.connect(gain);gain.connect(ctx.destination);
-  const fx=effects?.effectGraph(ctx,pan);if(c.workspaceEffects?.audioEQ||c.workspaceEffects?.audioCompressor){if(!fx)throw Error("音声エフェクトを構成できません。");effects.configureEffects(fx,c.workspaceEffects);}
+  const wantsFX=!!(c.workspaceEffects?.audioEQ||c.workspaceEffects?.audioCompressor),fx=wantsFX?effects?.effectGraph(ctx,pan):null;if(wantsFX){if(!fx)throw Error("音声エフェクトを構成できません。");effects.configureEffects(fx,c.workspaceEffects);}
   const points=Math.max(1,Math.ceil((span.to-span.from)*120));
   for(let i=0;i<=points;i++){
    const t=span.from+(span.to-span.from)*i/points,when=t-start;
@@ -235,7 +235,7 @@ async function mixAudio({clips,start,end,duration,signal,sample,groupVolume=()=>
    const spans=videoSpans.get(c.id);if(!spans?.length)continue;
    if(!c.url)throw Error("動画素材を再リンクしてください: "+c.text);
    m??=await load();signal.throwIfAborted();
-   const file=c.file instanceof Blob?c.file:await (await env.fetch(c.url,{signal})).blob();
+   let file=c.file;if(!(file instanceof Blob)){const res=await env.fetch(c.url,{signal});if(!res.ok)throw Error("動画素材を取得できません。");file=await res.blob();}
    const input=new m.Input({source:new m.BlobSource(file),formats:m.ALL_FORMATS});
    const cancel=()=>input.dispose();signal.addEventListener("abort",cancel,{once:true});
    try{
