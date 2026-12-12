@@ -24,26 +24,51 @@ function bitrate(width,height,fps,quality){
  if(!factor||![width,height,fps].every(v=>Number.isFinite(v)&&v>0))throw Error("画質設定が不正です。");
  return Math.round(Math.max(500000,Math.min(40000000,width*height*fps*factor)));
 }
-async function open({element,fps,audio,signal,prepare,env=globalThis}){
+function abortError(signal){return signal?.reason instanceof Error?signal.reason:Error("中断しました。");}
+async function withTimeout(work,signal,message,ms=15000){
+ let timer,abort;
+ try{
+  return await Promise.race([Promise.resolve().then(work),new Promise((_,reject)=>{
+   timer=setTimeout(()=>reject(Error(message)),ms);
+   abort=()=>reject(abortError(signal));
+   signal?.addEventListener("abort",abort,{once:true});if(signal?.aborted)abort();
+  })]);
+ }finally{clearTimeout(timer);signal?.removeEventListener("abort",abort);}
+}
+async function open({element,fps,audio,signal,prepare,onPhase=()=>{},env=globalThis}){
  if(!supported(env))throw Error("領域キャプチャ対応のデスクトップ版Chrome / Edgeが必要です。");
  if(signal?.aborted)throw Error("中断しました。");
  // Must be called from the user's click before any awaited operation.
- const stream=await env.navigator.mediaDevices.getDisplayMedia({
-  video:{displaySurface:"browser",frameRate:{ideal:fps,max:fps}},
-  audio:!!audio,preferCurrentTab:true,selfBrowserSurface:"include",
-  surfaceSwitching:"exclude",monitorTypeSurfaces:"exclude",systemAudio:"exclude"
- });
+ let stream;
+ const focus=typeof env.CaptureController==="function"?new env.CaptureController():null;
+ onPhase("permission");
  try{
-  if(signal?.aborted)throw Error("中断しました。");
+  stream=await env.navigator.mediaDevices.getDisplayMedia({
+   video:{displaySurface:"browser",frameRate:{ideal:fps,max:fps}},
+   audio:!!audio,preferCurrentTab:true,selfBrowserSurface:"include",
+   surfaceSwitching:"exclude",monitorTypeSurfaces:"exclude",systemAudio:"exclude",...(focus?{controller:focus}:{})
+  });
+ }catch(error){throw Error("画面共有の開始: "+(error.name||"Error")+" / "+error.message);}
+ // Keep the current editor tab focused. A browser may already have applied focus.
+ try{focus?.setFocusBehavior("no-focus-change");}catch{}
+
+ try{
+  if(signal?.aborted)throw abortError(signal);
   const track=stream.getVideoTracks()[0];
   if(!track||track.getSettings().displaySurface!=="browser"||typeof track.cropTo!=="function")
    throw Error("画面全体ではなく、時描を開いている現在のタブを選択してください。");
   if(audio&&!stream.getAudioTracks().length)throw Error("タブの音声共有を有効にしてください。無音出力なら音声のチェックを外せます。");
-  await prepare();
-  if(signal?.aborted)throw Error("中断しました。");
+  onPhase("prepare");
+  await withTimeout(prepare,signal,"プレビューの準備がタイムアウトしました。",30000);
+  if(signal?.aborted)throw abortError(signal);
+  if(track.readyState!=="live")throw Error("ブラウザがプレビュー準備中に共有を終了しました。");
+  onPhase("crop");
   // cropTo rejects capture of any other tab. Never fall back to full-tab recording.
-  await track.cropTo(await env.CropTarget.fromElement(element));
-  if(signal?.aborted||track.readyState!=="live")throw Error("画面共有が中断されました。");
+  try{await withTimeout(async()=>track.cropTo(await env.CropTarget.fromElement(element)),signal,"領域の切り抜きがタイムアウトしました。");}
+  catch(error){if(signal?.aborted)throw abortError(signal);throw Error("プレビュー領域の取得: "+(error.name||"Error")+" / "+error.message);}
+  if(signal?.aborted)throw abortError(signal);
+  if(track.readyState!=="live")throw Error("ブラウザが領域取得中に共有を終了しました。");
+  onPhase("ready");
   return stream;
  }catch(error){for(const track of stream.getTracks())track.stop();throw error;}
 }
@@ -57,8 +82,8 @@ async function record({stream,format,audio,quality,fps,width,height,signal,play,
  const stopped=new Promise(resolve=>{resolveStop=resolve;});
  const failed=new Promise((_,reject)=>{rejectFailure=reject;});
  const fail=error=>{if(!failure){failure=error;rejectFailure(error);}};
- const abort=()=>fail(Error("中断しました。"));
- const ended=()=>fail(Error("画面共有が終了しました。"));
+ const abort=()=>fail(abortError(signal));
+ const ended=event=>fail(Error("ブラウザが"+(event?.target?.kind==="audio"?"音声":"映像")+"の共有を終了しました。"));
  const tracks=stream.getTracks();
  recorder.ondataavailable=e=>{if(e.data?.size){bytes+=e.data.size;if(bytes>MAX_BYTES)fail(Error("出力が512 MiBを超えました。区間を分けてください。"));else chunks.push(e.data);}};
  recorder.onerror=e=>fail(e.error||Error("動画エンコードに失敗しました。"));
@@ -66,6 +91,7 @@ async function record({stream,format,audio,quality,fps,width,height,signal,play,
  signal?.addEventListener("abort",abort,{once:true});
  for(const t of tracks)t.addEventListener("ended",ended,{once:true});
  try{
+  if(tracks.some(t=>t.readyState!=="live"))throw Error("録画開始前に共有が終了しました。");
   recorder.start(1000);
   await Promise.race([Promise.resolve().then(play),failed]);
   if(failure)throw failure;
