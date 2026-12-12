@@ -643,6 +643,12 @@ function fractureCap(T,segments,plane,attrs,epsilon,mat,scale){
   const id=nodes.length,key=q.join(",");nodes.push({v,links:new Set()});if(!buckets.has(key))buckets.set(key,[]);buckets.get(key).push(id);return id;
  }
  for(const [a,b] of segments){const i=node(a),j=node(b);if(i===j)continue;nodes[i].links.add(j);nodes[j].links.add(i);}
+ // Float32 bevel seams may leave microscopic gaps after a bisector clip.
+ // Join only mutually nearest degree-one endpoints within a tight tolerance;
+ // never close a genuinely open boundary by spanning it.
+ const ends=nodes.map((n,i)=>n.links.size===1?i:-1).filter(i=>i>=0);
+ const nearest=i=>{let best=-1,d=(epsilon*24)**2;for(const j of ends){if(i===j||nodes[j].links.size!==1||nodes[i].links.has(j))continue;const q=nodes[i].v.p.distanceToSquared(nodes[j].v.p);if(q<d){d=q;best=j;}}return best;};
+ for(const i of ends){if(nodes[i].links.size!==1)continue;const j=nearest(i);if(j>=0&&nearest(j)===i){nodes[i].links.add(j);nodes[j].links.add(i);}}
  if(nodes.some(n=>n.links.size!==0&&n.links.size!==2))return null;
  const n=plane.normal,u=new T.Vector3(Math.abs(n.x)<.8?1:0,Math.abs(n.x)<.8?0:1,0).cross(n).normalize(),v=n.clone().cross(u);
  const loops=[],seen=new Set();
