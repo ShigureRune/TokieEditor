@@ -1,4 +1,4 @@
-/* V6 independent font-outline stage. No V1-V5 engine calls; no mesh generation. */
+/* V6 independent font outlines and flat correspondence extrusion. No V1-V5 engine calls. */
 (function(root){
 "use strict";
 function parseTrueType(buffer){
@@ -271,9 +271,93 @@ function extractOutline(spec,layout){
  }finally{canvas.width=canvas.height=1;}
 }
 
-const status=Object.freeze({version:"v6",schema:"tokie-caption3d-v6/1",implemented:false,outlineImplemented:true,stage:"outline",reason:"mesh-not-implemented",triangles:0,vertices:0,message:"V6: 輪郭取得まで実装。押し出し・ベベルは未実装です。"});
+/* Two copies of each outline, joined edge-for-edge. Only the planar caps
+ * are triangulated. No inset, bevel, resampling or legacy caption engine. */
+function flatGeometry(T,doc,depth){
+ if(!Number.isFinite(depth)||depth<=0||!Number.isFinite(Math.fround(depth/2))||Math.fround(depth/2)<=0)throw Error("V6: invalid extrusion depth");
+ if(doc?.schema!=="tokie-caption-v6-outline/1"||!doc.regions?.length)throw Error("V6: invalid outline");
+ const regions=[];let count=0,faceCount=0;
+ for(const region of doc.regions){
+  const rings=[region.outer,...region.holes].map(r=>r.points.map(p=>({x:Math.fround(p.x),y:Math.fround(p.y)})));
+  for(let k=0;k<rings.length;k++){
+   const ring=rings[k],signed=area(ring);
+   if(ring.length<3||!Number.isFinite(signed)||(k===0?signed<=0:signed>=0)||ring.some((p,i)=>p.x===ring[(i+1)%ring.length].x&&p.y===ring[(i+1)%ring.length].y))throw Error("V6: invalid extrusion ring");
+  }
+  const points=rings.flat(),vectors=rings.map(r=>r.map(p=>new T.Vector2(p.x,p.y)));
+  count+=points.length;if(count>MAX_POINTS)throw Error("V6: mesh point limit");
+  const triangles=T.ShapeUtils.triangulateShape(vectors[0],vectors.slice(1));
+  let sum=0;const faces=[];
+  for(const face of triangles){
+   if(face.length!==3||face.some(i=>!Number.isInteger(i)||i<0||i>=points.length))throw Error("V6: invalid cap index");
+   let [a,b,c]=face;const p=points[a],q=points[b],r=points[c],cross=(q.x-p.x)*(r.y-p.y)-(q.y-p.y)*(r.x-p.x);
+   if(!Number.isFinite(cross)||cross===0)throw Error("V6: degenerate cap");
+   if(cross<0)[b,c]=[c,b];
+   faces.push([a,b,c]);sum+=Math.abs(cross)/2;
+  }
+  const expected=rings.reduce((n,r)=>n+area(r),0);
+  if(!(expected>0)||!faces.length||Math.abs(sum-expected)>Math.max(1e-7,expected*1e-5))throw Error("V6: cap area mismatch");
+  faceCount+=faces.length;regions.push({rings,points,faces});
+ }
+ // Separate cap and side vertices keep the 90-degree edges sharp.
+ // Each wall quad shares one normal across its two coplanar triangles.
+ const positions=new Float32Array(count*6*3),normals=new Float32Array(positions.length),uv=new Float32Array(count*6*2);
+ const capCount=faceCount*6,sideCount=count*6,indices=new Uint32Array(capCount+sideCount);
+ const box=doc.bounds,w=Math.max(1e-9,box.maxX-box.minX),h=Math.max(1e-9,box.maxY-box.minY),z=depth/2;
+ let vertex=0,cap=0,side=capCount;
+ function put(p,pz,nx,ny,nz){
+  const i=vertex++;positions.set([p.x,p.y,pz],3*i);normals.set([nx,ny,nz],3*i);uv.set([(p.x-box.minX)/w,(p.y-box.minY)/h],2*i);return i;
+ }
+ for(const {rings,points,faces} of regions){
+  const front=vertex;for(const p of points)put(p,z,0,0,1);
+  const back=vertex;for(const p of points)put(p,-z,0,0,-1);
+  for(const [a,b,c] of faces){indices.set([front+a,front+b,front+c,back+a,back+c,back+b],cap);cap+=6;}
+  for(const ring of rings)for(let i=0;i<ring.length;i++){
+   const a=ring[i],b=ring[(i+1)%ring.length],dx=b.x-a.x,dy=b.y-a.y,len=Math.hypot(dx,dy),nx=dy/len,ny=-dx/len;
+   const j=vertex;put(a,-z,nx,ny,0);put(b,-z,nx,ny,0);put(b,z,nx,ny,0);put(a,z,nx,ny,0);
+   indices.set([j,j+1,j+2,j,j+2,j+3],side);side+=6;
+  }
+ }
+ const g=new T.BufferGeometry();
+ g.setAttribute("position",new T.BufferAttribute(positions,3));g.setAttribute("normal",new T.BufferAttribute(normals,3));g.setAttribute("uv",new T.BufferAttribute(uv,2));g.setIndex(new T.BufferAttribute(indices,1));
+ g.addGroup(0,capCount,0);g.addGroup(capCount,sideCount,1);
+ g.computeBoundingBox();g.computeBoundingSphere();
+ g.userData={outlineSource:doc.source,outlineIoU:doc.validation?.iou,outlineSummary:{pointCount:count,holeCount:doc.holeCount,ringCount:doc.ringCount},bevelRegions:[],v6:{stage:"flat-extrusion",depth,wallQuads:count,capTriangles:capCount/3,sideTriangles:sideCount/3,bevelApplied:false}};
+ return g;
+}
+function captionLayout(spec){
+ const canvas=root.document.createElement("canvas"),ctx=canvas.getContext("2d");if(!ctx)throw Error("V6: Canvas unavailable");
+ try{
+  ctx.font=spec.font;ctx.textAlign="center";ctx.textBaseline="alphabetic";const m=ctx.measureText(spec.text);
+  if(![m.width,m.actualBoundingBoxLeft,m.actualBoundingBoxRight,m.actualBoundingBoxAscent,m.actualBoundingBoxDescent,m.fontBoundingBoxAscent,m.fontBoundingBoxDescent,spec.size].every(Number.isFinite))throw Error("V6: invalid text metrics");
+  const baseline=(m.fontBoundingBoxAscent-m.fontBoundingBoxDescent)/2;
+  const width=Math.ceil(2*(Math.max(m.width/2,m.actualBoundingBoxLeft,m.actualBoundingBoxRight)+4)),height=Math.ceil(2*(Math.max(spec.size*(spec.lineHeight||1.2)/2,m.actualBoundingBoxAscent-baseline,baseline+m.actualBoundingBoxDescent)+4));
+  if(width>4096||height>4096||width*height>4194304)throw Error("V6: caption too large");
+  return {width,height,x:width/2,y:height/2+baseline};
+ }finally{canvas.width=canvas.height=1;}
+}
+const status=Object.freeze({version:"v6",schema:"tokie-caption3d-v6/1",implemented:true,outlineImplemented:true,stage:"flat-extrusion",bevelImplemented:false,message:"V6: 対応点接続によるベベルなし押し出し。ベベル設定は未適用です。"});
 function describe(){return status;}
-async function load(){return null;}
-const api=Object.freeze({version:"v6",describe,load,registerFont,unregisterFont,parseTrueType,flattenQuadraticRing,nativeOutline,traceMask,makeOutline,compareMask,maskOutline,nonIntersecting,topologyMatches,extractOutline});
+async function load(spec,options={},pbr={}){
+ if(!spec||typeof spec.text!=="string"||!spec.text.trim())return null;
+ const doc=extractOutline(spec,captionLayout(spec)),T=await import("three");
+ let depth=Number(options.extrusionDepth??16),geometry=flatGeometry(T,doc,depth);
+ const materials=[0,1].map(()=>new T.MeshStandardMaterial({side:T.FrontSide,toneMapped:false}));
+ const model=new T.Mesh(geometry,materials);model.frustumCulled=false;
+ let disposed=false;
+ function updatePBR(p={}){
+  if(disposed)return;
+  const pct=(k,d)=>Number.isFinite(p[k])?Math.max(0,Math.min(100,p[k]))/100:d;
+  for(let i=0;i<materials.length;i++){
+   const m=materials[i];m.color.set((i?p.sideColor:null)||p.color||"#ffffff");m.roughness=Math.max(.04,pct("roughness",.75));m.metalness=pct("metallic",0);m.emissive.set(p.emissionColor||"#ffffff");m.emissiveIntensity=pct("emission",0);m.opacity=pct("opacity",1);
+   const transparent=m.opacity<1;if(m.transparent!==transparent){m.transparent=transparent;m.needsUpdate=true;}m.depthWrite=!transparent;
+  }
+ }
+ try{updatePBR(pbr);}catch(e){geometry.dispose();materials.forEach(m=>m.dispose());throw e;}
+ return {T,model,projectSized3D:true,outlineSource:doc.source,contourCount:doc.ringCount,holeCount:doc.holeCount,updatePBR,updateTime(){},
+  updateGeometry(next={}){if(disposed)return;const d=Number(next.extrusionDepth??depth);if(d===depth)return;const replacement=flatGeometry(T,doc,d),old=geometry;geometry=replacement;model.geometry=replacement;depth=d;old.dispose();},
+  dispose(){if(disposed)return;disposed=true;geometry.dispose();materials.forEach(m=>m.dispose());}
+ };
+}
+const api=Object.freeze({version:"v6",describe,load,registerFont,unregisterFont,parseTrueType,flattenQuadraticRing,nativeOutline,traceMask,makeOutline,compareMask,maskOutline,nonIntersecting,topologyMatches,extractOutline,flatGeometry});
 if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCaption3DV6=api;
 })(globalThis);
