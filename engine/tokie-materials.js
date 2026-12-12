@@ -74,11 +74,12 @@ const baseSchema={
  reflectionFade:{label:"鏡像のフェード %",kind:"number",value:85,min:0,max:100}
 };
 const facePBRKeys=Object.freeze(["opacity","roughness","metallic","reflectivity","transmission","ior","thickness","clearcoat","clearcoatRoughness","anisotropy","iridescence","iridescenceIor","iridescenceThicknessMin","iridescenceThicknessMax","dispersion","emissionColor","emission"]);
-const faceKey=(face,key)=>face+key[0].toUpperCase()+key.slice(1);
+// Geometry bevelThickness is independent of the optical PBR thickness.
+const faceKey=(face,key)=>face==="bevel"&&key==="thickness"?"bevelOpticalThickness":face+key[0].toUpperCase()+key.slice(1);
 const faceRules={},faceFields={sideColor:"side",bevelColor:"bevel"};
 for(const face of ["side","bevel"]){
  const flag=face+"PbrOverride";faceRules[flag]={label:"PBR材質も個別設定",kind:"boolean",value:false,textOnly:true};faceFields[flag]=face;
- for(const key of facePBRKeys){const field=faceKey(face,key);faceRules[field]={...baseSchema[key],textOnly:true};faceFields[field]=face;}
+ for(const key of facePBRKeys){const field=faceKey(face,key);if(Object.hasOwn(baseSchema,field)||Object.hasOwn(faceRules,field))throw Error("Duplicate face material field: "+field);faceRules[field]={...baseSchema[key],textOnly:true};faceFields[field]=face;}
 }
 const schema=Object.freeze({...baseSchema,...faceRules});
 for(const rule of Object.values(schema))Object.freeze(rule);
@@ -108,6 +109,12 @@ const presets=Object.freeze({
 });
 function normalize(raw){
  if(!raw||typeof raw!=="object"||Array.isArray(raw))throw Error("マテリアル設定が不正です。");
+ // PR #145 briefly allowed optical thickness (up to 256) under the shape
+ // key. A value outside the original geometry range is recoverable as
+ // optical thickness, but the previous shape value cannot be inferred.
+ if(Object.hasOwn(raw,"bevelPbrOverride")&&!Object.hasOwn(raw,"bevelOpticalThickness")&&Number.isFinite(raw.bevelThickness)&&raw.bevelThickness>32&&raw.bevelThickness<=256){
+  raw={...raw,bevelOpticalThickness:raw.bevelThickness,bevelThickness:baseSchema.bevelThickness.value};
+ }
  const p=Object.fromEntries(Object.entries(schema).map(([k,r])=>[k,r.value]));
  for(const [k,v] of Object.entries(raw)){
   if(!Object.hasOwn(schema,k))throw Error("未対応の材質設定: "+k);
