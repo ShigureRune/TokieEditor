@@ -471,9 +471,8 @@ function capFaces(T,rings){
 // stroke collapses. Simplify ONLY the cap construction input, not the
 // original side contour. Each retained chord stays within tolerance of
 // the original polyline and retains original winding.
-function simplifyCapRing(r,tolerance,stableSeam=false){
+function simplifyCapRing(r,tolerance){
  if(r.length<=4)return r;
- if(stableSeam){const center=boundsCenter(bounds(r));let first=0,best=-1;for(let i=0;i<r.length;i++){const p=r[i],d=(p.x-center.x)**2+(p.y-center.y)**2;if(d>best){best=d;first=i;}}if(first)r=r.slice(first).concat(r.slice(0,first));}
  let far=1,best=0;
  for(let i=1;i<r.length;i++){const d=(r[i].x-r[0].x)**2+(r[i].y-r[0].y)**2;if(d>best){best=d;far=i;}}
  const keep=new Set([0,far]),stack=[[0,far],[far,r.length]];let work=0;
@@ -495,8 +494,8 @@ function simplifyCapRing(r,tolerance,stableSeam=false){
 // perfectly valid. Instead of forcing one-to-one edge correspondence,
 // triangulate only the disjoint 2D bands between the exact shoulder
 // outlines and the new cap. Their projected interiors never overlap.
-function clippedBandCandidate(T,rings,width,tolerance,stableSeam,collisionCheck){
- const simple=rings.map(r=>simplifyCapRing(r,tolerance,stableSeam));
+function clippedBands(T,rings,width,collisionCheck){
+ const tolerance=Math.min(.45,width*.45),simple=rings.map(r=>simplifyCapRing(r,tolerance));
  if(simple.every((r,i)=>r.length===rings[i].length))throw Error("no fine cap vertices to simplify");
  if(!nonIntersecting(simple))throw Error("simplified contour intersection");
  const cap=clippedCap(simple,width,collisionCheck);
@@ -517,20 +516,6 @@ function clippedBandCandidate(T,rings,width,tolerance,stableSeam,collisionCheck)
  }
  return {cap,data:capFaces(T,cap),bands,tolerance,removed:rings.reduce((n,r,i)=>n+r.length-simple[i].length,0)};
 }
-// Try the old conservative cleanup first. A wider cap-only tolerance
-// can remove tiny protrusions whose collapse otherwise forces the entire
-// component to a nearly invisible bevel. The exact shoulder, topology
-// and all band boundary checks remain unchanged.
-function clippedBands(T,rings,width,collisionCheck){
- const candidates=[[Math.min(.45,width*.45),false],[Math.min(.75,width*.65),true],[Math.min(1.25,width*.8),true]];
- const tried=new Set(),errors=[];
- for(const [tolerance,seam] of candidates){
-  const key=tolerance+":"+seam;if(tried.has(key))continue;tried.add(key);
-  try{return clippedBandCandidate(T,rings,width,tolerance,seam,collisionCheck);}
-  catch(e){errors.push(tolerance.toFixed(3)+": "+String(e.message||e));}
- }
- throw Error("cap cleanup failed ("+errors.join("; ")+")");
-}
 function bevelSettings(options={}){
  const width=Number(options.bevelSize??0),thickness=Number(options.bevelThickness??0);
  return {width:options.bevelEnabled&&Number.isFinite(width)&&width>0?width:0,thickness:Number.isFinite(thickness)&&thickness>0?thickness:0,collisionCheck:options.collisionCheck!==false};
@@ -543,7 +528,7 @@ function beveledPart(T,part,depth,settings){
  // Restrict this first prototype to one straight chamfer. Reduce width per
  // component, never translate its original outline or pivot.
  if(rings.reduce((n,r)=>n+r.length,0)<=12000&&z>0&&Number.isFinite(z)){
-  for(let attempt=0,width=requested;attempt<18&&width>=.005;attempt++,width*=.7){
+  for(let attempt=0,width=requested;attempt<12&&width>=.005;attempt++,width/=2){
    try{
     let cap,data,bands=null,cleanup=null;
     try{cap=clippedCap(rings,width,collisionCheck);data=capFaces(T,cap);}
