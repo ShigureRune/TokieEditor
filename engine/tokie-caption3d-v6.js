@@ -525,15 +525,15 @@ function beveledPart(T,part,depth,settings){
  if(!requested||!thickness)return packFlatRegions(T,part,depth);
  const region=part.regions[0],rings=[region.outer,...region.holes].map(r=>r.points.map(p=>({x:Math.fround(p.x),y:Math.fround(p.y)})));
  const z=Math.fround(depth/2);let reason="inset unavailable";
- // Restrict this first prototype to one straight chamfer. Reduce width per
- // component, never translate its original outline or pivot.
+ // Try the requested bevel width exactly once per component.
+ // Keep same-width cap cleanup; never retry with a narrower width.
  if(rings.reduce((n,r)=>n+r.length,0)<=12000&&z>0&&Number.isFinite(z)){
-  for(let attempt=0,width=requested;attempt<12&&width>=.005;attempt++,width/=2){
+  const width=requested;
    try{
     let cap,data,bands=null,cleanup=null;
     try{cap=clippedCap(rings,width,collisionCheck);data=capFaces(T,cap);}
     catch(directError){try{cleanup=clippedBands(T,rings,width,collisionCheck);({cap,data,bands}=cleanup);}catch(cleanupError){throw Error('direct: '+String(directError.message||directError)+'; '+String(cleanupError.message||cleanupError));}}
-    const shoulder=Math.fround(z-Math.min(depth*.49,thickness*width/requested));
+    const shoulder=Math.fround(z-Math.min(depth*.49,thickness));
     if(!(shoulder>0&&shoulder<z))throw Error("unrepresentable bevel depth");
     const positions=[],normals=[],uv=[],faces=[],sides=[],bevels=[],box=part.bounds,w=Math.max(1e-9,box.maxX-box.minX),h=Math.max(1e-9,box.maxY-box.minY);
     function put(p,Z,n){
@@ -565,11 +565,11 @@ function beveledPart(T,part,depth,settings){
     const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(positions,3));g.setAttribute("normal",new T.Float32BufferAttribute(normals,3));g.setAttribute("uv",new T.Float32BufferAttribute(uv,2));
     g.setIndex(new T.BufferAttribute(Uint32Array.from([...faces,...sides,...bevels]),1));g.addGroup(0,faces.length,0);g.addGroup(faces.length,sides.length,1);g.addGroup(faces.length+sides.length,bevels.length,2);
     g.computeBoundingBox();g.computeBoundingSphere();
-    g.userData={outlineSource:part.source,outlineIoU:part.validation?.iou,outlineSummary:{pointCount:part.pointCount,holeCount:part.holeCount,ringCount:part.ringCount},bevelRegions:[{width,depth:z-shoulder,removed:cleanup?.removed||0,reason:width<requested?reason:'ok'}],v6:{stage:"inset-bevel",depth,wallQuads:part.pointCount,capTriangles:faces.length/3,sideTriangles:sides.length/3,bevelTriangles:bevels.length/3,bevelApplied:true,clip:{width,depth:z-shoulder,shoulder,cap,mode:bands?"clipped-band":"correspondence",removed:cleanup?.removed||0,tolerance:cleanup?.tolerance||0,reason:width<requested?"width-limited: "+reason:"ok"}}};
+    g.userData={outlineSource:part.source,outlineIoU:part.validation?.iou,outlineSummary:{pointCount:part.pointCount,holeCount:part.holeCount,ringCount:part.ringCount},bevelRegions:[{width,depth:z-shoulder,removed:cleanup?.removed||0,reason:'ok'}],v6:{stage:"inset-bevel",depth,wallQuads:part.pointCount,capTriangles:faces.length/3,sideTriangles:sides.length/3,bevelTriangles:bevels.length/3,bevelApplied:true,clip:{width,depth:z-shoulder,shoulder,cap,mode:bands?"clipped-band":"correspondence",removed:cleanup?.removed||0,tolerance:cleanup?.tolerance||0,reason:"ok"}}};
     return g;
    }catch(e){reason=String(e.message||e);}
-  }
  }else reason="component point or depth limit";
+ reason="bevel rejected (auto shrink off): "+reason;
  const g=packFlatRegions(T,part,depth);g.userData.bevelRegions=[{width:0,depth:0,reason}];g.userData.v6.clip={width:0,depth:0,reason};return g;
 }
 // Independently generate each component with the existing extrusion routine.
@@ -662,7 +662,7 @@ function createMaterials(T,settings={},debug=false){
  update(settings);
  return {materials,update,setTimelineLighting(active){if(!debug&&!disposed)for(const m of materials)m.envMapIntensity=active ? .35 : 1.35;},dispose(){if(disposed)return;disposed=true;for(const m of materials)m.dispose();studio?.dispose();}};
 }
-const status=Object.freeze({version:"v6",schema:"tokie-caption3d-v6/1",implemented:true,outlineImplemented:true,stage:"inset-bevel",bevelImplemented:true,message:"V6: 2D内側オフセットによる1分割ベベル。輪郭を保護するため幅を制限する場合があります。"});
+const status=Object.freeze({version:"v6",schema:"tokie-caption3d-v6/1",implemented:true,outlineImplemented:true,stage:"inset-bevel",bevelImplemented:true,message:"V6: 2D内側オフセットによる1分割ベベル。幅の自動縮小なし。生成失敗時は該当領域をベベルなしで表示します。"});
 function describe(){return status;}
 // The interactive/Chromium V6 experiment skips the offset collision
 // gate by default. Explicit ?caption3dv6collision=1 restores the

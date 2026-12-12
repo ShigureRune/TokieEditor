@@ -238,7 +238,7 @@ test("V6 reverse clipping shrinks outer cap and expands holes, retaining corresp
  const before=JSON.stringify(doc),flat=v6.flatGeometry(T,doc,16),g=v6.flatGeometry(T,doc,16,{bevelEnabled:true,bevelSize:2,bevelThickness:3,bevelSegments:8});
  try{
   assert.equal(JSON.stringify(doc),before);assert.equal(g.groups.length,3);assert.equal(g.userData.v6.bevelApplied,true);
-  const [a,b]=g.userData.v6.regions;assert.equal(a.clip.width,2);assert.ok(b.clip.width>0&&b.clip.width<2);
+  const [a,b]=g.userData.v6.regions;assert.equal(a.clip.width,2);assert.equal(b.clip.width,0);assert.equal(b.clip.depth,0);assert.equal(b.bevelCount,0);assert.match(b.clip.reason,/auto shrink off/);
   assert.equal(a.clip.cap[0].length,4);assert.equal(a.clip.cap[1].length,4);
   assert.deepEqual(a.clip.cap[0][0],{x:2,y:2});
   const hole=a.clip.cap[1];assert.equal(Math.min(...hole.map(p=>p.x)),3);assert.equal(Math.max(...hole.map(p=>p.x)),17);
@@ -293,4 +293,14 @@ test("V6 collision experiment preserves flat mesh and exposes the selected mode"
  const T=await three(),doc=v6.makeOutline([rectangle(0,0,20,20)]);
  const g=v6.flatGeometry(T,doc,16,{bevelEnabled:true,bevelSize:2,bevelThickness:2,collisionCheck:false});
  try{assert.equal(g.userData.v6.collisionCheck,false);assert.equal(g.userData.v6.regions[0].clip.width,2);}finally{g.dispose();}
+});
+
+test("V6 uses exact requested width or flat fallback without shrinking",async()=>{
+ const T=await three(),doc=v6.makeOutline([rectangle(0,0,4,3)]);
+ for(const collisionCheck of [true,false]){
+  for(const width of [1,1.5,2]){
+   const g=v6.flatGeometry(T,doc,16,{bevelEnabled:true,bevelSize:width,bevelThickness:2,collisionCheck});
+   try{const r=g.userData.v6.regions[0];assert.equal(r.clip.width,width===1?1:0);assert.equal(r.clip.depth,width===1?2:0);assert.equal(r.bevelCount>0,width===1);if(width!==1)assert.match(r.clip.reason,/auto shrink off/);}finally{g.dispose();}
+  }
+ }
 });
