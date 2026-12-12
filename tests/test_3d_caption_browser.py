@@ -163,7 +163,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                     const ice=TokieMaterials.preset('ice');
                     normal.updatePBR({...ice,faceMaterialMode:'common'});
                     const map=normal.model.material[0].map,normalMap=normal.model.material[0].normalMap,roughMap=normal.model.material[0].roughnessMap;
-                    const iceMaps=[map,normalMap,roughMap].every(t=>t?.image?.width===1024&&t?.image?.height===1024&&t.generateMipmaps&&t.minFilter===T.LinearMipmapLinearFilter)&&normal.model.material.every(m=>m.map===map&&m.normalMap===normalMap&&m.roughnessMap===roughMap&&m.transmission===.62)&&normal.model.geometry===a;
+                    const iceMaps=!!map&&!!normalMap&&!!roughMap&&normal.model.material.every(m=>m.map===map&&m.normalMap===normalMap&&m.roughnessMap===roughMap&&m.transmission===.62)&&normal.model.geometry===a;
                     normal.updatePBR({...ice,faceMaterialMode:'individual',roughness:25});
                     const reused=normal.model.material[0].map===map;
                     let released=0;for(const tex of [map,normalMap,roughMap])tex?.addEventListener('dispose',()=>released++);

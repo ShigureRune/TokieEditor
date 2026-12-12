@@ -1,6 +1,7 @@
 """Render the actual Tokie preview in isolated Chromium, then mux with FFmpeg."""
 import argparse
 import os
+import sys
 import copy
 import json
 import math
@@ -13,9 +14,10 @@ from urllib.parse import urlsplit, unquote
 from render_project import load_project, plan, f
 from render_options import codec_options, range_options, frame_range, add_cli_options, validate_camera_fields
 
-ROOT=Path(__file__).resolve().parent.parent
+ROOT=Path(sys._MEIPASS) if getattr(sys,"frozen",False) else Path(__file__).resolve().parent.parent
 ORIGIN="http://127.0.0.1:8765"
 PSD_URL="https://cdn.jsdelivr.net/npm/ag-psd@30.2.0/dist/bundle.js"
+LOCAL_PSD="/engine/vendor/offline/ag-psd/bundle.js"
 MAX_BYTES=512*1024*1024
 
 def media_paths(doc, root):
@@ -73,6 +75,7 @@ def capture(doc, paths, project, directory, ag_psd=None, executable=None, captio
     w,h,rate,duration,_,_=project
     frames=round(duration*rate)
     if frames>36000 or w*h>4096*2160:raise ValueError("browser export: max 36,000 frames and 8,847,360 pixels")
+    if ag_psd is None: ag_psd=local_static(LOCAL_PSD)
     if any(a["kind"]=="psd" for a in doc["assets"]) and (ag_psd is None or not ag_psd.is_file()):raise ValueError("PSD requires local ag-psd 30.2.0 bundle.js (--ag-psd)")
     out=directory/"browser.mkv"
     def route_request(route):
@@ -83,6 +86,7 @@ def capture(doc, paths, project, directory, ag_psd=None, executable=None, captio
             if parts.path.startswith("/__render_media/"):
                 raw=parts.path.rsplit("/",1)[-1]
                 if raw.isascii() and raw.isdecimal() and len(raw)<=16:path=paths.get(int(raw))
+            elif parts.path==LOCAL_PSD and ag_psd:path=ag_psd
             else:path=local_static(parts.path)
         if path is None or route.request.method!="GET":
             route.abort();return

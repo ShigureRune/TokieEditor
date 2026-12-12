@@ -72,8 +72,16 @@ jobs:
         env:
           TOKIE_RELEASE_REF: ${{ github.ref_name }}
         run: python scripts/write_update_manifest.py build-info
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - run: python -m pip install --upgrade pyinstaller -r scripts/requirements-desktop.txt
+      - name: Prepare offline editor assets and Windows rendering runtime
+        run: python scripts/prepare_offline_runtime.py
       - run: pyinstaller --clean tokieeditor.spec
+      - name: Verify packaged Windows editor without external requests
+        if: runner.os == 'Windows'
+        run: python scripts/smoke_offline_windows.py dist/TokieEditor.exe
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}

@@ -112,7 +112,8 @@ class JobManager:
     def run(self,j):
         script="render_browser.py" if j["backend"]=="browser" else "render_project.py"
         out=j["root"]/("output."+j["format"])
-        cmd=[sys.executable,str(ROOT/script),str(j["root"]/"project.tkie"),"--media-dir",str(j["root"]/"media"),"--output",str(out),"--fps",str(j["rate"])]
+        prefix=[sys.executable,"--tokie-render-worker",j["backend"]] if getattr(sys,"frozen",False) else [sys.executable,str(ROOT/script)]
+        cmd=[*prefix,str(j["root"]/"project.tkie"),"--media-dir",str(j["root"]/"media"),"--output",str(out),"--fps",str(j["rate"])]
         cmd.extend(["--quality",j["quality"]])
         if j["backend"]=="browser":cmd.extend(["--caption3d",j["caption3d"]])
         if j["start"] is not None:cmd.extend(["--start",str(j["start"]),"--end",str(j["end"])])
