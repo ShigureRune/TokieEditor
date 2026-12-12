@@ -343,12 +343,12 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/vendor/clipper-v6.js?rev=6.4.2"></script>
 <script src="engine/vendor/poly2tri-v6.js?rev=1.5.0"></script>
 <script src="engine/tokie-caption3d-v6.js?rev=12-topology-band"></script>
-<script src="engine/tokie-model-preview.js?rev=0.38.0-v6-default"></script>
+<script src="engine/tokie-model-preview.js?rev=0.38.0-face-material"></script>
 <script src="engine/tokie-modeling.js?rev=0.38.0-timeline-glb"></script>
 <script src="engine/tokie-camera.js?rev=0.38.0"></script>
 <script src="engine/tokie-lights.js"></script>
 <script src="engine/tokie-light-render.js?rev=shadow1"></script>
-<script src="engine/tokie-materials.js?rev=0.38.0-spacing"></script>
+<script src="engine/tokie-materials.js?rev=0.38.0-face-material"></script>
 <script src="engine/environment-particles.js?rev=0.38.0-mc5"></script>
 <script src="engine/subtitle-effects.js?rev=0.38.0"></script>
 <script src="engine/preset-core.js?rev=0.38.0"></script>
@@ -854,7 +854,7 @@ by("lightKeyAdd").onclick=()=>{const c=find();try{if(c?.kind!=="light"||by("ligh
 by("lightKeyDelete").onclick=()=>{const c=find();try{const k=c?.light?.keys?.[Number(by("lightKeyList").value)];if(!k)throw Error("キーを選択してください。");commitLight(c,TokieLights.removeKey(lightSettings(c),k.field,k.time),"光源キー削除");}catch(e){by("lightStatus").textContent=e.message;}};
 by("lightKeyLoad").onclick=()=>{const c=find();try{lightControls(TokieLights.sample(lightSettings(c),lightSourceTime(c)));}catch(e){by("lightStatus").textContent=e.message;}};
 const materialGroup=document.createElement("details");materialGroup.className="ipGroup";materialGroup.open=true;materialGroup.hidden=true;
-materialGroup.innerHTML='<summary>マテリアル設定</summary><div class="ipGrid"><label class="ipField ipWide">プリセット<select id="materialPreset"></select></label><div id="materialFields" class="ipGrid ipWide"></div><details id="materialTextGroup" class="ipWide"><summary>3D字幕の形状と光学設定</summary><p class="ipHint">字幕を押し出しメッシュへ変換します。V6はベベル幅・深さで1分割の面取りを調整します。細い部分では幅を小さくするとフタが残りやすくなります。従来エンジンの分割数・断面間隔は旧版比較時のみ表示します。旧版用の材質効果は保存互換性のため保持します。</p><div id="materialTextFields" class="ipGrid"></div><div id="materialBevelStatus" class="ipHint" role="status">面取り実測: 再生位置の3D字幕を表示すると確認できます。</div></details><div class="ipWide" style="display:flex;gap:6px;flex-wrap:wrap"><button id="materialPresetSave" type="button">自作プリセットに保存</button><button id="materialPresetExport" type="button">プリセットJSONを書き出す</button><button id="materialPresetImport" type="button">プリセットJSONを読み込む</button><input id="materialPresetFile" type="file" accept="application/json,.json" hidden></div><button id="materialApply" type="button" class="ipWide">材質を適用</button><button id="materialRemove" type="button" class="ipWide">材質を解除</button><div id="materialStatus" class="ipHint ipWide" role="status">字幕は押し出し3DメッシュとMeshPhysicalMaterialで描画します。HDRIアップロード、専用ブルーム、画像・動画の文字クリッピングは未対応です。</div></div>';lightGroup.after(materialGroup);
+materialGroup.innerHTML='<summary>マテリアル設定</summary><div class="ipGrid"><label class="ipField ipWide">プリセット<select id="materialPreset"></select></label><div id="materialFields" class="ipGrid ipWide"></div><details id="materialTextGroup" class="ipWide"><summary>3D字幕の形状と光学設定</summary><p class="ipHint">字幕を押し出しメッシュへ変換します。V6はベベル幅・深さで1分割の面取りを調整します。材質適用を全体共通にすると正面・背面の材質を全表面に適用します。細い部分では幅を小さくするとフタが残りやすくなります。従来エンジンの分割数・断面間隔は旧版比較時のみ表示します。旧版用の材質効果は保存互換性のため保持します。</p><div id="materialTextFields" class="ipGrid"></div><div id="materialBevelStatus" class="ipHint" role="status">面取り実測: 再生位置の3D字幕を表示すると確認できます。</div></details><div class="ipWide" style="display:flex;gap:6px;flex-wrap:wrap"><button id="materialPresetSave" type="button">自作プリセットに保存</button><button id="materialPresetExport" type="button">プリセットJSONを書き出す</button><button id="materialPresetImport" type="button">プリセットJSONを読み込む</button><input id="materialPresetFile" type="file" accept="application/json,.json" hidden></div><button id="materialApply" type="button" class="ipWide">材質を適用</button><button id="materialRemove" type="button" class="ipWide">材質を解除</button><div id="materialStatus" class="ipHint ipWide" role="status">字幕は押し出し3DメッシュとMeshPhysicalMaterialで描画します。HDRIアップロード、専用ブルーム、画像・動画の文字クリッピングは未対応です。</div></div>';lightGroup.after(materialGroup);
 let materialSpacingPreview=null;
  let captionDebugSession=null,captionDebugRows=[],captionDebugEpoch=0,captionDebugHost=null;
  const captionDebugToggle=by("captionDebugToggle");
@@ -902,20 +902,33 @@ function materialPresetName(raw){if(typeof raw!=="string")throw Error("プリセ
 function storeMaterialPreset(name,material){const next=customMaterialPresets.slice(),existing=next.findIndex(row=>row.name===name);if(existing<0&&next.length>=50)throw Error("自作プリセットは50件まで保存できます。");const row={name,material:TokieMaterials.normalize(material)};if(existing<0)next.push(row);else next[existing]=row;saveCustomMaterialPresets(next);customMaterialPresets=next;const index=customMaterialPresets.findIndex(item=>item.name===name);refreshMaterialPresetOptions("user:"+index);return index;}
 function exportMaterialPreset(name,material){const blob=new Blob([JSON.stringify({schema:"tokie-material-preset/1",name,material:TokieMaterials.normalize(material)},null,2)],{type:"application/json"}),url=URL.createObjectURL(blob),link=document.createElement("a");link.href=url;link.download="tokie-material-"+(name.normalize("NFKD").replace(/[^a-z0-9_-]+/gi,"-").replace(/^-|-$/g,"")||"preset")+".json";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function materialControls(p,c=find()){
- materialDraftBase=TokieMaterials.normalize(p);
- const host=by("materialFields"),textHost=by("materialTextFields");if(host.contains(motionGroup))ipForm.append(motionGroup);host.replaceChildren();textHost.replaceChildren();
+ p=materialDraftBase=TokieMaterials.normalize(p);
+ const host=by("materialFields"),textHost=by("materialTextFields");if(host.contains(motionGroup)||textHost.contains(motionGroup))ipForm.append(motionGroup);host.replaceChildren();textHost.replaceChildren();
+ const version=TokieModelPreview.caption3DVersion(),faceHosts={};
+ function faceHost(face){
+  if(faceHosts[face])return faceHosts[face];
+  const details=document.createElement("details"),summary=document.createElement("summary"),fields=document.createElement("div");
+  details.className="ipWide";details.open=true;summary.textContent=face==="side"?"側面マテリアル":"ベベルマテリアル";fields.className="ipGrid";
+  details.append(summary,fields);textHost.append(details);return faceHosts[face]=fields;
+ }
  for(const [key,rule] of Object.entries(TokieMaterials.schema)){
   if(!TokieMaterials.shapeControlVisible(key,TokieModelPreview.caption3DVersion()))continue;
+  if(!TokieMaterials.faceControlVisible(key,p,version))continue;
   const label=document.createElement("label");label.className="ipField";label.textContent=rule.label;
   const input=rule.kind==="select"?document.createElement("select"):document.createElement("input");input.dataset.materialProp=key;if(rule.kind!=="select")input.type=rule.kind==="boolean"?"checkbox":rule.kind;
   if(rule.kind==="number"){input.min=rule.min;input.max=rule.max;input.step=rule.step||1;}
-  if(rule.kind==="select")for(const value of rule.options)input.append(new Option(({none:"なし",facets:"結晶ファセット",holographic:"ホログラム",opalescent:"オパール干渉",gradient:"色グラデーション"})[value]||value,value));
+  if(rule.kind==="select")for(const value of rule.options)input.append(new Option(({none:"なし",facets:"結晶ファセット",holographic:"ホログラム",opalescent:"オパール干渉",gradient:"色グラデーション",common:"全体共通（正面の材質）",individual:"面ごとに個別設定"})[value]||value,value));
   if(rule.kind==="boolean")input.checked=p[key];else input.value=String(p[key]);
   if(key==="sectionSpacing"){
    input.addEventListener("input",()=>{const item=find();if(!item?.material?.text3D||layerClipLocked(item)||groupSelection.size!==1||item.workspaceAnimation?.["material.sectionSpacing"])return;const value=Number(input.value);if(!Number.isFinite(value)||value<1||value>4)return;stopClock();materialSpacingPreview={clip:item,value};show();});
    input.addEventListener("change",()=>{const item=find();materialSpacingPreview=null;if(!item?.material?.text3D||item.workspaceAnimation?.["material.sectionSpacing"]||groupSelection.size!==1)return;try{commitMaterial(item,{...item.material,sectionSpacing:Number(input.value)});}catch(e){show();by("materialStatus").textContent=e.message;}});
   }
-  label.append(input);(rule.textOnly?textHost:host).append(label);
+  if(["faceMaterialMode","sidePbrOverride","bevelPbrOverride"].includes(key))input.addEventListener("change",()=>{
+   try{materialControls(materialDraft(),c);}catch(error){if(rule.kind==="boolean")input.checked=p[key];else input.value=p[key];by("materialStatus").textContent=error.message;}
+  });
+  const face=version==="v6"?TokieMaterials.surfaceField(key):null;
+  if(face&&key===face+"Color")label.textContent="カラー";
+  label.append(input);(face?faceHost(face):rule.textOnly?textHost:host).append(label);
  }
  by("materialTextGroup").hidden=c?.kind!=="text";by("materialBevelStatus").textContent="面取り実測: 再生位置の3D字幕を表示すると確認できます。";installInspectorSliders(host);installInspectorSliders(textHost);installInlineMotionButtons();refreshInlineMotion(find());
 }

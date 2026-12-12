@@ -153,6 +153,13 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                     renderer.setSize(128,128,false);renderer.setClearColor(0,0);camera.position.z=100;scene.add(normal.model);renderer.render(scene,camera);
                     const gl=renderer.getContext(),pixels=new Uint8Array(128*128*4);gl.readPixels(0,0,128,128,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
                     let lit=0;for(let i=0;i<pixels.length;i+=4)if(pixels[i+3]>127&&pixels[i]>35)lit++;
+                    const custom={...pbr,bevelColor:'#123456',sidePbrOverride:true,sideRoughness:12,bevelPbrOverride:true,bevelMetallic:50};
+                    normal.updatePBR(custom);
+                    const individual=normal.model.material[1].roughness===.12&&normal.model.material[2].metalness===.5;
+                    normal.updatePBR({...custom,faceMaterialMode:'common'});
+                    const common=normal.model.material.every(m=>m.color.getHex()===normal.model.material[0].color.getHex()&&m.roughness===normal.model.material[0].roughness&&m.metalness===normal.model.material[0].metalness);
+                    normal.updatePBR(custom);
+                    const restored=normal.model.material[1].roughness===.12&&normal.model.material[2].metalness===.5&&normal.model.geometry===a;
                     renderer.dispose();normal.dispose();diagnostic.dispose();
                     const host=document.createElement('div');host.style.cssText='display:block;width:500px;height:400px';document.body.append(host);
                     const mod=await import('./engine/tokie-caption3d-debug-preview.mjs'),view=mod.mount(host,()=>{});
@@ -181,10 +188,11 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                         const checked=checkbox?.checked;checkbox?.click();
                         const centers=[...host.shadowRoot.querySelectorAll('#legend label')].find(l=>l.textContent==='領域中心')?.querySelector('input');
                         const centerChecked=centers?.checked;centers?.click();
-                        return {selected,collisionDefault,same,lit,info,save,bevelInfo,actual,kanji,splitInfo,checked,toggled:checkbox?.checked===false,centerChecked,centerToggled:centers?.checked===false};
+                        return {selected,collisionDefault,same,lit,individual,common,restored,info,save,bevelInfo,actual,kanji,splitInfo,checked,toggled:checkbox?.checked===false,centerChecked,centerToggled:centers?.checked===false};
                     }finally{view.dispose();host.remove();}
                 }""", os.environ.get("TOKIE_REQUIRE_V6_KANJI_TEST")=="1")
                 self.assertEqual(result["selected"],"v6",result)
+                for key in ("individual","common","restored"): self.assertTrue(result[key],result)
                 self.assertFalse(result["collisionDefault"],result)
                 self.assertIn("オフセット衝突判定 OFF",result["info"])
                 self.assertIn("オフセット衝突判定 ON",result["bevelInfo"])
