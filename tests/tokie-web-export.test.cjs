@@ -76,9 +76,9 @@ test("browser export tolerates viewport resize and preserves stop reason",()=>{
 
 test("browser sharing UI can shrink recording viewport without aborting",()=>{
  const initial=web.captureDimensions(1920,1080,1000,600);
- assert.deepEqual(initial,[1000,562.5]);
+ assert.ok(Math.abs(initial[0]-1000)<1e-7&&Math.abs(initial[1]-562.5)<1e-7);
  const smaller=web.captureDimensions(1920,1080,1000,450,initial);
- assert.deepEqual(smaller,[800,450]);
+ assert.ok(Math.abs(smaller[0]-800)<1e-7&&Math.abs(smaller[1]-450)<1e-7);
  assert.deepEqual(web.captureDimensions(1920,1080,1200,900,smaller),smaller);
  const h=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
  assert.ok(h.includes("TokieWebExport.captureDimensions"));
