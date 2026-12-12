@@ -16,7 +16,7 @@ def main():
     os.environ["PLAYWRIGHT_BROWSERS_PATH"]=str(ROOT/"offline-runtime/browsers")
     with tempfile.TemporaryDirectory() as folder:
         d=Path(folder)
-        server=subprocess.Popen([str(exe),"--no-browser"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        server=subprocess.Popen([str(exe),"--no-browser"],stdout=None,stderr=None)
         try:
             for _ in range(180):
                 if server.poll() is not None:raise RuntimeError("EXE stopped")

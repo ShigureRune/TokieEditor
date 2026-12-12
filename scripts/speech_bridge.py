@@ -273,7 +273,7 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
 if __name__ == "__main__":
     bundled = configure_runtime(ROOT)
     if len(sys.argv)>1 and sys.argv[1]=="--tokie-render-worker":
-        render_worker(sys.argv[2:])
+        render_worker(sys.argv[2:], bundled)
         raise SystemExit(0)
     parser = argparse.ArgumentParser()
     parser.add_argument("--aquestalk", type=Path)

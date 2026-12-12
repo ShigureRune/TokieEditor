@@ -29,11 +29,15 @@ def configure_runtime(root):
                 if p.is_file():result[key]=p;break
     return result
 
-def render_worker(args):
+def render_worker(args, defaults=None):
     if not args or args[0] not in ("ffmpeg","browser"):
         raise SystemExit("invalid renderer")
     backend=args[0]
     sys.argv=[sys.argv[0],*args[1:]]
+    for key in (("ag_psd","chromium") if backend=="browser" else ("font","bold_font")):
+        flag="--"+key.replace("_","-")
+        if defaults and defaults.get(key) and flag not in sys.argv:
+            sys.argv.extend([flag,str(defaults[key])])
     if backend=="browser":
         from render_browser import main
     else:
