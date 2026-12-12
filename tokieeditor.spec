@@ -1,5 +1,6 @@
 # Build on the target OS with: pyinstaller --clean tokieeditor.spec
 from pathlib import Path
+import sys
 from PyInstaller.utils.hooks import collect_all
 
 ROOT = Path(SPECPATH)
@@ -33,5 +34,5 @@ exe = EXE(
     bootloader_ignore_signals=False,
     strip=False,
     upx=True,
-    console=True,
+    console=sys.platform != "win32",
 )
