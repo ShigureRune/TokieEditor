@@ -35,6 +35,16 @@ test("shared GLB fit centers native Y-up geometry without distorting aspect rati
  assert.equal(modelFit(min,max).scale,.25);
  for(const args of [[[0,0,0],[0,0,0]],[[1,0,0],[0,1,1]],[[NaN,0,0],[1,1,1]],[[0,0,0],[1,1,1],0]])assert.throws(()=>modelFit(...args));
 });
+test("2D caption textures supersample within a bounded project-size budget",()=>{
+ const {captionRasterScale}=require("../engine/tokie-model-preview.js");
+ assert.equal(captionRasterScale(640,80),3);
+ assert.ok(Math.abs(captionRasterScale(2000,400)-Math.sqrt(4_194_304/800_000))<1e-12);
+ assert.equal(captionRasterScale(4096,1024),1);
+ assert.equal(captionRasterScale(4096,20),2); // GPU texture side cap.
+ assert.equal(captionRasterScale(0,80),1);
+ const scale=captionRasterScale(1200,80),width=Math.ceil(1200*scale),height=Math.ceil(80*scale);
+ assert.ok(width*height<=4_194_304);assert.ok(Math.max(width,height)<=8192);
+});
 test("shared loader rejects invalid GLB before importing WebGL dependencies",async()=>{
  const {loadModel}=require("../engine/tokie-model-preview.js");
  await assert.rejects(loadModel({name:"bad.glb",size:20,arrayBuffer:async()=>new ArrayBuffer(20)}),/ヘッダー/);
