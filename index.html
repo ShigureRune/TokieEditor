@@ -3434,7 +3434,7 @@ function applyCodeText(source,ask=true){
   const result=planCodeEdits(source),{plans,additions}=result,summary=[];let {maxLayer,overlaps}=result,relocated=0;
   if(!ymDocument&&additions.length){
    const changes=new Map(plans.map(([c,next])=>[c.id,next])),projected=clips.map(c=>({...c,...changes.get(c.id)}));
-   for(const item of additions){const target=freeSpawnLayer(projected,item,layerLocked);if(target===null)throw Error("下方向に空いているレイヤーがありません。");if(target!==item.layer)relocated++;item.layer=target;maxLayer=Math.max(maxLayer,target);projected.push(item);}
+   for(const item of additions){const target=freeSpawnLayer(projected,item,layerLocked);if(target===null)throw Error("下方向に空いているレイヤーがありません。");if(target!==item.layer)relocated++;item.layer=target;maxLayer=Math.max(maxLayer,target);projected.push({...item,kind:item.kind||"text",ymType:item.kind==="particle"?undefined:"TextItem"});}
    overlaps=countSubtitleOverlaps(projected);
   }
   if(!ymDocument&&timelineCollision(plans.map(([c,next])=>({id:c.id,...next})),additions))throw Error("同一レイヤーのアイテムと重なります。");if(additions.length&&focusLocked())throw Error("ロック中のグループに追加できません。");if(plans.some(([c,next])=>layerClipLocked(c)||layerLocked(next.layer))||additions.some(item=>layerLocked(item.layer)))throw Error("ロック中のグループは編集できません。");if(plans.length)summary.push(plans.length+"件の既存アイテムを編集");if(additions.length)summary.push(additions.length+"件のアイテムを追加"+(relocated?"（"+relocated+"件を下の空きレイヤーへ）":""));const warning=(overlaps?"\n変更後の同一レイヤー内で重なる字幕: "+overlaps+"件":"")+(ymDocument&&plans.some(([,c])=>workspacePreviewOnly(c))?"\nプレビュー専用の3D設定・アニメーション・エフェクトは解除するまでYMMP保存できません。":"");if(ask&&!confirm(summary.join("、")+"します。"+warning+"\n続けますか？"))return false;
