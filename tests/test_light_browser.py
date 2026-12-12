@@ -315,7 +315,7 @@ class LightBrowserTests(unittest.TestCase):
             doc["items"].append({**exposure_item, "id": item_id, "start": time, "light": {
                 "lightType": light_type, "props": {
                     "color": "#ff0000", "intensity": 1000, "targetMode": "selected",
-                    "targetIds": "2", "autoRange": False, **extra
+                    "targetIds": "2", **({"autoRange": False} if light_type != "directional" else {}), **extra
                 }
             }})
 
