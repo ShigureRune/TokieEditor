@@ -62,7 +62,7 @@ export function mount(host,onClose){
    const lines=[],pts=[],controls=[],connections=[],front=g.boundingBox.max.z,back=g.boundingBox.min.z;
    const bevelLines=[],capLines=[];
    for(const [ri,region] of doc.regions.entries())for(const [ki,ring] of [region.outer,...region.holes].entries()){
-    const clip=ud.v6.regions[ri].clip,cap=clip?.cap?.[ki],shoulder=cap?clip.shoulder:front;
+    const clip=ud.v6.regions[ri].clip,topology=clip?.mode==='topology-band',cap=topology?null:clip?.cap?.[ki],shoulder=clip?.width>0?clip.shoulder:front;
     for(const z of [shoulder,-shoulder]){
      for(let i=0;i<ring.points.length;i++){
       const q=ring.points[i],r=ring.points[(i+1)%ring.points.length];
@@ -76,6 +76,7 @@ export function mount(host,onClose){
     if(cap)for(let i=0;i<cap.length;i++)for(const sign of [-1,1]){const a=cap[i],b=cap[(i+1)%cap.length];line(capLines,a,b,sign*front);pts.push(a.x,a.y,sign*front);}
     for(const q of ring.nativeControls||[])controls.push(q.x,q.y,front);
    }
+   for(const region of ud.v6.regions)if(region.clip?.mode==='topology-band')for(const cap of region.clip.cap)for(let i=0;i<cap.length;i++)for(const sign of [-1,1]){const a=cap[i],b=cap[(i+1)%cap.length];line(capLines,a,b,sign*front);pts.push(a.x,a.y,sign*front);}
    overlay('outline',lines);overlay('boundary',pts,true);overlay('points',controls,true);overlay('connections',connections);overlay('capOutline',capLines);overlay('bevelConnections',bevelLines);
    const palette=new Float32Array(g.attributes.position.count*3);
    const shades=[0xa48bfa,0x77c6e8,0x65d9a0,0xffb66d,0xef86b3,0xe6df72];
@@ -90,7 +91,7 @@ export function mount(host,onClose){
    overlay('regionCenters',centerPoints,true);
    overlay('captionCenter',[ud.v6.captionCenter.x,ud.v6.captionCenter.y,front],true);
    Object.assign(report,{centerRule:'original-outer-bounds-center',captionCenter:ud.v6.captionCenter,engineState:globalThis.TokieCaption3DV6.describe(),outline:doc,v6:ud.v6,components});
-   info.textContent=row.caption.text+' | V6 | '+report.triangles+' 三角形 / '+report.vertexEntries+' メッシュ頂点 / '+report.elapsedMs+' ms\n表裏 '+ud.v6.capTriangles+' 三角形 / 側面 '+ud.v6.sideTriangles+' 三角形 / 四角形 '+ud.v6.wallQuads+'\n独立領域 '+ud.v6.regions.length+' / 輪郭 '+doc.ringCount+' / 穴 '+doc.holeCount+' / IoU '+(doc.validation.iou*100).toFixed(2)+'% / '+doc.source+'\n固定中心 '+components.length+' 個（外側輪郭の外接矩形中心） / '+(ud.v6.bevelApplied?'1分割ベベル '+(ud.v6.bevelTriangles||0)+' 三角形 / 適用 '+components.filter(r=>r.clip?.width>0).length+'/'+components.length:'ベベルなし')+' / オフセット衝突判定 '+(ud.v6.collisionCheck?'ON':'OFF（実験）')+' / V5への退避なし。\n'+components.map(r=>r.clip?'領域 '+(r.id+1)+': 幅 '+r.clip.width.toFixed(3)+' / 深さ '+r.clip.depth.toFixed(3)+' / '+(r.clip.mode==='clipped-band'?'フタ微小頂点整理 '+r.clip.removed+'個 / ':'')+r.clip.reason:'').filter(Boolean).join('\n');
+   info.textContent=row.caption.text+' | V6 | '+report.triangles+' 三角形 / '+report.vertexEntries+' メッシュ頂点 / '+report.elapsedMs+' ms\n表裏 '+ud.v6.capTriangles+' 三角形 / 側面 '+ud.v6.sideTriangles+' 三角形 / 四角形 '+ud.v6.wallQuads+'\n独立領域 '+ud.v6.regions.length+' / 輪郭 '+doc.ringCount+' / 穴 '+doc.holeCount+' / IoU '+(doc.validation.iou*100).toFixed(2)+'% / '+doc.source+'\n固定中心 '+components.length+' 個（外側輪郭の外接矩形中心） / '+(ud.v6.bevelApplied?'1分割ベベル '+(ud.v6.bevelTriangles||0)+' 三角形 / 適用 '+components.filter(r=>r.clip?.width>0).length+'/'+components.length:'ベベルなし')+' / オフセット衝突判定 '+(ud.v6.collisionCheck?'ON':'OFF（実験）')+' / V5への退避なし。\n'+components.map(r=>r.clip?'領域 '+(r.id+1)+': 幅 '+r.clip.width.toFixed(3)+' / 深さ '+r.clip.depth.toFixed(3)+' / '+(r.clip.mode==='topology-band'?'分裂対応フタ '+r.clip.capRegions+'領域 / ':r.clip.mode==='clipped-band'?'フタ微小頂点整理 '+r.clip.removed+'個 / ':'')+r.clip.reason:'').filter(Boolean).join('\n');
    if(!v6Defaults){checks.get('solid').checked=true;checks.get('wire').checked=false;checks.get('outline').checked=false;checks.get('edges').checked=true;v6Defaults=true;}
    fit();visibility();
   }catch(e){if(next&&next!==loaded)next.dispose();if(!disposed&&token===requestId){clear();currentKey=null;info.textContent='V6 デバッグ生成失敗: '+e.message;render();}}

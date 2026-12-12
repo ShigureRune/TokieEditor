@@ -316,3 +316,13 @@ test("V6 cap retry restores near-collinear boundary vertices without moving them
  assert.equal(edges.get("0:2"),undefined);
  const invalid=ring.map(p=>({...p}));invalid[1].y=102;assert.throws(()=>v6.capFaces(T,[invalid]),/unmatched cap edge/);
 });
+
+// Regression from the reported caption: outline and geometry only.
+test("V6 topology-changing bevel restores all three real subtitle regions at 3px",async()=>{
+ const T=await three(),fixture=require("./fixtures/v6-subtitle-outline.json"),before=JSON.stringify(fixture.outline),g=v6.flatGeometry(T,fixture.outline,16,{...fixture.geometry,collisionCheck:false});
+ try{const rs=g.userData.v6.regions;assert.equal(rs.length,3);assert.equal(JSON.stringify(fixture.outline),before);for(const r of rs){assert.equal(r.clip.width,3,r.clip.reason);assert.equal(r.clip.depth,2);assert.ok(r.bevelCount>0);assert.deepEqual(r.center,v6.splitRegions(fixture.outline)[r.id].center);}
+  assert.ok(rs[0].clip.capRegions>1);const p=g.attributes.position,idx=g.index.array,edges=new Map(),pt=i=>[p.getX(i),p.getY(i),p.getZ(i)].join(",");
+  for(let i=0;i<idx.length;i+=3)for(let j=0;j<3;j++){const key=[pt(idx[i+j]),pt(idx[i+(j+1)%3])].sort().join("|");edges.set(key,(edges.get(key)||0)+1);}
+  assert.ok([...edges.values()].every(n=>n===2),"closed manifold");
+ }finally{g.dispose();}
+});
