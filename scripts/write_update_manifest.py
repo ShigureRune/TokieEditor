@@ -55,7 +55,10 @@ def write_manifest(version, windows_zip, linux_zip, destination):
             continue
         files.append({"path": rel, "size": path.stat().st_size, "sha256": sha256(path), "url": f"https://raw.githubusercontent.com/ShigureRune/TokieEditor/{quote(tag, safe='')}/{quote(rel, safe='/')}"})
     platforms = {}
-    for key, path in (("windows-x64", Path(windows_zip)), ("linux-x64", Path(linux_zip))):
+    archives = [("windows-x64", Path(windows_zip))]
+    if linux_zip is not None:
+        archives.append(("linux-x64", Path(linux_zip)))
+    for key, path in archives:
         if not path.is_file():
             raise FileNotFoundError(path)
         platforms[key] = {"url": f"https://github.com/ShigureRune/TokieEditor/releases/download/{tag}/{path.name}", "size": path.stat().st_size, "sha256": sha256(path)}
@@ -66,9 +69,11 @@ def write_manifest(version, windows_zip, linux_zip, destination):
 def main():
     if len(sys.argv) == 2 and sys.argv[1] == "build-info":
         write_build_info(os.environ["TOKIE_RELEASE_REF"]); return
+    if len(sys.argv) == 4 and sys.argv[1] == "manifest":
+        write_manifest(os.environ["TOKIE_RELEASE_REF"], sys.argv[2], None, sys.argv[3]); return
     if len(sys.argv) == 5 and sys.argv[1] == "manifest":
         write_manifest(os.environ["TOKIE_RELEASE_REF"], sys.argv[2], sys.argv[3], sys.argv[4]); return
-    raise SystemExit("usage: write_update_manifest.py build-info | manifest WINDOWS_ZIP LINUX_ZIP OUTPUT")
+    raise SystemExit("usage: write_update_manifest.py build-info | manifest WINDOWS_ZIP [LINUX_ZIP] OUTPUT")
 
 
 if __name__ == "__main__":
