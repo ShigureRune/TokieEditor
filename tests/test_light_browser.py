@@ -481,6 +481,20 @@ class LightBrowserTests(unittest.TestCase):
                                 shape:[4,64,512]};
                             rows = [{...row, exposure:[mirror]}];
                         },
+                        mirrorRainbow(phase) {
+                            const mirror = {...exposure[0], color:"#ffffff", z:0, range:32, direction:[1,0,phase],
+                                shape:[4,10,16], mirrorColorMode:2};
+                            rows = [{...row, exposure:[mirror]}];
+                        },
+                        mirrorSphere(spin) {
+                            rows = [{...row, id:20, kind:"emitter", pose:{...row.pose,z:30},
+                                emitter:{visible:true, color:"#ffffff", size:36, opacity:1, mirrorBall:true, spin}}];
+                        },
+                        mirrorSamples() {
+                            const values=[];
+                            for(let y=20;y<=44;y+=4)for(let x=20;x<=44;x+=4)values.push(this.pixel(x,y));
+                            return values;
+                        },
                         async video() {
                             const video = document.createElement("video");
                             const file = await (await fetch("fixture.webm")).blob();
@@ -552,6 +566,21 @@ class LightBrowserTests(unittest.TestCase):
                 mirror = page.evaluate("surfaceTest.pixel(32, 32)")
                 self.assertGreater(mirror[0], 17)
                 self.assertEqual(mirror[1:], [128, 221, 255])
+                page.evaluate("surfaceTest.mirrorRainbow(0)")
+                page.wait_for_function("surfaceTest.draw()")
+                rainbow = page.evaluate("surfaceTest.mirrorSamples()")
+                page.evaluate("surfaceTest.mirrorRainbow(120)")
+                page.wait_for_function("surfaceTest.draw()")
+                self.assertNotEqual(rainbow, page.evaluate("surfaceTest.mirrorSamples()"))
+                page.evaluate("surfaceTest.mirrorSphere(0)")
+                page.wait_for_function("surfaceTest.draw()")
+                sphere = page.evaluate("surfaceTest.mirrorSamples()")
+                self.assertEqual(page.evaluate("surfaceTest.pixel(32, 32)")[3], 255)
+                self.assertGreater(len({tuple(p) for p in sphere if p[3] == 255}), 4)
+                self.assertEqual(page.evaluate("surfaceTest.pixel(1, 1)"), [0, 0, 0, 0])
+                page.evaluate("surfaceTest.mirrorSphere(0.7)")
+                page.wait_for_function("surfaceTest.draw()")
+                self.assertNotEqual(sphere, page.evaluate("surfaceTest.mirrorSamples()"))
                 page.evaluate("surfaceTest.lightCanvas(false)")
                 page.wait_for_function("surfaceTest.draw()")
                 page.evaluate("surfaceTest.lose()")
