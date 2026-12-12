@@ -528,9 +528,27 @@ function newClipTiming(start,len,track){
  const at=bounded(frame(start),0,maxTime-1/fps);
  return {start:at,length:Math.min(Math.max(1/fps,len),maxTime-at),layer:track};
 }
+// New items search downward (larger layer numbers), never move existing items.
+function freeSpawnLayer(items,timing,locked,maxLayers=512){
+ if(!Number.isInteger(timing.layer)||timing.layer<0||timing.layer>=maxLayers||locked(timing.layer))return null;
+ for(let n=timing.layer;n<maxLayers;n++){
+  if(locked(n))continue;
+  const candidate={...timing,layer:n};
+  if(!items.some(c=>timelineOverlap(candidate,c)>1e-7))return n;
+ }
+ return null;
+}
+function spawnLayer(start,len,track){
+ return ymDocument?track:freeSpawnLayer(clips,newClipTiming(start,len,track),layerLocked);
+}
+function requireSpawnLayer(start,len,track){
+ const target=spawnLayer(start,len,track);
+ if(target===null)throw Error("下方向に空いているレイヤーがありません（最大512・ロック中のレイヤーは除外）。");
+ return target;
+}
 function canPlaceClip(start,len,track){
- if(!ymDocument&&timelineCollision([],[newClipTiming(start,len,track)])){note("同一レイヤーのアイテムと重なります。空いている場所を選択してください。");return false;}
- return true;
+ try{requireSpawnLayer(start,len,track);return true;}
+ catch(e){note(e.message);return false;}
 }
 function assertPlacements(additions){if(!ymDocument&&timelineCollision([],additions))throw Error("同一レイヤーのアイテムと重なるため追加できません。");}
 const total=()=>clips.reduce((m,c)=>Math.max(m,c.start+c.length),0);
@@ -1538,7 +1556,7 @@ function setupPortraitEditor(characters){
    url=URL.createObjectURL(file);const img=new Image();img.src=url;await img.decode();
    if(token!==psdGeneration||!valid()||layerLocked(track))throw Error("プロジェクトまたは配置先が変更・ロックされました");
    const portrait=TokiePortrait.validate({mode:"atlas",width:w,height:h,expressions:expressions.map(x=>x.name),expression:0},"image");
-   const mediaRef=await cacheMediaFile(file,cacheFailures);if(token!==psdGeneration)throw Error("プロジェクトが変更されました");const before=beginNormalHistory();enter();const a={id:++id,kind:"image",path:file.name,...(mediaRef?{mediaRef}:{}),url,file,duration:5,portraitImage:img};assets.set(a.id,a);
+   const mediaRef=await cacheMediaFile(file,cacheFailures);if(token!==psdGeneration)throw Error("プロジェクトが変更されました");requireSpawnLayer(at,length,track);const before=beginNormalHistory();enter();const a={id:++id,kind:"image",path:file.name,...(mediaRef?{mediaRef}:{}),url,file,duration:5,portraitImage:img};assets.set(a.id,a);
    const c=add("image",p.name+" / 立ち絵",a.id,at,length,track);c.characterId=p.id;c.portrait=portrait;c.name=p.name+" / 立ち絵";url=null;target=c.id;finishNormalHistory(before,"立ち絵素材追加");
    render();setPosition(at);select(c,true);
    const link=document.createElement("a");link.href=a.url;link.download=file.name;document.body.append(link);link.click();link.remove();
@@ -2402,7 +2420,7 @@ function clipTrimMedia(c){
  if(["video","audio"].includes(c.kind))return {media:true,limit:assets.get(c.asset)?.duration};
  return {media:false,limit:Infinity};
 }
-function add(kind,text,asset,start,len,track){const timing=newClipTiming(start,len,track);assertPlacements([timing]);const c={...focusMembership(),id:++id,kind,text,asset,...timing,offset:0,fadeIn:0,fadeOut:0};clips.push(c);selected=c.id;return c;}
+function add(kind,text,asset,start,len,track){const timing=newClipTiming(start,len,requireSpawnLayer(start,len,track));assertPlacements([timing]);layerCount=Math.max(layerCount,timing.layer+1);const c={...focusMembership(),id:++id,kind,text,asset,...timing,offset:0,fadeIn:0,fadeOut:0};clips.push(c);selected=c.id;return c;}
 function metadata(a){return new Promise((resolve,reject)=>{const el=document.createElement(a.kind==="audio"?"audio":"video");let timer;const done=(err,d)=>{clearTimeout(timer);el.onloadedmetadata=null;el.onerror=null;el.removeAttribute("src");el.load();err?reject(err):resolve(d);};el.preload="metadata";el.onloadedmetadata=()=>Number.isFinite(el.duration)&&el.duration>0?done(null,el.duration):done(new Error("duration"));el.onerror=()=>done(new Error("format"));timer=setTimeout(()=>done(new Error("timeout")),12000);el.src=a.url;});}
 let mediaLoading=0;
 async function cacheMediaFile(file,failures,preferredRef){try{return await TokieMediaStore.put(file,preferredRef);}catch(error){failures?.push(file.name+"（"+error.message+"）");return null;}}
@@ -2425,11 +2443,11 @@ async function addFiles(files,track,start){
    }catch(e){fail.push(file.name+"（"+e.message+"）");}
    continue;
   }
-  if(/\.psd$/i.test(file.name)){if(ymDocument){fail.push(file.name+"（独自プロジェクト専用）");continue;}if(at>=maxTime)continue;try{note("PSD解析中: "+file.name);const psd=await decodePsd(file);if(token!==psdGeneration)return;const sum=[...assets.values()].reduce((n,a)=>n+(a.psd?.pixels||0),0);if(sum+psd.pixels>48000000)throw Error("PSD総画素数上限4800万");assertPlacements([newClipTiming(at,5,track)]);const mediaRef=await cacheMediaFile(file,cacheFailures);if(token!==psdGeneration)return;const a={id:++id,kind:"psd",path:file.name,duration:5,psdMeta:psd.meta,...(mediaRef?{mediaRef}:{}),psd,file,url:URL.createObjectURL(file)};const before=beginNormalHistory();assets.set(a.id,a);const c=add("psd",file.name,a.id,at,5,track);c.psdLayers={};at=Math.ceil((c.start+c.length)*fps-1e-7)/fps;finishNormalHistory(before,"PSD素材追加");}catch(e){fail.push(file.name+"（"+e.message+"）");}continue;}
+  if(/\.psd$/i.test(file.name)){if(ymDocument){fail.push(file.name+"（独自プロジェクト専用）");continue;}if(at>=maxTime)continue;try{note("PSD解析中: "+file.name);const psd=await decodePsd(file);if(token!==psdGeneration)return;const sum=[...assets.values()].reduce((n,a)=>n+(a.psd?.pixels||0),0);if(sum+psd.pixels>48000000)throw Error("PSD総画素数上限4800万");requireSpawnLayer(at,5,track);const mediaRef=await cacheMediaFile(file,cacheFailures);if(token!==psdGeneration)return;const a={id:++id,kind:"psd",path:file.name,duration:5,psdMeta:psd.meta,...(mediaRef?{mediaRef}:{}),psd,file,url:URL.createObjectURL(file)};requireSpawnLayer(at,5,track);const before=beginNormalHistory();assets.set(a.id,a);const c=add("psd",file.name,a.id,at,5,track);c.psdLayers={};at=Math.ceil((c.start+c.length)*fps-1e-7)/fps;finishNormalHistory(before,"PSD素材追加");}catch(e){fail.push(file.name+"（"+e.message+"）");}continue;}
   const kind=file.type.startsWith("audio/")||/\.(mp3|wav|ogg|m4a|aac|flac|opus)$/i.test(file.name)?"audio":file.type.startsWith("video/")||/\.(mp4|webm|mov|m4v|mkv|avi|ogv)$/i.test(file.name)?"video":file.type.startsWith("image/")||/\.(png|jpe?g|webp|gif|avif|bmp|svg)$/i.test(file.name)?"image":null;
   if(!kind||at>=maxTime||kind==="audio"&&ymDocument){fail.push(file.name);continue;}
   const a={id:++id,kind,path:file.name,url:URL.createObjectURL(file),duration:5};
-  try{if(kind==="video"||kind==="audio")a.duration=await metadata(a);if(token!==psdGeneration){URL.revokeObjectURL(a.url);return;}a.file=file;assertPlacements([newClipTiming(at,a.duration,track)]);const mediaRef=await cacheMediaFile(file,cacheFailures);if(token!==psdGeneration){URL.revokeObjectURL(a.url);return;}if(mediaRef)a.mediaRef=mediaRef;const before=beginNormalHistory();assets.set(a.id,a);const c=add(kind,file.name,a.id,at,a.duration,track);at=Math.ceil((c.start+c.length)*fps-1e-7)/fps;finishNormalHistory(before,"素材追加");}
+  try{if(kind==="video"||kind==="audio")a.duration=await metadata(a);if(token!==psdGeneration){URL.revokeObjectURL(a.url);return;}a.file=file;requireSpawnLayer(at,a.duration,track);const mediaRef=await cacheMediaFile(file,cacheFailures);if(token!==psdGeneration){URL.revokeObjectURL(a.url);return;}if(mediaRef)a.mediaRef=mediaRef;requireSpawnLayer(at,a.duration,track);const before=beginNormalHistory();assets.set(a.id,a);const c=add(kind,file.name,a.id,at,a.duration,track);at=Math.ceil((c.start+c.length)*fps-1e-7)/fps;finishNormalHistory(before,"素材追加");}
   catch(e){URL.revokeObjectURL(a.url);fail.push(file.name+"（"+e.message+"）");}
  }
  render();setPosition(start);reportYm();if(models||fail.length||cacheFailures.length)note([models?models+"件のGLB素材を登録（素材パネルから配置可能・試験描画）":"",fail.length?"読み込めなかった素材: "+fail.join("、"):"",cacheFailures.length?"端末への素材保存に失敗（次回は再リンクが必要）: "+cacheFailures.map(x=>x.split("（")[0]).join("、"):""].filter(Boolean).join(" / "));
@@ -2503,7 +2521,7 @@ function updateTools(){
 }
 function cloneItem(c){return {...c,...(c.portrait?{portrait:effectCopy(c.portrait)}:{}),...(c.groupPath?.length?{groupPath:effectCopy(c.groupPath)}:{}),...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{}),...(c.kind==="light"?{light:lightSettings(c)}:{}),...(c.kind==="camera"?{cameraItem:cameraItemSettings(c)}:{}),...(c.material?{material:TokieMaterials.normalize(c.material)}:{}),props:{...props(c)},ymAnim:{...c.ymAnim},workspaceAnimation:effectCopy(c.workspaceAnimation||{}),workspaceEffects:effectCopy(c.workspaceEffects||{})};}
 function copyClip(){const c=find();if(!c)return;if(groupSelection.size>1){copyGroupSelection();return;}groupClipboard=null;clipClipboard=cloneItem(c);delete clipClipboard.groupPath;/* Keep source assets available for history restoration. */updateTools();note("コピー: "+(c.name||c.text));}
-function pasteClip(){if(focusLocked()||layerLocked(layer))return;if(groupClipboard){pasteGroupSelection(false);return;}if(!clipClipboard||position>=maxTime-1/fps)return;const c=clipClipboard;if(!minecraftParticleAllowed(c.particle)){note("Minecraftプラグインを有効にしてください。");return;}if(c.asset&&!assets.has(c.asset)){note("コピー元の素材は利用できません");return;}if(!canPlaceClip(position,c.length,layer))return;const before=beginNormalHistory();stopClock();const d={...cloneItem(c),...focusMembership()};d.id=++id;d.start=bounded(frame(position),0,maxTime-1/fps);d.length=Math.min(c.length,maxTime-d.start);d.layer=layer;clips.push(d);selected=d.id;finishNormalHistory(before,"アイテム貼り付け");enter();render();show();}
+function pasteClip(){if(focusLocked()||layerLocked(layer))return;if(groupClipboard){pasteGroupSelection(false);return;}if(!clipClipboard||position>=maxTime-1/fps)return;const c=clipClipboard;if(!minecraftParticleAllowed(c.particle)){note("Minecraftプラグインを有効にしてください。");return;}if(c.asset&&!assets.has(c.asset)){note("コピー元の素材は利用できません");return;}const target=spawnLayer(position,c.length,layer);if(target===null){note("下方向に空いているレイヤーがありません。");return;}const before=beginNormalHistory();stopClock();const d={...cloneItem(c),...focusMembership()};d.id=++id;d.start=bounded(frame(position),0,maxTime-1/fps);d.length=Math.min(c.length,maxTime-d.start);d.layer=target;layerCount=Math.max(layerCount,target+1);clips.push(d);selected=d.id;finishNormalHistory(before,"アイテム貼り付け");enter();render();show();}
 function splitClip(){const c=find();if(!c||by("tlSplit").disabled||!minecraftParticleAllowed(c.particle))return;const before=beginNormalHistory();stopClock();const at=frame(position),left=at-c.start,right=c.length-left,d=cloneItem(c);d.id=++id;d.start=at;d.length=right;if(["video","audio","particle","light"].includes(d.kind)||d.kind==="camera"&&d.cameraItem.keys?.length)d.offset+=left;c.length=left;clips.push(d);selected=d.id;finishNormalHistory(before,"アイテム分割");render();show();}
 function nextTimelineEditPoint(points,position,dir,rate){
  const eps=.5/rate;
@@ -4464,7 +4482,8 @@ function emptyEffectCommand(t,track,limit,rate){
 function addEmptyEffectItem(){
  if(ymDocument||focusLocked()||position>=maxTime-1/fps)return;
  effectGroup.open=true;
- if(applyCodeText(JSON.stringify(emptyEffectCommand(position,layer,maxTime,fps)),false)){enter();show();note("エフェクトアイテムを追加しました。映像エフェクトの＋から設定できます。");}else{refreshWorkspaceInspector(find());note(by("codeStatus").textContent);}
+ const target=spawnLayer(position,5,layer);if(target===null){note("下方向に空いているレイヤーがありません。");return;}
+ if(applyCodeText(JSON.stringify(emptyEffectCommand(position,target,maxTime,fps)),false)){enter();show();note("エフェクトアイテムを追加しました。映像エフェクトの＋から設定できます。");}else{refreshWorkspaceInspector(find());note(by("codeStatus").textContent);}
 }
 let effectsPreferredMode="new";
 function inspectorLibraryModes(entry,c){return libraryModes(entry,c,!!ymDocument).filter(mode=>mode===effectsPreferredMode);}
