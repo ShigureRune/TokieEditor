@@ -107,6 +107,11 @@ Chromium画素とMP4出力の回帰テスト: Playwright、Chromium、FFmpeg、P
 
 .tkie saves stable references to images, videos, audio, PSDs, and GLB assets. Their file data stays in the local IndexedDB media cache and automatically reconnects when reopened in the same browser storage. Old projects can be relinked once to populate the cache. The .tkie file does not embed media; another browser, device, Web/EXE origin, or cleared site data still requires relinking. Fonts remain separate.
 
+## 3D字幕V6：標準エンジン
+- 通常URL・Chromium書き出し（CLI・ジョブ）はV6を既定とする。V5比較は `?caption3dv5=1` または `?caption3dv6=0`、CLIは `--caption3d v5`。V1〜V5の実装は維持。
+- 独立領域・固定中心・対応点押し出し・1分割の内側オフセットベベルを実装済み。輪郭保護により幅制限、または当該領域のみV6平面フタ付き押し出しに戻す。多分割ベベルと任意のトポロジー変更は未対応。
+- 以下は開発履歴。
+
 ## 3D字幕V6：第1工程・輪郭取得
 - V6専用のTrueType解析・Canvas輪郭抽出を実装。登録済みの対応TrueTypeはネイティブ制御点を保持し、0.08 project pxの二次曲線細分化で輪郭を確認。未対応のフォント・複雑な組版はV6自身のCanvas抽出へ退避（V5を呼ばない）。
 - Canvasは最大4倍のアルファマスクを格子辺IDで接続し、全閉ループ・外周・穴・孤立領域を保持。簡略化なし。画素中心で再描画した結果がマスクと完全一致しない場合は失敗。TrueTypeは非交差、穴・領域数、輪郭境界、98%以上のIoUを照合。
@@ -114,7 +119,7 @@ Chromium画素とMP4出力の回帰テスト: Playwright、Chromium、FFmpeg、P
 - テストは穴・孤立領域・ネスト・斜め接触・単一画素・グレースケール・RGBA・不正入力・96種の決定的マスク・TrueType合成グリフ・複数文字など。V5側のファイルは変更しない。
 
 ## 3D字幕V6：独立基盤（初期段階）
-- `?caption3dv6=1` でV6専用経路を選択（他のバージョン指定より優先）。通常URLは引き続きV5.2。V1〜V5の既存エンジンは変更しない。
+- `?caption3dv6=1` でV6専用経路を選択（他のバージョン指定より優先）。当時の通常URLはV5.2（現在はV6）。V1〜V5の既存エンジンは変更しない。
 - `engine/tokie-caption3d-v6.js` は独立した空のエンジン。輪郭取得、押し出し、ベベル、メッシュ生成、Worker処理は未実装。V2/V3/V5の生成関数やフォールバックを呼び出さない。
 - 通常プレビューは従来の2D字幕を未実装表示付きで残す。V6を選択したまま3D字幕をChromium出力しようとすると既存のメッシュ未表示検査で停止する。
 - デバッグは0三角形・0頂点・0断面を明示し、V6状態をJSON保存可能。V5のデバッグメッシュは生成しない。

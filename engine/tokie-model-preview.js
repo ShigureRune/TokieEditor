@@ -420,11 +420,12 @@ function caption3DVersion(search=root.location?.search||""){
  if(params.get("caption3dv5")==="1")return "v5";
  if(params.get("caption3dv3")==="0")return "v2";
  if(params.get("caption3dv3")==="1"||params.get("caption3dv5")==="0")return "v3";
- return "v5";
+ if(params.get("caption3dv6")==="0")return "v5";
+ return "v6";
 }
 async function loadCaption3D(spec,geometryOptions,pbr){
  if(!spec||typeof spec.text!=="string"||!spec.text.trim()||spec.text.length>600||/[\r\n\t]/.test(spec.text))return null;
- // V5 remains the default. V6 is an isolated opt-in development engine.
+ // V6 is the default; explicit query flags preserve access to the legacy engines.
  const version=caption3DVersion();
  if(version==="v6"){
   if(!root.TokieCaption3DV6)throw Error("3D字幕V6エンジンを読み込めませんでした。");
