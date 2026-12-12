@@ -6304,12 +6304,14 @@ function setupSpeechSynthesis(){
    if(token!==psdGeneration||group!==groupFocus||ymDocument||presetEdit||focusLocked()||nativeBusy||presetBusy||clips.length>9998||assets.size>=10000)throw Error("編集中のプロジェクトが変わりました。もう一度追加してください。");
    if(!Number.isFinite(a.duration)||a.duration<1/fps||at+a.duration>maxTime)throw Error("音声長または追加位置が範囲外です。");
    if(captionWanted&&tracks.caption>=512)throw Error("字幕用のレイヤーがありません。");if(voiceLayersLocked(tracks,captionWanted))throw Error("音声または字幕の配置先がロックされています。");
-   assertPlacements([newClipTiming(at,a.duration,track),...(captionWanted?[newClipTiming(at,a.duration,tracks.caption)]:[])]);
+   const timings=[newClipTiming(at,a.duration,track),...(captionWanted?[newClipTiming(at,a.duration,tracks.caption)]:[])];
+   if(freeSpawnBlock(clips,timings,layerLocked)===null)throw Error("下方向に音声・字幕を配置できる空きレイヤーがありません。");
    const mediaRef=await cacheMediaFile(file,cacheFailures);if(token!==psdGeneration)throw Error("プロジェクトが変更されました");if(mediaRef)a.mediaRef=mediaRef;
-   const before=groupState();enter();layerCount=Math.max(layerCount,track+1,captionWanted?tracks.caption+1:0);
-   a.id=++id;assets.set(a.id,a);const c=add("audio",line,a.id,at,a.duration,track);const label=(profile?.name||selectedVoice.name).slice(0,100);c.name=label+" / "+line.slice(0,80)+" / "+selectedVoice.credit.slice(0,100);
+   const delta=freeSpawnBlock(clips,timings,layerLocked);if(delta===null)throw Error("下方向に音声・字幕を配置できる空きレイヤーがありません。");
+   const before=groupState();enter();layerCount=Math.max(layerCount,track+delta+1,captionWanted?tracks.caption+delta+1:0);
+   a.id=++id;assets.set(a.id,a);const c=add("audio",line,a.id,at,a.duration,track+delta);const label=(profile?.name||selectedVoice.name).slice(0,100);c.name=label+" / "+line.slice(0,80)+" / "+selectedVoice.credit.slice(0,100);
    if(profile){c.characterId=profile.id;c.props={...defaults("audio"),volume:profile.volume,pan:profile.pan};}
-   if(captionWanted){const sub=add("text",line,null,at,c.length,tracks.caption);sub.name=label+" / 字幕";if(profile){sub.characterId=profile.id;sub.props={...defaults("text"),...TokieCharacters.subtitle(profile)};const captionStyle=TokieCharacters.decoration(profile);if(captionStyle)sub.workspaceEffects={...(sub.workspaceEffects||{}),captionStyle};}}
+   if(captionWanted){const sub=add("text",line,null,at,c.length,tracks.caption+delta);sub.name=label+" / 字幕";if(profile){sub.characterId=profile.id;sub.props={...defaults("text"),...TokieCharacters.subtitle(profile)};const captionStyle=TokieCharacters.decoration(profile);if(captionStyle)sub.workspaceEffects={...(sub.workspaceEffects||{}),captionStyle};}}
    committed=true;render();setPosition(at);select(c,true);const after=groupState();pushCodeHistory({groupEdit:true,before,after,label:"キャラクター音声生成"});refreshCodeHistoryButtons();reportYm();download(file);
    message("音声"+(captionWanted?"＋字幕":"")+"を追加。WAVを保存・保管してください。 "+selectedVoice.credit+(cacheFailures.length?" / 端末キャッシュ保存に失敗したため再リンクが必要です":""));
   }catch(e){message("音声合成: "+e.message);}
@@ -6346,13 +6348,15 @@ function setupSpeechSynthesis(){
      cursor=Math.ceil((cursor+a.duration+gap)*rate-1e-8)/rate;
     }
     if(token!==psdGeneration||rate!==fps||ymDocument||presetEdit||groupFocus||focusLocked()||nativeBusy||presetBusy||dragging||clips.length+plans.reduce((n,r)=>n+1+Number(r.profile.caption),0)>10000||assets.size+plans.length>10000)throw Error("生成中にプロジェクトが変更されました");
-    assertPlacements(staged.flatMap(({a,p,tracks,start})=>[newClipTiming(start,a.duration,tracks.audio),...(p.caption?[newClipTiming(start,a.duration,tracks.caption)]:[])]));
+    const timings=staged.flatMap(({a,p,tracks,start})=>[newClipTiming(start,a.duration,tracks.audio),...(p.caption?[newClipTiming(start,a.duration,tracks.caption)]:[])]);
+    if(freeSpawnBlock(clips,timings,layerLocked)===null)throw Error("下方向に台本全体を配置できる空きレイヤーがありません。");
     const cacheFailures=[];for(const {a} of staged){const mediaRef=await cacheMediaFile(a.file,cacheFailures);if(mediaRef)a.mediaRef=mediaRef;}if(token!==psdGeneration)throw Error("プロジェクトが変更されました");
+    const delta=freeSpawnBlock(clips,timings,layerLocked);if(delta===null)throw Error("下方向に台本全体を配置できる空きレイヤーがありません。");
     const before=groupState();enter();
     for(const {a,p,line,tracks,v,start:at} of staged){
-     layerCount=Math.max(layerCount,tracks.audio+1,p.caption?tracks.caption+1:0);a.id=++id;assets.set(a.id,a);
-     const c=add("audio",line,a.id,at,a.duration,tracks.audio);c.characterId=p.id;c.name=p.name+" / "+v.credit;c.props={...defaults("audio"),volume:p.volume,pan:p.pan};
-     if(p.caption){const sub=add("text",line,null,at,c.length,tracks.caption);sub.characterId=p.id;sub.name=p.name+" / 字幕";sub.props={...defaults("text"),...TokieCharacters.subtitle(p)};const captionStyle=TokieCharacters.decoration(p);if(captionStyle)sub.workspaceEffects={captionStyle};}
+     layerCount=Math.max(layerCount,tracks.audio+delta+1,p.caption?tracks.caption+delta+1:0);a.id=++id;assets.set(a.id,a);
+     const c=add("audio",line,a.id,at,a.duration,tracks.audio+delta);c.characterId=p.id;c.name=p.name+" / "+v.credit;c.props={...defaults("audio"),volume:p.volume,pan:p.pan};
+     if(p.caption){const sub=add("text",line,null,at,c.length,tracks.caption+delta);sub.characterId=p.id;sub.name=p.name+" / 字幕";sub.props={...defaults("text"),...TokieCharacters.subtitle(p)};const captionStyle=TokieCharacters.decoration(p);if(captionStyle)sub.workspaceEffects={captionStyle};}
     }
     committed=true;const after=groupState();pushCodeHistory({groupEdit:true,before,after,label:"台本一括生成"});refreshCodeHistoryButtons();batchFiles=staged.map(x=>x.a.file);by("scriptSave").disabled=false;render();setPosition(start);out.textContent=staged.length+"セリフ追加。生成WAVを保存してください。"+(cacheFailures.length?" 端末キャッシュ保存に失敗した音声は再リンクが必要です。":"");
    }finally{mediaLoading--;wsAssetButtons();busy=false;controls();by("scriptRun").disabled=by("scriptClose").disabled=false;}
