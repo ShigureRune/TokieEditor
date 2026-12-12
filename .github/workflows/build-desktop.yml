@@ -40,6 +40,13 @@ jobs:
         env:
           TOKIE_REQUIRE_BROWSER_TEST: '1'
         run: python -m unittest discover -s tests -p 'test_*_browser.py'
+      - name: Install pinned Mediabunny for frame export integration
+        run: npm install --prefix "$RUNNER_TEMP/tokie-codec" --no-save --ignore-scripts mediabunny@1.65.2
+      - name: Verify actual frame export and embedded audio
+        env:
+          TOKIE_REQUIRE_BROWSER_TEST: '1'
+          TOKIE_MEDIABUNNY_BUNDLE: ${{ runner.temp }}/tokie-codec/node_modules/mediabunny/dist/bundles/mediabunny.mjs
+        run: python -m unittest discover -v -s tests -p 'test_frame_export_codec_browser.py'
       # Keep the legacy raster regression on its established font environment.
       # Run the additional Japanese-font V6 regression after installing Noto.
       - name: Install Japanese font for V6 regression
@@ -49,6 +56,37 @@ jobs:
           TOKIE_REQUIRE_BROWSER_TEST: '1'
           TOKIE_REQUIRE_V6_KANJI_TEST: '1'
         run: python -m unittest discover -s tests -p 'test_3d_caption_browser.py' -k test_v6_studio_lighting_and_debug_mesh
+  verify-windows-codecs:
+    name: Verify Windows Chrome MP4 and WebM
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare FFmpeg and FFprobe
+        shell: pwsh
+        run: |
+          if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue) -or !(Get-Command ffprobe -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg -y --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            "$env:ChocolateyInstall\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+      - run: python -m pip install playwright
+      - name: Install pinned Mediabunny
+        shell: pwsh
+        run: npm install --prefix "$env:RUNNER_TEMP/tokie-codec" --no-save --ignore-scripts mediabunny@1.65.2
+      - name: Verify real H.264/AAC and WebM files (no codec skips)
+        env:
+          TOKIE_REQUIRE_BROWSER_TEST: '1'
+          TOKIE_REQUIRE_MP4_CODEC: '1'
+          TOKIE_CODEC_BROWSER_CHANNEL: chrome
+          TOKIE_MEDIABUNNY_BUNDLE: ${{ runner.temp }}/tokie-codec/node_modules/mediabunny/dist/bundles/mediabunny.mjs
+        run: python -m unittest discover -v -s tests -p 'test_frame_export_codec_browser.py'
   build:
     needs: verify
     strategy:
