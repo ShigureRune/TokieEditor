@@ -49,7 +49,7 @@ function fakeCanvas(){
 test("all six light types produce bounded drawing commands",()=>{
  for(const type of Object.keys(l.types)){
   const ctx=fakeCanvas();render.draw(ctx,[{item:l.create(type),time:1}],960,540,1920);
-  assert.ok(ctx.calls.some(x=>Array.isArray(x)&&x[0]==="fillRect"),type);
+  assert.equal(ctx.calls.some(x=>Array.isArray(x)&&x[0]==="fillRect"),type!=="fog",type);
   assert.equal(ctx.calls.filter(x=>x==="save").length,ctx.calls.filter(x=>x==="restore").length);
   assert.equal(ctx.calls.some(x=>Array.isArray(x)&&x.some(v=>typeof v==="number"&&!Number.isFinite(v))),false);
  }
@@ -110,7 +110,7 @@ test("renderer connected to preview and browser export",()=>{
  assert.ok(h.includes("if(p.emitterVisible&&p.emitterStrength>0){"));
  assert.ok(h.includes('if(row.item.lightType!=="spot"||spotFacingCamera)drawEmitterStarburst'));
  assert.ok(h.includes('if(row.item.lightType==="spot"&&range>0&&fog>0)'));
- assert.ok(require("node:fs").readFileSync(require("node:path").join(__dirname,"../engine/renderer/lighting.js"),"utf8").includes("const t = ring / rings, alpha"));
+ assert.ok(require("node:fs").readFileSync(require("node:path").join(__dirname,"../engine/renderer/lighting.js"),"utf8").includes("alpha=weight*Math.pow(1-t,1.7)"));
  assert.ok(h.includes("drawLights(active);"));assert.ok(!h.includes("lightPreviewPlane"));
  assert.ok(fs.readFileSync(path.join(__dirname,"../scripts/render_browser.py"),"utf8").includes('c.pop("light",None)'));
 });
@@ -166,7 +166,7 @@ test("object lighting supports explicit IDs, depth falloff, cone and RGB accumul
 });
 test("individual filters are applied before existing scope composition and reset on project switch",()=>{
  const h=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
- for(const marker of ['drawLights(active);drawAudio(active);','applyObjectLight(el,c,groupLook)','feComponentTransfer','prepareObjectLights(lights,active)','resetObjectLights();','timelineMarkers.length=0;layerSettings.clear();'])assert.ok(h.includes(marker),marker);
+ for(const marker of ['drawLights(active);drawAudio(active);','applyObjectLight(el,c,groupLook)','feComponentTransfer','prepareObjectLights(lights.filter(v=>v.item.lightType!=="fog").slice(0,16),active)','resetObjectLights();','timelineMarkers.length=0;layerSettings.clear();'])assert.ok(h.includes(marker),marker);
 });
 
 test("copy and preset light targets follow new item IDs without accidental external binding",()=>{
