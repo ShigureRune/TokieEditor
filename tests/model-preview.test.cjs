@@ -52,7 +52,8 @@ test("GLB media registration retains original data and supports guarded timeline
  assert.ok(html.includes('if(a?.kind==="model"&&(!initialOrthographic||presetEdit))'));
  assert.ok(html.includes('TokieModelPreview.verifyAsset(matches[0],a.modelMeta)'));
  assert.ok(html.includes('TokieModelPreview.assetMeta(a.modelMeta)'));
- assert.ok(html.includes('if(clips.some(c=>c.kind==="model"))throw Error('));
+ assert.ok(html.includes('if(!webMode()&&clips.some(c=>c.kind==="model"))throw Error('));
+ assert.ok(html.includes('if(webMode()){await startWeb();return;}'));
  assert.ok(html.includes("used+file.size>128*1024*1024"));
  assert.ok(html.includes('value="model">3Dモデル'));
 });
