@@ -169,7 +169,7 @@ test("object lighting supports explicit IDs, depth falloff, cone and RGB accumul
 });
 test("individual filters are applied before existing scope composition and reset on project switch",()=>{
  const h=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
- for(const marker of ['drawLights(active);drawAudio(active);','applyObjectLight(el,c,groupLook)','feComponentTransfer','prepareObjectLights(lights.filter(v=>v.item.lightType!=="fog").slice(0,16),active)','resetObjectLights();','timelineMarkers.length=0;layerSettings.clear();'])assert.ok(h.includes(marker),marker);
+ for(const marker of ['drawLights(active);drawAudio(active);','applyObjectLight(el,c,groupLook)','feComponentTransfer','prepareObjectLights(lights.filter(v=>v.item.lightType!=="fog"),active)','resetObjectLights();','timelineMarkers.length=0;layerSettings.clear();'])assert.ok(h.includes(marker),marker);
 });
 
 test("copy and preset light targets follow new item IDs without accidental external binding",()=>{

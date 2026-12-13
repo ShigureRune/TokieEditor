@@ -30,8 +30,8 @@ def sample(c, key, local):
 def project_matrix(iw, ih, w, h, zoom, values, perspective):
     """Map source pixels to output pixels; CSS Rz*Ry*Rx, then translation."""
     x, y, z, rx, ry, rz, scale = values
-    x, y, z = x*zoom, y*zoom, clamp(z,-4000,1000)*zoom
-    ax, ay, az = map(math.radians, (rx,ry,rz))
+    x, y, z = x*zoom, y*zoom, z*zoom
+    ax, ay, az = (math.radians(v % 360) for v in (rx,ry,rz))
     cx,sx,cy,sy,cz,sz = math.cos(ax),math.sin(ax),math.cos(ay),math.sin(ay),math.cos(az),math.sin(az)
     s=scale/100
     a=(s*cz*cy,s*sz*cy,-s*sy)
@@ -112,7 +112,7 @@ def render_planes(project,directory,subtitle_png,font=None,bold_font=None):
             for key in list(sources):
                 if key not in ids:del sources[key]
             depth=any(spatial(c) for _,c in active)
-            active.sort(key=lambda pair:(clamp(sample(pair[1],"z",at-pair[1]["start"]),-4000,1000) if depth else 0,pair[1]["layer"],pair[1]["id"]))
+            active.sort(key=lambda pair:(sample(pair[1],"z",at-pair[1]["start"]) if depth else 0,pair[1]["layer"],pair[1]["id"]))
             canvas=Image.new("RGBA",(w,h),(0,0,0,255))
             for first,c in active:
                 key=c["id"];local=max(0,at-c["start"])

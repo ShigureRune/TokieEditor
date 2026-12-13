@@ -2,7 +2,7 @@
 import math
 import re
 
-LIMITS={"x":(-3840,3840),"y":(-2160,2160),"z":(-4000,1000),"rotationX":(-360,360),"rotationY":(-360,360),"rotation":(-360,360),"scale":(1,1000),"opacity":(0,100),"volume":(0,100)}
+LIMITS={"x":(-1000000000000,1000000000000),"y":(-1000000000000,1000000000000),"z":(-1000000000000,1000000000000),"rotationX":(-1000000000000,1000000000000),"rotationY":(-1000000000000,1000000000000),"rotation":(-1000000000000,1000000000000),"scale":(1,1000),"opacity":(0,100),"volume":(0,100)}
 FAMILIES="Sine|Quad|Cubic|Quart|Quint|Expo|Circ|Elastic|Back|Bounce"
 MODES="InOut|OutIn|In|Out"
 
