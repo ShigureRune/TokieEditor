@@ -222,7 +222,7 @@ async function prepare(items,start,signal,document,audioContext,destination){
    if(image)await waitMedia(el,"load",signal,()=>el.complete&&el.naturalWidth>0);
    else{
     await waitMedia(el,"loadedmetadata",signal,()=>el.readyState>=1);
-    const t=Math.max(0,Math.min(el.duration-.001,item.offset+Math.max(0,start-item.start)));if(!Number.isFinite(t))throw Error("素材の時間が不正です。");
+    const t=Math.max(0,Math.min(el.duration-.001,item.offset+Math.max(0,start-item.start)*(item.playbackRate??100)/100));if(!Number.isFinite(t))throw Error("素材の時間が不正です。");
     if(Math.abs(el.currentTime-t)>.01){el.currentTime=t;await waitMedia(el,"seeked",signal,()=>!el.seeking);}
     await waitMedia(el,"loadeddata",signal,()=>el.readyState>=2);
    }
@@ -235,7 +235,7 @@ async function seekVideos(entries,at,levels,signal){
  await Promise.all(Array.from(entries).filter(([id,e])=>e.item.kind==="video"&&levels.has(id)).map(async ([id,{el,item}])=>{
   if(signal?.aborted)throw signal.reason;
   el.pause();el.muted=true;
-  const target=Math.max(0,Math.min(el.duration-.000001,item.offset+at-item.start));
+  const target=Math.max(0,Math.min(el.duration-.000001,item.offset+(at-item.start)*(item.playbackRate??100)/100));
   if(!Number.isFinite(target))throw Error("動画素材の時間が不正です。");
   if(el.seeking||Math.abs(el.currentTime-target)>.000001){
    el.currentTime=target;await waitMedia(el,"seeked",signal,()=>!el.seeking);
@@ -248,7 +248,8 @@ function sync(entries,at,levels,onError){
  for(const [id,e] of entries){if(e.item.kind==="image")continue;const active=levels.has(id);
   if(!active){if(e.gain)e.gain.gain.value=0;if(e.playing)e.el.pause();e.playing=false;continue;}
   const {level,pan}=levels.get(id);if(e.gain)e.gain.gain.value=level;if(e.pan)e.pan.pan.value=pan;
-  const time=e.item.offset+at-e.item.start;if(!e.el.seeking&&Math.abs(e.el.currentTime-time)>.25)e.el.currentTime=Math.max(0,Math.min(e.el.duration-.001,time));
+  e.el.playbackRate=(e.item.playbackRate??100)/100;e.el.preservesPitch=false;
+  const time=e.item.offset+(at-e.item.start)*e.el.playbackRate;if(!e.el.seeking&&Math.abs(e.el.currentTime-time)>.25)e.el.currentTime=Math.max(0,Math.min(e.el.duration-.001,time));
   if(!e.playing){e.playing=true;try{e.pending=Promise.resolve(e.el.play()).catch(error=>onError(Error("素材再生失敗: "+(error.message||error))));}catch(error){onError(error);}}
  }
 }
