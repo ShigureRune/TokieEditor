@@ -26,9 +26,26 @@ test("lighting multiplies source RGB without changing alpha",()=>{
 });
 test("mobile light sampling is shared with preview and feeds the V6 renderer",()=>{
  const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
- assert.match(html,/\["image","video","text","audio","compression","light"\]\.includes\(c.kind\)/);
+ assert.match(html,/\["image","video","text","audio","compression","light","camera"\]\.includes\(c.kind\)/);
  assert.match(html,/const lights=sampleLightRows\(active\),fog=/);
  assert.match(html,/objectLightRows=lights\.filter/);
  assert.match(html,/paintLightEmitters\(lightCanvas,sources,fog\)/);
  assert.match(html,/row\.light=\{map,width:32,height:32\}/);
+});
+
+test("camera projection preserves orthographic position and perspective depth",()=>{
+ const rig={zoom:100,projection:"orthographic",fov:90};
+ assert.deepEqual(m.projectCameraPoint({x:20,y:-10,distance:50},rig,200,100),{x:120,y:40});
+ const q=m.projectCameraPoint({x:20,y:10,distance:100},{...rig,projection:"perspective"},200,100);
+ assert.ok(Math.abs(q.x-110)<1e-8&&Math.abs(q.y-55)<1e-8);
+ const v=[{x:0,y:0,distance:0,u:0,v:0},{x:2,y:0,distance:2,u:1,v:0},{x:2,y:2,distance:2,u:1,v:1}];
+ const clipped=m.clipDepth(v,1,true);assert.equal(clipped.length,4);assert.ok(clipped.every(p=>p.distance>=1));assert.ok(clipped.some(p=>p.u===.5));
+ assert.deepEqual(m.triangleTransform({u:0,v:0},{u:2,v:0},{u:0,v:2},{x:1,y:2},{x:5,y:2},{x:1,y:8}),[2,0,0,3,1,2]);
+});
+test("mobile camera items share scoped sampling and keep non-V6 plane composition",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ assert.match(html,/const camera=TokieCamera\.itemFor\(clips,c\.layer,position/);
+ assert.match(html,/rig=camera\?cameraRenderSettings\(camera\):TokieCamera\.defaultItem\(\),g=spatialGroupLook/);
+ assert.match(html,/if\(view\)row\.camera=/);
+ assert.match(html,/if\(order\)rows\.sort/);
 });
