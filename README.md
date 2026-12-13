@@ -2,7 +2,9 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.41.1 — Preview stacking isolation**
+**v0.42.0 — Spatial compression items**
+
+圧縮アイテムは下位レイヤーの空間座標とサイズを原点基準で非破壊縮小します。重ね掛けは乗算、倍率キーフレームは指数補間に対応。開発中の制約は [空間圧縮仕様](docs/spatial-compression.md) を参照。
 
 スマホ・PCでプレビュー内部の3D編集ビュー、発光点、霧がファイル等のメニューより前に出ないように描画階層を分離。プレビュー内の描画順は維持します。
 
