@@ -149,14 +149,14 @@ function scopedCameraCandidates(items,targetLayer,time,isHidden=()=>false){
   Number.isFinite(c.start)&&Number.isFinite(c.length)&&c.length>0&&time>=c.start&&time<c.start+c.length&&
   c.props?.visible!==false&&!isHidden(c.layer));
 }
-const itemLimits=Object.freeze({x:[-1000000000000,1000000000000],y:[-1000000000000,1000000000000],z:[-1000000000000,1000000000000],rotationX:[-1000000000000,1000000000000],rotationY:[-1000000000000,1000000000000],rotationZ:[-1000000000000,1000000000000],zoom:[10,400],fov:[15,90],near:[0.01,1000000000000],far:[0.02,1000000000000]});
-function defaultItem(){return {projection:"orthographic",x:0,y:0,z:2000,rotationX:0,rotationY:0,rotationZ:0,zoom:100,fov:45,near:1,far:10000};}
+const itemLimits=Object.freeze({x:[-1000000000000,1000000000000],y:[-1000000000000,1000000000000],z:[-1000000000000,1000000000000],rotationX:[-1000000000000,1000000000000],rotationY:[-1000000000000,1000000000000],rotationZ:[-1000000000000,1000000000000],zoom:[10,400],fov:[15,90],near:[0.01,1000000000000],far:[0.02,1000000000000],focusDistance:[0,1000000000000],focusRange:[0,1000000000000],dofBlur:[0,50]});
+function defaultItem(){return {projection:"orthographic",x:0,y:0,z:2000,rotationX:0,rotationY:0,rotationZ:0,zoom:100,fov:45,near:1,far:10000,focusDistance:2000,focusRange:500,dofBlur:0};}
 const compressedRenderItems=new WeakSet();
 function itemPose(v){
  if(v&&compressedRenderItems.has(v))return v;
  if(!v||typeof v!=="object"||Array.isArray(v)||!["orthographic","perspective"].includes(v.projection)||Object.keys(v).some(k=>k!=="projection"&&!Object.hasOwn(itemLimits,k)))throw Error("カメラアイテム設定が不正です。");
  const result={projection:v.projection};
- const defaults={near:1,far:10000};
+ const defaults={near:1,far:10000,focusDistance:2000,focusRange:500,dofBlur:0};
  for(const [key,range] of Object.entries(itemLimits)){
   const value=Object.hasOwn(v,key)?v[key]:defaults[key];
   result[key]=checked(value,key,range);
@@ -167,7 +167,7 @@ function itemPose(v){
 function compressedRenderItem(raw,factor){
  const p=itemPose(raw);
  if(!Number.isFinite(factor)||factor<1)throw Error("圧縮率不正");
- const next={...p,x:p.x/factor,y:p.y/factor,z:p.z/factor,near:p.near/factor,far:p.far/factor,zoom:p.projection==="orthographic"?p.zoom*factor:p.zoom};
+ const next={...p,x:p.x/factor,y:p.y/factor,z:p.z/factor,near:p.near/factor,far:p.far/factor,focusDistance:p.focusDistance/factor,focusRange:p.focusRange/factor,zoom:p.projection==="orthographic"?p.zoom*factor:p.zoom};
  if(!Object.values(next).slice(1).every(Number.isFinite)||next.near<=0||next.far<=next.near||next.zoom<=0)throw Error("圧縮カメラの描画範囲が不正です。");
  Object.freeze(next);compressedRenderItems.add(next);return next;
 }
@@ -208,6 +208,12 @@ function reflectPose(p){
  const pos=reflectY(p),rot=reflectYRotation({x:p.rx,y:p.ry,z:p.rz});
  if(!Number.isFinite(p.scale))throw Error("素材変形が不正です。");
  return {...pos,rx:rot.x,ry:rot.y,rz:rot.z,scale:p.scale};
+}
+function depthOfField(distance,rig){
+ const strength=rig.dofBlur??0;if(!Number.isFinite(distance)||distance<=0||!Number.isFinite(strength)||strength<=0)return 0;
+ const focus=rig.focusDistance??2000,range=rig.focusRange??500,half=range/2;
+ const u=Math.min(1,Math.max(0,(Math.abs(distance-focus)-half)/Math.max(1e-12,half)));
+ return strength*u*u*(3-2*u);
 }
 function worldItemViewPoint(point,value){return reflectYView(itemViewPoint(reflectY(point),value));}
 function reflectYView(p){return {x:p.x,y:-p.y||0,distance:p.distance};}
@@ -282,6 +288,6 @@ function decodePlanarProject(doc){
  const {planarCoordinates,...rest}=doc;
  return reflectPlanarProject(rest);
 }
-return Object.freeze({encodePlanarProject,decodePlanarProject,worldEditCommand,inspectorValue,legacyPoseToWorld:reflectPose,worldPoseToLegacy:reflectPose,worldItemViewPoint,worldItemTransform,compressedRenderItem,isCompressedRenderItem,itemLimits,defaultItem,cameraItem,sampleItem,itemFor,itemViewPoint,itemTransform,fixedCamera,fixedProjectPoint,legacyToWorld:reflectY,worldToLegacy:reflectY,legacyRotationToWorld:reflectYRotation,worldRotationToLegacy:reflectYRotation,scopedCameraCandidates,effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
+return Object.freeze({depthOfField,encodePlanarProject,decodePlanarProject,worldEditCommand,inspectorValue,legacyPoseToWorld:reflectPose,worldPoseToLegacy:reflectPose,worldItemViewPoint,worldItemTransform,compressedRenderItem,isCompressedRenderItem,itemLimits,defaultItem,cameraItem,sampleItem,itemFor,itemViewPoint,itemTransform,fixedCamera,fixedProjectPoint,legacyToWorld:reflectY,worldToLegacy:reflectY,legacyRotationToWorld:reflectYRotation,worldRotationToLegacy:reflectYRotation,scopedCameraCandidates,effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieCamera;
