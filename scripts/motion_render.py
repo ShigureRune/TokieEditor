@@ -2,7 +2,7 @@
 import math
 import re
 
-LIMITS={"x":(-3840,3840),"y":(-2160,2160),"z":(-4000,1000),"rotationX":(-360,360),"rotationY":(-360,360),"rotation":(-360,360),"scale":(1,1000),"opacity":(0,100),"volume":(0,100)}
+LIMITS={"x":(-9007199254740991,9007199254740991),"y":(-9007199254740991,9007199254740991),"z":(-9007199254740991,9007199254740991),"rotationX":(-9007199254740991,9007199254740991),"rotationY":(-9007199254740991,9007199254740991),"rotation":(-9007199254740991,9007199254740991),"scale":(1,9007199254740991),"opacity":(0,100),"volume":(0,100)}
 FAMILIES="Sine|Quad|Cubic|Quart|Quint|Expo|Circ|Elastic|Back|Bounce"
 MODES="InOut|OutIn|In|Out"
 
@@ -112,7 +112,7 @@ def samples(track,key):
             yield x,y,a0,a1,False
 
 def max_scale(track):
-    return min(1000,max(1,max(max(a,b) for _,_,a,b,_ in samples(track,"scale"))))
+    return min(9007199254740991,max(1,max(max(a,b) for _,_,a,b,_ in samples(track,"scale"))))
 
 def expression(track,key,time,duration):
     pieces=[]

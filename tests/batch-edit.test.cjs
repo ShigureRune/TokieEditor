@@ -17,7 +17,8 @@ test("Y-up batch edit reflects input once, preserves legacy projects and detects
  assert.deepEqual(plan(x,[1,2],"x",120,60,100,12,true),plan(x,[1,2],"x",120,60,100,12));
  assert.deepEqual(plan(x,[1,2],"time",1,60,100,12,true),plan(x,[1,2],"time",1,60,100,12));
  assert.deepEqual(plan(x,[1,2],"y",0,60,100,12,true),[{id:1,props:{y:0}}]);
- assert.throws(()=>plan(x,[1,2],"y",2161,60,100,12,true));
+ assert.deepEqual(plan(x,[1,2],"y",2161,60,100,12,true),[{id:1,props:{y:-2161}},{id:2,props:{y:-2161}}]);
+ assert.throws(()=>plan(x,[1,2],"y",Number.MAX_SAFE_INTEGER+1,60,100,12,true));
  x[1].workspaceAnimation={y:{}};assert.throws(()=>plan(x,[1,2],"y",120,60,100,12,true));
  assert.equal(x[0].props.y,-120);assert.equal(x[1].props.y,0);
  assert.ok(html.includes('fps,maxTime,layerCount,initialOrthographic&&!ymDocument)'));

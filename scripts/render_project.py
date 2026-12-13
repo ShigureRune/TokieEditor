@@ -115,7 +115,7 @@ def load_project(doc, root, width=None, height=None, fps=None):
         v = dict(c)
         try:v["effects"]=validate_effects(c.get("effects",{}),k)
         except ValueError as exc:raise ValueError(f"#{cid}: {exc}") from exc
-        for key,lo,hi,d in [("x",-3840,3840,0),("y",-2160,2160,400 if k=="text" else 0),("z",-4000,1000,0),("rotationX",-360,360,0),("rotationY",-360,360,0),("rotation",-360,360,0),("scale",1,1000,100),("opacity",0,100,100),("volume",0,100,100),("fontSize",8,400,64),("strokeWidth",0,100,0)]:
+        for key,lo,hi,d in [("x",-9007199254740991,9007199254740991,0),("y",-9007199254740991,9007199254740991,400 if k=="text" else 0),("z",-9007199254740991,9007199254740991,0),("rotationX",-9007199254740991,9007199254740991,0),("rotationY",-9007199254740991,9007199254740991,0),("rotation",-9007199254740991,9007199254740991,0),("scale",1,9007199254740991,100),("opacity",0,100,100),("volume",0,100,100),("fontSize",8,400,64),("strokeWidth",0,100,0)]:
             v[key]=number(p.get(key,d),lo,hi,key)
         tracks=c.get("animation",{})
         if not isinstance(tracks,dict):raise ValueError(f"#{cid}: invalid animation")

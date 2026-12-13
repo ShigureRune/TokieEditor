@@ -5,7 +5,7 @@ const radians=Math.PI/180, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const strength=n=>1-Math.exp(-n/100);
 // Square-root reach models the distance of a fixed illumination threshold.
 // Keep base range in project JSON; derive only from the sampled intensity.
-function effectiveRange(p){const base=Number(p.range)||0;return base>0?Math.min(32000,base*(p.autoRange===false?1:Math.sqrt(Math.max(0,p.intensity??100)/100))):0;}
+function effectiveRange(p){const base=Number(p.range)||0;return base>0?base*(p.autoRange===false?1:Math.sqrt(Math.max(0,p.intensity??100)/100)):0;}
 function fogDensity(rows){return 1-rows.reduce((remain,row)=>row.item.lightType==="fog"&&row.item.props.enabled?remain*Math.exp(-Math.max(0,row.item.props.intensity)/450):remain,1);}
 function fogAppearance(rows){
  let alpha=0,color=[0,0,0];
@@ -31,7 +31,7 @@ function drawMirrorBall(ctx,x,y,diameter,p,t,opacity,viewYaw=0){
  ballCanvas??=document.createElement("canvas");
  if(ballCanvas.width!==size||ballCanvas.height!==size){ballCanvas.width=ballCanvas.height=size;}
  const c=ballCanvas.getContext("2d"),image=c.createImageData(size,size),data=image.data;
- const yaw=((p.rotationY||0)+t*p.spinSpeed-viewYaw)*radians,pitch=(p.rotationX||0)*radians,roll=(p.rotationZ||0)*radians;
+ const yaw=(((p.rotationY||0)%360+(t*p.spinSpeed)%360-viewYaw)%360)*radians,pitch=((p.rotationX||0)%360)*radians,roll=((p.rotationZ||0)%360)*radians;
  for(let j=0;j<size;j++)for(let i=0;i<size;i++){
   const nx=2*(i+.5)/size-1,ny=1-2*(j+.5)/size,r2=nx*nx+ny*ny;if(r2>=1)continue;
   const nz=Math.sqrt(1-r2),xx=nx*Math.cos(roll)+ny*Math.sin(roll),yy=-nx*Math.sin(roll)+ny*Math.cos(roll);
@@ -54,7 +54,7 @@ function radial(ctx,x,y,r,c,a,falloff){
  ctx.fillStyle=g;ctx.fillRect(x-r,y-r,2*r,2*r);
 }
 function axis(p){
- const a=(p.rotationZ||0)*radians,b=(p.rotationX||0)*radians,c=(p.rotationY||0)*radians;
+ const a=((p.rotationZ||0)%360)*radians,b=((p.rotationX||0)%360)*radians,c=((p.rotationY||0)%360)*radians;
  // Local +Y direction, rotated about X/Y/Z.
  const x=Math.sin(c)*Math.sin(b),y=Math.cos(b);
  const dx=x*Math.cos(a)-y*Math.sin(a),dy=x*Math.sin(a)+y*Math.cos(a);
@@ -101,7 +101,7 @@ function draw(ctx,lights,w,h,projectWidth){
  }finally{ctx.restore();}
 }
 function direction3(p){
- const a=(p.rotationZ||0)*radians,b=(p.rotationX||0)*radians,c=(p.rotationY||0)*radians;
+ const a=((p.rotationZ||0)%360)*radians,b=((p.rotationX||0)%360)*radians,c=((p.rotationY||0)%360)*radians;
  const x=Math.sin(c)*Math.sin(b),y=Math.cos(b);
  return [x*Math.cos(a)-y*Math.sin(a),x*Math.sin(a)+y*Math.cos(a),Math.cos(c)*Math.sin(b)];
 }
@@ -207,7 +207,7 @@ function shadowFor(rows,id,point,targetLayer){
 }
 function localShadow(shadow,rotation,scale){
  if(!shadow)return null;
- const r=rotation*radians,k=Math.max(.01,scale/100),c=Math.cos(r),s=Math.sin(r);
+ const r=(rotation%360)*radians,k=Math.max(.01,scale/100),c=Math.cos(r),s=Math.sin(r);
  return {x:(shadow.x*c+shadow.y*s)/k,y:(-shadow.x*s+shadow.y*c)/k,blur:shadow.blur/k,alpha:shadow.alpha};
 }
 // Sample the transformed plane in legacy Y-down world coordinates.

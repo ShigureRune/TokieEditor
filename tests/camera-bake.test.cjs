@@ -11,7 +11,7 @@ test("static bake is atomic, nonmutating and skips audio",()=>{
  assert.deepEqual(camera.plan([a,{id:2,kind:"audio"}],rig),[{match:{id:1},set:{props:{x:80,y:0,z:-100,rotation:30}}}]);
  assert.equal(JSON.stringify(a),before);
  for(const flags of [{locked:true},{grouped:true},{animated:true},{effects:true},{portrait:true},{voice:true},{kind:"particle"},{kind:"psd"},{props:{...a.props,basePoint:"TopLeft"}}])assert.throws(()=>camera.plan([a,{...item(3),...flags}],rig));
- assert.throws(()=>camera.plan([a],{x:-3840,y:0,z:0,roll:0}));
+ assert.equal(camera.plan([a],{x:-3840,y:0,z:0,roll:0})[0].set.props.x,3940);
  assert.throws(()=>camera.plan([a],{x:0,y:0,z:0,roll:0}));
  assert.throws(()=>camera.plan([a,a],rig));
 });
