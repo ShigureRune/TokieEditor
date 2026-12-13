@@ -1433,27 +1433,29 @@ const compressionGroup=document.createElement("details");compressionGroup.classN
 compressionGroup.innerHTML='<summary>空間圧縮</summary><div class="ipGrid"><label class="ipField ipWide">圧縮率（倍）<input id="compressionRate" type="number" min="1" max="1e30" step="any"></label><label class="ipField">現在位置の倍率<input id="compressionKeyRate" type="number" min="1" max="1e30" step="any"></label><label class="ipField">補間<select id="compressionEase"><option value="exponential">指数</option><option value="linear">直線</option><option value="smooth">滑らか</option><option value="hold">保持</option></select></label><button type="button" id="compressionPutKey">現在位置にキーを設定</button><button type="button" id="compressionDeleteKey">現在位置のキーを削除</button><label class="ipField ipWide">登録済みキー<select id="compressionKeys"></select></label><div class="ipHint ipWide" id="compressionStatus">原点固定・下位レイヤーに適用。元の設定値は維持します。</div></div>';
 cameraItemGroup.after(compressionGroup);
 const lookAtGroup=document.createElement("details");lookAtGroup.className="ipGroup";lookAtGroup.open=true;lookAtGroup.hidden=true;
-lookAtGroup.innerHTML='<summary>注視点設定</summary><div class="ipGrid"><label class="ipField ipWide">注視方式<select id="lookAtMode"><option value="point">座標指定</option><option value="item">アイテム追尾</option></select></label><label class="ipField ipWide">追尾対象<select id="lookAtTarget"></select></label><label class="ipField">X<input type="number" id="lookAtX" step="any"></label><label class="ipField">Y（上+）<input type="number" id="lookAtY" step="any"></label><label class="ipField">Z<input type="number" id="lookAtZ" step="any"></label><label class="ipField">追尾強度 (%)<input type="number" id="lookAtStrength" min="0" max="100" step="any"></label><button type="button" id="lookAtApply">設定を適用</button><div class="ipHint ipWide" id="lookAtStatus">下位の撮影カメラ・スポットライト・平行光源。XYZは追尾時にオフセット。</div></div>';
+lookAtGroup.innerHTML='<summary>注視点設定</summary><div class="ipGrid"><label class="ipField ipWide">注視方式<select id="lookAtMode"><option value="point">座標指定</option><option value="item">アイテム追尾</option></select></label><label class="ipField ipWide">追尾対象<select id="lookAtTarget"></select></label><label class="ipField">X<input type="number" id="lookAtX" step="any"></label><label class="ipField">Y（上+）<input type="number" id="lookAtY" step="any"></label><label class="ipField">Z<input type="number" id="lookAtZ" step="any"></label><label class="ipField">追尾強度 (%)<input type="number" id="lookAtStrength" min="0" max="100" step="any"></label><button type="button" id="lookAtApply">基本設定を適用</button><label class="ipField">補間<select id="lookAtEase"><option value="linear">直線</option><option value="smooth">滑らか</option><option value="hold">保持</option></select></label><button type="button" id="lookAtPutKey">現在位置にキーを設定</button><button type="button" id="lookAtDeleteKey">現在位置のキーを削除</button><label class="ipField ipWide">登録済みキー<select id="lookAtKeys"></select></label><div class="ipHint ipWide" id="lookAtStatus">下位の撮影カメラ・スポットライト・平行光源。XYZは追尾時にオフセット。</div></div>';
 compressionGroup.after(lookAtGroup);
 function lookAtSettings(c){return TokieLookAt.normalize(c.lookAt);}
 function refreshLookAt(c){
  lookAtGroup.hidden=c?.kind!=="lookat";if(lookAtGroup.hidden)return;
- const s=lookAtSettings(c),select=by("lookAtTarget");
+ const s=lookAtSettings(c),time=compressionTime(c),sample=TokieLookAt.sample(s,time),key=s.keys.find(k=>k.time===time),select=by("lookAtTarget");
  select.replaceChildren(new Option("対象を選択",""));for(const v of clips.filter(supportedSpatial))select.add(new Option((v.name||v.text||v.kind)+" / ID "+v.id,String(v.id)));
  if(s.targetId!==null&&!Array.from(select.options).some(o=>o.value===String(s.targetId)))select.add(new Option("対象不在 / ID "+s.targetId,String(s.targetId)));
  select.value=s.targetId===null?"":String(s.targetId);by("lookAtMode").value=s.mode;select.disabled=s.mode!=="item";
- for(const [key,id] of [["x","lookAtX"],["y","lookAtY"],["z","lookAtZ"],["strength","lookAtStrength"]])by(id).value=String(s[key]);
+ for(const [key,id] of [["x","lookAtX"],["y","lookAtY"],["z","lookAtZ"],["strength","lookAtStrength"]])by(id).value=String(sample[key]);
+ const keys=by("lookAtKeys");keys.replaceChildren(new Option("キーへ移動",""));for(const k of s.keys){const local=k.time-(c.offset||0);if(local>=0&&local<c.length)keys.add(new Option(fmt(local),String(k.time)));}keys.value=key?String(time):"";by("lookAtEase").value=key?.ease||"linear";by("lookAtDeleteKey").disabled=!key;by("lookAtPutKey").disabled=position<c.start||position>=c.start+c.length;
 }
 by("lookAtMode").onchange=()=>{by("lookAtTarget").disabled=by("lookAtMode").value!=="item";};
-by("lookAtApply").onclick=()=>{
+function changeLookAt(action){
  const c=find();if(c?.kind!=="lookat"||groupSelection.size!==1||layerClipLocked(c)||nativeBusy||presetBusy||mediaLoading||pauseBusy||dragging)return;
- try{const mode=by("lookAtMode").value,targetId=mode==="item"?Number(by("lookAtTarget").value):null;const read=id=>by(id).value.trim()===""?NaN:Number(by(id).value);
- const next=TokieLookAt.normalize({mode,targetId,x:read("lookAtX"),y:read("lookAtY"),z:read("lookAtZ"),strength:read("lookAtStrength")});
+ try{const mode=by("lookAtMode").value,targetId=mode==="item"&&by("lookAtTarget").value!==""?Number(by("lookAtTarget").value):null;const read=id=>by(id).value.trim()===""?NaN:Number(by(id).value);
+ const old=lookAtSettings(c),value={mode,targetId,x:read("lookAtX"),y:read("lookAtY"),z:read("lookAtZ"),strength:read("lookAtStrength")},time=compressionTime(c);let next;if(action==="put"){if(position<c.start||position>=c.start+c.length)throw Error("有効時間内に移動してください。");const {x,y,z,strength}=value;next=TokieLookAt.normalize({...old,mode,targetId,keys:[...old.keys.filter(k=>k.time!==time),{time,x,y,z,strength,ease:by("lookAtEase").value}].sort((a,b)=>a.time-b.time)});}else if(action==="delete"){next=TokieLookAt.normalize({...old,keys:old.keys.filter(k=>k.time!==time)});}else next=TokieLookAt.normalize({...value,keys:old.keys});
  const before=beginNormalHistory();stopClock();c.lookAt=next;finishNormalHistory(before,"注視点設定変更");render();show();by("lookAtStatus").textContent="適用しました。";}catch(e){by("lookAtStatus").textContent=e.message;}
-};
+}
+by("lookAtApply").onclick=()=>changeLookAt("base");by("lookAtPutKey").onclick=()=>changeLookAt("put");by("lookAtDeleteKey").onclick=()=>changeLookAt("delete");by("lookAtKeys").onchange=()=>{const c=find(),v=by("lookAtKeys").value;if(c?.kind==="lookat"&&v!=="")setPosition(c.start+Number(v)-(c.offset||0));};
 function lookAtTargetFor(c){
  const controller=TokieLookAt.choose(clips,c.layer,position,l=>readLayerSettings(l).hidden);if(!controller)return null;
- const s=lookAtSettings(controller),target=TokieLookAt.target(s,renderCompressionFactor(controller),id=>{
+ const s=TokieLookAt.sample(lookAtSettings(controller),Math.max(0,position-controller.start)+(controller.offset||0)),target=TokieLookAt.target(s,renderCompressionFactor(controller),id=>{
  const v=clips.find(x=>x.id===id);if(!v||!supportedSpatial(v)||!props(v).visible||readLayerSettings(v.layer).hidden||position<v.start||position>=v.start+v.length)return null;
  const g=spatialGroupLook(v);return {x:g.x,y:-g.y,z:renderSpatialZ(v)};
  });
@@ -2534,7 +2536,7 @@ pimage.addEventListener("load",()=>{if(projectMode&&!playing)show();});pvideo.ad
 function updateHead(duration=total()){
  stage.style.setProperty("--tl-head-x",position*px+"px");
  by("tlTime").textContent=fmt(position)+" / "+fmt(duration);refreshTransport(duration);updateTools();
- const c=find();if(!playing&&!cameraItemPreview&&c?.kind==="camera"&&c.cameraItem.keys?.length)syncCameraItemFields(c);if(!playing&&c?.kind==="compression")refreshCompression(c);
+ const c=find();if(!playing&&!cameraItemPreview&&c?.kind==="camera"&&c.cameraItem.keys?.length)syncCameraItemFields(c);if(!playing&&c?.kind==="compression")refreshCompression(c);if(!playing&&c?.kind==="lookat"&&!lookAtGroup.contains(document.activeElement))refreshLookAt(c);
 }
 function setPosition(t){
  if(!offlinePreview){
@@ -2740,7 +2742,7 @@ function startDrag(e,c,el){
  el.addEventListener("pointermove",move);el.addEventListener("pointerup",finish);el.addEventListener("pointercancel",cancel);el.addEventListener("lostpointercapture",cancel);
 }
 function clipTrimMedia(c){
- if(c.kind==="compression"||c.kind==="light"||c.kind==="camera"&&c.cameraItem.keys?.length)return {media:true,limit:1e7};
+ if(c.kind==="lookat"||c.kind==="compression"||c.kind==="light"||c.kind==="camera"&&c.cameraItem.keys?.length)return {media:true,limit:1e7};
  if(["video","audio"].includes(c.kind))return {media:true,limit:assets.get(c.asset)?.duration};
  return {media:false,limit:Infinity};
 }
@@ -2846,7 +2848,7 @@ function updateTools(){
 function cloneItem(c){return {...c,...(c.portrait?{portrait:effectCopy(c.portrait)}:{}),...(c.groupPath?.length?{groupPath:effectCopy(c.groupPath)}:{}),...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{}),...(c.kind==="light"?{light:lightSettings(c)}:{}),...(c.kind==="camera"?{cameraItem:cameraItemSettings(c)}:{}),...(c.kind==="compression"?{compression:compressionSettings(c)}:{}),...(c.kind==="lookat"?{lookAt:lookAtSettings(c)}:{}),...(c.material?{material:TokieMaterials.normalize(c.material)}:{}),props:{...props(c)},ymAnim:{...c.ymAnim},workspaceAnimation:effectCopy(c.workspaceAnimation||{}),workspaceEffects:effectCopy(c.workspaceEffects||{})};}
 function copyClip(){const c=find();if(!c)return;if(groupSelection.size>1){copyGroupSelection();return;}groupClipboard=null;clipClipboard=cloneItem(c);delete clipClipboard.groupPath;/* Keep source assets available for history restoration. */updateTools();note("コピー: "+(c.name||c.text));}
 function pasteClip(){if(focusLocked())return;if(groupClipboard){pasteGroupSelection(false);return;}if(!clipClipboard||position>=maxTime-1/fps)return;const c=clipClipboard;if(!minecraftParticleAllowed(c.particle)){note("Minecraftプラグインを有効にしてください。");return;}if(c.asset&&!assets.has(c.asset)){note("コピー元の素材は利用できません");return;}const target=spawnLayer(position,c.length,layer);if(target===null){note("下方向に空いているレイヤーがありません。");return;}const before=beginNormalHistory();stopClock();const d={...cloneItem(c),...focusMembership()};d.id=++id;d.start=bounded(frame(position),0,maxTime-1/fps);d.length=Math.min(c.length,maxTime-d.start);d.layer=target;layerCount=Math.max(layerCount,target+1);clips.push(d);selected=d.id;finishNormalHistory(before,"アイテム貼り付け");enter();render();show();}
-function splitClip(){const c=find();if(!c||by("tlSplit").disabled||!minecraftParticleAllowed(c.particle))return;const before=beginNormalHistory();stopClock();const at=frame(position),left=at-c.start,right=c.length-left,d=cloneItem(c);d.id=++id;d.start=at;d.length=right;if(["video","audio","particle","light","compression"].includes(d.kind)||d.kind==="camera"&&d.cameraItem.keys?.length)d.offset+=left;c.length=left;clips.push(d);selected=d.id;finishNormalHistory(before,"アイテム分割");render();show();}
+function splitClip(){const c=find();if(!c||by("tlSplit").disabled||!minecraftParticleAllowed(c.particle))return;const before=beginNormalHistory();stopClock();const at=frame(position),left=at-c.start,right=c.length-left,d=cloneItem(c);d.id=++id;d.start=at;d.length=right;if(["video","audio","particle","light","compression","lookat"].includes(d.kind)||d.kind==="camera"&&d.cameraItem.keys?.length)d.offset+=left;c.length=left;clips.push(d);selected=d.id;finishNormalHistory(before,"アイテム分割");render();show();}
 function nextTimelineEditPoint(points,position,dir,rate){
  const eps=.5/rate;
  if(dir<0)return points.filter(x=>x<position-eps).at(-1)??0;
@@ -5016,7 +5018,7 @@ by("presetInsert").onclick=()=>presetTask(async()=>{
   pd.close();presetStatus("選択字幕へ適用しました。");return;
  }
  const state=await hydratePreset(r);let plan;
- try{if(state.items.some(c=>!minecraftParticleAllowed(c.particle)||!minecraftGlintAllowed(c.workspaceEffects?.minecraftGlint)))throw Error("Minecraftプラグインを有効にしてください。");if([...assets.values(),...state.assets].reduce((n,a)=>n+(a.psd?.pixels||0),0)>48000000)throw Error("PSD総画素数上限");plan=PresetCore.insertPlan(state,clips,{mode,position,layerCount,nextId:id,fps,maxTime});const itemIds=new Map(state.items.map((c,i)=>[c.id,plan.items[i].id]));for(const c of plan.items)if(c.kind==="light")c.light=TokieLights.remapTargets(lightSettings(c),itemIds,false);}catch(e){for(const a of state.assets)URL.revokeObjectURL(a.url);throw e;}
+ try{if(state.items.some(c=>!minecraftParticleAllowed(c.particle)||!minecraftGlintAllowed(c.workspaceEffects?.minecraftGlint)))throw Error("Minecraftプラグインを有効にしてください。");if([...assets.values(),...state.assets].reduce((n,a)=>n+(a.psd?.pixels||0),0)>48000000)throw Error("PSD総画素数上限");plan=PresetCore.insertPlan(state,clips,{mode,position,layerCount,nextId:id,fps,maxTime});const itemIds=new Map(state.items.map((c,i)=>[c.id,plan.items[i].id]));for(const c of plan.items){if(c.kind==="light")c.light=TokieLights.remapTargets(lightSettings(c),itemIds,false);if(c.kind==="lookat")c.lookAt=TokieLookAt.remap(lookAtSettings(c),itemIds,false);}}catch(e){for(const a of state.assets)URL.revokeObjectURL(a.url);throw e;}
  if(placementCollision(clips,plan.shift?clips.map(c=>({id:c.id,start:c.start+plan.shift})):[],plan.items)){for(const a of state.assets)URL.revokeObjectURL(a.url);throw Error("同一レイヤーのアイテムと重なるためプリセットを挿入できません。");}
  if((plan.shift&&clips.some(layerClipLocked))||plan.items.some(c=>layerLocked(c.layer))){for(const a of state.assets)URL.revokeObjectURL(a.url);throw Error("ロック中のレイヤーまたはグループがあるため挿入できません。");}
  const beforeIds=clips.map(c=>c.id),before=plan.shift?clips.map(clip=>({clip,state:snapshotCodeClip(clip)})):[],beforeLayerCount=layerCount,beforeSelected=selected,beforeLayer=layer;
@@ -5381,7 +5383,7 @@ function pasteGroupSelection(duplicate){
  if(at<0||b.end+dt>maxTime+1e-8){note("時間上限");return;}
  const delta=ymDocument?0:freeSpawnBlock(clips,src.map(c=>({...c,start:c.start+dt})),layerLocked);
  if(delta===null){note("下方向にグループ全体を配置できる空きレイヤーがありません。");return;}
- groupTransaction(()=>{const list=GroupCore.remap(src.map(cloneItem),groupId),itemIds=new Map();groupSelection.clear();groupFocus=null;for(const c of list){itemIds.set(c.id,++id);c.id=id;c.start+=dt;c.layer+=delta;layerCount=Math.max(layerCount,c.layer+1);clips.push(c);groupSelection.add(c.id);}for(const c of list)if(c.kind==="light")c.light=TokieLights.remapTargets(lightSettings(c),itemIds,true);selected=list[0].id;},"グループを複製しました");
+ groupTransaction(()=>{const list=GroupCore.remap(src.map(cloneItem),groupId),itemIds=new Map();groupSelection.clear();groupFocus=null;for(const c of list){itemIds.set(c.id,++id);c.id=id;c.start+=dt;c.layer+=delta;layerCount=Math.max(layerCount,c.layer+1);clips.push(c);groupSelection.add(c.id);}for(const c of list){if(c.kind==="light")c.light=TokieLights.remapTargets(lightSettings(c),itemIds,true);if(c.kind==="lookat")c.lookAt=TokieLookAt.remap(lookAtSettings(c),itemIds,true);}selected=list[0].id;},"グループを複製しました");
 }
 function removeGroupSelection(){
  const list=groupSelected();if(!list.length||list.some(layerClipLocked))return;
@@ -6164,7 +6166,7 @@ function setupCommandLine(){
 function keyframeEditable(c){return !!c&&(minecraftParticleAllowed(c.particle))&&(supportedSpatial(c)||audioItem(c))&&!ymDocument&&groupSelection.size===1&&!layerClipLocked(c)&&c.length>=2/fps;}
 function decorateKeyframeMarkers(el,c){
  const positions=new Set();
- const keys=c.kind==="light"?c.light.keys:c.kind==="camera"?c.cameraItem.keys:c.kind==="compression"?c.compression.keys:null;
+ const keys=c.kind==="light"?c.light.keys:c.kind==="camera"?c.cameraItem.keys:c.kind==="compression"?c.compression.keys:c.kind==="lookat"?c.lookAt.keys:null;
  for(const k of keys||[]){const local=k.time-(c.offset||0);if(local>=0&&local<c.length)positions.add(local/motionDuration(c,fps));}
  for(const track of Object.values(c.workspaceAnimation||{})){
   if(track.easing==="color"){positions.add(0);positions.add(1);continue;}
