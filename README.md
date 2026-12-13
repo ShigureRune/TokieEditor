@@ -2,6 +2,10 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
+**v0.45.0 — Frame-exact browser export (experimental)**
+
+Geometry Makerと同じ固定フレームクロック・Mediabunny/WebCodecs方式を追加。スマホでは対応端末で優先選択。1枚ずつ描画・動画素材のシーク完了・エンコーダー受入を待ち、指定FPSのタイムスタンプで保存。MP4(H.264/AAC)・WebM(VP9/VP8/Opus)、最大60FPS・120秒・長辺1280px・128MiB出力（音声デコード別途上限）。音声はOfflineAudioContextで合成し、音量・パン・フェード・動画の最上位判定を評価。Mediabunny 1.65.2の固定CDNバンドルを初回に取得（素材は外部送信しない）。既存V6描画共用、2D Canvas描画とプレビューDOMの差・従来の素材制約は残る。旧実時間録画・PC方式も維持。iOS実機未検証。
+
 **v0.44.5 — Mobile V6 mesh shatter export (experimental)**
 
 スマホCanvasのV6立体字幕で立体破砕（meshShatter、または破砕のみのvisualChain）を許可。既存のV6破砕メッシュ・時間評価・材質・照明・カメラを共用し、破砕失敗時は元の形状のまま黙って出力せずエラーを表示。破砕数は既存レンダラーの目標値（最大125）、形状・処理上限により少なくなる場合あり。2D字幕の立体破砕、破砕以外のvisualChain段は非対応。スマホ実機・実時間性能は未検証。

@@ -231,6 +231,19 @@ async function prepare(items,start,signal,document,audioContext,destination){
  }catch(e){dispose(entries);throw e;}
 }
 function dispose(entries){for(const {el,source,gain,pan} of entries?.values()||[]){if(el.tagName!=="IMG"){el.pause();for(const node of [source,gain,pan])try{node?.disconnect();}catch{}el.removeAttribute("src");el.load();}else el.removeAttribute("src");}}
+async function seekVideos(entries,at,levels,signal){
+ await Promise.all(Array.from(entries).filter(([id,e])=>e.item.kind==="video"&&levels.has(id)).map(async ([id,{el,item}])=>{
+  if(signal?.aborted)throw signal.reason;
+  el.pause();el.muted=true;
+  const target=Math.max(0,Math.min(el.duration-.000001,item.offset+at-item.start));
+  if(!Number.isFinite(target))throw Error("動画素材の時間が不正です。");
+  if(el.seeking||Math.abs(el.currentTime-target)>.000001){
+   el.currentTime=target;await waitMedia(el,"seeked",signal,()=>!el.seeking);
+  }
+  await waitMedia(el,"loadeddata",signal,()=>el.readyState>=2);
+  if(signal?.aborted)throw signal.reason;
+ }));
+}
 function sync(entries,at,levels,onError){
  for(const [id,e] of entries){if(e.item.kind==="image")continue;const active=levels.has(id);
   if(!active){if(e.gain)e.gain.gain.value=0;if(e.playing)e.el.pause();e.playing=false;continue;}
@@ -239,6 +252,6 @@ function sync(entries,at,levels,onError){
   if(!e.playing){e.playing=true;try{e.pending=Promise.resolve(e.el.play()).catch(error=>onError(Error("素材再生失敗: "+(error.message||error))));}catch(error){onError(error);}}
  }
 }
-return Object.freeze({supported,size,solidRows,modulatePixels,unsupportedReason,captionLayout,projectCameraPoint,clipDepth,triangleTransform,paint,prepare,dispose,sync,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
+return Object.freeze({supported,size,solidRows,modulatePixels,unsupportedReason,captionLayout,projectCameraPoint,clipDepth,triangleTransform,paint,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMobileExport;
