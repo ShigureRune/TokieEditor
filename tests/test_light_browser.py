@@ -13,6 +13,53 @@ sys.path.insert(0,str(Path(__file__).resolve().parent.parent/"scripts"))
 import render_browser as browser
 
 class LightBrowserTests(unittest.TestCase):
+    def test_motion_blur_temporal_offsets_svg_and_canvas(self):
+        if not find_spec("playwright"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Playwright is required for motion blur regression")
+            self.skipTest("optional Chromium motion blur regression")
+        import io
+        from PIL import Image
+        from playwright.sync_api import sync_playwright
+        root=Path(__file__).resolve().parent.parent
+        html=(root/"index.html").read_text(encoding="utf-8")
+        start=html.index("const motionFilterNodes=")
+        end=html.index("function appendMotionFilter(",start)
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path)
+            executable=shutil.which("chromium") if not bundled.is_file() else None
+            instance=pw.chromium.launch(headless=True,executable_path=executable)
+            try:
+                page=instance.new_page(viewport={"width":160,"height":100},device_scale_factor=1)
+                page.set_content('<style>body{margin:0;background:black}#overlay{position:relative;width:160px;height:100px}#sprite{position:absolute;left:80px;top:30px;width:30px;height:30px;background:white}</style><div id="overlay"><div id="sprite"></div></div>')
+                trail={"offsets":[[0,0],[-10,0],[-20,0]],"spread":0}
+                def pixel(x):
+                    return Image.open(io.BytesIO(page.screenshot())).convert("RGB").getpixel((x,45))[0]
+                self.assertEqual(pixel(65),0)
+                page.evaluate("""([source,trail])=>{
+                    const overlay=document.querySelector("#overlay");
+                    const filter=new Function("overlay","projectWidth",source+"return motionFilter;")(overlay,160);
+                    document.querySelector("#sprite").style.filter=filter(1,"screen",trail);
+                }""",[html[start:end],trail])
+                self.assertGreater(pixel(65),25)
+                self.assertLess(pixel(65),170)
+                self.assertGreater(pixel(85),230)
+                self.assertEqual(pixel(50),0)
+                page.add_script_tag(content=(root/"engine/tokie-mobile-export.js").read_text(encoding="utf-8"))
+                values=page.evaluate("""trail=>{
+                    const source=document.createElement("canvas"),out=document.createElement("canvas");
+                    source.width=out.width=160;source.height=out.height=100;
+                    const s=source.getContext("2d");s.fillStyle="white";s.fillRect(80,30,30,30);
+                    const ctx=out.getContext("2d");TokieMobileExport.paint(ctx,160,100,[{surface:source,scale:100,opacity:100,motionTrail:trail}]);
+                    return [50,65,85].map(x=>ctx.getImageData(x,45,1,1).data[0]);
+                }""",trail)
+                self.assertEqual(values[0],0)
+                self.assertGreater(values[1],25)
+                self.assertLess(values[1],170)
+                self.assertGreater(values[2],230)
+            finally:
+                instance.close()
+
     def test_preview_layers_cannot_paint_over_classic_menu(self):
         if not find_spec("playwright"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":

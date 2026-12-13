@@ -149,14 +149,14 @@ function scopedCameraCandidates(items,targetLayer,time,isHidden=()=>false){
   Number.isFinite(c.start)&&Number.isFinite(c.length)&&c.length>0&&time>=c.start&&time<c.start+c.length&&
   c.props?.visible!==false&&!isHidden(c.layer));
 }
-const itemLimits=Object.freeze({x:[-1000000000000,1000000000000],y:[-1000000000000,1000000000000],z:[-1000000000000,1000000000000],rotationX:[-1000000000000,1000000000000],rotationY:[-1000000000000,1000000000000],rotationZ:[-1000000000000,1000000000000],zoom:[10,400],fov:[15,90],near:[0.01,1000000000000],far:[0.02,1000000000000],focusDistance:[0,1000000000000],focusRange:[0,1000000000000],dofBlur:[0,50]});
-function defaultItem(){return {projection:"orthographic",x:0,y:0,z:2000,rotationX:0,rotationY:0,rotationZ:0,zoom:100,fov:45,near:1,far:10000,focusDistance:2000,focusRange:500,dofBlur:0};}
+const itemLimits=Object.freeze({x:[-1000000000000,1000000000000],y:[-1000000000000,1000000000000],z:[-1000000000000,1000000000000],rotationX:[-1000000000000,1000000000000],rotationY:[-1000000000000,1000000000000],rotationZ:[-1000000000000,1000000000000],zoom:[10,400],fov:[15,90],near:[0.01,1000000000000],far:[0.02,1000000000000],focusDistance:[0,1000000000000],focusRange:[0,1000000000000],dofBlur:[0,50],motionShutter:[0,360],motionSamples:[2,8],motionMax:[0,100]});
+function defaultItem(){return {projection:"orthographic",x:0,y:0,z:2000,rotationX:0,rotationY:0,rotationZ:0,zoom:100,fov:45,near:1,far:10000,focusDistance:2000,focusRange:500,dofBlur:0,motionShutter:0,motionSamples:5,motionMax:80};}
 const compressedRenderItems=new WeakSet();
 function itemPose(v){
  if(v&&compressedRenderItems.has(v))return v;
  if(!v||typeof v!=="object"||Array.isArray(v)||!["orthographic","perspective"].includes(v.projection)||Object.keys(v).some(k=>k!=="projection"&&!Object.hasOwn(itemLimits,k)))throw Error("カメラアイテム設定が不正です。");
  const result={projection:v.projection};
- const defaults={near:1,far:10000,focusDistance:2000,focusRange:500,dofBlur:0};
+ const defaults={near:1,far:10000,focusDistance:2000,focusRange:500,dofBlur:0,motionShutter:0,motionSamples:5,motionMax:80};
  for(const [key,range] of Object.entries(itemLimits)){
   const value=Object.hasOwn(v,key)?v[key]:defaults[key];
   result[key]=checked(value,key,range);
@@ -214,6 +214,31 @@ function depthOfField(distance,rig){
  const focus=rig.focusDistance??2000,range=rig.focusRange??500,half=range/2;
  const u=Math.min(1,Math.max(0,(Math.abs(distance-focus)-half)/Math.max(1e-12,half)));
  return strength*u*u*(3-2*u);
+}
+// Screen-space temporal approximation: sample translations, and estimate
+// rotational / zoom blur from projected reference axes, not previous frames.
+function motionTrail(samples,max){
+ if(!Array.isArray(samples)||samples.length<2||!Number.isFinite(max)||max<=0)return null;
+ const valid=s=>s&&[s.center,...s.axes].every(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite));
+ const current=samples[0];if(!valid(current))return null;
+ const limit=(x,y)=>{const l=Math.hypot(x,y),k=l>max?max/l:1;return [x*k,y*k];};
+ let spread=0;
+ const offsets=samples.filter(valid).map(s=>{
+  const dx=s.center[0]-current.center[0],dy=s.center[1]-current.center[1];
+  for(let i=0;i<current.axes.length;i++)spread=Math.max(spread,Math.hypot(s.axes[i][0]-current.axes[i][0]-dx,s.axes[i][1]-current.axes[i][1]-dy)*.35);
+  return limit(dx,dy);
+ });
+ spread=Math.min(max,spread);
+ if(offsets.length<2||Math.max(spread,...offsets.map(p=>Math.hypot(...p)))<.1)return null;
+ return {offsets,spread};
+}
+function localMotionTrail(trail,sample,radius,max=200){
+ if(!trail||!sample||!(radius>0))return null;
+ const [cx,cy]=sample.center,[u,v]=sample.axes;
+ const a=(u[0]-cx)/radius,b=(v[0]-cx)/radius,c=(u[1]-cy)/radius,d=(v[1]-cy)/radius,det=a*d-b*c,gain=Math.max(.01,Math.hypot(a,c),Math.hypot(b,d));
+ const bound=x=>Math.min(max,Math.max(-max,x));
+ if(!Number.isFinite(det)||Math.abs(det)<1e-6)return {offsets:[[0,0]],spread:Math.min(max,Math.max(trail.spread,...trail.offsets.map(p=>Math.hypot(...p)))/gain)};
+ return {offsets:trail.offsets.map(([x,y])=>[bound((d*x-b*y)/det),bound((-c*x+a*y)/det)]),spread:Math.min(max,trail.spread/gain)};
 }
 function worldItemViewPoint(point,value){return reflectYView(itemViewPoint(reflectY(point),value));}
 function reflectYView(p){return {x:p.x,y:-p.y||0,distance:p.distance};}
@@ -288,6 +313,6 @@ function decodePlanarProject(doc){
  const {planarCoordinates,...rest}=doc;
  return reflectPlanarProject(rest);
 }
-return Object.freeze({depthOfField,encodePlanarProject,decodePlanarProject,worldEditCommand,inspectorValue,legacyPoseToWorld:reflectPose,worldPoseToLegacy:reflectPose,worldItemViewPoint,worldItemTransform,compressedRenderItem,isCompressedRenderItem,itemLimits,defaultItem,cameraItem,sampleItem,itemFor,itemViewPoint,itemTransform,fixedCamera,fixedProjectPoint,legacyToWorld:reflectY,worldToLegacy:reflectY,legacyRotationToWorld:reflectYRotation,worldRotationToLegacy:reflectYRotation,scopedCameraCandidates,effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
+return Object.freeze({motionTrail,localMotionTrail,depthOfField,encodePlanarProject,decodePlanarProject,worldEditCommand,inspectorValue,legacyPoseToWorld:reflectPose,worldPoseToLegacy:reflectPose,worldItemViewPoint,worldItemTransform,compressedRenderItem,isCompressedRenderItem,itemLimits,defaultItem,cameraItem,sampleItem,itemFor,itemViewPoint,itemTransform,fixedCamera,fixedProjectPoint,legacyToWorld:reflectY,worldToLegacy:reflectY,legacyRotationToWorld:reflectYRotation,worldRotationToLegacy:reflectYRotation,scopedCameraCandidates,effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieCamera;
