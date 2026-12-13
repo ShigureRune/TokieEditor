@@ -49,10 +49,87 @@ function paint(ctx,w,h,rows){
   if(row.light)paintLit(ctx,w,h,row);else paintRow(ctx,w,h,row);
  }
 }
+// Project camera-space coordinates in the same Y-down convention as the
+// editor's camera item. UVs are carried through near/far polygon clipping.
+function projectCameraPoint(p,rig,w,h){
+ const k=rig.zoom/100*(rig.projection==="perspective"?h/(2*Math.tan(rig.fov*Math.PI/360))/p.distance:1);
+ return {x:w/2+p.x*k,y:h/2+p.y*k};
+}
+function clipDepth(vertices,limit,keepGreater){
+ const out=[];
+ for(let i=0;i<vertices.length;i++){
+  const a=vertices[i],b=vertices[(i+1)%vertices.length],inside=p=>keepGreater?p.distance>=limit:p.distance<=limit;
+  if(inside(a))out.push(a);
+  if(inside(a)!==inside(b)){
+   const t=(limit-a.distance)/(b.distance-a.distance);
+   out.push({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t,distance:limit,u:a.u+(b.u-a.u)*t,v:a.v+(b.v-a.v)*t});
+  }
+ }
+ return out;
+}
+function triangleTransform(a,b,c,A,B,C){
+ const ux=b.u-a.u,uy=b.v-a.v,vx=c.u-a.u,vy=c.v-a.v,d=ux*vy-uy*vx;
+ if(!Number.isFinite(d)||Math.abs(d)<1e-12)return null;
+ const x=B.x-A.x,y=B.y-A.y,z=C.x-A.x,q=C.y-A.y;
+ const m=[(x*vy-z*uy)/d,(y*vy-q*uy)/d,(z*ux-x*vx)/d,(q*ux-y*vx)/d];
+ m.push(A.x-m[0]*a.u-m[2]*a.v,A.y-m[1]*a.u-m[3]*a.v);
+ return m.every(Number.isFinite)?m:null;
+}
+let textPlane;
+function cameraTexture(ctx,w,h,row){
+ if(row.source){
+  const sw=row.source.videoWidth||row.source.naturalWidth,sh=row.source.videoHeight||row.source.naturalHeight;
+  if(!sw||!sh)throw Error("素材の描画準備ができていません。");
+  const fit=Math.min(w/sw,h/sh);
+  return {source:row.source,sw,sh,width:sw*fit,height:sh*fit,ax:.5,ay:.5};
+ }
+ const p=row.style,fs=p.fontSize,lh=fs*p.lineHeight/100,lines=String(row.text).split("\n"),font=(p.italic?"italic ":"normal ")+(p.bold?"700 ":"400 ")+fs+"px "+p.fontFamily;
+ ctx.font=font;const tw=Math.max(0,...lines.map(l=>ctx.measureText(l).width)),th=lines.length*lh,pad=Math.max(2,p.strokeWidth+2,fs*.25);
+ const width=Math.max(1,tw+2*pad),height=Math.max(1,th+2*pad),ratio=Math.min(1,MAX_EDGE/Math.max(width,height)),sw=Math.max(1,Math.ceil(width*ratio)),sh=Math.max(1,Math.ceil(height*ratio));
+ textPlane??=(ctx.canvas.ownerDocument||document).createElement("canvas");
+ const c=scratch(textPlane,sw,sh);c.scale(sw/width,sh/height);c.font=font;c.textBaseline="middle";c.textAlign=p.align==="left"?"left":p.align==="right"?"right":"center";c.fillStyle=p.color;c.strokeStyle=p.strokeColor;c.lineJoin="round";c.lineWidth=p.strokeWidth*2;
+ const x=pad+tw*(p.align==="left"?0:p.align==="right"?1:.5);
+ lines.forEach((line,i)=>{const y=pad+(i+.5)*lh;if(p.strokeWidth>0)c.strokeText(line,x,y);c.fillText(line,x,y);});
+ return {source:textPlane,sw,sh,width,height,ax:(pad+tw*p.anchor[0]/100)/width,ay:(pad+th*p.anchor[1]/100)/height};
+}
+let projectedPlane;
+function paintCameraRow(ctx,w,h,row){
+ const {rig,pose,viewPoint,surfacePoint}=row.camera,center=viewPoint(pose,rig);
+ // Match the preview's center visibility rule, then clip partial polygons.
+ if(center.distance<rig.near||center.distance>rig.far)return;
+ const tex=cameraTexture(ctx,w,h,row),cw=ctx.canvas.width,ch=ctx.canvas.height,doc=ctx.canvas.ownerDocument||document;
+ const plane={...pose,width:tex.width,height:tex.height,ax:tex.ax,ay:tex.ay};
+ const point=(u,v)=>({...viewPoint(surfacePoint(plane,u,v),rig),u:u*tex.sw,v:v*tex.sh});
+ const corners=[point(0,0),point(1,0),point(1,1),point(0,1)];
+ const project=p=>projectCameraPoint(p,rig,w,h);
+ const fullyVisible=corners.every(p=>p.distance>=rig.near&&p.distance<=rig.far);
+ const flat=rig.projection==="orthographic"||corners.every(p=>Math.abs(p.distance-center.distance)<=Math.abs(center.distance)*1e-8);
+ if(fullyVisible&&flat){
+  const [a,b,,d]=corners,M=triangleTransform(a,b,d,project(a),project(b),project(d));if(!M)return;
+  ctx.scale(cw/w,ch/h);ctx.transform(...M);ctx.globalAlpha=Math.min(1,row.opacity/100);ctx.drawImage(tex.source,0,0,tex.sw,tex.sh);return;
+ }
+ projectedPlane??=doc.createElement("canvas");const layer=scratch(projectedPlane,cw,ch),steps=rig.projection==="perspective"?8:1;
+ layer.scale(cw/w,ch/h);
+ const grid=Array.from({length:steps+1},(_,y)=>Array.from({length:steps+1},(_,x)=>point(x/steps,y/steps)));
+ function drawTriangle(a,b,c){
+  const A=project(a),B=project(b),C=project(c),M=triangleTransform(a,b,c,A,B,C);
+  if(!M||![A.x,A.y,B.x,B.y,C.x,C.y].every(Number.isFinite))return;
+  layer.save();try{layer.beginPath();layer.moveTo(A.x,A.y);layer.lineTo(B.x,B.y);layer.lineTo(C.x,C.y);layer.closePath();layer.clip();layer.transform(...M);layer.drawImage(tex.source,0,0,tex.sw,tex.sh);}finally{layer.restore();}
+ }
+ function drawPoly(poly){
+  const v=clipDepth(clipDepth(poly,rig.near,true),rig.far,false);
+  for(let i=1;i<v.length-1;i++)drawTriangle(v[0],v[i],v[i+1]);
+ }
+ for(let y=0;y<steps;y++)for(let x=0;x<steps;x++){
+  const a=grid[y][x],b=grid[y][x+1],c=grid[y+1][x+1],d=grid[y+1][x];drawPoly([a,b,c,d]);
+ }
+ ctx.globalAlpha=Math.min(1,row.opacity/100);ctx.drawImage(projectedPlane,0,0);
+}
 function paintRow(ctx,w,h,row){
   ctx.save();try{
    if(row.fill){ctx.globalAlpha=Math.min(1,row.opacity/100);ctx.fillStyle=row.fill;ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);return;}
    if(row.surface){ctx.globalAlpha=Math.min(1,row.opacity/100);ctx.drawImage(row.surface,0,0,ctx.canvas.width,ctx.canvas.height);return;}
+   if(row.camera){paintCameraRow(ctx,w,h,row);return;}
    ctx.scale(ctx.canvas.width/w,ctx.canvas.height/h);ctx.translate(w/2+row.x,h/2+row.y);ctx.rotate(row.rotation*Math.PI/180);ctx.scale(row.scale/100,row.scale/100);ctx.globalAlpha=Math.min(1,row.opacity/100);
    if(row.source){
     const sw=row.source.videoWidth||row.source.naturalWidth,sh=row.source.videoHeight||row.source.naturalHeight;if(!sw||!sh)throw Error("素材の描画準備ができていません。");
@@ -103,6 +180,6 @@ function sync(entries,at,levels,onError){
   if(!e.playing){e.playing=true;try{e.pending=Promise.resolve(e.el.play()).catch(error=>onError(Error("素材再生失敗: "+(error.message||error))));}catch(error){onError(error);}}
  }
 }
-return Object.freeze({supported,size,solidRows,modulatePixels,paint,prepare,dispose,sync,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
+return Object.freeze({supported,size,solidRows,modulatePixels,projectCameraPoint,clipDepth,triangleTransform,paint,prepare,dispose,sync,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMobileExport;
