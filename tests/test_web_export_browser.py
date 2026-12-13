@@ -52,3 +52,39 @@ class WebExportBrowserTest(unittest.TestCase):
                 self.assertEqual((result["w"], result["h"]), (160, 90))
             finally:
                 browser.close()
+
+    def test_mobile_canvas_compositor_and_encoder(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                self.fail("Playwright required")
+            self.skipTest("optional Chromium integration test")
+        root = Path(__file__).resolve().parent.parent
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True)
+            try:
+                page = browser.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
+                for path in ("engine/tokie-web-export.js","engine/tokie-mobile-export.js"):
+                    page.add_script_tag(path=str(root/path))
+                result=page.evaluate("""async()=>{
+                    const canvas=document.createElement('canvas');canvas.width=160;canvas.height=90;document.body.append(canvas);
+                    const ctx=canvas.getContext('2d'),source=new Image();
+                    const src=document.createElement('canvas');src.width=160;src.height=90;
+                    const c=src.getContext('2d');c.fillStyle='#ff0000';c.fillRect(0,0,160,90);
+                    source.src=src.toDataURL();await source.decode();
+                    const draw=x=>TokieMobileExport.paint(ctx,160,90,[{source,x,y:0,scale:50,rotation:0,opacity:100}]);
+                    draw(0);const center=Array.from(ctx.getImageData(80,45,1,1).data),corner=Array.from(ctx.getImageData(0,0,1,1).data);
+                    const stream=canvas.captureStream(15);
+                    try{
+                      const blob=await TokieWebExport.record({stream,format:'webm',audio:false,quality:'fast',fps:15,width:160,height:90,preferGeneric:true,play:()=>new Promise(resolve=>{let i=0;const id=setInterval(()=>{draw(i*3);if(++i===10){clearInterval(id);resolve();}},70);})});
+                      const url=URL.createObjectURL(blob),video=document.createElement('video');
+                      try{video.src=url;await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(Error('decode timeout')),5000);video.onloadedmetadata=()=>{clearTimeout(timeout);resolve();};video.onerror=()=>{clearTimeout(timeout);reject(Error('decode failed'));};});return {center,corner,w:video.videoWidth,h:video.videoHeight,size:blob.size};}
+                      finally{video.removeAttribute('src');video.load();URL.revokeObjectURL(url);}
+                    }finally{for(const track of stream.getTracks())track.stop();}
+                }""")
+                self.assertEqual(result["center"],[255,0,0,255])
+                self.assertEqual(result["corner"],[0,0,0,255])
+                self.assertEqual((result["w"],result["h"]),(160,90))
+                self.assertGreater(result["size"],100)
+            finally:browser.close()
