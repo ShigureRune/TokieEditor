@@ -1,4 +1,5 @@
 const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+const lights=require("../engine/tokie-lights.js"),camera=require("../engine/tokie-camera.js"),compression=require("../engine/tokie-compression.js"),lookAt=require("../engine/tokie-look-at.js");
 const materials=require("../engine/tokie-materials.js"),html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
 
 function stringSet(name){
@@ -23,13 +24,13 @@ function planHarness({clips=[],ymDocument=null}={}){
  };
  const frame=value=>Math.round(value*60)/60;
  const plan=new Function(
-  "TokieMaterials","codeSetKeys","codePropKeys","codeMatchKeys","ymDocument","TokieCamera","frame","fps","maxTime","layerCount","clips","defaults","validateCodeNumber","validateCodeProps","resolveCodeTextStyle","codeMaterial","countSubtitleOverlaps","number","props","pruneSpecialAnimation","spatialField","minecraftParticleAllowed","validateWorkspaceAnimation","validateWorkspaceEffects","psdValidateSettings","EnvironmentParticles","mergeWorkspaceSettings","assets","audioItem","supportedSpatial","workspace3D","hasCodeTextAnimation","nativeObject","nativeString","minecraftFeatureEnabled","particleSettings","lightSettings","cameraItemSettings","effectCopy",
+  "TokieMaterials","codeSetKeys","codePropKeys","codeMatchKeys","ymDocument","TokieCamera","frame","fps","maxTime","layerCount","clips","defaults","validateCodeNumber","validateCodeProps","resolveCodeTextStyle","codeMaterial","countSubtitleOverlaps","number","props","pruneSpecialAnimation","spatialField","minecraftParticleAllowed","validateWorkspaceAnimation","validateWorkspaceEffects","psdValidateSettings","EnvironmentParticles","mergeWorkspaceSettings","assets","audioItem","supportedSpatial","workspace3D","hasCodeTextAnimation","nativeObject","nativeString","minecraftFeatureEnabled","particleSettings","lightSettings","cameraItemSettings","effectCopy","TokieLights","TokieCompression","TokieLookAt","hasProjectCamera","compressionSettings","lookAtSettings",
   "const parseSrt=()=>[{text:'SRT caption',start:0,length:1}];"+html.slice(start,end)+"return planCodeEdits;"
  )(
-  materials,stringSet("codeSetKeys"),stringSet("codePropKeys"),stringSet("codeMatchKeys"),ymDocument,{},frame,60,3600,4,clips,
+  materials,stringSet("codeSetKeys"),stringSet("codePropKeys"),stringSet("codeMatchKeys"),ymDocument,camera,frame,60,3600,4,clips,
   ()=>({fontSize:48,color:"#ffffff"}),validateCodeNumber,validateCodeProps,(_style,overrides)=>({...overrides}),codeMaterial,
   ()=>0,number,c=>c.props||{},()=>{},()=>false,()=>true,()=>{},()=>{},()=>{},{},()=>{},new Map(),()=>false,()=>false,()=>false,()=>false,
-  ()=>{},value=>String(value),()=>false,()=>({}),()=>({}),()=>({}),value=>value
+  (v,keys)=>{if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).some(k=>!keys.includes(k)))throw Error("invalid object");},value=>String(value),()=>false,()=>({}),c=>lights.create(c.light.lightType,c.light.props,c.light.keys),c=>camera.cameraItem(c.cameraItem),value=>JSON.parse(JSON.stringify(value)),lights,compression,lookAt,()=>false,c=>compression.normalize(c.compression),c=>lookAt.normalize(c.lookAt)
  );
  return plan;
 }
@@ -61,4 +62,24 @@ test("text material commands reject invalid targets and unsupported YMMP project
  const image={id:2,kind:"image",text:"",start:0,length:3,layer:1,props:{},workspaceAnimation:{},workspaceEffects:{}};
  assert.throws(()=>planHarness({clips:[image]})('[{"match":{"id":2},"set":{"material":{"preset":"gold"}}}]'),/テキストアイテム/);
  assert.throws(()=>planHarness({ymDocument:{}})('[{"add":[{"text":"Gold","start":0,"length":2,"layer":1,"material":{"preset":"gold"}}]}]'),/YMMP/);
+});
+
+test("JSON adds light, camera and compression with native normalization",()=>{
+ const plan=planHarness()(JSON.stringify([{addItems:[
+  {kind:"light",start:0,length:2,layer:1,light:{lightType:"fog",props:{intensity:40},keys:[{time:1,field:"intensity",value:70,ease:"linear"}]}},
+  {kind:"camera",start:0,length:2,layer:2,cameraItem:{projection:"perspective",fov:60},lookAt:{mode:"point",x:20}},
+  {kind:"compression",start:0,length:2,layer:3,compression:{rate:100}}
+ ]}]));
+ assert.equal(plan.additions[0].light.props.intensity,40);assert.equal(plan.additions[0].light.keys.length,1);
+ assert.equal(plan.additions[1].cameraItem.fov,60);assert.equal(plan.additions[1].lookAt.x,20);
+ assert.equal(plan.additions[2].compression.rate,100);
+ assert.throws(()=>planHarness({ymDocument:{}})(JSON.stringify([{addItems:[{kind:"light",start:0,length:2,layer:1}]}])),/独自/);
+ assert.throws(()=>planHarness()(JSON.stringify([{addItems:[{kind:"light",start:0,length:2,layer:1,light:{lightType:"fog",props:{intensity:9999}}}]}])),/範囲/);
+});
+test("JSON patches special items and supports combined match conditions",()=>{
+ const clip={id:4,kind:"light",name:"Fog",text:"Fog",start:2,length:3,layer:1,props:{},light:lights.create("fog",{intensity:20})};
+ const plan=planHarness({clips:[clip]})(JSON.stringify([{match:{kind:"light",ids:[4],nameEquals:"Fog",endRange:[5,5],overlapRange:[3,4]},set:{light:{props:{intensity:90}}}}]));
+ assert.equal(plan.plans[0][1].light.props.intensity,90);assert.equal(clip.light.props.intensity,20);
+ assert.throws(()=>planHarness({clips:[clip]})(JSON.stringify([{match:{id:4},set:{cameraItem:{fov:60}}}])));
+ assert.throws(()=>planHarness({clips:[clip]})(JSON.stringify([{match:{overlapRange:[5,6]},set:{name:"No"}}])),/条件/);
 });
