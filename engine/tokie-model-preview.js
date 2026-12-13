@@ -579,6 +579,10 @@ async function loadCaption3D(spec,geometryOptions,pbr){
 }
 function TokieMaterialsForPreview(raw){return raw;}
 // Borrow the already composited PSD/portrait canvas; its owner remains the editor.
+// A unit cuboid keeps the original UV-mapped front/back faces and uses
+// independent solid side material. XY dimensions are set by imagePlaneSize.
+function mediaSolidGeometry(T){return new T.BoxGeometry(1,1,1);}
+function mediaSolidMaterials(side,face){return [side,side,side,side,face,face];}
 function canvasPlaneReady(source,size,revision){
  return !!source&&source.tagName==="CANVAS"&&Array.isArray(size)&&size.length===2&&size.every(n=>Number.isFinite(n)&&n>0)&&
  [source.width,source.height].every(n=>Number.isInteger(n)&&n>0&&n<=4096)&&source.width*source.height<=4194304&&Number.isSafeInteger(revision)&&revision>0;
@@ -849,7 +853,7 @@ function timelineRenderer({host,onChange,onError}){
  const MAX_INACTIVE_CAPTIONS=3,MAX_INACTIVE_VERTICES=120000;
  const planeStyle="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";
  let renderer=null,scene=null,directKey=null,pending=0,revision=0,serial=0,frameSerial=0,pickRows=[],pickPasses=[],pickWidth=0,pickHeight=0;
- function remove(id,node){clearMeshShatter(node);nodes.delete(id);if(node.extraLights)root.TokieRendererLighting.clearLights(node.extraLights);node.pbrMaterial?.dispose();node.loaded?.dispose();node.canvas.width=node.canvas.height=1;node.canvas.remove();}
+ function remove(id,node){clearMeshShatter(node);nodes.delete(id);if(node.extraLights)root.TokieRendererLighting.clearLights(node.extraLights);node.pbrMaterial?.dispose();node.solidGeometry?.dispose();node.solidSide?.dispose();node.loaded?.dispose();node.canvas.width=node.canvas.height=1;node.canvas.remove();}
  function pruneInactive(keep){
   const inactive=[...nodes.values()].filter(n=>n.inactive&&!keep.has(n.id)).sort((a,b)=>a.inactiveAt-b.inactiveAt);
   let vertices=inactive.reduce((sum,n)=>sum+(n.loaded?.model?.geometry?.attributes?.position?.count||0),0);
@@ -882,7 +886,7 @@ function timelineRenderer({host,onChange,onError}){
    if(!loaded){n.unsupported=true;return;}
    const {T,model,min,max}=loaded;
    const pivot=new T.Group(),centered=new T.Group();
-   if(loaded.imageSize)n.imagePlane=centered;
+   if(loaded.imageSize){n.imagePlane=centered;if(row.solidMedia){n.solidGeometry=mediaSolidGeometry(T);n.solidSide=new T.MeshStandardMaterial({color:row.pbr.mediaSideColor,roughness:.7,metalness:0});n.baseMaterial=model.material;model.geometry=n.solidGeometry;model.material=mediaSolidMaterials(n.solidSide,n.baseMaterial);}}
    else if(!loaded.emitter&&!loaded.projectSized3D){const fit=modelFit(min,max,256);centered.scale.setScalar(fit.scale);centered.position.set(...fit.offset);}
    centered.add(model);pivot.add(centered);
    n.opaque=shareableModel(model,T);n.transmissive=hasTransmission(model);n.loaded=loaded;n.pivot=pivot;n.extraLights=new T.Group();n.geometryKey=row.geometryKey||null;n.pbrKey=row.pbr?JSON.stringify(row.pbr):null;loaded=null;
@@ -905,8 +909,8 @@ function timelineRenderer({host,onChange,onError}){
   pruneInactive(keep);
   for(const row of rows){
    let n=nodes.get(row.id);
-   if(n&&(n.file!==row.file||n.kind!==row.kind||n.url!==row.url||n.video!==row.video||n.videoSize!==row.videoSize||n.captionKey!==row.captionKey||n.source!==row.source||n.sourceKey!==row.sourceKey)){remove(row.id,n);n=null;}
-   if(!n){const canvas=document.createElement("canvas");canvas.className="tokieModelPlane";canvas.style.cssText=planeStyle;host.append(canvas);n={id:row.id,file:row.file,kind:row.kind,url:row.url,video:row.video,videoSize:row.videoSize,captionKey:row.captionKey,geometryKey:row.geometryKey||null,pbrKey:row.pbr?JSON.stringify(row.pbr):null,source:row.source,sourceKey:row.sourceKey,canvas,serial:++serial};nodes.set(row.id,n);}
+   if(n&&(n.file!==row.file||n.kind!==row.kind||n.url!==row.url||n.video!==row.video||n.videoSize!==row.videoSize||n.captionKey!==row.captionKey||n.source!==row.source||n.sourceKey!==row.sourceKey||n.solidMedia!==!!row.solidMedia)){remove(row.id,n);n=null;}
+   if(!n){const canvas=document.createElement("canvas");canvas.className="tokieModelPlane";canvas.style.cssText=planeStyle;host.append(canvas);n={id:row.id,file:row.file,kind:row.kind,url:row.url,video:row.video,videoSize:row.videoSize,captionKey:row.captionKey,geometryKey:row.geometryKey||null,pbrKey:row.pbr?JSON.stringify(row.pbr):null,source:row.source,sourceKey:row.sourceKey,solidMedia:!!row.solidMedia,canvas,serial:++serial};nodes.set(row.id,n);}
    n.inactive=false;
    n.canvas.style.zIndex=String(row.order);n.canvas.style.opacity=String(row.opacity);n.canvas.style.filter=row.glint||"";n.canvas.dataset.dofBlur=String(row.dofBlur||0);n.canvas.dataset.motionTrail=row.motionTrail?JSON.stringify(row.motionTrail):"";n.canvas.hidden=true;
    start(n,row);if(!n.loaded||n.error)continue;
@@ -947,14 +951,14 @@ function timelineRenderer({host,onChange,onError}){
      n.loaded.flare.material.opacity=Math.min(1,sourceOpacity*1.25)*flareStrength;
      n.loaded.beam.update(beam.range||0,beam.angle||1,e.color,beam.opacity||0);
     }
-    if(n.imagePlane){const [w,h]=n.loaded.projectSized?n.loaded.imageSize:imagePlaneSize(...n.loaded.imageSize,width,height);n.imagePlane.scale.set(w,h,1);}
+    if(n.imagePlane){const [w,h]=n.loaded.projectSized?n.loaded.imageSize:imagePlaneSize(...n.loaded.imageSize,width,height);n.imagePlane.scale.set(w,h,1);if(n.solidMedia)n.loaded.model.scale.z=row.pbr.mediaDepth;}
     if(n.imagePlane&&n.loaded.setExposure){
      const mesh=n.loaded.model;
      n.baseMaterial??=mesh.material;
      if(row.pbr){
       n.pbrMaterial??=root.TokieRendererLighting.planePBR(n.loaded.T,n.baseMaterial);
       root.TokieRendererLighting.updatePlanePBR(n.pbrMaterial,row.pbr,row.exposure||[],row.disableStudio);
-      mesh.material=n.pbrMaterial;
+      if(n.solidMedia){n.solidSide.color.set(row.pbr.mediaSideColor);n.solidSide.roughness=Math.max(.04,row.pbr.roughness/100);n.solidSide.metalness=row.pbr.metallic/100;mesh.material=mediaSolidMaterials(n.solidSide,n.pbrMaterial);}else mesh.material=n.pbrMaterial;
      }else{
       mesh.material=n.baseMaterial;
       n.loaded.setExposure(row.exposure||[],row.disableStudio);
@@ -1099,5 +1103,5 @@ function timelineRenderer({host,onChange,onError}){
  function captionBevelReport(id){const n=nodes.get(id);if(!n||n.inactive||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource,outlineIoU:data.outlineIoU,outlineAttempts:data.outlineAttempts?.length||0}))||null;}
  return {draw,clear,settle,captionBevelReport,pickWorldAt};
 }
-const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={mediaSolidGeometry,mediaSolidMaterials,validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);
