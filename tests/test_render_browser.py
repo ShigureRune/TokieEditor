@@ -48,4 +48,15 @@ class BrowserTests(unittest.TestCase):
             self.assertEqual(project[-1],[])
             self.assertEqual(doc["items"][0]["kind"],"particle")
 
+    def test_compression_audio_projection_preserves_source(self):
+        import copy
+        with tempfile.TemporaryDirectory() as t:
+            d=Path(t)
+            doc={"schema":"tokie-project/1","width":160,"height":90,"fps":10,"assets":[],"items":[{"id":1,"kind":"compression","start":0,"length":1,"layer":0,"props":{"visible":True},"animation":{},"effects":{},"compression":{"rate":10,"keys":[]}}]}
+            original=copy.deepcopy(doc)
+            self.assertEqual(b.audio_project(doc,d,d,10)[3],1)
+            self.assertEqual(doc,original)
+            with self.assertRaisesRegex(ValueError,"compression requires Chromium"):
+                b.load_project(doc,d)
+
 if __name__=="__main__":unittest.main()
