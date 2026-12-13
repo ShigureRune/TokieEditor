@@ -15,7 +15,7 @@ function accumulator(start,length){
   for(let i=a;i<b;i++){
    const t=timestamp+i/rate;if(t<=lastTime+.25/rate)continue;
    if(t-lastTime>2/rate){low=0;mid=0;}lastTime=t;
-   const n=clamp(Math.floor((t-start)/step),0,count-1);let r=bins.get(n);
+   const n=clamp(Math.floor((t-start)/step+1e-7),0,count-1);let r=bins.get(n);
    if(!r){r={sum:0,n:0,peak:0,lo:0,mi:0,hi:0,seconds:0};bins.set(n,r);}
    let v=0;for(const ch of channels){const x=ch[i];if(!Number.isFinite(x))throw Error("不正なPCM値");r.sum+=x*x;r.n++;r.peak=Math.max(r.peak,Math.abs(x));v+=x;}
    v/=channels.length;low+=alphaLow*(v-low);mid+=alphaMid*(v-mid);
