@@ -2,6 +2,10 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
+**v0.45.1 — Audio analysis and interchange (experimental)**
+
+音声トラックの逐次デコード、条件付きWeb Audio代替、未解析/無音/音声なし/失敗の区別、3段階の取得済みフレーム・候補・音響・保護情報をZIP出力。音声だけ再解析可能。iOS・長時間実素材・可変速は未検証。詳細は [分析連携仕様](docs/analysis-interchange.md)。
+
 **v0.45.0 — Frame-exact browser export (experimental)**
 
 Geometry Makerと同じ固定フレームクロック・Mediabunny/WebCodecs方式を追加。スマホでは対応端末で優先選択。1枚ずつ描画・動画素材のシーク完了・エンコーダー受入を待ち、指定FPSのタイムスタンプで保存。MP4(H.264/AAC)・WebM(VP9/VP8/Opus)、最大60FPS・120秒・長辺1280px・128MiB出力（音声デコード別途上限）。音声はOfflineAudioContextで合成し、音量・パン・フェード・動画の最上位判定を評価。Mediabunny 1.65.2の固定CDNバンドルを初回に取得（素材は外部送信しない）。既存V6描画共用、2D Canvas描画とプレビューDOMの差・従来の素材制約は残る。旧実時間録画・PC方式も維持。iOS実機未検証。
