@@ -30,4 +30,22 @@ class EffectsTests(unittest.TestCase):
         self.assertEqual(out.getpixel((cx+10,cy)),(255,0,0,255))
         self.assertEqual(out.getpixel((0,0))[3],0)
 
+    def test_visual_chain_uses_prior_stage_pixels(self):
+        try:from PIL import Image
+        except ImportError:self.skipTest("Pillow required")
+        image=Image.new("RGBA",(10,10),(0,0,0,0))
+        image.putpixel((5,5),(255,255,255,255))
+        outline={"type":"outline","value":{"width":4,"color":"#ff0000"}}
+        color={"type":"color","value":{"brightness":100,"contrast":100,"saturation":100,"hue":0,"grayscale":100}}
+        stages=[outline,color]
+        e=f.validate({"visualChain":stages},"image")
+        left=f.visual_filter(image,e,1)
+        right=f.visual_filter(image,{"visualChain":stages[::-1]},1)
+        point=(left.width//2+2,left.height//2)
+        self.assertEqual(right.getpixel(point),(255,0,0,255))
+        r,g,b,a=left.getpixel(point)
+        self.assertEqual((r,g,b,a),(r,r,r,255))
+        with self.assertRaises(ValueError):
+            f.validate({"visualChain":[{"type":"visualChain","value":[]}]},"image")
+
 if __name__=="__main__":unittest.main()

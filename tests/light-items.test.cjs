@@ -104,13 +104,15 @@ test("spotlight starburst appears only inside its camera-facing cone",()=>{
 });
 test("renderer connected to preview and browser export",()=>{
  const fs=require("node:fs"),path=require("node:path"),h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+ const lighting=fs.readFileSync(path.join(__dirname,"../engine/renderer/lighting.js"),"utf8");
  assert.ok(h.includes("TokieLightRender.affectsRow(v,c.id,c.layer)"));
  assert.ok(h.includes("const spatial=initialOrthographic&&!ymDocument,disableStudio=suppressNeutralLight(c),material=materialRenderSettings(c);"));
  assert.ok(h.includes("c.material?.receiveLight===false?[]:objectLightRows.filter"));
  assert.ok(h.includes("if(p.emitterVisible&&p.emitterStrength>0){"));
  assert.ok(h.includes('if(row.item.lightType!=="spot"||spotFacingCamera)drawEmitterStarburst'));
  assert.ok(h.includes('if(row.item.lightType==="spot"&&range>0&&fog>0)'));
- assert.ok(require("node:fs").readFileSync(require("node:path").join(__dirname,"../engine/renderer/lighting.js"),"utf8").includes("alpha=weight*Math.pow(1-t,1.7)"));
+ assert.ok(lighting.includes('geometry.setAttribute("beamDensity"'));
+ assert.ok(lighting.includes("float shafts="));assert.ok(lighting.includes("smoothstep(0.76,1.0,radial)"));
  assert.ok(h.includes("drawLights(active);"));assert.ok(!h.includes("lightPreviewPlane"));
  assert.ok(fs.readFileSync(path.join(__dirname,"../scripts/render_browser.py"),"utf8").includes('c.pop("light",None)'));
 });

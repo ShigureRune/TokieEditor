@@ -8,8 +8,9 @@ const fields={
  glow:[["radius","発光半径 px",0,50,1,12],["color","色",null,null,null,"#a6e9ff"]],
  outline:[["width","縁取り幅 px",0,20,1,2],["color","色",null,null,null,"#000000"]]
 };
-const names={blur:"ぼかし",color:"色調補正",shadow:"影",glow:"発光",outline:"簡易縁取り"};
-function defaults(key){if(!Object.hasOwn(fields,key))throw Error("未対応フィルター");const o=Object.fromEntries(fields[key].map(([k,l,min,max,step,v])=>[k,v]));return key==="blur"?o.value:o;}
+const names={blur:"ぼかし",color:"色調補正",shadow:"影",glow:"発光",outline:"簡易縁取り",meshShatter:"立体破砕"};
+const shatterDefaults=Object.freeze({count:64,duration:2,spread:470,gravity:300,spin:240,hold:15,seed:1}),shatterLimits={count:[8,125],duration:[.1,30],spread:[0,4000],gravity:[-2000,2000],spin:[0,1440],hold:[0,90],seed:[0,4294967295]};
+function defaults(key){if(key==="meshShatter")return {...shatterDefaults};if(!Object.hasOwn(fields,key))throw Error("未対応フィルター");const o=Object.fromEntries(fields[key].map(([k,l,min,max,step,v])=>[k,v]));return key==="blur"?o.value:o;}
 function validate(key,value){
  if(!Object.hasOwn(fields,key))throw Error("未対応フィルター");
  if(value===null)return;
@@ -17,6 +18,19 @@ function validate(key,value){
  if(!obj||typeof obj!=="object"||Array.isArray(obj)||Object.keys(obj).length!==fields[key].length)throw Error(names[key]+" の設定が不正です。");
  for(const [k,l,min,max] of fields[key]){
   const v=obj[k];if(!Object.hasOwn(obj,k)||(min===null?typeof v!=="string"||!/^#[0-9a-f]{6}$/i.test(v):typeof v!=="number"||!Number.isFinite(v)||v<min||v>max))throw Error(names[key]+" / "+l+" の値が不正です。");
+ }
+}
+function validateChain(stages){
+ if(!Array.isArray(stages))throw Error("フィルターの順序は配列で指定してください。");
+ let shatterSeen=false;
+ for(let index=0;index<stages.length;index++){
+  const stage=stages[index];
+  if(!stage||typeof stage!=="object"||Object.keys(stage).length!==2||stage.value==null)throw Error("フィルター段の設定が不正です。");
+  if(stage.type==="meshShatter"){
+   if(index!==0||shatterSeen||!stage.value||typeof stage.value!=="object"||Array.isArray(stage.value)||Object.keys(stage.value).some(k=>!Object.hasOwn(shatterLimits,k)))throw Error("立体破砕は3Dフィルター連鎖の先頭に1つだけ指定できます。");
+   for(const [k,v] of Object.entries(stage.value)){const [lo,hi]=shatterLimits[k];if(typeof v!=="number"||!Number.isFinite(v)||v<lo||v>hi||["count","seed"].includes(k)&&!Number.isInteger(v))throw Error("立体破砕の設定が不正です: "+k);}
+   shatterSeen=true;
+  }else validate(stage.type,stage.value);
  }
 }
 function css(effects,width){
@@ -29,9 +43,17 @@ function css(effects,width){
  if(e.outline?.width){const o=e.outline,d=px(o.width/2),n=px(-o.width/2);for(const [x,y] of [[d,"0px"],[n,"0px"],["0px",d],["0px",n]])f.push("drop-shadow("+x+" "+y+" 0px "+o.color+")");}
  if(e.glow?.radius){const g=e.glow;f.push("drop-shadow(0px 0px "+px(g.radius)+" "+g.color+")");}
  if(e.shadow){const s=e.shadow;f.push("drop-shadow("+px(s.x)+" "+px(s.y)+" "+px(s.radius)+" "+s.color+")");}
+ if(e.visualChain){
+  validateChain(e.visualChain);
+  for(const {type,value} of e.visualChain){
+   if(type==="meshShatter")continue;
+   const stage=css({[type]:value},width);
+   if(stage!=="none")f.push(stage);
+  }
+ }
  return f.join(" ")||"none";
 }
 for(const rows of Object.values(fields)){for(const row of rows)Object.freeze(row);Object.freeze(rows);}
-return Object.freeze({fields:Object.freeze(fields),names:Object.freeze(names),defaults,validate,css});
+return Object.freeze({fields:Object.freeze(fields),names:Object.freeze(names),defaults,validate,validateChain,css});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieVisualFilters;

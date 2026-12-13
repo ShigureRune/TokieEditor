@@ -22,4 +22,30 @@ test("visual filters integrate with saved effects and existing undo",()=>{
  assert.ok(html.includes('set:{effects:{[key]:v}}'));
  assert.ok(html.includes('TokieVisualFilters.validate(k,v)'));
  assert.ok(html.includes('refreshVisualFilters(c);'));
+ assert.ok(html.includes('function visualChainTarget(c){return visualFilterTarget(c)&&!ymDocument;}'));
+ assert.ok(html.includes('function visualFilterTarget(c){return !!c&&["image","video","psd","text","model"].includes(c.kind)&&c.ymType!=="VoiceItem";}'));
+ assert.ok(html.includes('function chainMeshShatter(c){'));
+ assert.ok(html.includes('if(stages.some(stage=>stage.type==="meshShatter"))effects.meshShatter=null;'));
+ assert.ok(html.includes('"meshShatter","blink","visualChain"'));
+ assert.ok(html.includes('glint:TokieVisualFilters.css(c.workspaceEffects,projectWidth)'));
+});
+
+test("ordered stages consume the previous result and allow repeated outlines",()=>{
+ const outline={type:"outline",value:{width:4,color:"#ffffff"}};
+ const color={type:"color",value:api.defaults("color")};
+ const css=api.css({visualChain:[outline,color,outline]},1000);
+ const stages=css.split("brightness");
+ assert.equal(stages.length,2);
+ assert.equal((stages[0].match(/drop-shadow/g)||[]).length,4);
+ assert.equal((stages[1].match(/drop-shadow/g)||[]).length,4);
+ assert.throws(()=>api.validateChain([{type:"visualChain",value:[]}]));
+});
+
+test("3D shatter is a single fixed first stage and downstream filters stay ordered",()=>{
+ const stages=[{type:"meshShatter",value:api.defaults("meshShatter")},{type:"glow",value:{radius:8,color:"#ff8800"}},{type:"color",value:{...api.defaults("color"),grayscale:100}}];
+ assert.doesNotThrow(()=>api.validateChain(stages));
+ assert.equal((api.css({visualChain:stages},1000).match(/drop-shadow/g)||[]).length,1);
+ assert.throws(()=>api.validateChain([stages[1],stages[0]]),/先頭/);
+ assert.throws(()=>api.validateChain([stages[0],stages[0]]),/先頭/);
+ assert.throws(()=>api.validateChain([{type:"meshShatter",value:{...api.defaults("meshShatter"),count:126}}]));
 });

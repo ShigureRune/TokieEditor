@@ -13,6 +13,46 @@ sys.path.insert(0,str(Path(__file__).resolve().parent.parent/"scripts"))
 import render_browser as browser
 
 class LightBrowserTests(unittest.TestCase):
+    def test_spotlight_beam_has_depth_falloff_and_angular_shafts(self):
+        if not find_spec("playwright"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":self.fail("Playwright is required for spotlight shader integration")
+            self.skipTest("optional Chromium spotlight shader integration test")
+        from playwright.sync_api import sync_playwright
+        prefix="http://tokie.test/TokieEditor/"
+        def route_static(route):
+            if not route.request.url.startswith(prefix):route.abort();return
+            path=browser.local_static(route.request.url[len(prefix):].split("?",1)[0])
+            if path is None:route.abort();return
+            route.fulfill(path=str(path))
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path);executable=shutil.which("chromium") if not bundled.is_file() else None
+            try:instance=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            except Exception as error:
+                if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":raise
+                self.skipTest(str(error))
+            try:
+                page=instance.new_page(viewport={"width":640,"height":480},service_workers="block")
+                page.route("**/*",route_static);page.goto(prefix,wait_until="load")
+                result=page.evaluate("""async()=>{
+                    const T=await import('three'),source=TokieRendererLighting.emitter(T),beam=source.beam;
+                    beam.update(80,36,'#ffffff',1);source.model.position.y=40;
+                    for(const object of source.model.children)object.visible=object===beam.mesh;
+                    const scene=new T.Scene();scene.add(source.model);
+                    const camera=new T.OrthographicCamera(-80,80,45,-45,.1,500);camera.position.z=200;camera.updateMatrixWorld();
+                    const renderer=new T.WebGLRenderer({alpha:true,antialias:false,preserveDrawingBuffer:true});renderer.setSize(160,90,false);renderer.setClearColor(0,0);renderer.render(scene,camera);
+                    const pixels=new Uint8Array(160*90*4),gl=renderer.getContext();gl.readPixels(0,0,160,90,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+                    const row=[];for(let x=60;x<101;x++){const i=(45*160+x)*4;row.push(Math.max(pixels[i],pixels[i+1],pixels[i+2]));}
+                    const active=row.filter(v=>v>3),mean=active.reduce((a,b)=>a+b,0)/Math.max(1,active.length),variance=active.reduce((a,b)=>a+(b-mean)**2,0)/Math.max(1,active.length);
+                    const values=Array.from(pixels).filter((_,i)=>i%4===0&&pixels[i]>2);
+                    const result={active:active.length,variance,mean,pixelCount:values.length,shader:beam.mesh.material.fragmentShader.includes('float shafts')};
+                    source.dispose();renderer.dispose();renderer.forceContextLoss();return result;
+                }""")
+                self.assertGreater(result["pixelCount"],50,result)
+                self.assertGreater(result["active"],8,result)
+                self.assertGreater(result["variance"],50,result)
+                self.assertTrue(result["shader"],result)
+            finally:instance.close()
+
     def test_scoped_shadow_projection_across_render_passes(self):
         if not find_spec("playwright"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":

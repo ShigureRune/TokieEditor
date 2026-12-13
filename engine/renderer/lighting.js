@@ -52,15 +52,15 @@
   // Approximate light scattering with softly weighted nested cone shells.
   // No beam is drawn in clear air; no solid cylinder or opaque end cap.
   function spotBeam(THREE) {
-    const segments=40,rings=20,shells=9,positions=[],colors=[],indices=[];
+    const segments=48,rings=24,shells=9,positions=[],density=[],indices=[];
     for(let shell=0;shell<shells;shell++){
       const radiusScale=(shell+1)/shells,weight=Math.pow(1-radiusScale,1.6)*.22,base=positions.length/3;
       for(let ring=0;ring<=rings;ring++){
-        const t=ring/rings,alpha=weight*Math.pow(1-t,1.7)*Math.min(1,t*16);
+        const t=ring/rings,amount=weight*Math.pow(1-t,1.2)*Math.min(1,t*16);
         for(let segment=0;segment<=segments;segment++){
           const angle=2*Math.PI*segment/segments;
           positions.push(radiusScale*t*Math.cos(angle),-t,radiusScale*t*Math.sin(angle));
-          colors.push(1,1,1,alpha);
+          density.push(amount);
         }
       }
       for(let ring=0;ring<rings;ring++)for(let segment=0;segment<segments;segment++){
@@ -69,13 +69,42 @@
     }
     const geometry=new THREE.BufferGeometry();
     geometry.setAttribute("position",new THREE.Float32BufferAttribute(positions,3));
-    geometry.setAttribute("color",new THREE.Float32BufferAttribute(colors,4));
+    geometry.setAttribute("beamDensity",new THREE.Float32BufferAttribute(density,1));
     geometry.setIndex(indices);
-    const material=new THREE.MeshBasicMaterial({color:0xffffff,vertexColors:true,transparent:true,depthTest:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,toneMapped:false});
+    const material=new THREE.ShaderMaterial({
+      uniforms:{beamColor:{value:new THREE.Color(0xffffff)},beamStrength:{value:0}},
+      vertexShader:`attribute float beamDensity;
+        varying vec3 beamLocalPosition;
+        varying float beamDensityValue;
+        void main(){
+          beamLocalPosition=position;
+          beamDensityValue=beamDensity;
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);
+        }`,
+      fragmentShader:`uniform vec3 beamColor;
+        uniform float beamStrength;
+        varying vec3 beamLocalPosition;
+        varying float beamDensityValue;
+        void main(){
+          float depth=clamp(-beamLocalPosition.y,0.0,1.0);
+          float radial=length(beamLocalPosition.xz)/max(depth,0.001);
+          float angle=atan(beamLocalPosition.z,beamLocalPosition.x);
+          float wave=0.5+0.5*sin(angle*18.0+depth*1.8+sin(angle*3.0-depth*4.0)*0.18);
+          float shafts=0.46+0.54*pow(max(wave,0.0),14.0);
+          float centerScatter=0.22+0.78*exp(-radial*radial*2.7);
+          float softEdge=1.0-smoothstep(0.76,1.0,radial);
+          float axialFade=pow(max(0.0,1.0-depth),0.75)*smoothstep(0.0,0.055,depth);
+          float alpha=clamp(beamDensityValue*shafts*centerScatter*softEdge*axialFade*beamStrength*4.2,0.0,0.22);
+          gl_FragColor=vec4(beamColor,alpha);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+      transparent:true,depthTest:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,toneMapped:false
+    });
     const mesh=new THREE.Mesh(geometry,material);mesh.frustumCulled=false;mesh.visible=false;
     return {mesh,update(range,angle,color,strength){
       const radius=range*Math.tan(THREE.MathUtils.degToRad(angle/2));
-      mesh.scale.set(radius,range,radius);mesh.visible=range>0&&strength>0;material.color.set(color);material.opacity=Math.min(1,strength);
+      mesh.scale.set(radius,range,radius);mesh.visible=range>0&&strength>0;material.uniforms.beamColor.value.set(color);material.uniforms.beamStrength.value=Math.max(0,strength);
     },dispose(){geometry.dispose();material.dispose();}};
   }
 
