@@ -25,7 +25,7 @@ const TokieLookAt=(function createLookAt(){
  function unit(origin,p){if(!p)return null;const d=[p.x-origin.x,p.y-origin.y,p.z-origin.z],n=Math.hypot(...d);return n>0&&Number.isFinite(n)?d.map(v=>v/n):null;}
  function blend(a,b,t){if(t===1)return b;if(t===0)return a;return a+((((b-a)%360)+540)%360-180)*t;}
  function camera(p,target,strength=100){
-  const d=unit(p,target);if(!d||strength===0)return p;const a=p.rotationZ*rad, x=d[0]*Math.cos(a)+d[1]*Math.sin(a),y=-d[0]*Math.sin(a)+d[1]*Math.cos(a),z=d[2],pitch=Math.asin(clamp(y))*deg,yaw=Math.hypot(x,z)<1e-12?p.rotationY:Math.atan2(-x,-z)*deg,t=strength/100;
+  const d=unit(p,target);if(!d||strength===0)return p;const a=(p.rotationZ%360)*rad, x=d[0]*Math.cos(a)+d[1]*Math.sin(a),y=-d[0]*Math.sin(a)+d[1]*Math.cos(a),z=d[2],pitch=Math.asin(clamp(y))*deg,yaw=Math.hypot(x,z)<1e-12?p.rotationY:Math.atan2(-x,-z)*deg,t=strength/100;
   return {...p,rotationX:blend(p.rotationX,pitch,t),rotationY:blend(p.rotationY,yaw,t)};
  }
 

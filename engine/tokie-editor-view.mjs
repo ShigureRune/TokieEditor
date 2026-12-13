@@ -33,7 +33,7 @@ export function mount(host,{onClose,onSelect,onTransform}){
  attachCamera();
  function resize(){if(disposed)return;const w=stage.clientWidth,h=stage.clientHeight;if(w<1||h<1)return;renderer.setSize(w,h,false);if(camera.isPerspectiveCamera)camera.aspect=w/h;else{const half=(camera.top-camera.bottom)/2;camera.left=-half*w/h;camera.right=half*w/h;}camera.updateProjectionMatrix();render();}
  const observer=new ResizeObserver(resize);observer.observe(stage);
- function poseOf(n,p){n.root.position.set(p.x,p.y,p.z);n.root.rotation.set(p.rx*rad,p.ry*rad,p.rz*rad,'ZYX');n.root.scale.setScalar(p.scale);n.root.updateMatrixWorld(true);}
+ function poseOf(n,p){n.root.position.set(p.x,p.y,p.z);n.root.rotation.set((p.rx%360)*rad,(p.ry%360)*rad,(p.rz%360)*rad,'ZYX');n.root.scale.setScalar(p.scale);n.root.updateMatrixWorld(true);}
  function disposeOwned(obj){obj?.traverse(o=>{o.geometry?.dispose();for(const m of Array.isArray(o.material)?o.material:[o.material])m?.dispose();});}
  function remove(id){const n=objects.get(id);if(!n)return;objects.delete(id);scene.remove(n.root,n.box);n.box.geometry.dispose();n.box.material.dispose();if(n.loaded)n.loaded.dispose();else disposeOwned(n.visual);}
  function proxy(row){
