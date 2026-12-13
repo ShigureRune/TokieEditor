@@ -24,8 +24,8 @@ class LookAtBrowserTests(unittest.TestCase):
         a=item(2,"image",0,{"x":40,"scale":40});a["asset"]=1
         c=item(3,"compression",1,{},compression={"rate":2,"keys":[]})
         camera=item(4,"camera",2,{},cameraItem={"projection":"orthographic","x":0,"y":0,"z":500,"rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"near":1,"far":10000})
-        look=item(5,"lookat",3,{},lookAt={"mode":"item","targetId":2,"x":0,"y":0,"z":0,"strength":100,"keys":[]});look["start"]=1;look["length"]=1
-        doc={"schema":"tokie-project/1","name":"Look-at regression","width":160,"height":90,"fps":10,"layerCount":4,"position":0,"assets":[{"id":1,"kind":"image","name":"red.png","duration":3}],"items":[a,c,camera,look]}
+        camera["lookAt"]={"mode":"item","targetId":2,"x":0,"y":0,"z":0,"strength":100,"keys":[{"time":0,"x":0,"y":0,"z":0,"strength":0,"ease":"hold"},{"time":1,"x":0,"y":0,"z":0,"strength":100,"ease":"hold"},{"time":2,"x":0,"y":0,"z":0,"strength":0,"ease":"hold"}]}
+        doc={"schema":"tokie-project/1","name":"Look-at regression","width":160,"height":90,"fps":10,"layerCount":3,"position":0,"assets":[{"id":1,"kind":"image","name":"red.png","duration":3}],"items":[a,c,camera]}
         def route_static(route):
             url=route.request.url
             if not url.startswith(browser.ORIGIN+"/"):route.abort();return

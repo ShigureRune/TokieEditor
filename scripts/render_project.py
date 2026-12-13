@@ -55,7 +55,6 @@ def decode_planar_project(doc):
     return d
 
 def load_project(doc, root, width=None, height=None, fps=None):
-    if any(c.get("kind")=="lookat" for c in doc.get("items",[])):raise ValueError("look-at requires Chromium browser renderer")
     if any(c.get("kind")=="compression" for c in doc.get("items",[])):raise ValueError("compression requires Chromium browser renderer")
     if any(c.get("kind")=="model" for c in doc.get("items",[])):raise ValueError("GLB rendering is not implemented")
     doc=decode_planar_project(doc)
