@@ -1,0 +1,11 @@
+const test=require('node:test'),assert=require('node:assert/strict');
+const api=require('../engine/tokie-compression.js');
+const c=(layer,rate,extra={})=>({kind:"compression",layer,start:0,length:10,compression:{rate},...extra});
+test("strict layers and stacking",()=>assert.ok((()=>{const f=api.compile([c(2,10),c(5,100),c(5,2)],1);return f.factorFor(5)===1&&f.factorFor(4)===200&&f.factorFor(2)===200&&f.factorFor(0)===2000;})()));
+test("inactive and hidden",()=>assert.ok((()=>api.compile([c(2,10),c(3,50,{start:2}),c(4,2,{props:{visible:false}}),c(5,5)],1,l=>l===5).factorFor(0)===10)()));
+test("non-destructive and inverse",()=>assert.ok((()=>{const p=Object.freeze({x:100,y:-50,z:1000,scale:100,rx:45});const q=api.pose(p,10),r=api.inversePose(q,10);return q.x===10&&q.y===-5&&q.z===100&&q.scale===10&&q.rx===45&&r.x===100&&p.x===100;})()));
+test("exponential",()=>assert.ok((()=>Math.abs(api.sample({rate:1,keys:[{time:0,rate:1,ease:"exponential"},{time:10,rate:100,ease:"linear"}]},5)-10)<1e-10)()));
+test("light units",()=>assert.ok((()=>{const p=api.light({x:100,range:800,emitterSize:50,angle:45,intensity:100,haloSize:65},10);return p.x===10&&p.range===80&&p.emitterSize===5&&p.angle===45&&p.intensity===100&&p.haloSize===65;})()));
+test("camera units",()=>assert.ok((()=>{const p=api.camera({projection:"orthographic",x:100,near:1,far:10000,zoom:100,fov:60},10);return p.x===10&&p.near===.1&&p.far===1000&&p.zoom===1000&&p.fov===60;})()));
+test("cosmic scaling",()=>assert.ok((()=>Math.abs(api.compile(Array.from({length:26},(_,i)=>c(i+1,10)),1).factorFor(0)/1e26-1)<1e-12)()));
+test("invalid values and overflow",()=>assert.ok((()=>{let n=0;for(const fn of [()=>api.normalize({rate:0}),()=>api.normalize({rate:Infinity}),()=>api.compile(Array.from({length:11},(_,i)=>c(i+1,1e30)),1)])try{fn()}catch{n++}return n===3;})()));

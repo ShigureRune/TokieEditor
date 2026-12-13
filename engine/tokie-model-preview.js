@@ -121,7 +121,7 @@ function setup({dialog,open,close,file,host,status,capture,onCapture,canOpen}){
 // transparent surfaces for the existing timeline composition, not shared depth.
 function timelinePose(p,width,height,rig={projection:"orthographic",x:0,y:0,z:2000,rotationX:0,rotationY:0,rotationZ:0,zoom:100,fov:45}){
  if(!p||![p.x,p.y,p.z,p.rx,p.ry,p.rz,p.scale,width,height].every(Number.isFinite)||p.scale<=0||width<=0||height<=0)throw Error("モデル変形が不正です。");
- if(!rig||!["orthographic","perspective"].includes(rig.projection)||![rig.x,rig.y,rig.z,rig.rotationX,rig.rotationY,rig.rotationZ,rig.zoom,rig.fov].every(Number.isFinite)||rig.zoom<10||rig.zoom>400||rig.fov<15||rig.fov>90)throw Error("モデルカメラ設定が不正です。");
+ if(!rig||!["orthographic","perspective"].includes(rig.projection)||![rig.x,rig.y,rig.z,rig.rotationX,rig.rotationY,rig.rotationZ,rig.zoom,rig.fov].every(Number.isFinite)||((rig.zoom<10||rig.zoom>400)&&!(typeof TokieCamera!=="undefined"&&TokieCamera.isCompressedRenderItem(rig)))||rig.fov<15||rig.fov>90)throw Error("モデルカメラ設定が不正です。");
  const {near=1,far=10000}=rig;
  if(![near,far].every(Number.isFinite)||near<=0||far<=near)throw Error("カメラの描画範囲が不正です。");
  const rad=Math.PI/180,ratio=Math.min(1,1280/Math.max(width,height));

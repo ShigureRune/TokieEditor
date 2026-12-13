@@ -151,7 +151,9 @@ function scopedCameraCandidates(items,targetLayer,time,isHidden=()=>false){
 }
 const itemLimits=Object.freeze({x:[-10000,10000],y:[-10000,10000],z:[-10000,10000],rotationX:[-360,360],rotationY:[-360,360],rotationZ:[-360,360],zoom:[10,400],fov:[15,90],near:[0.01,100000],far:[0.02,100000]});
 function defaultItem(){return {projection:"orthographic",x:0,y:0,z:2000,rotationX:0,rotationY:0,rotationZ:0,zoom:100,fov:45,near:1,far:10000};}
+const compressedRenderItems=new WeakSet();
 function itemPose(v){
+ if(v&&compressedRenderItems.has(v))return v;
  if(!v||typeof v!=="object"||Array.isArray(v)||!["orthographic","perspective"].includes(v.projection)||Object.keys(v).some(k=>k!=="projection"&&!Object.hasOwn(itemLimits,k)))throw Error("カメラアイテム設定が不正です。");
  const result={projection:v.projection};
  const defaults={near:1,far:10000};
@@ -162,6 +164,14 @@ function itemPose(v){
  if(result.near>=result.far)throw Error("Near は Far より小さくしてください。");
  return result;
 }
+function compressedRenderItem(raw,factor){
+ const p=itemPose(raw);
+ if(!Number.isFinite(factor)||factor<1)throw Error("圧縮率不正");
+ const next={...p,x:p.x/factor,y:p.y/factor,z:p.z/factor,near:p.near/factor,far:p.far/factor,zoom:p.projection==="orthographic"?p.zoom*factor:p.zoom};
+ if(!Object.values(next).slice(1).every(Number.isFinite)||next.near<=0||next.far<=next.near||next.zoom<=0)throw Error("圧縮カメラの描画範囲が不正です。");
+ Object.freeze(next);compressedRenderItems.add(next);return next;
+}
+function isCompressedRenderItem(v){return !!v&&compressedRenderItems.has(v);}
 function cameraItem(v){
  if(!v||!Object.hasOwn(v,"keys"))return itemPose(v);
  const {keys,...pose}=v;
@@ -272,6 +282,6 @@ function decodePlanarProject(doc){
  const {planarCoordinates,...rest}=doc;
  return reflectPlanarProject(rest);
 }
-return Object.freeze({encodePlanarProject,decodePlanarProject,worldEditCommand,inspectorValue,legacyPoseToWorld:reflectPose,worldPoseToLegacy:reflectPose,worldItemViewPoint,worldItemTransform,itemLimits,defaultItem,cameraItem,sampleItem,itemFor,itemViewPoint,itemTransform,fixedCamera,fixedProjectPoint,legacyToWorld:reflectY,worldToLegacy:reflectY,legacyRotationToWorld:reflectYRotation,worldRotationToLegacy:reflectYRotation,scopedCameraCandidates,effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
+return Object.freeze({encodePlanarProject,decodePlanarProject,worldEditCommand,inspectorValue,legacyPoseToWorld:reflectPose,worldPoseToLegacy:reflectPose,worldItemViewPoint,worldItemTransform,compressedRenderItem,isCompressedRenderItem,itemLimits,defaultItem,cameraItem,sampleItem,itemFor,itemViewPoint,itemTransform,fixedCamera,fixedProjectPoint,legacyToWorld:reflectY,worldToLegacy:reflectY,legacyRotationToWorld:reflectYRotation,worldRotationToLegacy:reflectYRotation,scopedCameraCandidates,effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieCamera;
