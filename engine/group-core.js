@@ -8,7 +8,7 @@ function normalize(g){
  if(!g||typeof g!=="object"||Array.isArray(g)||typeof g.id!=="string"||!/^g_[A-Za-z0-9_-]{1,80}$/.test(g.id)||Object.keys(g).some(k=>!["id",...Object.keys(defaults)].includes(k)))throw Error("グループ形式が不正");
  const n={...defaults,...g};
  if(typeof n.name!=="string"||!n.name.trim()||n.name.length>100||typeof n.color!=="string"||!/^#[0-9a-f]{6}$/i.test(n.color)||typeof n.locked!=="boolean"||typeof n.collapsed!=="boolean")throw Error("グループ設定が不正");
- for(const [k,a,b] of [["x",-3840,3840],["y",-2160,2160],["scale",1,1000],["rotation",-360,360],["opacity",0,100],["volume",0,100]])if(!Number.isFinite(n[k])||n[k]<a||n[k]>b)throw Error("グループ設定範囲外: "+k);
+ for(const [k,a,b] of [["x",-1000000000000,1000000000000],["y",-1000000000000,1000000000000],["scale",1,1000],["rotation",-1000000000000,1000000000000],["opacity",0,100],["volume",0,100]])if(!Number.isFinite(n[k])||n[k]<a||n[k]>b)throw Error("グループ設定範囲外: "+k);
  return n;
 }
 function validatePath(v){
@@ -37,7 +37,7 @@ function wrap(items,g,depth=0){
 function transform(c,base){
  let v={...base};
  for(const g of [...path(c)].reverse()){
-  const a=g.rotation*Math.PI/180,s=g.scale/100,x=v.x*s,y=v.y*s;
+  const a=(g.rotation%360)*Math.PI/180,s=g.scale/100,x=v.x*s,y=v.y*s;
   v.x=x*Math.cos(a)-y*Math.sin(a)+g.x;v.y=x*Math.sin(a)+y*Math.cos(a)+g.y;
   v.scale*=s;v.rotation+=g.rotation;v.opacity*=g.opacity/100;
  }

@@ -24,6 +24,11 @@ class MotionTests(unittest.TestCase):
         self.assertAlmostEqual(m.bezier(.5,[.42,0,.58,1]),.5,places=12)
         for u in (.125,.25,.5,.75,.875):
             self.assertAlmostEqual(m.bezier(u**3,[0,0,0,1]),3*u*u-2*u**3,places=12)
+    def test_large_transform_tracks(self):
+        self.assertEqual(list(m.samples({"values":[0,1440]},"rotation")),[(0,1,0,1440,False)])
+        self.assertEqual(list(m.samples({"values":[-100000,100000]},"x")),[(0,1,-100000,100000,False)])
+        with self.assertRaises(ValueError):m.intervals({"values":[0,float("inf")]},"rotation")
+
     def test_step_hold(self):
         self.assertEqual(list(m.samples({"values":[0,100],"easing":"hold"},"volume")),[(0,1,0,0,False)])
         self.assertEqual(list(m.samples({"values":[0,100],"easing":"step"},"volume")),[(0,1,0,100,True)])

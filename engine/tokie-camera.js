@@ -1,16 +1,16 @@
 /* Camera helpers: static bake, independent framing, keyframes and planar perspective. */
 const TokieCamera=(()=>{
 "use strict";
-const limits=Object.freeze({x:[-3840,3840],y:[-2160,2160],z:[-1000,1000],roll:[-180,180]});
-const objectLimits={x:[-3840,3840],y:[-2160,2160],z:[-4000,1000],rotation:[-360,360]};
+const limits=Object.freeze({x:[-1000000000000,1000000000000],y:[-1000000000000,1000000000000],z:[-1000000000000,1000000000000],roll:[-1000000000000,1000000000000]});
+const objectLimits={x:[-1000000000000,1000000000000],y:[-1000000000000,1000000000000],z:[-1000000000000,1000000000000],rotation:[-1000000000000,1000000000000]};
 function checked(n,key,range){if(typeof n!=="number"||!Number.isFinite(n)||n<range[0]||n>range[1])throw Error(key+" は "+range.join("〜")+" の数値を指定してください。");return n;}
 function normalize(camera){return Object.fromEntries(Object.entries(limits).map(([k,range])=>[k,checked(camera[k],k,range)]));}
 const round=n=>Math.round(n*1000000)/1000000||0;
 function transform(p,camera){
- const c=normalize(camera),a=-c.roll*Math.PI/180,cos=Math.cos(a),sin=Math.sin(a);
+ const c=normalize(camera),a=-(c.roll%360)*Math.PI/180,cos=Math.cos(a),sin=Math.sin(a);
  const x=checked(p.x,"元のX",objectLimits.x)-c.x,y=checked(p.y,"元のY",objectLimits.y)-c.y;
  const out={x:round(x*cos-y*sin),y:round(x*sin+y*cos),z:round(checked(p.z,"元のZ",objectLimits.z)-c.z),rotation:checked(p.rotation,"元の回転",objectLimits.rotation)};
- if(c.roll)out.rotation=round(((out.rotation-c.roll+180)%360+360)%360-180);
+ if(c.roll)out.rotation=round(out.rotation-c.roll);
  for(const [k,v] of Object.entries(out))checked(v,k,objectLimits[k]);
  return out;
 }
@@ -29,11 +29,11 @@ function plan(items,camera){
  }
  return commands;
 }
-const frameLimits=Object.freeze({x:[-3840,3840],y:[-2160,2160],zoom:[10,400],roll:[-180,180]});
+const frameLimits=Object.freeze({x:[-1000000000000,1000000000000],y:[-1000000000000,1000000000000],zoom:[10,400],roll:[-1000000000000,1000000000000]});
 function defaultFrame(){return {x:0,y:0,zoom:100,roll:0};}
 function frame(v){if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).length!==4||Object.keys(v).some(k=>!Object.hasOwn(frameLimits,k)))throw Error("カメラ設定が不正です。");return Object.fromEntries(Object.entries(frameLimits).map(([k,a])=>[k,checked(v[k],k,a)]));}
 function frameActive(value){const v=frame(value);return v.x!==0||v.y!==0||v.zoom!==100||v.roll!==0;}
-function frameTransform(value,w,h){const v=frame(value);if(!Number.isFinite(w)||w<=0||!Number.isFinite(h)||h<=0)throw Error("画面サイズが不正です。");return frameActive(v)?"scale("+(v.zoom/100)+") rotate("+(-v.roll)+"deg) translate("+(-v.x/w*100)+"%,"+(-v.y/h*100)+"%)":"none";}
+function frameTransform(value,w,h){const v=frame(value);if(!Number.isFinite(w)||w<=0||!Number.isFinite(h)||h<=0)throw Error("画面サイズが不正です。");return frameActive(v)?"scale("+(v.zoom/100)+") rotate("+(-(v.roll%360))+"deg) translate("+(-v.x/w*100)+"%,"+(-v.y/h*100)+"%)":"none";}
 const keyEasings=Object.freeze(["linear","smooth","hold"]);
 function readKeys(rows,readFrame){
  if(!Array.isArray(rows)||rows.length>128)throw Error("カメラキーフレームは128件以内です。");
@@ -63,7 +63,7 @@ function view(v){
 }
 function focal(width){if(!Number.isFinite(width)||width<=0)throw Error("画面幅が不正です。");return Math.max(2000,2*width);}
 function viewPoint(point,rig,width){
- const v=view(rig),f=focal(width),z=Math.max(-4000,Math.min(1000,point.z)),x=point.x,y=point.y;
+ const v=view(rig),f=focal(width),z=point.z,x=point.x,y=point.y;
  if(![x,y,z,point.z].every(Number.isFinite))throw Error("3D座標が不正です。");
  if(!v.enabled)return {x,y,z,distance:f-z};
  const a=-v.yaw*Math.PI/180,d=-v.pitch*Math.PI/180,dx=x*Math.cos(a)+(z-f)*Math.sin(a),dz=-x*Math.sin(a)+(z-f)*Math.cos(a),dy=y*Math.cos(d)-dz*Math.sin(d),q=y*Math.sin(d)+dz*Math.cos(d);
@@ -73,7 +73,7 @@ function viewTransform(point,rig,ax,ay,width){
  const v=view(rig),f=focal(width),u=100/width,px=n=>(n*u)+"cqw";
  if(!v.enabled)throw Error("3D視点が無効です。");
  const gain=width/(2*Math.tan(v.fov*Math.PI/360))/f;
- return "translate("+(-ax)+"%,"+(-ay)+"%) perspective("+px(f)+") scale("+gain+") translateZ("+px(f)+") rotateX("+(-v.pitch)+"deg) rotateY("+(-v.yaw)+"deg) translateZ("+px(-f)+") translate3d("+px(point.x)+","+px(point.y)+","+px(Math.max(-4000,Math.min(1000,point.z)))+") rotateZ("+point.rz+"deg) rotateY("+point.ry+"deg) rotateX("+point.rx+"deg) scale("+point.scale+")";
+ return "translate("+(-ax)+"%,"+(-ay)+"%) perspective("+px(f)+") scale("+gain+") translateZ("+px(f)+") rotateX("+(-v.pitch)+"deg) rotateY("+(-v.yaw)+"deg) translateZ("+px(-f)+") translate3d("+px(point.x)+","+px(point.y)+","+px(point.z)+") rotateZ("+(point.rz%360)+"deg) rotateY("+(point.ry%360)+"deg) rotateX("+(point.rx%360)+"deg) scale("+point.scale+")";
 }
 const effectNames=Object.freeze({shake:"カメラシェイク",quake:"地震",handheld:"手持ちカメラ",impact:"衝撃",pulse:"ズームパルス",sway:"スウェイ"});
 const effectLimits=Object.freeze({start:[0,14400],duration:[.001,14400],x:[0,1000],y:[0,1000],roll:[0,45],zoom:[0,100],frequency:[.1,30],fadeIn:[0,14400],fadeOut:[0,14400],seed:[0,2147483647]});
@@ -149,7 +149,7 @@ function scopedCameraCandidates(items,targetLayer,time,isHidden=()=>false){
   Number.isFinite(c.start)&&Number.isFinite(c.length)&&c.length>0&&time>=c.start&&time<c.start+c.length&&
   c.props?.visible!==false&&!isHidden(c.layer));
 }
-const itemLimits=Object.freeze({x:[-10000,10000],y:[-10000,10000],z:[-10000,10000],rotationX:[-360,360],rotationY:[-360,360],rotationZ:[-360,360],zoom:[10,400],fov:[15,90],near:[0.01,100000],far:[0.02,100000]});
+const itemLimits=Object.freeze({x:[-1000000000000,1000000000000],y:[-1000000000000,1000000000000],z:[-1000000000000,1000000000000],rotationX:[-1000000000000,1000000000000],rotationY:[-1000000000000,1000000000000],rotationZ:[-1000000000000,1000000000000],zoom:[10,400],fov:[15,90],near:[0.01,1000000000000],far:[0.02,1000000000000]});
 function defaultItem(){return {projection:"orthographic",x:0,y:0,z:2000,rotationX:0,rotationY:0,rotationZ:0,zoom:100,fov:45,near:1,far:10000};}
 const compressedRenderItems=new WeakSet();
 function itemPose(v){
@@ -189,7 +189,7 @@ function itemFor(items,targetLayer,time,isHidden){
 function itemViewPoint(point,value){
  const p=finitePoint(point),c=itemPose(value),r=reflectYRotation({x:c.rotationX,y:c.rotationY,z:c.rotationZ}),rad=Math.PI/180;
  const x=p.x-c.x,y=p.y+c.y,z=p.z-c.z;
- const a=-r.z*rad,b=-r.y*rad,d=-r.x*rad;
+ const a=-(r.z%360)*rad,b=-(r.y%360)*rad,d=-(r.x%360)*rad;
  const x1=x*Math.cos(a)-y*Math.sin(a),y1=x*Math.sin(a)+y*Math.cos(a);
  const x2=x1*Math.cos(b)+z*Math.sin(b),z2=-x1*Math.sin(b)+z*Math.cos(b);
  return {x:x2,y:y1*Math.cos(d)-z2*Math.sin(d),distance:-(y1*Math.sin(d)+z2*Math.cos(d))};
@@ -200,8 +200,8 @@ function itemTransform(point,value,ax,ay,width,height){
  const px=n=>n*100/width+"cqw",r=reflectYRotation({x:c.rotationX,y:c.rotationY,z:c.rotationZ}),f=height/(2*Math.tan(c.fov*Math.PI/360));
  return "translate("+(-ax)+"%,"+(-ay)+"%) scale("+c.zoom/100+") "+
  (c.projection==="perspective"?"perspective("+px(f)+") translateZ("+px(f)+") ":"")+
- "rotateX("+(-r.x)+"deg) rotateY("+(-r.y)+"deg) rotateZ("+(-r.z)+"deg) translate3d("+px(-c.x)+","+px(c.y)+","+px(-c.z)+") "+
- "translate3d("+px(point.x)+","+px(point.y)+","+px(point.z)+") rotateZ("+point.rz+"deg) rotateY("+point.ry+"deg) rotateX("+point.rx+"deg) scale("+point.scale+")";
+ "rotateX("+(-(r.x%360))+"deg) rotateY("+(-(r.y%360))+"deg) rotateZ("+(-(r.z%360))+"deg) translate3d("+px(-c.x)+","+px(c.y)+","+px(-c.z)+") "+
+ "translate3d("+px(point.x)+","+px(point.y)+","+px(point.z)+") rotateZ("+(point.rz%360)+"deg) rotateY("+(point.ry%360)+"deg) rotateX("+(point.rx%360)+"deg) scale("+point.scale+")";
 }
 // Unified-world pose boundary: CSS still consumes legacy Y-down planar transforms.
 function reflectPose(p){

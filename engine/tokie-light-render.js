@@ -5,7 +5,7 @@ const radians=Math.PI/180, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const strength=n=>1-Math.exp(-n/100);
 // Square-root reach models the distance of a fixed illumination threshold.
 // Keep base range in project JSON; derive only from the sampled intensity.
-function effectiveRange(p){const base=Number(p.range)||0;return base>0?Math.min(32000,base*(p.autoRange===false?1:Math.sqrt(Math.max(0,p.intensity??100)/100))):0;}
+function effectiveRange(p){const base=Number(p.range)||0;return base>0?base*(p.autoRange===false?1:Math.sqrt(Math.max(0,p.intensity??100)/100)):0;}
 function fogDensity(rows){return 1-rows.reduce((remain,row)=>row.item.lightType==="fog"&&row.item.props.enabled?remain*Math.exp(-Math.max(0,row.item.props.intensity)/450):remain,1);}
 function fogAppearance(rows){
  let alpha=0,color=[0,0,0];
@@ -31,7 +31,7 @@ function drawMirrorBall(ctx,x,y,diameter,p,t,opacity,viewYaw=0){
  ballCanvas??=document.createElement("canvas");
  if(ballCanvas.width!==size||ballCanvas.height!==size){ballCanvas.width=ballCanvas.height=size;}
  const c=ballCanvas.getContext("2d"),image=c.createImageData(size,size),data=image.data;
- const yaw=((p.rotationY||0)+t*p.spinSpeed-viewYaw)*radians,pitch=(p.rotationX||0)*radians,roll=(p.rotationZ||0)*radians;
+ const yaw=(((p.rotationY||0)+t*p.spinSpeed-viewYaw)%360)*radians,pitch=((p.rotationX||0)%360)*radians,roll=((p.rotationZ||0)%360)*radians;
  for(let j=0;j<size;j++)for(let i=0;i<size;i++){
   const nx=2*(i+.5)/size-1,ny=1-2*(j+.5)/size,r2=nx*nx+ny*ny;if(r2>=1)continue;
   const nz=Math.sqrt(1-r2),xx=nx*Math.cos(roll)+ny*Math.sin(roll),yy=-nx*Math.sin(roll)+ny*Math.cos(roll);
@@ -46,7 +46,7 @@ function drawMirrorBall(ctx,x,y,diameter,p,t,opacity,viewYaw=0){
  ctx.save();ctx.globalCompositeOperation="source-over";ctx.globalAlpha=clamp(opacity,0,1);
  ctx.drawImage(ballCanvas,x-diameter/2,y-diameter/2,diameter,diameter);ctx.restore();
 }
-function mirrorPhase(p,t){return axis(p)+t*p.spinSpeed*radians;}
+function mirrorPhase(p,t){return axis(p)+(t*p.spinSpeed%360)*radians;}
 function mirrorDepthGain(dz,r,falloff){return Math.pow(clamp(1-(dz/r)**2,0,1),Math.max(.1,falloff)*.5);}
 function radial(ctx,x,y,r,c,a,falloff){
  const g=ctx.createRadialGradient(x,y,0,x,y,r);
@@ -54,7 +54,7 @@ function radial(ctx,x,y,r,c,a,falloff){
  ctx.fillStyle=g;ctx.fillRect(x-r,y-r,2*r,2*r);
 }
 function axis(p){
- const a=(p.rotationZ||0)*radians,b=(p.rotationX||0)*radians,c=(p.rotationY||0)*radians;
+ const a=((p.rotationZ||0)%360)*radians,b=((p.rotationX||0)%360)*radians,c=((p.rotationY||0)%360)*radians;
  // Local +Y direction, rotated about X/Y/Z.
  const x=Math.sin(c)*Math.sin(b),y=Math.cos(b);
  const dx=x*Math.cos(a)-y*Math.sin(a),dy=x*Math.sin(a)+y*Math.cos(a);
@@ -97,11 +97,11 @@ function drawOne(ctx,item,t,w,h,scale=1,budget=512){
 function draw(ctx,lights,w,h,projectWidth){
  ctx.clearRect(0,0,w,h);ctx.save();try{
   ctx.globalCompositeOperation="screen";let budget=1024;
-  for(const row of lights.slice(0,16)){const item=row.item;if(!item.props.enabled||!item.props.intensity)continue;budget-=drawOne(ctx,item,row.time,w,h,w/projectWidth,budget);}
+  for(const row of lights){const item=row.item;if(!item.props.enabled||!item.props.intensity)continue;budget-=drawOne(ctx,item,row.time,w,h,w/projectWidth,budget);}
  }finally{ctx.restore();}
 }
 function direction3(p){
- const a=(p.rotationZ||0)*radians,b=(p.rotationX||0)*radians,c=(p.rotationY||0)*radians;
+ const a=((p.rotationZ||0)%360)*radians,b=((p.rotationX||0)%360)*radians,c=((p.rotationY||0)%360)*radians;
  const x=Math.sin(c)*Math.sin(b),y=Math.cos(b);
  return [x*Math.cos(a)-y*Math.sin(a),x*Math.sin(a)+y*Math.cos(a),Math.cos(c)*Math.sin(b)];
 }
@@ -141,7 +141,7 @@ function atPoint(row,point){
 function appliesToLayer(sourceLayer,targetLayer){
  return Number.isInteger(sourceLayer)&&Number.isInteger(targetLayer)&&sourceLayer>targetLayer;
 }
-function suppressesNeutralLight(rows,targetLayer){return rows.slice(0,16).some(row=>appliesToLayer(row.layer,targetLayer)&&row.item.lightType!=="fog"&&row.item.props.enabled&&row.item.props.intensity>0);}
+function suppressesNeutralLight(rows,targetLayer){return rows.some(row=>appliesToLayer(row.layer,targetLayer)&&row.item.lightType!=="fog"&&row.item.props.enabled&&row.item.props.intensity>0);}
 function scopedRows(rows,targetLayer){
  return rows.filter(row=>appliesToLayer(row.layer,targetLayer));
 }
@@ -151,7 +151,7 @@ function affectsRow(row,id,targetLayer){
  return row.item.props.targetMode==="scene"?targetLayer!==undefined:affects(row.item,id);
 }
 function objectLight(rows,id,point,targetLayer){
- let out=[0,0,0];for(const row of rows.slice(0,16)){
+ let out=[0,0,0];for(const row of rows){
   if(!affectsRow(row,id,targetLayer))continue;
   // Preserve true XYZ distance and cone evaluation for scene lights.
   const v=atPoint(row,point);
@@ -167,11 +167,11 @@ function shadowSpec(row){
 }
 function modelLights(rows,id,point,targetLayer){
  const out=[];
- for(const row of rows.slice(0,16)){
+ for(const row of rows){
   if(!affectsRow(row,id,targetLayer))continue;
   const p=row.item.props,type=row.item.lightType;
   const rgb=atPoint(row,point),gain=Math.max(...rgb);
-  if(gain<=1e-6)continue;
+  if(gain<=1e-6)continue;if(out.length>=16)break;
   const color=rgb.map(n=>n/gain);
   let direction=null;
   if(type==="directional"){
@@ -192,7 +192,7 @@ function modelLights(rows,id,point,targetLayer){
 // Pick a single dominant shadow-casting light for a bounded silhouette approximation.
 function shadowFor(rows,id,point,targetLayer){
  let best=null;
- for(const row of rows.slice(0,16)){
+ for(const row of rows){
   const p=row.item.props,type=row.item.lightType;
   if(!shadowSpec(row)||!affectsRow(row,id,targetLayer))continue;
   const gain=Math.max(...atPoint(row,point));
@@ -207,19 +207,19 @@ function shadowFor(rows,id,point,targetLayer){
 }
 function localShadow(shadow,rotation,scale){
  if(!shadow)return null;
- const r=rotation*radians,k=Math.max(.01,scale/100),c=Math.cos(r),s=Math.sin(r);
+ const r=(rotation%360)*radians,k=Math.max(.01,scale/100),c=Math.cos(r),s=Math.sin(r);
  return {x:(shadow.x*c+shadow.y*s)/k,y:(-shadow.x*s+shadow.y*c)/k,blur:shadow.blur/k,alpha:shadow.alpha};
 }
 // Sample the transformed plane in legacy Y-down world coordinates.
 function surfacePoint(p,u,v){
- const rx=(p.rx||0)*radians,ry=(p.ry||0)*radians,rz=(p.rz||0)*radians;
+ const rx=((p.rx||0)%360)*radians,ry=((p.ry||0)%360)*radians,rz=((p.rz||0)%360)*radians;
  const x=(u-(p.ax??.5))*p.width*p.scale,y=(v-(p.ay??.5))*p.height*p.scale;
  const y1=y*Math.cos(rx),z1=y*Math.sin(rx),x2=x*Math.cos(ry)+z1*Math.sin(ry),z2=-x*Math.sin(ry)+z1*Math.cos(ry);
  return {x:p.x+x2*Math.cos(rz)-y1*Math.sin(rz),y:p.y+x2*Math.sin(rz)+y1*Math.cos(rz),z:p.z+z2};
 }
 function spatialExposure(rows,id,point,layer,disableStudio){
  let out=[0,0,0],spotlight=false;
- for(const row of rows.slice(0,16)){
+ for(const row of rows){
   if(!affectsRow(row,id,layer))continue;
   const p=row.item.props;
   if(["spot","mirrorBall"].includes(row.item.lightType)&&p.enabled&&p.intensity>0)spotlight=true;
