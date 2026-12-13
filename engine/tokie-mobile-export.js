@@ -10,12 +10,49 @@ function size(w,h){if(![w,h].every(v=>Number.isFinite(v)&&v>0))throw Error("出�
 function solidRows(host){
  return Array.from(host.children).filter(el=>el.tagName==="CANVAS"&&!el.hidden&&el.width>1&&el.height>1).map(el=>({surface:el,order:Number(el.style.zIndex),opacity:Number(el.style.opacity||1)*100,scale:100}));
 }
+// Keep the source alpha intact while applying the same RGB exposure map
+// as the editor. The 32px map is interpolated over the output frame.
+function modulatePixels(data,map,gain){
+ for(let i=0;i<data.length;i+=4){
+  if(!data[i+3])continue;
+  for(let k=0;k<3;k++)data[i+k]*=map?map[i+k]/127.5:gain[k];
+ }
+ return data;
+}
+let litCanvas,mapCanvas,mapSmall;
+function scratch(canvas,w,h){
+ if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+ const c=canvas.getContext("2d",{willReadFrequently:true});
+ c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,w,h);return c;
+}
+function paintLit(ctx,w,h,row){
+ const cw=ctx.canvas.width,ch=ctx.canvas.height,doc=ctx.canvas.ownerDocument||document;
+ litCanvas??=doc.createElement("canvas");const layer=scratch(litCanvas,cw,ch);
+ paintRow(layer,w,h,{...row,opacity:100,light:null,shadow:null});
+ const pixels=layer.getImageData(0,0,cw,ch);let map=null;
+ if(row.light.map){
+  mapCanvas??=doc.createElement("canvas");mapSmall??=doc.createElement("canvas");
+  const small=scratch(mapSmall,row.light.width,row.light.height),image=small.createImageData(row.light.width,row.light.height);image.data.set(row.light.map);small.putImageData(image,0,0);
+  const scaled=scratch(mapCanvas,cw,ch);scaled.imageSmoothingEnabled=true;scaled.drawImage(mapSmall,0,0,cw,ch);map=scaled.getImageData(0,0,cw,ch).data;
+ }
+ modulatePixels(pixels.data,map,row.light.gain);layer.putImageData(pixels,0,0);
+ ctx.save();try{
+  ctx.globalAlpha=Math.min(1,row.opacity/100);
+  if(row.shadow){ctx.shadowColor="rgba(0,0,0,"+row.shadow.alpha+")";ctx.shadowOffsetX=row.shadow.x*cw/w;ctx.shadowOffsetY=row.shadow.y*ch/h;ctx.shadowBlur=row.shadow.blur*cw/w;}
+  ctx.drawImage(litCanvas,0,0);
+ }finally{ctx.restore();}
+}
 function paint(ctx,w,h,rows){
  ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle="#000";ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);
  for(const row of rows){
   if(row.opacity<=0||row.scale<=0)continue;
+  if(row.light)paintLit(ctx,w,h,row);else paintRow(ctx,w,h,row);
+ }
+}
+function paintRow(ctx,w,h,row){
   ctx.save();try{
-   if(row.surface){ctx.globalAlpha=Math.min(1,row.opacity/100);ctx.drawImage(row.surface,0,0,ctx.canvas.width,ctx.canvas.height);continue;}
+   if(row.fill){ctx.globalAlpha=Math.min(1,row.opacity/100);ctx.fillStyle=row.fill;ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);return;}
+   if(row.surface){ctx.globalAlpha=Math.min(1,row.opacity/100);ctx.drawImage(row.surface,0,0,ctx.canvas.width,ctx.canvas.height);return;}
    ctx.scale(ctx.canvas.width/w,ctx.canvas.height/h);ctx.translate(w/2+row.x,h/2+row.y);ctx.rotate(row.rotation*Math.PI/180);ctx.scale(row.scale/100,row.scale/100);ctx.globalAlpha=Math.min(1,row.opacity/100);
    if(row.source){
     const sw=row.source.videoWidth||row.source.naturalWidth,sh=row.source.videoHeight||row.source.naturalHeight;if(!sw||!sh)throw Error("素材の描画準備ができていません。");
@@ -30,7 +67,6 @@ function paint(ctx,w,h,rows){
     lines.forEach((line,i)=>{const y=-height*ay/100+(i+.5)*lh;if(p.strokeWidth>0)ctx.strokeText(line,x,y);ctx.fillText(line,x,y);});
    }
   }finally{ctx.restore();}
- }
 }
 function waitMedia(el,event,signal,ready){
  if(ready())return Promise.resolve();
@@ -67,6 +103,6 @@ function sync(entries,at,levels,onError){
   if(!e.playing){e.playing=true;try{e.pending=Promise.resolve(e.el.play()).catch(error=>onError(Error("素材再生失敗: "+(error.message||error))));}catch(error){onError(error);}}
  }
 }
-return Object.freeze({supported,size,solidRows,paint,prepare,dispose,sync,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
+return Object.freeze({supported,size,solidRows,modulatePixels,paint,prepare,dispose,sync,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMobileExport;

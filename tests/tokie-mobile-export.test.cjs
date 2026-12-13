@@ -17,3 +17,18 @@ test("mobile editor uses a dedicated V6 timeline and rejects failed meshes",()=>
  assert.match(html,/TokieMobileExport\.solidRows\(solidHost\)/);
  assert.match(html,/solidTimeline\?\.clear\(\)/);
 });
+
+test("lighting multiplies source RGB without changing alpha",()=>{
+ const source=new Uint8ClampedArray([100,80,60,128,20,30,40,0]);
+ m.modulatePixels(source,new Uint8ClampedArray([255,0,128,255,255,255,255,255]));
+ assert.deepEqual([...source],[200,0,60,128,20,30,40,0]);
+ assert.deepEqual([...m.modulatePixels(new Uint8ClampedArray([100,100,100,255]),null,[.5,1,2])],[50,100,200,255]);
+});
+test("mobile light sampling is shared with preview and feeds the V6 renderer",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ assert.match(html,/\["image","video","text","audio","compression","light"\]\.includes\(c.kind\)/);
+ assert.match(html,/const lights=sampleLightRows\(active\),fog=/);
+ assert.match(html,/objectLightRows=lights\.filter/);
+ assert.match(html,/paintLightEmitters\(lightCanvas,sources,fog\)/);
+ assert.match(html,/row\.light=\{map,width:32,height:32\}/);
+});
