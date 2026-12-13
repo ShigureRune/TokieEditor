@@ -110,7 +110,8 @@ test("renderer connected to preview and browser export",()=>{
  assert.ok(h.includes("c.material?.receiveLight===false?[]:objectLightRows.filter"));
  assert.ok(h.includes("if(p.emitterVisible&&p.emitterStrength>0){"));
  assert.ok(h.includes('if(row.item.lightType!=="spot"||spotFacingCamera)drawEmitterStarburst'));
- assert.ok(h.includes('if(row.item.lightType==="spot"&&range>0&&fog>0)'));
+ assert.ok(h.includes('if(row.item.lightType==="spot"&&range>0&&density>0)'));
+ assert.ok(h.includes("density=TokieLightRender.fogDensity(fog)"));
  assert.ok(lighting.includes('geometry.setAttribute("beamDensity"'));
  assert.ok(lighting.includes("float shafts="));assert.ok(lighting.includes("smoothstep(0.76,1.0,radial)"));
  assert.ok(h.includes("drawLights(active);"));assert.ok(!h.includes("lightPreviewPlane"));
