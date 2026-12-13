@@ -2,7 +2,9 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.40.1 — Scoped lighting regression tests**
+**v0.40.2 — Timeline drag axis controls**
+
+PCのタイムラインでは通常ドラッグで左右（時間）、Shiftを押してドラッグ開始すると上下（レイヤー）に移動します。複数選択はCtrl/⌘+クリック、スマホのタッチ操作・クリップ端の伸縮は従来どおり。
 
 3Dモデル・3D字幕の立体破砕を繰り返し平面切断と断面生成に更新。エフェクトの対応次元を分類し、従来の2D破砕も維持します。詳細は [docs/mesh-shatter.md](docs/mesh-shatter.md)。
 
