@@ -60,3 +60,17 @@ test("caption layout wraps, preserves explicit newlines and applies spacing",()=
  assert.deepEqual(result.lines,[["A","B"],["C"],["D"]]);assert.deepEqual(result.widths,[22,10,10]);assert.equal(result.height,60);
  assert.deepEqual([...m.modulatePixels(new Uint8ClampedArray([100,50,0,128]),null,null,{slope:[.5,1,1],intercept:[0,0,.2]})],[50,50,51,128]);
 });
+
+test("V6 mesh shatter works through both direct effects and a shatter-only chain",()=>{
+ const p={},clip=workspaceEffects=>({kind:"text",material:{text3D:true},workspaceEffects});
+ assert.equal(m.unsupportedReason(clip({meshShatter:{count:64},blink:{}}),p,true,true,false),null);
+ assert.equal(m.unsupportedReason(clip({visualChain:[{type:"meshShatter",value:{count:125}}]}),p,true,true,false),null);
+ assert.equal(m.unsupportedReason(clip({visualChain:[{type:"meshShatter",value:{}},{type:"glow",value:{}}]}),p,true,true,false),"エフェクト: visualChain (glow)");
+ assert.equal(m.unsupportedReason({kind:"text",workspaceEffects:{meshShatter:{}}},p,false,true,false),"エフェクト: meshShatter");
+});
+test("mobile export checks renderer errors rather than silently exporting intact shatter meshes",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ assert.match(html,/onError:\(id,e\)=>\{solidErrors\.set\(id,e\)/);
+ assert.match(html,/shatter:chainShatter\?meshShatterSettings\(chainShatter\.value\):c\.workspaceEffects\?\.meshShatter/);
+ assert.equal((html.match(/assertSolidShatter\(solids\);/g)||[]).length,2);
+});

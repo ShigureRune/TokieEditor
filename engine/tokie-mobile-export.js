@@ -11,7 +11,13 @@ function unsupportedReason(c,p,solid,spatial,has3D){
  if(c.material&&!solid&&c.material.reflectionStrength)return "材質の鏡面反射";
  if(has3D&&!solid&&!spatial)return "3D変形";
  if(c.kind==="text"&&p.text3D&&!solid)return "旧3D字幕";
- const allowed=solid?["blink"]:c.kind==="text"?["shake","blink","captionStyle","subtitle"]:["image","video"].includes(c.kind)?["shake","blink"]:[];
+ const allowed=solid?["blink","meshShatter","visualChain"]:c.kind==="text"?["shake","blink","captionStyle","subtitle"]:["image","video"].includes(c.kind)?["shake","blink"]:[];
+ if(solid&&c.workspaceEffects?.visualChain!=null){
+  const chain=c.workspaceEffects.visualChain;
+  if(!Array.isArray(chain))return "エフェクト: visualChain";
+  const unsupported=chain.filter(stage=>stage?.type!=="meshShatter").map(stage=>stage?.type||"不明");
+  if(unsupported.length)return "エフェクト: visualChain ("+unsupported.join(", ")+")";
+ }
  const effects=Object.keys(c.workspaceEffects||{}).filter(k=>c.workspaceEffects[k]!=null&&!allowed.includes(k));
  return effects.length?"エフェクト: "+effects.join(", "):null;
 }
