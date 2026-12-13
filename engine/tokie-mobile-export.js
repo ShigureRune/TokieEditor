@@ -1,15 +1,21 @@
 /* Local canvas export for browsers without Region Capture. No uploads or screen sharing.
-   Intentionally limited to 2D media, text and audio; unsupported projects are rejected by the caller. */
+   Composites 2D media/text/audio with actual V6 subtitle render surfaces; other unsupported projects are rejected by the caller. */
 const TokieMobileExport=(()=>{
 "use strict";
 const MAX_SECONDS=120,MAX_EDGE=1280,MAX_FPS=30,MAX_MEDIA=24;
 function supported(env=globalThis){return !!(env.HTMLCanvasElement?.prototype?.captureStream&&env.MediaRecorder?.isTypeSupported);}
 function size(w,h){if(![w,h].every(v=>Number.isFinite(v)&&v>0))throw Error("出力サイズ不正");const s=Math.min(1,MAX_EDGE/Math.max(w,h));return [Math.max(2,Math.floor(w*s/2)*2),Math.max(2,Math.floor(h*s/2)*2)];}
+// TimelineRenderer canvases already contain camera-space geometry. Copy
+// each visible render pass exactly once, preserving its stacking and alpha.
+function solidRows(host){
+ return Array.from(host.children).filter(el=>el.tagName==="CANVAS"&&!el.hidden&&el.width>1&&el.height>1).map(el=>({surface:el,order:Number(el.style.zIndex),opacity:Number(el.style.opacity||1)*100,scale:100}));
+}
 function paint(ctx,w,h,rows){
  ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle="#000";ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);
  for(const row of rows){
   if(row.opacity<=0||row.scale<=0)continue;
   ctx.save();try{
+   if(row.surface){ctx.globalAlpha=Math.min(1,row.opacity/100);ctx.drawImage(row.surface,0,0,ctx.canvas.width,ctx.canvas.height);continue;}
    ctx.scale(ctx.canvas.width/w,ctx.canvas.height/h);ctx.translate(w/2+row.x,h/2+row.y);ctx.rotate(row.rotation*Math.PI/180);ctx.scale(row.scale/100,row.scale/100);ctx.globalAlpha=Math.min(1,row.opacity/100);
    if(row.source){
     const sw=row.source.videoWidth||row.source.naturalWidth,sh=row.source.videoHeight||row.source.naturalHeight;if(!sw||!sh)throw Error("素材の描画準備ができていません。");
@@ -61,6 +67,6 @@ function sync(entries,at,levels,onError){
   if(!e.playing){e.playing=true;try{e.pending=Promise.resolve(e.el.play()).catch(error=>onError(Error("素材再生失敗: "+(error.message||error))));}catch(error){onError(error);}}
  }
 }
-return Object.freeze({supported,size,paint,prepare,dispose,sync,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
+return Object.freeze({supported,size,solidRows,paint,prepare,dispose,sync,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMobileExport;

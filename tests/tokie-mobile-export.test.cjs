@@ -1,3 +1,19 @@
 const test=require("node:test"),assert=require("node:assert/strict"),m=require("../engine/tokie-mobile-export.js");
 test("mobile export capability does not require screen capture",()=>{assert.equal(m.supported({HTMLCanvasElement:{prototype:{captureStream(){}}},MediaRecorder:{isTypeSupported(){}}}),true);assert.equal(m.supported({}),false);});
 test("mobile output keeps aspect and bounded even resolution",()=>{assert.deepEqual(m.size(1920,1080),[1280,720]);assert.deepEqual(m.size(1080,1920),[720,1280]);assert.deepEqual(m.size(640,360),[640,360]);assert.throws(()=>m.size(0,100));});
+
+test("V6 surfaces retain pass order and opacity and exclude hidden buffers",()=>{
+ const canvas=(z,opacity,hidden=false)=>({tagName:"CANVAS",width:640,height:360,hidden,style:{zIndex:String(z),opacity:String(opacity)}});
+ const a=canvas(3,.5),b=canvas(1,1),hidden=canvas(2,1,true);
+ assert.deepEqual(m.solidRows({children:[a,hidden,b]}),[{surface:a,order:3,opacity:50,scale:100},{surface:b,order:1,opacity:100,scale:100}]);
+ const events=[],ctx={canvas:{width:320,height:180},setTransform(){},fillRect(){},save(){},restore(){},drawImage(...args){events.push([this.globalAlpha,...args]);}};
+ m.paint(ctx,640,360,m.solidRows({children:[a]}));
+ assert.deepEqual(events,[[.5,a,0,0,320,180]]);
+});
+test("mobile editor uses a dedicated V6 timeline and rejects failed meshes",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ assert.match(html,/if\(exportTimeline\)return exportTimeline\.draw\(rows/);
+ assert.match(html,/await solidTimeline\.settle\(\)/);
+ assert.match(html,/TokieMobileExport\.solidRows\(solidHost\)/);
+ assert.match(html,/solidTimeline\?\.clear\(\)/);
+});
