@@ -2,7 +2,9 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.42.0 — Spatial compression items**
+**v0.43.0 — Look-at items**
+
+注視点アイテムは下位の撮影カメラとスポット・平行光源を固定座標または指定アイテムへ向けます。圧縮後の位置、XYZオフセット、強度、キーフレームに対応。詳細は [注視点仕様](docs/look-at.md)。
 
 圧縮アイテムは下位レイヤーの空間座標とサイズを原点基準で非破壊縮小します。重ね掛けは乗算、倍率キーフレームは指数補間に対応。開発中の制約は [空間圧縮仕様](docs/spatial-compression.md) を参照。
 
