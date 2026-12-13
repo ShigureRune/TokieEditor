@@ -74,6 +74,35 @@ for(const [type,[name,count,size,opacity,color,spread,lifetime]] of Object.entri
  names[type]=name;
  presets[type]={count,size,opacity,color,spread,lifetime,sourceX:50,sourceY:type==="flame"||type==="lightPillar"?85:50,seed:1,loop:isDissolve(type)||isShatter(type)||["explosion","shockwave","glass","crack"].includes(type)?0:1,...(isShatter(type)?{...shatterDefaults,...shatterOverrides[type]}:{}),...(isDissolve(type)?{...dissolveDefaults,...dissolveOverrides[type]}:{}),...(type==="dissolveBurn"?burnDefaults:{})};
 }
+const particleChainType="particleChain",particleChainStageTypes=Object.freeze(["shatter3d","flame","dissolveAsh","disappear"]);
+function particleChainStage(type,duration,settings){
+ if(!particleChainStageTypes.includes(type)||typeof duration!=="number"||!Number.isFinite(duration)||duration<.1||duration>30)throw Error("連鎖段の種類または時間が不正です。");
+ if(type==="disappear"){
+  if(settings!==undefined&&(!settings||typeof settings!=="object"||Array.isArray(settings)||Object.keys(settings).length))throw Error("消滅段に設定値は指定できません。");
+  return {type,duration,settings:{}};
+ }
+ if(settings===undefined)settings={};
+ if(!settings||typeof settings!=="object"||Array.isArray(settings)||Object.hasOwn(settings,"type"))throw Error("連鎖段の設定が不正です。");
+ const normalized=normalize({type,...settings}),values={...normalized};delete values.type;
+ return {type,duration,settings:values};
+}
+function defaultParticleChain(){return {type:particleChainType,stages:[particleChainStage("shatter3d",1.35),particleChainStage("flame",1.1),particleChainStage("dissolveAsh",1.25),particleChainStage("disappear",.55)]};}
+function normalizeParticleChain(stages){
+ if(stages===undefined)return defaultParticleChain().stages;
+ if(!Array.isArray(stages)||stages.length<2||stages.length>8)throw Error("連鎖は2〜8段で設定してください。");
+ const normalized=stages.map(stage=>{
+  if(!stage||typeof stage!=="object"||Array.isArray(stage)||Object.keys(stage).some(k=>!["type","duration","settings"].includes(k))||!Object.hasOwn(stage,"type")||!Object.hasOwn(stage,"duration"))throw Error("連鎖段の形式が不正です。");
+  return particleChainStage(stage.type,stage.duration,stage.settings);
+ });
+ if(normalized[0].type!=="shatter3d")throw Error("連鎖の先頭は破砕にしてください。");
+ if(normalized.slice(1).some(stage=>stage.type==="shatter3d"))throw Error("破砕段は先頭に1つだけ置けます。");
+ const disappear=normalized.flatMap((stage,index)=>stage.type==="disappear"?[index]:[]);
+ if(disappear.length>1||disappear.length&&disappear[0]!==normalized.length-1)throw Error("消滅段は最後に1つだけ置けます。");
+ if(normalized.reduce((sum,stage)=>sum+stage.duration,0)>120)throw Error("連鎖の合計時間は120秒以内にしてください。");
+ return normalized;
+}
+function particleChainDuration(p){return p?.type===particleChainType?(p.stages||[]).reduce((sum,stage)=>sum+stage.duration,0):0;}
+function particleChainRenderCount(p){return p?.type===particleChainType?Math.max(1,...(p.stages||[]).map(stage=>stage.settings?.count||1)):p?.count||1;}
 function effectLimits(type){return {count:[1,type==="vignette"?1:400,1],size:[.5,600,.5],opacity:[0,100,1],spread:[0,1500,1],lifetime:[.1,30,.1],sourceX:[0,100,1],sourceY:[0,100,1],seed:[0,4294967295,1],loop:[0,1,1],...(isShatter(type)?shatterLimits:{}),...(isDissolve(type)?dissolveLimits:{}),...(type==="dissolveBurn"?burnLimits:{})};}
 function drawEffect(ctx,p,t,w,h,count){
  if(p.type==="dissolveBurn")return drawBurn(ctx,p,t,w,h,count);
@@ -411,12 +440,14 @@ const extras={
  petals:{spin:[-720,720,5],flutter:[0,100,1]},
  fireflies:{glow:[0,100,1],blinkHz:[0,8,.05],roam:[0,500,1]}
 };
-function limitsFor(type){if(type===billboardType)return {count:[1,400,1],size:[.5,600,.5],opacity:[0,100,1],spread:[0,1500,1],depth:[0,1500,1],lifetime:[.1,30,.1],gravity:[-1500,1500,5],wind:[-2000,2000,5],speed:[-2000,2000,1],seed:[0,4294967295,1],loop:[0,1,1]};return isEffect(type)?effectLimits(type):{...limits,...(Object.hasOwn(extras,type)?extras[type]:{})};}
+function limitsFor(type){if(type===particleChainType)return {};if(type===billboardType)return {count:[1,400,1],size:[.5,600,.5],opacity:[0,100,1],spread:[0,1500,1],depth:[0,1500,1],lifetime:[.1,30,.1],gravity:[-1500,1500,5],wind:[-2000,2000,5],speed:[-2000,2000,1],seed:[0,4294967295,1],loop:[0,1,1]};return isEffect(type)?effectLimits(type):{...limits,...(Object.hasOwn(extras,type)?extras[type]:{})};}
 const allLimits={...limits,...extras.mist,...extras.smoke,...extras.petals,...extras.fireflies,...shatterLimits,...dissolveLimits,...burnLimits,size:[.5,600,.5],loop:[0,1,1]};
-function cost(type){if(type===billboardType)return 4;if(type==="dissolveBurn")return 12;if(isDissolve(type))return ["dissolveSmoke","dissolveLight","dissolveRebuild"].includes(type)?8:4;if(isShatter(type))return 12;if(isEffect(type))return ["explosion","flame","aura","vignette","lightPillar"].includes(type)?12:4;return type==="mist"||type==="smoke"?12:type==="fireflies"?4:1;}
+function cost(type){if(type===particleChainType||type===billboardType)return 12;if(type==="dissolveBurn")return 12;if(isDissolve(type))return ["dissolveSmoke","dissolveLight","dissolveRebuild"].includes(type)?8:4;if(isShatter(type))return 12;if(isEffect(type))return ["explosion","flame","aura","vignette","lightPillar"].includes(type)?12:4;return type==="mist"||type==="smoke"?12:type==="fireflies"?4:1;}
 function normalize(input={},base){
  if(!input||typeof input!=="object"||Array.isArray(input))throw Error("particle は設定オブジェクトです。");
- const type=input.type===undefined?(base?.type??"snow"):input.type;if(type==="none"){if(Object.keys(input).some(k=>k!=="type"))throw Error("未設定エフェクトには追加設定を指定できません。");return {type:"none"};}if(typeof type!=="string"||!Object.hasOwn(presets,type))throw Error("粒子の種類が不正です。");
+ const type=input.type===undefined?(base?.type??"snow"):input.type;
+ if(type===particleChainType){if(Object.keys(input).some(k=>!["type","stages"].includes(k)))throw Error("連鎖エフェクトには種類と連鎖段だけ指定できます。");return {type,stages:normalizeParticleChain(input.stages??(base?.type===type?base.stages:undefined))};}
+ if(type==="none"){if(Object.keys(input).some(k=>k!=="type"))throw Error("未設定エフェクトには追加設定を指定できません。");return {type:"none"};}if(typeof type!=="string"||!Object.hasOwn(presets,type))throw Error("粒子の種類が不正です。");
  const spec=limitsFor(type);
  for(const k of Object.keys(input))if(k!=="type"&&k!=="color"&&!(type===billboardType&&["sprite","spriteFrames","motion","motionVersion"].includes(k))&&!(type==="dissolveBurn"&&k==="flameColor")&&!Object.hasOwn(spec,k))throw Error("この種類では使えない粒子設定: "+k);
  const p={type,...presets[type],...(base?.type===type?base:{}),...input};
@@ -512,7 +543,70 @@ function drawBillboards(ctx,p,t,w,h,count,project,origin){
  for(const q of rows){const frame=p.spriteFrames?.[q.frame]||p.sprite;let sprite=sprites.get(frame);if(!sprite){sprite=spriteCanvas(ctx,{sprite:frame,color:p.color});sprites.set(frame,sprite);}const size=q.size,sw=size*sprite.width/Math.max(sprite.width,sprite.height),sh=size*sprite.height/Math.max(sprite.width,sprite.height);if(q.x+sw<0||q.x-sw>w||q.y+sh<0||q.y-sh>h)continue;ctx.globalAlpha=q.alpha;ctx.drawImage(sprite,q.x-sw/2,q.y-sh/2,sw,sh);}
  ctx.restore();
 }
-function draw(ctx,p,t,w,h,count=p.count){
+const particleChainCaches=new WeakMap(),MAX_CHAIN_POINTS=240;
+function chainCanvas(reference,width,height){
+ const canvas=reference?.ownerDocument?.createElement("canvas")||(typeof OffscreenCanvas==="function"?new OffscreenCanvas(width,height):null);
+ if(!canvas)throw Error("Canvasが連鎖エフェクトに対応していません。");
+ canvas.width=width;canvas.height=height;return canvas;
+}
+function chainAlphaPoints(canvas,limit){
+ const ctx=canvas.getContext("2d",{willReadFrequently:true}),image=ctx?.getImageData(0,0,canvas.width,canvas.height);if(!image)return [];
+ const data=image.data,total=canvas.width*canvas.height,step=Math.max(1,Math.floor(Math.sqrt(total/(limit*8)))),found=[];
+ for(let y=0;y<canvas.height;y+=step)for(let x=0;x<canvas.width;x+=step){const i=(y*canvas.width+x)*4,a=data[i+3];if(a>36)found.push({x:(x+.5)/canvas.width,y:(y+.5)/canvas.height,alpha:a/255,r:data[i],g:data[i+1],b:data[i+2]});}
+ if(found.length<=limit)return found;
+ const result=[];for(let i=0;i<limit;i++)result.push(found[Math.floor((i+.5)*found.length/limit)]);return result;
+}
+function chainStageSettings(stage){return stage.type==="disappear"?null:{type:stage.type,...stage.settings,lifetime:stage.duration,loop:0};}
+function drawChainFlame(ctx,stage,input,time,width,height){
+ ctx.clearRect(0,0,width,height);const p=stage.settings,progress=clamp01(time/stage.duration),unit=height/1080,points=input.points,n=Math.min(points.length,p.count);
+ ctx.save();for(let i=0;i<n;i++){
+  const point=points[Math.floor(i*points.length/n)],seed=(p.seed^Math.imul(i+1,0x9e3779b1))>>>0,r=k=>random(seed,i,k),x=point.x*width+(r(1)-.5)*p.size*unit*1.4,y=point.y*height-progress*p.size*unit*(2.2+r(2)*1.7),pulse=.72+.28*Math.sin((progress*stage.duration*7+r(3)*6.28)),radius=Math.max(.6,p.size*unit*(.45+r(4)*.7)*(1-progress*.24));
+  ctx.globalAlpha=p.opacity/100*point.alpha*(.55+.45*pulse);softDisc(ctx,x,y,radius*2.5,p.color,95);ctx.globalAlpha*=.62;softDisc(ctx,x,y+radius*.25,radius*.65,"#fff0a0",95);
+ }
+ ctx.restore();
+}
+function drawChainAsh(ctx,stage,input,time,width,height){
+ ctx.clearRect(0,0,width,height);const p=stage.settings,progress=clamp01(time/stage.duration),unit=height/1080,points=input.points,n=Math.min(points.length,p.count);
+ ctx.save();for(let i=0;i<n;i++){
+  const point=points[Math.floor(i*points.length/n)],seed=(p.seed^Math.imul(i+1,0x85ebca6b))>>>0,r=k=>random(seed,i,k),x=point.x*width+(r(1)-.5)*p.spread*unit*progress+p.wind*unit*progress*.25,y=point.y*height-p.size*unit*progress*(1.3+r(2))+p.gravity*unit*progress*progress*.18,size=Math.max(.45,p.size*unit*(.55+r(3)*.75)*(1-progress*.4));
+  ctx.globalAlpha=p.opacity/100*point.alpha*(.86-.18*progress);ctx.fillStyle=p.color;ctx.fillRect(x-size/2,y-size/2,size,size);
+ }
+ ctx.restore();
+}
+function drawParticleChainOperator(ctx,stage,input,time,width,height){
+ if(stage.type==="flame")return drawChainFlame(ctx,stage,input,time,width,height);
+ if(stage.type==="dissolveAsh")return drawChainAsh(ctx,stage,input,time,width,height);
+ ctx.clearRect(0,0,width,height);if(stage.type!=="disappear"||!input)return;
+ const progress=clamp01(time/stage.duration);ctx.save();ctx.globalAlpha=1-smooth(progress);ctx.drawImage(input.canvas,0,0,input.canvas.width,input.canvas.height,0,0,width,height);ctx.restore();
+}
+function particleChainSnapshots(ctx,p,width,height,count){
+ const side=384,scale=Math.min(1,side/Math.max(width,height)),cw=Math.max(1,Math.round(width*scale)),ch=Math.max(1,Math.round(height*scale)),signature=JSON.stringify([p.stages,width,height,count]);
+ let cache=particleChainCaches.get(ctx.canvas);
+ if(cache?.signature===signature)return cache.snapshots;
+ if(cache)for(const snapshot of cache.snapshots){snapshot.canvas.width=snapshot.canvas.height=1;}
+ const snapshots=[];
+ for(let index=0;index<p.stages.length;index++){
+  const stage=p.stages[index],canvas=chainCanvas(ctx.canvas,cw,ch),stageCtx=canvas.getContext("2d",{willReadFrequently:true});
+  if(index===0)draw(stageCtx,chainStageSettings(stage),stage.duration*.82,cw,ch,Math.min(count,stage.settings.count));
+  else drawParticleChainOperator(stageCtx,stage,snapshots[index-1],stage.duration*.82,cw,ch);
+  snapshots.push({canvas,points:chainAlphaPoints(canvas,MAX_CHAIN_POINTS)});
+ }
+ cache={signature,snapshots};particleChainCaches.set(ctx.canvas,cache);return snapshots;
+}
+function particleChainStageAt(stages,time){
+ let remaining=Math.max(0,time);
+ for(let index=0;index<stages.length;index++){if(remaining<stages[index].duration)return {index,time:remaining};remaining-=stages[index].duration;}
+ return null;
+}
+function drawParticleChain(ctx,p,time,width,height,count){
+ ctx.clearRect(0,0,width,height);const active=particleChainStageAt(p.stages,time);if(!active)return;
+ const {index,time:local}=active,stage=p.stages[index];
+ if(index===0)return draw(ctx,chainStageSettings(stage),local,width,height,Math.min(count,stage.settings.count));
+ const input=particleChainSnapshots(ctx,p,width,height,count)[index-1];
+ drawParticleChainOperator(ctx,stage,input,local,width,height);
+}
+function draw(ctx,p,t,w,h,count=p.type===particleChainType?particleChainRenderCount(p):p.count){
+ if(p.type===particleChainType)return drawParticleChain(ctx,p,t,w,h,count);
  if(p.type===billboardType)return drawBillboards(ctx,p,t,w,h,count,v=>({x:w/2+v.x*h/1080,y:h/2+v.y*h/1080,scale:h/1080,distance:2000-v.z}));
  if(p.type==="none"){ctx.clearRect(0,0,w,h);return;}
  if(isEffect(p.type))return drawEffect(ctx,p,t,w,h,Math.min(count,p.count));
@@ -528,5 +622,5 @@ function draw(ctx,p,t,w,h,count=p.count){
  }
  ctx.restore();
 }
-return Object.freeze({names:Object.freeze(names),limits:Object.freeze(limits),allLimits:Object.freeze(allLimits),limitsFor,cost,normalize,sample,draw,isEffect,isShatter,isDissolve,particleCategory,shardMesh,shardPose,dissolvePose,burnProgress,burnEdge,burnClip,burnPose,drawBurn,expandAlphaMask,clipParts,normalizeClip,clipEnabled,clipComposite,burnSourceHidden,drawAttachedPass,billboardType,parseSprite,billboardPose,billboardRows,drawBillboards});
+return Object.freeze({names:Object.freeze(names),limits:Object.freeze(limits),allLimits:Object.freeze(allLimits),limitsFor,cost,normalize,sample,draw,isEffect,isShatter,isDissolve,particleCategory,shardMesh,shardPose,dissolvePose,burnProgress,burnEdge,burnClip,burnPose,drawBurn,expandAlphaMask,clipParts,normalizeClip,clipEnabled,clipComposite,burnSourceHidden,drawAttachedPass,billboardType,parseSprite,billboardPose,billboardRows,drawBillboards,particleChainType,particleChainStageTypes,defaultParticleChain,normalizeParticleChain,particleChainDuration,particleChainRenderCount,particleChainStageAt});
 })();
