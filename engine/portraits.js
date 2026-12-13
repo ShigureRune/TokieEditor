@@ -76,15 +76,15 @@ function envelope(buffer){
  }return out;
 }
 function validateEnvelope(raw){if(!Array.isArray(raw)||!raw.length||raw.length>15000||raw.some(v=>!Number.isInteger(v)||v<0||v>255))throw Error("口パク波形不正");return [...raw];}
-function pose(at,id,voices,controls){
- const cfg=controls?validateControls(controls):{blink:true,blinkInterval:4.1,sensitivity:100,mouth:"auto"};const phase=((at+(id%17)*.17)%cfg.blinkInterval+cfg.blinkInterval)%cfg.blinkInterval,blink=cfg.blink&&phase>=cfg.blinkInterval-.14;
+function pose(at,id,voices,controls,local=at){
+ const cfg=controls?validateControls(controls):{blink:true,blinkInterval:4.1,sensitivity:100,mouth:"auto"};const phase=((local+(id%17)*.17)%cfg.blinkInterval+cfg.blinkInterval)%cfg.blinkInterval,blink=cfg.blink&&phase>=cfg.blinkInterval-.14;
  let mouth=0;
  for(const v of voices){
   if(v.muted||v.volume<=0||at<v.start||at>=v.start+v.length)continue;
-  const t=at-v.start+v.offset;
+  const t=(at-v.start)*(v.playbackRate??100)/100+v.offset;
   let value=0;
   if(v.envelope?.length&&v.duration>0){const i=Math.max(0,Math.min(v.envelope.length-1,Math.floor(t/v.duration*v.envelope.length)));value=v.envelope[i]*v.volume/100;}
-  else{value=[8,45,85,40,0][Math.floor((at-v.start)*12)%5]*v.volume/100;}
+  else{value=[8,45,85,40,0][Math.floor((at-v.start)*(v.playbackRate??100)/100*12)%5]*v.volume/100;}
   value*=cfg.sensitivity/100;mouth=Math.max(mouth,value<5?0:value<35?1:2);
  }
  return {blink,mouth:cfg.mouth==="auto"?mouth:({closed:0,half:1,open:2})[cfg.mouth]};

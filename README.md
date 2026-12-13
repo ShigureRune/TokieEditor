@@ -2,6 +2,10 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
+**v0.45.1 — Item playback speed (experimental)**
+
+通常プロジェクトの基本設定に再生速度（25〜400%、初期100%）を追加。アイテムの長さ・フェードを比率で自動変更し、同一レイヤーの重なりは拒否。素材時間、V6破砕、パーティクル、字幕演出、光源・カメラ・圧縮、アニメーションを加減速。保存・Undo・トリム・固定フレーム書き出しを連携。音程は速度に伴い変化。YMMP編集・従来Python/Chromium CLI速度変更は未対応。全エフェクトの実機検証は未実施。
+
 **v0.45.0 — Frame-exact browser export (experimental)**
 
 Geometry Makerと同じ固定フレームクロック・Mediabunny/WebCodecs方式を追加。スマホでは対応端末で優先選択。1枚ずつ描画・動画素材のシーク完了・エンコーダー受入を待ち、指定FPSのタイムスタンプで保存。MP4(H.264/AAC)・WebM(VP9/VP8/Opus)、最大60FPS・120秒・長辺1280px・128MiB出力（音声デコード別途上限）。音声はOfflineAudioContextで合成し、音量・パン・フェード・動画の最上位判定を評価。Mediabunny 1.65.2の固定CDNバンドルを初回に取得（素材は外部送信しない）。既存V6描画共用、2D Canvas描画とプレビューDOMの差・従来の素材制約は残る。旧実時間録画・PC方式も維持。iOS実機未検証。

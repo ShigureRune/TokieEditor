@@ -11,7 +11,7 @@ const TokieCompression=(function createCompressionCore(){
  function compile(items,time,hidden=()=>false){if(!Number.isFinite(time))throw new RangeError("invalid time");const entries=new Map();
  for(const c of items){if(c.kind!=="compression"||c.props?.visible===false||hidden(c.layer)||time<c.start||time>=c.start+c.length)continue;
  if(!Number.isInteger(c.layer)||c.layer<0)throw new RangeError("invalid compression layer");
- const r=sample(c.compression,time-c.start+(c.offset||0));const old=entries.get(c.layer)||1,next=old*r;if(!Number.isFinite(next)||next>MAX_TOTAL)throw new RangeError("combined compression exceeds 1e300");entries.set(c.layer,next);}
+ const r=sample(c.compression,(time-c.start)*(c.playbackRate??100)/100+(c.offset||0));const old=entries.get(c.layer)||1,next=old*r;if(!Number.isFinite(next)||next>MAX_TOTAL)throw new RangeError("combined compression exceeds 1e300");entries.set(c.layer,next);}
  const rows=[...entries].sort((a,b)=>b[0]-a[0]);let total=1;const cumulative=rows.map(([layer,r])=>{total*=r;if(!Number.isFinite(total)||total>MAX_TOTAL)throw new RangeError("combined compression exceeds 1e300");return {layer,rate:total};});
  return Object.freeze({factorFor(layer){let result=1;for(const row of cumulative){if(row.layer<=layer)break;result=row.rate;}return result;}});}
  function checkFactor(f){if(!Number.isFinite(f)||f<1||f>MAX_TOTAL)throw new RangeError("invalid effective compression");}

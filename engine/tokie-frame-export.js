@@ -39,7 +39,7 @@ async function mixAudio(lib,items,start,duration,levelAt,signal,env=globalThis){
    const track=await input.getPrimaryAudioTrack();
    if(!track){if(item.kind==="audio")throw Error("音声トラックがありません: "+item.id);continue;}
    if(!await track.canDecode())throw Error("音声素材をデコードできません: "+item.id);
-   const origin=await input.getFirstTimestamp(),sourceStart=origin+item.offset+a-item.start,sourceEnd=sourceStart+b-a;
+   const speed=(item.playbackRate??100)/100,origin=await input.getFirstTimestamp(),sourceStart=origin+item.offset+(a-item.start)*speed,sourceEnd=sourceStart+(b-a)*speed;
    const gain=context.createGain(),pan=context.createStereoPanner?.();
    gain.connect(pan||context.destination);pan?.connect(context.destination);
    // Sample automation at fixed 120 Hz, independent of rendering speed.
@@ -58,7 +58,7 @@ async function mixAudio(lib,items,start,duration,levelAt,signal,env=globalThis){
     if(hi<=lo)continue;
     bytes+=buffer.length*buffer.numberOfChannels*4;
     if(bytes>MAX_AUDIO_BYTES)throw Error("音声素材のデコード上限128MiBを超えました。区間を短くしてください。");
-    const node=context.createBufferSource();node.buffer=buffer;node.connect(gain);node.start(a-start+lo-sourceStart,lo-timestamp,hi-lo);
+    const node=context.createBufferSource();node.buffer=buffer;node.connect(gain);node.playbackRate.value=speed;node.start(a-start+(lo-sourceStart)/speed,lo-timestamp,hi-lo);
    }
   }finally{input.dispose();}
  }
