@@ -14,6 +14,8 @@
   else if(["start","length","offset"].includes(key))upper=60;
   else if(["fadeIn","fadeOut"].includes(key))upper=5;
   else if(key==="scale")upper=200;
+  else if(key==="focusDistance")upper=2000;
+  else if(key==="focusRange")upper=1000;
   else if(key!=="layer"){
    if(lo<-100&&hi>0)lower=-100;
    if(hi>100&&lo<100)upper=100;

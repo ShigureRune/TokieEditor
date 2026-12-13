@@ -26,7 +26,7 @@ function size(w,h){if(![w,h].every(v=>Number.isFinite(v)&&v>0))throw Error("出�
 // TimelineRenderer canvases already contain camera-space geometry. Copy
 // each visible render pass exactly once, preserving its stacking and alpha.
 function solidRows(host){
- return Array.from(host.children).filter(el=>el.tagName==="CANVAS"&&!el.hidden&&el.width>1&&el.height>1).map(el=>({surface:el,order:Number(el.style.zIndex),opacity:Number(el.style.opacity||1)*100,scale:100}));
+ return Array.from(host.children).filter(el=>el.tagName==="CANVAS"&&!el.hidden&&el.width>1&&el.height>1).map(el=>({surface:el,order:Number(el.style.zIndex),opacity:Number(el.style.opacity||1)*100,scale:100,...(Number(el.dataset?.dofBlur)>0?{dofBlur:Number(el.dataset.dofBlur)}:{})}));
 }
 // Keep the source alpha intact while applying the same RGB exposure map
 // as the editor. The 32px map is interpolated over the output frame.
@@ -37,7 +37,7 @@ function modulatePixels(data,map,gain,material){
  }
  return data;
 }
-let litCanvas,mapCanvas,mapSmall;
+let litCanvas,mapCanvas,mapSmall,dofCanvas;
 function scratch(canvas,w,h){
  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
  const c=canvas.getContext("2d",{willReadFrequently:true});
@@ -64,7 +64,13 @@ function paint(ctx,w,h,rows){
  ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle="#000";ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);
  for(const row of rows){
   if(row.opacity<=0||row.scale<=0)continue;
-  if(row.light||row.material)paintLit(ctx,w,h,row);else paintRow(ctx,w,h,row);
+  if(row.dofBlur>0){
+   const cw=ctx.canvas.width,ch=ctx.canvas.height,doc=ctx.canvas.ownerDocument||document,radius=row.dofBlur*cw/w;
+   if(!("filter" in ctx))throw Error("このブラウザーのCanvasは被写界深度書き出しに未対応です。Chromiumまたは画面共有書き出しをご利用ください。");
+   dofCanvas??=doc.createElement("canvas");const layer=scratch(dofCanvas,cw,ch),plain={...row,dofBlur:0};
+   if(plain.light||plain.material)paintLit(layer,w,h,plain);else paintRow(layer,w,h,plain);
+   ctx.save();try{ctx.globalAlpha=1;ctx.filter="blur("+radius+"px)";if(ctx.filter==="none")throw Error("Canvasのぼかし機能が利用できません。");ctx.drawImage(dofCanvas,0,0);}finally{ctx.restore();}
+  }else if(row.light||row.material)paintLit(ctx,w,h,row);else paintRow(ctx,w,h,row);
  }
 }
 // Project camera-space coordinates in the same Y-down convention as the
