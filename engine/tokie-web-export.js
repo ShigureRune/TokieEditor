@@ -72,8 +72,8 @@ async function open({element,fps,audio,signal,prepare,onPhase=()=>{},env=globalT
   return stream;
  }catch(error){for(const track of stream.getTracks())track.stop();throw error;}
 }
-async function record({stream,format,audio,quality,fps,width,height,signal,play,env=globalThis}){
- const mimeType=chooseMime(format,audio,env.MediaRecorder);
+async function record({stream,format,audio,quality,fps,width,height,signal,play,preferGeneric=false,env=globalThis}){
+ const mimeType=preferGeneric&&env.MediaRecorder?.isTypeSupported("video/"+format)?"video/"+format:chooseMime(format,audio,env.MediaRecorder);
  if(!mimeType)throw Error("このブラウザは選択した出力形式に対応していません。WebMをお試しください。");
  if(signal?.aborted)throw Error("中断しました。");
  const recorder=new env.MediaRecorder(stream,{mimeType,videoBitsPerSecond:bitrate(width,height,fps,quality),...(audio?{audioBitsPerSecond:128000}:{})});
