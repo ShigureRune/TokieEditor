@@ -6616,7 +6616,7 @@ function setupRenderExport(){
      if(appearance)row.material=appearance;
      if(material?.reflectionStrength)throw Error("スマホCanvas未対応: "+(c.name||c.kind)+"（材質の鏡面反射）");
      const view=result?.cameras.get(c.id);
-     if(view){row.motionTrail=view.motionTrail;row.camera={rig:view.rig,pose:view.pose,viewPoint:TokieCamera.itemViewPoint,surfacePoint:TokieLightRender.surfacePoint};row.dofBlur=TokieCamera.depthOfField(TokieCamera.itemViewPoint(view.pose,view.rig).distance,view.rig);}
+     if(view){row.camera={rig:view.rig,pose:view.pose,viewPoint:TokieCamera.itemViewPoint,surfacePoint:TokieLightRender.surfacePoint};row.motionTrail=view.motionTrail;row.dofBlur=TokieCamera.depthOfField(TokieCamera.itemViewPoint(view.pose,view.rig).distance,view.rig);}
      if(result?.lights.length&&material?.receiveLight!==false){
       const lights=result.lights,disabled=TokieLightRender.suppressesNeutralLight(lights,c.layer);
       if(disabled||lights.some(v=>TokieLightRender.affectsRow(v,c.id,c.layer))){
