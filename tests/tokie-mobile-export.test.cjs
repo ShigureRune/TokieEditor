@@ -26,7 +26,7 @@ test("lighting multiplies source RGB without changing alpha",()=>{
 });
 test("mobile light sampling is shared with preview and feeds the V6 renderer",()=>{
  const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
- assert.match(html,/\["image","video","text","audio","compression","light","camera"\]\.includes\(c.kind\)/);
+ assert.match(html,/TokieMobileExport\.unsupportedReason\(c,p,solid,supportedSpatial\(c\),workspace3D\(c\)\)/);
  assert.match(html,/const lights=sampleLightRows\(active\),fog=/);
  assert.match(html,/objectLightRows=lights\.filter/);
  assert.match(html,/paintLightEmitters\(lightCanvas,sources,fog\)/);
@@ -48,4 +48,15 @@ test("mobile camera items share scoped sampling and keep non-V6 plane compositio
  assert.match(html,/rig=camera\?cameraRenderSettings\(camera\):TokieCamera\.defaultItem\(\),g=spatialGroupLook/);
  assert.match(html,/if\(view\)row\.camera=/);
  assert.match(html,/if\(order\)rows\.sort/);
+});
+
+test("flat caption options are accepted and remaining effects are named",()=>{
+ const p={wrap:true,underline:true,strike:true,letterSpacing:4};
+ assert.equal(m.unsupportedReason({kind:"text",material:{text3D:false},workspaceEffects:{captionStyle:{},subtitle:{}}},p,false,true,false),null);
+ assert.equal(m.unsupportedReason({kind:"text",workspaceEffects:{burn:{}}},p,false,true,false),"エフェクト: burn");
+});
+test("caption layout wraps, preserves explicit newlines and applies spacing",()=>{
+ const result=m.captionLayout("ABC\nD",{fontSize:20,lineHeight:100,letterSpacing:2,wrap:true,maxWidth:22},s=>s.length*10);
+ assert.deepEqual(result.lines,[["A","B"],["C"],["D"]]);assert.deepEqual(result.widths,[22,10,10]);assert.equal(result.height,60);
+ assert.deepEqual([...m.modulatePixels(new Uint8ClampedArray([100,50,0,128]),null,null,{slope:[.5,1,1],intercept:[0,0,.2]})],[50,50,51,128]);
 });
