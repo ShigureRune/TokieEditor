@@ -1,0 +1,5 @@
+const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
+const h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+const Camera=require("../engine/tokie-camera.js");
+test("compression native UI and frame evaluator are wired",()=>{for(const s of ['id="tlCompression"','function compressionSettings(c)','function renderCompressionFactor(c)','TokieCompression.compile(clips,position','compression:compressionSettings(c)','function renderSpatialZ(c)','TokieCompression.inversePose','TokieCompression.light(sampleSpecialAnimation','TokieCamera.compressedRenderItem'])assert.ok(h.includes(s),s);});
+test("compressed orthographic camera permits derived render values without changing saved input validation",()=>{const original=Camera.defaultItem(),rig=Camera.compressedRenderItem(original,10);assert.equal(rig.z,200);assert.equal(rig.near,.1);assert.equal(rig.far,1000);assert.equal(rig.zoom,1000);assert.equal(original.zoom,100);assert.equal(Camera.itemViewPoint({x:10,y:0,z:0},rig).distance,200);assert.throws(()=>Camera.cameraItem({...rig}));});
