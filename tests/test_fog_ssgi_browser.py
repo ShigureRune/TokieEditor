@@ -161,3 +161,63 @@ class FogSSGIBrowserTests(unittest.TestCase):
                 self.assertFalse(errors,errors)
             finally:
                 instance.close()
+
+    def test_surface_fog_and_colored_light_are_independent(self):
+        if not find_spec("playwright"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Playwright required")
+            self.skipTest("optional Chromium surface color integration")
+        from playwright.sync_api import sync_playwright
+        prefix="http://tokie.test/TokieEditor/"
+        def route_static(route):
+            url=route.request.url
+            path=browser.local_static(url[len(prefix):].split("?",1)[0]) if url.startswith(prefix) else None
+            if path is None:
+                route.abort()
+                return
+            route.fulfill(path=str(path))
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path)
+            executable=shutil.which("chromium") if not bundled.is_file() else None
+            instance=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            try:
+                page=instance.new_page(service_workers="block")
+                page.route("**/*",route_static)
+                page.goto(prefix,wait_until="load")
+                values=page.evaluate("""async()=>{
+                    const T=await import('three');
+                    const {GLTFExporter}=await import('three/addons/exporters/GLTFExporter.js');
+                    const {GLTFLoader}=await import('three/addons/loaders/GLTFLoader.js');
+                    const source=new T.Mesh(new T.BoxGeometry(60,60,60),new T.MeshStandardMaterial({color:'#db3030',roughness:.75,metalness:0}));
+                    const bytes=await new GLTFExporter().parseAsync(source,{binary:true});
+                    const gltf=await new GLTFLoader().parseAsync(bytes,'');
+                    const scene=new T.Scene(),camera=new T.OrthographicCamera(-80,80,45,-45,.1,500);
+                    camera.position.z=200;camera.updateMatrixWorld(true);
+                    scene.add(gltf.scene);
+                    const light=new T.DirectionalLight(0xffffff,2);
+                    light.position.set(0,0,200);scene.add(light,light.target);
+                    const surface=TokieRendererCore.create(T,()=>{});
+                    const gl=surface.canvas.getContext('webgl2');
+                    const medium={fogMode:'volume',color:'#637a9b',intensity:450,fogDistance:100};
+                    const row=gain=>({item:TokieLights.create('fog',{...medium,fogSurfaceStrength:gain})});
+                    function sample(fog,color){
+                        light.color.set(color);
+                        scene.fog=fog?new T.FogExp2(fog.color,fog.density):null;
+                        if(!surface.render(scene,camera,160,90))throw Error('surface render failed');
+                        const rgba=new Uint8Array(4);gl.readPixels(80,45,1,1,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
+                        return Array.from(rgba);
+                    }
+                    const full=TokieLightRender.depthFog([row(100)]),off=TokieLightRender.depthFog([row(0)]);
+                    const out={baseline:sample(null,0xffffff),fog:sample(full,0xffffff),off:sample(off,0xffffff),
+                        blue:sample(off,0x0000ff),material:gltf.scene.children[0].material.color.getHexString(),
+                        volumeEqual:JSON.stringify(TokieLightRender.volumetricFog([row(0)]))===JSON.stringify(TokieLightRender.volumetricFog([row(100)]))};
+                    surface.dispose();return out;
+                }""")
+                self.assertEqual(values["material"],"db3030",values)
+                self.assertGreater(values["baseline"][0],values["baseline"][2]+30,values)
+                self.assertGreater(values["fog"][2],values["fog"][0],values)
+                self.assertEqual(values["off"],values["baseline"],values)
+                self.assertLess(values["blue"][0],values["baseline"][0],values)
+                self.assertTrue(values["volumeEqual"],values)
+            finally:
+                instance.close()

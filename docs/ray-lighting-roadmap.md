@@ -15,6 +15,11 @@ Pages試用元: `codex/ray-pages-preview`、公開確認済みSHA `1bbebf5fe23cb
 main: `a3a3159d572b31ed43ce587461506e7071751dce`（未変更）。
 この文書追加後は固定SHAでなく #220 の最新headを確認する。
 
+## 表面色の切り分け（PR #221 の後続）
+
+- `codex/surface-fog-balance-v058`: `fogSurfaceStrength`（0–100%、旧既定100%）で物体への距離霧を独立制御。0は距離霧のみ無効で、体積散乱と旧式霧は変えない。青色直接光による赤材質の暗化は物理的にも起こるため、材質の色を書き換えない。白色ambient追加は既存機能で対応可能。
+- GLB往復・白/青照明・距離霧有無のChromium比較を追加。正式CI/iPhoneは未確認。体積光の加算色、実機再現シーンの原因確定、有限XYZ GPU、4.4dは残課題。詳細 `docs/ray-lighting-research-surface-fog.md`。
+
 ## 体積光バランス修正候補（PR #220 の後続）
 
 - `codex/volume-balance-v058` で、光源別体積光強度と任意の実距離消散を追加。旧プロジェクトは従来値。新規スポット200%、新規平行光35%は未較正の試用初期値。実距離基準は0で旧方式、正値で有効（有効範囲100〜100000px）。

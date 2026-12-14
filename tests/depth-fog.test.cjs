@@ -28,3 +28,19 @@ test("scene depth is bounded, camera scoped, and included in render cache",()=>{
  assert.ok(model.includes("const depthRows=volume?ready.filter"));
  assert.ok(html.includes("objectLightRows,fogRows]=saved"));
 });
+
+test("surface haze has independent optical strength and does not alter volume scatter",()=>{
+ const props={fogMode:"volume",intensity:450,fogDistance:1000,color:"#637a9b"};
+ const old=fog(props),half=fog({...props,fogSurfaceStrength:25}),off=fog({...props,fogSurfaceStrength:0});
+ assert.equal(lights.defaults("fog").fogSurfaceStrength,100);
+ assert.equal(render.depthFog([off]),null);
+ assert.equal(render.depthFog([old]).density,1/1000);
+ assert.equal(render.depthFog([half]).density,1/2000);
+ assert.deepEqual(render.volumetricFog([off]),render.volumetricFog([old]));
+ assert.deepEqual(render.depthFog([old,off]),render.depthFog([old]));
+ assert.throws(()=>fog({...props,fogSurfaceStrength:-1}));
+ assert.throws(()=>fog({...props,fogSurfaceStrength:101}));
+ const item=lights.create("fog",{...props,fogSurfaceStrength:0},[{time:2,field:"fogSurfaceStrength",value:100,ease:"linear"}]);
+ assert.equal(lights.sample(item,1).props.fogSurfaceStrength,50);
+ assert.equal(render.legacyFogAppearance([off]).alpha,0);
+});
