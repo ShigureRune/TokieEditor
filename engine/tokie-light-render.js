@@ -358,11 +358,18 @@ function skyLut(alt,haze){
  skyLuts.set(key,lut);if(skyLuts.size>4)skyLuts.delete(skyLuts.keys().next().value);
  return lut;
 }
+let lastSkyDisplay;
 function skyScattering(sun,p,twilight){
  if(!sun||!twilight.strength)return null;
  const altitude=Math.asin(clamp(-sun[1],-1,1))/radians,lo=Math.floor(altitude*2)/2;
  const haze=Math.round(p.haze*20)/20;
- return {a:skyLut(lo,haze),b:skyLut(lo+.5,haze),t:(altitude-lo)*2,weight:twilight.strength};
+ const key=altitude+":"+haze;
+ if(lastSkyDisplay?.key===key)return {display:lastSkyDisplay.display,weight:twilight.strength};
+ const a=skyLut(lo,haze),b=skyLut(lo+.5,haze),t=(altitude-lo)*2;
+ const display=new Float32Array(a.length);
+ for(let i=0;i<a.length;i++)display[i]=skyDisplay(a[i]+(b[i]-a[i])*t);
+ lastSkyDisplay={key,display};
+ return {display,weight:twilight.strength};
 }
 function skyLookup(lut,x,y,k){
  const ix=Math.min(SKY_W-2,Math.floor(x)),iy=Math.min(SKY_H-2,Math.floor(y)),u=x-ix,v=y-iy,i=(iy*SKY_W+ix)*3+k;
@@ -392,8 +399,7 @@ function atmosphereInto(data,i,x,y,z,p,sun,twilight,solarHalo,solarAz,physical){
   let rgb=(horizon[k]+(base[k]-horizon[k])*t)*(1-halo)+(k===0?255:k===1?245:223)*halo;
   if(sun&&twilight.strength>0)rgb=(rgb*(1-coolness)+twilight.cool[k]*coolness)*(1-warmth)+twilight.warm[k]*warmth;
   if(weight>0){
-   const a=skyLookup(physical.a,lx,ly,k),b=skyLookup(physical.b,lx,ly,k);
-   const scatter=skyDisplay(a+(b-a)*physical.t);
+   const scatter=skyLookup(physical.display,lx,ly,k);
    // Keep the existing authored palette as a bounded artistic grade.
    rgb=rgb*(1-weight)+scatter*weight;
   }
