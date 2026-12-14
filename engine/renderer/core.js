@@ -22,6 +22,7 @@
     let width = 0;
     let height = 0;
     let transmissionTarget=null,volumeDepthTarget=null;
+    const volumeShadowTargets=[null,null];
 
     function handleLoss(event) {
       event.preventDefault();
@@ -102,19 +103,22 @@
     }
 
     // Original opaque materials preserve cutouts and skinned/displaced depth.
-    function renderVolumeDepth(scene,camera,w,h){
-      if(!available())return null;
-      const scale=Math.min(1,1024/Math.max(w,h),renderer.capabilities.maxTextureSize/Math.max(w,h));
+    function renderVolumeDepth(scene,camera,w,h,shadowSlot=null){
+      if(!available()||(shadowSlot!==null&&shadowSlot!==0&&shadowSlot!==1))return null;
+      const scale=Math.min(1,shadowSlot===null?1024/Math.max(w,h):512/Math.max(w,h),renderer.capabilities.maxTextureSize/Math.max(w,h));
       const dw=Math.max(1,Math.round(w*scale)),dh=Math.max(1,Math.round(h*scale));
       const target=renderer.getRenderTarget(),face=renderer.getActiveCubeFace(),mip=renderer.getActiveMipmapLevel();
       const previousShadow=renderer.shadowMap.enabled,previousAutoClear=renderer.autoClear;
       const masks=[];
       try{
-        if(!volumeDepthTarget||volumeDepthTarget.width!==dw||volumeDepthTarget.height!==dh){
-          volumeDepthTarget?.dispose();
-          volumeDepthTarget=new THREE.WebGLRenderTarget(dw,dh,{depthBuffer:true,stencilBuffer:false,minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter});
-          volumeDepthTarget.depthTexture=new THREE.DepthTexture(dw,dh,THREE.UnsignedIntType);
-          volumeDepthTarget.depthTexture.minFilter=volumeDepthTarget.depthTexture.magFilter=THREE.NearestFilter;
+        let depthTarget=shadowSlot===null?volumeDepthTarget:volumeShadowTargets[shadowSlot];
+        if(!depthTarget||depthTarget.width!==dw||depthTarget.height!==dh){
+          depthTarget?.dispose();
+          if(shadowSlot===null)volumeDepthTarget=null;else volumeShadowTargets[shadowSlot]=null;
+          depthTarget=new THREE.WebGLRenderTarget(dw,dh,{depthBuffer:true,stencilBuffer:false,minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter});
+          depthTarget.depthTexture=new THREE.DepthTexture(dw,dh,THREE.UnsignedIntType);
+          depthTarget.depthTexture.minFilter=depthTarget.depthTexture.magFilter=THREE.NearestFilter;
+          if(shadowSlot===null)volumeDepthTarget=depthTarget;else volumeShadowTargets[shadowSlot]=depthTarget;
         }
         scene.traverse(node=>{
           if(!(node.isMesh||node.isSprite||node.isLine||node.isPoints))return;
@@ -123,8 +127,8 @@
           masks.push([node,node.layers.mask]);node.layers.mask=0;
         });
         renderer.shadowMap.enabled=false;renderer.autoClear=true;
-        renderer.setRenderTarget(volumeDepthTarget);renderer.clear(true,true,true);renderer.render(scene,camera);
-        return available()?volumeDepthTarget.depthTexture:null;
+        renderer.setRenderTarget(depthTarget);renderer.clear(true,true,true);renderer.render(scene,camera);
+        return available()?depthTarget.depthTexture:null;
       }catch(error){return null;}
       finally{
         for(const [node,mask] of masks)node.layers.mask=mask;
@@ -140,6 +144,7 @@
       canvas.removeEventListener("webglcontextrestored", handleRestore);
       transmissionTarget?.dispose();transmissionTarget=null;
       volumeDepthTarget?.dispose();volumeDepthTarget=null;
+      for(let i=0;i<volumeShadowTargets.length;i++){volumeShadowTargets[i]?.dispose();volumeShadowTargets[i]=null;}
       renderer.dispose();
       renderer.forceContextLoss();
       canvas.remove();

@@ -119,7 +119,9 @@
       localEye:{value:new THREE.Vector3()},localForward:{value:new THREE.Vector3()},
       orthographicView:{value:false},sceneDepth:{value:null},useSceneDepth:{value:false},
       screenSize:{value:new THREE.Vector2(1,1)},clipPlanes:{value:new THREE.Vector2(.5,10000)},
-      localToView:{value:new THREE.Matrix4()}
+      localToView:{value:new THREE.Matrix4()},
+      beamShadowDepth:{value:null},beamShadowStrength:{value:0},beamShadowNear:{value:.001},
+      beamShadowTexel:{value:1/512},localToLightClip:{value:new THREE.Matrix4()}
     };
     const material=new THREE.ShaderMaterial({
       uniforms,
@@ -134,7 +136,25 @@
         uniform bool orthographicView,useSceneDepth;
         uniform sampler2D sceneDepth;
         uniform vec2 screenSize,clipPlanes;
-        uniform mat4 localToView;
+        uniform mat4 localToView,localToLightClip;
+        uniform sampler2D beamShadowDepth;
+        uniform float beamShadowStrength,beamShadowNear,beamShadowTexel;
+        float beamVisibility(vec3 q){
+          if(beamShadowStrength<=0.0)return 1.0;
+          vec4 projected=localToLightClip*vec4(q,1.0);
+          if(projected.w<=0.0)return 1.0;
+          vec2 uv=projected.xy/projected.w*0.5+0.5;
+          float depth=-q.y;
+          if(depth<=beamShadowNear||depth>=1.0||any(lessThan(uv,vec2(0.0)))||any(greaterThan(uv,vec2(1.0))))return 1.0;
+          float visible=0.0;
+          for(int j=0;j<4;j++){
+            vec2 offset=vec2(mod(float(j),2.0),floor(float(j)*0.5))-0.5;
+            float d=texture2D(beamShadowDepth,clamp(uv+offset*beamShadowTexel,vec2(0.0),vec2(1.0))).r;
+            float blocker=beamShadowNear/max(0.000001,1.0-d*(1.0-beamShadowNear));
+            visible+=step(depth-0.0015,blocker);
+          }
+          return mix(1.0,visible*0.25,beamShadowStrength);
+        }
         float safeComponent(float v){return abs(v)<0.000001?(v<0.0?-0.000001:0.000001):v;}
         void main(){
           // March backwards from the proxy's exit face, then integrate front-to-back.
@@ -180,7 +200,7 @@
             float extinction=mediumDensity*2.0*ds;
             float attenuation=exp(-extinction);
             float lightFalloff=1.0/(1.0+4.0*dot(q*metric,q*metric));
-            scatter+=remaining*(1.0-attenuation)*edge*axial*phase*lightFalloff;
+            scatter+=remaining*(1.0-attenuation)*edge*axial*phase*lightFalloff*beamVisibility(q);
             remaining*=attenuation;
           }
           gl_FragColor=vec4(beamColor,clamp(scatter*beamStrength,0.0,1.0));
@@ -197,6 +217,33 @@
       uniforms.screenSize.value.set(w||1,h||1);material.depthTest=!data;
     };
     const inverse=new THREE.Matrix4(),direction=new THREE.Vector3();
+    const lightCamera=new THREE.PerspectiveCamera(),origin=new THREE.Vector3(),target=new THREE.Vector3(),up=new THREE.Vector3(),edgePoint=new THREE.Vector3();
+    let shadowStrength=0;
+    mesh.userData.tokieVolumeShadow={
+      camera(){
+        if(!mesh.visible||shadowStrength<=0)return null;
+        mesh.updateWorldMatrix(true,false);
+        origin.set(0,0,0).applyMatrix4(mesh.matrixWorld);
+        target.set(0,-1,0).applyMatrix4(mesh.matrixWorld);
+        edgePoint.set(1,0,0).applyMatrix4(mesh.matrixWorld);
+        const range=origin.distanceTo(target),radius=origin.distanceTo(edgePoint);
+        if(!Number.isFinite(range)||!Number.isFinite(radius)||range<.001||radius<=0)return null;
+        up.set(0,0,1).transformDirection(mesh.matrixWorld);
+        lightCamera.position.copy(origin);lightCamera.up.copy(up);lightCamera.lookAt(target);
+        lightCamera.fov=2*Math.atan(radius/range)*180/Math.PI;lightCamera.aspect=1;
+        lightCamera.near=range*.001;lightCamera.far=range;
+        lightCamera.updateProjectionMatrix();lightCamera.updateMatrixWorld(true);
+        return lightCamera;
+      },
+      bind(texture,camera){
+        uniforms.beamShadowDepth.value=texture??null;
+        uniforms.beamShadowStrength.value=texture&&camera?shadowStrength:0;
+        if(!texture||!camera)return;
+        uniforms.beamShadowNear.value=camera.near/camera.far;
+        uniforms.beamShadowTexel.value=1/Math.max(1,texture.image?.width||512);
+        uniforms.localToLightClip.value.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(mesh.matrixWorld);
+      }
+    };
     mesh.onBeforeRender=(_renderer,_scene,camera)=>{
       inverse.copy(mesh.matrixWorld).invert();
       uniforms.localEye.value.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(inverse);
@@ -209,6 +256,7 @@
     return {mesh,update(range,angle,color,strength,volume){
       const radius=range*Math.tan(THREE.MathUtils.degToRad(angle/2));
       mesh.visible=!!volume&&range>0&&radius>0&&strength>0&&volume.density>0;
+      shadowStrength=mesh.visible?Math.max(0,Math.min(1,volume.shadowStrength||0)):0;
       if(!mesh.visible)return;
       mesh.scale.set(radius,range,radius);
       uniforms.beamColor.value.set(color);uniforms.beamStrength.value=Math.max(0,strength);
