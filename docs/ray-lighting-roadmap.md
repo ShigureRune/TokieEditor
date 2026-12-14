@@ -2,16 +2,17 @@
 
 更新日: 2026-12-14 (JST)
 対象: ShigureRune/TokieEditor
-現在の開発先: [PR #214](https://github.com/ShigureRune/TokieEditor/pull/214) / `feature/positional-diffuse-gi-phase4.2`
+現在の開発先: [PR #215](https://github.com/ShigureRune/TokieEditor/pull/215) / `feature/area-weighted-gi-phase4.3`
 Phase 4.1 実装コミット: `c686c71665b7483187c9f7bbc462391f456eef03`
 Phase 4.2 実装コミット: `9b22a4bff8bbce87e2bc959fd7fe8f34ca358307`
-**次は Phase 4.3: 反射光サンプリング高品質化（4.2の不具合が判明した場合は先に修正）。**
-この文書追加後は固定SHAでなく #214 の最新headを確認する。
+Phase 4.3 実装コミット: `f7b6104de0a4d4273ac60852a07ecd480d47768b`
+**次は Phase 4.4: SSGI（スクリーンスペースGI）。既存CPU GIとの二重加算防止・必要なバッファ設計から開始。不具合が判明した場合は修正優先。**
+この文書追加後は固定SHAでなく #215 の最新headを確認する。
 
 ## 開発ルール（必ず守る）
 
 - 毎回作業前に最新PR、関連ブランチ、現行コード、既存研究記録を確認。前スレが完全に引き継がれないことがあるため、同じ機能を二度作らない。
-- #194〜#214 は直列の draft PR スタック。最新の先端から次の機能ブランチを作る。mainへのマージ、Pages公開、版番号変更は別途指示があるまで行わない。
+- #194〜#215 は直列の draft PR スタック。最新の先端から次の機能ブランチを作る。mainへのマージ、Pages公開、版番号変更は別途指示があるまで行わない。
 - 既存機能・プロジェクト互換性・Canvas/mobile/exportフォールバックを維持。新しいオプションは原則として旧設定の見た目を変えない初期値。
 - Ray実ファイルを必要な範囲で直接読み、ファイルパス・行番号・アルゴリズム・Tokieへの対応・差異を各Phaseの研究Markdownに記録。Rayのソース・テクスチャ等の直接転載をしない。参考資料はユーザー提供 `Ray-0.1.0a0-32fd0a4-nightly(2).zip` (Ray Shader License 1.0)。次スレでZIPにアクセスできなければその事実を明示し、確認できたふりをしない。
 - 数値検証と正式Nodeテスト、GLSLコンパイル、実GPUのピクセル検証、FPS、動画出力を区別。試作品を製品完成と呼ばない。PRのベース差分・head・CI状態を確認。
@@ -42,14 +43,15 @@ Phase 4.2 実装コミット: `9b22a4bff8bbce87e2bc959fd7fe8f34ca358307`
 | 3.14 | [#212](https://github.com/ShigureRune/TokieEditor/pull/212) | 局所2次・3次散乱近似 |
 | 4.1 | [#213](https://github.com/ShigureRune/TokieEditor/pull/213) | 平行光・不透明GLB間の一次反射GI |
 | 4.2 | [#214](https://github.com/ShigureRune/TokieEditor/pull/214) | 点・スポット光の一次反射GI、有限遮蔽、GI専用光源情報 |
+| 4.3 | [#215](https://github.com/ShigureRune/TokieEditor/pull/215) | 面積加重サンプル、方向別集約、CPU BVH |
 
-各PR本文と `docs/ray-lighting-research-phase*.md` は仕様・テスト・制約の一次資料。Phase 3.5〜3.14、4.1〜4.2の個別研究記録は保存済み。
+各PR本文と `docs/ray-lighting-research-phase*.md` は仕様・テスト・制約の一次資料。Phase 3.5〜3.14、4.1〜4.3の個別研究記録は保存済み。
 
-## Phase 4 ロードマップ（案、4.1〜4.2は試作済み）
+## Phase 4 ロードマップ（案、4.1〜4.3は試作済み）
 
 - [x] 4.1 一次拡散反射・材質色・遮蔽判定（CPU試作）。
 - [x] 4.2 ポイント・スポット光対応（CPU試作）。既存GIを拡張し、Three r170の距離減衰・スポットペナンブラ・有限遮蔽と同一光源IDのスコープを維持。GI強度0%初期値・キーフレーム対応。中心範囲外のGI専用光源情報を保持し、旧直接光の選択は変更しない。11テスト・119アサーションをV8簡易Node互換ハーネスで確認。正式Node/CI/GPU未確認。
-- [ ] 4.3 反射光サンプリング高品質化。中心1点/三角形単位の偏り、細分化依存、CPU負荷を改善。面積加重・安定サンプリング・空間加速・複数受光位置等を検討。対応材質拡大は既存実装を確認してから。
+- [x] 4.3 反射光サンプリング高品質化（CPU試作）。面積加重、8方向集約、最大32代表サンプル、CPU BVHによる遮蔽加速。16テスト・320アサーション（V8簡易Node互換）。2→512三角形の同一面で反射光低下98.42%→0.66%（数値比較）。受光中心・三角形中心近似、材質制限、光漏れの可能性は残る。実GPU/FPS未検証。
 - [ ] 4.4 SSGI。画面深度・法線・材質・直接光のバッファ設計、画面空間のレイマーチ、既存GIとの二重加算防止。
 - [ ] 4.5 GIデノイズ・時間方向蓄積。Phase 3のBlue Noise、深度対応拡大、再投影・クランプを再利用できるか検討。
 - [ ] 4.6 画面外GI・ボクセル空間。Rayのoffscreen GI、空間キャッシュ/ボクセルRTを研究。メモリ上限・更新頻度・可視性を設計。
@@ -67,12 +69,19 @@ Phase 4.2 実装コミット: `9b22a4bff8bbce87e2bc959fd7fe8f34ca358307`
 - `tests/directional-gi.test.cjs`: 新規7件、57アサーション通過（独立V8簡易Node互換ハーネス）。ここにはスポットのGI設定を拒否する旧仕様テストがある。4.2で意図的な仕様変更に合わせ更新する。
 - Ray参照候補: `shaders/program/surface/gi_raw.csh` (4.1記録の2–18、278–324行)、`shaders/lib/surface/lighting.glsl` (109–134行)、`shaders/lib/light/trace.glsl`、ブロック光・RSM関連コード。4.2に使う実際の関数をZIPから確認して記録。
 
-## 4.3 の開始点
+## 4.3 実装前の開始点（履歴。現行は #215）
 
 - #214 最新head の `engine/renderer/scene.js` の `giIncident`、`estimateGIBounces`、`collectGITriangles`、`giRayBlocked` を確認し、既存の光源・遮蔽・範囲・スコープを維持。
 - 既存の三角形面積と中心点の評価がメッシュ分割に依存する問題、受光中心1点、候補上限・CPU負荷の改善を小さな差分で検討。4.2のGI専用情報（直接光上限16と追加最大16、直接光/影には使わない）を維持。
 - `tests/directional-gi.test.cjs` の平行光/点/スポット、範囲・遮蔽・スコープ・旧仕様互換テストを維持。Ray ZIPの該当ソースを再読して研究記録を追加。
 - 4.2は直接光のモデル中心判定を意図的に維持しており、GI専用光源が照らす面と直接光描画が一致しない場合がある。中心近似や上限による光漏れ・欠落も未解決。正式Node、CI、GPU/FPS、出力検証は未実施。
+
+## 4.4 の開始点
+
+- #215 最新head の `engine/renderer/core.js`、`scene.js`、`lighting.js`、`tokie-model-preview.js`、既存体積光の深度バッファ/半解像度/履歴を調査し、重複レンダーパスを避ける。GIの `giIncident`、`giStrata`、`buildGIBVH`、`estimateGIBounces`、既存スコープとキャッシュも維持。
+- Ray ZIP `shaders/program/surface/gi_raw.csh` 378–411、`shaders/lib/surface/screen_trace.glsl`、GBuffer関連・GI合成の実コードを再読。必要な深度、法線、線形材質色、直接光の取得とレイマーチを独立設計。直接光・CPU GIの二重加算を避ける。初期値0%または明示切替、非対応環境のCPUフォールバックを検討。いきなり完成扱いしない。
+- Phase 4.3は受光中心1点、三角形中心、8方向の近似。代表サンプルが小さな遮蔽物を見落とす可能性や近距離飽和は残る。BVHは判定回数の削減を確認したが構築時間・FPSは未検証。
+- 正式Node/CI、WebGLピクセル、GLSL、動画出力検証を区別。SSGIが大きい場合はバッファ取得と実際の間接照明を小さなPRに分ける。
 
 ## 未解決・技術的負債
 
@@ -85,4 +94,4 @@ Phase 4.2 実装コミット: `9b22a4bff8bbce87e2bc959fd7fe8f34ca358307`
 
 ## 次スレ開始用
 
-「@GitHub TokieEditorの #214 最新head にある docs/ray-lighting-roadmap.md を読み、Phase 4.3から継続パナ。既存PRと実装の重複確認、Ray ZIPの実コード参照・研究記録、既存機能維持、テストの実施範囲明示を徹底。main/Pagesは変更しない。」
+「@GitHub TokieEditorの #215 最新head にある docs/ray-lighting-roadmap.md を読み、Phase 4.4から継続パナ。既存PRと実装の重複確認、Ray ZIPの実コード参照・研究記録、既存機能維持、テストの実施範囲明示を徹底。main/Pagesは変更しない。」

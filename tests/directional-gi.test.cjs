@@ -1,7 +1,7 @@
 const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
 const read=p=>fs.readFileSync(path.join(__dirname,"..",p),"utf8"),ctx={};
 vm.runInNewContext(read("engine/renderer/scene.js"),ctx);
-const {giTriangle,giRayBlocked,giIncident,estimateGIBounces,collectGITriangles}=ctx.TokieRendererScene;
+const {giTriangle,giRayBlocked,buildGIBVH,giStrata,giIncident,estimateGIBounces,collectGITriangles}=ctx.TokieRendererScene;
 const lights=require("../engine/tokie-lights.js"),render=require("../engine/tokie-light-render.js");
 const patch=(z,id=1,color=[1,0,0])=>giTriangle([-2,-2,z],[2,-2,z],[0,4,z],id,color);
 const direct={type:"directional",giId:7,giStrength:1,sourceGain:1,direction:[0,0,1],color:[1,1,1]};
@@ -118,4 +118,60 @@ test("center outside light footprint retains GI scope without enabling direct li
  const a=render.modelLights(rows,99,{x:0,y:0,z:0},1);
  assert.equal(a.filter(l=>!l.giOnly).length,16);assert.equal(a.filter(l=>l.giOnly).length,16);
  assert.ok(read("engine/tokie-model-preview.js").includes("if(entry.giOnly)continue;"));
+});
+
+const rgbTotal=bounces=>bounces.reduce((a,b)=>a.map((v,i)=>v+b.color[i]*b.gain),[0,0,0]);
+function plane(n,id=1,color=[1,0,0],offset=0){
+ const ts=[];
+ for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+  const x0=-20+40*x/n+offset,x1=-20+40*(x+1)/n+offset,y0=-20+40*y/n,y1=-20+40*(y+1)/n;
+  const a=[x0,y0,0],b=[x1,y0,0],c=[x1,y1,0],d=[x0,y1,0];
+  ts.push(giTriangle(a,b,c,id,color),giTriangle(a,c,d,id,color));
+ }
+ return ts;
+}
+test("area-weighted sampling preserves far-field energy across subdivisions and input order",()=>{
+ const center=[0,0,200],coarse=run(plane(1),center),dense=run(plane(16),center),reverse=run(plane(16).reverse(),center);
+ const c=rgbTotal(coarse)[0],d=rgbTotal(dense)[0];
+ assert.ok(c>0&&d>0);
+ assert.ok(Math.abs(d/c-1)<.03);
+ assert.ok(Math.abs(rgbTotal(reverse)[0]-d)<1e-12);
+ assert.equal(rgbTotal(dense)[1],0);
+ assert.ok(dense.length<=8);
+});
+test("all angular groups share the capped energy rather than discarding the last color",()=>{
+ const red=plane(8,1,[1,0,0],-30),blue=plane(8,3,[0,0,1],30);
+ const v=estimateGIBounces([...red,...blue],2,[0,0,15],[direct],new Map([[1,[direct]],[3,[direct]]]));
+ const rgb=rgbTotal(v);
+ assert.ok(rgb[0]>0&&rgb[2]>0);
+ assert.ok(Math.abs(rgb[0]/rgb[2]-1)<.05);
+ assert.ok(v.reduce((n,l)=>n+l.gain,0)<=1.5000001);
+ assert.ok(v.length<=8);
+});
+test("weighted strata retain total candidate weight within the visibility budget",()=>{
+ const candidates=Array.from({length:1000},(_,i)=>({t:{center:[i,0,0]},out:[i%2?1:-1,1,1],peak:i+1,rgb:[i+1,0,0],lightId:1}));
+ const groups=giStrata(candidates,32),flat=groups.flat();
+ assert.ok(flat.length<=32);assert.equal(groups.length,2);
+ assert.ok(Math.abs(flat.reduce((s,v)=>s+v.weight,0)-500500)<1e-7);
+ const small=giStrata(candidates.slice(0,10),32).flat();
+ assert.equal(small.length,10);assert.ok(small.every(v=>v.weight===v.c.peak));
+});
+test("BVH matches brute force for bounded/infinite, axis-parallel and excluded-row rays",()=>{
+ const ts=[patch(0),patch(1,3,null),patch(5,4,null),...Array.from({length:128},(_,i)=>giTriangle([20+i,0,1],[21+i,0,1],[20+i,1,1],5,null))];
+ const tree=buildGIBVH(ts);
+ for(const origin of [[0,0,.01],[0,0,2],[10,10,0],[20.1,.1,0],[0,0,6]])for(const dir of [[0,0,1],[0,0,-1],[1,0,0],[.6,0,.8]])for(const distance of [1,3,Infinity])for(const exclude of [null,3,5]){
+  assert.equal(giRayBlocked(origin,dir,distance,ts,ts[0],exclude,tree),giRayBlocked(origin,dir,distance,ts,ts[0],exclude));
+ }
+ const brute={},fast={},miss=[0,10,0];
+ assert.equal(giRayBlocked(miss,[0,0,1],Infinity,ts,null,null,null,brute),false);
+ assert.equal(giRayBlocked(miss,[0,0,1],Infinity,ts,null,null,tree,fast),false);
+ assert.ok((fast.triangles||0)<brute.triangles/8);
+});
+test("dense area samples still reject blocked and out-of-scope paths",()=>{
+ const ts=plane(8),center=[0,0,200];
+ const cover=giTriangle([-100,-100,1],[100,-100,1],[0,200,1],3,null);
+ assert.equal(run([...ts,cover],center).length,0);
+ assert.equal(run(ts,center,direct,{...direct,giId:8}).length,0);
+ assert.ok(run(ts,center,point,point).length>0);
+ assert.ok(run(ts,center,spot,spot).length>0);
 });
