@@ -945,7 +945,7 @@ function timelineRenderer({host,onChange,onError}){
      n.loaded.core.material.opacity=Math.min(1,sourceOpacity*2.2);
      n.loaded.flare.material.color.set(e.color);
      n.loaded.flare.material.opacity=Math.min(1,sourceOpacity*1.25)*flareStrength;
-     n.loaded.beam.update(beam.range||0,beam.angle||1,e.color,beam.opacity||0);
+     n.loaded.beam.update(beam.range||0,beam.angle||1,e.color,beam.opacity||0,beam.volume);
     }
     if(n.imagePlane){const [w,h]=n.loaded.projectSized?n.loaded.imageSize:imagePlaneSize(...n.loaded.imageSize,width,height);n.imagePlane.scale.set(w,h,1);}
     if(n.imagePlane&&n.loaded.setExposure){

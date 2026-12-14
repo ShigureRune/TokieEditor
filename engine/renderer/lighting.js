@@ -108,6 +108,101 @@
     },dispose(){geometry.dispose();material.dispose();}};
   }
 
+  // Bounded cone volume: integrate single scattering along the view ray.
+  // The unit proxy extends from y=0 (source) to y=-1 (far end).
+  function volumeBeam(THREE) {
+    const geometry=new THREE.BoxGeometry(2,1,2);
+    geometry.translate(0,-.5,0);
+    const uniforms={
+      beamColor:{value:new THREE.Color(0xffffff)},beamStrength:{value:0},
+      mediumDensity:{value:0},anisotropy:{value:.35},coneAspect:{value:1},
+      localEye:{value:new THREE.Vector3()},localForward:{value:new THREE.Vector3()},
+      orthographicView:{value:false}
+    };
+    const material=new THREE.ShaderMaterial({
+      uniforms,
+      vertexShader:`varying vec3 localPosition;
+        void main(){
+          localPosition=position;
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);
+        }`,
+      fragmentShader:`varying vec3 localPosition;
+        uniform vec3 beamColor,localEye,localForward;
+        uniform float beamStrength,mediumDensity,anisotropy,coneAspect;
+        uniform bool orthographicView;
+        float safeComponent(float v){return abs(v)<0.000001?(v<0.0?-0.000001:0.000001):v;}
+        void main(){
+          // March backwards from the proxy's exit face, then integrate front-to-back.
+          vec3 delta=localPosition-localEye;
+          vec3 ray=orthographicView?normalize(localForward):normalize(delta);
+          vec3 invRay=1.0/vec3(safeComponent(ray.x),safeComponent(ray.y),safeComponent(ray.z));
+          vec3 a=(vec3(-1.0,-1.0,-1.0)-localPosition)*invRay;
+          vec3 b=(vec3(1.0,0.0,1.0)-localPosition)*invRay;
+          vec3 nearT=min(a,b);
+          float entry=max(nearT.x,max(nearT.y,nearT.z));
+          float eyeLimit=orthographicView?dot(delta,ray):length(delta);
+          float span=min(max(-entry,0.0),max(eyeLimit,0.0));
+          if(span<0.00001)discard;
+          vec3 metric=vec3(coneAspect,1.0,coneAspect);
+          vec3 viewDirection=-normalize(ray*metric);
+          float ds=span*length(ray*metric)/24.0;
+          float g=clamp(anisotropy,-0.8,0.8);
+          float remaining=1.0,scatter=0.0;
+          for(int i=0;i<24;i++){
+            vec3 q=localPosition-ray*(span-(float(i)+0.5)*span/24.0);
+            float depth=-q.y;
+            if(depth<=0.0||depth>=1.0)continue;
+            float radial=length(q.xz)/max(depth,0.0001);
+            if(radial>=1.0)continue;
+            float edge=1.0-smoothstep(0.75,1.0,radial);
+            float axial=smoothstep(0.0,0.04,depth)*(1.0-smoothstep(0.8,1.0,depth));
+            vec3 lightDirection=normalize(q*metric);
+            float mu=dot(lightDirection,viewDirection);
+            // HG phase normalized to one at g=0, bounded for editor exposure.
+            float phase=min(4.0,(1.0-g*g)/pow(max(0.001,1.0+g*g-2.0*g*mu),1.5));
+            float extinction=mediumDensity*2.0*ds;
+            float attenuation=exp(-extinction);
+            float lightFalloff=1.0/(1.0+4.0*dot(q*metric,q*metric));
+            scatter+=remaining*(1.0-attenuation)*edge*axial*phase*lightFalloff;
+            remaining*=attenuation;
+          }
+          gl_FragColor=vec4(beamColor,clamp(scatter*beamStrength,0.0,1.0));
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }`,
+      transparent:true,depthTest:true,depthWrite:false,side:THREE.BackSide,
+      blending:THREE.AdditiveBlending,toneMapped:false
+    });
+    const mesh=new THREE.Mesh(geometry,material);
+    mesh.frustumCulled=false;mesh.visible=false;
+    const inverse=new THREE.Matrix4(),direction=new THREE.Vector3();
+    mesh.onBeforeRender=(_renderer,_scene,camera)=>{
+      inverse.copy(mesh.matrixWorld).invert();
+      uniforms.localEye.value.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(inverse);
+      camera.getWorldDirection(direction);
+      uniforms.localForward.value.copy(direction).transformDirection(inverse);
+      uniforms.orthographicView.value=!!camera.isOrthographicCamera;
+    };
+    return {mesh,update(range,angle,color,strength,volume){
+      const radius=range*Math.tan(THREE.MathUtils.degToRad(angle/2));
+      mesh.visible=!!volume&&range>0&&radius>0&&strength>0&&volume.density>0;
+      if(!mesh.visible)return;
+      mesh.scale.set(radius,range,radius);
+      uniforms.beamColor.value.set(color);uniforms.beamStrength.value=Math.max(0,strength);
+      uniforms.mediumDensity.value=volume.density;uniforms.anisotropy.value=volume.anisotropy;
+      uniforms.coneAspect.value=radius/range;
+    },dispose(){geometry.dispose();material.dispose();}};
+  }
+  function switchableBeam(THREE){
+    const legacy=spotBeam(THREE),volume=volumeBeam(THREE),mesh=new THREE.Group();
+    mesh.add(legacy.mesh,volume.mesh);
+    return {mesh,update(range,angle,color,strength,settings){
+      const enabled=!!settings&&settings.density>0;
+      legacy.update(range,angle,color,enabled?0:strength);
+      volume.update(range,angle,color,settings?.strength??0,settings);
+    },dispose(){legacy.dispose();volume.dispose();}};
+  }
+
   function mirrorBall(THREE) {
     const width=256,height=128,data=new Uint8Array(width*height*4);
     for(let y=0;y<height;y++)for(let x=0;x<width;x++){
@@ -159,7 +254,7 @@
     flare.renderOrder = 2;
     halo.renderOrder = 3;
     core.renderOrder = 4;
-    const beam = spotBeam(THREE);
+    const beam = switchableBeam(THREE);
     const ball = mirrorBall(THREE);
     model.add(beam.mesh, flare, halo, core, ball.mesh);
     return {T: THREE, model, halo, core, flare, beam, ball, emitter: true, dispose() {

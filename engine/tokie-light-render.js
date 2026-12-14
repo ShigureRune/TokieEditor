@@ -7,6 +7,17 @@ const strength=n=>1-Math.exp(-n/100);
 // Keep base range in project JSON; derive only from the sampled intensity.
 function effectiveRange(p){const base=Number(p.range)||0;return base>0?base*(p.autoRange===false?1:Math.sqrt(Math.max(0,p.intensity??100)/100)):0;}
 function fogDensity(rows){return 1-rows.reduce((remain,row)=>row.item.lightType==="fog"&&row.item.props.enabled?remain*Math.exp(-Math.max(0,row.item.props.intensity)/450):remain,1);}
+// Volume mode is opt-in. Combine active media using optical-depth weights.
+function volumetricFog(rows){
+ let weight=0,anisotropy=0;
+ for(const {item} of rows){
+  const p=item.props;
+  if(item.lightType!=="fog"||!p.enabled||p.fogMode!=="volume"||!(p.intensity>0))continue;
+  const w=Math.min(1e6,p.intensity)/450;
+  weight+=w;anisotropy+=w*Math.max(-.8,Math.min(.8,p.fogAnisotropy??.35));
+ }
+ return weight>0?{density:1-Math.exp(-weight),anisotropy:anisotropy/weight}:null;
+}
 function fogAppearance(rows){
  let alpha=0,color=[0,0,0];
  for(const {item} of rows){if(item.lightType!=="fog"||!item.props.enabled)continue;const a=1-Math.exp(-Math.max(0,item.props.intensity)/450),next=alpha+(1-alpha)*a,c=rgb(item.props.color);
@@ -278,6 +289,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({effectiveRange,fogDensity,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,axis,direction3,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({effectiveRange,fogDensity,volumetricFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,axis,direction3,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;
