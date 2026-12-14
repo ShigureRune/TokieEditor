@@ -6,6 +6,15 @@ const strength=n=>1-Math.exp(-n/100);
 // Square-root reach models the distance of a fixed illumination threshold.
 // Keep base range in project JSON; derive only from the sampled intensity.
 function effectiveRange(p){const base=Number(p.range)||0;return base>0?base*(p.autoRange===false?1:Math.sqrt(Math.max(0,p.intensity??100)/100)):0;}
+// Bridge the independent fog effect to the existing fog compositor. The
+// adapter never enters the list of direct illumination sources.
+function fogEffectRow(clip,settings,position){
+ if(clip?.kind!=="particle"||settings?.type!=="fog"||clip.props?.visible===false||position<clip.start||position>=clip.start+clip.length)return null;
+ const elapsed=position-clip.start,remaining=clip.length-elapsed;
+ const fade=clamp(Math.min(1,clip.fadeIn?elapsed/clip.fadeIn:1,clip.fadeOut?remaining/clip.fadeOut:1),0,1);
+ const intensity=Math.max(0,settings.fogDensity)*fade;
+ return intensity>0?{id:clip.id,layer:clip.layer,time:0,item:{lightType:"fog",props:{enabled:true,intensity,color:settings.color}}}:null;
+}
 function fogDensity(rows){return 1-rows.reduce((remain,row)=>row.item.lightType==="fog"&&row.item.props.enabled?remain*Math.exp(-Math.max(0,row.item.props.intensity)/450):remain,1);}
 function fogAppearance(rows){
  let alpha=0,color=[0,0,0];
@@ -251,6 +260,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({effectiveRange,fogDensity,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,axis,direction3,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,atPoint,objectLight,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({effectiveRange,fogEffectRow,fogDensity,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,axis,direction3,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,atPoint,objectLight,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;
