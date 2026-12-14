@@ -2,15 +2,16 @@
 
 更新日: 2026-12-14 (JST)
 対象: ShigureRune/TokieEditor
-現在の開発先: [PR #213](https://github.com/ShigureRune/TokieEditor/pull/213) / `feature/directional-diffuse-gi-phase4`
+現在の開発先: [PR #214](https://github.com/ShigureRune/TokieEditor/pull/214) / `feature/positional-diffuse-gi-phase4.2`
 Phase 4.1 実装コミット: `c686c71665b7483187c9f7bbc462391f456eef03`
-**次は Phase 4.2: ポイントライト・スポットライトの間接照明対応。**
-この文書追加後は固定SHAでなく #213 の最新headを確認する。
+Phase 4.2 実装コミット: `9b22a4bff8bbce87e2bc959fd7fe8f34ca358307`
+**次は Phase 4.3: 反射光サンプリング高品質化（4.2の不具合が判明した場合は先に修正）。**
+この文書追加後は固定SHAでなく #214 の最新headを確認する。
 
 ## 開発ルール（必ず守る）
 
 - 毎回作業前に最新PR、関連ブランチ、現行コード、既存研究記録を確認。前スレが完全に引き継がれないことがあるため、同じ機能を二度作らない。
-- #194〜#213 は直列の draft PR スタック。最新の先端から次の機能ブランチを作る。mainへのマージ、Pages公開、版番号変更は別途指示があるまで行わない。
+- #194〜#214 は直列の draft PR スタック。最新の先端から次の機能ブランチを作る。mainへのマージ、Pages公開、版番号変更は別途指示があるまで行わない。
 - 既存機能・プロジェクト互換性・Canvas/mobile/exportフォールバックを維持。新しいオプションは原則として旧設定の見た目を変えない初期値。
 - Ray実ファイルを必要な範囲で直接読み、ファイルパス・行番号・アルゴリズム・Tokieへの対応・差異を各Phaseの研究Markdownに記録。Rayのソース・テクスチャ等の直接転載をしない。参考資料はユーザー提供 `Ray-0.1.0a0-32fd0a4-nightly(2).zip` (Ray Shader License 1.0)。次スレでZIPにアクセスできなければその事実を明示し、確認できたふりをしない。
 - 数値検証と正式Nodeテスト、GLSLコンパイル、実GPUのピクセル検証、FPS、動画出力を区別。試作品を製品完成と呼ばない。PRのベース差分・head・CI状態を確認。
@@ -40,13 +41,14 @@ Phase 4.1 実装コミット: `c686c71665b7483187c9f7bbc462391f456eef03`
 | 3.13 | [#211](https://github.com/ShigureRune/TokieEditor/pull/211) | 深度・分散による履歴制限 |
 | 3.14 | [#212](https://github.com/ShigureRune/TokieEditor/pull/212) | 局所2次・3次散乱近似 |
 | 4.1 | [#213](https://github.com/ShigureRune/TokieEditor/pull/213) | 平行光・不透明GLB間の一次反射GI |
+| 4.2 | [#214](https://github.com/ShigureRune/TokieEditor/pull/214) | 点・スポット光の一次反射GI、有限遮蔽、GI専用光源情報 |
 
-各PR本文と `docs/ray-lighting-research-phase*.md` は仕様・テスト・制約の一次資料。Phase 3.5〜3.14、4.1の個別研究記録は保存済み。
+各PR本文と `docs/ray-lighting-research-phase*.md` は仕様・テスト・制約の一次資料。Phase 3.5〜3.14、4.1〜4.2の個別研究記録は保存済み。
 
-## Phase 4 ロードマップ（案、4.1以外は未実装）
+## Phase 4 ロードマップ（案、4.1〜4.2は試作済み）
 
 - [x] 4.1 一次拡散反射・材質色・遮蔽判定（CPU試作）。
-- [ ] **4.2 ポイント・スポット光対応**。既存GI関数と光源スコープを拡張する。光源から反射面への距離・減衰・スポット円錐/ペナンブラ・有限の遮蔽区間を正しく扱う。直接光とGIの減衰単位・座標系を先に照合。方向光の既存テストを維持。初期GI強度0%、キーフレーム、同一光源IDの照射範囲を維持。
+- [x] 4.2 ポイント・スポット光対応（CPU試作）。既存GIを拡張し、Three r170の距離減衰・スポットペナンブラ・有限遮蔽と同一光源IDのスコープを維持。GI強度0%初期値・キーフレーム対応。中心範囲外のGI専用光源情報を保持し、旧直接光の選択は変更しない。11テスト・119アサーションをV8簡易Node互換ハーネスで確認。正式Node/CI/GPU未確認。
 - [ ] 4.3 反射光サンプリング高品質化。中心1点/三角形単位の偏り、細分化依存、CPU負荷を改善。面積加重・安定サンプリング・空間加速・複数受光位置等を検討。対応材質拡大は既存実装を確認してから。
 - [ ] 4.4 SSGI。画面深度・法線・材質・直接光のバッファ設計、画面空間のレイマーチ、既存GIとの二重加算防止。
 - [ ] 4.5 GIデノイズ・時間方向蓄積。Phase 3のBlue Noise、深度対応拡大、再投影・クランプを再利用できるか検討。
@@ -55,7 +57,7 @@ Phase 4.1 実装コミット: `c686c71665b7483187c9f7bbc462391f456eef03`
 - [ ] 4.8 反射・鏡面間接照明。材質の粗さ/金属度、画面内外の反射、既存Three材質との整合。
 - [ ] 統合・品質検証。別PRスタックを比較して統合し、実GPUシーン・正式CI・出力の一致・端末負荷を確認してから公開を判断。
 
-## 4.2 の開始点
+## 4.2 実装前の開始点（履歴。現行は #214）
 
 - `engine/tokie-lights.js`: 現在 `giStrength` は directional のみ、0–100、初期0。schema/normalize/sample が設定検証・キーフレームを扱う。
 - `engine/tokie-light-render.js`: `modelLights` がスコープ済みの色、sourceGain、方向、位置、range、decay、cone、penumbra、aim等を返す。GIの `giId` と `giStrength` は現在directional有効時のみ。既存 `atPoint` の減衰と native PointLight/SpotLight の減衰は同じ式ではないため、反射面評価の基準を明示する。
@@ -64,6 +66,13 @@ Phase 4.1 実装コミット: `c686c71665b7483187c9f7bbc462391f456eef03`
 - `index.html`: 「間接照明（試験版）」設定欄は既存。重複UIを作らない。
 - `tests/directional-gi.test.cjs`: 新規7件、57アサーション通過（独立V8簡易Node互換ハーネス）。ここにはスポットのGI設定を拒否する旧仕様テストがある。4.2で意図的な仕様変更に合わせ更新する。
 - Ray参照候補: `shaders/program/surface/gi_raw.csh` (4.1記録の2–18、278–324行)、`shaders/lib/surface/lighting.glsl` (109–134行)、`shaders/lib/light/trace.glsl`、ブロック光・RSM関連コード。4.2に使う実際の関数をZIPから確認して記録。
+
+## 4.3 の開始点
+
+- #214 最新head の `engine/renderer/scene.js` の `giIncident`、`estimateGIBounces`、`collectGITriangles`、`giRayBlocked` を確認し、既存の光源・遮蔽・範囲・スコープを維持。
+- 既存の三角形面積と中心点の評価がメッシュ分割に依存する問題、受光中心1点、候補上限・CPU負荷の改善を小さな差分で検討。4.2のGI専用情報（直接光上限16と追加最大16、直接光/影には使わない）を維持。
+- `tests/directional-gi.test.cjs` の平行光/点/スポット、範囲・遮蔽・スコープ・旧仕様互換テストを維持。Ray ZIPの該当ソースを再読して研究記録を追加。
+- 4.2は直接光のモデル中心判定を意図的に維持しており、GI専用光源が照らす面と直接光描画が一致しない場合がある。中心近似や上限による光漏れ・欠落も未解決。正式Node、CI、GPU/FPS、出力検証は未実施。
 
 ## 未解決・技術的負債
 
@@ -76,4 +85,4 @@ Phase 4.1 実装コミット: `c686c71665b7483187c9f7bbc462391f456eef03`
 
 ## 次スレ開始用
 
-「@GitHub TokieEditorの #213 最新head にある docs/ray-lighting-roadmap.md を読み、Phase 4.2から継続パナ。既存PRと実装の重複確認、Ray ZIPの実コード参照・研究記録、既存機能維持、テストの実施範囲明示を徹底。main/Pagesは変更しない。」
+「@GitHub TokieEditorの #214 最新head にある docs/ray-lighting-roadmap.md を読み、Phase 4.3から継続パナ。既存PRと実装の重複確認、Ray ZIPの実コード参照・研究記録、既存機能維持、テストの実施範囲明示を徹底。main/Pagesは変更しない。」
