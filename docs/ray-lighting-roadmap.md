@@ -15,6 +15,11 @@ Pages試用元: `codex/ray-pages-preview`、公開確認済みSHA `1bbebf5fe23cb
 main: `a3a3159d572b31ed43ce587461506e7071751dce`（未変更）。
 この文書追加後は固定SHAでなく #220 の最新headを確認する。
 
+## アンビエント星空（PR #223 の後続）
+
+- `ambientMode:normal/stars`。既存最背面天空Canvasへ全周天球の星を追加。星数・サイズ・きらめき・表示強度・方位回転・色・地平線減光を既存スキーマ/キーで制御。月と太陽の後ろに合成し、環境光の色と強度は従来設定を利用。天の川・大気光・時刻連動・有限XYZ GPU連動・4.4dは未実装。
+- 詳細 `docs/ray-lighting-research-ambient-stars.md`。正式CI・iPhone・実動画書き出しは別途確認。
+
 ## 太陽・月の外観（PR #222 の後続）
 
 - ユーザー指示で外観を先行。`directionalMode: normal/sun/moon`、円盤の視直径・表示強度・光暈・月の位相と回転を追加。透明背景Canvasで天体を描き、平行光の方向/カメラ回転と連動する。既存の直接光・体積光・影・GIは維持。
