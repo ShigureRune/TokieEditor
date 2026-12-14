@@ -44,6 +44,8 @@
     });
     return !unsupported&&meshes.length?meshes:null;
   }
+  const SSGI_TRACE_SHADER="\nvarying vec2 vUv;\nuniform sampler2D gDepth,gNormal,gAlbedo,gMask;\nuniform mat4 projection,inverseProjection;\nuniform vec2 size;\nuniform vec3 lightDirection,lightColor;\nuniform float gain,nearPlane,farPlane;\nvec3 positionAt(vec2 uv,float d){\n vec4 p=inverseProjection*vec4(uv*2.0-1.0,d*2.0-1.0,1.0);\n return p.xyz/p.w;\n}\nvec3 normalAt(vec2 uv){return normalize(texture2D(gNormal,uv).rgb*2.0-1.0);}\nbool projectPoint(vec3 p,out vec2 uv){\n if(p.z>=-nearPlane||p.z<=-farPlane)return false;\n vec4 h=projection*vec4(p,1.0);\n if(h.w<=0.0)return false;\n uv=h.xy/h.w*0.5+0.5;\n return all(greaterThan(uv,vec2(0.0)))&&all(lessThan(uv,vec2(1.0)));\n}\nbool traceRay(vec3 origin,vec3 dir,vec2 sourceUV,out vec2 hit){\n float prev=0.0;bool inFront=false;\n for(int j=1;j<=16;j++){\n  float t=160.0*pow(float(j)/16.0,1.5);\n  vec3 p=origin+dir*t;vec2 uv;\n  if(!projectPoint(p,uv))return false;\n  float depth=texture2D(gDepth,uv).r;\n  if(depth>=1.0){inFront=true;prev=t;continue;}\n  float diff=positionAt(uv,depth).z-p.z;\n  if(diff<0.0){inFront=true;prev=t;continue;}\n  if(!inFront)return false;\n  float lo=prev,hi=t;\n  for(int k=0;k<4;k++){\n   float mid=(lo+hi)*0.5;vec3 q=origin+dir*mid;vec2 mu;\n   if(!projectPoint(q,mu))return false;\n   float md=texture2D(gDepth,mu).r;\n   if(md<1.0&&positionAt(mu,md).z>=q.z)hi=mid;else lo=mid;\n  }\n  vec3 q=origin+dir*hi;\n  if(!projectPoint(q,hit))return false;\n  float hd=texture2D(gDepth,hit).r;\n  if(hd>=1.0||length((hit-sourceUV)*size)<1.5)return false;\n  float gap=positionAt(hit,hd).z-q.z;\n  if(gap<0.0||gap>min(5.0,max(0.5,-q.z*0.006)))return false;\n  return dot(normalAt(hit),dir)<-0.05;\n }\n return false;\n}\nvoid main(){\n float d=texture2D(gDepth,vUv).r;\n if(d>=1.0||texture2D(gMask,vUv).r<0.5){gl_FragColor=vec4(0.0);return;}\n vec3 p=positionAt(vUv,d),n=normalAt(vUv);\n vec3 tangent=normalize(cross(abs(n.z)<0.9?vec3(0,0,1):vec3(0,1,0),n));\n vec3 bitangent=cross(n,tangent),sum=vec3(0.0);\n float phase=fract(sin(dot(floor(vUv*size),vec2(12.9898,78.233)))*43758.5453)*6.2831853;\n for(int i=0;i<4;i++){\n  float u=(float(i)+0.5)/4.0,a=phase+float(i)*2.39996323;\n  vec3 dir=normalize(tangent*(sqrt(u)*cos(a))+bitangent*(sqrt(u)*sin(a))+n*sqrt(1.0-u));\n  vec2 hit;\n  if(traceRay(p+n*max(0.5,min(2.0,-p.z*0.001)),dir,vUv,hit)){\n   // Unshadowed single directional source only; no specular, emission or CPU GI.\n   vec3 bounce=texture2D(gAlbedo,hit).rgb*lightColor*max(0.0,dot(normalAt(hit),lightDirection))/3.14159265;\n   sum+=bounce;\n  }\n }\n // Cosine PDF cancels the receiver Lambertian 1/pi; miss samples remain zero.\n gl_FragColor=vec4(clamp(sum*0.25*gain*texture2D(gAlbedo,vUv).rgb,vec3(0.0),vec3(1.5)),1.0);\n}";
+  const SSGI_COMPOSITE_SHADER="\nvarying vec2 vUv;\nuniform sampler2D baseColor,baseDepth,gDepth,gMask,indirect;\nuniform mat4 inverseProjection;\nfloat viewZ(vec2 uv,float d){\n vec4 p=inverseProjection*vec4(uv*2.0-1.0,d*2.0-1.0,1.0);return p.z/p.w;\n}\nvoid main(){\n vec4 base=texture2D(baseColor,vUv);\n float d=texture2D(baseDepth,vUv).r,low=texture2D(gDepth,vUv).r;\n if(base.a>0.0&&d<1.0&&low<1.0&&texture2D(gMask,vUv).r>0.5){\n  float z=viewZ(vUv,d),lz=viewZ(vUv,low);\n  if(abs(z-lz)<min(4.0,max(0.5,-z*0.005)))base.rgb+=texture2D(indirect,vUv).rgb;\n }\n gl_FragColor=base;\n #include <colorspace_fragment>\n}";
   function create(THREE, onAvailabilityChange) {
     root.TokieRendererLighting?.installContactShadows(THREE);
     const renderer = new THREE.WebGLRenderer({
@@ -67,10 +69,10 @@
     const volumeHistoryTargets=[null,null];let hdrFailed=false,lastVolumeSamples=1;
     let dynamicHistory=null,dynamicDepth=null,dynamicResolve=null,dynamicDepthCopy=null;
     const volumeShadowTargets=[null,null],volumeTransmissionTargets=[null,null];
-    let ssgiTargets=null;
+    let ssgiTargets=null,ssgiBase=null,ssgiIndirect=null,ssgiTrace=null,ssgiComposite=null;
 
     function handleLoss(event) {
-      dynamicHistory=null;releaseSSGIBuffers();
+      dynamicHistory=null;releaseSSGIBuffers();releaseSSGIWork();
       event.preventDefault();
       onAvailabilityChange();
     }
@@ -459,7 +461,7 @@
     // context loss or dispose. The caller must supply an isolated, direct-only
     // scene with a single common light scope; never feed the CPU GI result in.
     // This is a capture API, not an active SSGI compositor.
-    function captureSSGIBuffers(scene,camera,w,h,{directOnly=false}={}){
+    function captureSSGIBuffers(scene,camera,w,h,{directOnly=false,receiverMeshes=null}={}){
       if(!available()||directOnly!==true||!renderer.extensions.has("EXT_color_buffer_float")||
         !(camera?.isPerspectiveCamera||camera?.isOrthographicCamera)||renderer.xr?.isPresenting)return null;
       const size=ssgiBufferSize(w,h,renderer.capabilities.maxTextureSize),meshes=ssgiCaptureMeshes(scene);
@@ -508,7 +510,16 @@
         draw(ssgiTargets.normal);
         for(const [mesh,m] of originals)mesh.material=replacements.get(m).albedo;
         draw(ssgiTargets.albedo);
-        return {width:sw,height:sh,depth:ssgiTargets.radiance.depthTexture,radiance:ssgiTargets.radiance.texture,
+        if(receiverMeshes){
+          if(!ssgiTargets.mask)ssgiTargets.mask=makeTarget(THREE.UnsignedByteType);
+          for(const [mesh,m] of originals){
+            const r=replacements.get(m),key=receiverMeshes.has(mesh)?"white":"black";
+            r[key]??=new THREE.MeshBasicMaterial({color:key==="white"?0xffffff:0x000000,side:m.side,toneMapped:false});
+            mesh.material=r[key];
+          }
+          draw(ssgiTargets.mask);
+        }
+        return {mask:receiverMeshes?ssgiTargets.mask.texture:null,width:sw,height:sh,depth:ssgiTargets.radiance.depthTexture,radiance:ssgiTargets.radiance.texture,
           normal:ssgiTargets.normal.texture,albedo:ssgiTargets.albedo.texture,
           projection:camera.projectionMatrix.clone(),inverseProjection:camera.projectionMatrixInverse.clone(),
           near:camera.near,far:camera.far,orthographic:!!camera.isOrthographicCamera};
@@ -516,10 +527,67 @@
         releaseSSGIBuffers();return null;
       }finally{
         for(const [mesh,material] of originals)mesh.material=material;
-        for(const {normal,albedo} of replacements.values()){normal.dispose();albedo?.dispose();}
+        for(const {normal,albedo,white,black} of replacements.values()){normal.dispose();albedo?.dispose();white?.dispose();black?.dispose();}
         renderer.shadowMap.enabled=previousShadow;renderer.autoClear=previousAutoClear;
         renderer.setRenderTarget(previousTarget,previousFace,previousMip);
         renderer.setClearColor(previousColor,previousAlpha);
+      }
+    }
+
+    function releaseSSGIWork(){
+      ssgiBase?.dispose();ssgiIndirect?.dispose();ssgiBase=ssgiIndirect=null;
+      for(const pass of [ssgiTrace,ssgiComposite])if(pass){pass.geometry.dispose();pass.material.dispose();}
+      ssgiTrace=ssgiComposite=null;
+    }
+    // Only called with a single, identical unshadowed directional source in
+    // all participating rows. On failure the scene caller renders CPU GI.
+    function renderSSGI(scene,camera,w,h,receiver,others,light){
+      if(!available()||renderer.getRenderTarget()!==null||!renderer.extensions.has("EXT_color_buffer_float")||
+        w>renderer.capabilities.maxTextureSize||h>renderer.capabilities.maxTextureSize)return false;
+      const oldColor=renderer.getClearColor(new THREE.Color()),oldAlpha=renderer.getClearAlpha(),oldAuto=renderer.autoClear;
+      const previousError=renderer.debug.onShaderError,previousCheck=renderer.debug.checkShaderErrors;
+      const visible=others.map(node=>[node,node.visible]);
+      try{
+        renderer.debug.checkShaderErrors=true;
+        renderer.debug.onShaderError=()=>{throw Error("SSGI shader compilation failed");};
+        const receiverMeshes=new Set();receiver.traverseVisible(n=>{if(n.isMesh)receiverMeshes.add(n);});
+        const g=captureSSGIBuffers(scene,camera,w,h,{directOnly:true,receiverMeshes});
+        if(!g?.mask)return false;
+        function target(width,height,depth){
+          const t=new THREE.WebGLRenderTarget(width,height,{type:THREE.HalfFloatType,depthBuffer:depth,stencilBuffer:false,
+            minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter,generateMipmaps:false});
+          t.texture.colorSpace=THREE.NoColorSpace;
+          if(depth){t.depthTexture=new THREE.DepthTexture(width,height,THREE.UnsignedIntType);t.depthTexture.minFilter=t.depthTexture.magFilter=THREE.NearestFilter;}
+          return t;
+        }
+        if(!ssgiBase||ssgiBase.width!==w||ssgiBase.height!==h){ssgiBase?.dispose();ssgiBase=target(w,h,true);}
+        if(!ssgiIndirect||ssgiIndirect.width!==g.width||ssgiIndirect.height!==g.height){ssgiIndirect?.dispose();ssgiIndirect=target(g.width,g.height,false);}
+        if(!ssgiTrace)ssgiTrace=fullScreen(Object.fromEntries(["gDepth","gNormal","gAlbedo","gMask","projection","inverseProjection","size","lightDirection","lightColor","gain","nearPlane","farPlane"].map(k=>[k,{value:null}])),SSGI_TRACE_SHADER);
+        if(!ssgiComposite)ssgiComposite=fullScreen(Object.fromEntries(["baseColor","baseDepth","gDepth","gMask","indirect","inverseProjection"].map(k=>[k,{value:null}])),SSGI_COMPOSITE_SHADER);
+        function uniforms(pass,values){for(const [key,value] of Object.entries(values))pass.material.uniforms[key].value=value;}
+        function draw(target,world,camera){
+          renderer.setRenderTarget(target);
+          if(target&&context.checkFramebufferStatus(context.FRAMEBUFFER)!==context.FRAMEBUFFER_COMPLETE)throw Error("SSGI target unavailable");
+          renderer.clear(true,true,true);renderer.render(world,camera);
+          if(!available())throw Error("SSGI context unavailable");
+        }
+        renderer.setClearColor(0,0);renderer.autoClear=false;
+        const direction=new THREE.Vector3(...light.direction).transformDirection(camera.matrixWorldInverse);
+        uniforms(ssgiTrace,{gDepth:g.depth,gNormal:g.normal,gAlbedo:g.albedo,gMask:g.mask,projection:g.projection,inverseProjection:g.inverseProjection,
+          size:new THREE.Vector2(g.width,g.height),lightDirection:direction,lightColor:new THREE.Vector3(...light.color),
+          gain:2.5*Math.min(1,light.sourceGain??light.gain)*Math.min(1,light.giStrength),nearPlane:g.near,farPlane:g.far});
+        draw(ssgiIndirect,ssgiTrace.scene,ssgiTrace.camera);
+        for(const [node] of visible)node.visible=false;
+        draw(ssgiBase,scene,camera);
+        uniforms(ssgiComposite,{baseColor:ssgiBase.texture,baseDepth:ssgiBase.depthTexture,gDepth:g.depth,gMask:g.mask,indirect:ssgiIndirect.texture,inverseProjection:g.inverseProjection});
+        if(width!==w||height!==h){renderer.setSize(w,h,false);width=w;height=h;}
+        draw(null,ssgiComposite.scene,ssgiComposite.camera);
+        return true;
+      }catch(error){releaseSSGIWork();releaseSSGIBuffers();return false;}
+      finally{
+        for(const [node,wasVisible] of visible)node.visible=wasVisible;
+        renderer.debug.onShaderError=previousError;renderer.debug.checkShaderErrors=previousCheck;
+        renderer.autoClear=oldAuto;renderer.setRenderTarget(null);renderer.setClearColor(oldColor,oldAlpha);
       }
     }
 
@@ -563,7 +631,7 @@
       disposed = true;
       canvas.removeEventListener("webglcontextlost", handleLoss);
       canvas.removeEventListener("webglcontextrestored", handleRestore);
-      releaseSSGIBuffers();
+      releaseSSGIBuffers();releaseSSGIWork();
       transmissionTarget?.dispose();transmissionTarget=null;
       volumeDepthTarget?.dispose();volumeDepthTarget=null;
       for(let i=0;i<volumeShadowTargets.length;i++){volumeShadowTargets[i]?.dispose();volumeShadowTargets[i]=null;}
@@ -578,8 +646,8 @@
       canvas.remove();
     }
 
-    return {canvas, available, render, captureSSGIBuffers, releaseSSGIBuffers, renderTransmission, renderVolumeDepth, volumeSampleCount:()=>lastVolumeSamples, resetDynamicVolumeHistory:()=>{dynamicHistory=null;}, dispose};
+    return {canvas, available, render, renderSSGI, captureSSGIBuffers, releaseSSGIBuffers, renderTransmission, renderVolumeDepth, volumeSampleCount:()=>lastVolumeSamples, resetDynamicVolumeHistory:()=>{dynamicHistory=null;}, dispose};
   }
 
-  root.TokieRendererCore = {create,lowVolumeSize,volumeHistorySchedule,canReprojectVolume,ssgiBufferSize,ssgiCaptureMeshes};
+  root.TokieRendererCore = {create,lowVolumeSize,volumeHistorySchedule,canReprojectVolume,ssgiBufferSize,ssgiCaptureMeshes,SSGI_TRACE_SHADER,SSGI_COMPOSITE_SHADER};
 })(globalThis);

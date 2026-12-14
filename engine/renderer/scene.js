@@ -222,6 +222,20 @@
     }
     return {triangles,centers};
   }
+  // Conservative opt-in: only the exact same single directional source across
+  // all visible rows. No shadows, fog, mixed cameras, emitters or other layers.
+  function ssgiCommonLight(pass,rows){
+    if(pass.length!==1||rows.length<2||!rows.includes(pass[0]))return null;
+    const first=pass[0],rig=JSON.stringify(first.camera);
+    const eligible=r=>r.giModel&&r.opaque&&r.opacity===1&&!r.emitter&&!r.pbr&&!r.distanceFog&&!r.shadowId&&!r.shadowIds?.length&&
+      r.hasTimelineLights&&JSON.stringify(r.camera)===rig&&r.lights?.length===1;
+    if(!rows.every(eligible))return null;
+    const l=first.lights[0];
+    if(!isGILight(l)||l.type!=="directional"||l.giOnly||l.shadow||!l.direction?.every(Number.isFinite)||l.direction.length!==3||
+      !l.color?.every(Number.isFinite)||l.color.length!==3||!Number.isFinite(l.sourceGain??l.gain)||!(l.sourceGain??l.gain)||!unit(l.direction))return null;
+    const signature=JSON.stringify(l);
+    return rows.every(r=>JSON.stringify(r.lights[0])===signature)?l:null;
+  }
   function create(THREE) {
     const scene = new THREE.Scene();
     const objects = new THREE.Group();
@@ -231,6 +245,7 @@
     const key = new THREE.DirectionalLight(0xffffff, 2);
     key.position.set(3, 5, 4);
     scene.add(key);
+    const ssgiOptIn=typeof location!=="undefined"&&new URLSearchParams(location.search).get("ssgi")==="1";
     const cameras = {
       orthographic: new THREE.OrthographicCamera(),
       perspective: new THREE.PerspectiveCamera()
@@ -339,6 +354,18 @@
         }
         const fog=first.distanceFog;
         scene.fog=fog?new THREE.FogExp2(fog.color,fog.density):null;
+        // Exclusive early path: no CPU virtual lights have been created yet.
+        const allRows=[...new Set([...casters,...pass])];
+        const ssgiLight=ssgiOptIn&&surface.renderSSGI?ssgiCommonLight(pass,allRows):null;
+        if(ssgiLight){
+          let done=false;
+          try{
+            objects.add(first.node.extraLights);
+            for(const row of allRows)objects.add(row.node.pivot);
+            done=surface.renderSSGI(scene,camera,w,h,first.node.pivot,allRows.filter(r=>r!==first).map(r=>r.node.pivot),ssgiLight);
+          }finally{objects.clear();}
+          if(done)return true;
+        }
         // Read original materials before shadow proxies replace them.
         if(first.giModel&&first.opacity===1&&pass.filter(row=>!row.emitter).length===1&&first.lights?.some(isGILight)){
           const candidates=[...new Set([...casters,...pass])].filter(row=>row.giModel&&row.opacity===1&&JSON.stringify(row.camera)===JSON.stringify(rig));
@@ -385,5 +412,5 @@
     return {render};
   }
 
-  root.TokieRendererScene = {create,canSplitVolume,giTriangle,giRayBlocked,buildGIBVH,giStrata,giIncident,estimateGIBounces,collectGITriangles};
+  root.TokieRendererScene = {create,canSplitVolume,giTriangle,giRayBlocked,buildGIBVH,giStrata,giIncident,estimateGIBounces,collectGITriangles,ssgiCommonLight};
 })(globalThis);
