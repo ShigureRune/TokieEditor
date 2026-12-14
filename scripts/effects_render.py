@@ -2,9 +2,10 @@
 import math
 import re
 
-VISUAL={"blur","color","outline","glow","shadow","visualChain"}
+VISUAL={"blur","color","outline","glow","shadow","chroma","visualChain"}
 AUDIO={"audioEQ","audioCompressor"}
 SCHEMAS={
+    "chroma":{"color":None,"tolerance":(0,100),"softness":(0,100)},
     "color":{"brightness":(0,200),"contrast":(0,200),"saturation":(0,300),"hue":(-180,180),"grayscale":(0,100)},
     "outline":{"width":(0,20),"color":None},
     "glow":{"radius":(0,50),"color":None},
@@ -78,6 +79,23 @@ def color_adjust(im,c):
     rgb.putalpha(im.getchannel("A"))
     return rgb
 
+def chroma_key(source, settings):
+    """Non-destructive straight RGB key: preserve original alpha and RGB."""
+    im=source.convert("RGBA")
+    key=tuple(int(settings["color"][i:i+2],16) for i in (1,3,5))
+    low=(settings["tolerance"]/100)**2
+    high=(min(100,settings["tolerance"]+settings["softness"])/100)**2
+    # Quantize only the final alpha; distance matches the browser filter's metric.
+    table=[[((x-k)/255)**2/3 for x in range(256)] for k in key]
+    rt,gt,bt=table
+    def alpha(r,g,b,a):
+        d=rt[r]+gt[g]+bt[b]
+        keep=float(d>low) if high==low else max(0,min(1,(d-low)/(high-low)))
+        return round(a*keep)
+    from PIL import Image
+    im.putalpha(Image.frombytes("L",im.size,bytes(alpha(*p) for p in im.getdata())))
+    return im
+
 def visual_filter(source,e,zoom):
     from PIL import Image,ImageFilter
     if not VISUAL.intersection(e):return source
@@ -86,6 +104,10 @@ def visual_filter(source,e,zoom):
         for stage in e["visualChain"]:
             output=visual_filter(output,{stage["type"]:stage["value"]},zoom)
         return output
+    if e.get("chroma"):
+        source=chroma_key(source,e["chroma"])
+        e={k:v for k,v in e.items() if k!="chroma"}
+        if not VISUAL.intersection(e):return source
     blur=e.get("blur",0)*zoom
     outline=e.get("outline",{})
     glow=e.get("glow",{})

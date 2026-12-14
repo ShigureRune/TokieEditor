@@ -30,6 +30,20 @@ class EffectsTests(unittest.TestCase):
         self.assertEqual(out.getpixel((cx+10,cy)),(255,0,0,255))
         self.assertEqual(out.getpixel((0,0))[3],0)
 
+    def test_chroma_key(self):
+        try:from PIL import Image
+        except ImportError:self.skipTest("Pillow required")
+        im=Image.new("RGBA",(4,1))
+        im.putdata([(0,255,0,255),(255,0,0,128),(0,170,0,255),(0,0,255,0)])
+        v={"color":"#00ff00","tolerance":15,"softness":10}
+        out=f.visual_filter(im,f.validate({"chroma":v},"image"),1)
+        self.assertEqual(out.size,im.size)
+        self.assertEqual(out.getpixel((0,0))[3],0)
+        self.assertEqual(out.getpixel((1,0)),(255,0,0,128))
+        self.assertTrue(0<out.getpixel((2,0))[3]<255)
+        self.assertEqual(out.getpixel((3,0))[3],0)
+        self.assertEqual(im.getpixel((0,0))[3],255)
+
     def test_visual_chain_uses_prior_stage_pixels(self):
         try:from PIL import Image
         except ImportError:self.skipTest("Pillow required")

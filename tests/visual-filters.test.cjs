@@ -49,3 +49,16 @@ test("3D shatter is a single fixed first stage and downstream filters stay order
  assert.throws(()=>api.validateChain([stages[0],stages[0]]),/先頭/);
  assert.throws(()=>api.validateChain([{type:"meshShatter",value:{...api.defaults("meshShatter"),count:126}}]));
 });
+
+test("chroma alpha handles arbitrary colors, soft boundaries and hard cuts",()=>{
+ const v=api.defaults("chroma");
+ assert.equal(api.chromaAlpha(0,255,0,v),0);
+ assert.equal(api.chromaAlpha(255,0,0,v),1);
+ const soft=api.chromaAlpha(0,170,0,v);
+ assert.ok(soft>0&&soft<1);
+ assert.equal(api.chromaAlpha(0,0,255,{...v,color:"#0000ff"}),0);
+ assert.equal(api.chromaAlpha(0,255,0,{...v,tolerance:0,softness:0}),0);
+ assert.equal(api.chromaAlpha(0,254,0,{...v,tolerance:0,softness:0}),1);
+ assert.throws(()=>api.validate("chroma",{...v,tolerance:101}));
+ assert.doesNotThrow(()=>api.validateChain([{type:"chroma",value:v},{type:"chroma",value:{...v,color:"#0000ff"}}]));
+});
