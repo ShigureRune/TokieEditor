@@ -2,6 +2,7 @@
 const EnvironmentParticles=(()=>{
 "use strict";
 const presets={
+ fog:{fogDensity:100,color:"#aab5c5"},
  snow:{count:180,speed:85,wind:18,size:5,opacity:85,turbulence:32,color:"#ffffff",seed:1},
  rain:{count:360,speed:900,wind:140,size:2,opacity:55,turbulence:12,color:"#b6d5f2",seed:1},
  dust:{count:100,speed:-14,wind:22,size:3,opacity:48,turbulence:24,color:"#f4dfb0",seed:1},
@@ -11,7 +12,7 @@ const presets={
  petals:{count:70,speed:65,wind:50,size:14,opacity:90,turbulence:55,color:"#ffc1d9",seed:1,spin:95,flutter:65},
  fireflies:{count:65,speed:-8,wind:10,size:5,opacity:90,turbulence:22,color:"#e3ff88",seed:1,glow:75,blinkHz:.65,roam:90}
 };
-const names={snow:"雪",rain:"雨",dust:"埃",leaves:"落ち葉",mist:"霧",smoke:"煙",petals:"花びら",fireflies:"蛍"};
+const names={snow:"雪",rain:"雨",dust:"埃",leaves:"落ち葉",mist:"霧（粒子）",fog:"霧（フォグ）",smoke:"煙",petals:"花びら",fireflies:"蛍"};
 
 const effectDefs={
  explosion:["爆発",120,24,100,"#ff9a32",360,1.2],
@@ -440,8 +441,8 @@ const extras={
  petals:{spin:[-720,720,5],flutter:[0,100,1]},
  fireflies:{glow:[0,100,1],blinkHz:[0,8,.05],roam:[0,500,1]}
 };
-function limitsFor(type){if(type===particleChainType)return {};if(type===billboardType)return {count:[1,400,1],size:[.5,600,.5],opacity:[0,100,1],spread:[0,1500,1],depth:[0,1500,1],lifetime:[.1,30,.1],gravity:[-1500,1500,5],wind:[-2000,2000,5],speed:[-2000,2000,1],seed:[0,4294967295,1],loop:[0,1,1]};return isEffect(type)?effectLimits(type):{...limits,...(Object.hasOwn(extras,type)?extras[type]:{})};}
-const allLimits={...limits,...extras.mist,...extras.smoke,...extras.petals,...extras.fireflies,...shatterLimits,...dissolveLimits,...burnLimits,size:[.5,600,.5],loop:[0,1,1]};
+function limitsFor(type){if(type==="fog")return {fogDensity:[0,1000000000000,1]};if(type===particleChainType)return {};if(type===billboardType)return {count:[1,400,1],size:[.5,600,.5],opacity:[0,100,1],spread:[0,1500,1],depth:[0,1500,1],lifetime:[.1,30,.1],gravity:[-1500,1500,5],wind:[-2000,2000,5],speed:[-2000,2000,1],seed:[0,4294967295,1],loop:[0,1,1]};return isEffect(type)?effectLimits(type):{...limits,...(Object.hasOwn(extras,type)?extras[type]:{})};}
+const allLimits={...limits,fogDensity:[0,1000000000000,1],...extras.mist,...extras.smoke,...extras.petals,...extras.fireflies,...shatterLimits,...dissolveLimits,...burnLimits,size:[.5,600,.5],loop:[0,1,1]};
 function cost(type){if(type===particleChainType||type===billboardType)return 12;if(type==="dissolveBurn")return 12;if(isDissolve(type))return ["dissolveSmoke","dissolveLight","dissolveRebuild"].includes(type)?8:4;if(isShatter(type))return 12;if(isEffect(type))return ["explosion","flame","aura","vignette","lightPillar"].includes(type)?12:4;return type==="mist"||type==="smoke"?12:type==="fireflies"?4:1;}
 function normalize(input={},base){
  if(!input||typeof input!=="object"||Array.isArray(input))throw Error("particle は設定オブジェクトです。");
@@ -606,6 +607,8 @@ function drawParticleChain(ctx,p,time,width,height,count){
  drawParticleChainOperator(ctx,stage,input,local,width,height);
 }
 function draw(ctx,p,t,w,h,count=p.type===particleChainType?particleChainRenderCount(p):p.count){
+ // Global fog is composited by the lighting pipeline, never as a particle plane.
+ if(p.type==="fog"){ctx.clearRect(0,0,w,h);return;}
  if(p.type===particleChainType)return drawParticleChain(ctx,p,t,w,h,count);
  if(p.type===billboardType)return drawBillboards(ctx,p,t,w,h,count,v=>({x:w/2+v.x*h/1080,y:h/2+v.y*h/1080,scale:h/1080,distance:2000-v.z}));
  if(p.type==="none"){ctx.clearRect(0,0,w,h);return;}
