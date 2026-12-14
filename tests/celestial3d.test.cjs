@@ -68,3 +68,38 @@ test("calendar orbits, seasons, longitude and UTC offset",()=>{
  assert.equal(L.create("ambient",{ambientMode:"time"}).props.skyOrbitMode,"mean");
  assert.equal(p.skyOrbitMode,"calendar");
 });
+
+test("calendar sky handedness matches a south-facing camera and preserves phase",()=>{
+ const C=require("../engine/tokie-camera.js");
+ const p=L.createSky("time",{skyDate:"2026-12-15",skyLatitude:35,skyLongitude:140,skyUtcOffset:9}).props;
+ const f=A.calendarFrame(773*60,p);
+ const rig={...C.defaultItem(),x:0,y:0,z:0,rotationX:30,rotationY:0,rotationZ:0};
+ const view=v=>C.itemViewPoint({x:v[0],y:v[1],z:v[2]},rig);
+ assert.ok(view(f.sun).x>0&&view(f.moon).x<0);
+ assert.ok(view(f.sun).distance>0&&view(f.moon).distance>0);
+ assert.ok(f.moonLight>.29&&f.moonLight<.32);
+ const az=v=>(Math.atan2(-v[0],v[2])*180/Math.PI+360)%360;
+ assert.ok(az(f.sun)>195&&az(f.sun)<205&&az(f.moon)>120&&az(f.moon)<130);
+ for(const v of [f.sun,f.moon]){
+  const d=R.direction3(A.rotationForDirection(v));d.forEach((x,i)=>assert.ok(Math.abs(x+v[i])<1e-10));
+ }
+ const [w,d,n]=f.starMatrix,cross=[w[1]*d[2]-w[2]*d[1],w[2]*d[0]-w[0]*d[2],w[0]*d[1]-w[1]*d[0]];
+ assert.ok(cross.reduce((a,v,i)=>a+v*n[i],0)<-.999999);
+ const palette=R.atmospherePalette(L.createSky("atmosphere").props);
+ assert.deepEqual(R.twilightState(palette,[-1,0,0],true).warm,palette.dawn);
+ assert.deepEqual(R.twilightState(palette,[1,0,0],true).warm,palette.dusk);
+ assert.deepEqual(R.twilightState(palette,[0,0,1]).warm,palette.dawn);
+});
+test("calendar waxing crescent raster is brighter on its right",()=>{
+ const C=require("../engine/tokie-camera.js");
+ const p=L.createSky("time",{skyDate:"2026-12-15",skyLatitude:35,skyLongitude:140,skyUtcOffset:9}).props;
+ const seconds=773*60,f=A.calendarFrame(seconds,p),az=Math.atan2(-f.moon[0],f.moon[2])*180/Math.PI;
+ const rig={...C.defaultItem(),x:0,y:0,z:0,rotationX:Math.asin(-f.moon[1])*180/Math.PI,rotationY:180-az,rotationZ:0,fov:15,zoom:400};
+ const basis=R.skyBasis(rig,C.itemViewPoint),size=400;
+ let pixels;const ctx={save(){},restore(){},drawImage(){}},g={createImageData(w,h){return {data:new Uint8ClampedArray(w*h*4)}},putImageData(i){pixels=i.data}};
+ const canvas={ownerDocument:{createElement(){return {getContext(){return g}}}}};
+ assert.ok(A.paint(canvas,ctx,{item:L.createSky("system"),clockSurface:true,clockCalendar:p,systemSeconds:seconds},rig,basis,size,size,size,size));
+ let left=0,right=0,count=0;
+ for(let y=0;y<size;y++)for(let x=0;x<size;x++){const i=(y*size+x)*4;if(pixels[i+3]){count++;if(x<size/2)left+=pixels[i];else right+=pixels[i];}}
+ assert.ok(count>500&&right>left*1.5,"moon right "+right+" left "+left+" count "+count);
+});

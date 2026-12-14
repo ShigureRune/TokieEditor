@@ -244,11 +244,12 @@ function twilightStrength(sun){
  const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
  return smooth((altitude+18)/14)*(1-smooth((altitude-2)/16));
 }
-function twilightState(palette,sun){
- return {strength:twilightStrength(sun)*palette.twilight,warm:sun&&sun[2]>=0?palette.dawn:palette.dusk,cool:palette.antisolar};
+function isSkyDawn(sun,geographic=false){return !!sun&&(geographic?sun[0]<0:sun[2]>=0);}
+function twilightState(palette,sun,geographic=false){
+ return {strength:twilightStrength(sun)*palette.twilight,warm:isSkyDawn(sun,geographic)?palette.dawn:palette.dusk,cool:palette.antisolar};
 }
-function solarTint(color,sun,amount=1){
- const t=twilightStrength(sun)*clamp(amount,0,1),warm=sun&&sun[2]>=0?[255,194,139]:[255,150,91];
+function solarTint(color,sun,amount=1,geographic=false){
+ const t=twilightStrength(sun)*clamp(amount,0,1),warm=isSkyDawn(sun,geographic)?[255,194,139]:[255,150,91];
  const rgb=skyRGB(color);
  return "#"+rgb.map((c,i)=>Math.round(c*(1-t)+c*warm[i]/255*t).toString(16).padStart(2,"0")).join("");
 }
@@ -265,7 +266,7 @@ function tintAtmosphereLights(rows){
  return rows.map(row=>{
   if(row.item.lightType!=="directional"||row.item.props.directionalMode!=="sun")return row;
   const p=row.item.props,dir=direction3(p).map(v=>-v);
-  return {...row,twilightTint:twilightStrength(dir)*amount,item:{...row.item,props:{...p,color:solarTint(p.color,dir,amount)}}};
+  return {...row,skyGeographic:atmosphere.skyGeographic,twilightTint:twilightStrength(dir)*amount,item:{...row.item,props:{...p,color:solarTint(p.color,dir,amount,atmosphere.skyGeographic)}}};
  });
 }
 function atmosphereRGB(ray,palette,sun=null,twilight=twilightState(palette,sun)){
@@ -310,7 +311,7 @@ const atmosphereCache=new WeakMap();
 function paintAtmosphere(canvas,ctx,row,rig,width,height,w,h,viewPoint,sun){
  const p=row.item.props,basis=skyBasis(rig,viewPoint),f=height/(2*Math.tan(rig.fov*radians/2))*rig.zoom/100;
  const scale=Math.min(1,320/Math.max(width,height)),sw=Math.max(2,Math.round(width*scale)),sh=Math.max(2,Math.round(height*scale));
- const palette=atmospherePalette(p),twilight=twilightState(palette,sun),rayKey=JSON.stringify([sw,sh,width,height,f,basis]),key=JSON.stringify([rayKey,palette,sun]);
+ const palette=atmospherePalette(p),twilight=twilightState(palette,sun,row.skyGeographic),rayKey=JSON.stringify([sw,sh,width,height,f,basis]),key=JSON.stringify([rayKey,palette,sun,!!row.skyGeographic]);
  let cache=atmosphereCache.get(canvas);
  if(!cache||cache.key!==key){
   if(!cache||cache.sw!==sw||cache.sh!==sh){
@@ -413,7 +414,7 @@ function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint){
    const g=ctx.createRadialGradient(x,y,0,x,y,r);
    const amount=row.twilightTint||0,dir=direction3(p).map(v=>-v);
    // Disk tint follows the same altitude as the light, preserving the existing noon palette.
-   const tint=c=>amount>0?solarTint(c,dir,amount/Math.max(1e-8,twilightStrength(dir))):c;
+   const tint=c=>amount>0?solarTint(c,dir,amount/Math.max(1e-8,twilightStrength(dir)),row.skyGeographic):c;
    g.addColorStop(0,tint("#fffef4"));g.addColorStop(.7,tint("#fff4c9"));g.addColorStop(.94,tint("#ffd179"));g.addColorStop(1,tint("#ffad45"));
    ctx.fillStyle=g;ctx.beginPath();ctx.arc(x,y,r,0,2*Math.PI);ctx.fill();
   }

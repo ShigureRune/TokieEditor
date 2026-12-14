@@ -58,7 +58,10 @@ function calendarFrame(seconds,p){
  const c=cosD(theta),s=sinD(theta),cl=cosD(p.skyLatitude),sl=sinD(p.skyLatitude);
  const tilt=p.skyAxialTilt-3.563e-7*(jd-2451543.5);
  const ce=cosD(tilt),se=sinD(tilt);
- const matrix=[[-s,c,0],[-cl*c,-cl*s,-sl],[-sl*c,-sl*s,cl]];
+ // Legacy renderer: +X screen-right, +Y down, -Z forward.
+ // Default camera looks south; west is on its right, east on its left.
+ // East/down/north would mirror the visible sky.
+ const matrix=[[s,-c,0],[-cl*c,-cl*s,-sl],[-sl*c,-sl*s,cl]];
  const local=v=>matrix.map(axis=>dot(axis,v));
  const system=calendarBodies(jd).map(b=>{const [x,y,z]=b.center;return {...b,center:local([x,y*ce-z*se,y*se+z*ce])};});
  const origin=[0,-radii.earth-2,0],sun=unit(sub(system[0].center,origin)),moon=unit(sub(system[2].center,origin));
