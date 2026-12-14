@@ -21,6 +21,7 @@
     let disposed = false;
     let width = 0;
     let height = 0;
+    let transmissionTarget=null;
 
     function handleLoss(event) {
       event.preventDefault();
@@ -50,17 +51,68 @@
       return available();
     }
 
+    // Render the nearest eligible glass surface from the light camera.
+    // DepthTexture separates projected tint from foreground receivers.
+    function renderTransmission(scene, light, entries) {
+      if(!available()||!entries.length||!light?.shadow||light.isPointLight)return null;
+      const size=Math.min(1024,Math.max(128,light.shadow.mapSize.x||512),renderer.capabilities.maxTextureSize);
+      const previousTarget=renderer.getRenderTarget(),previousFace=renderer.getActiveCubeFace(),previousMip=renderer.getActiveMipmapLevel();
+      const previousColor=renderer.getClearColor(new THREE.Color()),previousAlpha=renderer.getClearAlpha();
+      const previousShadow=renderer.shadowMap.enabled,previousAutoClear=renderer.autoClear;
+      const masks=[],materials=[],camera=light.shadow.camera,previousCameraMask=camera.layers.mask;
+      try {
+        if(!transmissionTarget||transmissionTarget.width!==size){
+          transmissionTarget?.dispose();
+          transmissionTarget=new THREE.WebGLRenderTarget(size,size,{
+            minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter,
+            depthBuffer:true,stencilBuffer:false,generateMipmaps:false
+          });
+          transmissionTarget.depthTexture=new THREE.DepthTexture(size,size,THREE.UnsignedIntType);
+          transmissionTarget.depthTexture.minFilter=transmissionTarget.depthTexture.magFilter=THREE.NearestFilter;
+        }
+        const selected=new Map(entries.map(e=>[e.mesh,e.tint]));
+        scene.traverse(node=>{
+          if(!(node.isMesh||node.isLine||node.isPoints||node.isSprite||node.isLight))return;
+          masks.push([node,node.layers.mask]);node.layers.mask=selected.has(node)?1:0;
+          if(!selected.has(node))return;
+          const tint=selected.get(node),old=node.material;
+          const replacement=new THREE.MeshBasicMaterial({
+            color:new THREE.Color().setRGB(...tint),side:THREE.DoubleSide,
+            toneMapped:false,depthWrite:true,depthTest:true
+          });
+          materials.push([node,old,replacement]);node.material=replacement;
+        });
+        scene.updateMatrixWorld(true);light.shadow.updateMatrices(light);camera.layers.mask=1;
+        renderer.shadowMap.enabled=false;renderer.autoClear=true;
+        renderer.setRenderTarget(transmissionTarget);renderer.setClearColor(0xffffff,1);
+        renderer.render(scene,camera);
+        if(!available())return null;
+        return {type:light.isSpotLight?1:2,color:transmissionTarget.texture,depth:transmissionTarget.depthTexture,strength:light.shadow.intensity};
+      } catch(error) {
+        // Keep the original opaque shadow when a GPU cannot create this pass.
+        return null;
+      } finally {
+        for(const [node,old,replacement] of materials){node.material=old;replacement.dispose();}
+        for(const [node,mask] of masks)node.layers.mask=mask;
+        camera.layers.mask=previousCameraMask;
+        renderer.shadowMap.enabled=previousShadow;renderer.autoClear=previousAutoClear;
+        renderer.setRenderTarget(previousTarget,previousFace,previousMip);
+        renderer.setClearColor(previousColor,previousAlpha);
+      }
+    }
+
     function dispose() {
       if (disposed) return;
       disposed = true;
       canvas.removeEventListener("webglcontextlost", handleLoss);
       canvas.removeEventListener("webglcontextrestored", handleRestore);
+      transmissionTarget?.dispose();transmissionTarget=null;
       renderer.dispose();
       renderer.forceContextLoss();
       canvas.remove();
     }
 
-    return {canvas, available, render, dispose};
+    return {canvas, available, render, renderTransmission, dispose};
   }
 
   root.TokieRendererCore = {create};
