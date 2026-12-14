@@ -354,9 +354,9 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-camera.js?rev=0.58.0"></script>
 <script src="engine/tokie-compression.js?rev=0.58.0"></script>
 <script src="engine/tokie-look-at.js?rev=0.58.0"></script>
-<script src="engine/tokie-lights.js?rev=0.58.0-twilight"></script>
+<script src="engine/tokie-lights.js?rev=0.58.0-sky-reset-clock-fix"></script>
 <script src="engine/tokie-celestial3d.js?rev=0.58.0-celestial3d"></script>
-<script src="engine/tokie-light-render.js?rev=0.58.0-twilight"></script>
+<script src="engine/tokie-light-render.js?rev=0.58.0-sky-reset-clock-fix"></script>
 <script src="engine/tokie-volume-fog.js?rev=0.58.0"></script>
 <script src="engine/tokie-web-export.js?rev=0.58.0"></script>
 <script src="engine/tokie-mobile-export.js?rev=0.58.0"></script>
@@ -1071,7 +1071,7 @@ function lightControls(item){
  installInlineMotionButtons();refreshInlineMotion(find());
 }
 function lightDraft(type){const values={};for(const input of by("lightFields").querySelectorAll("[data-light-prop]")){const rule=TokieLights.schema(type)[input.dataset.lightProp];if(rule)values[input.dataset.lightProp]=rule.kind==="boolean"?input.checked:rule.kind==="number"?(input.value.trim()===""?NaN:Number(input.value)):input.value;}return TokieLights.create(type,values);}
-function lightRefresh(c){lightGroup.hidden=c.kind!=="light";if(!lightGroup.hidden){lightControls(lightSettings(c));lightKeyControls(c);by("lightStatus").textContent="設定値は自動反映。平面CPU照明・霧の個数制限を解除。GPU面照明・3D照明は同時16光源まで。落ち影は対応光源でONにすると下位素材に適用。";}}
+function lightRefresh(c){lightGroup.hidden=c.kind!=="light";if(!lightGroup.hidden){lightControls(lightSettings(c));lightKeyControls(c);by("lightStatus").textContent=TokieLights.skyType(c.light)==="time"?"時刻アイテムの区間で空の色が変化します。大気アイテムがない場合は簡易天空を自動表示します。実物大3D天体がある場合は天体の時刻を制御します。":"設定値は自動反映。平面CPU照明・霧の個数制限を解除。GPU面照明・3D照明は同時16光源まで。落ち影は対応光源でONにすると下位素材に適用。";}}
 function lightAutoChange(commit){
  const c=find();if(c?.kind!=="light"||layerClipLocked(c)||groupSelection.size>1||nativeBusy||presetBusy||mediaLoading||pauseBusy||dragging)return;
  try{
@@ -1711,7 +1711,7 @@ by("ipFontChoice").onchange=()=>{
  field.value=choice.value;
  changeProp(field);
 };
-by("ipReset").onclick=()=>{const c=find();if(!c||layerClipLocked(c)||groupSelection.size>1||!minecraftParticleAllowed(c.particle))return;if(!confirm("このアイテムのプロパティ、アニメーション、エフェクト、材質、種類別設定を初期化しますか？（元に戻すで復元できます）"))return;const before=beginNormalHistory();stopClock();c.props=defaults(c.kind);c.ymAnim={};c.workspaceAnimation={};c.workspaceEffects={};if(c.kind==="psd")c.psdLayers={};if(c.kind==="particle")c.particle=EnvironmentParticles.normalize({type:particleSettings(c).type,...(c.particle?.type==="minecraftBillboard"?{sprite:c.particle.sprite,...(c.particle.spriteFrames?{spriteFrames:c.particle.spriteFrames}:{}),...(c.particle.motion?{motion:c.particle.motion}:{}),...(c.particle.motionVersion?{motionVersion:c.particle.motionVersion}:{})}:{})});if(c.kind==="light")c.light=TokieLights.create(c.light.lightType);if(c.kind==="camera"){c.cameraItem=projectDefaultCamera();delete c.lookAt;}if(c.kind==="compression")c.compression={rate:1,keys:[]};delete c.material;psdSelection=null;motionClipId=null;if(position<c.start||position>=c.start+c.length)position=c.start;finishNormalHistory(before,"アイテム設定初期化");enter();refreshInspector(c);updateHead();refreshFonts();show();};
+by("ipReset").onclick=()=>{const c=find();if(!c||layerClipLocked(c)||groupSelection.size>1||!minecraftParticleAllowed(c.particle))return;if(!confirm("このアイテムのプロパティ、アニメーション、エフェクト、材質、種類別設定を初期化しますか？（元に戻すで復元できます）"))return;const before=beginNormalHistory();stopClock();c.props=defaults(c.kind);c.ymAnim={};c.workspaceAnimation={};c.workspaceEffects={};if(c.kind==="psd")c.psdLayers={};if(c.kind==="particle")c.particle=EnvironmentParticles.normalize({type:particleSettings(c).type,...(c.particle?.type==="minecraftBillboard"?{sprite:c.particle.sprite,...(c.particle.spriteFrames?{spriteFrames:c.particle.spriteFrames}:{}),...(c.particle.motion?{motion:c.particle.motion}:{}),...(c.particle.motionVersion?{motionVersion:c.particle.motionVersion}:{})}:{})});if(c.kind==="light")c.light=TokieLights.reset(c.light);if(c.kind==="camera"){c.cameraItem=projectDefaultCamera();delete c.lookAt;}if(c.kind==="compression")c.compression={rate:1,keys:[]};delete c.material;psdSelection=null;motionClipId=null;if(position<c.start||position>=c.start+c.length)position=c.start;finishNormalHistory(before,"アイテム設定初期化");enter();refreshInspector(c);updateHead();refreshFonts();show();};
 function anchor(base){
  const s=String(base||"CenterCenter").toLowerCase();
  return [s.includes("left")?0:s.includes("right")?100:50,s.includes("top")?0:s.includes("bottom")?100:50];
@@ -2297,7 +2297,7 @@ function sampleLightRows(active){
   return {id:c.id,item,layer:c.layer,time:item.lightType==="mirrorBall"||item.lightType==="ambient"&&item.props.ambientMode==="stars"?time:0};
  });
  const physical=rows.filter(TokieLightRender.hasCelestialSystem).sort((a,b)=>b.layer-a.layer||b.id-a.id)[0];
- const filtered=rows.filter(v=>TokieLights.skyType(v.item)!=="system"&&(!physical||!["sun","moon"].includes(TokieLights.skyType(v.item))));
+ const filtered=TokieLights.withClockAtmosphere(rows,controller?.clip).filter(v=>TokieLights.skyType(v.item)!=="system"&&(!physical||!["sun","moon"].includes(TokieLights.skyType(v.item))));
  const output=TokieLightRender.tintAtmosphereLights(TokieLights.applySkyClock(filtered,clock)).filter(v=>v.item.props.enabled&&(v.item.props.intensity>0||TokieLightRender.hasAtmosphere(v)));
  if(physical){
   output.push(physical);
@@ -2350,7 +2350,7 @@ function drawEmitterStarburst(ctx,x,y,r,color,opacity){
 }
 function drawCelestials(rows){
  const sources=rows.filter(TokieLightRender.hasSkyVisual);
- if(!initialOrthographic||ymDocument||!sources.length){celestialCanvas?.remove();celestialCanvas=null;return;}
+ if(ymDocument||!sources.length){celestialCanvas?.remove();celestialCanvas=null;return;}
  if(!celestialCanvas){celestialCanvas=document.createElement("canvas");celestialCanvas.id="tokieCelestials";celestialCanvas.setAttribute("aria-hidden","true");celestialCanvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0";overlay.prepend(celestialCanvas);}
  TokieLightRender.paintCelestials(celestialCanvas,sources,fogCamera,projectWidth,projectHeight,TokieCamera.itemViewPoint);
 }
@@ -6785,7 +6785,7 @@ function setupRenderExport(){
      const order=new Map(TokieSpatial.depthRows(visuals,!scopedCameraActive,cameraDepth,!cameraView.enabled).map((c,i)=>[c.id,i+1]));
      const sources=objectLightRows.filter(row=>lightHasEmitter(row)||row.item.lightType==="spot");
      if(lightCanvas&&initialOrthographic)paintLightEmitters(lightCanvas,sources,fog);
-     const celestials=!!(celestialExportCanvas&&initialOrthographic&&TokieLightRender.paintCelestials(celestialExportCanvas,objectLightRows,fogCamera,projectWidth,projectHeight,TokieCamera.itemViewPoint));
+     const celestials=!!(celestialExportCanvas&&!ymDocument&&TokieLightRender.paintCelestials(celestialExportCanvas,objectLightRows,fogCamera,projectWidth,projectHeight,TokieCamera.itemViewPoint));
      const volume=volumeExportCanvas&&TokieVolumeFog.paint(volumeExportCanvas,fog,fogCamera,projectWidth,projectHeight);
      return {volume,celestials,order,cameras,materials,scopedCameraActive,rendered:solidTimeline?drawModels(active.filter(mobileCaption3D),order,solidTimeline):new Set(),lights:objectLightRows,fog:TokieLightRender.legacyFogAppearance(fog),emitters:!!(lightCanvas&&initialOrthographic&&sources.length)};
     }finally{[position,compressionFrame,objectLightRows,fogRows]=saved;}
