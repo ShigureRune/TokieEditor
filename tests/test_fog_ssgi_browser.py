@@ -258,3 +258,50 @@ class FogSSGIBrowserTests(unittest.TestCase):
                     self.assertEqual(values[mode]["corner"][3],0,values)
             finally:
                 instance.close()
+
+    def test_ambient_stars_deterministic_sky_pixels(self):
+        if not find_spec("playwright"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Playwright required")
+            self.skipTest("optional Chromium star sky integration")
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path)
+            executable=shutil.which("chromium") if not bundled.is_file() else None
+            instance=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            try:
+                page=instance.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
+                page.set_content("<canvas id='sky'></canvas>")
+                for name in ("tokie-lights.js","tokie-light-render.js","tokie-camera.js"):
+                    page.add_script_tag(content=(ROOT/"engine"/name).read_text(encoding="utf-8"))
+                values=page.evaluate("""()=>{
+                    const canvas=document.querySelector('#sky'),ctx=canvas.getContext('2d'),rig=TokieCamera.defaultItem();
+                    const make=props=>({item:TokieLights.create('ambient',{ambientMode:'stars',starDensity:180,starSize:3,...props}),time:0});
+                    const moon={item:TokieLights.create('directional',{directionalMode:'moon',rotationX:90,celestialSize:10,celestialHalo:0})};
+                    function sample(rows,camera=rig){
+                        const drawn=TokieLightRender.paintCelestials(canvas,rows,()=>camera,640,360,TokieCamera.itemViewPoint);
+                        const data=ctx.getImageData(0,0,640,360).data;
+                        let visible=0,hash=2166136261;
+                        for(let i=0;i<data.length;i+=4){if(data[i+3]>0)visible++;hash=Math.imul(hash^data[i+3],16777619);}
+                        return {drawn,visible,hash,center:Array.from(ctx.getImageData(320,180,1,1).data)};
+                    }
+                    const stars=make({}),steady=make({starTwinkle:0});
+                    return {normal:sample([make({ambientMode:'normal'})]),off:sample([make({starVisible:false})]),base:sample([stars]),
+                        repeat:sample([stars]),translated:sample([stars],{...rig,x:300,y:100,z:4500}),
+                        rotated:sample([stars],{...rig,rotationY:15}),later:sample([{...stars,time:2}]),
+                        steady:sample([steady]),steadyLater:sample([{...steady,time:2}]),moon:sample([moon]),both:sample([moon,stars]),
+                        dense:sample([make({starDensity:360})])};
+                }""")
+                self.assertFalse(values["normal"]["drawn"],values)
+                self.assertFalse(values["off"]["drawn"],values)
+                self.assertEqual(values["normal"]["visible"],0,values)
+                self.assertGreater(values["base"]["visible"],30,values)
+                self.assertEqual(values["base"],values["repeat"],values)
+                self.assertEqual(values["base"],values["translated"],values)
+                self.assertNotEqual(values["base"]["hash"],values["rotated"]["hash"],values)
+                self.assertNotEqual(values["base"]["hash"],values["later"]["hash"],values)
+                self.assertEqual(values["steady"],values["steadyLater"],values)
+                self.assertGreater(values["dense"]["visible"],values["base"]["visible"],values)
+                self.assertEqual(values["both"]["center"],values["moon"]["center"],values)
+            finally:
+                instance.close()

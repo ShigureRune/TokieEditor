@@ -1020,6 +1020,7 @@ function lightControls(item){
   ["基本",["enabled","color","intensity"]],["照射対象",["targetMode","targetIds"]],
   ["位置",["x","y","z"]],["向き",["rotationX","rotationY","rotationZ"]],
   ["太陽・月（外観）",["directionalMode","celestialVisible","celestialSize","celestialOpacity","celestialHalo","moonPhase","moonPhaseRotation"]],
+   ["星空（外観）",["ambientMode","starVisible","starDensity","starSize","starTwinkle","starOpacity","starRotation","starColorMode","horizonFade"]],
   ["照射範囲",["range","autoRange","falloff","angle","softness","width","height"]],
   ["発光点",["emitterVisible","emitterSize","emitterStrength"]],
   ["レンズフレア",["flareStrength","flareLength","haloSize","haloStrength"]],
@@ -1036,7 +1037,7 @@ function lightControls(item){
   const group=fieldGroups.map(([title])=>groups.get(title)).find(entry=>entry.keys.has(key));if(!group)continue;
   const label=document.createElement("label");label.className="ipField";label.textContent=rule.label;
   const input=document.createElement(rule.kind==="select"?"select":"input");input.dataset.lightProp=key;
-  if(rule.kind==="select"){for(const v of rule.values)input.append(new Option(({normal:"通常",sun:"太陽",moon:"月",legacy:"従来の霧",volume:"3D体積散乱（試験版）",single:"単色",multi:"多色",rainbow:"虹色",scene:"下位素材（全対象）",items:"下位素材（3D距離）",selected:"下位素材の指定ID（3D距離）"})[v]||v,v));}
+  if(rule.kind==="select"){for(const v of rule.values)input.append(new Option(({normal:"通常",sun:"太陽",moon:"月",stars:"星空",white:"白色",cool:"寒色",mixed:"色温度ミックス",legacy:"従来の霧",volume:"3D体積散乱（試験版）",single:"単色",multi:"多色",rainbow:"虹色",scene:"下位素材（全対象）",items:"下位素材（3D距離）",selected:"下位素材の指定ID（3D距離）"})[v]||v,v));}
   else{input.type=rule.kind==="boolean"?"checkbox":rule.kind==="ids"?"text":rule.kind;if(rule.kind==="ids")input.placeholder="例: 3, 7, 12";if(rule.kind==="number"){input.min=rule.min;input.max=rule.max;input.step=rule.step;}}
   if(rule.kind==="boolean")input.checked=item.props[key];else input.value=String(item.props[key]);
   label.append(input);group.grid.append(label);
@@ -2248,7 +2249,8 @@ function sampleLightRows(active){
   const time=Math.max(0,position-c.start)+(c.offset||0),local=position-c.start,sampled=TokieLights.sample(!offlinePreview&&lightPreview?.clip===c?lightPreview.value:lightSettings(c),time),item={...sampled,props:TokieCompression.light(sampleSpecialAnimation(c,"light",sampled.props),renderCompressionFactor(c))};
   const fade=Math.min(1,c.fadeIn>0?local/c.fadeIn:1,c.fadeOut>0?(c.length-local)/c.fadeOut:1);
   item.props.intensity*=Math.max(0,fade);
-  return {id:c.id,item,layer:c.layer,time:item.lightType==="mirrorBall"?time:0};
+  if(item.lightType==="ambient"&&item.props.ambientMode==="stars")item.props.starOpacity*=Math.max(0,fade);
+  return {id:c.id,item,layer:c.layer,time:item.lightType==="mirrorBall"||item.lightType==="ambient"&&item.props.ambientMode==="stars"?time:0};
  }).filter(v=>v.item.props.enabled&&v.item.props.intensity>0);
 }
 function sampleFogRows(active,lights){
@@ -2294,7 +2296,7 @@ function drawEmitterStarburst(ctx,x,y,r,color,opacity){
  ctx.restore();
 }
 function drawCelestials(rows){
- const sources=rows.filter(row=>row.item.lightType==="directional"&&["sun","moon"].includes(row.item.props.directionalMode)&&row.item.props.celestialVisible);
+ const sources=rows.filter(TokieLightRender.hasSkyVisual);
  if(!initialOrthographic||ymDocument||!sources.length){celestialCanvas?.remove();celestialCanvas=null;return;}
  if(!celestialCanvas){celestialCanvas=document.createElement("canvas");celestialCanvas.id="tokieCelestials";celestialCanvas.setAttribute("aria-hidden","true");celestialCanvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0";overlay.prepend(celestialCanvas);}
  TokieLightRender.paintCelestials(celestialCanvas,sources,fogCamera,projectWidth,projectHeight,TokieCamera.itemViewPoint);
@@ -6659,7 +6661,7 @@ function setupRenderExport(){
     }
    }
    if(list.some(c=>c.kind==="light"||c.kind==="particle"&&c.particle?.type==="fog"))lightCanvas=document.createElement("canvas");
-   if(list.some(c=>c.kind==="light"&&c.light?.lightType==="directional"))celestialExportCanvas=document.createElement("canvas");
+   if(list.some(c=>c.kind==="light"&&["directional","ambient"].includes(c.light?.lightType)))celestialExportCanvas=document.createElement("canvas");
    if(list.some(c=>c.kind==="particle"&&c.particle?.type==="fog"))volumeExportCanvas=document.createElement("canvas");
    const cameraItems=list.some(c=>c.kind==="camera"),spatialPlanes=list.some(c=>supportedSpatial(c)&&workspace3D(c));
    // Reuse the actual V6 geometry/material/pose builder without touching the

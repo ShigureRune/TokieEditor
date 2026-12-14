@@ -199,11 +199,73 @@ function moonTexture(doc,phase){
  if(moonTextures.size>=8)moonTextures.delete(moonTextures.keys().next().value);
  moonTextures.set(key,c);return c;
 }
+// Seeded full-sphere catalog. Stable prefixes permit density animation without
+// changing existing star positions. No per-frame random calls or external assets.
+const starCatalog=[];
+function starHash(i,salt){
+ let n=(Math.imul(i+1,0x9e3779b1)^Math.imul(salt+1,0x85ebca6b))|0;
+ n=Math.imul(n^(n>>>16),0x7feb352d);
+ n=Math.imul(n^(n>>>15),0x846ca68b);
+ return ((n^(n>>>16))>>>0)/4294967296;
+}
+function skyStars(density){
+ const count=Math.round(clamp(density,0,600)*16);
+ while(starCatalog.length<count){
+  const i=starCatalog.length,y=2*starHash(i,0)-1,az=2*Math.PI*starHash(i,1),r=Math.sqrt(Math.max(0,1-y*y));
+  starCatalog.push(Object.freeze({x:r*Math.cos(az),y,z:r*Math.sin(az),brightness:.15+.85*Math.pow(starHash(i,2),3),color:starHash(i,3),phase:2*Math.PI*starHash(i,4),rate:1.5+3*starHash(i,5)}));
+ }
+ return starCatalog.slice(0,count);
+}
+function hasSkyVisual(row){
+ const {lightType,props:p}=row.item;
+ return !!p.enabled&&p.intensity>0&&((lightType==="ambient"&&p.ambientMode==="stars"&&p.starVisible&&p.starDensity>0&&p.starOpacity>0)||(lightType==="directional"&&["sun","moon"].includes(p.directionalMode)&&p.celestialVisible&&p.celestialOpacity>0));
+}
+function skyBasis(rig,viewPoint){
+ const pose={...rig,x:0,y:0,z:0};
+ return [[1,0,0],[0,1,0],[0,0,1]].map(([x,y,z])=>viewPoint({x,y,z},pose));
+}
+function starProjection(s,basis,rotation,f,width,height){
+ const c=Math.cos(rotation),sn=Math.sin(rotation),x=s.x*c+s.z*sn,y=s.y,z=s.z*c-s.x*sn;
+ const [a,b,d]=basis;
+ const vx=x*a.x+y*b.x+z*d.x,vy=x*a.y+y*b.y+z*d.y,vz=x*a.distance+y*b.distance+z*d.distance;
+ if(vz<=.001)return null;
+ const sx=width/2+f*vx/vz,sy=height/2+f*vy/vz;
+ if(sx< -8||sx>width+8||sy< -8||sy>height+8)return null;
+ return {x:sx,y:sy};
+}
+function starAlpha(s,p,time){
+ const horizon=1-clamp(Math.abs(s.y)*4,0,1);
+ const twinkle=1+clamp(p.starTwinkle/100,0,1)*(.22+.28*horizon)*Math.sin((Number.isFinite(time)?time:0)*s.rate+s.phase);
+ const fade=1-clamp(p.horizonFade/100,0,1)*horizon;
+ return clamp(p.starOpacity/100*s.brightness*twinkle*fade,0,1);
+}
+function paintStars(ctx,row,rig,width,height,scale,viewPoint){
+ const p=row.item.props,basis=skyBasis(rig,viewPoint),f=height/(2*Math.tan(rig.fov*radians/2))*rig.zoom/100,rotation=p.starRotation*radians;
+ const palette=p.starColorMode==="white"?["#ffffff"]:p.starColorMode==="mixed"?["#fff6df","#ffd5b2","#ffffff","#c3d8ff","#b8c7ff"]:["#ffffff","#eef5ff","#d4e5ff","#b6ceff"];
+ let painted=false;
+ ctx.save();ctx.globalCompositeOperation="source-over";
+ for(const s of skyStars(p.starDensity)){
+  const q=starProjection(s,basis,rotation,f,width,height);if(!q)continue;
+  const alpha=starAlpha(s,p,row.time);if(alpha<=0)continue;
+  const x=q.x*scale,y=q.y*scale,r=Math.max(.55,p.starSize*height/1080*scale*(.35+.85*s.brightness));
+  ctx.fillStyle=palette[Math.min(palette.length-1,Math.floor(s.color*palette.length))];ctx.globalAlpha=alpha;
+  ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();
+  if(s.brightness>.87&&r>.8){
+   ctx.globalAlpha=alpha*.28;ctx.fillRect(x-r*2.5,y-.4,r*5,.8);ctx.fillRect(x-.4,y-r*2.5,.8,r*5);
+  }
+  painted=true;
+ }
+ ctx.restore();return painted;
+}
 function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint){
  const scale=Math.min(1,1280/Math.max(width,height)),w=Math.max(1,Math.round(width*scale)),h=Math.max(1,Math.round(height*scale));
  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
  const ctx=canvas.getContext("2d");if(!ctx)return false;
  ctx.clearRect(0,0,w,h);let painted=false;
+ // Stars are behind all disks regardless of timeline order; bounded mobile cost.
+ for(const row of rows.filter(r=>r.item.lightType==="ambient"&&hasSkyVisual(r)).slice(0,2)){
+  if(paintStars(ctx,row,cameraFor(row),width,height,scale,viewPoint))painted=true;
+ }
  // At most four visible disks, independent of the two-light volume budget.
  for(const row of rows.filter(r=>r.item.lightType==="directional"&&r.item.props.directionalMode!=="normal").slice(0,4)){
   const p=row.item.props,q=celestialProjection(p,cameraFor(row),width,height,viewPoint);if(!q)continue;
@@ -414,6 +476,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({effectiveRange,fogEffectRow,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({effectiveRange,fogEffectRow,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;
