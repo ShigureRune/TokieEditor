@@ -42,9 +42,31 @@
     }
     return false;
   }
+  const isGILight=l=>["directional","point","spot"].includes(l.type)&&l.giStrength>0&&l.giId!=null;
+  // Match vendored Three r170 native positional light attenuation in editor/world units.
+  function giIncident(l,point){
+    if(l.type==="directional"){
+      const direction=l.direction&&unit(l.direction);
+      return direction?{direction,attenuation:1,position:null}:null;
+    }
+    if(!["point","spot"].includes(l.type)||!Array.isArray(l.position)||l.position.length!==3||!l.position.every(Number.isFinite)||!(l.range>0)||!Number.isFinite(l.range)||!Number.isFinite(l.decay)||l.decay<0)return null;
+    const delta=sub(l.position,point),distance=norm(delta),direction=unit(delta);
+    if(!direction||distance>=l.range)return null;
+    let attenuation=256*256*Math.pow(Math.max(0,1-Math.pow(distance/l.range,4)),2)/Math.max(Math.pow(distance,l.decay),.01);
+    if(l.type==="spot"){
+      const aim=l.aim&&unit(l.aim);
+      if(!aim||!Number.isFinite(l.cone)||l.cone<=0||l.cone>=Math.PI/2||!Number.isFinite(l.penumbra))return null;
+      const outer=Math.cos(l.cone),inner=Math.cos(l.cone*(1-Math.max(0,Math.min(1,l.penumbra))));
+      const cosine=-dot(direction,aim);
+      if(cosine<outer)return null;
+      const t=inner>outer?Math.max(0,Math.min(1,(cosine-outer)/(inner-outer))):1;
+      attenuation*=t*t*(3-2*t);
+    }
+    return Number.isFinite(attenuation)&&attenuation>0?{direction,attenuation,position:l.position}:null;
+  }
   function estimateGIBounces(triangles,receiverId,center,receiverLights,lightsByRow){
     if(triangles.length>GI_TRIANGLE_LIMIT||!center.every(Number.isFinite))return [];
-    const ids=new Set(receiverLights.filter(l=>l.type==="directional"&&l.giStrength>0&&l.giId!=null).map(l=>l.giId));
+    const ids=new Set(receiverLights.filter(isGILight).map(l=>l.giId));
     if(!ids.size)return [];
     const candidates=[];
     for(const t of triangles){
@@ -55,15 +77,16 @@
       if(exit<=0)continue;
       const form=t.area/(Math.PI*distance*distance+t.area);
       for(const l of lightsByRow.get(t.rowId)||[]){
-        if(l.type!=="directional"||!ids.has(l.giId)||!(l.giStrength>0)||!l.direction)continue;
-        const incoming=unit(l.direction);
-        if(!incoming)continue;
+        if(!isGILight(l)||!ids.has(l.giId))continue;
+        const incident=giIncident(l,t.center);
+        if(!incident)continue;
+        const incoming=incident.direction;
         const cosine=Math.max(0,dot(t.normal,incoming));
         if(cosine<=0)continue;
-        const strength=2.5*Math.min(1,Math.max(0,l.sourceGain??l.gain))*Math.min(1,l.giStrength)*cosine*exit*form;
+        const strength=2.5*Math.min(1,Math.max(0,l.sourceGain??l.gain))*Math.min(1,l.giStrength)*incident.attenuation*cosine*exit*form;
         const rgb=t.albedo.map((v,i)=>v*Math.max(0,Math.min(1,l.color[i]))*strength),peak=Math.max(...rgb);
         if(!Number.isFinite(peak)||peak<1e-5)continue;
-        candidates.push({t,rgb,peak,incoming,out,distance});
+        candidates.push({t,rgb,peak,incoming,out,distance,sourcePosition:incident.position});
       }
     }
     candidates.sort((a,b)=>b.peak-a.peak);
@@ -72,7 +95,9 @@
       const {t,incoming,out}=c;
       const bias=Math.max(.0001,Math.min(.05,Math.sqrt(t.area)*.0001));
       const origin=t.center.map((v,i)=>v+t.normal[i]*bias);
-      if(giRayBlocked(origin,incoming,Infinity,triangles,t))continue;
+      const toSource=c.sourcePosition?sub(c.sourcePosition,origin):null;
+      const sourceDir=toSource?unit(toSource):incoming;
+      if(!sourceDir||giRayBlocked(origin,sourceDir,toSource?norm(toSource):Infinity,triangles,t))continue;
       const toReceiver=sub(center,origin),dir=unit(toReceiver);
       if(!dir||giRayBlocked(origin,dir,norm(toReceiver),triangles,t,receiverId))continue;
       const gain=Math.min(c.peak,budget);
@@ -228,7 +253,7 @@
         const fog=first.distanceFog;
         scene.fog=fog?new THREE.FogExp2(fog.color,fog.density):null;
         // Read original materials before shadow proxies replace them.
-        if(first.giModel&&first.opacity===1&&pass.filter(row=>!row.emitter).length===1&&first.lights?.some(l=>l.type==="directional"&&l.giStrength>0)){
+        if(first.giModel&&first.opacity===1&&pass.filter(row=>!row.emitter).length===1&&first.lights?.some(isGILight)){
           const candidates=[...new Set([...casters,...pass])].filter(row=>row.giModel&&row.opacity===1&&JSON.stringify(row.camera)===JSON.stringify(rig));
           if(candidates.length>1){
             const data=collectGITriangles(THREE,candidates),center=data?.centers.get(first.id);
@@ -273,5 +298,5 @@
     return {render};
   }
 
-  root.TokieRendererScene = {create,canSplitVolume,giTriangle,giRayBlocked,estimateGIBounces,collectGITriangles};
+  root.TokieRendererScene = {create,canSplitVolume,giTriangle,giRayBlocked,giIncident,estimateGIBounces,collectGITriangles};
 })(globalThis);

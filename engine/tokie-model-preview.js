@@ -131,14 +131,14 @@ function timelinePose(p,width,height,rig={projection:"orthographic",x:0,y:0,z:20
 }
 // Conservative batching: a DOM layer between models, a different camera or
 // lighting, or compositing opacity must never be swallowed by a shared pass.
-function hasDirectionalGI(row){return !!row.giModel&&row.lights?.some(l=>l.type==="directional"&&l.giStrength>0);}
+function hasGI(row){return !!row.giModel&&row.lights?.some(l=>["directional","point","spot"].includes(l.type)&&l.giStrength>0&&l.giId!=null);}
 function sharedModelPasses(rows){
  const result=[];
  for(const row of [...rows].sort((a,b)=>a.order-b.order)){
-  const eligible=row.opaque===true&&row.opacity===1&&!row.pbr&&row.shadowId==null&&!hasDirectionalGI(row);
+  const eligible=row.opaque===true&&row.opacity===1&&!row.pbr&&row.shadowId==null&&!hasGI(row);
   const signature=eligible?JSON.stringify([row.camera,row.lights||[],!!row.hasTimelineLights,!!row.disableStudio]):null;
   const last=result.at(-1),previous=last?.rows.at(-1);
-  const refractiveBackground=row.shadowId==null&&!!row.transmissive&&row.opacity===1&&!row.pbr&&!!last?.rows.length&&previous.order+1===row.order&&last.rows.every(bg=>!hasDirectionalGI(bg)&&bg.shadowId==null&&bg.opaque===true&&bg.opacity===1&&!bg.pbr&&JSON.stringify(bg.camera)===JSON.stringify(row.camera)&&!!bg.disableStudio===!!row.disableStudio);
+  const refractiveBackground=row.shadowId==null&&!!row.transmissive&&row.opacity===1&&!row.pbr&&!!last?.rows.length&&previous.order+1===row.order&&last.rows.every(bg=>!hasGI(bg)&&bg.shadowId==null&&bg.opaque===true&&bg.opacity===1&&!bg.pbr&&JSON.stringify(bg.camera)===JSON.stringify(row.camera)&&!!bg.disableStudio===!!row.disableStudio);
   if(signature!==null&&last?.signature===signature&&previous.order+1===row.order)last.rows.push(row);
   else if(refractiveBackground){last.rows.push(row);last.signature=null;}
   else result.push({signature,rows:[row]});
@@ -1025,6 +1025,7 @@ function timelineRenderer({host,onChange,onError}){
      const T=n.loaded.T;
      if(row.pbr)root.TokieRendererLighting.addPlanePBRLights(T,n.extraLights,row.pbr.receiveLight?row.exposure||[]:[],shadows,Math.max(width,height),captionLighting);
      else for(const entry of lights){
+      if(entry.giOnly)continue;
       const color=new T.Color().setRGB(...entry.color);
       // GLB models are fitted to 256 editor units; compensate point/spot intensity for inverse-square falloff.
       const positional=entry.type==="point"||entry.type==="spot";
@@ -1077,7 +1078,7 @@ function timelineRenderer({host,onChange,onError}){
    const depthRows=volume?ready.filter(r=>!r.emitter&&r.opacity===1&&JSON.stringify(r.camera)===JSON.stringify(first.camera)):[];
    const historyMode=volume&&!motion&&(temporal==="fixed"||temporal==="progressive"&&![...pass,...depthRows].some(r=>r.kind==="video"))?temporal:"off";
    const historyActive=historyMode!=="off";
-   const giState=hasDirectionalGI(first)?ready.filter(r=>r.giModel&&r.opacity===1&&JSON.stringify(r.camera)===JSON.stringify(first.camera)).map(r=>[r.id,r.node.serial,r.key]):null;
+   const giState=hasGI(first)?ready.filter(r=>r.giModel&&r.opacity===1&&JSON.stringify(r.camera)===JSON.stringify(first.camera)).map(r=>[r.id,r.node.serial,r.key]):null;
    const signature=JSON.stringify([renderScale,pass.map(r=>[r.id,r.node.serial,r.key]),first.shadowId==null?null:ready.filter(r=>r.shadowCaster&&first.shadowIds.some(id=>r.shadowScope.includes(id))).map(r=>[r.id,r.node.serial,r.key]),volume?depthRows.map(r=>[r.id,r.node.serial,r.key]):null,giState,historyActive]);
    // Strip only camera pose from the already comprehensive immutable state key.
    const dynamic=dynamicEnabled&&volume&&depthRows.length?{key:JSON.stringify([renderScale,pass.map(volumeCameraIndependentKey),depthRows.map(volumeCameraIndependentKey)]),time:timelineTime,frame}:null;

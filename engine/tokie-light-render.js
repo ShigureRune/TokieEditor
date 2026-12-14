@@ -226,13 +226,20 @@ function shadowSpec(row){
  return {id:row.id,type,strength:p.shadowStrength/100,softness:p.shadowSoftness,range:effectiveRange(p)};
 }
 function modelLights(rows,id,point,targetLayer){
- const out=[];
+ const out=[],indirect=[];
  for(const row of rows){
   if(!affectsRow(row,id,targetLayer))continue;
   const p=row.item.props,type=row.item.lightType;
   const rgb=atPoint(row,point),gain=Math.max(...rgb);
-  if(gain<=1e-6)continue;if(out.length>=16)break;
-  const color=rgb.map(n=>n/gain);
+  const positional=type==="point"||type==="spot";
+  const giActive=p.enabled&&p.intensity>0&&p.giStrength>0&&(positional||type==="directional");
+  const giOnly=gain<=1e-6||out.length>=16;
+  // Preserve legacy direct selection; keep scoped GI sources outside the model center footprint.
+  if(giOnly&&(!positional||!giActive||row.id==null||indirect.length>=16))continue;
+  const sourceColor=giOnly?[1,3,5].map(i=>parseInt(p.color.slice(i,i+2),16)):null;
+  const peak=giOnly?Math.max(...sourceColor):gain;
+  if(peak<=0)continue;
+  const color=(giOnly?sourceColor:rgb).map(n=>n/peak);
   let direction=null;
   if(type==="directional"){
    const d=direction3(p);direction=[-d[0],d[1],-d[2]];
@@ -242,12 +249,12 @@ function modelLights(rows,id,point,targetLayer){
   }
   // Ambient and mirror-ball samples, or a coincident source, are uniform fill.
   const d=direction3(p);
-  out.push({color,gain,direction,type,position:[p.x??0,(-(p.y??0)||0),p.z??0],
+  (giOnly?indirect:out).push({color,gain:giOnly?0:gain,direction,type,position:[p.x??0,(-(p.y??0)||0),p.z??0],
    range:effectiveRange(p),decay:p.falloff??2,sourceGain:strength(p.intensity),
    cone:type==="spot"?p.angle*radians/2:0,penumbra:type==="spot"?p.softness/100:0,
-   aim:type==="spot"?[d[0],-d[1],d[2]]:null,...(type==="directional"&&p.giStrength>0?{giId:row.id,giStrength:clamp(p.giStrength/100,0,1)}:{}),...(shadowSpec(row)?{shadow:shadowSpec(row)}:{})});
+   aim:type==="spot"?[d[0],-d[1],d[2]]:null,...(giActive?{giId:row.id,giStrength:clamp(p.giStrength/100,0,1)}:{}),...(giOnly?{giOnly:true}:shadowSpec(row)?{shadow:shadowSpec(row)}:{})});
  }
- return out;
+ return out.concat(indirect);
 }
 // Pick a single dominant shadow-casting light for a bounded silhouette approximation.
 function shadowFor(rows,id,point,targetLayer){

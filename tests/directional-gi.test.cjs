@@ -1,7 +1,7 @@
 const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
 const read=p=>fs.readFileSync(path.join(__dirname,"..",p),"utf8"),ctx={};
 vm.runInNewContext(read("engine/renderer/scene.js"),ctx);
-const {giTriangle,giRayBlocked,estimateGIBounces,collectGITriangles}=ctx.TokieRendererScene;
+const {giTriangle,giRayBlocked,giIncident,estimateGIBounces,collectGITriangles}=ctx.TokieRendererScene;
 const lights=require("../engine/tokie-lights.js"),render=require("../engine/tokie-light-render.js");
 const patch=(z,id=1,color=[1,0,0])=>giTriangle([-2,-2,z],[2,-2,z],[0,4,z],id,color);
 const direct={type:"directional",giId:7,giStrength:1,sourceGain:1,direction:[0,0,1],color:[1,1,1]};
@@ -9,7 +9,8 @@ const run=(triangles,center=[0,0,3],source=direct,receiver=direct)=>estimateGIBo
 test("GI settings default off, validation, animation and explicit scoped metadata",()=>{
  assert.equal(lights.defaults("directional").giStrength,0);
  assert.throws(()=>lights.create("directional",{giStrength:101}));
- assert.throws(()=>lights.create("spot",{giStrength:50}));
+ for(const type of ["point","spot"]){assert.equal(lights.defaults(type).giStrength,0);assert.equal(lights.create(type,{giStrength:50}).props.giStrength,50);assert.throws(()=>lights.create(type,{giStrength:101}));const item=lights.create(type,{giStrength:0},[{field:"giStrength",time:2,value:100,ease:"linear"}]);assert.equal(lights.sample(item,1).props.giStrength,50);}
+ assert.throws(()=>lights.create("area",{giStrength:50}));
  const item=lights.create("directional",{giStrength:0},[{field:"giStrength",time:2,value:100,ease:"linear"}]);
  assert.equal(lights.sample(item,1).props.giStrength,50);
  const row={id:7,layer:3,item:lights.create("directional",{giStrength:100})};
@@ -63,6 +64,58 @@ test("geometry collection uses transformed vertices, material color and rejects 
 test("cache, batching, geometry extraction and UI are integrated",()=>{
  const s=read("engine/renderer/scene.js"),m=read("engine/tokie-model-preview.js"),h=read("index.html");
  for(const k of ["GI_TRIANGLE_LIMIT=2048","GI_CANDIDATE_LIMIT=32","GI_LIGHT_LIMIT=8","mesh.isSkinnedMesh","mesh.isInstancedMesh","matrixWorld.determinant()<0","g.drawRange.start","new THREE.DirectionalLight","objects.add(light,light.target)","objects.clear()"])assert.ok(s.includes(k),k);
- for(const k of ["!hasDirectionalGI(row)","!hasDirectionalGI(bg)","const giState=hasDirectionalGI(first)","giState,historyActive","giModel:(!row.kind"])assert.ok(m.includes(k),k);
+ for(const k of ["!hasGI(row)","!hasGI(bg)","const giState=hasGI(first)","giState,historyActive","giModel:(!row.kind"])assert.ok(m.includes(k),k);
  assert.ok(h.includes('["間接照明（試験版）",["giStrength"]]'));
+});
+
+const point={...direct,type:"point",position:[0,0,256],range:1024,decay:2};
+const spot={...point,type:"spot",aim:[0,0,-1],cone:Math.PI/4,penumbra:.5};
+test("native positional distance falloff, hard range cutoff and valid direction",()=>{
+ const a=giIncident(point,[0,0,0]),b=giIncident({...point,position:[0,0,512]},[0,0,0]);
+ assert.ok(a.attenuation>b.attenuation);
+ assert.ok(Math.abs(a.attenuation-(1-Math.pow(.25,4))**2)<1e-12);
+ assert.equal(giIncident({...point,range:256},[0,0,0]),null);
+ assert.equal(giIncident({...point,position:[0,0,0]},[0,0,0]),null);
+ assert.equal(giIncident({...point,decay:NaN},[0,0,0]),null);
+ assert.equal(giIncident({...point,position:[0,0,NaN]},[0,0,0]),null);
+});
+test("spot smooth penumbra and world Y-up direction",()=>{
+ const polar=a=>[256*Math.sin(a),0,256-256*Math.cos(a)];
+ const full=giIncident(spot,[0,0,0]).attenuation;
+ const edge=giIncident(spot,polar(Math.PI*3/16)).attenuation;
+ assert.ok(edge>0&&edge<full);
+ assert.equal(giIncident(spot,polar(Math.PI/3)),null);
+ assert.ok(Math.abs(giIncident({...spot,penumbra:0},polar(Math.PI*3/16)).attenuation-full)<1e-10);
+ assert.ok(giIncident({...spot,position:[0,256,0],aim:[0,-1,0]},[0,0,0]));
+ assert.equal(giIncident({...spot,aim:[0,0,1]},[0,0,0]),null);
+});
+test("point and spot bounce, finite direct path and independent reflected occlusion",()=>{
+ for(const source of [point,spot]){
+  const a=run([patch(0)],undefined,source,source);
+  assert.equal(a.length,1);assert.equal(a[0].color[0],1);
+  assert.ok(run([patch(0),patch(300,3,null)],undefined,source,source).length);
+  assert.equal(run([patch(0),patch(100,3,null)],undefined,source,source).length,0);
+  assert.equal(run([patch(0),patch(1,3,null)],undefined,source,source).length,0);
+  assert.equal(run([patch(0)],undefined,source,{...source,giId:8}).length,0);
+  assert.equal(run([patch(0)],undefined,source,{...source,giStrength:0}).length,0);
+  assert.equal(run([patch(0)],undefined,{...source,range:128},source).length,0);
+ }
+});
+test("center outside light footprint retains GI scope without enabling direct light or shadows",()=>{
+ for(const type of ["point","spot"]){
+  const props={x:0,y:0,z:0,range:100,autoRange:false,giStrength:100,shadows:true,color:"#ff8040"};
+  const row={id:7,layer:3,item:lights.create(type,props)};
+  const center={x:0,y:200,z:0};
+  const result=render.modelLights([row],2,center,1);
+  assert.equal(result.length,1);assert.equal(result[0].giOnly,true);assert.equal(result[0].gain,0);
+  assert.equal(result[0].giId,7);assert.equal(result[0].shadow,undefined);assert.equal(result[0].color[0],1);
+  assert.equal(render.modelLights([row],2,center,4).length,0);
+  for(const overrides of [{enabled:false},{intensity:0},{giStrength:0},{color:"#000000"},{targetMode:"selected",targetIds:"9"}]){
+   assert.equal(render.modelLights([{...row,item:lights.create(type,{...props,...overrides})}],2,center,1).length,0);
+  }
+ }
+ const rows=Array.from({length:40},(_,i)=>({id:i+1,layer:3,item:lights.create("point",{x:0,y:0,z:0,range:100,giStrength:100})}));
+ const a=render.modelLights(rows,99,{x:0,y:0,z:0},1);
+ assert.equal(a.filter(l=>!l.giOnly).length,16);assert.equal(a.filter(l=>l.giOnly).length,16);
+ assert.ok(read("engine/tokie-model-preview.js").includes("if(entry.giOnly)continue;"));
 });
