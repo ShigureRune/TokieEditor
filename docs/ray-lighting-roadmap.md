@@ -2,18 +2,19 @@
 
 更新日: 2026-12-14 (JST)
 対象: ShigureRune/TokieEditor
-現在の開発先: [PR #216](https://github.com/ShigureRune/TokieEditor/pull/216) / `feature/ssgi-buffers-phase4.4a`
+現在の開発先: [PR #217](https://github.com/ShigureRune/TokieEditor/pull/217) / `feature/directional-ssgi-phase4.4b`
 Phase 4.1 実装コミット: `c686c71665b7483187c9f7bbc462391f456eef03`
 Phase 4.2 実装コミット: `9b22a4bff8bbce87e2bc959fd7fe8f34ca358307`
 Phase 4.3 実装コミット: `f7b6104de0a4d4273ac60852a07ecd480d47768b`
 Phase 4.4a 実装コミット: `602a6f5f205153dcc510d524eac9f64dc0d51031`
+Phase 4.4b 実装コミット: `e41a8e2e1f13b1e7a1acce37d46f603cdc4dc216`
 **Phase 4.4b: 限定平行光SSGIの明示試作を追加。次は4.4c: 実GPU検証・点/スポット/影・安全なスコープ拡張。**
-この文書追加後は固定SHAでなく #216 の最新headを確認する。
+この文書追加後は固定SHAでなく #217 の最新headを確認する。
 
 ## 開発ルール（必ず守る）
 
 - 毎回作業前に最新PR、関連ブランチ、現行コード、既存研究記録を確認。前スレが完全に引き継がれないことがあるため、同じ機能を二度作らない。
-- #194〜#216 は直列の draft PR スタック。最新の先端から次の機能ブランチを作る。mainへのマージ、Pages公開、版番号変更は別途指示があるまで行わない。
+- #194〜#217 は直列の draft PR スタック。最新の先端から次の機能ブランチを作る。mainへのマージ、Pages公開、版番号変更は別途指示があるまで行わない。
 - 既存機能・プロジェクト互換性・Canvas/mobile/exportフォールバックを維持。新しいオプションは原則として旧設定の見た目を変えない初期値。
 - Ray実ファイルを必要な範囲で直接読み、ファイルパス・行番号・アルゴリズム・Tokieへの対応・差異を各Phaseの研究Markdownに記録。Rayのソース・テクスチャ等の直接転載をしない。参考資料はユーザー提供 `Ray-0.1.0a0-32fd0a4-nightly(2).zip` (Ray Shader License 1.0)。次スレでZIPにアクセスできなければその事実を明示し、確認できたふりをしない。
 - 数値検証と正式Nodeテスト、GLSLコンパイル、実GPUのピクセル検証、FPS、動画出力を区別。試作品を製品完成と呼ばない。PRのベース差分・head・CI状態を確認。
@@ -46,8 +47,9 @@ Phase 4.4a 実装コミット: `602a6f5f205153dcc510d524eac9f64dc0d51031`
 | 4.2 | [#214](https://github.com/ShigureRune/TokieEditor/pull/214) | 点・スポット光の一次反射GI、有限遮蔽、GI専用光源情報 |
 | 4.3 | [#215](https://github.com/ShigureRune/TokieEditor/pull/215) | 面積加重サンプル、方向別集約、CPU BVH |
 | 4.4a | [#216](https://github.com/ShigureRune/TokieEditor/pull/216) | SSGI入力キャプチャAPI（通常描画未接続） |
+| 4.4b | [#217](https://github.com/ShigureRune/TokieEditor/pull/217) | 明示有効化・単一非影平行光SSGIの描画試作 |
 
-各PR本文と `docs/ray-lighting-research-phase*.md` は仕様・テスト・制約の一次資料。Phase 3.5〜3.14、4.1〜4.4aの個別研究記録は保存済み。
+各PR本文と `docs/ray-lighting-research-phase*.md` は仕様・テスト・制約の一次資料。Phase 3.5〜3.14、4.1〜4.4bの個別研究記録は保存済み。
 
 ## Phase 4 ロードマップ（案、4.1〜4.3は試作済み）
 
@@ -85,7 +87,7 @@ Phase 4.4a 実装コミット: `602a6f5f205153dcc510d524eac9f64dc0d51031`
 - Phase 4.3は受光中心1点、三角形中心、8方向の近似。代表サンプルが小さな遮蔽物を見落とす可能性や近距離飽和は残る。BVHは判定回数の削減を確認したが構築時間・FPSは未検証。
 - 正式Node/CI、WebGLピクセル、GLSL、動画出力検証を区別。SSGIが大きい場合はバッファ取得と実際の間接照明を小さなPRに分ける。
 
-## 4.4b の開始点
+## 4.4b 実装前の開始点（履歴。現行は #217）
 
 - `engine/renderer/core.js` の `captureSSGIBuffers` / `releaseSSGIBuffers` / `ssgiCaptureMeshes` と `tests/ssgi-buffers.test.cjs` を確認。明示 `directOnly` 契約、元材質の復元、FBO失敗時の破棄、HDR非対応時null。4.4aは通常の描画を変更していない。
 - キャプチャ元は共通光源スコープで隔離し、CPU GIを入れない。現在のPBR放射輝度には鏡面成分が含まれ得るので、純粋な直接拡散光の取得・材質対応を検討。Rayの画面レイマーチを再読し、深度復元・裏面・画面外・厚み・自己ヒット・受光マスクを数値検証。体積光用のバッファと別管理。GPU/FPSは未確認。
@@ -106,4 +108,4 @@ Phase 4.4a 実装コミット: `602a6f5f205153dcc510d524eac9f64dc0d51031`
 
 ## 次スレ開始用
 
-「@GitHub TokieEditorの #216 最新head にある docs/ray-lighting-roadmap.md を読み、Phase 4.4bから継続パナ。既存PRと実装の重複確認、Ray ZIPの実コード参照・研究記録、既存機能維持、テストの実施範囲明示を徹底。main/Pagesは変更しない。」
+「@GitHub TokieEditorの #217 最新head にある docs/ray-lighting-roadmap.md を読み、Phase 4.4cから継続パナ。既存PRと実装の重複確認、Ray ZIPの実コード参照・研究記録、既存機能維持、テストの実施範囲明示を徹底。main/Pagesは変更しない。」
