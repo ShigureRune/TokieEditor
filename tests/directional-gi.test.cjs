@@ -1,0 +1,68 @@
+const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
+const read=p=>fs.readFileSync(path.join(__dirname,"..",p),"utf8"),ctx={};
+vm.runInNewContext(read("engine/renderer/scene.js"),ctx);
+const {giTriangle,giRayBlocked,estimateGIBounces,collectGITriangles}=ctx.TokieRendererScene;
+const lights=require("../engine/tokie-lights.js"),render=require("../engine/tokie-light-render.js");
+const patch=(z,id=1,color=[1,0,0])=>giTriangle([-2,-2,z],[2,-2,z],[0,4,z],id,color);
+const direct={type:"directional",giId:7,giStrength:1,sourceGain:1,direction:[0,0,1],color:[1,1,1]};
+const run=(triangles,center=[0,0,3],source=direct,receiver=direct)=>estimateGIBounces(triangles,2,center,[receiver],new Map([[1,[source]]]));
+test("GI settings default off, validation, animation and explicit scoped metadata",()=>{
+ assert.equal(lights.defaults("directional").giStrength,0);
+ assert.throws(()=>lights.create("directional",{giStrength:101}));
+ assert.throws(()=>lights.create("spot",{giStrength:50}));
+ const item=lights.create("directional",{giStrength:0},[{field:"giStrength",time:2,value:100,ease:"linear"}]);
+ assert.equal(lights.sample(item,1).props.giStrength,50);
+ const row={id:7,layer:3,item:lights.create("directional",{giStrength:100})};
+ const a=render.modelLights([row],2,{x:0,y:0,z:0},1);
+ assert.equal(a[0].giId,7);assert.equal(a[0].giStrength,1);
+ assert.equal(render.modelLights([row],2,{x:0,y:0,z:0},4).length,0);
+ const legacy=render.modelLights([{...row,item:lights.create("directional")}],2,{x:0,y:0,z:0},1)[0];
+ assert.ok(!Object.hasOwn(legacy,"giStrength"));
+});
+test("one diffuse bounce transfers color, direction and distance attenuation",()=>{
+ const a=run([patch(0)]),b=run([patch(0)],[0,0,6]);
+ assert.equal(a.length,1);assert.equal(a[0].color[0],1);assert.equal(a[0].color[1],0);assert.equal(a[0].color[2],0);
+ assert.ok(Math.abs(a[0].direction[2]+1)<1e-12);assert.ok(a[0].gain>b[0].gain&&b[0].gain>0);
+ assert.ok(Math.abs(run([patch(0)],undefined,{...direct,giStrength:.5})[0].gain/a[0].gain-.5)<1e-12);
+});
+test("opposite surface, unlit material, disabled or mismatched light scope never bounces",()=>{
+ const cases=[run([patch(0)],[0,0,-3]),run([patch(0,1,null)]),run([patch(0)],undefined,{...direct,direction:[0,0,-1]}),run([patch(0)],undefined,direct,{...direct,giId:8}),run([patch(0)],undefined,direct,{...direct,giStrength:0}),run([patch(0,2)])];
+ for(const a of cases)assert.equal(a.length,0);
+});
+test("occluders block direct and reflected paths independently",()=>{
+ const a=patch(0),block=patch(1,3,null),far=patch(5,3,null);
+ assert.equal(giRayBlocked([0,0,.01],[0,0,1],3,[a,block],a),true);
+ assert.equal(giRayBlocked([0,0,.01],[0,0,1],3,[a,far],a),false);
+ assert.equal(run([a,block]).length,0);assert.equal(run([a,far]).length,0);
+ const angled={...direct,direction:[1,0,1]};
+ const small=giTriangle([-.3,-.3,1],[.3,-.3,1],[0,.4,1],3,null);
+ assert.equal(giRayBlocked([0,0,.01],[1/Math.sqrt(2),0,1/Math.sqrt(2)],Infinity,[a,small],a),false);
+ assert.equal(run([a,small],undefined,angled).length,0);
+ assert.equal(giRayBlocked([0,0,.01],[0,0,1],3,[a,small],a,3),false);
+});
+test("light and geometry budgets are bounded and invalid triangles are ignored",()=>{
+ assert.equal(giTriangle([0,0,0],[0,0,0],[0,0,0],1,[1,1,1]),null);
+ assert.equal(run(Array.from({length:2049},()=>patch(0))).length,0);
+ const a=run(Array.from({length:20},()=>patch(0)));
+ assert.ok(a.length<=8);assert.ok(a.reduce((n,v)=>n+v.gain,0)<=1.5000001);
+ assert.ok(a.length>0);
+});
+test("geometry collection uses transformed vertices, material color and rejects unsupported meshes",()=>{
+ const points=[[-2,-2,0],[2,-2,0],[0,4,0]],position={count:3,points};
+ class Vector3{fromBufferAttribute(p,i){this.v=p.points[i].slice();return this}applyMatrix4(m){this.v=this.v.map((v,i)=>v+m.offset[i]);return this}toArray(){return this.v.slice()}}
+ const mesh={isMesh:true,geometry:{index:null,drawRange:{start:0,count:Infinity},getAttribute:()=>position},material:{isMeshStandardMaterial:true,color:{r:.8,g:.4,b:.2},metalness:.5,opacity:1,depthWrite:true},matrixWorld:{offset:[0,0,2],determinant:()=>1}};
+ const row={id:1,node:{pivot:{updateWorldMatrix(){},traverseVisible(fn){fn(mesh)}}}};
+ const data=collectGITriangles({Vector3},[row]);
+ assert.equal(data.triangles.length,1);assert.equal(data.triangles[0].area,12);
+ assert.equal(data.triangles[0].center[2],2);assert.equal(data.triangles[0].albedo[0],.4);
+ assert.equal(data.centers.get(1)[1],1);
+ mesh.material.map={};assert.equal(collectGITriangles({Vector3},[row]).triangles[0].albedo,null);
+ mesh.isSkinnedMesh=true;assert.equal(collectGITriangles({Vector3},[row]),null);
+ mesh.isSkinnedMesh=false;position.count=6147;assert.equal(collectGITriangles({Vector3},[row]),null);
+});
+test("cache, batching, geometry extraction and UI are integrated",()=>{
+ const s=read("engine/renderer/scene.js"),m=read("engine/tokie-model-preview.js"),h=read("index.html");
+ for(const k of ["GI_TRIANGLE_LIMIT=2048","GI_CANDIDATE_LIMIT=32","GI_LIGHT_LIMIT=8","mesh.isSkinnedMesh","mesh.isInstancedMesh","matrixWorld.determinant()<0","g.drawRange.start","new THREE.DirectionalLight","objects.add(light,light.target)","objects.clear()"])assert.ok(s.includes(k),k);
+ for(const k of ["!hasDirectionalGI(row)","!hasDirectionalGI(bg)","const giState=hasDirectionalGI(first)","giState,historyActive","giModel:(!row.kind"])assert.ok(m.includes(k),k);
+ assert.ok(h.includes('["間接照明（試験版）",["giStrength"]]'));
+});

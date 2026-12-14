@@ -245,7 +245,7 @@ function modelLights(rows,id,point,targetLayer){
   out.push({color,gain,direction,type,position:[p.x??0,(-(p.y??0)||0),p.z??0],
    range:effectiveRange(p),decay:p.falloff??2,sourceGain:strength(p.intensity),
    cone:type==="spot"?p.angle*radians/2:0,penumbra:type==="spot"?p.softness/100:0,
-   aim:type==="spot"?[d[0],-d[1],d[2]]:null,...(shadowSpec(row)?{shadow:shadowSpec(row)}:{})});
+   aim:type==="spot"?[d[0],-d[1],d[2]]:null,...(type==="directional"&&p.giStrength>0?{giId:row.id,giStrength:clamp(p.giStrength/100,0,1)}:{}),...(shadowSpec(row)?{shadow:shadowSpec(row)}:{})});
  }
  return out;
 }

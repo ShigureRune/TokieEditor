@@ -1,0 +1,79 @@
+# Tokie × Ray Shader 照明開発ロードマップ・次スレ引き継ぎ
+
+更新日: 2026-12-14 (JST)
+対象: ShigureRune/TokieEditor
+現在の開発先: [PR #213](https://github.com/ShigureRune/TokieEditor/pull/213) / `feature/directional-diffuse-gi-phase4`
+Phase 4.1 実装コミット: `c686c71665b7483187c9f7bbc462391f456eef03`
+**次は Phase 4.2: ポイントライト・スポットライトの間接照明対応。**
+この文書追加後は固定SHAでなく #213 の最新headを確認する。
+
+## 開発ルール（必ず守る）
+
+- 毎回作業前に最新PR、関連ブランチ、現行コード、既存研究記録を確認。前スレが完全に引き継がれないことがあるため、同じ機能を二度作らない。
+- #194〜#213 は直列の draft PR スタック。最新の先端から次の機能ブランチを作る。mainへのマージ、Pages公開、版番号変更は別途指示があるまで行わない。
+- 既存機能・プロジェクト互換性・Canvas/mobile/exportフォールバックを維持。新しいオプションは原則として旧設定の見た目を変えない初期値。
+- Ray実ファイルを必要な範囲で直接読み、ファイルパス・行番号・アルゴリズム・Tokieへの対応・差異を各Phaseの研究Markdownに記録。Rayのソース・テクスチャ等の直接転載をしない。参考資料はユーザー提供 `Ray-0.1.0a0-32fd0a4-nightly(2).zip` (Ray Shader License 1.0)。次スレでZIPにアクセスできなければその事実を明示し、確認できたふりをしない。
+- 数値検証と正式Nodeテスト、GLSLコンパイル、実GPUのピクセル検証、FPS、動画出力を区別。試作品を製品完成と呼ばない。PRのベース差分・head・CI状態を確認。
+- 進行中の別スタック #190〜#193（クロマキー、輪郭、霧のエフェクト化、有限XYZ密度ノイズ霧）を再実装しない。#193 `feat/volumetric-fog-v057` に `engine/tokie-volume-fog.js` あり。#189の立体メディアも別PR。統合は既存仕様を比較し、明示的に行う。
+
+## 現在の実装済み試作（すべて未マージのdraft、2026-12-14確認）
+
+| Phase | PR | 内容 |
+|---|---|---|
+| 1 | [#194](https://github.com/ShigureRune/TokieEditor/pull/194) | 光源選択・RGB露出共通化 |
+| 2.1 | [#195](https://github.com/ShigureRune/TokieEditor/pull/195) | 適応シャドウ品質・光源選択 |
+| 2.2 | [#196](https://github.com/ShigureRune/TokieEditor/pull/196) | スコープ付き複数光源影 |
+| 2.3 | [#197](https://github.com/ShigureRune/TokieEditor/pull/197) | 接触硬化影近似 |
+| 2.4 | [#198](https://github.com/ShigureRune/TokieEditor/pull/198) | 色付き透過影 |
+| 3.1 | [#199](https://github.com/ShigureRune/TokieEditor/pull/199) | スポット体積光、24ステップ |
+| 3.2 | [#200](https://github.com/ShigureRune/TokieEditor/pull/200) | 距離霧、カメラ深度クリップ |
+| 3.3 | [#201](https://github.com/ShigureRune/TokieEditor/pull/201) | スポット光の遮蔽付きゴッドレイ |
+| 3.4 | [#202](https://github.com/ShigureRune/TokieEditor/pull/202) | 平行光ゴッドレイ |
+| 3.5 | [#203](https://github.com/ShigureRune/TokieEditor/pull/203) | RGB透過ゴッドレイ |
+| 3.6 | [#204](https://github.com/ShigureRune/TokieEditor/pull/204) | 指数区間サンプリング |
+| 3.7 | [#205](https://github.com/ShigureRune/TokieEditor/pull/205) | 独自32×32 Blue Noise |
+| 3.8 | [#206](https://github.com/ShigureRune/TokieEditor/pull/206) | 静止・オフライン4位相履歴 |
+| 3.9 | [#207](https://github.com/ShigureRune/TokieEditor/pull/207) | 半解像度体積光パス |
+| 3.10 | [#208](https://github.com/ShigureRune/TokieEditor/pull/208) | 深度対応4点アップスケール |
+| 3.11 | [#209](https://github.com/ShigureRune/TokieEditor/pull/209) | RGBA16F GPU履歴・8bit退避 |
+| 3.12 | [#210](https://github.com/ShigureRune/TokieEditor/pull/210) | カメラ再投影TAA |
+| 3.13 | [#211](https://github.com/ShigureRune/TokieEditor/pull/211) | 深度・分散による履歴制限 |
+| 3.14 | [#212](https://github.com/ShigureRune/TokieEditor/pull/212) | 局所2次・3次散乱近似 |
+| 4.1 | [#213](https://github.com/ShigureRune/TokieEditor/pull/213) | 平行光・不透明GLB間の一次反射GI |
+
+各PR本文と `docs/ray-lighting-research-phase*.md` は仕様・テスト・制約の一次資料。Phase 3.5〜3.14、4.1の個別研究記録は保存済み。
+
+## Phase 4 ロードマップ（案、4.1以外は未実装）
+
+- [x] 4.1 一次拡散反射・材質色・遮蔽判定（CPU試作）。
+- [ ] **4.2 ポイント・スポット光対応**。既存GI関数と光源スコープを拡張する。光源から反射面への距離・減衰・スポット円錐/ペナンブラ・有限の遮蔽区間を正しく扱う。直接光とGIの減衰単位・座標系を先に照合。方向光の既存テストを維持。初期GI強度0%、キーフレーム、同一光源IDの照射範囲を維持。
+- [ ] 4.3 反射光サンプリング高品質化。中心1点/三角形単位の偏り、細分化依存、CPU負荷を改善。面積加重・安定サンプリング・空間加速・複数受光位置等を検討。対応材質拡大は既存実装を確認してから。
+- [ ] 4.4 SSGI。画面深度・法線・材質・直接光のバッファ設計、画面空間のレイマーチ、既存GIとの二重加算防止。
+- [ ] 4.5 GIデノイズ・時間方向蓄積。Phase 3のBlue Noise、深度対応拡大、再投影・クランプを再利用できるか検討。
+- [ ] 4.6 画面外GI・ボクセル空間。Rayのoffscreen GI、空間キャッシュ/ボクセルRTを研究。メモリ上限・更新頻度・可視性を設計。
+- [ ] 4.7 多重反射。一次反射と既存光量の二重計上を避け、エネルギーの上限、収束、履歴を検証。
+- [ ] 4.8 反射・鏡面間接照明。材質の粗さ/金属度、画面内外の反射、既存Three材質との整合。
+- [ ] 統合・品質検証。別PRスタックを比較して統合し、実GPUシーン・正式CI・出力の一致・端末負荷を確認してから公開を判断。
+
+## 4.2 の開始点
+
+- `engine/tokie-lights.js`: 現在 `giStrength` は directional のみ、0–100、初期0。schema/normalize/sample が設定検証・キーフレームを扱う。
+- `engine/tokie-light-render.js`: `modelLights` がスコープ済みの色、sourceGain、方向、位置、range、decay、cone、penumbra、aim等を返す。GIの `giId` と `giStrength` は現在directional有効時のみ。既存 `atPoint` の減衰と native PointLight/SpotLight の減衰は同じ式ではないため、反射面評価の基準を明示する。
+- `engine/renderer/scene.js`: `giTriangle`, `giRayBlocked`, `estimateGIBounces`, `collectGITriangles` が既存。受光モデル中心に最大8仮想平行光、候補32、三角形2048、合計強度1.5。実際の変換済み三角形と線形材質色、金属度、直接光・反射経路の遮蔽を利用。光源IDが共通の受光/反射モデルだけ寄与。新しいGIエンジンを別に作らずこの土台を拡張する。
+- `engine/tokie-model-preview.js`: `hasDirectionalGI`、`giModel`、`giState`、`sharedModelPasses`、キャッシュ署名・受光パス分離を確認し、点/スポット追加時も他モデルの光を混入させない。必要なら名前を一般化。
+- `index.html`: 「間接照明（試験版）」設定欄は既存。重複UIを作らない。
+- `tests/directional-gi.test.cjs`: 新規7件、57アサーション通過（独立V8簡易Node互換ハーネス）。ここにはスポットのGI設定を拒否する旧仕様テストがある。4.2で意図的な仕様変更に合わせ更新する。
+- Ray参照候補: `shaders/program/surface/gi_raw.csh` (4.1記録の2–18、278–324行)、`shaders/lib/surface/lighting.glsl` (109–134行)、`shaders/lib/light/trace.glsl`、ブロック光・RSM関連コード。4.2に使う実際の関数をZIPから確認して記録。
+
+## 未解決・技術的負債
+
+- スタックは未マージ。main/Pagesは現時点の試作を配信していない。正式CI・実Three/WebGL描画・GLSL・端末FPS・書き出し結果は未確認。数値/ソース接続テストの成功を実映像の成功と混同しない。
+- 4.1は受光中心近似でピクセルGIではない。自己反射、テクスチャの反射色、透明、非GLB遮蔽物、スキン/モーフ/インスタンス未対応。上限を超えるメッシュはGIを停止。分離パス・CPU交差判定による性能低下と光漏れ/欠落を検証する。
+- 体積光は同時最大2光源、スポット・平行光限定。プロキシのクリップ、平行光の可視性、透過層、画面外、動く物体/空のTAA、8bit退避を実GPUで確認。RGBA16Fは表示符号化済み加算色で完全な線形HDRではない。最終出力SDR。
+- Phase 3.14は局所高次散乱近似。遮蔽物裏への伝播を実際に解いていない。密度ノイズ・有限霧の#193との統合は未実施。
+- Rayの3段階スクリーンスペースgod rays、完全なボクセルGI、SSGI、複数反射、物理的光輸送は別機能であり、完成済みとしない。
+- 4.1以降も小さなPR単位で、必要な修正は次機能の前に行う。正式検証で不具合が判明したらロードマップより修正を優先。
+
+## 次スレ開始用
+
+「@GitHub TokieEditorの #213 最新head にある docs/ray-lighting-roadmap.md を読み、Phase 4.2から継続パナ。既存PRと実装の重複確認、Ray ZIPの実コード参照・研究記録、既存機能維持、テストの実施範囲明示を徹底。main/Pagesは変更しない。」
