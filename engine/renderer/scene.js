@@ -35,7 +35,9 @@
       fill.visible = key.visible = first.pbr
         ? !!(first.text3d&&first.receiveLight&&!hasTimelineLights)
         : !hasTimelineLights;
-      const shadowId = first.shadowId;
+      const shadowIds = first.shadowIds ?? (first.shadowId == null ? [] : [first.shadowId]);
+      const hasShadows=shadowIds.length>0;
+      const eligibleCaster=row=>row.shadowCaster && shadowIds.some(id=>row.shadowScope?.includes(id));
       const borrowed = [], temporary = [], hiddenNodes = [];
       // Separate compositing passes still share eligible shadow geometry. Borrow
       // the original pivot (including skinning) but hide its color/depth output.
@@ -50,9 +52,8 @@
           const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
           const old = {mesh, material:mesh.material, cast:mesh.castShadow, receive:mesh.receiveShadow};
           borrowed.push(old);
-          const eligible = row.shadowCaster && row.shadowScope?.includes(shadowId);
-          mesh.castShadow = shadowId != null && !!eligible;
-          mesh.receiveShadow = !proxy && shadowId != null;
+          mesh.castShadow = hasShadows && !!eligibleCaster(row);
+          mesh.receiveShadow = !proxy && hasShadows;
           if (proxy) {
             const hidden = materials.map(m => {
               const replacement = new THREE.MeshBasicMaterial({
@@ -67,9 +68,9 @@
         });
       }
       try {
-        for (const row of pass) {objects.add(row.node.extraLights);objects.add(row.node.pivot);if(shadowId != null)mark(row,false);}
-        if (shadowId != null) for (const row of casters) {
-          if (pass.includes(row) || !row.shadowCaster || !row.shadowScope?.includes(shadowId)) continue;
+        for (const row of pass) {objects.add(row.node.extraLights);objects.add(row.node.pivot);if(hasShadows)mark(row,false);}
+        if (hasShadows) for (const row of casters) {
+          if (pass.includes(row) || !eligibleCaster(row)) continue;
           objects.add(row.node.pivot);mark(row,true);
         }
         return surface.render(scene, camera, Math.max(1,Math.round(v.width*renderScale)), Math.max(1,Math.round(v.height*renderScale)));
