@@ -2564,7 +2564,7 @@ function drawModels(active,order,exportTimeline=null){
  if(!rows.length)return modelTimeline?.draw([],projectWidth,projectHeight)||new Set();
  if(!modelTimeline)modelTimeline=TokieModelPreview.timelineRenderer({host:overlay,onChange:()=>{if(projectMode&&!playing)show();},onError:(id,e)=>{note("3D描画失敗（"+id+"）: "+e.message);}});
  const motion=!offlinePreview&&(playing||scrub||dragging||performance.now()<captionPreviewSeekUntil);
- return modelTimeline.draw(rows,projectWidth,projectHeight,{motion,temporal:offlinePreview?"fixed":motion?"off":"progressive"});
+ return modelTimeline.draw(rows,projectWidth,projectHeight,{motion,temporal:offlinePreview?"fixed":playing&&!scrub&&!dragging?"dynamic":motion?"off":"progressive",timelineTime:position});
 }
 function showFrame(){
  try{compressionFrame=TokieCompression.compile(clips,position,l=>readLayerSettings(l).hidden);}catch(e){compressionFrame=null;if(offlinePreview)throw e;stopClock();note("圧縮演算失敗: "+e.message);return;}

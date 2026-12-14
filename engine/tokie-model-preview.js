@@ -844,6 +844,11 @@ function updateMeshShatter(n,row){
 
 // Exact-state history: do not reuse pixels across a changed pass signature.
 const VOLUME_HISTORY_LIMIT=4;
+function volumeCameraIndependentKey(row){
+ const key=JSON.parse(row.key),v=key[0],{position,rotation,z,...projection}=v.camera;
+ key[0]={...v,camera:projection};
+ return [row.id,row.node.serial,key];
+}
 function volumeHistoryPlan(mode,match,count){
  const active=mode==="progressive"||mode==="fixed";
  const previous=active&&match&&Number.isInteger(count)&&count>=0&&count<=VOLUME_HISTORY_LIMIT?count:0;
@@ -922,7 +927,7 @@ function timelineRenderer({host,onChange,onError}){
   loading.add(task);
   task.then(()=>loading.delete(task),()=>loading.delete(task));
  }
- function draw(rows,width,height,{motion=false,temporal="off"}={}){
+ function draw(rows,width,height,{motion=false,temporal="off",timelineTime=null}={}){
   if(temporal!=="progressive"||motion||!rows.length)cancelVolumeRefine();
   else if(!refining)refineBudget=3;
   let needsRefine=false;
@@ -1062,6 +1067,8 @@ function timelineRenderer({host,onChange,onError}){
   }
   passes.push(...emitterPasses.values());
   const direct=passes.length===1;
+  const dynamicEnabled=direct&&motion&&temporal==="dynamic"&&Number.isFinite(timelineTime)&&ready.length===rows.length&&ready.every(r=>r.kind!=="video");
+  if(!dynamicEnabled)renderer.resetDynamicVolumeHistory?.();
   if(!direct)directKey=null;
   for(const pass of passes){
    const first=pass[0],n=first.node,canvas=n.canvas,v=first.v;
@@ -1070,6 +1077,9 @@ function timelineRenderer({host,onChange,onError}){
    const historyMode=volume&&!motion&&(temporal==="fixed"||temporal==="progressive"&&![...pass,...depthRows].some(r=>r.kind==="video"))?temporal:"off";
    const historyActive=historyMode!=="off";
    const signature=JSON.stringify([renderScale,pass.map(r=>[r.id,r.node.serial,r.key]),first.shadowId==null?null:ready.filter(r=>r.shadowCaster&&first.shadowIds.some(id=>r.shadowScope.includes(id))).map(r=>[r.id,r.node.serial,r.key]),volume?depthRows.map(r=>[r.id,r.node.serial,r.key]):null,historyActive]);
+   // Strip only camera pose from the already comprehensive immutable state key.
+   const dynamic=dynamicEnabled&&volume&&depthRows.length?{key:JSON.stringify([renderScale,pass.map(volumeCameraIndependentKey),depthRows.map(volumeCameraIndependentKey)]),time:timelineTime,frame}:null;
+   if(!dynamic)renderer.resetDynamicVolumeHistory?.();
    try{
     if(historyActive){
      directKey=null;
@@ -1088,7 +1098,9 @@ function timelineRenderer({host,onChange,onError}){
      canvas.hidden=false;
      needsRefine||=plan.more&&n.volumeHistoryCount<4;
     }else if(direct){
-     if(directKey!==signature&&!scene.render(renderer,pass,ready,renderScale))continue;
+     if(dynamic){
+      if(!scene.render(renderer,pass,ready,renderScale,frame%4,1,dynamic))continue;
+     }else if(directKey!==signature&&!scene.render(renderer,pass,ready,renderScale))continue;
      directKey=signature;
      renderer.canvas.style.zIndex=String(first.order);
      renderer.canvas.style.opacity=String(first.opacity);renderer.canvas.style.filter=first.glint||"";renderer.canvas.dataset.dofBlur=String(first.dofBlur||0);renderer.canvas.dataset.motionTrail=first.motionTrail?JSON.stringify(first.motionTrail):"";
@@ -1159,5 +1171,5 @@ function timelineRenderer({host,onChange,onError}){
  function captionBevelReport(id){const n=nodes.get(id);if(!n||n.inactive||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource,outlineIoU:data.outlineIoU,outlineAttempts:data.outlineAttempts?.length||0}))||null;}
  return {draw,clear,settle,captionBevelReport,pickWorldAt};
 }
-const api={volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);
