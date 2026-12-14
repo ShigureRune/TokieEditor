@@ -36,5 +36,5 @@ test("constant medium retains Beer-Lambert extinction and RGB energy",()=>{
 test("sampling advances before rejecting empty cells and preserves clipped depth and RGB shadow",()=>{
  const advance=source.indexOf("travel=nextDistance;"),reject=source.indexOf("if(depth<=0.0||depth>=1.0)continue;");
  assert.ok(advance>=0&&reject>advance);
- for(const marker of ["i==23?span","exitOffset+span-(travel+nextDistance)*0.5","float ds=(nextDistance-travel)*metricLength","extinction=mediumDensity*2.0*ds","lightFalloff*beamVisibility(q)","remaining*=attenuation","for(int i=0;i<24;i++)"])assert.ok(source.includes(marker),marker);
+ for(const marker of ["i==23?span","exitOffset+span-mix(travel,nextDistance,jitter)","float ds=(nextDistance-travel)*metricLength","extinction=mediumDensity*2.0*ds","lightFalloff*beamVisibility(q)","remaining*=attenuation","for(int i=0;i<24;i++)"])assert.ok(source.includes(marker),marker);
 });

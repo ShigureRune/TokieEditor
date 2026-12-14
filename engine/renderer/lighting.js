@@ -110,6 +110,41 @@
 
   // Bounded cone volume: integrate single scattering along the view ray.
   // The unit proxy extends from y=0 (source) to y=-1 (far end).
+  // Independent periodic void-and-cluster rank tile; no imported shader assets.
+  function createVolumeNoiseTile(){
+    const size=32,count=size*size,mask=size-1,half=count/2;
+    const order=Array.from({length:count},(_,i)=>i),occupied=new Uint8Array(count),energy=new Float64Array(count),ranks=new Uint16Array(count);
+    let state=0x572aa93d;
+    for(let i=count-1;i>0;i--){
+      state^=state<<13;state^=state>>>17;state^=state<<5;
+      const j=(state>>>0)%(i+1);[order[i],order[j]]=[order[j],order[i]];
+    }
+    const kernel=[];
+    for(let y=-4;y<=4;y++)for(let x=-4;x<=4;x++)kernel.push([x,y,Math.exp(-(x*x+y*y)/4.5)]);
+    function change(index,sign){
+      occupied[index]=sign>0?1:0;
+      const x=index&mask,y=index>>5;
+      for(const [dx,dy,w] of kernel)energy[(((y+dy)&mask)<<5)|((x+dx)&mask)]+=sign*w;
+    }
+    function extreme(filled){
+      let best=-1,value=filled?-Infinity:Infinity;
+      for(let i=0;i<count;i++)if(occupied[i]===filled&&(filled?energy[i]>value:energy[i]<value)){best=i;value=energy[i];}
+      return best;
+    }
+    for(let i=0;i<half;i++)change(order[i],1);
+    for(let i=0;i<count*4;i++){
+      const cluster=extreme(1);change(cluster,-1);
+      const hole=extreme(0);
+      if(energy[hole]>=energy[cluster]-1e-9){change(cluster,1);break;}
+      change(hole,1);
+    }
+    const seed=occupied.slice(),seedEnergy=energy.slice();
+    for(let rank=half-1;rank>=0;rank--){const index=extreme(1);ranks[index]=rank;change(index,-1);}
+    occupied.set(seed);energy.set(seedEnergy);
+    for(let rank=half;rank<count;rank++){const index=extreme(0);ranks[index]=rank;change(index,1);}
+    return Uint8Array.from(ranks,rank=>rank>>2);
+  }
+  let volumeNoiseBytes=null;
   function volumeBeam(THREE) {
     const geometry=new THREE.BoxGeometry(2,1,2);
     geometry.translate(0,-.5,0);
@@ -122,7 +157,8 @@
       localToView:{value:new THREE.Matrix4()},
       beamShadowDepth:{value:null},beamShadowStrength:{value:0},beamShadowNear:{value:.001},
       beamShadowTexel:{value:1/512},localToLightClip:{value:new THREE.Matrix4()},parallelBeam:{value:false},
-      beamGlassColor:{value:null},beamGlassDepth:{value:null},useBeamGlass:{value:false}
+      beamGlassColor:{value:null},beamGlassDepth:{value:null},useBeamGlass:{value:false},
+      volumeNoise:{value:null},useVolumeNoise:{value:false}
     };
     const material=new THREE.ShaderMaterial({
       uniforms,
@@ -139,7 +175,8 @@
         uniform vec2 screenSize,clipPlanes;
         uniform mat4 localToView,localToLightClip;
         uniform sampler2D beamShadowDepth,beamGlassColor,beamGlassDepth;
-        uniform bool useBeamGlass;
+        uniform bool useBeamGlass,useVolumeNoise;
+        uniform sampler2D volumeNoise;
         uniform float beamShadowStrength,beamShadowNear,beamShadowTexel;
         vec3 beamVisibility(vec3 q){
           if(beamShadowStrength<=0.0)return vec3(1.0);
@@ -198,13 +235,18 @@
           const float growth=1.0594630943592953; // 4^(1/24)
           float travel=0.0;
           float stepLength=span*(growth-1.0)/3.0;
+          float jitter=0.5;
+          if(useVolumeNoise){
+            vec2 tileUV=(mod(floor(gl_FragCoord.xy),32.0)+0.5)/32.0;
+            jitter=(texture2D(volumeNoise,tileUV).r*255.0+0.5)/256.0;
+          }
           float g=clamp(anisotropy,-0.8,0.8);
           float remaining=1.0;
           vec3 scatter=vec3(0.0);
           for(int i=0;i<24;i++){
             float nextDistance=i==23?span:min(span,travel+stepLength);
             float ds=(nextDistance-travel)*metricLength;
-            vec3 q=localPosition-ray*(exitOffset+span-(travel+nextDistance)*0.5);
+            vec3 q=localPosition-ray*(exitOffset+span-mix(travel,nextDistance,jitter));
             travel=nextDistance;
             stepLength*=growth;
             if(ds<=0.0)continue;
@@ -241,7 +283,7 @@
     const inverse=new THREE.Matrix4(),direction=new THREE.Vector3();
     const spotCamera=new THREE.PerspectiveCamera(),parallelCamera=new THREE.OrthographicCamera(),origin=new THREE.Vector3(),target=new THREE.Vector3(),up=new THREE.Vector3(),edgePoint=new THREE.Vector3();
     const down=new THREE.Vector3(0,-1,0),parallelDirection=new THREE.Vector3();
-    let shadowStrength=0;
+    let shadowStrength=0,noiseTexture=null;
     mesh.userData.tokieVolumeShadow={
       camera(){
         if(!mesh.visible||shadowStrength<=0)return null;
@@ -287,6 +329,15 @@
       mesh.visible=!!volume&&Number.isFinite(range)&&Number.isFinite(radius)&&range>0&&radius>0&&strength>0&&volume.density>0;
       shadowStrength=mesh.visible?Math.max(0,Math.min(1,volume.shadowStrength||0)):0;
       if(!mesh.visible)return;
+      if(!noiseTexture){
+        try{
+          volumeNoiseBytes??=createVolumeNoiseTile();
+          noiseTexture=new THREE.DataTexture(volumeNoiseBytes,32,32,THREE.RedFormat,THREE.UnsignedByteType);
+          noiseTexture.minFilter=noiseTexture.magFilter=THREE.NearestFilter;
+          noiseTexture.generateMipmaps=false;noiseTexture.unpackAlignment=1;noiseTexture.needsUpdate=true;
+          uniforms.volumeNoise.value=noiseTexture;uniforms.useVolumeNoise.value=true;
+        }catch(error){noiseTexture?.dispose();noiseTexture=null;uniforms.volumeNoise.value=null;uniforms.useVolumeNoise.value=false;}
+      }
       uniforms.parallelBeam.value=parallel;
       if(parallel){
         parallelDirection.fromArray(volume.direction).normalize();
@@ -297,7 +348,7 @@
       uniforms.beamColor.value.set(color);uniforms.beamStrength.value=Math.max(0,strength);
       uniforms.mediumDensity.value=volume.density;uniforms.anisotropy.value=volume.anisotropy;
       uniforms.coneAspect.value=radius/range;
-    },dispose(){geometry.dispose();material.dispose();}};
+    },dispose(){noiseTexture?.dispose();noiseTexture=null;geometry.dispose();material.dispose();}};
   }
   function switchableBeam(THREE){
     const legacy=spotBeam(THREE),volume=volumeBeam(THREE),mesh=new THREE.Group();
@@ -731,5 +782,5 @@
     }
   }
 
-  root.TokieRendererLighting = {emitter, attachPlaneExposure, planePBR, updatePlanePBR, addPlanePBRLights, strongestShadow, selectShadows, selectedShadowFor, shadowMapSettings, installContactShadows, configureShadow, transmissionTint, transmissionShader, transmissionAvailable, setTransmission, clearLights};
+  root.TokieRendererLighting = {createVolumeNoiseTile,emitter, attachPlaneExposure, planePBR, updatePlanePBR, addPlanePBRLights, strongestShadow, selectShadows, selectedShadowFor, shadowMapSettings, installContactShadows, configureShadow, transmissionTint, transmissionShader, transmissionAvailable, setTransmission, clearLights};
 })(globalThis);
