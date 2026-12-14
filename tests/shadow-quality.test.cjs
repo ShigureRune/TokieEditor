@@ -32,7 +32,7 @@ test("native light configuration applies map size, blur and preserves camera bou
   L.configureShadow(light,{strength:.65,softness:60,range:point?600:0},3840);
   assert.equal(light.castShadow,true);
   assert.equal(light.shadow.mapSize.x,point?1024:2048);
-  assert.equal(light.shadow.radius,8);
+  assert.equal(light.shadow.radius,point?8:-8);
   assert.equal(light.shadow.intensity,.65);
   assert.equal(camera.far,point?600:11520);
   assert.equal(camera.updated,true);

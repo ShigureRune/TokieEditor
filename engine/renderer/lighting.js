@@ -356,13 +356,62 @@
     const soft = Number.isFinite(softness) ? Math.max(0,Math.min(100,softness)) : 0;
     return {size,radius:(1+soft/20)*size/reference};
   }
+  // Negative radius opts Tokie planar lights into contact-hardening PCF.
+  // Keep the existing Three r170 uniform layout and point-shadow shader.
+  function installContactShadows(THREE) {
+    const chunks=THREE.ShaderChunk, original=chunks?.shadowmap_pars_fragment;
+    if(typeof original!=="string")return false;
+    if(original.includes("TOKIE_CONTACT_SHADOW_V1"))return true;
+    const start=original.indexOf("float getShadow("),end=original.indexOf("vec2 cubeToUV(",start);
+    if(start<0||end<0)return false;
+    let section=original.slice(start,end);
+    const anchor="float dx0 = - texelSize.x * shadowRadius;";
+    if(section.split(anchor).length!==2)return false;
+    const helper=`
+      // TOKIE_CONTACT_SHADOW_V1
+      // Nine deterministic blocker taps followed by the existing 17-tap PCF.
+      float tokieContactRadius(sampler2D depths, vec2 uv, vec2 texel, float receiver, float projectionW, float maximum) {
+        float blockerSum=0.0;
+        float blockerCount=0.0;
+        for(int y=-1;y<=1;y++){
+          for(int x=-1;x<=1;x++){
+            vec2 sampleUV=uv+vec2(float(x),float(y))*texel*maximum;
+            if(all(greaterThanEqual(sampleUV,vec2(0.0)))&&all(lessThanEqual(sampleUV,vec2(1.0)))){
+              float depth=unpackRGBAToDepth(texture2D(depths,sampleUV));
+              if(depth<receiver-0.000001){blockerSum+=depth;blockerCount+=1.0;}
+            }
+          }
+        }
+        float minimum=min(maximum,0.75);
+        if(blockerCount<0.5)return minimum;
+        float separation=max(0.0,receiver-blockerSum/blockerCount);
+        // Linear orthographic depth; approximate relative separation for perspective.
+        float factor=abs(projectionW-1.0)<0.00001
+          ? separation*16.0
+          : separation/max(0.00001,1.0-receiver)*2.0;
+        return mix(minimum,maximum,clamp(factor,0.0,1.0));
+      }
+    `;
+    section=section.replace(anchor,`
+      float tokieFilterRadius=abs(shadowRadius);
+      if(shadowRadius<0.0)tokieFilterRadius=tokieContactRadius(shadowMap,shadowCoord.xy,texelSize,shadowCoord.z,shadowCoord.w,tokieFilterRadius);
+      float dx0 = - texelSize.x * shadowRadius;`);
+    for(const axis of ["x","y"]){
+      const from="texelSize."+axis+" * shadowRadius;";
+      if(section.split(from).length!==3)return false;
+      section=section.split(from).join("texelSize."+axis+" * tokieFilterRadius;");
+    }
+    chunks.shadowmap_pars_fragment=original.slice(0,start)+helper+section+original.slice(end);
+    return true;
+  }
   function configureShadow(light, spec, extent) {
     if (!spec || !light.shadow) return;
     light.castShadow = true;
     const {size,radius} = shadowMapSettings(!!light.isPointLight,extent,spec.softness);
     light.shadow.mapSize.set(size,size);
     light.shadow.intensity = spec.strength;
-    light.shadow.radius = radius;
+    // Legacy symmetric PCF still works with a negative radius if the patch is unavailable.
+    light.shadow.radius = !light.isPointLight && spec.softness>0 ? -radius : radius;
     light.shadow.bias = -0.0001;
     light.shadow.normalBias = 0.15;
     const camera = light.shadow.camera;
@@ -408,5 +457,5 @@
     }
   }
 
-  root.TokieRendererLighting = {emitter, attachPlaneExposure, planePBR, updatePlanePBR, addPlanePBRLights, strongestShadow, selectShadows, selectedShadowFor, shadowMapSettings, configureShadow, clearLights};
+  root.TokieRendererLighting = {emitter, attachPlaneExposure, planePBR, updatePlanePBR, addPlanePBRLights, strongestShadow, selectShadows, selectedShadowFor, shadowMapSettings, installContactShadows, configureShadow, clearLights};
 })(globalThis);

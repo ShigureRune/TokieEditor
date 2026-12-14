@@ -3,6 +3,7 @@
   "use strict";
 
   function create(THREE, onAvailabilityChange) {
+    root.TokieRendererLighting?.installContactShadows(THREE);
     const renderer = new THREE.WebGLRenderer({
       alpha: true,
       antialias: true,
