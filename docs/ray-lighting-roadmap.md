@@ -103,6 +103,11 @@ Phase 4.4c 実装コミット: `9420b110e4c2765f77354cbb81e855adf1d388b4`
 
 - Pages試用時にJSONから光源・3D図形を新規追加できない問題が判明。`addLights` と `addModels` を追加。GLB生成は既存モデリング幾何・材質、素材検証と履歴を再利用。既存同期コマンドは維持。3Dモデルは新規平行投影プロジェクト専用。生成素材は通常のGLBとして保存・再リンクする。SSGI本体の次Phaseは4.4dのまま。
 
+## main統合準備（v0.58.0候補、main変更禁止）
+
+- #193の有限XYZ・密度ノイズフォグと#192の依存部分を選択統合。#190/191のクロマキー・押し出しは未統合。光源フォグと独立フォグの双方を維持し、独立フォグはCPU視線積分。深度・散乱共有は未対応。旧式ベールは legacy のみに限定し、volume の二重合成を除外。新規光源は createNew/switchType で volume、旧 create は互換維持。SSGIは引き続き明示opt-in。
+- 失敗した3件の回帰テストを修正し、フォグ検証を追加。正式CIと実GPU/iPhone確認を完了扱いにしない。mainやPages公開元は変更しない。
+
 ## 4.4d の開始点
 
 - `core.js` の SSGI_TRACE_SHADER/directDiffuse、SSGI_COMPOSITE_SHADER、renderSSGI、`scene.js` の ssgiCommonLight、`tests/ssgi-buffers.test.cjs` と `tests/ssgi-webgl-smoke.html` を確認。4.4cは同一の非影平行/点/スポット光を共有する限定GLBに対応。4タップの深度・法線・受光マスク合成を追加。全解像度法線・時間履歴なし。
