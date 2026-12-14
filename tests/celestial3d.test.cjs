@@ -49,3 +49,22 @@ test("clock ground frame uses real spheres and shared sidereal time",()=>{
  assert.ok(A.clockFrame(A.MONTH*A.DAY/2,0).moonLight>.99);
  const dir=R.direction3(A.rotationForDirection(noon.sun));dir.forEach((v,i)=>assert.ok(Math.abs(v+noon.sun[i])<1e-10));
 });
+
+test("calendar orbits, seasons, longitude and UTC offset",()=>{
+ const p=L.createSky("time").props,at=(date,lat=0,lon=0,offset=0,seconds=43200,tilt=23.4393)=>A.calendarFrame(seconds,{...p,skyDate:date,skyLatitude:lat,skyLongitude:lon,skyUtcOffset:offset,skyAxialTilt:tilt});
+ const june=at("2026-06-21",35),dec=at("2026-12-21",35);
+ assert.ok(-june.sun[1]>-dec.sun[1]+.3);
+ assert.ok(at("2026-06-21",89,0,0,0).sun[1]<0);
+ assert.ok(at("2026-12-21",89).sun[1]>0);
+ const a=at("2026-01-01"),b=at("2026-07-01");assert.ok(Math.hypot(...a.system[0].center)<Math.hypot(...b.system[0].center));
+ assert.ok(Math.abs(Math.hypot(...a.system[2].center)-Math.hypot(...b.system[2].center))>100000);
+ const tokyo=at("2026-06-21",35,135,9),same=at("2026-06-21",35,135,0,10800);
+ tokyo.sun.forEach((v,i)=>assert.ok(Math.abs(v-same.sun[i])<1e-10));
+ assert.ok(at("2026-03-20",0,90).sun[1]>-.1);
+ assert.equal(at("2024-02-28",0,0,0,86400).jd,at("2024-02-29",0,0,0,0).jd);
+ assert.ok(at("2026-06-21",35,0,0,43200,0).sun[1]>june.sun[1]);
+ for(const row of tokyo.starMatrix)assert.ok(Math.abs(Math.hypot(...row)-1)<1e-10);
+ assert.throws(()=>L.createSky("time",{skyDate:"2026-02-30"}));assert.throws(()=>L.createSky("time",{skyLatitude:91}));
+ assert.equal(L.create("ambient",{ambientMode:"time"}).props.skyOrbitMode,"mean");
+ assert.equal(p.skyOrbitMode,"calendar");
+});
