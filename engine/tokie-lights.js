@@ -17,7 +17,7 @@ const flare={flareStrength:num("光条の強度 %",35,0,100),flareLength:num("�
 const fields=Object.freeze({
  point:Object.freeze({...pos,...range,...emitter,...flare}),
  spot:Object.freeze({...pos,z:num("Z",0,-1000000000000,1000000000000),...rot,...range,...emitter,...flare,angle:num("照射角度",45,1,179),softness:num("境界のぼかし",20,0,100)}),
- directional:Object.freeze({...rot}),
+ directional:Object.freeze({...rot,giStrength:num("間接照明（GI）の強度 %",0,0,100,1)}),
  area:Object.freeze({...pos,...rot,...range,...emitter,...flare,width:num("幅",320,1,1000000000000),height:num("高さ",180,1,1000000000000)}),
  ambient:Object.freeze({}),
  fog:Object.freeze({fogMode:choice("霧の描画方式","legacy",["legacy","volume"]),fogAnisotropy:num("前方散乱",.35,-.8,.8,.05),fogMultipleScattering:num("多重散乱の強度 %",0,0,100,1),fogDistance:num("霧の基準距離 px",3000,100,100000,.1)}),

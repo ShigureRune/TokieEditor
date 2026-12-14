@@ -15,6 +15,101 @@
     });
     return supported;
   }
+  // Bounded first-bounce diffuse virtual lights for opaque GLB geometry.
+  const GI_TRIANGLE_LIMIT=2048,GI_CANDIDATE_LIMIT=32,GI_LIGHT_LIMIT=8;
+  const sub=(a,b)=>a.map((v,i)=>v-b[i]),dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+  const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  const scale=(a,n)=>a.map(v=>v*n),norm=a=>Math.hypot(...a);
+  const unit=a=>{const n=norm(a);return Number.isFinite(n)&&n>1e-9?scale(a,1/n):null;};
+  function giTriangle(a,b,c,rowId,albedo,flip=false){
+    if(![...a,...b,...c].every(Number.isFinite))return null;
+    const e1=sub(b,a),e2=sub(c,a),n=cross(e1,e2),area=norm(n)*.5;
+    if(!(area>1e-8)||!Number.isFinite(area))return null;
+    return {a,e1,e2,rowId,albedo,area,normal:scale(n,(flip?-1:1)/(2*area)),center:a.map((v,i)=>(v+b[i]+c[i])/3)};
+  }
+  // Two-sided intersection: material face culling cannot hide an occluder.
+  function giRayBlocked(origin,dir,maxDistance,triangles,source,excludeRow=null){
+    for(const t of triangles){
+      if(t===source||t.rowId===excludeRow)continue;
+      const p=cross(dir,t.e2),det=dot(t.e1,p);
+      if(Math.abs(det)<1e-10)continue;
+      const inv=1/det,v=sub(origin,t.a),u=dot(v,p)*inv;
+      if(u<0||u>1)continue;
+      const q=cross(v,t.e1),w=dot(dir,q)*inv;
+      if(w<0||u+w>1)continue;
+      const d=dot(t.e2,q)*inv;
+      if(d>1e-5&&d<maxDistance-1e-5)return true;
+    }
+    return false;
+  }
+  function estimateGIBounces(triangles,receiverId,center,receiverLights,lightsByRow){
+    if(triangles.length>GI_TRIANGLE_LIMIT||!center.every(Number.isFinite))return [];
+    const ids=new Set(receiverLights.filter(l=>l.type==="directional"&&l.giStrength>0&&l.giId!=null).map(l=>l.giId));
+    if(!ids.size)return [];
+    const candidates=[];
+    for(const t of triangles){
+      if(t.rowId===receiverId||!t.albedo)continue;
+      const delta=sub(center,t.center),distance=norm(delta),out=unit(delta);
+      if(!out||distance<.01)continue;
+      const exit=Math.max(0,dot(t.normal,out));
+      if(exit<=0)continue;
+      const form=t.area/(Math.PI*distance*distance+t.area);
+      for(const l of lightsByRow.get(t.rowId)||[]){
+        if(l.type!=="directional"||!ids.has(l.giId)||!(l.giStrength>0)||!l.direction)continue;
+        const incoming=unit(l.direction);
+        if(!incoming)continue;
+        const cosine=Math.max(0,dot(t.normal,incoming));
+        if(cosine<=0)continue;
+        const strength=2.5*Math.min(1,Math.max(0,l.sourceGain??l.gain))*Math.min(1,l.giStrength)*cosine*exit*form;
+        const rgb=t.albedo.map((v,i)=>v*Math.max(0,Math.min(1,l.color[i]))*strength),peak=Math.max(...rgb);
+        if(!Number.isFinite(peak)||peak<1e-5)continue;
+        candidates.push({t,rgb,peak,incoming,out,distance});
+      }
+    }
+    candidates.sort((a,b)=>b.peak-a.peak);
+    const result=[];let budget=1.5;
+    for(const c of candidates.slice(0,GI_CANDIDATE_LIMIT)){
+      const {t,incoming,out}=c;
+      const bias=Math.max(.0001,Math.min(.05,Math.sqrt(t.area)*.0001));
+      const origin=t.center.map((v,i)=>v+t.normal[i]*bias);
+      if(giRayBlocked(origin,incoming,Infinity,triangles,t))continue;
+      const toReceiver=sub(center,origin),dir=unit(toReceiver);
+      if(!dir||giRayBlocked(origin,dir,norm(toReceiver),triangles,t,receiverId))continue;
+      const gain=Math.min(c.peak,budget);
+      result.push({position:t.center.slice(),direction:scale(out,-1),color:c.rgb.map(v=>v/c.peak),gain});
+      budget-=gain;if(result.length>=GI_LIGHT_LIMIT||budget<=1e-5)break;
+    }
+    return result;
+  }
+  function collectGITriangles(THREE,rows){
+    const triangles=[],centers=new Map();let count=0,unsupported=false;
+    for(const row of rows){
+      const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+      row.node.pivot.updateWorldMatrix(true,true);
+      row.node.pivot.traverseVisible(mesh=>{
+        if(unsupported||!mesh.isMesh)return;
+        const g=mesh.geometry,m=mesh.material,pos=g?.getAttribute("position");
+        if(mesh.isSkinnedMesh||mesh.isInstancedMesh||mesh.isBatchedMesh||mesh.morphTargetInfluences?.length||Array.isArray(m)||!m||!pos||m.transparent||m.opacity!==1||m.transmission>0||m.alphaTest>0||m.alphaMap||!m.depthWrite){unsupported=true;return;}
+        if(m.visible===false)return;
+        const index=g.index,length=index?index.count:pos.count,start=g.drawRange.start,end=Math.min(length,start+g.drawRange.count);
+        if(start%3!==0||(end-start)%3!==0||start<0||end<start||count+(end-start)/3>GI_TRIANGLE_LIMIT){unsupported=true;return;}
+        count+=(end-start)/3;
+        const diffuse=(m.isMeshStandardMaterial||m.isMeshLambertMaterial||m.isMeshPhongMaterial)&&m.color&&!m.map&&!m.vertexColors&&!m.metalnessMap;
+        const factor=1-Math.max(0,Math.min(1,m.metalness??0));
+        const albedo=diffuse?[m.color.r,m.color.g,m.color.b].map(v=>Math.max(0,Math.min(1,v))*factor):null;
+        const v=new THREE.Vector3(),flip=mesh.matrixWorld.determinant()<0;
+        for(let i=start;i<end;i+=3){
+          const points=[i,i+1,i+2].map(j=>v.fromBufferAttribute(pos,index?index.getX(j):j).applyMatrix4(mesh.matrixWorld).toArray());
+          if(!points.flat().every(Number.isFinite)){unsupported=true;return;}
+          for(const q of points)for(let k=0;k<3;k++){lo[k]=Math.min(lo[k],q[k]);hi[k]=Math.max(hi[k],q[k]);}
+          const t=giTriangle(...points,row.id,albedo,flip);if(t)triangles.push(t);
+        }
+      });
+      if(unsupported)return null;
+      if(lo.every(Number.isFinite)&&hi.every(Number.isFinite))centers.set(row.id,lo.map((v,i)=>(v+hi[i])*.5));
+    }
+    return {triangles,centers};
+  }
   function create(THREE) {
     const scene = new THREE.Scene();
     const objects = new THREE.Group();
@@ -132,6 +227,21 @@
         }
         const fog=first.distanceFog;
         scene.fog=fog?new THREE.FogExp2(fog.color,fog.density):null;
+        // Read original materials before shadow proxies replace them.
+        if(first.giModel&&first.opacity===1&&pass.filter(row=>!row.emitter).length===1&&first.lights?.some(l=>l.type==="directional"&&l.giStrength>0)){
+          const candidates=[...new Set([...casters,...pass])].filter(row=>row.giModel&&row.opacity===1&&JSON.stringify(row.camera)===JSON.stringify(rig));
+          if(candidates.length>1){
+            const data=collectGITriangles(THREE,candidates),center=data?.centers.get(first.id);
+            if(center){
+              const lightsByRow=new Map(candidates.map(row=>[row.id,row.lights||[]]));
+              for(const bounce of estimateGIBounces(data.triangles,first.id,center,first.lights,lightsByRow)){
+                const light=new THREE.DirectionalLight(new THREE.Color().setRGB(...bounce.color),bounce.gain);
+                light.position.set(...center.map((v,i)=>v+bounce.direction[i]*1000));light.target.position.set(...center);
+                objects.add(light,light.target);
+              }
+            }
+          }
+        }
         for (const row of pass) {objects.add(row.node.extraLights);objects.add(row.node.pivot);if(hasShadows)mark(row,false);}
         if (hasShadows) for (const row of casters) {
           if (pass.includes(row) || !eligibleCaster(row)) continue;
@@ -163,5 +273,5 @@
     return {render};
   }
 
-  root.TokieRendererScene = {create,canSplitVolume};
+  root.TokieRendererScene = {create,canSplitVolume,giTriangle,giRayBlocked,estimateGIBounces,collectGITriangles};
 })(globalThis);
