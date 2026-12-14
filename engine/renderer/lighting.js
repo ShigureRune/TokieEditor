@@ -144,6 +144,8 @@
     for(let rank=half;rank<count;rank++){const index=extreme(0);ranks[index]=rank;change(index,1);}
     return Uint8Array.from(ranks,rank=>rank>>2);
   }
+  // Four deterministic tile translations; phase zero retains original sampling.
+  function volumeNoisePhase(phase){return [[0,0],[19,7],[7,21],[27,13]][Math.max(0,Math.min(3,Math.floor(phase)||0))].slice();}
   let volumeNoiseBytes=null;
   function volumeBeam(THREE) {
     const geometry=new THREE.BoxGeometry(2,1,2);
@@ -158,7 +160,7 @@
       beamShadowDepth:{value:null},beamShadowStrength:{value:0},beamShadowNear:{value:.001},
       beamShadowTexel:{value:1/512},localToLightClip:{value:new THREE.Matrix4()},parallelBeam:{value:false},
       beamGlassColor:{value:null},beamGlassDepth:{value:null},useBeamGlass:{value:false},
-      volumeNoise:{value:null},useVolumeNoise:{value:false}
+      volumeNoise:{value:null},useVolumeNoise:{value:false},volumeNoiseOffset:{value:new THREE.Vector2()}
     };
     const material=new THREE.ShaderMaterial({
       uniforms,
@@ -177,6 +179,7 @@
         uniform sampler2D beamShadowDepth,beamGlassColor,beamGlassDepth;
         uniform bool useBeamGlass,useVolumeNoise;
         uniform sampler2D volumeNoise;
+        uniform vec2 volumeNoiseOffset;
         uniform float beamShadowStrength,beamShadowNear,beamShadowTexel;
         vec3 beamVisibility(vec3 q){
           if(beamShadowStrength<=0.0)return vec3(1.0);
@@ -237,7 +240,8 @@
           float stepLength=span*(growth-1.0)/3.0;
           float jitter=0.5;
           if(useVolumeNoise){
-            vec2 tileUV=(mod(floor(gl_FragCoord.xy),32.0)+0.5)/32.0;
+            vec2 pixel=mod(floor(gl_FragCoord.xy),32.0);
+            vec2 tileUV=(mod(pixel+volumeNoiseOffset,32.0)+0.5)/32.0;
             jitter=(texture2D(volumeNoise,tileUV).r*255.0+0.5)/256.0;
           }
           float g=clamp(anisotropy,-0.8,0.8);
@@ -276,6 +280,7 @@
     });
     const mesh=new THREE.Mesh(geometry,material);
     mesh.frustumCulled=false;mesh.visible=false;
+    mesh.userData.tokieVolumePhase=phase=>{const p=volumeNoisePhase(phase);uniforms.volumeNoiseOffset.value.set(...p);};
     mesh.userData.tokieVolumeDepth=(data,w,h)=>{
       uniforms.sceneDepth.value=data??null;uniforms.useSceneDepth.value=!!data;
       uniforms.screenSize.value.set(w||1,h||1);material.depthTest=!data;
@@ -782,5 +787,5 @@
     }
   }
 
-  root.TokieRendererLighting = {createVolumeNoiseTile,emitter, attachPlaneExposure, planePBR, updatePlanePBR, addPlanePBRLights, strongestShadow, selectShadows, selectedShadowFor, shadowMapSettings, installContactShadows, configureShadow, transmissionTint, transmissionShader, transmissionAvailable, setTransmission, clearLights};
+  root.TokieRendererLighting = {createVolumeNoiseTile,volumeNoisePhase,emitter, attachPlaneExposure, planePBR, updatePlanePBR, addPlanePBRLights, strongestShadow, selectShadows, selectedShadowFor, shadowMapSettings, installContactShadows, configureShadow, transmissionTint, transmissionShader, transmissionAvailable, setTransmission, clearLights};
 })(globalThis);

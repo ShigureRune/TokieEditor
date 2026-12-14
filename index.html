@@ -2558,12 +2558,13 @@ function drawModels(active,order,exportTimeline=null){
  for(const row of rows){if(row.kind==="emitter"||!row.rig.dofBlur)continue;const d=TokieCamera.worldItemViewPoint(row.pose,row.rig).distance;row.dofBlur=TokieCamera.depthOfField(d,row.rig);const f=cameraDOFCSS(row.dofBlur);if(f)row.glint=[row.glint==="none"?"":row.glint,f].filter(Boolean).join(" ");}
  const distanceFog=TokieLightRender.depthFog(fogRows);
  for(const row of rows)if(row.kind!=="emitter")row.distanceFog=distanceFog;
- if(exportTimeline)return exportTimeline.draw(rows,projectWidth,projectHeight,{motion:false});
+ if(exportTimeline)return exportTimeline.draw(rows,projectWidth,projectHeight,{motion:false,temporal:"fixed"});
  refreshCaptionDebug(rows,active);
  // Keep recently hidden captions across empty timeline gaps.
  if(!rows.length)return modelTimeline?.draw([],projectWidth,projectHeight)||new Set();
  if(!modelTimeline)modelTimeline=TokieModelPreview.timelineRenderer({host:overlay,onChange:()=>{if(projectMode&&!playing)show();},onError:(id,e)=>{note("3D描画失敗（"+id+"）: "+e.message);}});
- return modelTimeline.draw(rows,projectWidth,projectHeight,{motion:!offlinePreview&&(playing||scrub||dragging||performance.now()<captionPreviewSeekUntil)});
+ const motion=!offlinePreview&&(playing||scrub||dragging||performance.now()<captionPreviewSeekUntil);
+ return modelTimeline.draw(rows,projectWidth,projectHeight,{motion,temporal:offlinePreview?"fixed":motion?"off":"progressive"});
 }
 function showFrame(){
  try{compressionFrame=TokieCompression.compile(clips,position,l=>readLayerSettings(l).hidden);}catch(e){compressionFrame=null;if(offlinePreview)throw e;stopClock();note("圧縮演算失敗: "+e.message);return;}
