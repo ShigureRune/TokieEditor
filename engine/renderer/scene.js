@@ -38,7 +38,7 @@
       const shadowIds = first.shadowIds ?? (first.shadowId == null ? [] : [first.shadowId]);
       const hasShadows=shadowIds.length>0;
       const eligibleCaster=row=>row.shadowCaster && shadowIds.some(id=>row.shadowScope?.includes(id));
-      const borrowed = [], temporary = [], hiddenNodes = [], glass = [], receivers = new Set(), volumeBindings=[];
+      const borrowed = [], temporary = [], hiddenNodes = [], glass = [], receivers = new Set(), volumeBindings=[], volumeShadowBindings=[];
       const w=Math.max(1,Math.round(v.width*renderScale)),h=Math.max(1,Math.round(v.height*renderScale));
       const lighting=root.TokieRendererLighting;
       const supportsTransmission=shadowIds.length===1&&typeof surface.renderTransmission==="function"&&!!lighting;
@@ -85,8 +85,22 @@
             for(const row of depthRows)objects.add(row.node.pivot);
             if(depthRows.length)depth=surface.renderVolumeDepth(scene,camera,w,h);
           }finally{objects.clear();}
+          let shadowSlot=0;
           for(const row of volumeRows)row.node.pivot.traverse(mesh=>{
             const bind=mesh.userData?.tokieVolumeDepth;if(bind){volumeBindings.push(bind);bind(depth,w,h);}
+            const beam=mesh.userData?.tokieVolumeShadow;
+            if(!beam||shadowSlot>=2)return;
+            volumeShadowBindings.push(beam);
+            const lightCamera=beam.camera();
+            if(!lightCamera)return;
+            const scoped=depthRows.filter(r=>r.shadowCaster&&r.shadowScope?.includes(row.id));
+            if(!scoped.length)return;
+            let lightDepth=null;
+            try{
+              for(const caster of scoped)objects.add(caster.node.pivot);
+              lightDepth=surface.renderVolumeDepth(scene,lightCamera,512,512,shadowSlot++);
+            }finally{objects.clear();}
+            beam.bind(lightDepth,lightCamera);
           });
         }
         const fog=first.distanceFog;
@@ -109,6 +123,7 @@
       } finally {
         scene.fog=null;
         for(const bind of volumeBindings)bind(null,1,1);
+        for(const beam of volumeShadowBindings)beam.bind(null,null);
         for(const material of receivers)lighting?.setTransmission(THREE,material,null);
         for (const {mesh,material,cast,receive} of borrowed) {mesh.material=material;mesh.castShadow=cast;mesh.receiveShadow=receive;}
         for (const [node,visible] of hiddenNodes) node.visible=visible;
