@@ -47,7 +47,9 @@ function depthFog(rows){
   const p=item.props;
   if(item.lightType!=="fog"||!p.enabled||p.fogMode!=="volume"||!(p.intensity>0))continue;
   const distance=Math.max(100,Math.min(100000,p.fogDistance??3000));
-  const w=Math.min(1e6,p.intensity)/450/(distance*distance);
+  // Scale the optical thickness, not the fog color or the beam density.
+  const surface=clamp(Number.isFinite(p.fogSurfaceStrength)?p.fogSurfaceStrength/100:1,0,1);
+  const w=Math.min(1e6,p.intensity)/450/(distance*distance)*surface;
   const rgbValue=rgb(p.color);
   extinction+=w;color=color.map((v,i)=>v+rgbValue[i]*w);
  }
