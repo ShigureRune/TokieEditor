@@ -354,9 +354,9 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-camera.js?rev=0.58.0"></script>
 <script src="engine/tokie-compression.js?rev=0.58.0"></script>
 <script src="engine/tokie-look-at.js?rev=0.58.0"></script>
-<script src="engine/tokie-lights.js?rev=0.58.0-sky-reset-clock-fix"></script>
+<script src="engine/tokie-lights.js?rev=0.58.0-clear-sky"></script>
 <script src="engine/tokie-celestial3d.js?rev=0.58.0-celestial3d"></script>
-<script src="engine/tokie-light-render.js?rev=0.58.0-sky-reset-clock-fix"></script>
+<script src="engine/tokie-light-render.js?rev=0.58.0-clear-sky"></script>
 <script src="engine/tokie-volume-fog.js?rev=0.58.0"></script>
 <script src="engine/tokie-web-export.js?rev=0.58.0"></script>
 <script src="engine/tokie-mobile-export.js?rev=0.58.0"></script>
@@ -1071,7 +1071,7 @@ function lightControls(item){
  installInlineMotionButtons();refreshInlineMotion(find());
 }
 function lightDraft(type){const values={};for(const input of by("lightFields").querySelectorAll("[data-light-prop]")){const rule=TokieLights.schema(type)[input.dataset.lightProp];if(rule)values[input.dataset.lightProp]=rule.kind==="boolean"?input.checked:rule.kind==="number"?(input.value.trim()===""?NaN:Number(input.value)):input.value;}return TokieLights.create(type,values);}
-function lightRefresh(c){lightGroup.hidden=c.kind!=="light";if(!lightGroup.hidden){lightControls(lightSettings(c));lightKeyControls(c);by("lightStatus").textContent=TokieLights.skyType(c.light)==="time"?"時刻アイテムの区間で空の色が変化します。大気アイテムがない場合は簡易天空を自動表示します。実物大3D天体がある場合は天体の時刻を制御します。":"設定値は自動反映。平面CPU照明・霧の個数制限を解除。GPU面照明・3D照明は同時16光源まで。落ち影は対応光源でONにすると下位素材に適用。";}}
+function lightRefresh(c){lightGroup.hidden=c.kind!=="light";if(!lightGroup.hidden){lightControls(lightSettings(c));lightKeyControls(c);by("lightStatus").textContent=TokieLights.skyType(c.light)==="time"?"時刻アイテムの区間で空の色が変化します。大気・太陽アイテムがない場合は簡易天空と太陽を自動表示します（太陽は画角内のみ）。実物大3D天体がある場合は天体の時刻を制御します。":"設定値は自動反映。平面CPU照明・霧の個数制限を解除。GPU面照明・3D照明は同時16光源まで。落ち影は対応光源でONにすると下位素材に適用。";}}
 function lightAutoChange(commit){
  const c=find();if(c?.kind!=="light"||layerClipLocked(c)||groupSelection.size>1||nativeBusy||presetBusy||mediaLoading||pauseBusy||dragging)return;
  try{
@@ -2297,7 +2297,7 @@ function sampleLightRows(active){
   return {id:c.id,item,layer:c.layer,time:item.lightType==="mirrorBall"||item.lightType==="ambient"&&item.props.ambientMode==="stars"?time:0};
  });
  const physical=rows.filter(TokieLightRender.hasCelestialSystem).sort((a,b)=>b.layer-a.layer||b.id-a.id)[0];
- const filtered=TokieLights.withClockAtmosphere(rows,controller?.clip).filter(v=>TokieLights.skyType(v.item)!=="system"&&(!physical||!["sun","moon"].includes(TokieLights.skyType(v.item))));
+ const filtered=TokieLights.withClockSun(TokieLights.withClockAtmosphere(rows,controller?.clip),controller?.clip).filter(v=>TokieLights.skyType(v.item)!=="system"&&(!physical||!["sun","moon"].includes(TokieLights.skyType(v.item))));
  const output=TokieLightRender.tintAtmosphereLights(TokieLights.applySkyClock(filtered,clock)).filter(v=>v.item.props.enabled&&(v.item.props.intensity>0||TokieLightRender.hasAtmosphere(v)));
  if(physical){
   output.push(physical);

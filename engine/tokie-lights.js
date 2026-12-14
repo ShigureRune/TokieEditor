@@ -106,7 +106,8 @@ function applySkyClock(rows,clock){
   const next={...p};
   if(type==="sun"||type==="moon"){
    next.rotationX=clock.angle+(type==="moon"?180:0);next.rotationY=0;next.rotationZ=0;
-   next.intensity*=type==="sun"?clock.sun:clock.night;
+   // The implicit sun is visual only. Keep its disk bright down to the horizon.
+   next.intensity*=type==="sun"?(row.skyPreviewOnly?smooth((Math.cos(clock.angle*Math.PI/180)+.009)/.018):clock.sun):clock.night;
   }else if(type==="stars"){
    next.starOpacity*=clock.night;next.intensity*=clock.night;
    next.starRotation=(next.starRotation+clock.seconds/240)%360;
@@ -130,6 +131,12 @@ function withClockAtmosphere(rows,controller){
  if(!controller||rows.some(row=>skyType(row.item)==="atmosphere"||
   skyType(row.item)==="system"&&row.item.props.enabled&&row.item.props.systemOpacity>0))return rows;
  return [...rows,{id:controller.id,layer:controller.layer,time:0,skyPreviewOnly:true,item:createSky("atmosphere",{intensity:0})}];
+}
+// Generate a disk only when the user has not placed a Sun or a physical system.
+function withClockSun(rows,controller){
+ if(!controller||rows.some(row=>skyType(row.item)==="sun"||
+  skyType(row.item)==="system"&&row.item.props.enabled&&row.item.props.systemOpacity>0))return rows;
+ return [...rows,{id:controller.id,layer:controller.layer,time:0,skyPreviewOnly:true,item:createSky("sun",{celestialSize:1.5,celestialHalo:22,volumeStrength:0})}];
 }
 function switchEditorType(item,type){
  if(!Object.hasOwn(editorTypes(item),type))throw Error("アイテムタイプが不正です。");
@@ -180,6 +187,6 @@ function remapTargets(item,idMap,keepExternal=false){
  next.props.targetIds=normalize(next.lightType,{targetIds:ids.join(",")}).targetIds;
  return next;
 }
-return Object.freeze({types,skyTypes,skyType,editorTypes,editorLabel,createSky,reset,withClockAtmosphere,skyClock,formatSkyTime,applySkyClock,switchEditorType,schema,defaults,normalize,create,createNew,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
+return Object.freeze({types,skyTypes,skyType,editorTypes,editorLabel,createSky,reset,withClockAtmosphere,withClockSun,skyClock,formatSkyTime,applySkyClock,switchEditorType,schema,defaults,normalize,create,createNew,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLights;

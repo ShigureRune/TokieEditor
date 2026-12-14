@@ -37,3 +37,7 @@ Atmosphere has animatable skyTwilight (0–100%, default 85), skyDawnColor (#ffb
 ## Sky reset and clock-only preview fix
 
 Reset preserves Sky subtype and restores the subtype's creation defaults (not ordinary light defaults). A lone enabled Sky Time clip supplies a render-only atmosphere if no explicit atmosphere or visible physical system is active. It changes with seeking, preview and export, does not create timeline clips or illuminate objects. An explicit atmosphere, even when disabled, takes precedence; physical systems keep their space view. Native 2D projects also draw the sky background; YMMP remains unchanged.
+
+## Clear-sky correction
+
+An active Sky Time now supplies a 1.5-degree visual-only Sun if no explicit Sun or visible physical system exists. The disk follows the actual clock direction and camera FOV, so at noon a horizontal camera cannot see the overhead Sun. It is not an extra scene light, has no volume, and is not a persisted clip. Explicit Sun settings still take precedence. A narrower horizon gradient and weaker, more localized solar halo improve clarity while retaining adjustable twilight and haze. The below-horizon background is still a stylized color, not terrain. Existing simple and physical celestial systems remain available.
