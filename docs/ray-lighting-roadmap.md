@@ -15,6 +15,11 @@ Pages試用元: `codex/ray-pages-preview`、公開確認済みSHA `1bbebf5fe23cb
 main: `a3a3159d572b31ed43ce587461506e7071751dce`（未変更）。
 この文書追加後は固定SHAでなく #220 の最新headを確認する。
 
+## 太陽・月の外観（PR #222 の後続）
+
+- ユーザー指示で外観を先行。`directionalMode: normal/sun/moon`、円盤の視直径・表示強度・光暈・月の位相と回転を追加。透明背景Canvasで天体を描き、平行光の方向/カメラ回転と連動する。既存の直接光・体積光・影・GIは維持。
+- Ray実コード参照: `docs/ray-lighting-research-celestial-visual.md`。iPhone・本番export・正式CIは未確認。有限XYZフォグGPU連動と4.4dを削除・完了扱いしない。
+
 ## 表面色の切り分け（PR #221 の後続）
 
 - `codex/surface-fog-balance-v058`: `fogSurfaceStrength`（0–100%、旧既定100%）で物体への距離霧を独立制御。0は距離霧のみ無効で、体積散乱と旧式霧は変えない。青色直接光による赤材質の暗化は物理的にも起こるため、材質の色を書き換えない。白色ambient追加は既存機能で対応可能。

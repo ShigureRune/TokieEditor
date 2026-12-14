@@ -1019,6 +1019,7 @@ function lightControls(item){
  const fieldGroups=[
   ["基本",["enabled","color","intensity"]],["照射対象",["targetMode","targetIds"]],
   ["位置",["x","y","z"]],["向き",["rotationX","rotationY","rotationZ"]],
+  ["太陽・月（外観）",["directionalMode","celestialVisible","celestialSize","celestialOpacity","celestialHalo","moonPhase","moonPhaseRotation"]],
   ["照射範囲",["range","autoRange","falloff","angle","softness","width","height"]],
   ["発光点",["emitterVisible","emitterSize","emitterStrength"]],
   ["レンズフレア",["flareStrength","flareLength","haloSize","haloStrength"]],
@@ -1035,7 +1036,7 @@ function lightControls(item){
   const group=fieldGroups.map(([title])=>groups.get(title)).find(entry=>entry.keys.has(key));if(!group)continue;
   const label=document.createElement("label");label.className="ipField";label.textContent=rule.label;
   const input=document.createElement(rule.kind==="select"?"select":"input");input.dataset.lightProp=key;
-  if(rule.kind==="select"){for(const v of rule.values)input.append(new Option(({legacy:"従来の霧",volume:"3D体積散乱（試験版）",single:"単色",multi:"多色",rainbow:"虹色",scene:"下位素材（全対象）",items:"下位素材（3D距離）",selected:"下位素材の指定ID（3D距離）"})[v]||v,v));}
+  if(rule.kind==="select"){for(const v of rule.values)input.append(new Option(({normal:"通常",sun:"太陽",moon:"月",legacy:"従来の霧",volume:"3D体積散乱（試験版）",single:"単色",multi:"多色",rainbow:"虹色",scene:"下位素材（全対象）",items:"下位素材（3D距離）",selected:"下位素材の指定ID（3D距離）"})[v]||v,v));}
   else{input.type=rule.kind==="boolean"?"checkbox":rule.kind==="ids"?"text":rule.kind;if(rule.kind==="ids")input.placeholder="例: 3, 7, 12";if(rule.kind==="number"){input.min=rule.min;input.max=rule.max;input.step=rule.step;}}
   if(rule.kind==="boolean")input.checked=item.props[key];else input.value=String(item.props[key]);
   label.append(input);group.grid.append(label);
@@ -2176,11 +2177,11 @@ function applyLowerLayerScopes(active,scopes,visual){
 }
 
 // Scene overlay plus alpha-preserving, center-sampled per-object lighting.
-let objectLightRows=[],fogRows=[],fogVeil=null,volumeFogCanvas=null,objectLightTargets=new Set(),objectLightDefs=null,emitterCanvas=null;
+let objectLightRows=[],fogRows=[],fogVeil=null,volumeFogCanvas=null,objectLightTargets=new Set(),objectLightDefs=null,emitterCanvas=null,celestialCanvas=null;
 const lightMapCanvas=document.createElement("canvas");
 const objectLightFilters=new Map(),lightNS="http://www.w3.org/2000/svg";
 function resetObjectLights(){
- objectLightRows=[];fogRows=[];fogVeil?.remove();fogVeil=null;volumeFogCanvas?.remove();volumeFogCanvas=null;objectLightTargets.clear();objectLightFilters.clear();objectLightDefs?.remove();objectLightDefs=null;emitterCanvas?.remove();emitterCanvas=null;
+ objectLightRows=[];fogRows=[];fogVeil?.remove();fogVeil=null;volumeFogCanvas?.remove();volumeFogCanvas=null;objectLightTargets.clear();objectLightFilters.clear();objectLightDefs?.remove();objectLightDefs=null;emitterCanvas?.remove();emitterCanvas=null;celestialCanvas?.remove();celestialCanvas=null;
 }
 function suppressNeutralLight(c){return TokieLightRender.suppressesNeutralLight(objectLightRows,c.layer);}
 function prepareObjectLights(rows,active){
@@ -2291,6 +2292,12 @@ function drawEmitterStarburst(ctx,x,y,r,color,opacity){
   ctx.fillStyle=g;ctx.shadowColor=color;ctx.shadowBlur=r*.06;ctx.fillRect(-span/2,-Math.max(1,r*width*8),span,Math.max(2,r*width*16));ctx.restore();
  }
  ctx.restore();
+}
+function drawCelestials(rows){
+ const sources=rows.filter(row=>row.item.lightType==="directional"&&["sun","moon"].includes(row.item.props.directionalMode)&&row.item.props.celestialVisible);
+ if(!initialOrthographic||ymDocument||!sources.length){celestialCanvas?.remove();celestialCanvas=null;return;}
+ if(!celestialCanvas){celestialCanvas=document.createElement("canvas");celestialCanvas.id="tokieCelestials";celestialCanvas.setAttribute("aria-hidden","true");celestialCanvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0";overlay.prepend(celestialCanvas);}
+ TokieLightRender.paintCelestials(celestialCanvas,sources,fogCamera,projectWidth,projectHeight,TokieCamera.itemViewPoint);
 }
 function drawLightEmitters(rows,drawn){
  if(!initialOrthographic||ymDocument){emitterCanvas?.remove();emitterCanvas=null;return;}
@@ -2617,7 +2624,7 @@ function showFrame(){
     }
    }else delete el.dataset.caption3dState;
   }
-  drawFogVeil();drawLightEmitters(objectLightRows,planeIds);
+  drawCelestials(objectLightRows);drawFogVeil();drawLightEmitters(objectLightRows,planeIds);
   pimage.style.visibility=visual?.kind==="image"&&planeIds.has(visual.id)?"hidden":"";
   pvideo.style.visibility=visual?.kind==="video"&&planeIds.has(visual.id)?"hidden":"";
   // Generate the SVG exposure map only for planes that use the fallback.
@@ -6619,7 +6626,7 @@ function setupRenderExport(){
  }
  async function startMobile(){
   if(webController||webUrl||job||uploading)return;
-  const controller=new AbortController(),signal=controller.signal,offline=offlineMode();let stream,entries,ctxAudio,host,solidHost,solidTimeline,lightCanvas,volumeExportCanvas,completed=false;
+  const controller=new AbortController(),signal=controller.signal,offline=offlineMode();let stream,entries,ctxAudio,host,solidHost,solidTimeline,lightCanvas,celestialExportCanvas,volumeExportCanvas,completed=false;
   const fail=e=>{if(!signal.aborted)controller.abort(e instanceof Error?e:Error(String(e)));};
   const hidden=()=>{if(document.hidden)fail(Error("書き出し中は時描を前面にしてください。"));};
   try{
@@ -6652,6 +6659,7 @@ function setupRenderExport(){
     }
    }
    if(list.some(c=>c.kind==="light"||c.kind==="particle"&&c.particle?.type==="fog"))lightCanvas=document.createElement("canvas");
+   if(list.some(c=>c.kind==="light"&&c.light?.lightType==="directional"))celestialExportCanvas=document.createElement("canvas");
    if(list.some(c=>c.kind==="particle"&&c.particle?.type==="fog"))volumeExportCanvas=document.createElement("canvas");
    const cameraItems=list.some(c=>c.kind==="camera"),spatialPlanes=list.some(c=>supportedSpatial(c)&&workspace3D(c));
    // Reuse the actual V6 geometry/material/pose builder without touching the
@@ -6675,8 +6683,9 @@ function setupRenderExport(){
      const order=new Map(TokieSpatial.depthRows(visuals,!scopedCameraActive,cameraDepth,!cameraView.enabled).map((c,i)=>[c.id,i+1]));
      const sources=objectLightRows.filter(row=>lightHasEmitter(row)||row.item.lightType==="spot");
      if(lightCanvas&&initialOrthographic)paintLightEmitters(lightCanvas,sources,fog);
+     const celestials=!!(celestialExportCanvas&&initialOrthographic&&TokieLightRender.paintCelestials(celestialExportCanvas,objectLightRows,fogCamera,projectWidth,projectHeight,TokieCamera.itemViewPoint));
      const volume=volumeExportCanvas&&TokieVolumeFog.paint(volumeExportCanvas,fog,fogCamera,projectWidth,projectHeight);
-     return {volume,order,cameras,materials,scopedCameraActive,rendered:solidTimeline?drawModels(active.filter(mobileCaption3D),order,solidTimeline):new Set(),lights:objectLightRows,fog:TokieLightRender.legacyFogAppearance(fog),emitters:!!(lightCanvas&&initialOrthographic&&sources.length)};
+     return {volume,celestials,order,cameras,materials,scopedCameraActive,rendered:solidTimeline?drawModels(active.filter(mobileCaption3D),order,solidTimeline):new Set(),lights:objectLightRows,fog:TokieLightRender.legacyFogAppearance(fog),emitters:!!(lightCanvas&&initialOrthographic&&sources.length)};
     }finally{[position,compressionFrame,objectLightRows,fogRows]=saved;}
    }
    async function frame(at,sync=true){
@@ -6735,6 +6744,7 @@ function setupRenderExport(){
      rows.push(...surfaces);
     }
     if(order)rows.sort((a,b)=>a.order-b.order);
+    if(result?.celestials)rows.unshift({surface:celestialExportCanvas,scale:100,opacity:100});
     if(result?.fog.alpha>0)rows.push({fill:"rgba("+result.fog.color.join(",")+","+result.fog.alpha+")",scale:100,opacity:100});
     if(result?.volume)rows.push({surface:volumeExportCanvas,scale:100,opacity:100});
     if(result?.emitters)rows.push({surface:lightCanvas,scale:100,opacity:100});
@@ -6770,7 +6780,7 @@ function setupRenderExport(){
    }
    webUrl=URL.createObjectURL(blob);by("renderDownload").download="TokieEditor."+format;progress.value=1;jobStatus.textContent="書き出し完了 ("+w+"×"+h+" / "+(blob.size/1048576).toFixed(1)+" MiB)";completed=true;
   }catch(e){jobStatus.textContent="スマホ書き出し停止: "+(signal.reason?.message||e.message||e);}
-  finally{controller.abort();document.removeEventListener("visibilitychange",hidden);webExportCapturing=false;for(const track of stream?.getTracks()||[])track.stop();solidTimeline?.clear();if(lightCanvas)lightCanvas.width=lightCanvas.height=1;TokieMobileExport.dispose(entries);if(ctxAudio)try{await ctxAudio.close();}catch{}host?.remove();webController=null;if(!completed)progress.value=0;controls();}
+  finally{controller.abort();document.removeEventListener("visibilitychange",hidden);webExportCapturing=false;for(const track of stream?.getTracks()||[])track.stop();solidTimeline?.clear();if(lightCanvas)lightCanvas.width=lightCanvas.height=1;if(celestialExportCanvas)celestialExportCanvas.width=celestialExportCanvas.height=1;TokieMobileExport.dispose(entries);if(ctxAudio)try{await ctxAudio.close();}catch{}host?.remove();webController=null;if(!completed)progress.value=0;controls();}
  }
  async function startWeb(){
   if(webController||webUrl||job||uploading)return;
