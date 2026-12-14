@@ -38,7 +38,8 @@
       const shadowIds = first.shadowIds ?? (first.shadowId == null ? [] : [first.shadowId]);
       const hasShadows=shadowIds.length>0;
       const eligibleCaster=row=>row.shadowCaster && shadowIds.some(id=>row.shadowScope?.includes(id));
-      const borrowed = [], temporary = [], hiddenNodes = [], glass = [], receivers = new Set();
+      const borrowed = [], temporary = [], hiddenNodes = [], glass = [], receivers = new Set(), volumeBindings=[];
+      const w=Math.max(1,Math.round(v.width*renderScale)),h=Math.max(1,Math.round(v.height*renderScale));
       const lighting=root.TokieRendererLighting;
       const supportsTransmission=shadowIds.length===1&&typeof surface.renderTransmission==="function"&&!!lighting;
       // Separate compositing passes still share eligible shadow geometry. Borrow
@@ -75,6 +76,21 @@
         });
       }
       try {
+        const volumeRows=pass.filter(row=>row.volumeBeam);
+        if(volumeRows.length&&surface.renderVolumeDepth){
+          const signature=JSON.stringify(rig);
+          const depthRows=[...new Set([...casters,...pass])].filter(row=>!row.emitter&&row.opacity===1&&JSON.stringify(row.camera)===signature);
+          let depth=null;
+          try{
+            for(const row of depthRows)objects.add(row.node.pivot);
+            if(depthRows.length)depth=surface.renderVolumeDepth(scene,camera,w,h);
+          }finally{objects.clear();}
+          for(const row of volumeRows)row.node.pivot.traverse(mesh=>{
+            const bind=mesh.userData?.tokieVolumeDepth;if(bind){volumeBindings.push(bind);bind(depth,w,h);}
+          });
+        }
+        const fog=first.distanceFog;
+        scene.fog=fog?new THREE.FogExp2(fog.color,fog.density):null;
         for (const row of pass) {objects.add(row.node.extraLights);objects.add(row.node.pivot);if(hasShadows)mark(row,false);}
         if (hasShadows) for (const row of casters) {
           if (pass.includes(row) || !eligibleCaster(row)) continue;
@@ -89,8 +105,10 @@
           }
         }
         for(const material of receivers)lighting?.setTransmission(THREE,material,transmission);
-        return surface.render(scene, camera, Math.max(1,Math.round(v.width*renderScale)), Math.max(1,Math.round(v.height*renderScale)));
+        return surface.render(scene, camera, w, h);
       } finally {
+        scene.fog=null;
+        for(const bind of volumeBindings)bind(null,1,1);
         for(const material of receivers)lighting?.setTransmission(THREE,material,null);
         for (const {mesh,material,cast,receive} of borrowed) {mesh.material=material;mesh.castShadow=cast;mesh.receiveShadow=receive;}
         for (const [node,visible] of hiddenNodes) node.visible=visible;

@@ -18,6 +18,19 @@ function volumetricFog(rows){
  }
  return weight>0?{density:1-Math.exp(-weight),anisotropy:anisotropy/weight}:null;
 }
+// Exponential-squared distance haze; reference distance in project units.
+function depthFog(rows){
+ let extinction=0,color=[0,0,0];
+ for(const {item} of rows){
+  const p=item.props;
+  if(item.lightType!=="fog"||!p.enabled||p.fogMode!=="volume"||!(p.intensity>0))continue;
+  const distance=Math.max(100,Math.min(100000,p.fogDistance??3000));
+  const w=Math.min(1e6,p.intensity)/450/(distance*distance);
+  const rgbValue=rgb(p.color);
+  extinction+=w;color=color.map((v,i)=>v+rgbValue[i]*w);
+ }
+ return extinction>0?{density:Math.sqrt(extinction),color:"#"+color.map(v=>Math.min(255,Math.round(v/extinction+1e-10)).toString(16).padStart(2,"0")).join("")}:null;
+}
 function fogAppearance(rows){
  let alpha=0,color=[0,0,0];
  for(const {item} of rows){if(item.lightType!=="fog"||!item.props.enabled)continue;const a=1-Math.exp(-Math.max(0,item.props.intensity)/450),next=alpha+(1-alpha)*a,c=rgb(item.props.color);
@@ -289,6 +302,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({effectiveRange,fogDensity,volumetricFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,axis,direction3,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({effectiveRange,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,axis,direction3,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;
