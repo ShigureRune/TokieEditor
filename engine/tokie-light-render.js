@@ -264,45 +264,198 @@ function tintAtmosphereLights(rows){
  const sun=atmosphereSun(atmosphere,rows),amount=(atmosphere.item.props.skyTwilight??85)/100;
  if(!sun||!amount)return rows;
  return rows.map(row=>{
+  if(hasAtmosphere(row)&&!row.skyPreviewOnly){
+   const p=row.item.props,estimate=skyAmbientEstimate(atmospherePalette(p),sun,!!row.skyGeographic);
+   const rgb=skyRGB(p.color),tint=skyRGB(estimate.color);
+   const color="#"+rgb.map((v,k)=>Math.round(v*(1-amount)+v*tint[k]/255*amount).toString(16).padStart(2,"0")).join("");
+   return {...row,item:{...row.item,props:{...p,color}}};
+  }
   if(row.item.lightType!=="directional"||row.item.props.directionalMode!=="sun")return row;
   const p=row.item.props,dir=direction3(p).map(v=>-v);
   return {...row,skyGeographic:atmosphere.skyGeographic,twilightTint:twilightStrength(dir)*amount,item:{...row.item,props:{...p,color:solarTint(p.color,dir,amount,atmosphere.skyGeographic)}}};
  });
 }
-function atmosphereRGB(ray,palette,sun=null,twilight=twilightState(palette,sun)){
- const elevation=clamp(-ray[1],-1,1),{zenith,horizon,ground,haze,glow}=palette;
- // Artistic Rayleigh-inspired horizon optical-depth curve, not a physical solver.
- const above=1-Math.exp(-Math.max(0,elevation)*(5+10*(1-haze))),below=1-Math.exp(-Math.max(0,-elevation)*9);
- const base=elevation>=0?zenith:ground,t=elevation>=0?above:below;
- const dot=sun?clamp(ray[0]*sun[0]+ray[1]*sun[1]+ray[2]*sun[2],-1,1):0;
- const halo=sun?glow*clamp((sun[1]<0?1:1+sun[1]*3),0,1)*(.045*Math.pow(Math.max(0,dot),8)+.18*Math.pow(Math.max(0,dot),100)):0;
- const tint=[255,245,223],rgb=horizon.map((c,i)=>(c+(base[i]-c)*t)*(1-halo)+tint[i]*halo);
- if(sun&&twilight.strength>0){
-  const az=Math.hypot(ray[0],ray[2])*Math.hypot(sun[0],sun[2]);
-  const toward=az>1e-8?clamp((ray[0]*sun[0]+ray[2]*sun[2])/az,-1,1):0;
-  const horizonBand=Math.exp(-Math.abs(elevation)*(3.8-1.4*haze));
-  const warmth=twilight.strength*horizonBand*(.12+.84*Math.pow((toward+1)/2,2));
-  const coolness=twilight.strength*horizonBand*.65*Math.pow((1-toward)/2,2);
-  for(let i=0;i<3;i++)rgb[i]=(rgb[i]*(1-coolness)+twilight.cool[i]*coolness)*(1-warmth)+twilight.warm[i]*warmth;
+// Spherical Earth single scattering, in kilometres. LUT is observer-relative:
+// elevation and cosine of relative solar azimuth, independent of camera rotation.
+// Coefficients approximate RGB wavelengths (680/550/440 nm); ozone is absorption.
+const SKY_R=6360,SKY_TOP=6460,SKY_W=40,SKY_H=28;
+const SKY_RAY=[.0058,.0135,.0331],SKY_OZONE=[.00065,.00188,.000085];
+const skyLuts=new Map();
+function skyDens(h){return [Math.exp(-h/8),Math.exp(-h/1.2),Math.max(0,1-Math.abs(h-25)/15)];}
+function skyExit(r,mu){return -r*mu+Math.sqrt(Math.max(0,r*r*(mu*mu-1)+SKY_TOP*SKY_TOP));}
+function skyOptical(r,mu){
+ if(mu<0&&r*r*(1-mu*mu)<SKY_R*SKY_R)return null;
+ const len=skyExit(r,mu),out=[0,0,0];
+ // Quadratic spacing resolves the dense low atmosphere on long grazing rays.
+ for(let i=0;i<10;i++){
+  const a=i/10,b=(i+1)/10,l=len*(a*a+b*b)/2,ds=len*(b*b-a*a);
+  const h=Math.max(0,Math.sqrt(r*r+l*l+2*r*mu*l)-SKY_R),d=skyDens(h);
+  for(let k=0;k<3;k++)out[k]+=d[k]*ds;
  }
- return rgb.map(c=>Math.round(clamp(c,0,255)));
+ return out;
 }
-// Retain the original color equations, without allocating a vector and RGB
-// array per pixel on each clock tick.
-function atmosphereInto(data,i,x,y,z,p,sun,twilight,solarHalo,solarAz){
+// Sun-path optical depth depends only on altitude and solar zenith, not
+// camera or haze. Parameterize above the local geometric horizon so that
+// interpolation never leaks sunlight through the solid Earth.
+const SKY_OD_W=64,SKY_OD_H=48;
+let skyDepthTable;
+function skyTangent(r){return -Math.sqrt(Math.max(0,1-(SKY_R/r)**2));}
+function skyDepthLut(){
+ if(skyDepthTable)return skyDepthTable;
+ const out=new Float32Array(SKY_OD_W*SKY_OD_H*3);
+ for(let y=0;y<SKY_OD_H;y++){
+  const h=100*(y/(SKY_OD_H-1))**2,r=SKY_R+h,min=skyTangent(r);
+  for(let x=0;x<SKY_OD_W;x++){
+   const u=x/(SKY_OD_W-1),mu=Math.min(1,min+1e-8+(1-min)*u*u);
+   const d=skyOptical(r,mu);
+   out.set(d||[1e4,1e4,1e4],(y*SKY_OD_W+x)*3);
+  }
+ }
+ skyDepthTable=out;return out;
+}
+function skyDepthAt(table,r,mu,out){
+ const min=skyTangent(r);if(mu<min)return false;
+ const x=Math.sqrt(clamp((mu-min)/(1-min),0,1))*(SKY_OD_W-1);
+ const y=Math.sqrt(clamp((r-SKY_R)/100,0,1))*(SKY_OD_H-1);
+ const ix=Math.min(SKY_OD_W-2,Math.floor(x)),iy=Math.min(SKY_OD_H-2,Math.floor(y)),u=x-ix,v=y-iy,j=(iy*SKY_OD_W+ix)*3;
+ for(let k=0;k<3;k++){
+  const i=j+k;
+  out[k]=(table[i]*(1-u)+table[i+3]*u)*(1-v)+(table[i+SKY_OD_W*3]*(1-u)+table[i+SKY_OD_W*3+3]*u)*v;
+ }
+ return true;
+}
+function skyExtinction(depth,k,mie){
+ return Math.exp(-SKY_RAY[k]*depth[0]-mie*1.1*depth[1]-SKY_OZONE[k]*depth[2]);
+}
+function buildSkyLut(alt,haze){
+ const result=new Float32Array(SKY_W*SKY_H*3),sm=Math.sin(alt*radians),sc=Math.cos(alt*radians),mie=.003+.019*haze,g=.76,table=skyDepthLut(),sd=[0,0,0];
+ for(let y=0;y<SKY_H;y++){
+  const mu=(y/(SKY_H-1))**2,vc=Math.sqrt(1-mu*mu),len=skyExit(SKY_R,mu);
+  // Observer-path depth and sample positions are shared across all azimuths.
+  const samples=[],view=[0,0,0];
+  for(let i=0;i<12;i++){
+   const a=i/12,b=(i+1)/12,l=len*(a*a+b*b)/2,ds=len*(b*b-a*a);
+   const r=Math.sqrt(SKY_R*SKY_R+l*l+2*SKY_R*mu*l),d=skyDens(Math.max(0,r-SKY_R));
+   const depth=view.map((v,k)=>v+d[k]*ds/2);
+   for(let k=0;k<3;k++)view[k]+=d[k]*ds;
+   samples.push({l,ds,r,d,trans:SKY_RAY.map((_,k)=>skyExtinction(depth,k,mie))});
+  }
+  for(let x=0;x<SKY_W;x++){
+   const az=2*x/(SKY_W-1)-1,cos=clamp(mu*sm+vc*sc*az,-1,1);
+   const phaseR=3*(1+cos*cos)/(16*Math.PI);
+   const phaseM=3*(1-g*g)*(1+cos*cos)/(8*Math.PI*(2+g*g)*Math.pow(1+g*g-2*g*cos,1.5));
+   const rgb=[0,0,0];
+   for(const {l,ds,r,d,trans} of samples){
+    if(!skyDepthAt(table,r,clamp((SKY_R*sm+l*cos)/r,-1,1),sd))continue; // Earth's shadow, including twilight high-altitude illumination.
+    for(let k=0;k<3;k++){
+     const tr=trans[k]*skyExtinction(sd,k,mie);
+     rgb[k]+=tr*(SKY_RAY[k]*d[0]*phaseR+mie*d[1]*phaseM)*ds;
+    }
+   }
+   for(let k=0;k<3;k++)result[(y*SKY_W+x)*3+k]=rgb[k];
+  }
+ }
+ return result;
+}
+function skyLut(alt,haze){
+ const key=alt+":"+haze;
+ if(skyLuts.has(key))return skyLuts.get(key);
+ const lut=buildSkyLut(alt,haze);
+ skyLuts.set(key,lut);if(skyLuts.size>4)skyLuts.delete(skyLuts.keys().next().value);
+ return lut;
+}
+let lastSkyDisplay;
+function skyScattering(sun,p,twilight){
+ if(!sun||!twilight.strength)return null;
+ const altitude=Math.asin(clamp(-sun[1],-1,1))/radians,lo=Math.floor(altitude*2)/2;
+ const haze=Math.round(p.haze*20)/20;
+ const key=altitude+":"+haze;
+ if(lastSkyDisplay?.key===key)return {display:lastSkyDisplay.display,weight:twilight.strength};
+ const a=skyLut(lo,haze),b=skyLut(lo+.5,haze),t=(altitude-lo)*2;
+ const display=new Float32Array(a.length);
+ for(let i=0;i<a.length;i++)display[i]=skyDisplay(a[i]+(b[i]-a[i])*t);
+ lastSkyDisplay={key,display};
+ return {display,weight:twilight.strength};
+}
+function skyLookup(lut,x,y,k){
+ const ix=Math.min(SKY_W-2,Math.floor(x)),iy=Math.min(SKY_H-2,Math.floor(y)),u=x-ix,v=y-iy,i=(iy*SKY_W+ix)*3+k;
+ return (lut[i]*(1-u)+lut[i+3]*u)*(1-v)+(lut[i+SKY_W*3]*(1-u)+lut[i+SKY_W*3+3]*u)*v;
+}
+function skyDisplay(v){const t=1-Math.exp(-Math.max(0,v)*7);return 255*(t<=.0031308?12.92*t:1.055*Math.pow(t,1/2.4)-.055);}
+// Render-only lighting rows. No saved project mutation or duplicate celestial disks.
+function clockSceneLights(rows,controller,clock,frame,rotationForDirection,createLight){
+ const p=controller.props;if(!p.skyAutoLighting||!frame)return [];
+ const clip=controller.clip,fade=clamp(controller.fade??1,0,1);
+ if(!fade)return [];
+ const explicit=type=>rows.some(row=>!row.skyPreviewOnly&&row.item.lightType===(type==="atmosphere"?"ambient":"directional")&&row.item.props[type==="atmosphere"?"ambientMode":"directionalMode"]===type);
+ const atmosphere=rows.filter(hasAtmosphere).sort((a,b)=>b.layer-a.layer||b.id-a.id)[0];
+ const palette=atmospherePalette(atmosphere?.item.props??createLight("ambient",{}).props);
+ const sun=frame.sun,mu=clamp(-sun[1],-1,1),haze=palette.haze;
+ const output=[],hex=rgb=>"#"+rgb.map(v=>Math.round(clamp(v,0,255)).toString(16).padStart(2,"0")).join("");
+ const add=(type,slot,props)=>{if(props.intensity>0)output.push({id:-(clip.id*4+slot),layer:clip.layer,time:0,skyAutoLight:true,item:createLight(type,{targetMode:p.targetMode,targetIds:p.targetIds,...props})});};
+ if(!explicit("sun")&&mu>0){
+  const depth=[0,0,0];skyDepthAt(skyDepthLut(),SKY_R,mu,depth);
+  const trans=SKY_RAY.map((_,k)=>skyExtinction(depth,k,.003+.019*haze)),peak=Math.max(...trans);
+  // Normalize direct chromaticity; attenuation and the horizon fade control intensity.
+  const color=hex(trans.map(v=>255*v/Math.max(1e-8,peak)));
+  add("directional",1,{...rotationForDirection(sun),color,intensity:p.skyDirectStrength*peak*clamp(mu/.035,0,1)*fade,shadows:p.skyAutoShadows,volumeStrength:0});
+ }
+ const moonAlt=clamp(-frame.moon[1],0,1);
+ if(!explicit("moon")&&moonAlt>0&&frame.moonLight>0){
+  add("directional",2,{...rotationForDirection(frame.moon),color:"#c5d9ff",intensity:p.skyMoonStrength*frame.moonLight*Math.sqrt(moonAlt)*fade,shadows:p.skyAutoShadows,volumeStrength:0});
+ }
+ if(!explicit("atmosphere")){
+  const ambientPalette=atmosphere?palette:atmospherePalette(createLight("ambient",{
+   skyZenith:hex([5,11,36].map((v,k)=>v+(palette.zenith[k]-v)*clock.day)),
+   skyHorizon:hex([16,27,56].map((v,k)=>v+(palette.horizon[k]-v)*clock.day))
+  }).props);
+  const {color,level}=skyAmbientEstimate(ambientPalette,sun,!!atmosphere?.skyGeographic);
+  add("ambient",3,{color,intensity:p.skyAmbientStrength*level*fade});
+ }
+ return output;
+}
+// Approximate hemispherical diffuse illumination by cosine-weighted sky samples.
+// This is a uniform ambient approximation, not an irradiance cubemap.
+function skyAmbientEstimate(palette,sun,geographic=false){
+ const tw=twilightState(palette,sun,geographic),sum=[0,0,0];
+ for(let j=0;j<3;j++){
+  const mu=Math.sqrt((j+.5)/3),r=Math.sqrt(1-mu*mu);
+  for(let i=0;i<8;i++){
+   const a=2*Math.PI*(i+.5)/8,c=atmosphereRGB([r*Math.cos(a),-mu,r*Math.sin(a)],palette,sun,tw);
+   for(let k=0;k<3;k++)sum[k]+=Math.pow(c[k]/255,2.2)/24;
+  }
+ }
+ const peak=Math.max(...sum),level=clamp(peak/.55,0,1);
+ const color="#"+sum.map(v=>Math.round(255*Math.pow(v/Math.max(peak,1e-8),1/2.2)).toString(16).padStart(2,"0")).join("");
+ return {color,level};
+}
+function atmosphereRGB(ray,palette,sun=null,twilight=twilightState(palette,sun)){
+ const data=new Uint8ClampedArray(4),solarHalo=sun?palette.glow*clamp(sun[1]<0?1:1+sun[1]*3,0,1):0,solarAz=sun?Math.hypot(sun[0],sun[2]):0;
+ atmosphereInto(data,0,...ray,palette,sun,twilight,solarHalo,solarAz,skyScattering(sun,palette,twilight));
+ return Array.from(data.slice(0,3));
+}
+// Shared scalar/raster path: no per-pixel arrays or ray marching.
+function atmosphereInto(data,i,x,y,z,p,sun,twilight,solarHalo,solarAz,physical){
  const elevation=clamp(-y,-1,1),{zenith,horizon,ground,haze}=p;
  const base=elevation>=0?zenith:ground,t=elevation>=0?1-Math.exp(-elevation*(5+10*(1-haze))):1-Math.exp(elevation*9);
  const d=sun?Math.max(0,clamp(x*sun[0]+y*sun[1]+z*sun[2],-1,1)):0;
  const halo=solarHalo*(.045*Math.pow(d,8)+.18*Math.pow(d,100));
- let warmth=0,coolness=0;
+ let warmth=0,coolness=0,toward=0;
  if(sun&&twilight.strength>0){
-  const az=Math.hypot(x,z)*solarAz,toward=az>1e-8?clamp((x*sun[0]+z*sun[2])/az,-1,1):0;
+  const az=Math.hypot(x,z)*solarAz;toward=az>1e-8?clamp((x*sun[0]+z*sun[2])/az,-1,1):0;
   const band=twilight.strength*Math.exp(-Math.abs(elevation)*(3.8-1.4*haze));
   warmth=band*(.12+.84*Math.pow((toward+1)/2,2));coolness=band*.65*Math.pow((1-toward)/2,2);
  }
+ const lx=(toward+1)*.5*(SKY_W-1),ly=Math.sqrt(Math.max(0,elevation))*(SKY_H-1);
+ const weight=physical?physical.weight*.82*clamp(1+elevation*25,0,1):0;
  for(let k=0;k<3;k++){
   let rgb=(horizon[k]+(base[k]-horizon[k])*t)*(1-halo)+(k===0?255:k===1?245:223)*halo;
   if(sun&&twilight.strength>0)rgb=(rgb*(1-coolness)+twilight.cool[k]*coolness)*(1-warmth)+twilight.warm[k]*warmth;
+  if(weight>0){
+   const scatter=skyLookup(physical.display,lx,ly,k);
+   // Keep the existing authored palette as a bounded artistic grade.
+   rgb=rgb*(1-weight)+scatter*weight;
+  }
   data[i+k]=Math.round(clamp(rgb,0,255));
  }
  data[i+3]=255;
@@ -325,7 +478,8 @@ function paintAtmosphere(canvas,ctx,row,rig,width,height,w,h,viewPoint,sun){
    cache.rayKey=rayKey;
   }
   const solarHalo=sun?palette.glow*clamp(sun[1]<0?1:1+sun[1]*3,0,1):0,solarAz=sun?Math.hypot(sun[0],sun[2]):0;
-  for(let i=0,j=0;i<rays.length;i+=3,j+=4)atmosphereInto(pixels.data,j,rays[i],rays[i+1],rays[i+2],palette,sun,twilight,solarHalo,solarAz);
+  const physical=skyScattering(sun,palette,twilight);
+  for(let i=0,j=0;i<rays.length;i+=3,j+=4)atmosphereInto(pixels.data,j,rays[i],rays[i+1],rays[i+2],palette,sun,twilight,solarHalo,solarAz,physical);
   g.putImageData(pixels,0,0);cache.key=key;
  }
  ctx.save();ctx.globalAlpha=clamp(p.skyOpacity/100,0,1);ctx.globalCompositeOperation="source-over";ctx.imageSmoothingEnabled=true;ctx.drawImage(cache.surface,0,0,w,h);ctx.restore();return true;
@@ -608,6 +762,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({effectiveRange,fogEffectRow,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,twilightStrength,twilightState,solarTint,atmosphereSun,tintAtmosphereLights,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({effectiveRange,fogEffectRow,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,clockSceneLights,skyAmbientEstimate,twilightStrength,twilightState,solarTint,atmosphereSun,tintAtmosphereLights,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;
