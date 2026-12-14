@@ -155,6 +155,79 @@ function direction3(p){
  const x=Math.sin(c)*Math.sin(b),y=Math.cos(b);
  return [x*Math.cos(a)-y*Math.sin(a),x*Math.sin(a)+y*Math.cos(a),Math.cos(c)*Math.sin(b)];
 }
+// The celestial source lies opposite the direction of incoming light.
+// Transform a direction (not a world point), canceling camera translation.
+// For orthographic scenes use a virtual sky FOV; the disk is at infinity.
+function celestialProjection(p,rig,width,height,viewPoint){
+ if(!p?.enabled||!(p.intensity>0)||p.celestialVisible===false||!["sun","moon"].includes(p.directionalMode)||!(p.celestialOpacity>0)||![width,height].every(n=>Number.isFinite(n)&&n>0))return null;
+ const d=direction3(p),origin={x:rig.x,y:-rig.y,z:rig.z},a=viewPoint(origin,rig),b=viewPoint({x:origin.x-d[0],y:origin.y-d[1],z:origin.z-d[2]},rig);
+ const dx=b.x-a.x,dy=b.y-a.y,dz=b.distance-a.distance;
+ if(!(dz>.001))return null;
+ const f=height/(2*Math.tan(rig.fov*radians/2))*rig.zoom/100;
+ const r=f*Math.tan(clamp(p.celestialSize,.1,30)*radians/2),x=width/2+f*dx/dz,y=height/2+f*dy/dz;
+ if(![x,y,r].every(Number.isFinite)||!(r>0)||x+r*4<0||x-r*4>width||y+r*4<0||y-r*4>height)return null;
+ return {x,y,r};
+}
+const moonTextures=new Map();
+function moonLight(x,y,phase){
+ const z=Math.sqrt(Math.max(0,1-x*x-y*y)),angle=2*Math.PI*clamp(phase,0,100)/100;
+ return Math.max(0,x*Math.sin(angle)-z*Math.cos(angle));
+}
+function moonTexture(doc,phase){
+ const key=Math.round(phase*2)/2;
+ if(moonTextures.has(key))return moonTextures.get(key);
+ const c=doc.createElement("canvas");c.width=c.height=160;
+ const ctx=c.getContext("2d");if(!ctx)return null;
+ const img=ctx.createImageData(160,160);
+ const craters=[[-.39,-.31,.25,.24],[.30,.20,.30,.21],[.34,-.48,.13,.18],[-.15,.46,.16,.21],[-.66,.12,.12,.16],[.06,-.16,.10,.14]];
+ for(let iy=0;iy<160;iy++)for(let ix=0;ix<160;ix++){
+  const x=(ix+.5)/80-1,y=(iy+.5)/80-1,r=Math.hypot(x,y);
+  if(r>1)continue;
+  const z=Math.sqrt(Math.max(0,1-r*r)),light=moonLight(x,y,key);
+  let albedo=.88+.045*Math.sin(x*71+y*29)*Math.sin(y*53-x*17)+.05*Math.sin(x*13+y*19);
+  for(const [cx,cy,cr,depth] of craters){
+   const q=Math.hypot(x-cx,y-cy)/cr;
+   albedo-=depth*Math.exp(-3*q*q);
+   albedo+=.07*Math.exp(-90*(q-1)*(q-1));
+  }
+  const value=clamp(albedo*(.025+.975*Math.pow(light,.45))*(.80+.20*z),0,1);
+  const i=(iy*160+ix)*4;
+  img.data[i]=Math.round(235*value);img.data[i+1]=Math.round(242*value);img.data[i+2]=Math.round(255*value);
+  img.data[i+3]=Math.round(255*clamp((1-r)*80,0,1));
+ }
+ ctx.putImageData(img,0,0);
+ if(moonTextures.size>=8)moonTextures.delete(moonTextures.keys().next().value);
+ moonTextures.set(key,c);return c;
+}
+function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint){
+ const scale=Math.min(1,1280/Math.max(width,height)),w=Math.max(1,Math.round(width*scale)),h=Math.max(1,Math.round(height*scale));
+ if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+ const ctx=canvas.getContext("2d");if(!ctx)return false;
+ ctx.clearRect(0,0,w,h);let painted=false;
+ // At most four visible disks, independent of the two-light volume budget.
+ for(const row of rows.filter(r=>r.item.lightType==="directional"&&r.item.props.directionalMode!=="normal").slice(0,4)){
+  const p=row.item.props,q=celestialProjection(p,cameraFor(row),width,height,viewPoint);if(!q)continue;
+  const x=q.x*scale,y=q.y*scale,r=q.r*scale,moon=p.directionalMode==="moon",opacity=clamp(p.celestialOpacity/100,0,1)*Math.min(1,p.intensity/100);
+  ctx.save();ctx.globalAlpha=opacity;ctx.globalCompositeOperation="source-over";
+  const halo=clamp(p.celestialHalo/100,0,1),phaseLight=moon?(1-Math.cos(p.moonPhase/100*2*Math.PI))/2:1;
+  if(halo>0&&phaseLight>0){
+   const g=ctx.createRadialGradient(x,y,r*.65,x,y,r*4);
+   const tint=moon?"175,205,255":"255,181,70";
+   g.addColorStop(0,"rgba("+tint+","+halo*phaseLight*.5+")");g.addColorStop(.25,"rgba("+tint+","+halo*phaseLight*.15+")");g.addColorStop(1,"rgba("+tint+",0)");
+   ctx.fillStyle=g;ctx.fillRect(x-4*r,y-4*r,8*r,8*r);
+  }
+  if(moon){
+   const texture=moonTexture(canvas.ownerDocument,p.moonPhase);
+   if(texture){ctx.translate(x,y);ctx.rotate(p.moonPhaseRotation*radians);ctx.drawImage(texture,-r,-r,2*r,2*r);}
+  }else{
+   const g=ctx.createRadialGradient(x,y,0,x,y,r);
+   g.addColorStop(0,"#fffef4");g.addColorStop(.7,"#fff4c9");g.addColorStop(.94,"#ffd179");g.addColorStop(1,"#ffad45");
+   ctx.fillStyle=g;ctx.beginPath();ctx.arc(x,y,r,0,2*Math.PI);ctx.fill();
+  }
+  ctx.restore();painted=true;
+ }
+ return painted;
+}
 // Bounded, project-centered region for parallel-light scattering.
 function directionalVolume(p,width,height){
  if(!p?.enabled||!(p.intensity>0)||!Number.isFinite(width)||!Number.isFinite(height)||width<=0||height<=0)return null;
@@ -341,6 +414,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({effectiveRange,fogEffectRow,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({effectiveRange,fogEffectRow,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;

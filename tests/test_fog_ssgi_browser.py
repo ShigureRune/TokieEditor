@@ -221,3 +221,40 @@ class FogSSGIBrowserTests(unittest.TestCase):
                 self.assertTrue(values["volumeEqual"],values)
             finally:
                 instance.close()
+
+    def test_celestial_disks_canvas_pixels(self):
+        if not find_spec("playwright"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Playwright required")
+            self.skipTest("optional Chromium celestial integration")
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path)
+            executable=shutil.which("chromium") if not bundled.is_file() else None
+            instance=pw.chromium.launch(headless=True,executable_path=executable)
+            try:
+                page=instance.new_page()
+                page.set_content("<canvas id='sky'></canvas>")
+                for name in ("tokie-lights.js","tokie-light-render.js","tokie-camera.js"):
+                    page.add_script_tag(content=(ROOT/"engine"/name).read_text(encoding="utf-8"))
+                values=page.evaluate("""()=>{
+                    const canvas=document.querySelector('#sky'),rig=TokieCamera.defaultItem(),ctx=canvas.getContext('2d');
+                    function sample(mode,phase=50,rotationX=90){
+                        const row={item:TokieLights.create('directional',{directionalMode:mode,rotationX,celestialSize:12,celestialHalo:50,moonPhase:phase})};
+                        const drawn=TokieLightRender.paintCelestials(canvas,[row],()=>rig,320,180,TokieCamera.itemViewPoint);
+                        const pixel=(x,y)=>Array.from(ctx.getImageData(x,y,1,1).data);
+                        return {drawn,center:pixel(160,90),left:pixel(150,90),right:pixel(170,90),corner:pixel(0,0),halo:pixel(200,90)};
+                    }
+                    return {normal:sample('normal'),sun:sample('sun'),full:sample('moon'),newMoon:sample('moon',0),half:sample('moon',25),behind:sample('sun',50,-90)};
+                }""")
+                self.assertFalse(values["normal"]["drawn"],values)
+                self.assertFalse(values["behind"]["drawn"],values)
+                self.assertGreater(values["sun"]["center"][0],240,values)
+                self.assertGreater(values["sun"]["halo"][3],0,values)
+                self.assertGreater(values["full"]["center"][2],100,values)
+                self.assertLess(values["newMoon"]["center"][2],20,values)
+                self.assertGreater(values["half"]["right"][2],values["half"]["left"][2]+50,values)
+                for mode in ("normal","sun","full","newMoon","half","behind"):
+                    self.assertEqual(values[mode]["corner"][3],0,values)
+            finally:
+                instance.close()
