@@ -151,6 +151,14 @@ function scopedCameraCandidates(items,targetLayer,time,isHidden=()=>false){
 }
 const itemLimits=Object.freeze({x:[-1000000000000,1000000000000],y:[-1000000000000,1000000000000],z:[-1000000000000,1000000000000],rotationX:[-1000000000000,1000000000000],rotationY:[-1000000000000,1000000000000],rotationZ:[-1000000000000,1000000000000],zoom:[10,400],fov:[15,90],near:[0.01,1000000000000],far:[0.02,1000000000000],focusDistance:[0,1000000000000],focusRange:[0,1000000000000],dofBlur:[0,50],motionShutter:[0,360],motionSamples:[2,8],motionMax:[0,100]});
 function defaultItem(){return {projection:"orthographic",x:0,y:0,z:2000,rotationX:0,rotationY:0,rotationZ:0,zoom:100,fov:45,near:1,far:10000,focusDistance:2000,focusRange:500,dofBlur:0,motionShutter:0,motionSamples:5,motionMax:80};}
+// Project-height calibration: at world Z=0, one world unit is one output pixel.
+function projectItem(height,projection="perspective"){
+ if(!Number.isFinite(height)||height<=0||!["orthographic","perspective"].includes(projection))throw Error("画面サイズまたは投影方式が不正です。");
+ const item=defaultItem();
+ if(projection==="orthographic")return item;
+ const z=height/(2*Math.tan(item.fov*Math.PI/360));
+ return {...item,projection,z,focusDistance:z,near:Math.min(item.near,z/2),far:Math.max(item.far,z+8000)};
+}
 const compressedRenderItems=new WeakSet();
 function itemPose(v){
  if(v&&compressedRenderItems.has(v))return v;
@@ -309,10 +317,10 @@ function encodePlanarProject(doc){
 }
 function decodePlanarProject(doc){
  if(!Object.hasOwn(doc,"planarCoordinates"))return doc;
- if(doc.planarCoordinates!=="y-up"||doc.initialProjection!=="orthographic")throw Error("保存座標形式が不正です。");
+ if(doc.planarCoordinates!=="y-up"||!["orthographic","perspective"].includes(doc.initialProjection))throw Error("保存座標形式が不正です。");
  const {planarCoordinates,...rest}=doc;
  return reflectPlanarProject(rest);
 }
-return Object.freeze({motionTrail,localMotionTrail,depthOfField,encodePlanarProject,decodePlanarProject,worldEditCommand,inspectorValue,legacyPoseToWorld:reflectPose,worldPoseToLegacy:reflectPose,worldItemViewPoint,worldItemTransform,compressedRenderItem,isCompressedRenderItem,itemLimits,defaultItem,cameraItem,sampleItem,itemFor,itemViewPoint,itemTransform,fixedCamera,fixedProjectPoint,legacyToWorld:reflectY,worldToLegacy:reflectY,legacyRotationToWorld:reflectYRotation,worldRotationToLegacy:reflectYRotation,scopedCameraCandidates,effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
+return Object.freeze({motionTrail,localMotionTrail,depthOfField,encodePlanarProject,decodePlanarProject,worldEditCommand,inspectorValue,legacyPoseToWorld:reflectPose,worldPoseToLegacy:reflectPose,worldItemViewPoint,worldItemTransform,compressedRenderItem,isCompressedRenderItem,itemLimits,defaultItem,projectItem,cameraItem,sampleItem,itemFor,itemViewPoint,itemTransform,fixedCamera,fixedProjectPoint,legacyToWorld:reflectY,worldToLegacy:reflectY,legacyRotationToWorld:reflectYRotation,worldRotationToLegacy:reflectYRotation,scopedCameraCandidates,effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieCamera;

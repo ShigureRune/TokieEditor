@@ -4,7 +4,8 @@ const TokieMobileExport=(()=>{
 "use strict";
 const MAX_SECONDS=120,MAX_EDGE=1280,MAX_FPS=30,MAX_MEDIA=24;
 function unsupportedReason(c,p,solid,spatial,has3D){
- if(!["image","video","text","audio","compression","light","camera"].includes(c.kind))return "素材種別 "+c.kind;
+ const fogEffect=c.kind==="particle"&&c.particle?.type==="fog";
+ if(!fogEffect&&!["image","video","text","audio","compression","light","camera"].includes(c.kind))return "素材種別 "+c.kind;
  if(c.portrait)return "立ち絵";
  if(c.kind==="text"&&c.ymType==="VoiceItem")return "YMM音声字幕";
  if(c.material&&!solid&&!["text","image","video"].includes(c.kind))return "材質";

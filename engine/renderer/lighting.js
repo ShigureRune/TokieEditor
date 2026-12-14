@@ -108,6 +108,299 @@
     },dispose(){geometry.dispose();material.dispose();}};
   }
 
+  // Bounded cone volume: integrate single scattering along the view ray.
+  // The unit proxy extends from y=0 (source) to y=-1 (far end).
+  // Independent periodic void-and-cluster rank tile; no imported shader assets.
+  function createVolumeNoiseTile(){
+    const size=32,count=size*size,mask=size-1,half=count/2;
+    const order=Array.from({length:count},(_,i)=>i),occupied=new Uint8Array(count),energy=new Float64Array(count),ranks=new Uint16Array(count);
+    let state=0x572aa93d;
+    for(let i=count-1;i>0;i--){
+      state^=state<<13;state^=state>>>17;state^=state<<5;
+      const j=(state>>>0)%(i+1);[order[i],order[j]]=[order[j],order[i]];
+    }
+    const kernel=[];
+    for(let y=-4;y<=4;y++)for(let x=-4;x<=4;x++)kernel.push([x,y,Math.exp(-(x*x+y*y)/4.5)]);
+    function change(index,sign){
+      occupied[index]=sign>0?1:0;
+      const x=index&mask,y=index>>5;
+      for(const [dx,dy,w] of kernel)energy[(((y+dy)&mask)<<5)|((x+dx)&mask)]+=sign*w;
+    }
+    function extreme(filled){
+      let best=-1,value=filled?-Infinity:Infinity;
+      for(let i=0;i<count;i++)if(occupied[i]===filled&&(filled?energy[i]>value:energy[i]<value)){best=i;value=energy[i];}
+      return best;
+    }
+    for(let i=0;i<half;i++)change(order[i],1);
+    for(let i=0;i<count*4;i++){
+      const cluster=extreme(1);change(cluster,-1);
+      const hole=extreme(0);
+      if(energy[hole]>=energy[cluster]-1e-9){change(cluster,1);break;}
+      change(hole,1);
+    }
+    const seed=occupied.slice(),seedEnergy=energy.slice();
+    for(let rank=half-1;rank>=0;rank--){const index=extreme(1);ranks[index]=rank;change(index,-1);}
+    occupied.set(seed);energy.set(seedEnergy);
+    for(let rank=half;rank<count;rank++){const index=extreme(0);ranks[index]=rank;change(index,1);}
+    return Uint8Array.from(ranks,rank=>rank>>2);
+  }
+  // Four deterministic tile translations; phase zero retains original sampling.
+  function volumeNoisePhase(phase){return [[0,0],[19,7],[7,21],[27,13]][Math.max(0,Math.min(3,Math.floor(phase)||0))].slice();}
+  let volumeNoiseBytes=null;
+  function volumeBeam(THREE) {
+    const geometry=new THREE.BoxGeometry(2,1,2);
+    geometry.translate(0,-.5,0);
+    const uniforms={
+      beamColor:{value:new THREE.Color(0xffffff)},beamStrength:{value:0},
+      mediumDensity:{value:0},anisotropy:{value:.35},coneAspect:{value:1},multipleScattering:{value:0},
+      localEye:{value:new THREE.Vector3()},localForward:{value:new THREE.Vector3()},
+      orthographicView:{value:false},sceneDepth:{value:null},useSceneDepth:{value:false},
+      screenSize:{value:new THREE.Vector2(1,1)},clipPlanes:{value:new THREE.Vector2(.5,10000)},
+      localToView:{value:new THREE.Matrix4()},
+      beamShadowDepth:{value:null},beamShadowStrength:{value:0},beamShadowNear:{value:.001},
+      beamShadowTexel:{value:1/512},localToLightClip:{value:new THREE.Matrix4()},parallelBeam:{value:false},
+      beamGlassColor:{value:null},beamGlassDepth:{value:null},useBeamGlass:{value:false},
+      volumeNoise:{value:null},useVolumeNoise:{value:false},volumeNoiseOffset:{value:new THREE.Vector2()},volumeOffscreen:{value:false},volumeHDR:{value:false}
+    };
+    const material=new THREE.ShaderMaterial({
+      uniforms,
+      vertexShader:`varying vec3 localPosition;
+        void main(){
+          localPosition=position;
+          gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);
+        }`,
+      fragmentShader:`varying vec3 localPosition;
+        uniform vec3 beamColor,localEye,localForward;
+        uniform float beamStrength,mediumDensity,anisotropy,coneAspect,multipleScattering;
+        uniform bool orthographicView,useSceneDepth,parallelBeam;
+        uniform sampler2D sceneDepth;
+        uniform vec2 screenSize,clipPlanes;
+        uniform mat4 localToView,localToLightClip;
+        uniform sampler2D beamShadowDepth,beamGlassColor,beamGlassDepth;
+        uniform bool useBeamGlass,useVolumeNoise;
+        uniform sampler2D volumeNoise;
+        uniform vec2 volumeNoiseOffset;
+        uniform bool volumeOffscreen,volumeHDR;
+        uniform float beamShadowStrength,beamShadowNear,beamShadowTexel;
+        vec3 beamVisibility(vec3 q){
+          if(beamShadowStrength<=0.0)return vec3(1.0);
+          vec4 projected=localToLightClip*vec4(q,1.0);
+          if(projected.w<=0.0)return vec3(1.0);
+          vec2 uv=projected.xy/projected.w*0.5+0.5;
+          float depth=-q.y;
+          if(depth<=beamShadowNear||depth>=1.0||any(lessThan(uv,vec2(0.0)))||any(greaterThan(uv,vec2(1.0))))return vec3(1.0);
+          vec3 visible=vec3(0.0);
+          float projectedDepth=projected.z/projected.w*0.5+0.5;
+          for(int j=0;j<4;j++){
+            vec2 offset=vec2(mod(float(j),2.0),floor(float(j)*0.5))-0.5;
+            vec2 tap=clamp(uv+offset*beamShadowTexel,vec2(0.0),vec2(1.0));
+            float d=texture2D(beamShadowDepth,tap).r;
+            float blocker=parallelBeam?mix(beamShadowNear,1.0,d):beamShadowNear/max(0.000001,1.0-d*(1.0-beamShadowNear));
+            float open=step(depth-0.0015,blocker);
+            vec3 tint=vec3(1.0);
+            if(useBeamGlass&&open>0.0){
+              float glassDepth=texture2D(beamGlassDepth,tap).r;
+              if(glassDepth+0.00002<projectedDepth)tint=texture2D(beamGlassColor,tap).rgb;
+            }
+            visible+=open*tint;
+          }
+          return mix(vec3(1.0),visible*0.25,beamShadowStrength);
+        }
+        // HG phase normalized to one at g=0, bounded for editor exposure.
+        float volumePhaseHG(float mu,float g){
+          return min(4.0,(1.0-g*g)/pow(max(0.001,1.0+g*g-2.0*g*mu),1.5));
+        }
+        // Bounded local escape-probability approximation. Higher HG orders
+        // broaden the lobe: convolution of ideal HG phases gives g^order.
+        float higherOrderPhase(float mu,float g,float depth,float radial){
+          if(multipleScattering<=0.0)return 0.0;
+          float transverse=(1.0-radial)*coneAspect*(parallelBeam?1.0:depth);
+          float extent=max(0.0,min(min(depth,1.0-depth),transverse));
+          // CPU converts opt-in world-distance density to this beam-range-normalized metric.
+          // Legacy media retain the original density.
+          // This local path estimate is not a traced secondary ray.
+          float probability=0.6*(1.0-exp(-4.0*mediumDensity*extent));
+          float g2=g*g;
+          return multipleScattering*probability*(volumePhaseHG(mu,g2)+probability*volumePhaseHG(mu,g2*g));
+        }
+        float safeComponent(float v){return abs(v)<0.000001?(v<0.0?-0.000001:0.000001):v;}
+        void main(){
+          // March backwards from the proxy's exit face, then integrate front-to-back.
+          vec3 delta=localPosition-localEye;
+          vec3 ray=orthographicView?normalize(localForward):normalize(delta);
+          vec3 invRay=1.0/vec3(safeComponent(ray.x),safeComponent(ray.y),safeComponent(ray.z));
+          vec3 a=(vec3(-1.0,-1.0,-1.0)-localPosition)*invRay;
+          vec3 b=(vec3(1.0,0.0,1.0)-localPosition)*invRay;
+          vec3 nearT=min(a,b);
+          float entry=max(nearT.x,max(nearT.y,nearT.z));
+          float eyeLimit=orthographicView?dot(delta,ray):length(delta);
+          float span=min(max(-entry,0.0),max(eyeLimit,0.0));
+          float exitOffset=0.0;
+          if(useSceneDepth){
+            float d=texture2D(sceneDepth,gl_FragCoord.xy/screenSize).r;
+            if(d<1.0){
+              float n=clipPlanes.x,f=clipPlanes.y;
+              float stopDepth=orthographicView?mix(n,f,d):n*f/max(0.000001,f-d*(f-n));
+              float exitDepth=-(localToView*vec4(localPosition,1.0)).z;
+              float slope=-(localToView*vec4(ray,0.0)).z;
+              exitOffset=clamp((exitDepth-stopDepth)/max(slope,0.000001),0.0,span);
+              span-=exitOffset;
+            }
+          }
+          if(span<0.00001)discard;
+          vec3 metric=vec3(coneAspect,1.0,coneAspect);
+          vec3 viewDirection=-normalize(ray*metric);
+          float metricLength=length(ray*metric);
+          // Geometric interval progression: normalized exponential distribution
+          // with endpoint ratio 4, using one multiply rather than exp per step.
+          const float growth=1.0594630943592953; // 4^(1/24)
+          float travel=0.0;
+          float stepLength=span*(growth-1.0)/3.0;
+          float jitter=0.5;
+          if(useVolumeNoise){
+            vec2 pixel=mod(floor(gl_FragCoord.xy),32.0);
+            vec2 tileUV=(mod(pixel+volumeNoiseOffset,32.0)+0.5)/32.0;
+            jitter=(texture2D(volumeNoise,tileUV).r*255.0+0.5)/256.0;
+          }
+          float g=clamp(anisotropy,-0.8,0.8);
+          float remaining=1.0;
+          vec3 scatter=vec3(0.0);
+          for(int i=0;i<24;i++){
+            float nextDistance=i==23?span:min(span,travel+stepLength);
+            float ds=(nextDistance-travel)*metricLength;
+            vec3 q=localPosition-ray*(exitOffset+span-mix(travel,nextDistance,jitter));
+            travel=nextDistance;
+            stepLength*=growth;
+            if(ds<=0.0)continue;
+            float depth=-q.y;
+            if(depth<=0.0||depth>=1.0)continue;
+            float radial=parallelBeam?max(abs(q.x),abs(q.z)):length(q.xz)/max(depth,0.0001);
+            if(radial>=1.0)continue;
+            float edge=1.0-smoothstep(0.75,1.0,radial);
+            float axial=parallelBeam?smoothstep(0.0,0.1,depth)*(1.0-smoothstep(0.9,1.0,depth)):smoothstep(0.0,0.04,depth)*(1.0-smoothstep(0.8,1.0,depth));
+            vec3 lightDirection=parallelBeam?vec3(0.0,-1.0,0.0):normalize(q*metric);
+            float mu=dot(lightDirection,viewDirection);
+            float phase=volumePhaseHG(mu,g)+higherOrderPhase(mu,g,depth,radial);
+            float extinction=mediumDensity*2.0*ds;
+            float attenuation=exp(-extinction);
+            float lightFalloff=parallelBeam?1.0:1.0/(1.0+4.0*dot(q*metric,q*metric));
+            scatter+=remaining*(1.0-attenuation)*edge*axial*phase*lightFalloff*beamVisibility(q);
+            remaining*=attenuation;
+          }
+          float peak=max(scatter.r,max(scatter.g,scatter.b));
+          float energy=min(max(0.0,peak*beamStrength),1024.0);
+          float coverage=clamp(energy,0.0,1.0);
+          gl_FragColor=vec4(beamColor*(scatter/max(peak,0.000001)),coverage);
+          #include <tonemapping_fragment>
+          // Keep display-space additive color, but supply valid premultiplied
+          // coverage to both WebGL's transparent canvas and Canvas2D copies.
+          // The previous SrcAlpha/SrcAlpha rule squared alpha and could lose
+          // faint RGB contributions when the browser composited the canvas.
+          if(volumeOffscreen){
+            gl_FragColor=sRGBTransferOETF(gl_FragColor);
+          }else{
+            #include <colorspace_fragment>
+          }
+          gl_FragColor=vec4(gl_FragColor.rgb*(volumeHDR?energy:coverage),coverage);
+        }`,
+      transparent:true,depthTest:true,depthWrite:false,side:THREE.BackSide,
+      blending:THREE.CustomBlending,blendEquation:THREE.AddEquation,
+      blendSrc:THREE.OneFactor,blendDst:THREE.OneFactor,
+      blendEquationAlpha:THREE.AddEquation,blendSrcAlpha:THREE.OneFactor,blendDstAlpha:THREE.OneFactor,toneMapped:false
+    });
+    const mesh=new THREE.Mesh(geometry,material);
+    mesh.frustumCulled=false;mesh.visible=false;
+    mesh.userData.tokieVolumePhase=phase=>{const p=volumeNoisePhase(phase);uniforms.volumeNoiseOffset.value.set(...p);};
+    mesh.userData.tokieVolumeRaster=(w,h,offscreen,hdr=false)=>{
+      uniforms.screenSize.value.set(w||1,h||1);uniforms.volumeOffscreen.value=!!offscreen;
+      uniforms.volumeHDR.value=!!offscreen&&!!hdr;
+      // All raster modes use the same explicit premultiplied One/One blend.
+    };
+    mesh.userData.tokieVolumeDepth=(data,w,h)=>{
+      uniforms.sceneDepth.value=data??null;uniforms.useSceneDepth.value=!!data;
+      uniforms.screenSize.value.set(w||1,h||1);material.depthTest=!data;
+    };
+    const inverse=new THREE.Matrix4(),direction=new THREE.Vector3();
+    const spotCamera=new THREE.PerspectiveCamera(),parallelCamera=new THREE.OrthographicCamera(),origin=new THREE.Vector3(),target=new THREE.Vector3(),up=new THREE.Vector3(),edgePoint=new THREE.Vector3();
+    const down=new THREE.Vector3(0,-1,0),parallelDirection=new THREE.Vector3();
+    let shadowStrength=0,noiseTexture=null;
+    mesh.userData.tokieVolumeShadow={
+      camera(){
+        if(!mesh.visible||shadowStrength<=0)return null;
+        mesh.updateWorldMatrix(true,false);
+        origin.set(0,0,0).applyMatrix4(mesh.matrixWorld);
+        target.set(0,-1,0).applyMatrix4(mesh.matrixWorld);
+        edgePoint.set(1,0,0).applyMatrix4(mesh.matrixWorld);
+        const range=origin.distanceTo(target),radius=origin.distanceTo(edgePoint);
+        if(!Number.isFinite(range)||!Number.isFinite(radius)||range<.001||radius<=0)return null;
+        up.set(0,0,1).transformDirection(mesh.matrixWorld);
+        const lightCamera=uniforms.parallelBeam.value?parallelCamera:spotCamera;
+        lightCamera.position.copy(origin);lightCamera.up.copy(up);lightCamera.lookAt(target);
+        if(lightCamera.isOrthographicCamera)Object.assign(lightCamera,{left:-radius,right:radius,top:radius,bottom:-radius});
+        else{lightCamera.fov=2*Math.atan(radius/range)*180/Math.PI;lightCamera.aspect=1;}
+        lightCamera.near=range*.001;lightCamera.far=range;
+        lightCamera.updateProjectionMatrix();lightCamera.updateMatrixWorld(true);
+        return lightCamera;
+      },
+      bind(texture,camera,glass=null){
+        uniforms.beamGlassColor.value=glass?.color??null;
+        uniforms.beamGlassDepth.value=glass?.depth??null;
+        uniforms.useBeamGlass.value=!!(texture&&camera&&glass?.color&&glass?.depth);
+        uniforms.beamShadowDepth.value=texture??null;
+        uniforms.beamShadowStrength.value=texture&&camera?shadowStrength:0;
+        if(!texture||!camera)return;
+        uniforms.beamShadowNear.value=camera.near/camera.far;
+        uniforms.beamShadowTexel.value=1/Math.max(1,texture.image?.width||512);
+        uniforms.localToLightClip.value.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(mesh.matrixWorld);
+      }
+    };
+    mesh.onBeforeRender=(_renderer,_scene,camera)=>{
+      inverse.copy(mesh.matrixWorld).invert();
+      uniforms.localEye.value.setFromMatrixPosition(camera.matrixWorld).applyMatrix4(inverse);
+      camera.getWorldDirection(direction);
+      uniforms.localForward.value.copy(direction).transformDirection(inverse);
+      uniforms.orthographicView.value=!!camera.isOrthographicCamera;
+      uniforms.clipPlanes.value.set(camera.near,camera.far);
+      uniforms.localToView.value.multiplyMatrices(camera.matrixWorldInverse,mesh.matrixWorld);
+    };
+    return {mesh,update(range,angle,color,strength,volume){
+      const parallel=Array.isArray(volume?.direction)&&volume.direction.length===3&&volume.direction.every(Number.isFinite)&&Math.hypot(...volume.direction)>0;
+      const radius=parallel?volume.half:range*Math.tan(THREE.MathUtils.degToRad(angle/2));
+      mesh.visible=!!volume&&Number.isFinite(range)&&Number.isFinite(radius)&&range>0&&radius>0&&strength>0&&volume.density>0;
+      shadowStrength=mesh.visible?Math.max(0,Math.min(1,volume.shadowStrength||0)):0;
+      if(!mesh.visible)return;
+      if(!noiseTexture){
+        try{
+          volumeNoiseBytes??=createVolumeNoiseTile();
+          noiseTexture=new THREE.DataTexture(volumeNoiseBytes,32,32,THREE.RedFormat,THREE.UnsignedByteType);
+          noiseTexture.minFilter=noiseTexture.magFilter=THREE.NearestFilter;
+          noiseTexture.generateMipmaps=false;noiseTexture.unpackAlignment=1;noiseTexture.needsUpdate=true;
+          uniforms.volumeNoise.value=noiseTexture;uniforms.useVolumeNoise.value=true;
+        }catch(error){noiseTexture?.dispose();noiseTexture=null;uniforms.volumeNoise.value=null;uniforms.useVolumeNoise.value=false;}
+      }
+      uniforms.parallelBeam.value=parallel;
+      if(parallel){
+        parallelDirection.fromArray(volume.direction).normalize();
+        mesh.quaternion.setFromUnitVectors(down,parallelDirection);
+        mesh.position.copy(parallelDirection).multiplyScalar(-range/2);
+      }else{mesh.quaternion.identity();mesh.position.set(0,0,0);}
+      mesh.scale.set(radius,range,radius);
+      uniforms.beamColor.value.set(color);uniforms.beamStrength.value=Math.max(0,strength);
+      uniforms.mediumDensity.value=volume.density;uniforms.anisotropy.value=volume.anisotropy;
+      uniforms.multipleScattering.value=Number.isFinite(volume.multipleScattering)?Math.max(0,Math.min(1,volume.multipleScattering)):0;
+      uniforms.coneAspect.value=radius/range;
+    },dispose(){noiseTexture?.dispose();noiseTexture=null;geometry.dispose();material.dispose();}};
+  }
+  function switchableBeam(THREE){
+    const legacy=spotBeam(THREE),volume=volumeBeam(THREE),mesh=new THREE.Group();
+    mesh.add(legacy.mesh,volume.mesh);
+    return {mesh,update(range,angle,color,strength,settings){
+      const enabled=!!settings&&settings.density>0;
+      legacy.update(range,angle,color,enabled?0:strength);
+      volume.update(range,angle,color,settings?.strength??0,settings);
+    },dispose(){legacy.dispose();volume.dispose();}};
+  }
+
   function mirrorBall(THREE) {
     const width=256,height=128,data=new Uint8Array(width*height*4);
     for(let y=0;y<height;y++)for(let x=0;x<width;x++){
@@ -159,7 +452,7 @@
     flare.renderOrder = 2;
     halo.renderOrder = 3;
     core.renderOrder = 4;
-    const beam = spotBeam(THREE);
+    const beam = switchableBeam(THREE);
     const ball = mirrorBall(THREE);
     model.add(beam.mesh, flare, halo, core, ball.mesh);
     return {T: THREE, model, halo, core, flare, beam, ball, emitter: true, dispose() {
@@ -308,18 +601,110 @@
 
   // Native lights are isolated to one material pass. Artist range is retained
   // as a smooth cutoff; gain is not a calibrated candela value.
-  // At most one native shadow light per isolated receiver pass (point = six faces).
-  function strongestShadow(rows) {
-    return rows.filter(row => row.shadow && row.shadow.id != null && ["point","spot","directional"].includes(row.shadow.type) && (row.sourceGain ?? row.gain) > 0)
-      .sort((a,b) => (b.sourceGain ?? b.gain)*b.shadow.strength - (a.sourceGain ?? a.gain)*a.shadow.strength)[0]?.shadow ?? null;
+  // Match the renderer's actual light budget: selecting a source outside this
+  // window would enable a shadow pass without a corresponding native light.
+  const nativeLightLimit = 16;
+  function rankedShadows(rows) {
+    const candidates = [];
+    for (const row of rows.slice(0,nativeLightLimit)) {
+      const shadow = row.shadow;
+      if (!shadow || shadow.id == null || !["point","spot","directional"].includes(shadow.type)) continue;
+      if (shadow.type !== "directional" && row.range != null && !(row.range > 0)) continue;
+      // Model rows carry receiver-local gain; plane rows carry source gain.
+      const gain = row.gain ?? row.sourceGain;
+      const score = gain * shadow.strength;
+      if (Number.isFinite(score) && score > 0) candidates.push({shadow,score});
+    }
+    return candidates.sort((a,b)=>b.score-a.score).map(entry=>entry.shadow);
+  }
+  function strongestShadow(rows) {return rankedShadows(rows)[0]??null;}
+  // Three r170 uses a shared castShadow flag for each mesh during a pass.
+  // Combine only lights with identical caster sets; never leak shadows across scopes.
+  // A cube map costs six faces, so cap the pass at eight faces and three lights.
+  function selectShadows(rows, casters = []) {
+    const selected = [], seen = new Set();
+    let faces = 0;
+    for (const spec of rankedShadows(rows)) {
+      if (seen.has(spec.id)) continue;
+      if (selected.length >= 3) break;
+      const cost = spec.type === "point" ? 6 : 1;
+      if (faces + cost > 8) continue;
+      if (selected.length && !casters.every(row => row.shadowCaster === false || row.emitter ||
+        !!row.shadowScope?.includes(spec.id) === !!row.shadowScope?.includes(selected[0].id))) continue;
+      selected.push(spec);seen.add(spec.id);faces += cost;
+    }
+    return selected;
+  }
+  function selectedShadowFor(selected, id) {
+    if (id == null) return null;
+    return Array.isArray(selected) ? selected.find(spec=>spec.id===id)??null : selected?.id===id?selected:null;
+  }
+  // Adapt the map budget to project dimensions, not transient frame timings.
+  // Point lights use a 4x2 cube atlas, so their per-face size stays smaller.
+  // Scale the PCF radius with resolution to preserve normalized blur width.
+  function shadowMapSettings(point, extent, softness) {
+    const reference = point ? 512 : 1024;
+    const span = Number.isFinite(extent) && extent > 0 ? extent : 1920;
+    const size = reference * (span <= 720 ? .5 : span > 2160 ? 2 : 1);
+    const soft = Number.isFinite(softness) ? Math.max(0,Math.min(100,softness)) : 0;
+    return {size,radius:(1+soft/20)*size/reference};
+  }
+  // Negative radius opts Tokie planar lights into contact-hardening PCF.
+  // Keep the existing Three r170 uniform layout and point-shadow shader.
+  function installContactShadows(THREE) {
+    const chunks=THREE.ShaderChunk, original=chunks?.shadowmap_pars_fragment;
+    if(typeof original!=="string")return false;
+    if(original.includes("TOKIE_CONTACT_SHADOW_V1"))return true;
+    const start=original.indexOf("float getShadow("),end=original.indexOf("vec2 cubeToUV(",start);
+    if(start<0||end<0)return false;
+    let section=original.slice(start,end);
+    const anchor="float dx0 = - texelSize.x * shadowRadius;";
+    if(section.split(anchor).length!==2)return false;
+    const helper=`
+      // TOKIE_CONTACT_SHADOW_V1
+      // Nine deterministic blocker taps followed by the existing 17-tap PCF.
+      float tokieContactRadius(sampler2D depths, vec2 uv, vec2 texel, float receiver, float projectionW, float maximum) {
+        float blockerSum=0.0;
+        float blockerCount=0.0;
+        for(int y=-1;y<=1;y++){
+          for(int x=-1;x<=1;x++){
+            vec2 sampleUV=uv+vec2(float(x),float(y))*texel*maximum;
+            if(all(greaterThanEqual(sampleUV,vec2(0.0)))&&all(lessThanEqual(sampleUV,vec2(1.0)))){
+              float depth=unpackRGBAToDepth(texture2D(depths,sampleUV));
+              if(depth<receiver-0.000001){blockerSum+=depth;blockerCount+=1.0;}
+            }
+          }
+        }
+        float minimum=min(maximum,0.75);
+        if(blockerCount<0.5)return minimum;
+        float separation=max(0.0,receiver-blockerSum/blockerCount);
+        // Linear orthographic depth; approximate relative separation for perspective.
+        float factor=abs(projectionW-1.0)<0.00001
+          ? separation*16.0
+          : separation/max(0.00001,1.0-receiver)*2.0;
+        return mix(minimum,maximum,clamp(factor,0.0,1.0));
+      }
+    `;
+    section=section.replace(anchor,`
+      float tokieFilterRadius=abs(shadowRadius);
+      if(shadowRadius<0.0)tokieFilterRadius=tokieContactRadius(shadowMap,shadowCoord.xy,texelSize,shadowCoord.z,shadowCoord.w,tokieFilterRadius);
+      float dx0 = - texelSize.x * shadowRadius;`);
+    for(const axis of ["x","y"]){
+      const from="texelSize."+axis+" * shadowRadius;";
+      if(section.split(from).length!==3)return false;
+      section=section.split(from).join("texelSize."+axis+" * tokieFilterRadius;");
+    }
+    chunks.shadowmap_pars_fragment=original.slice(0,start)+helper+section+original.slice(end);
+    return true;
   }
   function configureShadow(light, spec, extent) {
     if (!spec || !light.shadow) return;
     light.castShadow = true;
-    const size = light.isPointLight ? 512 : 1024;
+    const {size,radius} = shadowMapSettings(!!light.isPointLight,extent,spec.softness);
     light.shadow.mapSize.set(size,size);
     light.shadow.intensity = spec.strength;
-    light.shadow.radius = 1 + spec.softness / 20;
+    // Legacy symmetric PCF still works with a negative radius if the patch is unavailable.
+    light.shadow.radius = !light.isPointLight && spec.softness>0 ? -radius : radius;
     light.shadow.bias = -0.0001;
     light.shadow.normalBias = 0.15;
     const camera = light.shadow.camera;
@@ -331,12 +716,85 @@
     }
     camera.updateProjectionMatrix();
   }
+  // First-stage colored shadows: uniform, untextured transmissive surfaces.
+  // Color values from Three materials are already in linear RGB.
+  function transmissionTint(m) {
+    if(!m || m.visible===false || !m.color || m.map || m.alphaMap || m.alphaTest>0 ||
+      !Number.isFinite(m.transmission) || m.transmission<=0) return null;
+    const clamp=v=>Math.max(0,Math.min(1,v));
+    const opacity=clamp(m.opacity??1), t=clamp(m.transmission)*(1-clamp(m.metalness??0));
+    const rgb=[m.color.r,m.color.g,m.color.b];
+    if(!rgb.every(Number.isFinite))return null;
+    return rgb.map(c=>1-opacity+opacity*t*clamp(c));
+  }
+  const transmissionBindings=new WeakMap();
+  function transmissionShader(fragment, chunk) {
+    const pars="#include <shadowmap_pars_fragment>", begin="#include <lights_fragment_begin>";
+    if(!fragment.includes(pars)||!fragment.includes(begin)||typeof chunk!=="string")return null;
+    let next=chunk;
+    for(const [kind,coord,type] of [["spot","vSpotLightCoord",1],["directional","vDirectionalShadowCoord",2]]){
+      const lines=next.split("\n"), index=lines.findIndex(line=>line.includes("getShadow( "+kind+"ShadowMap[ i ]"));
+      if(index<0)return null;
+      lines.splice(index+1,0,"#if UNROLLED_LOOP_INDEX == 0",
+        "if (tokieTransmissionType == "+type+" && directLight.visible && receiveShadow) directLight.color *= tokieTransmissionAt("+coord+"[ i ]);",
+        "#endif");
+      next=lines.join("\n");
+    }
+    const code=`
+      uniform int tokieTransmissionType;
+      uniform sampler2D tokieTransmissionColor;
+      uniform sampler2D tokieTransmissionDepth;
+      uniform float tokieTransmissionStrength;
+      vec3 tokieTransmissionAt(vec4 coord){
+        if(coord.w<=0.0)return vec3(1.0);
+        vec3 p=coord.xyz/coord.w;
+        if(any(lessThan(p,vec3(0.0)))||any(greaterThan(p,vec3(1.0))))return vec3(1.0);
+        float d=texture2D(tokieTransmissionDepth,p.xy).r;
+        if(d+0.00002>=p.z)return vec3(1.0);
+        return mix(vec3(1.0),texture2D(tokieTransmissionColor,p.xy).rgb,tokieTransmissionStrength);
+      }
+    `;
+    return fragment.replace(pars,pars+"\n"+code).replace(begin,()=>next);
+  }
+  function transmissionReceiver(material) {
+    return !!(material?.isMeshStandardMaterial||material?.isMeshPhongMaterial||material?.isMeshLambertMaterial);
+  }
+  function transmissionAvailable(THREE, materials) {
+    // Do not disable ordinary casting if a lit receiver cannot use the tint.
+    const list=[...materials].filter(m=>m?.visible!==false);
+    return list.some(transmissionReceiver)&&list.every(m=>transmissionReceiver(m)||m?.isMeshBasicMaterial)&&
+      !!transmissionShader("#include <shadowmap_pars_fragment>\n#include <lights_fragment_begin>",THREE.ShaderChunk?.lights_fragment_begin);
+  }
+  function setTransmission(THREE, material, data) {
+    if(!material)return;
+    let binding=transmissionBindings.get(material);
+    if(!binding && data && transmissionReceiver(material)){
+      const uniforms={
+        tokieTransmissionType:{value:0},tokieTransmissionColor:{value:null},
+        tokieTransmissionDepth:{value:null},tokieTransmissionStrength:{value:1}
+      };
+      const prior=material.onBeforeCompile, priorKey=material.customProgramCacheKey;
+      material.onBeforeCompile=function(shader,renderer){
+        prior?.call(this,shader,renderer);
+        const fragment=transmissionShader(shader.fragmentShader,THREE.ShaderChunk.lights_fragment_begin);
+        if(fragment){shader.fragmentShader=fragment;Object.assign(shader.uniforms,uniforms);}
+      };
+      material.customProgramCacheKey=function(){return (priorKey?.call(this)??"")+"|"+String(prior)+"|tokie-transmission-v1";};
+      binding=uniforms;transmissionBindings.set(material,binding);material.needsUpdate=true;
+    }
+    if(binding){
+      binding.tokieTransmissionType.value=data?.type??0;
+      binding.tokieTransmissionColor.value=data?.color??null;
+      binding.tokieTransmissionDepth.value=data?.depth??null;
+      binding.tokieTransmissionStrength.value=data?.strength??1;
+    }
+  }
   function clearLights(group) {
     for (const node of group.children) if (node.isLight) node.shadow?.dispose();
     group.clear();
   }
   function addPlanePBRLights(THREE, group, rows, selectedShadow = null, extent = 1920, caption3D = false) {
-    for (const row of rows.slice(0, 16)) {
+    for (const row of rows.slice(0, nativeLightLimit)) {
       const {x,y,z,range,color,gain,direction,shape} = row;
       if (gain <= 0) continue;
       const positional=shape[0]===1||(shape[0]===0&&range>0);
@@ -361,9 +819,9 @@
       } else if (shape[0] === 0) {
         light = new THREE.AmbientLight(color,gain);
       }
-      if (light) { if (selectedShadow && row.shadow?.id === selectedShadow.id) configureShadow(light,selectedShadow,extent); group.add(light); }
+      if (light) { const spec=selectedShadowFor(selectedShadow,row.shadow?.id);if(spec)configureShadow(light,spec,extent);group.add(light); }
     }
   }
 
-  root.TokieRendererLighting = {emitter, attachPlaneExposure, planePBR, updatePlanePBR, addPlanePBRLights, strongestShadow, configureShadow, clearLights};
+  root.TokieRendererLighting = {createVolumeNoiseTile,volumeNoisePhase,emitter, attachPlaneExposure, planePBR, updatePlanePBR, addPlanePBRLights, strongestShadow, selectShadows, selectedShadowFor, shadowMapSettings, installContactShadows, configureShadow, transmissionTint, transmissionShader, transmissionAvailable, setTransmission, clearLights};
 })(globalThis);

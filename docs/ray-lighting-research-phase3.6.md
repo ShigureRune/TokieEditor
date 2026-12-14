@@ -1,0 +1,6 @@
+# Phase 3.6 — nonuniform volume sampling
+Reference: user-provided Ray-0.1.0a0-32fd0a4-nightly(2).zip, shaders/lib/sky/volumetrics.glsl.
+- Lines 103–106: exponential mapping of normalized interval boundaries.
+- Lines 224–230: consecutive boundaries determine interval length; sample within each interval using dither.
+- Lines 281–284: interval length controls Beer–Lambert attenuation and accumulated scattering; Ray also early-outs at low transmittance.
+Tokie independently implements a fixed-ratio geometric recurrence, mathematically equivalent to a normalized exponential distribution with endpoint factor 4. Keep 24 midpoint samples, grow the interval by 4^(1/24), force the final boundary to the clipped span, advance before rejecting samples outside the volume, and use each interval's metric length for extinction. Retain RGB transmission and both light projections. No dither or early termination yet; temporal stability remains deterministic. The factor 4 is a Tokie trial choice, not a claim about Ray's configured factor. No Ray source copied. A fixed sample count does not establish an FPS improvement; far detail can be undersampled. GPU compilation and pixel-level validation are pending.

@@ -3,16 +3,66 @@ const TokieLightRender=(()=>{
 "use strict";
 const radians=Math.PI/180, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const strength=n=>1-Math.exp(-n/100);
+// Volume radiance responds linearly to timeline intensity until a bounded
+// editor exposure limit. Keep the old strength curve for legacy 2D effects.
+const volumeLightStrength=(n,gain=100)=>Number.isFinite(n)&&Number.isFinite(gain)?clamp(n/100*clamp(gain/100,0,8),0,16):0;
 // Square-root reach models the distance of a fixed illumination threshold.
 // Keep base range in project JSON; derive only from the sampled intensity.
 function effectiveRange(p){const base=Number(p.range)||0;return base>0?base*(p.autoRange===false?1:Math.sqrt(Math.max(0,p.intensity??100)/100)):0;}
+// Bridge the independent fog effect to the existing fog compositor. The
+// adapter never enters the list of direct illumination sources.
+function fogEffectRow(clip,settings,position){
+ if(clip?.kind!=="particle"||settings?.type!=="fog"||clip.props?.visible===false||position<clip.start||position>=clip.start+clip.length)return null;
+ const elapsed=position-clip.start,remaining=clip.length-elapsed;
+ const fade=clamp(Math.min(1,clip.fadeIn?elapsed/clip.fadeIn:1,clip.fadeOut?remaining/clip.fadeOut:1),0,1);
+ const intensity=Math.max(0,settings.fogDensity)*fade;
+ return intensity>0?{id:clip.id,layer:clip.layer,time:settings.fogVolume===1&&(settings.fogWindX||settings.fogWindY||settings.fogWindZ)?elapsed+(clip.offset||0):0,item:{lightType:"fog",props:{enabled:true,intensity,color:settings.color}},...(settings.fogVolume===1?{volume:{...settings}}:{})}:null;
+}
 function fogDensity(rows){return 1-rows.reduce((remain,row)=>row.item.lightType==="fog"&&row.item.props.enabled?remain*Math.exp(-Math.max(0,row.item.props.intensity)/450):remain,1);}
+// Volume mode is opt-in. Combine active media using optical-depth weights.
+function volumetricFog(rows){
+ let weight=0,anisotropy=0,multipleScattering=0,worldWeight=0,inverseReference=0;
+ for(const {item} of rows){
+  const p=item.props;
+  if(item.lightType!=="fog"||!p.enabled||p.fogMode!=="volume"||!(p.intensity>0))continue;
+  const w=Math.min(1e6,p.intensity)/450;
+  weight+=w;anisotropy+=w*Math.max(-.8,Math.min(.8,p.fogAnisotropy??.35));
+   if(Number.isFinite(p.fogVolumeReference)&&p.fogVolumeReference>0){worldWeight+=w;inverseReference+=w/clamp(p.fogVolumeReference,100,100000);}
+  multipleScattering+=w*clamp(Number.isFinite(p.fogMultipleScattering)?p.fogMultipleScattering/100:0,0,1);
+ }
+ return weight>0?{density:1-Math.exp(-weight),anisotropy:anisotropy/weight,multipleScattering:multipleScattering/weight,...(worldWeight>0?{worldFraction:worldWeight/weight,worldInverseReference:inverseReference/weight}:{})}:null;
+}
+// Convert the opt-in world component to the existing beam-normalized metric.
+ // The normalized segment ds times the beam range equals project-space length.
+ // Mixed legacy/world fog retains the legacy fraction; cap extreme optical depth.
+ function volumeMediumForRange(medium,range){
+  if(!medium||!(medium.worldFraction>0)||!Number.isFinite(range)||range<=0)return medium;
+  const scale=1-medium.worldFraction+range*medium.worldInverseReference;
+  return {...medium,density:clamp(medium.density*scale,0,32)};
+ }
+ // Exponential-squared distance haze; reference distance in project units.
+function depthFog(rows){
+ let extinction=0,color=[0,0,0];
+ for(const {item} of rows){
+  const p=item.props;
+  if(item.lightType!=="fog"||!p.enabled||p.fogMode!=="volume"||!(p.intensity>0))continue;
+  const distance=Math.max(100,Math.min(100000,p.fogDistance??3000));
+  // Scale the optical thickness, not the fog color or the beam density.
+  const surface=clamp(Number.isFinite(p.fogSurfaceStrength)?p.fogSurfaceStrength/100:1,0,1);
+  const w=Math.min(1e6,p.intensity)/450/(distance*distance)*surface;
+  const rgbValue=rgb(p.color);
+  extinction+=w;color=color.map((v,i)=>v+rgbValue[i]*w);
+ }
+ return extinction>0?{density:Math.sqrt(extinction),color:"#"+color.map(v=>Math.min(255,Math.round(v/extinction+1e-10)).toString(16).padStart(2,"0")).join("")}:null;
+}
 function fogAppearance(rows){
  let alpha=0,color=[0,0,0];
  for(const {item} of rows){if(item.lightType!=="fog"||!item.props.enabled)continue;const a=1-Math.exp(-Math.max(0,item.props.intensity)/450),next=alpha+(1-alpha)*a,c=rgb(item.props.color);
   if(next>0)color=color.map((v,i)=>(v*alpha*(1-a)+c[i]*a)/next);alpha=next;}
  return {color:color.map(Math.round),alpha};
 }
+// Volume light haze and bounded fog must not also get a flat veil.
+function legacyFogAppearance(rows){return fogAppearance(rows.filter(row=>!row.volume&&row.item.props.fogMode!=="volume"));}
 function rgb(hex){return [1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));}
 function rgba(c,a){return "rgba("+c.join(",")+","+clamp(a,0,1)+")";}
 function hsv(h){const f=n=>{const k=(n+h/60)%6;return Math.round(255*(1-Math.max(0,Math.min(k,4-k,1))));};return [f(5),f(3),f(1)];}
@@ -105,6 +155,147 @@ function direction3(p){
  const x=Math.sin(c)*Math.sin(b),y=Math.cos(b);
  return [x*Math.cos(a)-y*Math.sin(a),x*Math.sin(a)+y*Math.cos(a),Math.cos(c)*Math.sin(b)];
 }
+// The celestial source lies opposite the direction of incoming light.
+// Transform a direction (not a world point), canceling camera translation.
+// For orthographic scenes use a virtual sky FOV; the disk is at infinity.
+function celestialProjection(p,rig,width,height,viewPoint){
+ if(!p?.enabled||!(p.intensity>0)||p.celestialVisible===false||!["sun","moon"].includes(p.directionalMode)||!(p.celestialOpacity>0)||![width,height].every(n=>Number.isFinite(n)&&n>0))return null;
+ const d=direction3(p),origin={x:rig.x,y:-rig.y,z:rig.z},a=viewPoint(origin,rig),b=viewPoint({x:origin.x-d[0],y:origin.y-d[1],z:origin.z-d[2]},rig);
+ const dx=b.x-a.x,dy=b.y-a.y,dz=b.distance-a.distance;
+ if(!(dz>.001))return null;
+ const f=height/(2*Math.tan(rig.fov*radians/2))*rig.zoom/100;
+ const r=f*Math.tan(clamp(p.celestialSize,.1,30)*radians/2),x=width/2+f*dx/dz,y=height/2+f*dy/dz;
+ if(![x,y,r].every(Number.isFinite)||!(r>0)||x+r*4<0||x-r*4>width||y+r*4<0||y-r*4>height)return null;
+ return {x,y,r};
+}
+const moonTextures=new Map();
+function moonLight(x,y,phase){
+ const z=Math.sqrt(Math.max(0,1-x*x-y*y)),angle=2*Math.PI*clamp(phase,0,100)/100;
+ return Math.max(0,x*Math.sin(angle)-z*Math.cos(angle));
+}
+function moonTexture(doc,phase){
+ const key=Math.round(phase*2)/2;
+ if(moonTextures.has(key))return moonTextures.get(key);
+ const c=doc.createElement("canvas");c.width=c.height=160;
+ const ctx=c.getContext("2d");if(!ctx)return null;
+ const img=ctx.createImageData(160,160);
+ const craters=[[-.39,-.31,.25,.24],[.30,.20,.30,.21],[.34,-.48,.13,.18],[-.15,.46,.16,.21],[-.66,.12,.12,.16],[.06,-.16,.10,.14]];
+ for(let iy=0;iy<160;iy++)for(let ix=0;ix<160;ix++){
+  const x=(ix+.5)/80-1,y=(iy+.5)/80-1,r=Math.hypot(x,y);
+  if(r>1)continue;
+  const z=Math.sqrt(Math.max(0,1-r*r)),light=moonLight(x,y,key);
+  let albedo=.88+.045*Math.sin(x*71+y*29)*Math.sin(y*53-x*17)+.05*Math.sin(x*13+y*19);
+  for(const [cx,cy,cr,depth] of craters){
+   const q=Math.hypot(x-cx,y-cy)/cr;
+   albedo-=depth*Math.exp(-3*q*q);
+   albedo+=.07*Math.exp(-90*(q-1)*(q-1));
+  }
+  const value=clamp(albedo*(.025+.975*Math.pow(light,.45))*(.80+.20*z),0,1);
+  const i=(iy*160+ix)*4;
+  img.data[i]=Math.round(235*value);img.data[i+1]=Math.round(242*value);img.data[i+2]=Math.round(255*value);
+  img.data[i+3]=Math.round(255*clamp((1-r)*80,0,1));
+ }
+ ctx.putImageData(img,0,0);
+ if(moonTextures.size>=8)moonTextures.delete(moonTextures.keys().next().value);
+ moonTextures.set(key,c);return c;
+}
+// Seeded full-sphere catalog. Stable prefixes permit density animation without
+// changing existing star positions. No per-frame random calls or external assets.
+const starCatalog=[];
+function starHash(i,salt){
+ let n=(Math.imul(i+1,0x9e3779b1)^Math.imul(salt+1,0x85ebca6b))|0;
+ n=Math.imul(n^(n>>>16),0x7feb352d);
+ n=Math.imul(n^(n>>>15),0x846ca68b);
+ return ((n^(n>>>16))>>>0)/4294967296;
+}
+function skyStars(density){
+ const count=Math.round(clamp(density,0,600)*16);
+ while(starCatalog.length<count){
+  const i=starCatalog.length,y=2*starHash(i,0)-1,az=2*Math.PI*starHash(i,1),r=Math.sqrt(Math.max(0,1-y*y));
+  starCatalog.push(Object.freeze({x:r*Math.cos(az),y,z:r*Math.sin(az),brightness:.15+.85*Math.pow(starHash(i,2),3),color:starHash(i,3),phase:2*Math.PI*starHash(i,4),rate:1.5+3*starHash(i,5)}));
+ }
+ return starCatalog.slice(0,count);
+}
+function hasSkyVisual(row){
+ const {lightType,props:p}=row.item;
+ return !!p.enabled&&p.intensity>0&&((lightType==="ambient"&&p.ambientMode==="stars"&&p.starVisible&&p.starDensity>0&&p.starOpacity>0)||(lightType==="directional"&&["sun","moon"].includes(p.directionalMode)&&p.celestialVisible&&p.celestialOpacity>0));
+}
+function skyBasis(rig,viewPoint){
+ const pose={...rig,x:0,y:0,z:0};
+ return [[1,0,0],[0,1,0],[0,0,1]].map(([x,y,z])=>viewPoint({x,y,z},pose));
+}
+function starProjection(s,basis,rotation,f,width,height){
+ const c=Math.cos(rotation),sn=Math.sin(rotation),x=s.x*c+s.z*sn,y=s.y,z=s.z*c-s.x*sn;
+ const [a,b,d]=basis;
+ const vx=x*a.x+y*b.x+z*d.x,vy=x*a.y+y*b.y+z*d.y,vz=x*a.distance+y*b.distance+z*d.distance;
+ if(vz<=.001)return null;
+ const sx=width/2+f*vx/vz,sy=height/2+f*vy/vz;
+ if(sx< -8||sx>width+8||sy< -8||sy>height+8)return null;
+ return {x:sx,y:sy};
+}
+function starAlpha(s,p,time){
+ const horizon=1-clamp(Math.abs(s.y)*4,0,1);
+ const twinkle=1+clamp(p.starTwinkle/100,0,1)*(.22+.28*horizon)*Math.sin((Number.isFinite(time)?time:0)*s.rate+s.phase);
+ const fade=1-clamp(p.horizonFade/100,0,1)*horizon;
+ return clamp(p.starOpacity/100*s.brightness*twinkle*fade,0,1);
+}
+function paintStars(ctx,row,rig,width,height,scale,viewPoint){
+ const p=row.item.props,basis=skyBasis(rig,viewPoint),f=height/(2*Math.tan(rig.fov*radians/2))*rig.zoom/100,rotation=p.starRotation*radians;
+ const palette=p.starColorMode==="white"?["#ffffff"]:p.starColorMode==="mixed"?["#fff6df","#ffd5b2","#ffffff","#c3d8ff","#b8c7ff"]:["#ffffff","#eef5ff","#d4e5ff","#b6ceff"];
+ let painted=false;
+ ctx.save();ctx.globalCompositeOperation="source-over";
+ for(const s of skyStars(p.starDensity)){
+  const q=starProjection(s,basis,rotation,f,width,height);if(!q)continue;
+  const alpha=starAlpha(s,p,row.time);if(alpha<=0)continue;
+  const x=q.x*scale,y=q.y*scale,r=Math.max(.55,p.starSize*height/1080*scale*(.35+.85*s.brightness));
+  ctx.fillStyle=palette[Math.min(palette.length-1,Math.floor(s.color*palette.length))];ctx.globalAlpha=alpha;
+  ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();
+  if(s.brightness>.87&&r>.8){
+   ctx.globalAlpha=alpha*.28;ctx.fillRect(x-r*2.5,y-.4,r*5,.8);ctx.fillRect(x-.4,y-r*2.5,.8,r*5);
+  }
+  painted=true;
+ }
+ ctx.restore();return painted;
+}
+function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint){
+ const scale=Math.min(1,1280/Math.max(width,height)),w=Math.max(1,Math.round(width*scale)),h=Math.max(1,Math.round(height*scale));
+ if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+ const ctx=canvas.getContext("2d");if(!ctx)return false;
+ ctx.clearRect(0,0,w,h);let painted=false;
+ // Stars are behind all disks regardless of timeline order; bounded mobile cost.
+ for(const row of rows.filter(r=>r.item.lightType==="ambient"&&hasSkyVisual(r)).slice(0,2)){
+  if(paintStars(ctx,row,cameraFor(row),width,height,scale,viewPoint))painted=true;
+ }
+ // At most four visible disks, independent of the two-light volume budget.
+ for(const row of rows.filter(r=>r.item.lightType==="directional"&&r.item.props.directionalMode!=="normal").slice(0,4)){
+  const p=row.item.props,q=celestialProjection(p,cameraFor(row),width,height,viewPoint);if(!q)continue;
+  const x=q.x*scale,y=q.y*scale,r=q.r*scale,moon=p.directionalMode==="moon",opacity=clamp(p.celestialOpacity/100,0,1)*Math.min(1,p.intensity/100);
+  ctx.save();ctx.globalAlpha=opacity;ctx.globalCompositeOperation="source-over";
+  const halo=clamp(p.celestialHalo/100,0,1),phaseLight=moon?(1-Math.cos(p.moonPhase/100*2*Math.PI))/2:1;
+  if(halo>0&&phaseLight>0){
+   const g=ctx.createRadialGradient(x,y,r*.65,x,y,r*4);
+   const tint=moon?"175,205,255":"255,181,70";
+   g.addColorStop(0,"rgba("+tint+","+halo*phaseLight*.5+")");g.addColorStop(.25,"rgba("+tint+","+halo*phaseLight*.15+")");g.addColorStop(1,"rgba("+tint+",0)");
+   ctx.fillStyle=g;ctx.fillRect(x-4*r,y-4*r,8*r,8*r);
+  }
+  if(moon){
+   const texture=moonTexture(canvas.ownerDocument,p.moonPhase);
+   if(texture){ctx.translate(x,y);ctx.rotate(p.moonPhaseRotation*radians);ctx.drawImage(texture,-r,-r,2*r,2*r);}
+  }else{
+   const g=ctx.createRadialGradient(x,y,0,x,y,r);
+   g.addColorStop(0,"#fffef4");g.addColorStop(.7,"#fff4c9");g.addColorStop(.94,"#ffd179");g.addColorStop(1,"#ffad45");
+   ctx.fillStyle=g;ctx.beginPath();ctx.arc(x,y,r,0,2*Math.PI);ctx.fill();
+  }
+  ctx.restore();painted=true;
+ }
+ return painted;
+}
+// Bounded, project-centered region for parallel-light scattering.
+function directionalVolume(p,width,height){
+ if(!p?.enabled||!(p.intensity>0)||!Number.isFinite(width)||!Number.isFinite(height)||width<=0||height<=0)return null;
+ const half=Math.max(500,Math.min(10000,Math.hypot(width,height))),d=direction3(p);
+ return {range:2*half,direction:[d[0],-d[1],d[2]],half};
+}
 function affects(item,id){
  const p=item.props;return p.targetMode==="items"||p.targetMode==="selected"&&String(p.targetIds||"").split(",").includes(String(id));
 }
@@ -150,13 +341,42 @@ function affectsRow(row,id,targetLayer){
  if(targetLayer!==undefined&&!appliesToLayer(row.layer,targetLayer))return false;
  return row.item.props.targetMode==="scene"?targetLayer!==undefined:affects(row.item,id);
 }
-function objectLight(rows,id,point,targetLayer){
- let out=[0,0,0];for(const row of rows){
-  if(!affectsRow(row,id,targetLayer))continue;
-  // Preserve true XYZ distance and cone evaluation for scene lights.
+// Scope once per receiver, not once for each surface sample.
+function receiverRows(rows,id,targetLayer){
+ return rows.filter(row=>affectsRow(row,id,targetLayer));
+}
+function accumulateLight(selected,point){
+ let out=[0,0,0];
+ for(const row of selected){
   const v=atPoint(row,point);
   out=out.map((a,i)=>1-(1-a)*(1-v[i]));
- }return out;
+ }
+ return out;
+}
+function objectLight(rows,id,point,targetLayer){
+ return accumulateLight(receiverRows(rows,id,targetLayer),point);
+}
+function planeExposure(rows,id,layer){
+ const selected=receiverRows(rows,id,layer);
+ return selected.map(row=>{
+  const {item:{props:p,lightType}}=row;
+  let direction=[0,0,0],shape=[0,0,0],mirrorColorMode=0;
+  if(lightType==="spot"||lightType==="directional"){
+   const [x,y,z]=direction3(p);
+   direction=[x,-y,z];
+   shape=lightType==="spot"?[1,p.angle*Math.PI/360,p.softness/100]:[2,0,0];
+  }else if(lightType==="area"){
+   const angle=axis(p)-Math.PI/2;
+   direction=[Math.cos(angle),-Math.sin(angle),0];
+   shape=[3,p.width/2,p.height/2];
+  }else if(lightType==="mirrorBall"){
+   const angle=-mirrorPhase(p,row.time);
+   direction=[Math.cos(angle),Math.sin(angle),(row.time*p.colorSpeed*60)%360];
+   shape=[4,p.dotSize,p.dotCount];mirrorColorMode=p.colorMode==="rainbow"?2:p.colorMode==="multi"?1:0;
+  }
+  return {x:p.x??0,y:-(p.y??0),z:p.z??0,range:effectiveRange(p),color:p.color,
+   gain:strength(p.intensity),falloff:Math.max(.1,p.falloff??1),direction,shape,mirrorColorMode,shadow:shadowSpec(row)};
+ });
 }
 // Model lights use the same XYZ coverage as planar items.
  // Direction is converted from the existing light Y-down convention to world Y-up.
@@ -166,13 +386,20 @@ function shadowSpec(row){
  return {id:row.id,type,strength:p.shadowStrength/100,softness:p.shadowSoftness,range:effectiveRange(p)};
 }
 function modelLights(rows,id,point,targetLayer){
- const out=[];
+ const out=[],indirect=[];
  for(const row of rows){
   if(!affectsRow(row,id,targetLayer))continue;
   const p=row.item.props,type=row.item.lightType;
   const rgb=atPoint(row,point),gain=Math.max(...rgb);
-  if(gain<=1e-6)continue;if(out.length>=16)break;
-  const color=rgb.map(n=>n/gain);
+  const positional=type==="point"||type==="spot";
+  const giActive=p.enabled&&p.intensity>0&&p.giStrength>0&&(positional||type==="directional");
+  const giOnly=gain<=1e-6||out.length>=16;
+  // Preserve legacy direct selection; keep scoped GI sources outside the model center footprint.
+  if(giOnly&&(!positional||!giActive||row.id==null||indirect.length>=16))continue;
+  const sourceColor=giOnly?[1,3,5].map(i=>parseInt(p.color.slice(i,i+2),16)):null;
+  const peak=giOnly?Math.max(...sourceColor):gain;
+  if(peak<=0)continue;
+  const color=(giOnly?sourceColor:rgb).map(n=>n/peak);
   let direction=null;
   if(type==="directional"){
    const d=direction3(p);direction=[-d[0],d[1],-d[2]];
@@ -182,12 +409,12 @@ function modelLights(rows,id,point,targetLayer){
   }
   // Ambient and mirror-ball samples, or a coincident source, are uniform fill.
   const d=direction3(p);
-  out.push({color,gain,direction,type,position:[p.x??0,(-(p.y??0)||0),p.z??0],
+  (giOnly?indirect:out).push({color,gain:giOnly?0:gain,direction,type,position:[p.x??0,(-(p.y??0)||0),p.z??0],
    range:effectiveRange(p),decay:p.falloff??2,sourceGain:strength(p.intensity),
    cone:type==="spot"?p.angle*radians/2:0,penumbra:type==="spot"?p.softness/100:0,
-   aim:type==="spot"?[d[0],-d[1],d[2]]:null,...(shadowSpec(row)?{shadow:shadowSpec(row)}:{})});
+   aim:type==="spot"?[d[0],-d[1],d[2]]:null,...(giActive?{giId:row.id,giStrength:clamp(p.giStrength/100,0,1)}:{}),...(giOnly?{giOnly:true}:shadowSpec(row)?{shadow:shadowSpec(row)}:{})});
  }
- return out;
+ return out.concat(indirect);
 }
 // Pick a single dominant shadow-casting light for a bounded silhouette approximation.
 function shadowFor(rows,id,point,targetLayer){
@@ -217,21 +444,19 @@ function surfacePoint(p,u,v){
  const y1=y*Math.cos(rx),z1=y*Math.sin(rx),x2=x*Math.cos(ry)+z1*Math.sin(ry),z2=-x*Math.sin(ry)+z1*Math.cos(ry);
  return {x:p.x+x2*Math.cos(rz)-y1*Math.sin(rz),y:p.y+x2*Math.sin(rz)+y1*Math.cos(rz),z:p.z+z2};
 }
+function prepareExposure(rows,id,layer,disableStudio){
+ const selected=receiverRows(rows,id,layer);
+ // Preserve the existing fallback when the caller has not specified studio suppression.
+ const dark=disableStudio??selected.some(row=>["spot","mirrorBall"].includes(row.item.lightType)&&row.item.props.enabled&&row.item.props.intensity>0);
+ return point=>accumulateLight(selected,point).map(v=>dark?2*v:1+v);
+}
 function spatialExposure(rows,id,point,layer,disableStudio){
- let out=[0,0,0],spotlight=false;
- for(const row of rows){
-  if(!affectsRow(row,id,layer))continue;
-  const p=row.item.props;
-  if(["spot","mirrorBall"].includes(row.item.lightType)&&p.enabled&&p.intensity>0)spotlight=true;
-  const v=atPoint(row,point);out=out.map((a,i)=>1-(1-a)*(1-v[i]));
- }
- // Match WebGL: explicit layer-scoped neutral suppression applies to every light type.
- return out.map(v=>(disableStudio??spotlight)?2*v:1+v);
+ return prepareExposure(rows,id,layer,disableStudio)(point);
 }
 function exposureMap(rows,id,pose,layer,w,h,disableStudio){
- const data=new Uint8ClampedArray(w*h*4);
+ const data=new Uint8ClampedArray(w*h*4),sample=prepareExposure(rows,id,layer,disableStudio);
  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-  const gains=spatialExposure(rows,id,surfacePoint(pose,(x+.5)/w,(y+.5)/h),layer,disableStudio),i=(y*w+x)*4;
+  const gains=sample(surfacePoint(pose,(x+.5)/w,(y+.5)/h)),i=(y*w+x)*4;
   for(let k=0;k<3;k++)data[i+k]=Math.round(gains[k]*127.5);
   data[i+3]=255;
  }
@@ -251,6 +476,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({effectiveRange,fogDensity,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,axis,direction3,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,atPoint,objectLight,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({effectiveRange,fogEffectRow,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;

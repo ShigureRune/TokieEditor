@@ -144,7 +144,7 @@ class LightBrowserTests(unittest.TestCase):
                     const row=[];for(let x=60;x<101;x++){const i=(45*160+x)*4;row.push(Math.max(pixels[i],pixels[i+1],pixels[i+2]));}
                     const active=row.filter(v=>v>3),mean=active.reduce((a,b)=>a+b,0)/Math.max(1,active.length),variance=active.reduce((a,b)=>a+(b-mean)**2,0)/Math.max(1,active.length);
                     const values=Array.from(pixels).filter((_,i)=>i%4===0&&pixels[i]>2);
-                    const result={active:active.length,variance,mean,pixelCount:values.length,shader:beam.mesh.material.fragmentShader.includes('float shafts')};
+                    const result={active:active.length,variance,mean,pixelCount:values.length,shader:beam.mesh.children.some(child=>child.visible&&child.material?.fragmentShader?.includes('float shafts'))};
                     source.dispose();renderer.dispose();renderer.forceContextLoss();return result;
                 }""")
                 self.assertGreater(result["pixelCount"],50,result)

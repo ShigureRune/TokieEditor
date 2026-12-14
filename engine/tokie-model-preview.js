@@ -131,13 +131,14 @@ function timelinePose(p,width,height,rig={projection:"orthographic",x:0,y:0,z:20
 }
 // Conservative batching: a DOM layer between models, a different camera or
 // lighting, or compositing opacity must never be swallowed by a shared pass.
+function hasGI(row){return !!row.giModel&&row.lights?.some(l=>["directional","point","spot"].includes(l.type)&&l.giStrength>0&&l.giId!=null);}
 function sharedModelPasses(rows){
  const result=[];
  for(const row of [...rows].sort((a,b)=>a.order-b.order)){
-  const eligible=row.opaque===true&&row.opacity===1&&!row.pbr&&row.shadowId==null;
+  const eligible=row.opaque===true&&row.opacity===1&&!row.pbr&&row.shadowId==null&&!hasGI(row);
   const signature=eligible?JSON.stringify([row.camera,row.lights||[],!!row.hasTimelineLights,!!row.disableStudio]):null;
   const last=result.at(-1),previous=last?.rows.at(-1);
-  const refractiveBackground=row.shadowId==null&&!!row.transmissive&&row.opacity===1&&!row.pbr&&!!last?.rows.length&&previous.order+1===row.order&&last.rows.every(bg=>bg.shadowId==null&&bg.opaque===true&&bg.opacity===1&&!bg.pbr&&JSON.stringify(bg.camera)===JSON.stringify(row.camera)&&!!bg.disableStudio===!!row.disableStudio);
+  const refractiveBackground=row.shadowId==null&&!!row.transmissive&&row.opacity===1&&!row.pbr&&!!last?.rows.length&&previous.order+1===row.order&&last.rows.every(bg=>!hasGI(bg)&&bg.shadowId==null&&bg.opaque===true&&bg.opacity===1&&!bg.pbr&&JSON.stringify(bg.camera)===JSON.stringify(row.camera)&&!!bg.disableStudio===!!row.disableStudio);
   if(signature!==null&&last?.signature===signature&&previous.order+1===row.order)last.rows.push(row);
   else if(refractiveBackground){last.rows.push(row);last.signature=null;}
   else result.push({signature,rows:[row]});
@@ -842,6 +843,38 @@ function updateMeshShatter(n,row){
  return pose.active?cache.effect.update(p,t):1;
 }
 
+// Exact-state history: do not reuse pixels across a changed pass signature.
+const VOLUME_HISTORY_LIMIT=4;
+function volumeCameraIndependentKey(row){
+ const key=JSON.parse(row.key),v=key[0],{position,rotation,z,...projection}=v.camera;
+ key[0]={...v,camera:projection};
+ return [row.id,row.node.serial,key];
+}
+function volumeHistoryPlan(mode,match,count){
+ const active=mode==="progressive"||mode==="fixed";
+ const previous=active&&match&&Number.isInteger(count)&&count>=0&&count<=VOLUME_HISTORY_LIMIT?count:0;
+ const end=active?(mode==="fixed"?VOLUME_HISTORY_LIMIT:Math.min(VOLUME_HISTORY_LIMIT,previous+1)):1;
+ return {previous,end,more:active&&end<VOLUME_HISTORY_LIMIT};
+}
+function volumeHistoryWeights(count){return count===0?[0,1]:[count/(count+1),1/(count+1)];}
+// Average premultiplied color and alpha using a distinct scratch surface.
+function accumulateVolumeFrame(canvas,scratch,source,count){
+ const w=source.width,h=source.height;
+ if(!count){canvas.width=w;canvas.height=h;}
+ else if(canvas.width!==w||canvas.height!==h)throw Error("体積光履歴の解像度が変化しました。");
+ const ctx=canvas.getContext("2d");if(!ctx)throw Error("体積光履歴を初期化できません。");
+ if(!count){ctx.drawImage(source,0,0);return;}
+ scratch.width=w;scratch.height=h;
+ const temp=scratch.getContext("2d");if(!temp)throw Error("体積光履歴の作業面を初期化できません。");
+ temp.drawImage(canvas,0,0);
+ const [oldWeight,newWeight]=volumeHistoryWeights(count);
+ ctx.save();
+ try{
+  ctx.clearRect(0,0,w,h);ctx.globalCompositeOperation="lighter";
+  ctx.globalAlpha=oldWeight;ctx.drawImage(scratch,0,0);
+  ctx.globalAlpha=newWeight;ctx.drawImage(source,0,0);
+ }finally{ctx.restore();}
+}
 function timelineRenderer({host,onChange,onError}){
  const nodes=new Map(),loading=new Set();
  // Keep a small, bounded set of recently hidden 3D captions. Geometry and
@@ -849,6 +882,8 @@ function timelineRenderer({host,onChange,onError}){
  const MAX_INACTIVE_CAPTIONS=3,MAX_INACTIVE_VERTICES=120000;
  const planeStyle="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";
  let renderer=null,scene=null,directKey=null,pending=0,revision=0,serial=0,frameSerial=0,pickRows=[],pickPasses=[],pickWidth=0,pickHeight=0;
+ let volumeScratch=null,refineRequest=null,refining=false,refineBudget=0;
+ function cancelVolumeRefine(){if(refineRequest!==null){cancelAnimationFrame(refineRequest);refineRequest=null;}refineBudget=0;}
  function remove(id,node){clearMeshShatter(node);nodes.delete(id);if(node.extraLights)root.TokieRendererLighting.clearLights(node.extraLights);node.pbrMaterial?.dispose();node.loaded?.dispose();node.canvas.width=node.canvas.height=1;node.canvas.remove();}
  function pruneInactive(keep){
   const inactive=[...nodes.values()].filter(n=>n.inactive&&!keep.has(n.id)).sort((a,b)=>a.inactiveAt-b.inactiveAt);
@@ -858,12 +893,14 @@ function timelineRenderer({host,onChange,onError}){
   }
  }
  function clear(){
+  cancelVolumeRefine();if(volumeScratch){volumeScratch.width=volumeScratch.height=1;volumeScratch=null;}
   revision++;
   for(const [id,n] of nodes)remove(id,n);
   renderer?.dispose();renderer=null;scene=null;directKey=null;
   pickRows=[];pickPasses=[];pickWidth=pickHeight=0;
  }
  function invalidateSurface(){
+  cancelVolumeRefine();
   directKey=null;
   renderer.canvas.hidden=true;
   for(const n of nodes.values())n.key=null;
@@ -891,7 +928,10 @@ function timelineRenderer({host,onChange,onError}){
   loading.add(task);
   task.then(()=>loading.delete(task),()=>loading.delete(task));
  }
- function draw(rows,width,height,{motion=false}={}){
+ function draw(rows,width,height,{motion=false,temporal="off",timelineTime=null}={}){
+  if(temporal!=="progressive"||motion||!rows.length)cancelVolumeRefine();
+  else if(!refining)refineBudget=3;
+  let needsRefine=false;
   pickRows=[];pickPasses=[];
   const moving=motion&&rows.some(row=>row.kind==="caption3d");
   // timelinePose already caps WebGL at 1280px; scale that surface, not the
@@ -916,8 +956,8 @@ function timelineRenderer({host,onChange,onError}){
     const highlightTick=row.kind==="caption3d"&&row.pbr?.highlightStrength>0?Math.floor((row.captionTime||0)*highlightFPS)*30/highlightFPS:-1;
     if(row.kind==="caption3d"&&n.highlightTick!==highlightTick){n.loaded.updateTime(highlightTick<0?row.captionTime||0:highlightTick/30+1e-7,row.pbr);n.highlightTick=highlightTick;}
     const v=timelinePose(row.pose,width,height,row.rig),lights=row.lights||[];
-    const shadow=root.TokieRendererLighting.strongestShadow(row.pbr?(row.pbr.receiveLight?row.exposure||[]:[]):lights);
-    const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadow,width,height]),key=JSON.stringify([v,lights,!!row.hasTimelineLights,!!row.disableStudio,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope,highlightTick,row.shatter,row.shatter?row.shatterTime:0]);
+    const shadows=root.TokieRendererLighting.selectShadows(row.pbr?(row.pbr.receiveLight?row.exposure||[]:[]):lights,rows),shadowIds=shadows.map(s=>s.id);
+    const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadows,width,height]),key=JSON.stringify([v,lights,shadowIds,row.distanceFog,!!row.hasTimelineLights,!!row.disableStudio,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope,highlightTick,row.shatter,row.shatter?row.shatterTime:0,row.geometryKey,row.opacity]);
     if(!renderer){
      scene=root.TokieRendererScene.create(n.loaded.T);
      renderer=root.TokieRendererCore.create(n.loaded.T,invalidateSurface);
@@ -945,7 +985,7 @@ function timelineRenderer({host,onChange,onError}){
      n.loaded.core.material.opacity=Math.min(1,sourceOpacity*2.2);
      n.loaded.flare.material.color.set(e.color);
      n.loaded.flare.material.opacity=Math.min(1,sourceOpacity*1.25)*flareStrength;
-     n.loaded.beam.update(beam.range||0,beam.angle||1,e.color,beam.opacity||0);
+     n.loaded.beam.update(beam.range||0,beam.angle||1,e.color,beam.opacity||0,beam.volume);
     }
     if(n.imagePlane){const [w,h]=n.loaded.projectSized?n.loaded.imageSize:imagePlaneSize(...n.loaded.imageSize,width,height);n.imagePlane.scale.set(w,h,1);}
     if(n.imagePlane&&n.loaded.setExposure){
@@ -983,30 +1023,31 @@ function timelineRenderer({host,onChange,onError}){
     if(n.lightKey!==lightKey){
      root.TokieRendererLighting.clearLights(n.extraLights);
      const T=n.loaded.T;
-     if(row.pbr)root.TokieRendererLighting.addPlanePBRLights(T,n.extraLights,row.pbr.receiveLight?row.exposure||[]:[],shadow,Math.max(width,height),captionLighting);
+     if(row.pbr)root.TokieRendererLighting.addPlanePBRLights(T,n.extraLights,row.pbr.receiveLight?row.exposure||[]:[],shadows,Math.max(width,height),captionLighting);
      else for(const entry of lights){
+      if(entry.giOnly)continue;
       const color=new T.Color().setRGB(...entry.color);
       // GLB models are fitted to 256 editor units; compensate point/spot intensity for inverse-square falloff.
       const positional=entry.type==="point"||entry.type==="spot";
       const intensity=2.5*(entry.sourceGain??entry.gain)*(positional?256*256:1);
       if(entry.type==="point"&&entry.range>0){
        const light=new T.PointLight(color,intensity,entry.range,entry.decay);
-       light.position.set(...entry.position);if(shadow&&entry.shadow?.id===shadow.id)root.TokieRendererLighting.configureShadow(light,shadow,Math.max(width,height));n.extraLights.add(light);
+       light.position.set(...entry.position);const spec=root.TokieRendererLighting.selectedShadowFor(shadows,entry.shadow?.id);if(spec)root.TokieRendererLighting.configureShadow(light,spec,Math.max(width,height));n.extraLights.add(light);
       }else if(entry.type==="spot"&&entry.range>0){
        const light=new T.SpotLight(color,intensity,entry.range,entry.cone,entry.penumbra,entry.decay);
        light.position.set(...entry.position);light.target.position.set(...entry.position.map((p,i)=>p+entry.aim[i]));
-       if(shadow&&entry.shadow?.id===shadow.id)root.TokieRendererLighting.configureShadow(light,shadow,Math.max(width,height));n.extraLights.add(light,light.target);
+       const spec=root.TokieRendererLighting.selectedShadowFor(shadows,entry.shadow?.id);if(spec)root.TokieRendererLighting.configureShadow(light,spec,Math.max(width,height));n.extraLights.add(light,light.target);
       }else if(entry.type==="directional"){
        const light=new T.DirectionalLight(color,intensity);
        light.position.set(...v.position.map((p,i)=>p+entry.direction[i]*1000));
-       light.target.position.set(...v.position);if(shadow&&entry.shadow?.id===shadow.id)root.TokieRendererLighting.configureShadow(light,shadow,Math.max(width,height));n.extraLights.add(light,light.target);
+       light.target.position.set(...v.position);const spec=root.TokieRendererLighting.selectedShadowFor(shadows,entry.shadow?.id);if(spec)root.TokieRendererLighting.configureShadow(light,spec,Math.max(width,height));n.extraLights.add(light,light.target);
       }else n.extraLights.add(new T.AmbientLight(color,entry.gain));
      }
      n.lightKey=lightKey;
     }
     const shatterOpacity=updateMeshShatter(n,row);n.canvas.style.opacity=String(row.opacity*shatterOpacity);
     if(row.shatter&&n.shatterCache&&!n.shatterCache.effect&&!n.shatterCache.warned){n.shatterCache.warned=true;onError(n.id,Error("このメッシュは立体破砕の試験版では未対応です。元の形状を表示します。"));}
-    ready.push({id:row.id,kind:row.kind,order:row.order,opacity:row.opacity*shatterOpacity,opaque:n.opaque&&!row.pbr&&!row.glint&&!row.shatter&&!row.motionTrail,transmissive:n.transmissive&&!row.glint&&!row.shatter&&!row.motionTrail,glint:row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,shadowId:shadow?.id,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
+    ready.push({id:row.id,kind:row.kind,giModel:(!row.kind||row.kind==="model")&&!row.shatter&&!row.motionTrail&&!row.glint&&n.opaque&&!n.transmissive,order:row.order,opacity:row.opacity*shatterOpacity,opaque:n.opaque&&!row.pbr&&!row.glint&&!row.shatter&&!row.motionTrail,transmissive:n.transmissive&&!row.glint&&!row.shatter&&!row.motionTrail,glint:row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,volumeBeam:!!row.emitter?.beam?.volume,distanceFog:row.distanceFog,shadowId:shadowIds[0],shadowIds,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
    }catch(e){n.error=true;n.canvas.width=n.canvas.height=1;onError(n.id,e);}
   }
   if(!renderer){pickRows=[];pickPasses=[];return rendered;}
@@ -1028,13 +1069,41 @@ function timelineRenderer({host,onChange,onError}){
   }
   passes.push(...emitterPasses.values());
   const direct=passes.length===1;
+  const dynamicEnabled=direct&&motion&&temporal==="dynamic"&&Number.isFinite(timelineTime)&&ready.length===rows.length&&ready.every(r=>r.kind!=="video");
+  if(!dynamicEnabled)renderer.resetDynamicVolumeHistory?.();
   if(!direct)directKey=null;
   for(const pass of passes){
    const first=pass[0],n=first.node,canvas=n.canvas,v=first.v;
-   const signature=JSON.stringify([renderScale,pass.map(r=>[r.id,r.node.serial,r.key]),first.shadowId==null?null:ready.filter(r=>r.shadowCaster&&r.shadowScope.includes(first.shadowId)).map(r=>[r.id,r.node.serial,r.key])]);
+   const volume=pass.some(r=>r.volumeBeam);
+   const depthRows=volume?ready.filter(r=>!r.emitter&&r.opacity===1&&JSON.stringify(r.camera)===JSON.stringify(first.camera)):[];
+   const historyMode=volume&&!motion&&(temporal==="fixed"||temporal==="progressive"&&![...pass,...depthRows].some(r=>r.kind==="video"))?temporal:"off";
+   const historyActive=historyMode!=="off";
+   const giState=hasGI(first)?ready.filter(r=>r.giModel&&r.opacity===1&&JSON.stringify(r.camera)===JSON.stringify(first.camera)).map(r=>[r.id,r.node.serial,r.key]):null;
+   const signature=JSON.stringify([renderScale,pass.map(r=>[r.id,r.node.serial,r.key]),first.shadowId==null?null:ready.filter(r=>r.shadowCaster&&first.shadowIds.some(id=>r.shadowScope.includes(id))).map(r=>[r.id,r.node.serial,r.key]),volume?depthRows.map(r=>[r.id,r.node.serial,r.key]):null,giState,historyActive]);
+   // Strip only camera pose from the already comprehensive immutable state key.
+   const dynamic=dynamicEnabled&&volume&&depthRows.length?{key:JSON.stringify([renderScale,pass.map(volumeCameraIndependentKey),depthRows.map(volumeCameraIndependentKey)]),time:timelineTime,frame}:null;
+   if(!dynamic)renderer.resetDynamicVolumeHistory?.();
    try{
-    if(direct){
-     if(directKey!==signature&&!scene.render(renderer,pass,ready,renderScale))continue;
+    if(historyActive){
+     directKey=null;
+     const plan=volumeHistoryPlan(historyMode,n.key===signature,n.volumeHistoryCount);
+     if(plan.previous===0){n.key=null;n.volumeHistoryCount=0;}
+     let complete=true;
+     for(let phase=plan.previous;phase<plan.end;phase++){
+      const renderedPhase=phase===0?scene.render(renderer,pass,ready,renderScale,phase,4):scene.render(renderer,pass,ready,renderScale,phase);
+      if(!renderedPhase){complete=false;break;}
+      volumeScratch??=document.createElement("canvas");
+      accumulateVolumeFrame(canvas,volumeScratch,renderer.canvas,phase);
+      n.key=signature;n.volumeHistoryCount=phase+1;
+      if(phase===0&&renderer.volumeSampleCount?.()===4){n.volumeHistoryCount=4;break;}
+     }
+     if(!complete)continue;
+     canvas.hidden=false;
+     needsRefine||=plan.more&&n.volumeHistoryCount<4;
+    }else if(direct){
+     if(dynamic){
+      if(!scene.render(renderer,pass,ready,renderScale,frame%4,1,dynamic))continue;
+     }else if(directKey!==signature&&!scene.render(renderer,pass,ready,renderScale))continue;
      directKey=signature;
      renderer.canvas.style.zIndex=String(first.order);
      renderer.canvas.style.opacity=String(first.opacity);renderer.canvas.style.filter=first.glint||"";renderer.canvas.dataset.dofBlur=String(first.dofBlur||0);renderer.canvas.dataset.motionTrail=first.motionTrail?JSON.stringify(first.motionTrail):"";
@@ -1053,6 +1122,12 @@ function timelineRenderer({host,onChange,onError}){
    }catch(e){
     for(const r of pass){r.node.error=true;r.node.key=null;r.node.canvas.width=r.node.canvas.height=1;onError(r.id,e);}
    }
+  }
+  if(needsRefine&&refineBudget>0&&refineRequest===null&&temporal==="progressive"&&typeof requestAnimationFrame==="function"){
+   refineRequest=requestAnimationFrame(()=>{
+    refineRequest=null;if(refineBudget<=0)return;refineBudget--;refining=true;
+    try{onChange();}finally{refining=false;}
+   });
   }
   pickRows=ready.filter(row=>(row.kind==="model"||row.kind==="caption3d")&&row.opacity>0&&rendered.has(row.id));
   const pickIds=new Set(pickRows.map(row=>row.id));
@@ -1099,5 +1174,5 @@ function timelineRenderer({host,onChange,onError}){
  function captionBevelReport(id){const n=nodes.get(id);if(!n||n.inactive||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource,outlineIoU:data.outlineIoU,outlineAttempts:data.outlineAttempts?.length||0}))||null;}
  return {draw,clear,settle,captionBevelReport,pickWorldAt};
 }
-const api={validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);
