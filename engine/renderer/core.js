@@ -11,6 +11,11 @@
     const count=hdr&&requested===4&&phase===0?4:1;
     return Array.from({length:count},(_,i)=>({phase:count===1?phase:i,read:i===0?-1:(i-1)%2,write:i%2,weight:1/(i+1)}));
   }
+  // Only consecutive playback frames of the same camera-independent pass may share history.
+  function canReprojectVolume(previous,next){
+    return !!previous&&!!next&&previous.key===next.key&&previous.w===next.w&&previous.h===next.h&&
+      Number.isFinite(previous.time)&&Number.isFinite(next.time)&&next.time>previous.time&&next.time-previous.time<=.12&&next.frame===previous.frame+1;
+  }
   function create(THREE, onAvailabilityChange) {
     root.TokieRendererLighting?.installContactShadows(THREE);
     const renderer = new THREE.WebGLRenderer({
@@ -32,15 +37,17 @@
     let height = 0;
     let transmissionTarget=null,volumeDepthTarget=null,lowVolumeTarget=null,volumeComposite=null,volumeAverage=null;
     const volumeHistoryTargets=[null,null];let hdrFailed=false,lastVolumeSamples=1;
+    let dynamicHistory=null,dynamicDepth=null,dynamicResolve=null,dynamicDepthCopy=null;
     const volumeShadowTargets=[null,null],volumeTransmissionTargets=[null,null];
 
     function handleLoss(event) {
+      dynamicHistory=null;
       event.preventDefault();
       onAvailabilityChange();
     }
 
     function handleRestore() {
-      hdrFailed=false;lastVolumeSamples=1;
+      hdrFailed=false;lastVolumeSamples=1;dynamicHistory=null;
       // Three.js rebuilds its GPU caches before this listener runs.
       onAvailabilityChange();
     }
@@ -52,8 +59,9 @@
       return !disposed && !context.isContextLost();
     }
 
-    function render(scene, camera, nextWidth, nextHeight, volumeMeshes=null, cameraDepth=null, volumePhase=0, volumeSamples=1) {
+    function render(scene, camera, nextWidth, nextHeight, volumeMeshes=null, cameraDepth=null, volumePhase=0, volumeSamples=1, dynamic=null) {
       lastVolumeSamples=1;
+      if(!dynamic||!cameraDepth||!volumeMeshes?.length||volumeSamples!==1)dynamicHistory=null;
       if (!available()) return false;
       if (width !== nextWidth || height !== nextHeight) {
         renderer.setSize(nextWidth, nextHeight, false);
@@ -63,7 +71,7 @@
       if(volumeMeshes?.length){
         const hdr=!hdrFailed&&renderer.extensions.has("EXT_color_buffer_float");
         if(hdr){
-          if(renderLowVolume(scene,camera,nextWidth,nextHeight,volumeMeshes,cameraDepth,true,volumePhase,volumeSamples))return available();
+          if(renderLowVolume(scene,camera,nextWidth,nextHeight,volumeMeshes,cameraDepth,true,volumePhase,volumeSamples,dynamic))return available();
           hdrFailed=true;releaseVolumeHistory();
         }
         if(renderLowVolume(scene,camera,nextWidth,nextHeight,volumeMeshes,cameraDepth,false,volumePhase,1))return available();
@@ -75,6 +83,7 @@
 
     // Split only additive volume contributions. Preserve the full-size base pass.
     function releaseVolumeHistory(){
+      dynamicHistory=null;dynamicDepth?.dispose();dynamicDepth=null;
       for(let i=0;i<2;i++){volumeHistoryTargets[i]?.dispose();volumeHistoryTargets[i]=null;}
     }
     function makeVolumeTarget(w,h,hdr){
@@ -111,7 +120,100 @@
       bindChecked(dst);renderer.render(volumeAverage.scene,volumeAverage.camera);
       return dst;
     }
-    function renderLowVolume(scene,camera,w,h,meshes,cameraDepth,hdr=false,phase=0,requested=1){
+    function fullScreen(uniforms,fragmentShader){
+      const geometry=new THREE.PlaneGeometry(2,2);
+      const material=new THREE.ShaderMaterial({uniforms,fragmentShader,
+        vertexShader:"varying vec2 vUv; void main(){vUv=uv;gl_Position=vec4(position.xy,0.0,1.0);}",
+        blending:THREE.NoBlending,depthTest:false,depthWrite:false,toneMapped:false});
+      const quad=new THREE.Mesh(geometry,material);quad.frustumCulled=false;
+      const scene=new THREE.Scene();scene.add(quad);
+      return {geometry,material,scene,camera:new THREE.Camera()};
+    }
+    // Store log2 linear depth, with a negative sentinel for clear sky. RGBA16F
+    // avoids the severe far-plane quantization of raw half-float projected depth.
+    function reprojectVolume(sample,cameraDepth,camera,info,lw,lh){
+      camera.updateMatrixWorld(true);
+      const next={...info,w:lw,h:lh};
+      const currentVP=new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+      const inverseVP=currentVP.clone().invert();
+      const position=camera.getWorldPosition(new THREE.Vector3());
+      const valid=canReprojectVolume(dynamicHistory,next);
+      const read=valid?dynamicHistory.slot:-1,write=read===0?1:0;
+      if(!dynamicDepth||dynamicDepth.width!==lw||dynamicDepth.height!==lh){
+        dynamicDepth?.dispose();dynamicDepth=makeVolumeTarget(lw,lh,true);
+        dynamicDepth.texture.minFilter=dynamicDepth.texture.magFilter=THREE.NearestFilter;
+      }
+      if(!volumeHistoryTargets[write])volumeHistoryTargets[write]=makeVolumeTarget(lw,lh,true);
+      if(!dynamicResolve){
+        dynamicResolve=fullScreen({
+          current:{value:null},previous:{value:null},currentDepth:{value:null},previousDepth:{value:null},
+          useHistory:{value:false},inverseVP:{value:new THREE.Matrix4()},previousVP:{value:new THREE.Matrix4()},
+          clip:{value:new THREE.Vector2()},lowSize:{value:new THREE.Vector2()},orthographic:{value:false},cameraMove:{value:0}
+        },`varying vec2 vUv;
+          uniform sampler2D current,previous,currentDepth,previousDepth;
+          uniform bool useHistory,orthographic;
+          uniform mat4 inverseVP,previousVP;
+          uniform vec2 clip,lowSize;
+          uniform float cameraMove;
+          float linearDepth(float d){return orthographic?mix(clip.x,clip.y,d):clip.x*clip.y/max(0.000001,clip.y-d*(clip.y-clip.x));}
+          void main(){
+            vec4 now=texture2D(current,vUv);gl_FragColor=now;
+            if(!useHistory)return;
+            float d=texture2D(currentDepth,vUv).r;
+            // Surface-anchored approximation: do not reuse sky or large parallax.
+            if(d>=1.0||cameraMove>0.03*linearDepth(d))return;
+            vec4 world=inverseVP*vec4(vUv*2.0-1.0,d*2.0-1.0,1.0);
+            if(abs(world.w)<0.000001)return;
+            vec4 oldClip=previousVP*vec4(world.xyz/world.w,1.0);
+            if(oldClip.w<=0.0)return;
+            vec3 oldNdc=oldClip.xyz/oldClip.w;
+            if(any(greaterThan(abs(oldNdc),vec3(1.0))))return;
+            vec2 oldUV=oldNdc.xy*0.5+0.5;
+            float motionPixels=length((oldUV-vUv)*lowSize);
+            if(motionPixels>12.0)return;
+            vec2 sampleUV=(clamp(floor(oldUV*lowSize),vec2(0.0),lowSize-1.0)+0.5)/lowSize;
+            float stored=texture2D(previousDepth,sampleUV).r;
+            if(stored<0.0)return;
+            float expected=linearDepth(oldNdc.z*0.5+0.5);
+            float oldDepth=exp2(stored)-1.0;
+            if(abs(oldDepth-expected)>0.02*expected+0.5)return;
+            // A small current-frame cross limits residual ghosts from volume parallax.
+            vec4 lo=now,hi=now;
+            for(int i=0;i<4;i++){
+              vec2 o=i<2?vec2(i==0?-1.0:1.0,0.0):vec2(0.0,i==2?-1.0:1.0);
+              vec4 v=texture2D(current,clamp(vUv+o/lowSize,0.5/lowSize,1.0-0.5/lowSize));
+              lo=min(lo,v);hi=max(hi,v);
+            }
+            vec4 margin=(hi-lo)*0.1+vec4(0.0001);
+            vec4 old=clamp(texture2D(previous,sampleUV),max(vec4(0.0),lo-margin),hi+margin);
+            float currentWeight=mix(0.2,0.65,clamp(motionPixels/12.0,0.0,1.0));
+            gl_FragColor=mix(old,now,currentWeight);
+          }`);
+        dynamicDepthCopy=fullScreen({depth:{value:null},clip:{value:new THREE.Vector2()},orthographic:{value:false}},`varying vec2 vUv;
+          uniform sampler2D depth;uniform vec2 clip;uniform bool orthographic;
+          void main(){
+            float d=texture2D(depth,vUv).r;
+            float z=orthographic?mix(clip.x,clip.y,d):clip.x*clip.y/max(0.000001,clip.y-d*(clip.y-clip.x));
+            gl_FragColor=vec4(d>=1.0?-1.0:log2(1.0+z),0.0,0.0,1.0);
+          }`);
+      }
+      const dst=volumeHistoryTargets[write],u=dynamicResolve.material.uniforms;
+      u.current.value=sample.texture;u.previous.value=valid?volumeHistoryTargets[read].texture:sample.texture;
+      u.currentDepth.value=cameraDepth;u.previousDepth.value=valid?dynamicDepth.texture:cameraDepth;
+      u.useHistory.value=valid;u.inverseVP.value.copy(inverseVP);
+      u.previousVP.value.copy(valid?dynamicHistory.vp:currentVP);
+      u.clip.value.set(camera.near,camera.far);u.lowSize.value.set(lw,lh);
+      u.orthographic.value=!!camera.isOrthographicCamera;
+      u.cameraMove.value=valid?position.distanceTo(dynamicHistory.position):0;
+      bindChecked(dst);renderer.render(dynamicResolve.scene,dynamicResolve.camera);
+      // The old depth is no longer read once resolve completes; update it now.
+      const d=dynamicDepthCopy.material.uniforms;d.depth.value=cameraDepth;
+      d.clip.value.copy(u.clip.value);d.orthographic.value=u.orthographic.value;
+      bindChecked(dynamicDepth);renderer.render(dynamicDepthCopy.scene,dynamicDepthCopy.camera);
+      dynamicHistory={...next,slot:write,vp:currentVP,position};
+      return dst;
+    }
+    function renderLowVolume(scene,camera,w,h,meshes,cameraDepth,hdr=false,phase=0,requested=1,dynamic=null){
       const [lw,lh]=lowVolumeSize(w,h,renderer.capabilities.maxTextureSize);
       if(lw===w&&lh===h)return false;
       const target=renderer.getRenderTarget(),face=renderer.getActiveCubeFace(),mip=renderer.getActiveMipmapLevel();
@@ -190,6 +292,9 @@
           result=schedule.length>1?averageVolume(lowVolumeTarget,step,lw,lh):lowVolumeTarget;
           if(!available())return false;
         }
+        if(hdr&&dynamic&&cameraDepth&&schedule.length===1){
+          result=reprojectVolume(result,cameraDepth,camera,dynamic,lw,lh);
+        }else dynamicHistory=null;
         for(const [node,mask] of masks)node.layers.mask=selected.has(node)?0:mask;
         renderer.setRenderTarget(target,face,mip);renderer.setClearColor(oldColor,oldAlpha);
         renderer.shadowMap.enabled=oldShadow;renderer.autoClear=oldAuto;
@@ -207,8 +312,10 @@
         renderer.render(volumeComposite.scene,volumeComposite.camera);
         if(available()){lastVolumeSamples=schedule.length;return true;}
         return false;
-      }catch(error){return false;}
+      }catch(error){dynamicHistory=null;return false;}
       finally{
+        if(dynamicResolve){const u=dynamicResolve.material.uniforms;u.current.value=u.previous.value=u.currentDepth.value=u.previousDepth.value=null;u.useHistory.value=false;}
+        if(dynamicDepthCopy)dynamicDepthCopy.material.uniforms.depth.value=null;
         for(const [node,mask] of masks)node.layers.mask=mask;
         for(const mesh of selected){mesh.userData.tokieVolumeRaster(w,h,false);mesh.userData.tokieVolumePhase?.(phase);}
         if(volumeAverage){const u=volumeAverage.material.uniforms;u.current.value=null;u.previous.value=null;}
@@ -321,13 +428,15 @@
       lowVolumeTarget?.dispose();lowVolumeTarget=null;releaseVolumeHistory();
       if(volumeAverage){volumeAverage.geometry.dispose();volumeAverage.material.dispose();volumeAverage=null;}
       if(volumeComposite){volumeComposite.geometry.dispose();volumeComposite.material.dispose();volumeComposite=null;}
+      for(const pass of [dynamicResolve,dynamicDepthCopy])if(pass){pass.geometry.dispose();pass.material.dispose();}
+      dynamicResolve=dynamicDepthCopy=null;
       renderer.dispose();
       renderer.forceContextLoss();
       canvas.remove();
     }
 
-    return {canvas, available, render, renderTransmission, renderVolumeDepth, volumeSampleCount:()=>lastVolumeSamples, dispose};
+    return {canvas, available, render, renderTransmission, renderVolumeDepth, volumeSampleCount:()=>lastVolumeSamples, resetDynamicVolumeHistory:()=>{dynamicHistory=null;}, dispose};
   }
 
-  root.TokieRendererCore = {create,lowVolumeSize,volumeHistorySchedule};
+  root.TokieRendererCore = {create,lowVolumeSize,volumeHistorySchedule,canReprojectVolume};
 })(globalThis);
