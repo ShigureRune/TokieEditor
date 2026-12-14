@@ -121,7 +121,7 @@
       screenSize:{value:new THREE.Vector2(1,1)},clipPlanes:{value:new THREE.Vector2(.5,10000)},
       localToView:{value:new THREE.Matrix4()},
       beamShadowDepth:{value:null},beamShadowStrength:{value:0},beamShadowNear:{value:.001},
-      beamShadowTexel:{value:1/512},localToLightClip:{value:new THREE.Matrix4()}
+      beamShadowTexel:{value:1/512},localToLightClip:{value:new THREE.Matrix4()},parallelBeam:{value:false}
     };
     const material=new THREE.ShaderMaterial({
       uniforms,
@@ -133,7 +133,7 @@
       fragmentShader:`varying vec3 localPosition;
         uniform vec3 beamColor,localEye,localForward;
         uniform float beamStrength,mediumDensity,anisotropy,coneAspect;
-        uniform bool orthographicView,useSceneDepth;
+        uniform bool orthographicView,useSceneDepth,parallelBeam;
         uniform sampler2D sceneDepth;
         uniform vec2 screenSize,clipPlanes;
         uniform mat4 localToView,localToLightClip;
@@ -150,7 +150,7 @@
           for(int j=0;j<4;j++){
             vec2 offset=vec2(mod(float(j),2.0),floor(float(j)*0.5))-0.5;
             float d=texture2D(beamShadowDepth,clamp(uv+offset*beamShadowTexel,vec2(0.0),vec2(1.0))).r;
-            float blocker=beamShadowNear/max(0.000001,1.0-d*(1.0-beamShadowNear));
+            float blocker=parallelBeam?mix(beamShadowNear,1.0,d):beamShadowNear/max(0.000001,1.0-d*(1.0-beamShadowNear));
             visible+=step(depth-0.0015,blocker);
           }
           return mix(1.0,visible*0.25,beamShadowStrength);
@@ -189,17 +189,17 @@
             vec3 q=localPosition-ray*(exitOffset+span-(float(i)+0.5)*span/24.0);
             float depth=-q.y;
             if(depth<=0.0||depth>=1.0)continue;
-            float radial=length(q.xz)/max(depth,0.0001);
+            float radial=parallelBeam?max(abs(q.x),abs(q.z)):length(q.xz)/max(depth,0.0001);
             if(radial>=1.0)continue;
             float edge=1.0-smoothstep(0.75,1.0,radial);
-            float axial=smoothstep(0.0,0.04,depth)*(1.0-smoothstep(0.8,1.0,depth));
-            vec3 lightDirection=normalize(q*metric);
+            float axial=parallelBeam?smoothstep(0.0,0.1,depth)*(1.0-smoothstep(0.9,1.0,depth)):smoothstep(0.0,0.04,depth)*(1.0-smoothstep(0.8,1.0,depth));
+            vec3 lightDirection=parallelBeam?vec3(0.0,-1.0,0.0):normalize(q*metric);
             float mu=dot(lightDirection,viewDirection);
             // HG phase normalized to one at g=0, bounded for editor exposure.
             float phase=min(4.0,(1.0-g*g)/pow(max(0.001,1.0+g*g-2.0*g*mu),1.5));
             float extinction=mediumDensity*2.0*ds;
             float attenuation=exp(-extinction);
-            float lightFalloff=1.0/(1.0+4.0*dot(q*metric,q*metric));
+            float lightFalloff=parallelBeam?1.0:1.0/(1.0+4.0*dot(q*metric,q*metric));
             scatter+=remaining*(1.0-attenuation)*edge*axial*phase*lightFalloff*beamVisibility(q);
             remaining*=attenuation;
           }
@@ -217,7 +217,8 @@
       uniforms.screenSize.value.set(w||1,h||1);material.depthTest=!data;
     };
     const inverse=new THREE.Matrix4(),direction=new THREE.Vector3();
-    const lightCamera=new THREE.PerspectiveCamera(),origin=new THREE.Vector3(),target=new THREE.Vector3(),up=new THREE.Vector3(),edgePoint=new THREE.Vector3();
+    const spotCamera=new THREE.PerspectiveCamera(),parallelCamera=new THREE.OrthographicCamera(),origin=new THREE.Vector3(),target=new THREE.Vector3(),up=new THREE.Vector3(),edgePoint=new THREE.Vector3();
+    const down=new THREE.Vector3(0,-1,0),parallelDirection=new THREE.Vector3();
     let shadowStrength=0;
     mesh.userData.tokieVolumeShadow={
       camera(){
@@ -229,8 +230,10 @@
         const range=origin.distanceTo(target),radius=origin.distanceTo(edgePoint);
         if(!Number.isFinite(range)||!Number.isFinite(radius)||range<.001||radius<=0)return null;
         up.set(0,0,1).transformDirection(mesh.matrixWorld);
+        const lightCamera=uniforms.parallelBeam.value?parallelCamera:spotCamera;
         lightCamera.position.copy(origin);lightCamera.up.copy(up);lightCamera.lookAt(target);
-        lightCamera.fov=2*Math.atan(radius/range)*180/Math.PI;lightCamera.aspect=1;
+        if(lightCamera.isOrthographicCamera)Object.assign(lightCamera,{left:-radius,right:radius,top:radius,bottom:-radius});
+        else{lightCamera.fov=2*Math.atan(radius/range)*180/Math.PI;lightCamera.aspect=1;}
         lightCamera.near=range*.001;lightCamera.far=range;
         lightCamera.updateProjectionMatrix();lightCamera.updateMatrixWorld(true);
         return lightCamera;
@@ -254,10 +257,17 @@
       uniforms.localToView.value.multiplyMatrices(camera.matrixWorldInverse,mesh.matrixWorld);
     };
     return {mesh,update(range,angle,color,strength,volume){
-      const radius=range*Math.tan(THREE.MathUtils.degToRad(angle/2));
-      mesh.visible=!!volume&&range>0&&radius>0&&strength>0&&volume.density>0;
+      const parallel=Array.isArray(volume?.direction)&&volume.direction.length===3&&volume.direction.every(Number.isFinite)&&Math.hypot(...volume.direction)>0;
+      const radius=parallel?volume.half:range*Math.tan(THREE.MathUtils.degToRad(angle/2));
+      mesh.visible=!!volume&&Number.isFinite(range)&&Number.isFinite(radius)&&range>0&&radius>0&&strength>0&&volume.density>0;
       shadowStrength=mesh.visible?Math.max(0,Math.min(1,volume.shadowStrength||0)):0;
       if(!mesh.visible)return;
+      uniforms.parallelBeam.value=parallel;
+      if(parallel){
+        parallelDirection.fromArray(volume.direction).normalize();
+        mesh.quaternion.setFromUnitVectors(down,parallelDirection);
+        mesh.position.copy(parallelDirection).multiplyScalar(-range/2);
+      }else{mesh.quaternion.identity();mesh.position.set(0,0,0);}
       mesh.scale.set(radius,range,radius);
       uniforms.beamColor.value.set(color);uniforms.beamStrength.value=Math.max(0,strength);
       uniforms.mediumDensity.value=volume.density;uniforms.anisotropy.value=volume.anisotropy;

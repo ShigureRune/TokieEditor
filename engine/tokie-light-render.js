@@ -129,6 +129,12 @@ function direction3(p){
  const x=Math.sin(c)*Math.sin(b),y=Math.cos(b);
  return [x*Math.cos(a)-y*Math.sin(a),x*Math.sin(a)+y*Math.cos(a),Math.cos(c)*Math.sin(b)];
 }
+// Bounded, project-centered region for parallel-light scattering.
+function directionalVolume(p,width,height){
+ if(!p?.enabled||!(p.intensity>0)||!Number.isFinite(width)||!Number.isFinite(height)||width<=0||height<=0)return null;
+ const half=Math.max(500,Math.min(10000,Math.hypot(width,height))),d=direction3(p);
+ return {range:2*half,direction:[d[0],-d[1],d[2]],half};
+}
 function affects(item,id){
  const p=item.props;return p.targetMode==="items"||p.targetMode==="selected"&&String(p.targetIds||"").split(",").includes(String(id));
 }
@@ -302,6 +308,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({effectiveRange,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,axis,direction3,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({effectiveRange,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,axis,direction3,directionalVolume,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;
