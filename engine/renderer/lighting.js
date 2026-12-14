@@ -192,12 +192,22 @@
           if(span<0.00001)discard;
           vec3 metric=vec3(coneAspect,1.0,coneAspect);
           vec3 viewDirection=-normalize(ray*metric);
-          float ds=span*length(ray*metric)/24.0;
+          float metricLength=length(ray*metric);
+          // Geometric interval progression: normalized exponential distribution
+          // with endpoint ratio 4, using one multiply rather than exp per step.
+          const float growth=1.0594630943592953; // 4^(1/24)
+          float travel=0.0;
+          float stepLength=span*(growth-1.0)/3.0;
           float g=clamp(anisotropy,-0.8,0.8);
           float remaining=1.0;
           vec3 scatter=vec3(0.0);
           for(int i=0;i<24;i++){
-            vec3 q=localPosition-ray*(exitOffset+span-(float(i)+0.5)*span/24.0);
+            float nextDistance=i==23?span:min(span,travel+stepLength);
+            float ds=(nextDistance-travel)*metricLength;
+            vec3 q=localPosition-ray*(exitOffset+span-(travel+nextDistance)*0.5);
+            travel=nextDistance;
+            stepLength*=growth;
+            if(ds<=0.0)continue;
             float depth=-q.y;
             if(depth<=0.0||depth>=1.0)continue;
             float radial=parallelBeam?max(abs(q.x),abs(q.z)):length(q.xz)/max(depth,0.0001);
