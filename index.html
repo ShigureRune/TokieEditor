@@ -354,8 +354,8 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-camera.js?rev=0.58.0"></script>
 <script src="engine/tokie-compression.js?rev=0.58.0"></script>
 <script src="engine/tokie-look-at.js?rev=0.58.0"></script>
-<script src="engine/tokie-lights.js?rev=0.58.0-sky-foundation"></script>
-<script src="engine/tokie-light-render.js?rev=0.58.0-volume-exposure1"></script>
+<script src="engine/tokie-lights.js?rev=0.58.0-atmosphere"></script>
+<script src="engine/tokie-light-render.js?rev=0.58.0-atmosphere"></script>
 <script src="engine/tokie-volume-fog.js?rev=0.58.0"></script>
 <script src="engine/tokie-web-export.js?rev=0.58.0"></script>
 <script src="engine/tokie-mobile-export.js?rev=0.58.0"></script>
@@ -1024,7 +1024,7 @@ function lightControls(item){
   ["基本",["enabled","color","intensity"]],["照射対象",["targetMode","targetIds"]],
   ["位置",["x","y","z"]],["向き",["rotationX","rotationY","rotationZ"]],
   ["太陽・月（外観）",["directionalMode","celestialVisible","celestialSize","celestialOpacity","celestialHalo","moonPhase","moonPhaseRotation"]],
-   ["星空（外観）",["ambientMode","starVisible","starDensity","starSize","starTwinkle","starOpacity","starRotation","starColorMode","horizonFade"]],
+   ["Skyモード",["ambientMode"]],["大気（外観）",["skyVisible","skyZenith","skyHorizon","skyGround","skyOpacity","skyHaze","skySunGlow"]],["星空（外観）",["starVisible","starDensity","starSize","starTwinkle","starOpacity","starRotation","starColorMode","horizonFade"]],
   ["照射範囲",["range","autoRange","falloff","angle","softness","width","height"]],
   ["発光点",["emitterVisible","emitterSize","emitterStrength"]],
   ["レンズフレア",["flareStrength","flareLength","haloSize","haloStrength"]],
@@ -1041,14 +1041,14 @@ function lightControls(item){
   const group=fieldGroups.map(([title])=>groups.get(title)).find(entry=>entry.keys.has(key));if(!group)continue;
   const label=document.createElement("label");label.className="ipField";label.textContent=rule.label;
   const input=document.createElement(rule.kind==="select"?"select":"input");input.dataset.lightProp=key;
-  if(rule.kind==="select"){const choices=sky&&!legacyModeKeys&&key==="directionalMode"?["sun","moon"]:sky&&!legacyModeKeys&&key==="ambientMode"?["stars"]:rule.values;for(const v of choices)input.append(new Option(({normal:"通常",sun:"太陽",moon:"月",stars:"星空",white:"白色",cool:"寒色",mixed:"色温度ミックス",legacy:"従来の霧",volume:"3D体積散乱（試験版）",single:"単色",multi:"多色",rainbow:"虹色",scene:"下位素材（全対象）",items:"下位素材（3D距離）",selected:"下位素材の指定ID（3D距離）"})[v]||v,v));}
+  if(rule.kind==="select"){const choices=sky&&!legacyModeKeys&&key==="directionalMode"?["sun","moon"]:sky&&!legacyModeKeys&&key==="ambientMode"?["stars","atmosphere"]:rule.values;for(const v of choices)input.append(new Option(({normal:"通常",sun:"太陽",moon:"月",stars:"星空",atmosphere:"大気（青空）",white:"白色",cool:"寒色",mixed:"色温度ミックス",legacy:"従来の霧",volume:"3D体積散乱（試験版）",single:"単色",multi:"多色",rainbow:"虹色",scene:"下位素材（全対象）",items:"下位素材（3D距離）",selected:"下位素材の指定ID（3D距離）"})[v]||v,v));}
   else{input.type=rule.kind==="boolean"?"checkbox":rule.kind==="ids"?"text":rule.kind;if(rule.kind==="ids")input.placeholder="例: 3, 7, 12";if(rule.kind==="number"){input.min=rule.min;input.max=rule.max;input.step=rule.step;}}
   if(rule.kind==="boolean")input.checked=item.props[key];else input.value=String(item.props[key]);
   label.append(input);group.grid.append(label);
  }
  for(const [title,{fieldset,grid}] of groups)if(grid.childElementCount){
   // Keep hidden inputs in the draft to preserve old saved visual parameters.
-  if(!sky&&!legacyModeKeys&&["太陽・月（外観）","星空（外観）"].includes(title))fieldset.hidden=true;
+  if(!legacyModeKeys&&((!sky&&["太陽・月（外観）","Skyモード"].includes(title))||(title==="星空（外観）"&&sky!=="stars")||(title==="大気（外観）"&&sky!=="atmosphere")))fieldset.hidden=true;
   host.append(fieldset);
  }
  const mode=host.querySelector('[data-light-prop="targetMode"]'),ids=host.querySelector('[data-light-prop="targetIds"]');const toggle=()=>{ids.parentElement.hidden=mode.value!=="selected";};mode.onchange=toggle;toggle();installInspectorSliders(host);
@@ -1065,7 +1065,7 @@ function lightAutoChange(commit){
   if(!commit){lightPreview={clip:c,value:next};enter();show();return;}
   lightPreview=null;const old=TokieLights.editorLabel(c.light),oldType=TokieLights.types[c.light.lightType],before=beginNormalHistory();c.light=next;pruneSpecialAnimation(c,"light");
   if(c.text===old||c.text===oldType)c.text=TokieLights.editorLabel(next);if(c.name===old||c.name===oldType)c.name=TokieLights.editorLabel(next);
-  finishNormalHistory(before,"光源設定変更");enter();render();show();
+  finishNormalHistory(before,"光源設定変更");enter();render();show();if(old!==TokieLights.editorLabel(next))lightRefresh(c);
  }catch(e){lightPreview=null;if(commit)lightRefresh(c);show();by("lightStatus").textContent=e.message;}
 }
 by("lightType").onchange=()=>{const c=find();if(c?.kind!=="light")return;try{lightControls(TokieLights.switchEditorType(lightSettings(c),by("lightType").value));lightAutoChange(true);}catch(e){by("lightStatus").textContent=e.message;}};
@@ -3008,7 +3008,7 @@ by("tlLight").onclick=()=>{if(ymDocument||focusLocked()||position>=maxTime-1/fps
 let skyAfterAdd=()=>{};
 const skyDialog=document.createElement("dialog");skyDialog.id="skyDialog";skyDialog.className="codeDialog";skyDialog.setAttribute("aria-labelledby","skyDialogTitle");
 skyDialog.innerHTML='<div class="codeHead"><strong id="skyDialogTitle">Skyアイテムを追加</strong><button type="button" id="skyClose">閉じる</button></div><div class="codeBody"><label>種類 <select id="skyChoice"></select></label><p id="skyStatus" role="status"></p><button type="button" id="skyApply">追加</button></div>';document.body.append(skyDialog);
-for(const [label,types] of [["天体・全体霧",["sun","moon","stars","fog"]],["気象・大気",["localFog","mist","rain","snow","lightning"]],["自然環境",["leaves","petals","fireflies","dust"]],["宇宙演出",["blackHole"]]]){
+for(const [label,types] of [["天体・全体霧",["sun","moon","stars","atmosphere","fog"]],["気象・大気",["localFog","mist","rain","snow","lightning"]],["自然環境",["leaves","petals","fireflies","dust"]],["宇宙演出",["blackHole"]]]){
  const group=document.createElement("optgroup");group.label=label;
  for(const type of types)group.append(new Option(type==="fog"?"全体霧":TokieLights.skyTypes[type]||EnvironmentParticles.skyParticleLabel(type),type));
  by("skyChoice").append(group);

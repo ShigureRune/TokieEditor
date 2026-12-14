@@ -216,13 +216,54 @@ function skyStars(density){
  }
  return starCatalog.slice(0,count);
 }
+function hasAtmosphere(row){
+ const {lightType,props:p}=row.item;
+ return lightType==="ambient"&&p.enabled&&p.ambientMode==="atmosphere"&&p.skyVisible&&p.skyOpacity>0;
+}
 function hasSkyVisual(row){
  const {lightType,props:p}=row.item;
- return !!p.enabled&&p.intensity>0&&((lightType==="ambient"&&p.ambientMode==="stars"&&p.starVisible&&p.starDensity>0&&p.starOpacity>0)||(lightType==="directional"&&["sun","moon"].includes(p.directionalMode)&&p.celestialVisible&&p.celestialOpacity>0));
+ return hasAtmosphere(row)||!!p.enabled&&p.intensity>0&&((lightType==="ambient"&&p.ambientMode==="stars"&&p.starVisible&&p.starDensity>0&&p.starOpacity>0)||(lightType==="directional"&&["sun","moon"].includes(p.directionalMode)&&p.celestialVisible&&p.celestialOpacity>0));
 }
 function skyBasis(rig,viewPoint){
  const pose={...rig,x:0,y:0,z:0};
  return [[1,0,0],[0,1,0],[0,0,1]].map(([x,y,z])=>viewPoint({x,y,z},pose));
+}
+// Invert the orthonormal camera basis. Legacy scene Y is down, so world up is -Y.
+function atmosphereRay(basis,x,y,f){
+ const n=Math.hypot(x,y,f)||1;
+ return basis.map(b=>(x*b.x+y*b.y+f*b.distance)/n);
+}
+function skyRGB(hex){return [1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));}
+function atmospherePalette(p){
+ return {zenith:skyRGB(p.skyZenith),horizon:skyRGB(p.skyHorizon),ground:skyRGB(p.skyGround),haze:clamp(p.skyHaze/100,0,1),glow:clamp(p.skySunGlow/100,0,1)};
+}
+function atmosphereRGB(ray,palette,sun=null){
+ const elevation=clamp(-ray[1],-1,1),{zenith,horizon,ground,haze,glow}=palette;
+ // Artistic Rayleigh-inspired horizon optical-depth curve, not a physical solver.
+ const above=1-Math.exp(-Math.max(0,elevation)*(2.5+3.5*(1-haze))),below=1-Math.exp(-Math.max(0,-elevation)*5);
+ const base=elevation>=0?zenith:ground,t=elevation>=0?above:below;
+ const dot=sun?clamp(ray[0]*sun[0]+ray[1]*sun[1]+ray[2]*sun[2],-1,1):0;
+ const halo=sun?glow*clamp((sun[1]<0?1:1+sun[1]*3),0,1)*(.16*Math.pow(Math.max(0,dot),6)+.55*Math.pow(Math.max(0,dot),48)):0;
+ const tint=[255,245,223];
+ return horizon.map((c,i)=>Math.round(clamp((c+(base[i]-c)*t)*(1-halo)+tint[i]*halo,0,255)));
+}
+const atmosphereCache=new WeakMap();
+function paintAtmosphere(canvas,ctx,row,rig,width,height,w,h,viewPoint,sun){
+ const p=row.item.props,basis=skyBasis(rig,viewPoint),f=height/(2*Math.tan(rig.fov*radians/2))*rig.zoom/100;
+ const scale=Math.min(1,320/Math.max(width,height)),sw=Math.max(2,Math.round(width*scale)),sh=Math.max(2,Math.round(height*scale));
+ const palette=atmospherePalette(p),key=JSON.stringify([sw,sh,width,height,f,basis,palette,sun]);
+ let cache=atmosphereCache.get(canvas);
+ if(!cache||cache.key!==key){
+  const surface=cache?.surface||canvas.ownerDocument.createElement("canvas");surface.width=sw;surface.height=sh;
+  const g=surface.getContext("2d");if(!g)return false;
+  const pixels=g.createImageData(sw,sh);
+  for(let y=0;y<sh;y++)for(let x=0;x<sw;x++){
+   const ray=atmosphereRay(basis,(x+.5)*width/sw-width/2,(y+.5)*height/sh-height/2,f),rgb=atmosphereRGB(ray,palette,sun),i=(y*sw+x)*4;
+   pixels.data[i]=rgb[0];pixels.data[i+1]=rgb[1];pixels.data[i+2]=rgb[2];pixels.data[i+3]=255;
+  }
+  g.putImageData(pixels,0,0);cache={key,surface};atmosphereCache.set(canvas,cache);
+ }
+ ctx.save();ctx.globalAlpha=clamp(p.skyOpacity/100,0,1);ctx.globalCompositeOperation="source-over";ctx.imageSmoothingEnabled=true;ctx.drawImage(cache.surface,0,0,w,h);ctx.restore();return true;
 }
 function starProjection(s,basis,rotation,f,width,height){
  const c=Math.cos(rotation),sn=Math.sin(rotation),x=s.x*c+s.z*sn,y=s.y,z=s.z*c-s.x*sn;
@@ -262,8 +303,15 @@ function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint){
  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
  const ctx=canvas.getContext("2d");if(!ctx)return false;
  ctx.clearRect(0,0,w,h);let painted=false;
+ // The atmosphere is the farthest background, then stars, then disks.
+ const atmosphere=rows.filter(hasAtmosphere).sort((a,b)=>b.layer-a.layer)[0];
+ if(atmosphere){
+  const source=rows.find(r=>r.item.lightType==="directional"&&r.item.props.directionalMode==="sun"&&r.item.props.enabled&&r.item.props.intensity>0);
+  const sun=source?direction3(source.item.props).map(v=>-v):null;
+  if(paintAtmosphere(canvas,ctx,atmosphere,cameraFor(atmosphere),width,height,w,h,viewPoint,sun))painted=true;
+ }
  // Stars are behind all disks regardless of timeline order; bounded mobile cost.
- for(const row of rows.filter(r=>r.item.lightType==="ambient"&&hasSkyVisual(r)).slice(0,2)){
+ for(const row of rows.filter(r=>r.item.lightType==="ambient"&&r.item.props.ambientMode==="stars"&&hasSkyVisual(r)).slice(0,2)){
   if(paintStars(ctx,row,cameraFor(row),width,height,scale,viewPoint))painted=true;
  }
  // At most four visible disks, independent of the two-light volume budget.
@@ -476,6 +524,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({effectiveRange,fogEffectRow,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({effectiveRange,fogEffectRow,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,atmosphereRay,atmospherePalette,atmosphereRGB,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;
