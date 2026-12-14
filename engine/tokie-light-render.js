@@ -150,13 +150,42 @@ function affectsRow(row,id,targetLayer){
  if(targetLayer!==undefined&&!appliesToLayer(row.layer,targetLayer))return false;
  return row.item.props.targetMode==="scene"?targetLayer!==undefined:affects(row.item,id);
 }
-function objectLight(rows,id,point,targetLayer){
- let out=[0,0,0];for(const row of rows){
-  if(!affectsRow(row,id,targetLayer))continue;
-  // Preserve true XYZ distance and cone evaluation for scene lights.
+// Scope once per receiver, not once for each surface sample.
+function receiverRows(rows,id,targetLayer){
+ return rows.filter(row=>affectsRow(row,id,targetLayer));
+}
+function accumulateLight(selected,point){
+ let out=[0,0,0];
+ for(const row of selected){
   const v=atPoint(row,point);
   out=out.map((a,i)=>1-(1-a)*(1-v[i]));
- }return out;
+ }
+ return out;
+}
+function objectLight(rows,id,point,targetLayer){
+ return accumulateLight(receiverRows(rows,id,targetLayer),point);
+}
+function planeExposure(rows,id,layer){
+ const selected=receiverRows(rows,id,layer);
+ return selected.map(row=>{
+  const {item:{props:p,lightType}}=row;
+  let direction=[0,0,0],shape=[0,0,0],mirrorColorMode=0;
+  if(lightType==="spot"||lightType==="directional"){
+   const [x,y,z]=direction3(p);
+   direction=[x,-y,z];
+   shape=lightType==="spot"?[1,p.angle*Math.PI/360,p.softness/100]:[2,0,0];
+  }else if(lightType==="area"){
+   const angle=axis(p)-Math.PI/2;
+   direction=[Math.cos(angle),-Math.sin(angle),0];
+   shape=[3,p.width/2,p.height/2];
+  }else if(lightType==="mirrorBall"){
+   const angle=-mirrorPhase(p,row.time);
+   direction=[Math.cos(angle),Math.sin(angle),(row.time*p.colorSpeed*60)%360];
+   shape=[4,p.dotSize,p.dotCount];mirrorColorMode=p.colorMode==="rainbow"?2:p.colorMode==="multi"?1:0;
+  }
+  return {x:p.x??0,y:-(p.y??0),z:p.z??0,range:effectiveRange(p),color:p.color,
+   gain:strength(p.intensity),falloff:Math.max(.1,p.falloff??1),direction,shape,mirrorColorMode,shadow:shadowSpec(row)};
+ });
 }
 // Model lights use the same XYZ coverage as planar items.
  // Direction is converted from the existing light Y-down convention to world Y-up.
@@ -217,21 +246,19 @@ function surfacePoint(p,u,v){
  const y1=y*Math.cos(rx),z1=y*Math.sin(rx),x2=x*Math.cos(ry)+z1*Math.sin(ry),z2=-x*Math.sin(ry)+z1*Math.cos(ry);
  return {x:p.x+x2*Math.cos(rz)-y1*Math.sin(rz),y:p.y+x2*Math.sin(rz)+y1*Math.cos(rz),z:p.z+z2};
 }
+function prepareExposure(rows,id,layer,disableStudio){
+ const selected=receiverRows(rows,id,layer);
+ // Preserve the existing fallback when the caller has not specified studio suppression.
+ const dark=disableStudio??selected.some(row=>["spot","mirrorBall"].includes(row.item.lightType)&&row.item.props.enabled&&row.item.props.intensity>0);
+ return point=>accumulateLight(selected,point).map(v=>dark?2*v:1+v);
+}
 function spatialExposure(rows,id,point,layer,disableStudio){
- let out=[0,0,0],spotlight=false;
- for(const row of rows){
-  if(!affectsRow(row,id,layer))continue;
-  const p=row.item.props;
-  if(["spot","mirrorBall"].includes(row.item.lightType)&&p.enabled&&p.intensity>0)spotlight=true;
-  const v=atPoint(row,point);out=out.map((a,i)=>1-(1-a)*(1-v[i]));
- }
- // Match WebGL: explicit layer-scoped neutral suppression applies to every light type.
- return out.map(v=>(disableStudio??spotlight)?2*v:1+v);
+ return prepareExposure(rows,id,layer,disableStudio)(point);
 }
 function exposureMap(rows,id,pose,layer,w,h,disableStudio){
- const data=new Uint8ClampedArray(w*h*4);
+ const data=new Uint8ClampedArray(w*h*4),sample=prepareExposure(rows,id,layer,disableStudio);
  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
-  const gains=spatialExposure(rows,id,surfacePoint(pose,(x+.5)/w,(y+.5)/h),layer,disableStudio),i=(y*w+x)*4;
+  const gains=sample(surfacePoint(pose,(x+.5)/w,(y+.5)/h)),i=(y*w+x)*4;
   for(let k=0;k<3;k++)data[i+k]=Math.round(gains[k]*127.5);
   data[i+3]=255;
  }
@@ -251,6 +278,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({effectiveRange,fogDensity,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,axis,direction3,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,atPoint,objectLight,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({effectiveRange,fogDensity,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,axis,direction3,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;

@@ -2444,26 +2444,7 @@ function useThreePlanes(active){
  return initialOrthographic&&!ymDocument&&!cameraView.enabled&&!active.some(c=>c.kind==="particle"||c.workspaceEffects?.burn||c.workspaceEffects?.attached);
 }
 function planeExposure(c){
- const rows=objectLightRows.filter(row=>TokieLightRender.affectsRow(row,c.id,c.layer));
- return rows.map(row=>{
-  const {item:{props:p,lightType}}=row;
-  let direction=[0,0,0],shape=[0,0,0],mirrorColorMode=0;
-  if(lightType==="spot"||lightType==="directional"){
-   const [x,y,z]=TokieLightRender.direction3(p);
-   direction=[x,-y,z];
-   shape=lightType==="spot"?[1,p.angle*Math.PI/360,p.softness/100]:[2,0,0];
-  }else if(lightType==="area"){
-   const angle=TokieLightRender.axis(p)-Math.PI/2;
-   direction=[Math.cos(angle),-Math.sin(angle),0];
-   shape=[3,p.width/2,p.height/2];
-  }else if(lightType==="mirrorBall"){
-   const angle=-TokieLightRender.mirrorPhase(p,row.time);
-   direction=[Math.cos(angle),Math.sin(angle),(row.time*p.colorSpeed*60)%360];
-   shape=[4,p.dotSize,p.dotCount];mirrorColorMode=p.colorMode==="rainbow"?2:p.colorMode==="multi"?1:0;
-  }
-  return {x:p.x??0,y:-(p.y??0),z:p.z??0,range:TokieLightRender.effectiveRange(p),color:p.color,
-   gain:TokieLightRender.strength(p.intensity),falloff:Math.max(.1,p.falloff??1),direction,shape,mirrorColorMode,shadow:TokieLightRender.shadowSpec(row)};
- });
+ return TokieLightRender.planeExposure(objectLightRows,c.id,c.layer);
 }
 // Explicit material opt-in. Preserve unsupported old reflection/transmission
 // effects instead of silently dropping them during the PBR transition.
