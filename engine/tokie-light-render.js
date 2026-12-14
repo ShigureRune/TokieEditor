@@ -13,7 +13,7 @@ function fogEffectRow(clip,settings,position){
  const elapsed=position-clip.start,remaining=clip.length-elapsed;
  const fade=clamp(Math.min(1,clip.fadeIn?elapsed/clip.fadeIn:1,clip.fadeOut?remaining/clip.fadeOut:1),0,1);
  const intensity=Math.max(0,settings.fogDensity)*fade;
- return intensity>0?{id:clip.id,layer:clip.layer,time:0,item:{lightType:"fog",props:{enabled:true,intensity,color:settings.color}}}:null;
+ return intensity>0?{id:clip.id,layer:clip.layer,time:settings.fogVolume===1&&(settings.fogWindX||settings.fogWindY||settings.fogWindZ)?elapsed+(clip.offset||0):0,item:{lightType:"fog",props:{enabled:true,intensity,color:settings.color}},...(settings.fogVolume===1?{volume:{...settings}}:{})}:null;
 }
 function fogDensity(rows){return 1-rows.reduce((remain,row)=>row.item.lightType==="fog"&&row.item.props.enabled?remain*Math.exp(-Math.max(0,row.item.props.intensity)/450):remain,1);}
 function fogAppearance(rows){
