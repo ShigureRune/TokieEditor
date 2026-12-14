@@ -5,7 +5,7 @@ const radians=Math.PI/180, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const strength=n=>1-Math.exp(-n/100);
 // Volume radiance responds linearly to timeline intensity until a bounded
 // editor exposure limit. Keep the old strength curve for legacy 2D effects.
-const volumeLightStrength=n=>Number.isFinite(n)?clamp(n/100,0,16):0;
+const volumeLightStrength=(n,gain=100)=>Number.isFinite(n)&&Number.isFinite(gain)?clamp(n/100*clamp(gain/100,0,8),0,16):0;
 // Square-root reach models the distance of a fixed illumination threshold.
 // Keep base range in project JSON; derive only from the sampled intensity.
 function effectiveRange(p){const base=Number(p.range)||0;return base>0?base*(p.autoRange===false?1:Math.sqrt(Math.max(0,p.intensity??100)/100)):0;}
@@ -21,17 +21,26 @@ function fogEffectRow(clip,settings,position){
 function fogDensity(rows){return 1-rows.reduce((remain,row)=>row.item.lightType==="fog"&&row.item.props.enabled?remain*Math.exp(-Math.max(0,row.item.props.intensity)/450):remain,1);}
 // Volume mode is opt-in. Combine active media using optical-depth weights.
 function volumetricFog(rows){
- let weight=0,anisotropy=0,multipleScattering=0;
+ let weight=0,anisotropy=0,multipleScattering=0,worldWeight=0,inverseReference=0;
  for(const {item} of rows){
   const p=item.props;
   if(item.lightType!=="fog"||!p.enabled||p.fogMode!=="volume"||!(p.intensity>0))continue;
   const w=Math.min(1e6,p.intensity)/450;
   weight+=w;anisotropy+=w*Math.max(-.8,Math.min(.8,p.fogAnisotropy??.35));
+   if(Number.isFinite(p.fogVolumeReference)&&p.fogVolumeReference>0){worldWeight+=w;inverseReference+=w/clamp(p.fogVolumeReference,100,100000);}
   multipleScattering+=w*clamp(Number.isFinite(p.fogMultipleScattering)?p.fogMultipleScattering/100:0,0,1);
  }
- return weight>0?{density:1-Math.exp(-weight),anisotropy:anisotropy/weight,multipleScattering:multipleScattering/weight}:null;
+ return weight>0?{density:1-Math.exp(-weight),anisotropy:anisotropy/weight,multipleScattering:multipleScattering/weight,...(worldWeight>0?{worldFraction:worldWeight/weight,worldInverseReference:inverseReference/weight}:{})}:null;
 }
-// Exponential-squared distance haze; reference distance in project units.
+// Convert the opt-in world component to the existing beam-normalized metric.
+ // The normalized segment ds times the beam range equals project-space length.
+ // Mixed legacy/world fog retains the legacy fraction; cap extreme optical depth.
+ function volumeMediumForRange(medium,range){
+  if(!medium||!(medium.worldFraction>0)||!Number.isFinite(range)||range<=0)return medium;
+  const scale=1-medium.worldFraction+range*medium.worldInverseReference;
+  return {...medium,density:clamp(medium.density*scale,0,32)};
+ }
+ // Exponential-squared distance haze; reference distance in project units.
 function depthFog(rows){
  let extinction=0,color=[0,0,0];
  for(const {item} of rows){
@@ -330,6 +339,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({effectiveRange,fogEffectRow,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,axis,direction3,directionalVolume,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({effectiveRange,fogEffectRow,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;

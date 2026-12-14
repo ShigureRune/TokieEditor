@@ -123,28 +123,37 @@ class FogSSGIBrowserTests(unittest.TestCase):
                     const fog=TokieLightRender.volumetricFog([{item:TokieLights.create('fog',{fogMode:'volume',intensity:180,fogAnisotropy:.45,fogMultipleScattering:25})}]);
                     const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
                     const ctx=canvas.getContext('2d'),gl=surface.canvas.getContext('webgl2');
-                    function sample(intensity,split){
-                        source.beam.update(80,65,'#90cfff',0,{...fog,strength:TokieLightRender.volumeLightStrength(intensity)});
+                    function sample(intensity,split,parallel=false,gain=100){
+                        const range=parallel?160:80;
+                        const settings={...fog,...(parallel?{direction:[0,-1,0],half:80}:{}),strength:TokieLightRender.volumeLightStrength(intensity,gain)};
+                        source.beam.update(range,65,'#90cfff',0,settings);
                         if(!surface.render(scene,camera,w,h,split?[mesh]:null,null,0,1))throw Error('volume render failed');
                         const raw=new Uint8Array(w*h*4);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,raw);
                         ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);ctx.drawImage(surface.canvas,0,0);
                         const copied=ctx.getImageData(0,0,w,h).data;
-                        let peak=0,sum=0,copyPeak=0,invalid=0,visible=0;
+                        let peak=0,sum=0,copyPeak=0,invalid=0,visible=0,saturated=0;
                         for(let i=0;i<raw.length;i+=4){
                             const rgb=Math.max(raw[i],raw[i+1],raw[i+2]);
                             peak=Math.max(peak,rgb);sum+=rgb;copyPeak=Math.max(copyPeak,copied[i],copied[i+1],copied[i+2]);
                             if(rgb>raw[i+3]+2)invalid++;
                             if(rgb>8)visible++;
+                            if(rgb>=254)saturated++;
                         }
-                        return {peak,sum,copyPeak,invalid,visible};
+                        return {peak,sum,copyPeak,invalid,visible,saturated};
                     }
-                    const result={zero:sample(0,false),low:sample(50,false),high:sample(220,false),split:sample(220,true)};
+                    const result={zero:sample(0,false),low:sample(50,false),high:sample(220,false),split:sample(220,true),spotPreset:sample(220,false,false,200),directional:sample(220,false,true),directionalPreset:sample(220,false,true,35),directionalSplit:sample(220,true,true,35),directionalOff:sample(220,false,true,0)};
                     source.dispose();surface.dispose();return result;
                 }""")
                 self.assertEqual(values["zero"]["peak"],0,values)
                 self.assertGreater(values["high"]["peak"],10,values)
                 self.assertGreater(values["high"]["visible"],30,values)
                 self.assertGreater(values["high"]["sum"],values["low"]["sum"]*2,values)
+                self.assertGreater(values["spotPreset"]["sum"],values["high"]["sum"],values)
+                self.assertGreater(values["directional"]["sum"],values["directionalPreset"]["sum"],values)
+                self.assertGreater(values["directionalPreset"]["visible"],0,values)
+                self.assertEqual(values["directionalOff"]["peak"],0,values)
+                self.assertLessEqual(values["directionalPreset"]["saturated"],values["directional"]["saturated"],values)
+                self.assertGreater(values["directionalSplit"]["visible"],0,values)
                 for mode in ("high","split"):
                     self.assertEqual(values[mode]["invalid"],0,values)
                     self.assertGreater(values[mode]["copyPeak"],values[mode]["peak"]*.8,values)

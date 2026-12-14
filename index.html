@@ -1024,6 +1024,7 @@ function lightControls(item){
   ["レンズフレア",["flareStrength","flareLength","haloSize","haloStrength"]],
   ["影",["shadows","shadowStrength","shadowSoftness","shadowDistance"]],
   ["間接照明（試験版）",["giStrength"]],
+   ["体積光",["volumeStrength","fogVolumeReference"]],
   ["3D霧",["fogMode","fogAnisotropy","fogDistance","fogMultipleScattering"]],
   ["ミラーボール",["dotCount","dotSize","spinSpeed","colorMode","colorSpeed"]]
  ];
@@ -2553,7 +2554,7 @@ function drawModels(active,order,exportTimeline=null){
   for(const row of objectLightRows.filter(row=>lightHasEmitter(row)||row.item.lightType==="spot")){
    const p=row.item.props,camera=TokieCamera.itemFor(clips,row.layer,position,l=>readLayerSettings(l).hidden),rig=camera?cameraRenderSettings(camera):TokieCamera.defaultItem();
    const pose=TokieCamera.legacyPoseToWorld({x:p.x,y:p.y,z:p.z,rx:p.rotationX||0,ry:p.rotationY||0,rz:p.rotationZ||0,scale:1});
-   const emitter={visible:lightHasEmitter(row),color:p.color,size:p.emitterSize,opacity:TokieLightRender.strength(p.intensity)*p.emitterStrength/100,flareStrength:p.flareStrength,flareLength:p.flareLength,haloSize:p.haloSize,haloStrength:p.haloStrength,mirrorBall:row.item.lightType==="mirrorBall",spin:-((row.time*(p.spinSpeed||0))%360)*Math.PI/180,beam:row.item.lightType==="spot"?{range:TokieLightRender.effectiveRange(p),angle:p.angle,opacity:TokieLightRender.strength(p.intensity)*TokieLightRender.fogDensity(fogRows),cameraFacing:spotFacesCamera(p,rig),volume:volumeFog&&volumeBudget-->0?{...volumeFog,strength:TokieLightRender.volumeLightStrength(p.intensity),shadowStrength:TokieLightRender.shadowSpec(row)?.strength??0}:null}:null};
+   const emitter={visible:lightHasEmitter(row),color:p.color,size:p.emitterSize,opacity:TokieLightRender.strength(p.intensity)*p.emitterStrength/100,flareStrength:p.flareStrength,flareLength:p.flareLength,haloSize:p.haloSize,haloStrength:p.haloStrength,mirrorBall:row.item.lightType==="mirrorBall",spin:-((row.time*(p.spinSpeed||0))%360)*Math.PI/180,beam:row.item.lightType==="spot"?{range:TokieLightRender.effectiveRange(p),angle:p.angle,opacity:TokieLightRender.strength(p.intensity)*TokieLightRender.fogDensity(fogRows),cameraFacing:spotFacesCamera(p,rig),volume:volumeFog&&volumeBudget-->0?{...TokieLightRender.volumeMediumForRange(volumeFog,TokieLightRender.effectiveRange(p)),strength:TokieLightRender.volumeLightStrength(p.intensity,p.volumeStrength),shadowStrength:TokieLightRender.shadowSpec(row)?.strength??0}:null}:null};
    rows.push({id:row.id,kind:"emitter",pose,rig,emitter,opacity:1,order:1000});
   }
   // Preserve spot priority; directional lights use only the remaining shared budget.
@@ -2564,7 +2565,7 @@ function drawModels(active,order,exportTimeline=null){
    if(!volume)continue;
    const scoped=TokieCamera.itemFor(clips,row.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem();
    const pose={x:0,y:0,z:0,rx:0,ry:0,rz:0,scale:1};
-   const emitter={visible:false,color:p.color,size:1,opacity:0,beam:{range:volume.range,angle:1,opacity:0,volume:{...volumeFog,...volume,strength:TokieLightRender.volumeLightStrength(p.intensity),shadowStrength:TokieLightRender.shadowSpec(row)?.strength??0}}};
+   const emitter={visible:false,color:p.color,size:1,opacity:0,beam:{range:volume.range,angle:1,opacity:0,volume:{...TokieLightRender.volumeMediumForRange(volumeFog,volume.range),...volume,strength:TokieLightRender.volumeLightStrength(p.intensity,p.volumeStrength),shadowStrength:TokieLightRender.shadowSpec(row)?.strength??0}}};
    volumeBudget--;rows.push({id:row.id,kind:"emitter",pose,rig,emitter,opacity:1,order:1000});
   }
  }

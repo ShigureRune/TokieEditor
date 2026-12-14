@@ -216,7 +216,8 @@
           if(multipleScattering<=0.0)return 0.0;
           float transverse=(1.0-radial)*coneAspect*(parallelBeam?1.0:depth);
           float extent=max(0.0,min(min(depth,1.0-depth),transverse));
-          // Density uses the existing beam-range-normalized optical metric.
+          // CPU converts opt-in world-distance density to this beam-range-normalized metric.
+          // Legacy media retain the original density.
           // This local path estimate is not a traced secondary ray.
           float probability=0.6*(1.0-exp(-4.0*mediumDensity*extent));
           float g2=g*g;
