@@ -1,7 +1,7 @@
 const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
 const read=p=>fs.readFileSync(path.join(__dirname,"..",p),"utf8"),ctx={};
 vm.runInNewContext(read("engine/renderer/core.js"),ctx);
-const {create,ssgiBufferSize,ssgiCaptureMeshes}=ctx.TokieRendererCore;
+const {create,ssgiBufferSize,ssgiCaptureMeshes,SSGI_TRACE_SHADER,SSGI_COMPOSITE_SHADER}=ctx.TokieRendererCore;
 class Color{
  constructor(r=0,g=0,b=0){this.r=r;this.g=g;this.b=b;}
  clone(){return new Color(this.r,this.g,this.b);}
@@ -81,4 +81,29 @@ test("capture failure restores materials/state and disposes partial buffers; HDR
  h.state.throwOn=0;h.state.complete=false;
  assert.equal(h.surface.captureSSGIBuffers(s,h.camera,1280,720,{directOnly:true}),null);
  assert.ok(h.targets.every(t=>t.disposed));
+});
+
+test("receiver-only mask is optional, depth aligned and restores original materials",()=>{
+ const h=harness(),a=mesh(),b=mesh(),ma=a.material,mb=b.material;
+ const g=h.surface.captureSSGIBuffers(scene(a,b),h.camera,640,360,{directOnly:true,receiverMeshes:new Set([a])});
+ assert.ok(g.mask);assert.equal(h.targets.length,4);assert.equal(h.draws.length,4);
+ assert.equal(h.draws[3].mats[0].color,0xffffff);assert.equal(h.draws[3].mats[1].color,0);
+ assert.equal(a.material,ma);assert.equal(b.material,mb);assert.ok(h.temp.every(t=>t.disposed));
+});
+test("screen-space shaders have bounded traversal, receiver mask and depth guard",()=>{
+ for(const token of ["j<=16","k<4","i<4","projectPoint","inFront","dot(normalAt(hit),dir)","gMask","gAlbedo","sum*0.25"])assert.ok(SSGI_TRACE_SHADER.includes(token),token);
+ for(const token of ["base.a>0.0","gMask","abs(z-lz)","colorspace_fragment"])assert.ok(SSGI_COMPOSITE_SHADER.includes(token),token);
+});
+test("scope accepts only identical single unshadowed directional sources and keeps CPU fallback",()=>{
+ const c={};vm.runInNewContext(read("engine/renderer/scene.js"),c);
+ const {ssgiCommonLight}=c.TokieRendererScene;
+ const l={type:"directional",giId:7,giStrength:.5,sourceGain:.6,direction:[0,0,1],color:[1,1,1]};
+ const a={id:1,giModel:true,opaque:true,opacity:1,camera:{projection:"orthographic"},hasTimelineLights:true,lights:[l]},b={...a,id:2};
+ assert.equal(ssgiCommonLight([a],[a,b]),l);
+ for(const change of [{giModel:false},{opacity:.5},{emitter:true},{pbr:true},{distanceFog:{}},{shadowIds:[7]},{camera:{projection:"perspective"}},{lights:[]},{lights:[{...l,giId:8}]},{lights:[{...l,giStrength:0}]},{lights:[l,l]},{lights:[{...l,type:"spot"}]}])assert.equal(ssgiCommonLight([a],[a,{...b,...change}]),null);
+ assert.equal(ssgiCommonLight([a,b],[a,b]),null);
+ assert.equal(ssgiCommonLight([a],[a]),null);
+ const src=read("engine/renderer/scene.js");
+ assert.ok(src.indexOf("if(done)return true")<src.indexOf("for(const bounce of estimateGIBounces"));
+ assert.ok(src.includes('get("ssgi")==="1"'));
 });
