@@ -220,9 +220,10 @@ function hasAtmosphere(row){
  const {lightType,props:p}=row.item;
  return lightType==="ambient"&&p.enabled&&p.ambientMode==="atmosphere"&&p.skyVisible&&p.skyOpacity>0;
 }
+function hasCelestialSystem(row){const p=row.item.props;return row.item.lightType==="ambient"&&p.enabled&&p.ambientMode==="system"&&p.systemOpacity>0;}
 function hasSkyVisual(row){
  const {lightType,props:p}=row.item;
- return hasAtmosphere(row)||!!p.enabled&&p.intensity>0&&((lightType==="ambient"&&p.ambientMode==="stars"&&p.starVisible&&p.starDensity>0&&p.starOpacity>0)||(lightType==="directional"&&["sun","moon"].includes(p.directionalMode)&&p.celestialVisible&&p.celestialOpacity>0));
+ return hasCelestialSystem(row)||hasAtmosphere(row)||!!p.enabled&&p.intensity>0&&((lightType==="ambient"&&p.ambientMode==="stars"&&p.starVisible&&p.starDensity>0&&p.starOpacity>0)||(lightType==="directional"&&["sun","moon"].includes(p.directionalMode)&&p.celestialVisible&&p.celestialOpacity>0));
 }
 function skyBasis(rig,viewPoint){
  const pose={...rig,x:0,y:0,z:0};
@@ -314,6 +315,8 @@ function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint){
  for(const row of rows.filter(r=>r.item.lightType==="ambient"&&r.item.props.ambientMode==="stars"&&hasSkyVisual(r)).slice(0,2)){
   if(paintStars(ctx,row,cameraFor(row),width,height,scale,viewPoint))painted=true;
  }
+ const physical=rows.filter(hasCelestialSystem).sort((a,b)=>b.layer-a.layer||b.id-a.id)[0];
+ if(physical&&typeof TokieCelestial3D!=="undefined"){const rig=cameraFor(physical);return TokieCelestial3D.paint(canvas,ctx,physical,rig,skyBasis(rig,viewPoint),width,height,w,h)||painted;}
  // At most four visible disks, independent of the two-light volume budget.
  for(const row of rows.filter(r=>r.item.lightType==="directional"&&r.item.props.directionalMode!=="normal").slice(0,4)){
   const p=row.item.props,q=celestialProjection(p,cameraFor(row),width,height,viewPoint);if(!q)continue;
@@ -385,7 +388,7 @@ function scopedRows(rows,targetLayer){
  return rows.filter(row=>appliesToLayer(row.layer,targetLayer));
 }
 function affectsRow(row,id,targetLayer){
- if(row.item.lightType==="fog")return false;
+ if(hasCelestialSystem(row)||row.item.lightType==="fog")return false;
  if(targetLayer!==undefined&&!appliesToLayer(row.layer,targetLayer))return false;
  return row.item.props.targetMode==="scene"?targetLayer!==undefined:affects(row.item,id);
 }
@@ -524,6 +527,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({effectiveRange,fogEffectRow,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,atmosphereRay,atmospherePalette,atmosphereRGB,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({effectiveRange,fogEffectRow,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;

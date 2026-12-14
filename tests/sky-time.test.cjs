@@ -6,7 +6,8 @@ test("Sky Time is a stateless 24-hour clock with the full initial slider",()=>{
  assert.equal(L.formatSkyTime(L.skyClock(p,0).seconds),"12:00");
  assert.equal(L.formatSkyTime(L.skyClock({...p,skyTimeStart:1439,skyTimeRate:60},1).seconds),"00:00");
  assert.equal(L.formatSkyTime(L.skyClock({...p,skyTimeRate:0},100000).seconds),"12:00");
- assert.deepEqual(L.skyClock({...p,skyTimeRate:3600},6),L.skyClock({...p,skyTimeRate:3600},30));
+ assert.equal(L.skyClock({...p,skyTimeRate:3600},6).seconds,L.skyClock({...p,skyTimeRate:3600},30).seconds);
+ assert.equal(L.skyClock({...p,skyTimeRate:3600},30).totalSeconds-L.skyClock({...p,skyTimeRate:3600},6).totalSeconds,86400);
  assert.deepEqual(S.baseRange("skyTimeStart",0,1439),[0,1439]);
  assert.throws(()=>L.createSky("time",{skyTimeStart:1440}));assert.throws(()=>L.createSky("time",{skyTimeRate:-1}));
 });
@@ -21,5 +22,5 @@ test("clock drives existing celestial rows and never mutates original settings",
 });
 test("clock uses shared preview/export sampling, slider and existing speed presets",()=>{
  const h=fs.readFileSync("index.html","utf8");
- for(const marker of ['["時刻制御",["time"]]','TokieLights.skyClock(controller.props','TokieLights.applySkyClock(rows,clock)','for(const o of by("speed").options)','const lights=sampleLightRows(active)','const lights=sampleLightRows(active),fog='])assert.ok(h.includes(marker),marker);
+ for(const marker of ['["時刻制御",["time"]]','TokieLights.skyClock(controller.props','TokieLights.applySkyClock(filtered,clock)','for(const o of by("speed").options)','const lights=sampleLightRows(active)','const lights=sampleLightRows(active),fog='])assert.ok(h.includes(marker),marker);
 });

@@ -1,0 +1,38 @@
+const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs");
+const A=require("../engine/tokie-celestial3d.js"),L=require("../engine/tokie-lights.js"),R=require("../engine/tokie-light-render.js");
+test("mean radii, distance, full, new and quarter phases",()=>{
+ const full=A.bodies(0,50),fresh=A.bodies(0,0),quarter=A.bodies(0,25);
+ assert.equal(Math.hypot(...full[0].center),A.AU);assert.ok(Math.abs(Math.hypot(...full[2].center)-A.MOON_DISTANCE)<1e-6);
+ assert.equal(full[1].radius,6371000);assert.equal(full[2].radius,1737400);assert.equal(full[0].radius,695700000);
+ const phase=s=>A.illuminatedFraction(s[2],s[0],s[1].center);
+ assert.ok(phase(full)>.99);assert.ok(phase(fresh)<.01);assert.ok(Math.abs(phase(quarter)-.5)<.01);
+ assert.ok(phase(A.bodies(A.MONTH*A.DAY/2,0))>.99);
+});
+test("sphere intersection, direct illumination, night and aligned eclipse",()=>{
+ const system=A.bodies(0,50),earth=system[1],radius=earth.radius;
+ assert.equal(A.hit([0,0,radius*3],[0,0,-1],earth),radius*2);
+ assert.equal(A.hit([0,0,radius*3],[0,1,0],earth),null);
+ assert.ok(A.surfaceLight([radius,0,0],[1,0,0],earth,system,false)>.99);
+ assert.equal(A.surfaceLight([-radius,0,0],[-1,0,0],earth,system),0);
+ const aligned=A.bodies(0,0);aligned[2].center=[A.MOON_DISTANCE,0,0];
+ assert.equal(A.surfaceLight([radius,0,0],[1,0,0],aligned[1],aligned,true),0);
+ assert.ok(A.surfaceLight([radius,0,0],[1,0,0],aligned[1],aligned,false)>.99);
+ assert.ok(Math.abs(R.direction3(A.incomingRotation(system))[0]+1)<1e-10);
+});
+test("observer and saved Sky model",()=>{
+ const s=A.bodies(0,50),pose=A.pose(s,"earthMoon",{x:0,y:0,z:0});
+ assert.ok(Math.abs(Math.hypot(...pose.origin)-A.radii.earth-10000)<1e-6);
+ const a=L.createSky("system");assert.equal(L.skyType(a),"system");assert.equal(a.props.intensity,0);
+ assert.equal(R.hasSkyVisual({item:a}),true);assert.deepEqual(L.create(a.lightType,a.props),a);
+ assert.throws(()=>L.createSky("system",{systemPhase:101}));
+ const h=fs.readFileSync("index.html","utf8");for(const marker of ["tokie-celestial3d.js","TokieCelestial3D.bodies(physical.systemSeconds","systemSeconds:clock?.totalSeconds??time","実物大3D天体"])assert.ok(h.includes(marker),marker);
+});
+test("analytic sphere raster draws lit and dark surface with opaque depth",()=>{
+ const item=L.createSky("system"),basis=[{x:1,y:0,distance:0},{x:0,y:1,distance:0},{x:0,y:0,distance:-1}];
+ let pixels,draws=0;const ctx={save(){},restore(){},drawImage(){draws++;}},g={createImageData(w,h){return {data:new Uint8ClampedArray(w*h*4)}},putImageData(i){pixels=i.data}};
+ const canvas={ownerDocument:{createElement(){return {getContext(){return g}}}}};
+ assert.equal(A.paint(canvas,ctx,{item,systemSeconds:0},{x:0,y:0,z:0,fov:45,zoom:100},basis,80,60,80,60),true);
+ assert.equal(draws,1);let dark=0,lit=0,empty=0;
+ for(let i=0;i<pixels.length;i+=4){if(!pixels[i+3])empty++;else if(pixels[i+2]<20)dark++;else if(pixels[i+2]>100)lit++;}
+ assert.ok(dark>0&&lit>0&&empty>0);
+});
