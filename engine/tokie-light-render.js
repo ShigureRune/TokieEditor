@@ -272,7 +272,7 @@ function tintAtmosphereLights(rows){
 // Spherical Earth single scattering, in kilometres. LUT is observer-relative:
 // elevation and cosine of relative solar azimuth, independent of camera rotation.
 // Coefficients approximate RGB wavelengths (680/550/440 nm); ozone is absorption.
-const SKY_R=6360,SKY_TOP=6460,SKY_W=48,SKY_H=32;
+const SKY_R=6360,SKY_TOP=6460,SKY_W=40,SKY_H=28;
 const SKY_RAY=[.0058,.0135,.0331],SKY_OZONE=[.00065,.00188,.000085];
 const skyLuts=new Map();
 function skyDens(h){return [Math.exp(-h/8),Math.exp(-h/1.2),Math.max(0,1-Math.abs(h-25)/15)];}
@@ -288,32 +288,61 @@ function skyOptical(r,mu){
  }
  return out;
 }
+// Sun-path optical depth depends only on altitude and solar zenith, not
+// camera or haze. Parameterize above the local geometric horizon so that
+// interpolation never leaks sunlight through the solid Earth.
+const SKY_OD_W=64,SKY_OD_H=48;
+let skyDepthTable;
+function skyTangent(r){return -Math.sqrt(Math.max(0,1-(SKY_R/r)**2));}
+function skyDepthLut(){
+ if(skyDepthTable)return skyDepthTable;
+ const out=new Float32Array(SKY_OD_W*SKY_OD_H*3);
+ for(let y=0;y<SKY_OD_H;y++){
+  const h=100*(y/(SKY_OD_H-1))**2,r=SKY_R+h,min=skyTangent(r);
+  for(let x=0;x<SKY_OD_W;x++){
+   const u=x/(SKY_OD_W-1),mu=Math.min(1,min+1e-8+(1-min)*u*u);
+   const d=skyOptical(r,mu);
+   out.set(d||[1e4,1e4,1e4],(y*SKY_OD_W+x)*3);
+  }
+ }
+ skyDepthTable=out;return out;
+}
+function skyDepthAt(table,r,mu,out){
+ const min=skyTangent(r);if(mu<min)return false;
+ const x=Math.sqrt(clamp((mu-min)/(1-min),0,1))*(SKY_OD_W-1);
+ const y=Math.sqrt(clamp((r-SKY_R)/100,0,1))*(SKY_OD_H-1);
+ const ix=Math.min(SKY_OD_W-2,Math.floor(x)),iy=Math.min(SKY_OD_H-2,Math.floor(y)),u=x-ix,v=y-iy,j=(iy*SKY_OD_W+ix)*3;
+ for(let k=0;k<3;k++){
+  const i=j+k;
+  out[k]=(table[i]*(1-u)+table[i+3]*u)*(1-v)+(table[i+SKY_OD_W*3]*(1-u)+table[i+SKY_OD_W*3+3]*u)*v;
+ }
+ return true;
+}
 function skyExtinction(depth,k,mie){
  return Math.exp(-SKY_RAY[k]*depth[0]-mie*1.1*depth[1]-SKY_OZONE[k]*depth[2]);
 }
 function buildSkyLut(alt,haze){
- const result=new Float32Array(SKY_W*SKY_H*3),sm=Math.sin(alt*radians),sc=Math.cos(alt*radians),mie=.003+.019*haze,g=.76;
+ const result=new Float32Array(SKY_W*SKY_H*3),sm=Math.sin(alt*radians),sc=Math.cos(alt*radians),mie=.003+.019*haze,g=.76,table=skyDepthLut(),sd=[0,0,0];
  for(let y=0;y<SKY_H;y++){
   const mu=(y/(SKY_H-1))**2,vc=Math.sqrt(1-mu*mu),len=skyExit(SKY_R,mu);
   // Observer-path depth and sample positions are shared across all azimuths.
   const samples=[],view=[0,0,0];
-  for(let i=0;i<16;i++){
-   const a=i/16,b=(i+1)/16,l=len*(a*a+b*b)/2,ds=len*(b*b-a*a);
+  for(let i=0;i<12;i++){
+   const a=i/12,b=(i+1)/12,l=len*(a*a+b*b)/2,ds=len*(b*b-a*a);
    const r=Math.sqrt(SKY_R*SKY_R+l*l+2*SKY_R*mu*l),d=skyDens(Math.max(0,r-SKY_R));
    const depth=view.map((v,k)=>v+d[k]*ds/2);
    for(let k=0;k<3;k++)view[k]+=d[k]*ds;
-   samples.push({l,ds,r,d,depth});
+   samples.push({l,ds,r,d,trans:SKY_RAY.map((_,k)=>skyExtinction(depth,k,mie))});
   }
   for(let x=0;x<SKY_W;x++){
    const az=2*x/(SKY_W-1)-1,cos=clamp(mu*sm+vc*sc*az,-1,1);
    const phaseR=3*(1+cos*cos)/(16*Math.PI);
    const phaseM=3*(1-g*g)*(1+cos*cos)/(8*Math.PI*(2+g*g)*Math.pow(1+g*g-2*g*cos,1.5));
    const rgb=[0,0,0];
-   for(const {l,ds,r,d,depth} of samples){
-    const sd=skyOptical(r,clamp((SKY_R*sm+l*cos)/r,-1,1));
-    if(!sd)continue; // Earth's shadow, including twilight high-altitude illumination.
+   for(const {l,ds,r,d,trans} of samples){
+    if(!skyDepthAt(table,r,clamp((SKY_R*sm+l*cos)/r,-1,1),sd))continue; // Earth's shadow, including twilight high-altitude illumination.
     for(let k=0;k<3;k++){
-     const tr=skyExtinction(depth,k,mie)*skyExtinction(sd,k,mie);
+     const tr=trans[k]*skyExtinction(sd,k,mie);
      rgb[k]+=tr*(SKY_RAY[k]*d[0]*phaseR+mie*d[1]*phaseM)*ds;
     }
    }
