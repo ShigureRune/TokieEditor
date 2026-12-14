@@ -160,7 +160,7 @@
       beamShadowDepth:{value:null},beamShadowStrength:{value:0},beamShadowNear:{value:.001},
       beamShadowTexel:{value:1/512},localToLightClip:{value:new THREE.Matrix4()},parallelBeam:{value:false},
       beamGlassColor:{value:null},beamGlassDepth:{value:null},useBeamGlass:{value:false},
-      volumeNoise:{value:null},useVolumeNoise:{value:false},volumeNoiseOffset:{value:new THREE.Vector2()}
+      volumeNoise:{value:null},useVolumeNoise:{value:false},volumeNoiseOffset:{value:new THREE.Vector2()},volumeOffscreen:{value:false}
     };
     const material=new THREE.ShaderMaterial({
       uniforms,
@@ -180,6 +180,7 @@
         uniform bool useBeamGlass,useVolumeNoise;
         uniform sampler2D volumeNoise;
         uniform vec2 volumeNoiseOffset;
+        uniform bool volumeOffscreen;
         uniform float beamShadowStrength,beamShadowNear,beamShadowTexel;
         vec3 beamVisibility(vec3 q){
           if(beamShadowStrength<=0.0)return vec3(1.0);
@@ -273,7 +274,12 @@
           float peak=max(scatter.r,max(scatter.g,scatter.b));
           gl_FragColor=vec4(beamColor*(scatter/max(peak,0.000001)),clamp(peak*beamStrength,0.0,1.0));
           #include <tonemapping_fragment>
-          #include <colorspace_fragment>
+          // Offscreen target output is linear in r170. Match the existing
+          // sRGB default framebuffer's display-encoded additive blend.
+          if(volumeOffscreen){gl_FragColor=sRGBTransferOETF(gl_FragColor);}
+          else{
+            #include <colorspace_fragment>
+          }
         }`,
       transparent:true,depthTest:true,depthWrite:false,side:THREE.BackSide,
       blending:THREE.AdditiveBlending,toneMapped:false
@@ -281,6 +287,7 @@
     const mesh=new THREE.Mesh(geometry,material);
     mesh.frustumCulled=false;mesh.visible=false;
     mesh.userData.tokieVolumePhase=phase=>{const p=volumeNoisePhase(phase);uniforms.volumeNoiseOffset.value.set(...p);};
+    mesh.userData.tokieVolumeRaster=(w,h,offscreen)=>{uniforms.screenSize.value.set(w||1,h||1);uniforms.volumeOffscreen.value=!!offscreen;};
     mesh.userData.tokieVolumeDepth=(data,w,h)=>{
       uniforms.sceneDepth.value=data??null;uniforms.useSceneDepth.value=!!data;
       uniforms.screenSize.value.set(w||1,h||1);material.depthTest=!data;
