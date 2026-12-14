@@ -84,3 +84,71 @@ class FogSSGIBrowserTests(unittest.TestCase):
                 self.assertFalse(errors,errors)
             finally:
                 instance.close()
+
+    def test_volume_exposure_survives_transparent_canvas_copy(self):
+        if not find_spec("playwright"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Playwright required")
+            self.skipTest("optional Chromium volume exposure integration")
+        from playwright.sync_api import sync_playwright
+        prefix="http://tokie.test/TokieEditor/"
+        def route_static(route):
+            url=route.request.url
+            if not url.startswith(prefix):
+                route.abort()
+                return
+            path=browser.local_static(url[len(prefix):].split("?",1)[0])
+            if path is None:
+                route.abort()
+                return
+            route.fulfill(path=str(path))
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path)
+            executable=shutil.which("chromium") if not bundled.is_file() else None
+            instance=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            try:
+                page=instance.new_page(service_workers="block")
+                errors=[]
+                page.on("pageerror",lambda e:errors.append(str(e)))
+                page.on("console",lambda m:errors.append(m.text) if m.type=="error" and ("Shader Error" in m.text or "THREE.WebGLProgram" in m.text) else None)
+                page.route("**/*",route_static)
+                page.goto(prefix,wait_until="load")
+                values=page.evaluate("""async()=>{
+                    const T=await import('three'),source=TokieRendererLighting.emitter(T),surface=TokieRendererCore.create(T,()=>{});
+                    const w=160,h=90,scene=new T.Scene(),camera=new T.OrthographicCamera(-80,80,45,-45,.1,500);
+                    camera.position.z=200;camera.updateMatrixWorld(true);
+                    source.model.position.y=40;scene.add(source.model);
+                    for(const obj of source.model.children)obj.visible=obj===source.beam.mesh;
+                    const mesh=source.beam.mesh.children.find(m=>m.userData.tokieVolumeRaster);
+                    const fog=TokieLightRender.volumetricFog([{item:TokieLights.create('fog',{fogMode:'volume',intensity:180,fogAnisotropy:.45,fogMultipleScattering:25})}]);
+                    const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
+                    const ctx=canvas.getContext('2d'),gl=surface.canvas.getContext('webgl2');
+                    function sample(intensity,split){
+                        source.beam.update(80,65,'#90cfff',0,{...fog,strength:TokieLightRender.volumeLightStrength(intensity)});
+                        if(!surface.render(scene,camera,w,h,split?[mesh]:null,null,0,1))throw Error('volume render failed');
+                        const raw=new Uint8Array(w*h*4);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,raw);
+                        ctx.fillStyle='#000';ctx.fillRect(0,0,w,h);ctx.drawImage(surface.canvas,0,0);
+                        const copied=ctx.getImageData(0,0,w,h).data;
+                        let peak=0,sum=0,copyPeak=0,invalid=0,visible=0;
+                        for(let i=0;i<raw.length;i+=4){
+                            const rgb=Math.max(raw[i],raw[i+1],raw[i+2]);
+                            peak=Math.max(peak,rgb);sum+=rgb;copyPeak=Math.max(copyPeak,copied[i],copied[i+1],copied[i+2]);
+                            if(rgb>raw[i+3]+2)invalid++;
+                            if(rgb>8)visible++;
+                        }
+                        return {peak,sum,copyPeak,invalid,visible};
+                    }
+                    const result={zero:sample(0,false),low:sample(50,false),high:sample(220,false),split:sample(220,true)};
+                    source.dispose();surface.dispose();return result;
+                }""")
+                self.assertEqual(values["zero"]["peak"],0,values)
+                self.assertGreater(values["high"]["peak"],10,values)
+                self.assertGreater(values["high"]["visible"],30,values)
+                self.assertGreater(values["high"]["sum"],values["low"]["sum"]*2,values)
+                for mode in ("high","split"):
+                    self.assertEqual(values[mode]["invalid"],0,values)
+                    self.assertGreater(values[mode]["copyPeak"],values[mode]["peak"]*.8,values)
+                    self.assertGreater(values[mode]["visible"],30,values)
+                self.assertFalse(errors,errors)
+            finally:
+                instance.close()

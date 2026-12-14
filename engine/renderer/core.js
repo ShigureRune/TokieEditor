@@ -372,8 +372,8 @@
         renderer.shadowMap.enabled=oldShadow;renderer.autoClear=oldAuto;
         renderer.render(scene,camera);
         if(!available())return false;
-        // The buffer contains SrcAlpha * RGBA from r170 AdditiveBlending.
-        // One/One compositing must not multiply its alpha a second time.
+        // Volume RGB is explicitly premultiplied and alpha is linear coverage.
+        // One/One compositing must not multiply either a second time.
         const u=volumeComposite.material.uniforms;
         u.volumeColor.value=result.texture;
         u.volumeSceneDepth.value=cameraDepth??null;

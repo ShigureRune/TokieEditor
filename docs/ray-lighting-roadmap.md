@@ -108,6 +108,13 @@ Phase 4.4c 実装コミット: `9420b110e4c2765f77354cbb81e855adf1d388b4`
 - #193の有限XYZ・密度ノイズフォグと#192の依存部分を選択統合。#190/191のクロマキー・押し出しは未統合。光源フォグと独立フォグの双方を維持し、独立フォグはCPU視線積分。深度・散乱共有は未対応。旧式ベールは legacy のみに限定し、volume の二重合成を除外。新規光源は createNew/switchType で volume、旧 create は互換維持。SSGIは引き続き明示opt-in。
 - 失敗した3件の回帰テストを修正し、初回正式Node 678/678成功。Chromiumの旧スポット光テストでbeam.meshがGroup化したことによるエラーを確認し、子メッシュの検査へ修正。実ブラウザの有限霧画素・SSGI3光源の専用テストを追加。正式CIと実GPU/iPhone確認を完了扱いにしない。mainやPages公開元は変更しない。
 
+## v0.58.0 実機報告：体積光が暗い
+
+- iPhoneホーム画面版v0.58.0で旧ベールがなくなった後、光芒が非常に暗い。光源フォグ（独立XYZフォグとは別）を使用。PR #220の既存CIは688 Node/39 Chromium成功済み。
+- 原因候補: 光源強度を旧式の飽和式 1-exp(-intensity/100) に通していた。新しい体積光だけ線形（上限16倍）に変更。220%は約0.889から2.2。従来2D/旧式の強度曲線は維持。
+- 体積光の透明WebGL面は従来RGBが色×エネルギー、alphaがエネルギーの二乗。Canvas2Dやブラウザ合成時に不正なpremultiplied RGBAが光を弱め得る。直描画/8bit/HDRを明示premultiplied RGB・線形coverage・One/Oneに統一。RGBのHDR値は維持。二重ベールは復活させない。実ブラウザで強度・透明面コピー・低解像度合成の画素を比較する回帰テストを追加。
+- iPhoneでの原因確定・描画確認は未実施。main統合は保留。
+
 ## 4.4d の開始点
 
 - `core.js` の SSGI_TRACE_SHADER/directDiffuse、SSGI_COMPOSITE_SHADER、renderSSGI、`scene.js` の ssgiCommonLight、`tests/ssgi-buffers.test.cjs` と `tests/ssgi-webgl-smoke.html` を確認。4.4cは同一の非影平行/点/スポット光を共有する限定GLBに対応。4タップの深度・法線・受光マスク合成を追加。全解像度法線・時間履歴なし。
