@@ -113,28 +113,46 @@ function shade(body,normal,light,ray){
  const base=body.id==="earth"?[66,140,211]:[180,180,175],gain=.008+.992*Math.sqrt(clamp(light,0,1));
  return base.map(v=>Math.round(v*gain));
 }
+// Scalar closest approach avoids subtracting AU-scale squared distances.
+function hitScalar(cx,cy,cz,dx,dy,dz,r2){
+ const along=cx*dx+cy*dy+cz*dz,px=cx-dx*along,py=cy-dy*along,pz=cz-dz*along;
+ const h2=r2-(px*px+py*py+pz*pz);
+ if(h2<0)return Infinity;
+ const half=Math.sqrt(h2),near=along-half,far=along+half;
+ return near>0?near:far>0?far:Infinity;
+}
 const cache=new WeakMap();
 function paint(canvas,ctx,row,rig,basis,width,height,w,h){
- const p=row.item.props,seconds=row.systemSeconds??0,frame=row.clockSurface?(row.clockCalendar?calendarFrame(seconds,row.clockCalendar):clockFrame(seconds,p.systemPhase,p.systemDay)):null;
- const system=frame?frame.system:bodies(seconds,p.systemPhase,p.systemDay);
+ const p=row.item.props,seconds=row.systemSeconds??0,frame=row.clockSurface?(row.clockFrameData||(row.clockCalendar?calendarFrame(seconds,row.clockCalendar):clockFrame(seconds,p.systemPhase,p.systemDay))):null;
+ const system=frame?frame.system:(row.systemFrameData||bodies(seconds,p.systemPhase,p.systemDay));
  // Ground sky is orientation-only: scene camera translations are not metre offsets.
  const view=frame?{origin:frame.origin,transform:v=>v}:pose(system,p.systemView,rig);
  const f=height/(2*Math.tan(rig.fov*Math.PI/360))*rig.zoom/100;
  const scale=Math.min(1,800/Math.max(width,height)),sw=Math.max(1,Math.round(width*scale)),sh=Math.max(1,Math.round(height*scale));
- const key=JSON.stringify([sw,sh,width,height,f,basis,rig.x,rig.y,rig.z,p.systemView,p.systemPhase,p.systemDay,p.systemEclipses,seconds,!!frame,row.clockVisibility,row.clockCalendar]);
+ const key=JSON.stringify([sw,sh,width,height,f,basis,frame?0:rig.x,frame?0:rig.y,frame?0:rig.z,p.systemView,p.systemPhase,p.systemDay,p.systemEclipses,seconds,!!frame,row.clockVisibility,row.clockCalendar]);
  let entry=cache.get(canvas);
  if(!entry||entry.key!==key){
-  const surface=entry?.surface||canvas.ownerDocument.createElement("canvas");surface.width=sw;surface.height=sh;
-  const g=surface.getContext("2d");if(!g)return false;
-  const image=g.createImageData(sw,sh),depth=new Float64Array(sw*sh);depth.fill(Infinity);
+  if(!entry||entry.sw!==sw||entry.sh!==sh){
+   const surface=canvas.ownerDocument.createElement("canvas");surface.width=sw;surface.height=sh;
+   const g=surface.getContext("2d");if(!g)return false;
+   const image=g.createImageData(sw,sh),depth=new Float64Array(sw*sh);depth.fill(Infinity);
+   entry={surface,g,image,depth,sw,sh,dirty:[]};cache.set(canvas,entry);
+  }
+  const {g,image,depth}=entry,data=image.data,previous=entry.dirty,dirty=[];
+  for(const [l,t,r,b] of previous)for(let y=t;y<=b;y++){
+   const start=y*sw+l,end=y*sw+r+1;depth.fill(Infinity,start,end);data.fill(0,start*4,end*4);
+  }
   const axes=[rayFor(basis,1,0,0,view.transform),rayFor(basis,0,1,0,view.transform),rayFor(basis,0,0,1,view.transform)];
+  const [rightAxis,downAxis,frontAxis]=axes,[ox,oy,oz]=view.origin;
+  const kx=width/(2*f),ky=height/(2*f),planeX=Math.hypot(1,kx),planeY=Math.hypot(1,ky);
   for(const body of system){
    const opacity=frame?(row.clockVisibility?.[body.id]??(body.id==="earth"?0:1)):1;
    if(opacity<=0)continue;
    const delta=sub(body.center,view.origin),distance=norm(delta);
-   if(distance<=body.radius)continue;
+   if(distance<=body.radius||(frame&&delta[1]>body.radius))continue;
    const [cx,cy,cz]=axes.map(a=>dot(delta,a)),R=body.radius;
-   if(cz+R<=0)continue;
+   // Sphere against all four frustum planes, including near-plane crossings.
+   if(cz+R<=0||Math.abs(cx)-kx*cz>R*planeX||Math.abs(cy)-ky*cz>R*planeY)continue;
    let left=0,right=sw-1,top=0,bottom=sh-1;
    if(cz>R){
     const bounds=c=>{const v=[(c-R)/(cz-R),(c-R)/(cz+R),(c+R)/(cz-R),(c+R)/(cz+R)];return [Math.min(...v),Math.max(...v)];};
@@ -142,15 +160,44 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h){
     left=Math.max(0,Math.floor((width/2+f*x0)*sw/width)-1);right=Math.min(sw-1,Math.ceil((width/2+f*x1)*sw/width)+1);
     top=Math.max(0,Math.floor((height/2+f*y0)*sh/height)-1);bottom=Math.min(sh-1,Math.ceil((height/2+f*y1)*sh/height)+1);
    }
-   for(let y=top;y<=bottom;y++)for(let x=left;x<=right;x++){
-    const ray=rayFor(basis,(x+.5)*width/sw-width/2,(y+.5)*height/sh-height/2,f,view.transform),t=hit(view.origin,ray,body),i=y*sw+x;
-    if(t===null||t>=depth[i]||(frame&&ray[1]>0))continue;
-    depth[i]=t;const point=add(view.origin,mul(ray,t)),normal=unit(sub(point,body.center)),rgb=shade(body,normal,surfaceLight(point,normal,body,system,p.systemEclipses),ray);
-    image.data.set([rgb[0],rgb[1],rgb[2],Math.round(255*opacity)],i*4);
+   if(left>right||top>bottom)continue;
+   dirty.push([left,top,right,bottom]);
+   const [bx,by,bz]=delta,r2=R*R,sun=body.id==="sun",earth=body.id==="earth",alpha=Math.round(255*opacity),[sx,sy,sz]=system[0].center;
+   const blocker=p.systemEclipses&&!sun?system.find(o=>o!==body&&o.id!=="sun"):null,bias=Math.max(.01,R*1e-9);
+   for(let y=top;y<=bottom;y++){
+    const py=(y+.5)*height/sh-height/2;
+    for(let x=left;x<=right;x++){
+     const px=(x+.5)*width/sw-width/2,n=Math.hypot(px,py,f)||1;
+     const dx=(px*rightAxis[0]+py*downAxis[0]+f*frontAxis[0])/n,dy=(px*rightAxis[1]+py*downAxis[1]+f*frontAxis[1])/n,dz=(px*rightAxis[2]+py*downAxis[2]+f*frontAxis[2])/n;
+     if(frame&&dy>0)continue;
+     const t=hitScalar(bx,by,bz,dx,dy,dz,r2),i=y*sw+x;
+     if(t>=depth[i])continue;
+     depth[i]=t;
+     const hx=ox+dx*t,hy=oy+dy*t,hz=oz+dz*t;
+     const nx0=hx-body.center[0],ny0=hy-body.center[1],nz0=hz-body.center[2],nn=Math.hypot(nx0,ny0,nz0)||1;
+     const nx=nx0/nn,ny=ny0/nn,nz=nz0/nn,j=i*4;
+     if(sun){
+      const limb=.65+.35*Math.max(0,-(nx*dx+ny*dy+nz*dz));
+      data[j]=255;data[j+1]=Math.round(245*limb);data[j+2]=Math.round(195*limb);
+     }else{
+      const lx=sx-hx,ly=sy-hy,lz=sz-hz,dist=Math.hypot(lx,ly,lz),ux=lx/dist,uy=ly/dist,uz=lz/dist;
+      let light=Math.max(0,nx*ux+ny*uy+nz*uz)*(AU/dist)**2;
+      if(blocker&&light>0){
+       const cx=blocker.center[0]-(hx+nx*bias),cy=blocker.center[1]-(hy+ny*bias),cz=blocker.center[2]-(hz+nz*bias);
+       if(hitScalar(cx,cy,cz,ux,uy,uz,blocker.radius**2)<dist)light=0;
+      }
+      const gain=.008+.992*Math.sqrt(clamp(light,0,1));
+      data[j]=Math.round((earth?66:180)*gain);data[j+1]=Math.round((earth?140:180)*gain);data[j+2]=Math.round((earth?211:175)*gain);
+     }
+     data[j+3]=alpha;
+    }
    }
   }
-  g.putImageData(image,0,0);entry={key,surface};cache.set(canvas,entry);
+  // Upload both old and new bounds to erase trails; retain full-size sampling.
+  for(const [l,t,r,b] of [...previous,...dirty])g.putImageData(image,0,0,l,t,r-l+1,b-t+1);
+  entry.key=key;entry.dirty=dirty;
  }
+ if(!entry.dirty.length)return true;
  ctx.save();ctx.globalAlpha=clamp(p.systemOpacity/100,0,1);ctx.globalCompositeOperation="source-over";ctx.drawImage(entry.surface,0,0,w,h);ctx.restore();return true;
 }
 function incomingRotation(system){

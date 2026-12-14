@@ -286,21 +286,46 @@ function atmosphereRGB(ray,palette,sun=null,twilight=twilightState(palette,sun))
  }
  return rgb.map(c=>Math.round(clamp(c,0,255)));
 }
+// Retain the original color equations, without allocating a vector and RGB
+// array per pixel on each clock tick.
+function atmosphereInto(data,i,x,y,z,p,sun,twilight,solarHalo,solarAz){
+ const elevation=clamp(-y,-1,1),{zenith,horizon,ground,haze}=p;
+ const base=elevation>=0?zenith:ground,t=elevation>=0?1-Math.exp(-elevation*(5+10*(1-haze))):1-Math.exp(elevation*9);
+ const d=sun?Math.max(0,clamp(x*sun[0]+y*sun[1]+z*sun[2],-1,1)):0;
+ const halo=solarHalo*(.045*Math.pow(d,8)+.18*Math.pow(d,100));
+ let warmth=0,coolness=0;
+ if(sun&&twilight.strength>0){
+  const az=Math.hypot(x,z)*solarAz,toward=az>1e-8?clamp((x*sun[0]+z*sun[2])/az,-1,1):0;
+  const band=twilight.strength*Math.exp(-Math.abs(elevation)*(3.8-1.4*haze));
+  warmth=band*(.12+.84*Math.pow((toward+1)/2,2));coolness=band*.65*Math.pow((1-toward)/2,2);
+ }
+ for(let k=0;k<3;k++){
+  let rgb=(horizon[k]+(base[k]-horizon[k])*t)*(1-halo)+(k===0?255:k===1?245:223)*halo;
+  if(sun&&twilight.strength>0)rgb=(rgb*(1-coolness)+twilight.cool[k]*coolness)*(1-warmth)+twilight.warm[k]*warmth;
+  data[i+k]=Math.round(clamp(rgb,0,255));
+ }
+ data[i+3]=255;
+}
 const atmosphereCache=new WeakMap();
 function paintAtmosphere(canvas,ctx,row,rig,width,height,w,h,viewPoint,sun){
  const p=row.item.props,basis=skyBasis(rig,viewPoint),f=height/(2*Math.tan(rig.fov*radians/2))*rig.zoom/100;
  const scale=Math.min(1,320/Math.max(width,height)),sw=Math.max(2,Math.round(width*scale)),sh=Math.max(2,Math.round(height*scale));
- const palette=atmospherePalette(p),twilight=twilightState(palette,sun),key=JSON.stringify([sw,sh,width,height,f,basis,palette,sun]);
+ const palette=atmospherePalette(p),twilight=twilightState(palette,sun),rayKey=JSON.stringify([sw,sh,width,height,f,basis]),key=JSON.stringify([rayKey,palette,sun]);
  let cache=atmosphereCache.get(canvas);
  if(!cache||cache.key!==key){
-  const surface=cache?.surface||canvas.ownerDocument.createElement("canvas");surface.width=sw;surface.height=sh;
-  const g=surface.getContext("2d");if(!g)return false;
-  const pixels=g.createImageData(sw,sh);
-  for(let y=0;y<sh;y++)for(let x=0;x<sw;x++){
-   const ray=atmosphereRay(basis,(x+.5)*width/sw-width/2,(y+.5)*height/sh-height/2,f),rgb=atmosphereRGB(ray,palette,sun,twilight),i=(y*sw+x)*4;
-   pixels.data[i]=rgb[0];pixels.data[i+1]=rgb[1];pixels.data[i+2]=rgb[2];pixels.data[i+3]=255;
+  if(!cache||cache.sw!==sw||cache.sh!==sh){
+   const surface=canvas.ownerDocument.createElement("canvas");surface.width=sw;surface.height=sh;
+   const g=surface.getContext("2d");if(!g)return false;
+   cache={surface,g,pixels:g.createImageData(sw,sh),rays:new Float64Array(sw*sh*3),sw,sh};atmosphereCache.set(canvas,cache);
   }
-  g.putImageData(pixels,0,0);cache={key,surface};atmosphereCache.set(canvas,cache);
+  const {g,pixels,rays}=cache;
+  if(cache.rayKey!==rayKey){
+   for(let y=0;y<sh;y++)for(let x=0;x<sw;x++)rays.set(atmosphereRay(basis,(x+.5)*width/sw-width/2,(y+.5)*height/sh-height/2,f),(y*sw+x)*3);
+   cache.rayKey=rayKey;
+  }
+  const solarHalo=sun?palette.glow*clamp(sun[1]<0?1:1+sun[1]*3,0,1):0,solarAz=sun?Math.hypot(sun[0],sun[2]):0;
+  for(let i=0,j=0;i<rays.length;i+=3,j+=4)atmosphereInto(pixels.data,j,rays[i],rays[i+1],rays[i+2],palette,sun,twilight,solarHalo,solarAz);
+  g.putImageData(pixels,0,0);cache.key=key;
  }
  ctx.save();ctx.globalAlpha=clamp(p.skyOpacity/100,0,1);ctx.globalCompositeOperation="source-over";ctx.imageSmoothingEnabled=true;ctx.drawImage(cache.surface,0,0,w,h);ctx.restore();return true;
 }
