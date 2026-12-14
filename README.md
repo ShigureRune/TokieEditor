@@ -4,7 +4,7 @@
 
 **v0.58.0 — Ray lighting integration candidate**
 
-Ray風照明・体積光・SSGI試験とJSON召喚を統合候補として検証中。main未統合。SSGIは明示有効化のみ。
+Ray風照明・体積光・SSGI試験とJSON召喚を統合候補として検証中。main未統合。SSGIは明示有効化のみ。有限XYZ・密度ノイズフォグを独立エフェクトとして統合し、新規光源フォグはvolume方式を既定に変更。既存の光源フォグは旧設定を維持。距離霧と体積光に旧式一様ベールを重ねない。独立フォグはCPU視線積分の画面合成で、物体深度・光源散乱との共有は未対応。
 
 **v0.53.0 — Camera motion blur (temporal approximation)**
 
