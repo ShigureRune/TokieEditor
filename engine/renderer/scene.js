@@ -27,10 +27,48 @@
     if(!(area>1e-8)||!Number.isFinite(area))return null;
     return {a,e1,e2,rowId,albedo,area,normal:scale(n,(flip?-1:1)/(2*area)),center:a.map((v,i)=>(v+b[i]+c[i])/3)};
   }
+  // A median-split world-space BVH, built once per receiver estimate.
+  function buildGIBVH(triangles){
+    if(!triangles.length)return null;
+    const entries=triangles.map(t=>{
+      const b=t.a.map((v,i)=>v+t.e1[i]),c=t.a.map((v,i)=>v+t.e2[i]);
+      return {t,lo:t.a.map((v,i)=>Math.min(v,b[i],c[i])),hi:t.a.map((v,i)=>Math.max(v,b[i],c[i]))};
+    });
+    function build(items){
+      const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+      for(const e of items)for(let i=0;i<3;i++){lo[i]=Math.min(lo[i],e.lo[i]);hi[i]=Math.max(hi[i],e.hi[i]);}
+      if(items.length<=8)return {lo,hi,triangles:items.map(e=>e.t)};
+      const span=hi.map((v,i)=>v-lo[i]),axis=span.indexOf(Math.max(...span));
+      items.sort((a,b)=>a.t.center[axis]-b.t.center[axis]);
+      const mid=items.length>>1;
+      return {lo,hi,left:build(items.slice(0,mid)),right:build(items.slice(mid))};
+    }
+    return build(entries);
+  }
+  function giRayBox(node,origin,dir,maxDistance){
+    let near=0,far=maxDistance;
+    for(let i=0;i<3;i++){
+      const pad=Math.max(1e-6,Number.EPSILON*8*Math.max(Math.abs(node.lo[i]),Math.abs(node.hi[i])));
+      const lo=node.lo[i]-pad,hi=node.hi[i]+pad;
+      if(dir[i]===0){if(origin[i]<lo||origin[i]>hi)return false;continue;}
+      const a=(lo-origin[i])/dir[i],b=(hi-origin[i])/dir[i];
+      near=Math.max(near,Math.min(a,b));far=Math.min(far,Math.max(a,b));
+      if(near>far)return false;
+    }
+    return true;
+  }
   // Two-sided intersection: material face culling cannot hide an occluder.
-  function giRayBlocked(origin,dir,maxDistance,triangles,source,excludeRow=null){
+  function giRayBlocked(origin,dir,maxDistance,triangles,source,excludeRow=null,tree=null,stats=null){
+    if(tree){
+      if(stats)stats.boxes=(stats.boxes||0)+1;
+      if(!giRayBox(tree,origin,dir,maxDistance))return false;
+      if(tree.triangles)return giRayBlocked(origin,dir,maxDistance,tree.triangles,source,excludeRow,null,stats);
+      return giRayBlocked(origin,dir,maxDistance,triangles,source,excludeRow,tree.left,stats)||
+        giRayBlocked(origin,dir,maxDistance,triangles,source,excludeRow,tree.right,stats);
+    }
     for(const t of triangles){
       if(t===source||t.rowId===excludeRow)continue;
+      if(stats)stats.triangles=(stats.triangles||0)+1;
       const p=cross(dir,t.e2),det=dot(t.e1,p);
       if(Math.abs(det)<1e-10)continue;
       const inv=1/det,v=sub(origin,t.a),u=dot(v,p)*inv;
@@ -64,20 +102,57 @@
     }
     return Number.isFinite(attenuation)&&attenuation>0?{direction,attenuation,position:l.position}:null;
   }
+  // Group incident directions into eight octants. Exact for small groups;
+  // otherwise deterministic weighted strata represent their total candidate energy.
+  function giStrata(candidates,limit){
+    const bins=Array.from({length:8},()=>({items:[],weight:0,slots:0}));
+    for(const c of candidates){
+      const i=(c.out[0]<0?1:0)|(c.out[1]<0?2:0)|(c.out[2]<0?4:0);
+      bins[i].items.push(c);bins[i].weight+=c.peak;
+    }
+    let remaining=limit;
+    for(const b of bins)if(b.items.length&&remaining>0){b.slots=1;remaining--;}
+    while(remaining>0){
+      let best=null;
+      for(const b of bins)if(b.slots<b.items.length&&(!best||b.weight/(b.slots+1)>best.weight/(best.slots+1)))best=b;
+      if(!best)break;
+      best.slots++;remaining--;
+    }
+    const compare=(a,b)=>{
+      for(let i=0;i<3;i++){const d=a.t.center[i]-b.t.center[i];if(d)return d;}
+      for(let i=0;i<3;i++){const d=a.rgb[i]-b.rgb[i];if(d)return d;}
+      return a.peak-b.peak||String(a.lightId).localeCompare(String(b.lightId));
+    };
+    return bins.filter(b=>b.slots>0).map(b=>{
+      b.items.sort(compare);
+      if(b.slots===b.items.length)return b.items.map(c=>({c,weight:c.peak}));
+      const step=b.weight/b.slots,chosen=new Map();
+      let index=0,end=b.items[0].peak;
+      for(let j=0;j<b.slots;j++){
+        const target=(j+.5)*step;
+        while(index<b.items.length-1&&end<target)end+=b.items[++index].peak;
+        const c=b.items[index];chosen.set(c,(chosen.get(c)||0)+step);
+      }
+      return [...chosen].map(([c,weight])=>({c,weight}));
+    });
+  }
   function estimateGIBounces(triangles,receiverId,center,receiverLights,lightsByRow){
     if(triangles.length>GI_TRIANGLE_LIMIT||!center.every(Number.isFinite))return [];
     const ids=new Set(receiverLights.filter(isGILight).map(l=>l.giId));
     if(!ids.size)return [];
     const candidates=[];
+    const scoped=new Map();
+    for(const [id,lights] of lightsByRow)scoped.set(id,lights.filter(l=>isGILight(l)&&ids.has(l.giId)));
     for(const t of triangles){
       if(t.rowId===receiverId||!t.albedo)continue;
       const delta=sub(center,t.center),distance=norm(delta),out=unit(delta);
       if(!out||distance<.01)continue;
       const exit=Math.max(0,dot(t.normal,out));
       if(exit<=0)continue;
-      const form=t.area/(Math.PI*distance*distance+t.area);
-      for(const l of lightsByRow.get(t.rowId)||[]){
-        if(!isGILight(l)||!ids.has(l.giId))continue;
+      // Additive in patch area, with a fixed one-editor-unit near-field floor.
+      // Unlike an area-dependent denominator this does not change merely when a patch is subdivided.
+      const form=t.area/(Math.PI*Math.max(1,distance*distance));
+      for(const l of scoped.get(t.rowId)||[]){
         const incident=giIncident(l,t.center);
         if(!incident)continue;
         const incoming=incident.direction;
@@ -85,26 +160,38 @@
         if(cosine<=0)continue;
         const strength=2.5*Math.min(1,Math.max(0,l.sourceGain??l.gain))*Math.min(1,l.giStrength)*incident.attenuation*cosine*exit*form;
         const rgb=t.albedo.map((v,i)=>v*Math.max(0,Math.min(1,l.color[i]))*strength),peak=Math.max(...rgb);
-        if(!Number.isFinite(peak)||peak<1e-5)continue;
-        candidates.push({t,rgb,peak,incoming,out,distance,sourcePosition:incident.position});
+        if(!Number.isFinite(peak)||peak<=0)continue;
+        candidates.push({t,rgb,peak,incoming,out,distance,lightId:l.giId,sourcePosition:incident.position});
       }
     }
-    candidates.sort((a,b)=>b.peak-a.peak);
-    const result=[];let budget=1.5;
-    for(const c of candidates.slice(0,GI_CANDIDATE_LIMIT)){
-      const {t,incoming,out}=c;
-      const bias=Math.max(.0001,Math.min(.05,Math.sqrt(t.area)*.0001));
-      const origin=t.center.map((v,i)=>v+t.normal[i]*bias);
-      const toSource=c.sourcePosition?sub(c.sourcePosition,origin):null;
-      const sourceDir=toSource?unit(toSource):incoming;
-      if(!sourceDir||giRayBlocked(origin,sourceDir,toSource?norm(toSource):Infinity,triangles,t))continue;
-      const toReceiver=sub(center,origin),dir=unit(toReceiver);
-      if(!dir||giRayBlocked(origin,dir,norm(toReceiver),triangles,t,receiverId))continue;
-      const gain=Math.min(c.peak,budget);
-      result.push({position:t.center.slice(),direction:scale(out,-1),color:c.rgb.map(v=>v/c.peak),gain});
-      budget-=gain;if(result.length>=GI_LIGHT_LIMIT||budget<=1e-5)break;
+    if(!candidates.length)return [];
+    const tree=buildGIBVH(triangles),result=[];
+    for(const group of giStrata(candidates,GI_CANDIDATE_LIMIT)){
+      const energy=[0,0,0],direction=[0,0,0],position=[0,0,0];let total=0;
+      for(const {c,weight} of group){
+        const {t,incoming,out}=c;
+        const bias=Math.max(.0001,Math.min(.05,Math.sqrt(t.area)*.0001));
+        const origin=t.center.map((v,i)=>v+t.normal[i]*bias);
+        const toSource=c.sourcePosition?sub(c.sourcePosition,origin):null;
+        const sourceDir=toSource?unit(toSource):incoming;
+        if(!sourceDir||giRayBlocked(origin,sourceDir,toSource?norm(toSource):Infinity,triangles,t,null,tree))continue;
+        const toReceiver=sub(center,origin),dir=unit(toReceiver);
+        if(!dir||giRayBlocked(origin,dir,norm(toReceiver),triangles,t,receiverId,tree))continue;
+        for(let i=0;i<3;i++){
+          energy[i]+=weight*(c.rgb[i]/c.peak);
+          direction[i]-=weight*out[i];position[i]+=weight*t.center[i];
+        }
+        total+=weight;
+      }
+      const gain=Math.max(...energy),dir=unit(direction);
+      if(!dir||!Number.isFinite(gain)||gain<=0||!(total>0))continue;
+      result.push({position:position.map(v=>v/total),direction:dir,color:energy.map(v=>v/gain),gain});
     }
-    return result;
+    // Preserve all angular/color groups proportionally instead of clipping later groups.
+    const sum=result.reduce((n,v)=>n+v.gain,0);
+    if(!Number.isFinite(sum))return [];
+    const factor=sum>1.5?1.5/sum:1;
+    return result.slice(0,GI_LIGHT_LIMIT).map(v=>({...v,gain:v.gain*factor}));
   }
   function collectGITriangles(THREE,rows){
     const triangles=[],centers=new Map();let count=0,unsupported=false;
@@ -298,5 +385,5 @@
     return {render};
   }
 
-  root.TokieRendererScene = {create,canSplitVolume,giTriangle,giRayBlocked,giIncident,estimateGIBounces,collectGITriangles};
+  root.TokieRendererScene = {create,canSplitVolume,giTriangle,giRayBlocked,buildGIBVH,giStrata,giIncident,estimateGIBounces,collectGITriangles};
 })(globalThis);
