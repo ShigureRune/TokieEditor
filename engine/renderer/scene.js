@@ -2,6 +2,19 @@
 (function (root) {
   "use strict";
 
+  // Non-additive transparent content must preserve the existing blend order.
+  function canSplitVolume(pass,depthRequired,depth,additiveBlending){
+    if(depthRequired&&!depth)return false;
+    if(!pass.every(row=>row.emitter||(row.opaque&&row.opacity===1&&!row.transmissive)))return false;
+    if(pass.some(row=>!row.emitter)&&!depth)return false;
+    let supported=true;
+    for(const row of pass.filter(row=>row.emitter))row.node.pivot.traverseVisible(node=>{
+      if(!(node.isMesh||node.isSprite||node.isLine||node.isPoints)||node.userData?.tokieVolumeRaster)return;
+      const materials=Array.isArray(node.material)?node.material:[node.material];
+      if(materials.some(m=>m&&m.visible!==false&&m.blending!==additiveBlending))supported=false;
+    });
+    return supported;
+  }
   function create(THREE) {
     const scene = new THREE.Scene();
     const objects = new THREE.Group();
@@ -77,6 +90,7 @@
       }
       try {
         const volumeRows=pass.filter(row=>row.volumeBeam);
+        const lowMeshes=[];let volumeDepth=null,depthRequired=false;
         for(const row of volumeRows)row.node.pivot.traverse(mesh=>mesh.userData?.tokieVolumePhase?.(volumePhase));
         if(volumeRows.length&&surface.renderVolumeDepth){
           const signature=JSON.stringify(rig);
@@ -85,10 +99,12 @@
           try{
             for(const row of depthRows)objects.add(row.node.pivot);
             if(depthRows.length)depth=surface.renderVolumeDepth(scene,camera,w,h);
+            depthRequired=depthRows.length>0;volumeDepth=depth;
           }finally{objects.clear();}
           let shadowSlot=0;
           for(const row of volumeRows)row.node.pivot.traverse(mesh=>{
             const bind=mesh.userData?.tokieVolumeDepth;if(bind){volumeBindings.push(bind);bind(depth,w,h);}
+            if(mesh.visible&&mesh.userData?.tokieVolumeRaster)lowMeshes.push(mesh);
             const beam=mesh.userData?.tokieVolumeShadow;
             if(!beam||shadowSlot>=2)return;
             volumeShadowBindings.push(beam);
@@ -130,7 +146,8 @@
           }
         }
         for(const material of receivers)lighting?.setTransmission(THREE,material,transmission);
-        return surface.render(scene, camera, w, h);
+        const split=lowMeshes.length&&canSplitVolume(pass,depthRequired,volumeDepth,THREE.AdditiveBlending);
+        return surface.render(scene, camera, w, h, split?lowMeshes:null);
       } finally {
         scene.fog=null;
         for(const bind of volumeBindings)bind(null,1,1);
@@ -146,5 +163,5 @@
     return {render};
   }
 
-  root.TokieRendererScene = {create};
+  root.TokieRendererScene = {create,canSplitVolume};
 })(globalThis);

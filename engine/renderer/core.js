@@ -2,6 +2,10 @@
 (function (root) {
   "use strict";
 
+  function lowVolumeSize(w,h,maxTextureSize=Infinity){
+    const scale=Math.min(.5,maxTextureSize/Math.max(w,h));
+    return [Math.max(1,Math.ceil(w*scale)),Math.max(1,Math.ceil(h*scale))];
+  }
   function create(THREE, onAvailabilityChange) {
     root.TokieRendererLighting?.installContactShadows(THREE);
     const renderer = new THREE.WebGLRenderer({
@@ -21,7 +25,7 @@
     let disposed = false;
     let width = 0;
     let height = 0;
-    let transmissionTarget=null,volumeDepthTarget=null;
+    let transmissionTarget=null,volumeDepthTarget=null,lowVolumeTarget=null,volumeComposite=null;
     const volumeShadowTargets=[null,null],volumeTransmissionTargets=[null,null];
 
     function handleLoss(event) {
@@ -41,15 +45,80 @@
       return !disposed && !context.isContextLost();
     }
 
-    function render(scene, camera, nextWidth, nextHeight) {
+    function render(scene, camera, nextWidth, nextHeight, volumeMeshes=null) {
       if (!available()) return false;
       if (width !== nextWidth || height !== nextHeight) {
         renderer.setSize(nextWidth, nextHeight, false);
         width = nextWidth;
         height = nextHeight;
       }
+      if(volumeMeshes?.length&&renderLowVolume(scene,camera,nextWidth,nextHeight,volumeMeshes))return available();
+      if(!available())return false;
       renderer.render(scene, camera);
       return available();
+    }
+
+    // Split only additive volume contributions. Preserve the full-size base pass.
+    function renderLowVolume(scene,camera,w,h,meshes){
+      const [lw,lh]=lowVolumeSize(w,h,renderer.capabilities.maxTextureSize);
+      if(lw===w&&lh===h)return false;
+      const target=renderer.getRenderTarget(),face=renderer.getActiveCubeFace(),mip=renderer.getActiveMipmapLevel();
+      if(target!==null)return false;
+      const oldColor=renderer.getClearColor(new THREE.Color()),oldAlpha=renderer.getClearAlpha();
+      const oldShadow=renderer.shadowMap.enabled,oldAuto=renderer.autoClear;
+      const selected=new Set(meshes),masks=[];
+      try{
+        if(!lowVolumeTarget||lowVolumeTarget.width!==lw||lowVolumeTarget.height!==lh){
+          lowVolumeTarget?.dispose();lowVolumeTarget=null;
+          lowVolumeTarget=new THREE.WebGLRenderTarget(lw,lh,{depthBuffer:false,stencilBuffer:false,
+            minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,generateMipmaps:false});
+          // Raw display-encoded additive contributions, not a color-managed input.
+          lowVolumeTarget.texture.colorSpace=THREE.NoColorSpace;
+        }
+        if(!volumeComposite){
+          const geometry=new THREE.PlaneGeometry(2,2);
+          const material=new THREE.ShaderMaterial({
+            uniforms:{volumeColor:{value:null}},
+            vertexShader:"varying vec2 vUv; void main(){vUv=uv;gl_Position=vec4(position.xy,0.0,1.0);}",
+            fragmentShader:"varying vec2 vUv; uniform sampler2D volumeColor; void main(){gl_FragColor=texture2D(volumeColor,vUv);}",
+            transparent:true,depthTest:false,depthWrite:false,toneMapped:false,
+            blending:THREE.CustomBlending,blendEquation:THREE.AddEquation,
+            blendSrc:THREE.OneFactor,blendDst:THREE.OneFactor,
+            blendEquationAlpha:THREE.AddEquation,blendSrcAlpha:THREE.OneFactor,blendDstAlpha:THREE.OneFactor
+          });
+          const quad=new THREE.Mesh(geometry,material);quad.frustumCulled=false;
+          const compositeScene=new THREE.Scene();compositeScene.add(quad);
+          volumeComposite={geometry,material,scene:compositeScene,camera:new THREE.Camera()};
+        }
+        scene.traverse(node=>{
+          if(!(node.isMesh||node.isSprite||node.isLine||node.isPoints||node.isLight))return;
+          masks.push([node,node.layers.mask]);
+          if(!selected.has(node))node.layers.mask=0;
+        });
+        for(const mesh of selected)mesh.userData.tokieVolumeRaster(lw,lh,true);
+        renderer.shadowMap.enabled=false;renderer.autoClear=true;
+        renderer.setRenderTarget(lowVolumeTarget);renderer.setClearColor(0,0);
+        renderer.clear(true,true,true);renderer.render(scene,camera);
+        if(!available())return false;
+        for(const [node,mask] of masks)node.layers.mask=selected.has(node)?0:mask;
+        renderer.setRenderTarget(target,face,mip);renderer.setClearColor(oldColor,oldAlpha);
+        renderer.shadowMap.enabled=oldShadow;renderer.autoClear=oldAuto;
+        renderer.render(scene,camera);
+        if(!available())return false;
+        // The buffer contains SrcAlpha * RGBA from r170 AdditiveBlending.
+        // One/One compositing must not multiply its alpha a second time.
+        volumeComposite.material.uniforms.volumeColor.value=lowVolumeTarget.texture;
+        renderer.shadowMap.enabled=false;renderer.autoClear=false;
+        renderer.render(volumeComposite.scene,volumeComposite.camera);
+        return available();
+      }catch(error){return false;}
+      finally{
+        for(const [node,mask] of masks)node.layers.mask=mask;
+        for(const mesh of selected)mesh.userData.tokieVolumeRaster(w,h,false);
+        if(volumeComposite)volumeComposite.material.uniforms.volumeColor.value=null;
+        renderer.shadowMap.enabled=oldShadow;renderer.autoClear=oldAuto;
+        renderer.setRenderTarget(target,face,mip);renderer.setClearColor(oldColor,oldAlpha);
+      }
     }
 
     // Render the nearest eligible glass surface from the light camera.
@@ -150,6 +219,8 @@
       volumeDepthTarget?.dispose();volumeDepthTarget=null;
       for(let i=0;i<volumeShadowTargets.length;i++){volumeShadowTargets[i]?.dispose();volumeShadowTargets[i]=null;}
       for(let i=0;i<volumeTransmissionTargets.length;i++){volumeTransmissionTargets[i]?.dispose();volumeTransmissionTargets[i]=null;}
+      lowVolumeTarget?.dispose();lowVolumeTarget=null;
+      if(volumeComposite){volumeComposite.geometry.dispose();volumeComposite.material.dispose();volumeComposite=null;}
       renderer.dispose();
       renderer.forceContextLoss();
       canvas.remove();
@@ -158,5 +229,5 @@
     return {canvas, available, render, renderTransmission, renderVolumeDepth, dispose};
   }
 
-  root.TokieRendererCore = {create};
+  root.TokieRendererCore = {create,lowVolumeSize};
 })(globalThis);
