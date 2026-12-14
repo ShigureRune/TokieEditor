@@ -80,7 +80,7 @@ function createSky(type,props={},frames=[]){
  if(type==="fog")return createNew("fog",props,frames);
  const celestial=!["stars","atmosphere","time","system"].includes(type),mode=celestial?"directionalMode":"ambientMode";
  if(Object.hasOwn(props,mode)&&props[mode]!==type)throw Error("Skyタイプとモードが一致しません。");
- return createNew(celestial?"directional":"ambient",{...(type==="atmosphere"?{intensity:30}:["time","system"].includes(type)?{intensity:0}:{}),...props,[mode]:type},frames);
+ return createNew(celestial?"directional":"ambient",{...(type==="atmosphere"?{intensity:30}:["time","system"].includes(type)?{intensity:0}:type==="sun"?{rotationX:75,rotationY:-12}:type==="moon"?{rotationX:80,rotationY:12}:{}),...props,[mode]:type},frames);
 }
 // Stateless clock: a real second at 1x equals one simulated second.
 const clamp01=x=>Math.max(0,Math.min(1,x));
@@ -106,7 +106,8 @@ function applySkyClock(rows,clock){
   const next={...p};
   if(type==="sun"||type==="moon"){
    next.rotationX=clock.angle+(type==="moon"?180:0);next.rotationY=0;next.rotationZ=0;
-   next.intensity*=type==="sun"?clock.sun:clock.night;
+   // The implicit sun is visual only. Keep its disk bright down to the horizon.
+   next.intensity*=type==="sun"?(row.skyPreviewOnly?smooth((Math.cos(clock.angle*Math.PI/180)+.009)/.018):clock.sun):clock.night;
   }else if(type==="stars"){
    next.starOpacity*=clock.night;next.intensity*=clock.night;
    next.starRotation=(next.starRotation+clock.seconds/240)%360;
@@ -131,11 +132,25 @@ function withClockAtmosphere(rows,controller){
   skyType(row.item)==="system"&&row.item.props.enabled&&row.item.props.systemOpacity>0))return rows;
  return [...rows,{id:controller.id,layer:controller.layer,time:0,skyPreviewOnly:true,item:createSky("atmosphere",{intensity:0})}];
 }
+// Generate a disk only when the user has not placed a Sun or a physical system.
+function withClockSun(rows,controller){
+ if(!controller||rows.some(row=>skyType(row.item)==="sun"||
+  skyType(row.item)==="system"&&row.item.props.enabled&&row.item.props.systemOpacity>0))return rows;
+ return [...rows,{id:controller.id,layer:controller.layer,time:0,skyPreviewOnly:true,item:createSky("sun",{celestialSize:1.5,celestialHalo:22,volumeStrength:0})}];
+}
+// Explicit clips (including disabled ones) take precedence; the physical system owns its geometry.
+function withClockNight(rows,controller,time=0){
+ if(!controller||rows.some(row=>skyType(row.item)==="system"&&row.item.props.enabled&&row.item.props.systemOpacity>0))return rows;
+ const missing=["moon","stars"].filter(type=>!rows.some(row=>skyType(row.item)===type));
+ if(!missing.length)return rows;
+ return [...rows,...missing.map(type=>({id:controller.id,layer:controller.layer,time,skyPreviewOnly:true,
+ item:createSky(type,type==="moon"?{celestialSize:1.5,celestialHalo:12,moonPhase:50,volumeStrength:0}:{starDensity:260,starOpacity:95,starSize:1.7})}))];
+}
 function switchEditorType(item,type){
  if(!Object.hasOwn(editorTypes(item),type))throw Error("アイテムタイプが不正です。");
  const next=switchType(item,type);
  if(!skyType(item)||skyType(next))return next;
- if(type==="directional")return create(type,{...next.props,directionalMode:"sun"},next.keys||[]);
+ if(type==="directional")return create(type,{...next.props,directionalMode:"sun",rotationX:75,rotationY:-12},next.keys||[]);
  if(type==="ambient")return create(type,{...next.props,ambientMode:"stars"},next.keys||[]);
  return next;
 }
@@ -180,6 +195,6 @@ function remapTargets(item,idMap,keepExternal=false){
  next.props.targetIds=normalize(next.lightType,{targetIds:ids.join(",")}).targetIds;
  return next;
 }
-return Object.freeze({types,skyTypes,skyType,editorTypes,editorLabel,createSky,reset,withClockAtmosphere,skyClock,formatSkyTime,applySkyClock,switchEditorType,schema,defaults,normalize,create,createNew,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
+return Object.freeze({types,skyTypes,skyType,editorTypes,editorLabel,createSky,reset,withClockAtmosphere,withClockSun,withClockNight,skyClock,formatSkyTime,applySkyClock,switchEditorType,schema,defaults,normalize,create,createNew,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLights;

@@ -271,10 +271,10 @@ function tintAtmosphereLights(rows){
 function atmosphereRGB(ray,palette,sun=null,twilight=twilightState(palette,sun)){
  const elevation=clamp(-ray[1],-1,1),{zenith,horizon,ground,haze,glow}=palette;
  // Artistic Rayleigh-inspired horizon optical-depth curve, not a physical solver.
- const above=1-Math.exp(-Math.max(0,elevation)*(2.5+3.5*(1-haze))),below=1-Math.exp(-Math.max(0,-elevation)*5);
+ const above=1-Math.exp(-Math.max(0,elevation)*(5+10*(1-haze))),below=1-Math.exp(-Math.max(0,-elevation)*9);
  const base=elevation>=0?zenith:ground,t=elevation>=0?above:below;
  const dot=sun?clamp(ray[0]*sun[0]+ray[1]*sun[1]+ray[2]*sun[2],-1,1):0;
- const halo=sun?glow*clamp((sun[1]<0?1:1+sun[1]*3),0,1)*(.16*Math.pow(Math.max(0,dot),6)+.55*Math.pow(Math.max(0,dot),48)):0;
+ const halo=sun?glow*clamp((sun[1]<0?1:1+sun[1]*3),0,1)*(.045*Math.pow(Math.max(0,dot),8)+.18*Math.pow(Math.max(0,dot),100)):0;
  const tint=[255,245,223],rgb=horizon.map((c,i)=>(c+(base[i]-c)*t)*(1-halo)+tint[i]*halo);
  if(sun&&twilight.strength>0){
   const az=Math.hypot(ray[0],ray[2])*Math.hypot(sun[0],sun[2]);
@@ -423,7 +423,7 @@ function atPoint(row,point){
 function appliesToLayer(sourceLayer,targetLayer){
  return Number.isInteger(sourceLayer)&&Number.isInteger(targetLayer)&&sourceLayer>targetLayer;
 }
-function suppressesNeutralLight(rows,targetLayer){return rows.some(row=>appliesToLayer(row.layer,targetLayer)&&row.item.lightType!=="fog"&&row.item.props.enabled&&row.item.props.intensity>0);}
+function suppressesNeutralLight(rows,targetLayer){return rows.some(row=>!row.skyPreviewOnly&&appliesToLayer(row.layer,targetLayer)&&row.item.lightType!=="fog"&&row.item.props.enabled&&row.item.props.intensity>0);}
 function scopedRows(rows,targetLayer){
  return rows.filter(row=>appliesToLayer(row.layer,targetLayer));
 }
