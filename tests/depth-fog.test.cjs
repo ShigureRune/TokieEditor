@@ -22,7 +22,7 @@ test("volume ray clipping equation preserves the near segment",()=>{
 test("scene depth is bounded, camera scoped, and included in render cache",()=>{
  const read=p=>fs.readFileSync(path.join(__dirname,"..",p),"utf8");
  const core=read("engine/renderer/core.js"),scene=read("engine/renderer/scene.js"),model=read("engine/tokie-model-preview.js"),html=read("index.html");
- for(const marker of ["1024/Math.max(w,h)","m.transparent!==true","!(m.transmission>0)","volumeDepthTarget?.dispose()"])assert.ok(core.includes(marker),marker);
+ for(const marker of ["shadowSlot===null?1:512/Math.max(w,h)","m.transparent!==true","!(m.transmission>0)","volumeDepthTarget?.dispose()"])assert.ok(core.includes(marker),marker);
  for(const marker of ["JSON.stringify(row.camera)===signature","surface.renderVolumeDepth(scene,camera,w,h)","new THREE.FogExp2","scene.fog=null","bind(null,1,1)"])assert.ok(scene.includes(marker),marker);
  assert.ok(model.includes("const volume=pass.some(r=>r.volumeBeam)"));
  assert.ok(model.includes("const depthRows=volume?ready.filter"));

@@ -45,21 +45,21 @@
       return !disposed && !context.isContextLost();
     }
 
-    function render(scene, camera, nextWidth, nextHeight, volumeMeshes=null) {
+    function render(scene, camera, nextWidth, nextHeight, volumeMeshes=null, cameraDepth=null) {
       if (!available()) return false;
       if (width !== nextWidth || height !== nextHeight) {
         renderer.setSize(nextWidth, nextHeight, false);
         width = nextWidth;
         height = nextHeight;
       }
-      if(volumeMeshes?.length&&renderLowVolume(scene,camera,nextWidth,nextHeight,volumeMeshes))return available();
+      if(volumeMeshes?.length&&renderLowVolume(scene,camera,nextWidth,nextHeight,volumeMeshes,cameraDepth))return available();
       if(!available())return false;
       renderer.render(scene, camera);
       return available();
     }
 
     // Split only additive volume contributions. Preserve the full-size base pass.
-    function renderLowVolume(scene,camera,w,h,meshes){
+    function renderLowVolume(scene,camera,w,h,meshes,cameraDepth){
       const [lw,lh]=lowVolumeSize(w,h,renderer.capabilities.maxTextureSize);
       if(lw===w&&lh===h)return false;
       const target=renderer.getRenderTarget(),face=renderer.getActiveCubeFace(),mip=renderer.getActiveMipmapLevel();
@@ -78,9 +78,43 @@
         if(!volumeComposite){
           const geometry=new THREE.PlaneGeometry(2,2);
           const material=new THREE.ShaderMaterial({
-            uniforms:{volumeColor:{value:null}},
+            uniforms:{volumeColor:{value:null},volumeSceneDepth:{value:null},useVolumeSceneDepth:{value:false},lowSize:{value:new THREE.Vector2(1,1)},cameraClip:{value:new THREE.Vector2(.5,10000)},orthographic:{value:false}},
             vertexShader:"varying vec2 vUv; void main(){vUv=uv;gl_Position=vec4(position.xy,0.0,1.0);}",
-            fragmentShader:"varying vec2 vUv; uniform sampler2D volumeColor; void main(){gl_FragColor=texture2D(volumeColor,vUv);}",
+            fragmentShader:`varying vec2 vUv;
+              uniform sampler2D volumeColor,volumeSceneDepth;
+              uniform bool useVolumeSceneDepth,orthographic;
+              uniform vec2 lowSize,cameraClip;
+              float linearDepth(float d){
+                float n=cameraClip.x,f=cameraClip.y;
+                return orthographic?mix(n,f,d):n*f/max(0.000001,f-d*(f-n));
+              }
+              void main(){
+                if(!useVolumeSceneDepth){gl_FragColor=texture2D(volumeColor,vUv);return;}
+                float centerRaw=texture2D(volumeSceneDepth,vUv).r;
+                float center=linearDepth(centerRaw);
+                bool sky=centerRaw>=1.0;
+                vec2 p=vUv*lowSize-0.5,base=floor(p),f=fract(p);
+                vec4 sum=vec4(0.0),nearest=vec4(0.0);
+                float total=0.0,best=1e20;
+                for(int i=0;i<4;i++){
+                  vec2 o=vec2(mod(float(i),2.0),floor(float(i)*0.5));
+                  vec2 q=clamp(base+o,vec2(0.0),lowSize-1.0);
+                  vec2 uv=(q+0.5)/lowSize;
+                  float raw=texture2D(volumeSceneDepth,uv).r;
+                  if((raw>=1.0)!=sky)continue;
+                  float z=linearDepth(raw);
+                  float diff=abs(z-center)/max(min(z,center),cameraClip.x);
+                  vec2 spatial=mix(1.0-f,f,o);
+                  float weight=diff<=0.1?spatial.x*spatial.y*exp(-24.0*diff):0.0;
+                  vec4 value=texture2D(volumeColor,uv);
+                  sum+=value*weight;total+=weight;
+                  if(diff<best){best=diff;nearest=value;}
+                }
+                // Do not import bright background rays into an unmatched foreground.
+                // When all samples are incompatible, prefer missing light over leakage.
+                if(best>0.1){gl_FragColor=vec4(0.0);return;}
+                gl_FragColor=total>0.0001?sum/total:nearest;
+              }`,
             transparent:true,depthTest:false,depthWrite:false,toneMapped:false,
             blending:THREE.CustomBlending,blendEquation:THREE.AddEquation,
             blendSrc:THREE.OneFactor,blendDst:THREE.OneFactor,
@@ -107,7 +141,12 @@
         if(!available())return false;
         // The buffer contains SrcAlpha * RGBA from r170 AdditiveBlending.
         // One/One compositing must not multiply its alpha a second time.
-        volumeComposite.material.uniforms.volumeColor.value=lowVolumeTarget.texture;
+        const u=volumeComposite.material.uniforms;
+        u.volumeColor.value=lowVolumeTarget.texture;
+        u.volumeSceneDepth.value=cameraDepth??null;
+        u.useVolumeSceneDepth.value=!!cameraDepth;
+        u.lowSize.value.set(lw,lh);u.cameraClip.value.set(camera.near,camera.far);
+        u.orthographic.value=!!camera.isOrthographicCamera;
         renderer.shadowMap.enabled=false;renderer.autoClear=false;
         renderer.render(volumeComposite.scene,volumeComposite.camera);
         return available();
@@ -115,7 +154,9 @@
       finally{
         for(const [node,mask] of masks)node.layers.mask=mask;
         for(const mesh of selected)mesh.userData.tokieVolumeRaster(w,h,false);
-        if(volumeComposite)volumeComposite.material.uniforms.volumeColor.value=null;
+        if(volumeComposite){
+          const u=volumeComposite.material.uniforms;u.volumeColor.value=null;u.volumeSceneDepth.value=null;u.useVolumeSceneDepth.value=false;
+        }
         renderer.shadowMap.enabled=oldShadow;renderer.autoClear=oldAuto;
         renderer.setRenderTarget(target,face,mip);renderer.setClearColor(oldColor,oldAlpha);
       }
@@ -178,7 +219,7 @@
     // Original opaque materials preserve cutouts and skinned/displaced depth.
     function renderVolumeDepth(scene,camera,w,h,shadowSlot=null){
       if(!available()||(shadowSlot!==null&&shadowSlot!==0&&shadowSlot!==1))return null;
-      const scale=Math.min(1,shadowSlot===null?1024/Math.max(w,h):512/Math.max(w,h),renderer.capabilities.maxTextureSize/Math.max(w,h));
+      const scale=Math.min(1,shadowSlot===null?1:512/Math.max(w,h),renderer.capabilities.maxTextureSize/Math.max(w,h));
       const dw=Math.max(1,Math.round(w*scale)),dh=Math.max(1,Math.round(h*scale));
       const target=renderer.getRenderTarget(),face=renderer.getActiveCubeFace(),mip=renderer.getActiveMipmapLevel();
       const previousShadow=renderer.shadowMap.enabled,previousAutoClear=renderer.autoClear;
