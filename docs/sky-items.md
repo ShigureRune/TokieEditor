@@ -33,3 +33,7 @@ Sky `system` renders all three bodies as analytic 3D spheres in Earth-centred me
 ## Directional dawn and dusk
 
 Atmosphere has animatable skyTwilight (0–100%, default 85), skyDawnColor (#ffb483), skyDuskColor (#ff773c), and skyAntisolarColor (#a38ac4). Solar elevation drives a smooth twilight window from -18 to +18 degrees; the horizontal direction determines warm solar-side and cool opposite-side bands. Sky Time supplies a direction even after the simple Sun stops emitting light; without it, the manual Sun orientation is used. The simple Sun disk and its directional scene light are tinted by the same altitude. Existing colors are preserved in project storage; all adjustments are evaluated per frame. The effect reuses the cached atmosphere raster and preview/export path. It is a stylized scattering approximation, not spectral radiative transfer or an Earth-local atmosphere for the physical-scale system. Physical-scale sphere lighting remains unchanged; cloud illumination is not implemented yet.
+
+## Sky reset and clock-only preview fix
+
+Reset preserves Sky subtype and restores the subtype's creation defaults (not ordinary light defaults). A lone enabled Sky Time clip supplies a render-only atmosphere if no explicit atmosphere or visible physical system is active. It changes with seeking, preview and export, does not create timeline clips or illuminate objects. An explicit atmosphere, even when disabled, takes precedence; physical systems keep their space view. Native 2D projects also draw the sky background; YMMP remains unchanged.

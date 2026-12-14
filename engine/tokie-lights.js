@@ -120,6 +120,17 @@ function applySkyClock(rows,clock){
   return {...row,...(type==="atmosphere"?{skySunDirection:[0,-Math.cos(angle),-Math.sin(angle)]}:{}),item:{...row.item,props:next}};
  });
 }
+// Reset settings, not the editor-facing Sky subtype.
+function reset(item){
+ const type=skyType(item);
+ return type?createSky(type):create(item.lightType);
+}
+// A clock-only timeline still needs a visible sky. This is render-only.
+function withClockAtmosphere(rows,controller){
+ if(!controller||rows.some(row=>skyType(row.item)==="atmosphere"||
+  skyType(row.item)==="system"&&row.item.props.enabled&&row.item.props.systemOpacity>0))return rows;
+ return [...rows,{id:controller.id,layer:controller.layer,time:0,skyPreviewOnly:true,item:createSky("atmosphere",{intensity:0})}];
+}
 function switchEditorType(item,type){
  if(!Object.hasOwn(editorTypes(item),type))throw Error("アイテムタイプが不正です。");
  const next=switchType(item,type);
@@ -169,6 +180,6 @@ function remapTargets(item,idMap,keepExternal=false){
  next.props.targetIds=normalize(next.lightType,{targetIds:ids.join(",")}).targetIds;
  return next;
 }
-return Object.freeze({types,skyTypes,skyType,editorTypes,editorLabel,createSky,skyClock,formatSkyTime,applySkyClock,switchEditorType,schema,defaults,normalize,create,createNew,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
+return Object.freeze({types,skyTypes,skyType,editorTypes,editorLabel,createSky,reset,withClockAtmosphere,skyClock,formatSkyTime,applySkyClock,switchEditorType,schema,defaults,normalize,create,createNew,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLights;
