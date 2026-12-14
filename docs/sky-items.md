@@ -1,0 +1,35 @@
+# Sky item foundation (v0.58.0 development)
+
+Sky is a separate editor category for Sun, Moon, Stars and global Fog. The underlying persisted representation intentionally remains a light clip, with existing directionalMode, ambientMode or fog settings. This retains .tkie files, legacy addLights and /light commands, keyframes, copy/paste, rendering and exports. Local 3D fog and particle mist are now classified as Sky as well; their stored particle payloads remain unchanged.
+
+Add Sky on the desktop timeline or mobile Add menu; the picker lists celestial, weather, nature and cosmic items. The inspector changes between Sun/Moon, Stars and Fog. Normal lights no longer expose sky visual groups unless a legacy mode track exists. Existing light clips using the sky modes automatically display as Sky without rewriting the file.
+
+JSON example:
+
+```json
+[{"addSkies":[{"name":"太陽","start":0,"length":5,"layer":1,"sky":{"skyType":"sun","props":{"rotationX":90}}},{"name":"星空","start":0,"length":5,"layer":2,"sky":{"skyType":"stars","props":{"starDensity":180}}}]}]
+```
+
+Use `skyType` = `sun`, `moon`, `stars`, `fog`. Optional `props` and `keys` follow the underlying light schema; legacy mode keys still work. No new rendering algorithms or executable release in this phase.
+
+## Environmental migration
+
+`addSkies` also accepts `localFog` (existing particle fog), `mist`, `rain`, `snow`, `lightning`, `leaves`, `petals`, `fireflies`, `dust`, and `blackHole`. These remain particle clips under the hood. The regular effect picker hides moved types, except lightning which is shared. Existing lightning clips display as Sky; the original lightning effect is unchanged, not a new physical weather simulation. Smoke, flame, decorative stars, sparkle, light pillars and other effects remain in Effects. Existing attached effects and legacy addParticles JSON remain compatible. Particle properties are passed as sky.props; use the existing particle animation workflow rather than sky.keys.
+
+## Atmosphere / blue sky
+
+`skyType: "atmosphere"` uses a compatible ambient light clip with an opt-in sky background and default 30% ambient illumination. The approximate Rayleigh-inspired sky uses a camera-oriented infinite horizon, configurable zenith/horizon/ground colors, haze, opacity, and optional glow toward the active Sun. Camera translation is canceled. The atmosphere renders before stars and celestial disks via the existing preview and export path; only one atmosphere is rendered at a time (largest layer index takes precedence). The low-resolution color field is cached and bilinearly upscaled; stars and disks still render at their existing resolution. This is a stylized approximation, not a full atmospheric scattering model or automatic day/night simulation. No clouds yet.
+
+Example: `[{"addSkies":[{"start":0,"length":5,"layer":0,"sky":{"skyType":"atmosphere","props":{"skyHaze":45,"skySunGlow":70}}}]}]`
+
+## Sky Time
+
+`skyType: "time"` is a global controller for already-present Sun, Moon, Stars and Atmosphere items. Initial time is minutes from midnight (0–1439; default 720/12:00). Playback rate is simulated seconds per timeline second (0–86400x; default 1x, 0 freezes). It reuses the numeric inspector slider and the existing media speed preset values, with faster day-cycle presets added. The time slider always spans the entire day. No timer, interval, per-frame accumulating state, or media playback changes: time is computed from timeline seconds plus source offset, so seeking, splitting and export evaluate the same value. The highest-layer enabled clock wins globally; it never enters the lighting pipeline. The clock applies a stylized equatorial day/night cycle to existing Sky visuals and their light intensity; no objects are automatically spawned. Outside the clock duration the original manual settings resume. Initial time and rate are static per clip; changing them is a normal undoable edit, not a speed keyframe. Clouds remain future work.
+
+## Real-size Sun–Earth–Moon prototype
+
+Sky `system` renders all three bodies as analytic 3D spheres in Earth-centred metre coordinates. NASA/JPL mean radii and distances: Sun 695700000 m, Earth 6371000 m, Moon 1737400 m, AU 149597870700 m, lunar distance 384400000 m. Circular annual orbit and mean synodic lunar phase with fixed inclined plane, not calendar ephemerides. Sky Time provides unwrapped seconds; without it local clip time is used. Observer presets anchor the camera outside a body or 10 km above Earth aimed toward Moon/Sun; camera offsets are metres within this subsystem only. Camera-relative double-precision ray/sphere intersection and depth test; surface-normal direct light, inverse square falloff, optional hard centre-ray mutual shadows. A derived Earth-centred parallel directional light illuminates ordinary scene objects. The highest active system replaces simple Sun/Moon visuals and lights while retaining stars and atmosphere. Shared preview/export, bounded 800px raster. Plain diagnostic surface colors, no geographical textures, axial rotation, penumbra, exact ephemerides, arbitrary scene-object celestial shadows, or shared WebGL depth yet. References: https://ssd.jpl.nasa.gov/astro_par.html ; https://nssdc.gsfc.nasa.gov/planetary/factsheet/moonfact.html ; https://nssdc.gsfc.nasa.gov/planetary/factsheet/sunfact.html .
+
+## Directional dawn and dusk
+
+Atmosphere has animatable skyTwilight (0–100%, default 85), skyDawnColor (#ffb483), skyDuskColor (#ff773c), and skyAntisolarColor (#a38ac4). Solar elevation drives a smooth twilight window from -18 to +18 degrees; the horizontal direction determines warm solar-side and cool opposite-side bands. Sky Time supplies a direction even after the simple Sun stops emitting light; without it, the manual Sun orientation is used. The simple Sun disk and its directional scene light are tinted by the same altitude. Existing colors are preserved in project storage; all adjustments are evaluated per frame. The effect reuses the cached atmosphere raster and preview/export path. It is a stylized scattering approximation, not spectral radiative transfer or an Earth-local atmosphere for the physical-scale system. Physical-scale sphere lighting remains unchanged; cloud illumination is not implemented yet.

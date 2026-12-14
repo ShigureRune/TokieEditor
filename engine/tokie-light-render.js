@@ -216,13 +216,93 @@ function skyStars(density){
  }
  return starCatalog.slice(0,count);
 }
+function hasAtmosphere(row){
+ const {lightType,props:p}=row.item;
+ return lightType==="ambient"&&p.enabled&&p.ambientMode==="atmosphere"&&p.skyVisible&&p.skyOpacity>0;
+}
+function hasCelestialSystem(row){const p=row.item.props;return row.item.lightType==="ambient"&&p.enabled&&p.ambientMode==="system"&&p.systemOpacity>0;}
 function hasSkyVisual(row){
  const {lightType,props:p}=row.item;
- return !!p.enabled&&p.intensity>0&&((lightType==="ambient"&&p.ambientMode==="stars"&&p.starVisible&&p.starDensity>0&&p.starOpacity>0)||(lightType==="directional"&&["sun","moon"].includes(p.directionalMode)&&p.celestialVisible&&p.celestialOpacity>0));
+ return hasCelestialSystem(row)||hasAtmosphere(row)||!!p.enabled&&p.intensity>0&&((lightType==="ambient"&&p.ambientMode==="stars"&&p.starVisible&&p.starDensity>0&&p.starOpacity>0)||(lightType==="directional"&&["sun","moon"].includes(p.directionalMode)&&p.celestialVisible&&p.celestialOpacity>0));
 }
 function skyBasis(rig,viewPoint){
  const pose={...rig,x:0,y:0,z:0};
  return [[1,0,0],[0,1,0],[0,0,1]].map(([x,y,z])=>viewPoint({x,y,z},pose));
+}
+// Invert the orthonormal camera basis. Legacy scene Y is down, so world up is -Y.
+function atmosphereRay(basis,x,y,f){
+ const n=Math.hypot(x,y,f)||1;
+ return basis.map(b=>(x*b.x+y*b.y+f*b.distance)/n);
+}
+function skyRGB(hex){return [1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));}
+function atmospherePalette(p){
+ return {zenith:skyRGB(p.skyZenith),horizon:skyRGB(p.skyHorizon),ground:skyRGB(p.skyGround),haze:clamp(p.skyHaze/100,0,1),glow:clamp(p.skySunGlow/100,0,1),twilight:clamp((p.skyTwilight??85)/100,0,1),dawn:skyRGB(p.skyDawnColor||"#ffb483"),dusk:skyRGB(p.skyDuskColor||"#ff773c"),antisolar:skyRGB(p.skyAntisolarColor||"#a38ac4")};
+}
+function twilightStrength(sun){
+ if(!sun)return 0;
+ const altitude=Math.asin(clamp(-sun[1],-1,1))/radians;
+ const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
+ return smooth((altitude+18)/14)*(1-smooth((altitude-2)/16));
+}
+function twilightState(palette,sun){
+ return {strength:twilightStrength(sun)*palette.twilight,warm:sun&&sun[2]>=0?palette.dawn:palette.dusk,cool:palette.antisolar};
+}
+function solarTint(color,sun,amount=1){
+ const t=twilightStrength(sun)*clamp(amount,0,1),warm=sun&&sun[2]>=0?[255,194,139]:[255,150,91];
+ const rgb=skyRGB(color);
+ return "#"+rgb.map((c,i)=>Math.round(c*(1-t)+c*warm[i]/255*t).toString(16).padStart(2,"0")).join("");
+}
+function atmosphereSun(row,rows){
+ if(row.skySunDirection)return row.skySunDirection;
+ const source=rows.find(r=>r.item.lightType==="directional"&&r.item.props.directionalMode==="sun"&&r.item.props.enabled);
+ return source?direction3(source.item.props).map(v=>-v):null;
+}
+function tintAtmosphereLights(rows){
+ const atmosphere=rows.filter(hasAtmosphere).sort((a,b)=>b.layer-a.layer||b.id-a.id)[0];
+ if(!atmosphere)return rows;
+ const sun=atmosphereSun(atmosphere,rows),amount=(atmosphere.item.props.skyTwilight??85)/100;
+ if(!sun||!amount)return rows;
+ return rows.map(row=>{
+  if(row.item.lightType!=="directional"||row.item.props.directionalMode!=="sun")return row;
+  const p=row.item.props,dir=direction3(p).map(v=>-v);
+  return {...row,twilightTint:twilightStrength(dir)*amount,item:{...row.item,props:{...p,color:solarTint(p.color,dir,amount)}}};
+ });
+}
+function atmosphereRGB(ray,palette,sun=null,twilight=twilightState(palette,sun)){
+ const elevation=clamp(-ray[1],-1,1),{zenith,horizon,ground,haze,glow}=palette;
+ // Artistic Rayleigh-inspired horizon optical-depth curve, not a physical solver.
+ const above=1-Math.exp(-Math.max(0,elevation)*(2.5+3.5*(1-haze))),below=1-Math.exp(-Math.max(0,-elevation)*5);
+ const base=elevation>=0?zenith:ground,t=elevation>=0?above:below;
+ const dot=sun?clamp(ray[0]*sun[0]+ray[1]*sun[1]+ray[2]*sun[2],-1,1):0;
+ const halo=sun?glow*clamp((sun[1]<0?1:1+sun[1]*3),0,1)*(.16*Math.pow(Math.max(0,dot),6)+.55*Math.pow(Math.max(0,dot),48)):0;
+ const tint=[255,245,223],rgb=horizon.map((c,i)=>(c+(base[i]-c)*t)*(1-halo)+tint[i]*halo);
+ if(sun&&twilight.strength>0){
+  const az=Math.hypot(ray[0],ray[2])*Math.hypot(sun[0],sun[2]);
+  const toward=az>1e-8?clamp((ray[0]*sun[0]+ray[2]*sun[2])/az,-1,1):0;
+  const horizonBand=Math.exp(-Math.abs(elevation)*(3.8-1.4*haze));
+  const warmth=twilight.strength*horizonBand*(.12+.84*Math.pow((toward+1)/2,2));
+  const coolness=twilight.strength*horizonBand*.65*Math.pow((1-toward)/2,2);
+  for(let i=0;i<3;i++)rgb[i]=(rgb[i]*(1-coolness)+twilight.cool[i]*coolness)*(1-warmth)+twilight.warm[i]*warmth;
+ }
+ return rgb.map(c=>Math.round(clamp(c,0,255)));
+}
+const atmosphereCache=new WeakMap();
+function paintAtmosphere(canvas,ctx,row,rig,width,height,w,h,viewPoint,sun){
+ const p=row.item.props,basis=skyBasis(rig,viewPoint),f=height/(2*Math.tan(rig.fov*radians/2))*rig.zoom/100;
+ const scale=Math.min(1,320/Math.max(width,height)),sw=Math.max(2,Math.round(width*scale)),sh=Math.max(2,Math.round(height*scale));
+ const palette=atmospherePalette(p),twilight=twilightState(palette,sun),key=JSON.stringify([sw,sh,width,height,f,basis,palette,sun]);
+ let cache=atmosphereCache.get(canvas);
+ if(!cache||cache.key!==key){
+  const surface=cache?.surface||canvas.ownerDocument.createElement("canvas");surface.width=sw;surface.height=sh;
+  const g=surface.getContext("2d");if(!g)return false;
+  const pixels=g.createImageData(sw,sh);
+  for(let y=0;y<sh;y++)for(let x=0;x<sw;x++){
+   const ray=atmosphereRay(basis,(x+.5)*width/sw-width/2,(y+.5)*height/sh-height/2,f),rgb=atmosphereRGB(ray,palette,sun,twilight),i=(y*sw+x)*4;
+   pixels.data[i]=rgb[0];pixels.data[i+1]=rgb[1];pixels.data[i+2]=rgb[2];pixels.data[i+3]=255;
+  }
+  g.putImageData(pixels,0,0);cache={key,surface};atmosphereCache.set(canvas,cache);
+ }
+ ctx.save();ctx.globalAlpha=clamp(p.skyOpacity/100,0,1);ctx.globalCompositeOperation="source-over";ctx.imageSmoothingEnabled=true;ctx.drawImage(cache.surface,0,0,w,h);ctx.restore();return true;
 }
 function starProjection(s,basis,rotation,f,width,height){
  const c=Math.cos(rotation),sn=Math.sin(rotation),x=s.x*c+s.z*sn,y=s.y,z=s.z*c-s.x*sn;
@@ -262,10 +342,18 @@ function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint){
  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
  const ctx=canvas.getContext("2d");if(!ctx)return false;
  ctx.clearRect(0,0,w,h);let painted=false;
+ // The atmosphere is the farthest background, then stars, then disks.
+ const atmosphere=rows.filter(hasAtmosphere).sort((a,b)=>b.layer-a.layer)[0];
+ if(atmosphere){
+  const sun=atmosphereSun(atmosphere,rows);
+  if(paintAtmosphere(canvas,ctx,atmosphere,cameraFor(atmosphere),width,height,w,h,viewPoint,sun))painted=true;
+ }
  // Stars are behind all disks regardless of timeline order; bounded mobile cost.
- for(const row of rows.filter(r=>r.item.lightType==="ambient"&&hasSkyVisual(r)).slice(0,2)){
+ for(const row of rows.filter(r=>r.item.lightType==="ambient"&&r.item.props.ambientMode==="stars"&&hasSkyVisual(r)).slice(0,2)){
   if(paintStars(ctx,row,cameraFor(row),width,height,scale,viewPoint))painted=true;
  }
+ const physical=rows.filter(hasCelestialSystem).sort((a,b)=>b.layer-a.layer||b.id-a.id)[0];
+ if(physical&&typeof TokieCelestial3D!=="undefined"){const rig=cameraFor(physical);return TokieCelestial3D.paint(canvas,ctx,physical,rig,skyBasis(rig,viewPoint),width,height,w,h)||painted;}
  // At most four visible disks, independent of the two-light volume budget.
  for(const row of rows.filter(r=>r.item.lightType==="directional"&&r.item.props.directionalMode!=="normal").slice(0,4)){
   const p=row.item.props,q=celestialProjection(p,cameraFor(row),width,height,viewPoint);if(!q)continue;
@@ -274,7 +362,7 @@ function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint){
   const halo=clamp(p.celestialHalo/100,0,1),phaseLight=moon?(1-Math.cos(p.moonPhase/100*2*Math.PI))/2:1;
   if(halo>0&&phaseLight>0){
    const g=ctx.createRadialGradient(x,y,r*.65,x,y,r*4);
-   const tint=moon?"175,205,255":"255,181,70";
+   const tint=moon?"175,205,255":row.twilightTint>0?"255,135,65":"255,181,70";
    g.addColorStop(0,"rgba("+tint+","+halo*phaseLight*.5+")");g.addColorStop(.25,"rgba("+tint+","+halo*phaseLight*.15+")");g.addColorStop(1,"rgba("+tint+",0)");
    ctx.fillStyle=g;ctx.fillRect(x-4*r,y-4*r,8*r,8*r);
   }
@@ -283,7 +371,10 @@ function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint){
    if(texture){ctx.translate(x,y);ctx.rotate(p.moonPhaseRotation*radians);ctx.drawImage(texture,-r,-r,2*r,2*r);}
   }else{
    const g=ctx.createRadialGradient(x,y,0,x,y,r);
-   g.addColorStop(0,"#fffef4");g.addColorStop(.7,"#fff4c9");g.addColorStop(.94,"#ffd179");g.addColorStop(1,"#ffad45");
+   const amount=row.twilightTint||0,dir=direction3(p).map(v=>-v);
+   // Disk tint follows the same altitude as the light, preserving the existing noon palette.
+   const tint=c=>amount>0?solarTint(c,dir,amount/Math.max(1e-8,twilightStrength(dir))):c;
+   g.addColorStop(0,tint("#fffef4"));g.addColorStop(.7,tint("#fff4c9"));g.addColorStop(.94,tint("#ffd179"));g.addColorStop(1,tint("#ffad45"));
    ctx.fillStyle=g;ctx.beginPath();ctx.arc(x,y,r,0,2*Math.PI);ctx.fill();
   }
   ctx.restore();painted=true;
@@ -337,7 +428,7 @@ function scopedRows(rows,targetLayer){
  return rows.filter(row=>appliesToLayer(row.layer,targetLayer));
 }
 function affectsRow(row,id,targetLayer){
- if(row.item.lightType==="fog")return false;
+ if(hasCelestialSystem(row)||row.item.lightType==="fog")return false;
  if(targetLayer!==undefined&&!appliesToLayer(row.layer,targetLayer))return false;
  return row.item.props.targetMode==="scene"?targetLayer!==undefined:affects(row.item,id);
 }
@@ -476,6 +567,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({effectiveRange,fogEffectRow,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({effectiveRange,fogEffectRow,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,twilightStrength,twilightState,solarTint,atmosphereSun,tintAtmosphereLights,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;
