@@ -1,0 +1,7 @@
+# Phase 3.8 — exact-state temporal accumulation (first stage)
+Ray reference: user-provided Ray-0.1.0a0-32fd0a4-nightly(2).zip, directly inspected.
+- shaders/lib/common/noise.glsl 51–59: frame-dependent R2 tile translation.
+- shaders/program/sky/fog_march.csh 138–149, 210–232: low-resolution ping-pong history, previous-camera reprojection, neighborhood range clamp, 20% current sample weight.
+- shaders/program/post/taa.fsh 175–213, 376–403: distance-based history validity, motion-sensitive blending and history clipping.
+Tokie independently implements four deterministic spatial tile translations and exact-pass-signature accumulation in its existing Canvas compositing surfaces. Static preview refines over at most three additional redraws; moving/video preview remains single phase. Offline capture requests all four phases synchronously. Cache includes camera, light, source, geometry, opacity and eligible depth-caster state; a changed signature resets the history. One scratch canvas per renderer; premultiplied LDR color/alpha are averaged with normalized weights. No Ray code or assets copied.
+This is static-scene temporal supersampling, not full motion-vector TAA. No camera/object reprojection or neighborhood clamp yet. Four scene renders for fixed capture may increase export cost, and repeated 8-bit Canvas blending may quantize dark beams. Real browser GPU and export pixel validation are still required. Future low-resolution HDR volume-only accumulation should replace this first-stage path.

@@ -16,7 +16,7 @@
       perspective: new THREE.PerspectiveCamera()
     };
 
-    function render(surface, pass, casters = [], renderScale = 1) {
+    function render(surface, pass, casters = [], renderScale = 1, volumePhase = 0) {
       const first = pass[0];
       const {camera: rig, v} = first;
       const camera = cameras[rig.projection];
@@ -77,6 +77,7 @@
       }
       try {
         const volumeRows=pass.filter(row=>row.volumeBeam);
+        for(const row of volumeRows)row.node.pivot.traverse(mesh=>mesh.userData?.tokieVolumePhase?.(volumePhase));
         if(volumeRows.length&&surface.renderVolumeDepth){
           const signature=JSON.stringify(rig);
           const depthRows=[...new Set([...casters,...pass])].filter(row=>!row.emitter&&row.opacity===1&&JSON.stringify(row.camera)===signature);
