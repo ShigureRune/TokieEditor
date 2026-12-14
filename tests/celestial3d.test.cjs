@@ -36,3 +36,16 @@ test("analytic sphere raster draws lit and dark surface with opaque depth",()=>{
  for(let i=0;i<pixels.length;i+=4){if(!pixels[i+3])empty++;else if(pixels[i+2]<20)dark++;else if(pixels[i+2]>100)lit++;}
  assert.ok(dark>0&&lit>0&&empty>0);
 });
+
+test("clock ground frame uses real spheres and shared sidereal time",()=>{
+ const a=A.clockFrame(0),b=A.clockFrame(A.DAY),noon=A.clockFrame(A.DAY/2);
+ assert.ok(a.sun[1]>.99&&noon.sun[1]<-.99);
+ assert.ok(a.moon[1]<-.99);assert.ok(Math.abs(a.system[2].radius-1737400)<1e-6);
+ assert.ok(Math.abs(Math.hypot(...a.system[2].center)-A.MOON_DISTANCE)<1e-6);
+ assert.ok(Math.abs(((b.starPitch-a.starPitch+360)%360)-360/A.YEAR)<1e-8);
+ assert.ok(Math.abs(A.LUNAR_ORBIT-27.32166)<.001);
+ assert.ok(Math.abs(A.SIDEREAL_DAY-86164.09)<.1);
+ assert.ok(Math.abs(A.clockFrame(0,25).moonLight-.5)<.02);
+ assert.ok(A.clockFrame(A.MONTH*A.DAY/2,0).moonLight>.99);
+ const dir=R.direction3(A.rotationForDirection(noon.sun));dir.forEach((v,i)=>assert.ok(Math.abs(v+noon.sun[i])<1e-10));
+});

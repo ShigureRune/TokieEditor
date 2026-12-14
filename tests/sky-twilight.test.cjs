@@ -22,5 +22,5 @@ test("sun scene light follows twilight without mutating original and manual sun 
  assert.ok(R.atmosphereSun(a,[sun])[2]<-.99);
  assert.equal(R.tintAtmosphereLights([sun])[0],sun);
  assert.throws(()=>L.createSky("atmosphere",{skyTwilight:101}));
- const h=fs.readFileSync("index.html","utf8");assert.ok(h.includes("skyAntisolarColor"));assert.ok(h.includes("TokieLightRender.tintAtmosphereLights(TokieLights.applySkyClock(filtered,clock))"));
+ const h=fs.readFileSync("index.html","utf8");assert.ok(h.includes("skyAntisolarColor"));assert.ok(h.includes("TokieLightRender.tintAtmosphereLights(evaluated)"));
 });

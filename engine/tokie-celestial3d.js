@@ -4,7 +4,7 @@
    https://nssdc.gsfc.nasa.gov/planetary/factsheet/sunfact.html */
 const TokieCelestial3D=(()=>{
 "use strict";
-const AU=149597870700,MOON_DISTANCE=384400000,DAY=86400,TAU=2*Math.PI,YEAR=365.25636,MONTH=29.53059,INC=5.145*Math.PI/180;
+const AU=149597870700,MOON_DISTANCE=384400000,DAY=86400,TAU=2*Math.PI,YEAR=365.25636,MONTH=29.53059,INC=5.145*Math.PI/180,SIDEREAL_DAY=DAY/(1+1/YEAR),LUNAR_ORBIT=1/(1/MONTH+1/YEAR);
 const radii=Object.freeze({sun:695700000,earth:6371000,moon:1737400});
 const add=(a,b)=>a.map((v,i)=>v+b[i]),sub=(a,b)=>a.map((v,i)=>v-b[i]),mul=(a,s)=>a.map(v=>v*s);
 const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],norm=a=>Math.hypot(...a),unit=a=>mul(a,1/(norm(a)||1));
@@ -14,6 +14,21 @@ function bodies(seconds,phase=50,dayOffset=0){
  const days=seconds/DAY+dayOffset,a=TAU*(days%YEAR)/YEAR,m=TAU*((phase/100+days/MONTH)%1);
  const longitude=a+m,sunDir=[Math.cos(a),0,Math.sin(a)],moonDir=[Math.cos(longitude)*Math.cos(INC),Math.cos(longitude)*Math.sin(INC),Math.sin(longitude)];
  return [{id:"sun",center:mul(sunDir,AU),radius:radii.sun},{id:"earth",center:[0,0,0],radius:radii.earth},{id:"moon",center:mul(moonDir,MOON_DISTANCE),radius:radii.moon}];
+}
+// Equatorial observer, zero obliquity for now. The same inertial system
+// drives the visible spheres, directional lighting and stellar rotation.
+function clockFrame(seconds,phase=50,dayOffset=0){
+ const days=seconds/DAY+dayOffset,theta=TAU*((seconds/SIDEREAL_DAY+dayOffset/YEAR-.5)%1);
+ const c=Math.cos(theta),s=Math.sin(theta);
+ const toLocal=v=>[v[1],-c*v[0]-s*v[2],-s*v[0]+c*v[2]];
+ const system=bodies(seconds,phase,dayOffset).map(b=>({...b,center:toLocal(b.center)}));
+ const origin=[0,-radii.earth-2,0];
+ const sun=unit(sub(system[0].center,origin)),moon=unit(sub(system[2].center,origin));
+ return {system,origin,sun,moon,starPitch:theta*180/Math.PI,moonLight:illuminatedFraction(system[2],system[0],origin)};
+}
+function rotationForDirection(direction){
+ const v=mul(direction,-1);
+ return {rotationX:Math.acos(clamp(v[1],-1,1))*180/Math.PI,rotationY:Math.atan2(v[0],v[2])*180/Math.PI,rotationZ:0};
 }
 function illuminatedFraction(body,sun,observer){
  return clamp((1+dot(unit(sub(sun.center,body.center)),unit(sub(observer,body.center))))/2,0,1);
@@ -62,10 +77,13 @@ function shade(body,normal,light,ray){
 }
 const cache=new WeakMap();
 function paint(canvas,ctx,row,rig,basis,width,height,w,h){
- const p=row.item.props,seconds=row.systemSeconds??0,system=bodies(seconds,p.systemPhase,p.systemDay),view=pose(system,p.systemView,rig);
+ const p=row.item.props,seconds=row.systemSeconds??0,frame=row.clockSurface?clockFrame(seconds,p.systemPhase,p.systemDay):null;
+ const system=frame?frame.system:bodies(seconds,p.systemPhase,p.systemDay);
+ // Ground sky is orientation-only: scene camera translations are not metre offsets.
+ const view=frame?{origin:frame.origin,transform:v=>v}:pose(system,p.systemView,rig);
  const f=height/(2*Math.tan(rig.fov*Math.PI/360))*rig.zoom/100;
  const scale=Math.min(1,800/Math.max(width,height)),sw=Math.max(1,Math.round(width*scale)),sh=Math.max(1,Math.round(height*scale));
- const key=JSON.stringify([sw,sh,width,height,f,basis,rig.x,rig.y,rig.z,p.systemView,p.systemPhase,p.systemDay,p.systemEclipses,seconds]);
+ const key=JSON.stringify([sw,sh,width,height,f,basis,rig.x,rig.y,rig.z,p.systemView,p.systemPhase,p.systemDay,p.systemEclipses,seconds,!!frame,row.clockVisibility]);
  let entry=cache.get(canvas);
  if(!entry||entry.key!==key){
   const surface=entry?.surface||canvas.ownerDocument.createElement("canvas");surface.width=sw;surface.height=sh;
@@ -73,6 +91,8 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h){
   const image=g.createImageData(sw,sh),depth=new Float64Array(sw*sh);depth.fill(Infinity);
   const axes=[rayFor(basis,1,0,0,view.transform),rayFor(basis,0,1,0,view.transform),rayFor(basis,0,0,1,view.transform)];
   for(const body of system){
+   const opacity=frame?(row.clockVisibility?.[body.id]??(body.id==="earth"?0:1)):1;
+   if(opacity<=0)continue;
    const delta=sub(body.center,view.origin),distance=norm(delta);
    if(distance<=body.radius)continue;
    const [cx,cy,cz]=axes.map(a=>dot(delta,a)),R=body.radius;
@@ -86,9 +106,9 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h){
    }
    for(let y=top;y<=bottom;y++)for(let x=left;x<=right;x++){
     const ray=rayFor(basis,(x+.5)*width/sw-width/2,(y+.5)*height/sh-height/2,f,view.transform),t=hit(view.origin,ray,body),i=y*sw+x;
-    if(t===null||t>=depth[i])continue;
+    if(t===null||t>=depth[i]||(frame&&ray[1]>0))continue;
     depth[i]=t;const point=add(view.origin,mul(ray,t)),normal=unit(sub(point,body.center)),rgb=shade(body,normal,surfaceLight(point,normal,body,system,p.systemEclipses),ray);
-    image.data.set([rgb[0],rgb[1],rgb[2],255],i*4);
+    image.data.set([rgb[0],rgb[1],rgb[2],Math.round(255*opacity)],i*4);
    }
   }
   g.putImageData(image,0,0);entry={key,surface};cache.set(canvas,entry);
@@ -96,9 +116,8 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h){
  ctx.save();ctx.globalAlpha=clamp(p.systemOpacity/100,0,1);ctx.globalCompositeOperation="source-over";ctx.drawImage(entry.surface,0,0,w,h);ctx.restore();return true;
 }
 function incomingRotation(system){
- const v=mul(unit(system[0].center),-1);
- return {rotationX:Math.acos(clamp(v[1],-1,1))*180/Math.PI,rotationY:Math.atan2(v[0],v[2])*180/Math.PI,rotationZ:0};
+ return rotationForDirection(unit(system[0].center));
 }
-return Object.freeze({AU,MOON_DISTANCE,DAY,YEAR,MONTH,radii,bodies,illuminatedFraction,hit,surfaceLight,pose,rayFor,paint,incomingRotation});
+return Object.freeze({AU,MOON_DISTANCE,DAY,YEAR,MONTH,SIDEREAL_DAY,LUNAR_ORBIT,radii,bodies,clockFrame,rotationForDirection,illuminatedFraction,hit,surfaceLight,pose,rayFor,paint,incomingRotation});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieCelestial3D;
