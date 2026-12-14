@@ -330,7 +330,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/templates.js?rev=0.53.0"></script>
 <script src="engine/characters.js?rev=0.53.0"></script>
 <script src="engine/portraits.js?rev=0.53.0"></script>
-<script src="engine/tokie-commands.js?rev=0.53.0"></script>
+<script src="engine/tokie-commands.js?rev=ray-json-preview1"></script>
 <script src="engine/tokie-plugins.js?rev=0.53.0-mc3"></script>
 <script src="engine/minecraft-ui-importer.js?rev=9"></script>
 <script src="engine/tokie-minecraft-glint.js?rev=2"></script>
@@ -350,7 +350,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/vendor/poly2tri-v6.js?rev=1.5.0"></script>
 <script src="engine/tokie-caption3d-v6.js?rev=12-topology-band"></script>
 <script src="engine/tokie-model-preview.js?rev=0.53.0-surface-pick-volume-depthfog"></script>
-<script src="engine/tokie-modeling.js?rev=0.53.0-timeline-glb"></script>
+<script src="engine/tokie-modeling.js?rev=ray-json-preview1"></script>
 <script src="engine/tokie-camera.js?rev=0.53.0"></script>
 <script src="engine/tokie-compression.js?rev=0.53.0"></script>
 <script src="engine/tokie-look-at.js?rev=0.53.0"></script>
@@ -3559,6 +3559,30 @@ function planCodeEdits(source){
  for(let i=0;i<commands.length;i++){
   let cmd=commands[i];if(!cmd||typeof cmd!=="object"||Array.isArray(cmd))throw Error((i+1)+"件目はオブジェクトにしてください。");
   if(Object.hasOwn(cmd,"coordinateSystem")){if(cmd.coordinateSystem==="y-up"&&ymDocument)throw Error("YMMP互換編集では従来座標を使用してください。");cmd=TokieCamera.worldEditCommand(cmd);}
+  if(cmd.addLights!==undefined||cmd.addModels!==undefined){
+   const isModel=cmd.addModels!==undefined,key=isModel?"addModels":"addLights",rows=cmd[key];
+   if(ymDocument||presetEdit)throw Error(key+" は独自プロジェクト専用です。");
+   if(isModel&&!initialOrthographic)throw Error("3Dモデルは新規平行投影プロジェクト専用です。");
+   if(Object.keys(cmd).length!==1||!Array.isArray(rows)||!rows.length||rows.length>(isModel?16:128)||additions.length+rows.length>2000)throw Error(key+" の件数が不正です。");
+   for(const item of rows){
+    nativeObject(item,isModel?["name","start","length","layer","props","model"]:["name","start","length","layer","light"],key);
+    validateCodeNumber(item.start,"start",0,maxTime);validateCodeNumber(item.length,"length",1/fps,maxTime);validateCodeNumber(item.layer,"layer",0,511,true);
+    const start=frame(item.start),length=Math.max(1/fps,frame(item.length));if(start+length>maxTime+1e-9)throw Error("最大時間超過");
+    const name=item.name===undefined?(isModel?"3D図形":"光源"):nativeString(item.name,80,"name");
+    if(!name.trim()||/[\\/]/.test(name))throw Error("名前が不正です。");
+    let extra;
+    if(isModel){
+     const objects=TokieModeling.decode(item.model);if(!objects.length)throw Error("3D図形がありません。");
+     const p=item.props===undefined?{}:item.props;validateCodeProps(p,"props");
+     extra={kind:"model",model:{schema:"tokie-model/1",objects},props:{...defaults("model"),...p}};
+    }else{
+     nativeObject(item.light,["lightType","props","keys"],"light");
+     const light=TokieLights.create(item.light.lightType,item.light.props,item.light.keys||[]);
+     extra={kind:"light",light,props:defaults("light")};
+    }
+    additions.push({...extra,text:name,start,length,layer:item.layer,fadeIn:0,fadeOut:0});maxLayer=Math.max(maxLayer,item.layer);touched++;
+   }continue;
+  }
   if(cmd.addParticles!==undefined){
    if(ymDocument)throw Error("パーティクルは独自プロジェクト専用です。");
    if(Object.keys(cmd).length!==1||!Array.isArray(cmd.addParticles)||!cmd.addParticles.length||additions.length+cmd.addParticles.length>2000)throw Error("addParticles は1〜2000件の配列です。");
@@ -3856,9 +3880,14 @@ by("codeClose").onclick=()=>by("codeDialog").close();
 by("codeExample").onclick=()=>{by("codeEditor").value=codeExample;by("codeStatus").classList.remove("error");by("codeStatus").textContent="サンプルを挿入しました。適用前に条件と値を確認してください。";};
 by("codeUndo").onclick=()=>applyCodeHistory("undo");
 by("codeRedo").onclick=()=>applyCodeHistory("redo");
-function applyCodeText(source,ask=true){
+function applyCodeText(source,ask=true,preparedModels=null){
  try{
   const result=planCodeEdits(source),{plans,additions}=result,summary=[];let {maxLayer,overlaps}=result,relocated=0;
+  const models=additions.filter(item=>item.kind==="model");
+  if(models.length&&(!preparedModels||preparedModels.length!==models.length))throw Error("addModels はJSON入力欄から実行してください。");
+  if(models.length&&preparedModels.some((a,i)=>a.signature!==JSON.stringify(models[i].model)))throw Error("3Dモデルの生成内容が変わりました。");
+  if(clips.length+additions.length>10000||models.length&&assets.size+models.length>10000)throw Error("素材・アイテム数上限10000");
+  if(models.length&&[...assets.values()].filter(a=>a.kind==="model").reduce((n,a)=>n+(a.modelMeta?.size||0),0)+preparedModels.reduce((n,a)=>n+a.modelMeta.size,0)>128*1024*1024)throw Error("GLB素材総容量上限128MiB");
   if(!ymDocument&&additions.length){
    const changes=new Map(plans.map(([c,next])=>[c.id,next])),projected=clips.map(c=>({...c,...changes.get(c.id)}));
    for(const item of additions){const target=freeSpawnLayer(projected,item,layerLocked);if(target===null)throw Error("下方向に空いているレイヤーがありません。");if(target!==item.layer)relocated++;item.layer=target;maxLayer=Math.max(maxLayer,target);projected.push({...item,kind:item.kind||"text",ymType:item.kind==="particle"?undefined:"TextItem"});}
@@ -3867,13 +3896,54 @@ function applyCodeText(source,ask=true){
   if(!ymDocument&&timelineCollision(plans.map(([c,next])=>({id:c.id,...next})),additions))throw Error("同一レイヤーのアイテムと重なります。");if(additions.length&&focusLocked())throw Error("ロック中のグループに追加できません。");if(plans.some(([c,next])=>layerClipLocked(c)||layerLocked(next.layer))||additions.some(item=>layerLocked(item.layer)))throw Error("ロック中のグループは編集できません。");if(plans.length)summary.push(plans.length+"件の既存アイテムを編集");if(additions.length)summary.push(additions.length+"件のアイテムを追加"+(relocated?"（"+relocated+"件を下の空きレイヤーへ）":""));const warning=(overlaps?"\n変更後の同一レイヤー内で重なる字幕: "+overlaps+"件":"")+(ymDocument&&plans.some(([,c])=>workspacePreviewOnly(c))?"\nプレビュー専用の3D設定・アニメーション・エフェクトは解除するまでYMMP保存できません。":"");if(ask&&!confirm(summary.join("、")+"します。"+warning+"\n続けますか？"))return false;
   const beforeIds=clips.map(c=>c.id),before=plans.map(([clip])=>({clip,state:snapshotCodeClip(clip)})),beforeLayerCount=layerCount,beforeSelected=selected,beforeLayer=layer,added=[];
   stopClock();for(const [old,next] of plans){Object.assign(old,next);}motionClipId=null;psdSelection=null;
-  for(const item of additions){const c={...focusMembership(),id:++id,kind:item.kind||"text",...(item.kind==="particle"?{particle:EnvironmentParticles.normalize(item.particle)}:{}),text:item.text,name:item.text,asset:null,start:item.start,length:item.length,layer:item.layer,offset:0,fadeIn:item.fadeIn,fadeOut:item.fadeOut,props:item.props,...(item.material?{material:TokieMaterials.normalize(item.material)}:{}),ymType:item.kind==="particle"?undefined:"TextItem",ymNew:!!ymDocument};clips.push(c);added.push(c);selected=c.id;}
+  let modelIndex=0;
+  for(const item of additions){
+   let asset=null;
+   if(item.kind==="model"){
+    const a=preparedModels[modelIndex++];asset=++id;
+    assets.set(asset,{id:asset,kind:"model",path:a.file.name,duration:item.length,modelMeta:a.modelMeta,file:a.file,url:a.url});
+    a.assetId=asset;
+   }
+   const c={...focusMembership(),id:++id,kind:item.kind||"text",...(item.kind==="particle"?{particle:EnvironmentParticles.normalize(item.particle)}:{}),...(item.kind==="light"?{light:item.light}:{}),text:item.text,name:item.text,asset,start:item.start,length:item.length,layer:item.layer,offset:0,fadeIn:item.fadeIn,fadeOut:item.fadeOut,props:item.props,...(item.material?{material:TokieMaterials.normalize(item.material)}:{}),ymType:!item.kind||item.kind==="text"?"TextItem":undefined,ymNew:!!ymDocument};clips.push(c);added.push(c);selected=c.id;
+  }
   if(maxLayer>=layerCount)layerCount=maxLayer+1;saveScene();render();setPosition(position);select(find());reportYm();
   pushCodeHistory({label:"コード一括編集",before,after:plans.map(([clip])=>({clip,state:snapshotCodeClip(clip)})),added:added.map(clip=>({clip,state:snapshotCodeClip(clip)})),beforeIds,afterIds:clips.map(c=>c.id),beforeLayerCount,afterLayerCount:layerCount,beforeSelected,beforeLayer,afterSelected:selected,afterLayer:layer});refreshCodeHistoryButtons();
   by("codeStatus").classList.remove("error");by("codeStatus").textContent=summary.join("、")+"しました。"+(overlaps?" 同一レイヤー内に字幕の重なりが"+overlaps+"件あります。":"")+(ymDocument?" 互換YMMPまたは独自プロジェクトで保存してください。":" 独自プロジェクトで保存できます。");note((plans.length+additions.length)+"件の一括編集を適用");return true;
  }catch(err){by("codeStatus").classList.add("error");by("codeStatus").textContent="適用できません: "+err.message;return false;}
 }
-by("codeApply").onclick=()=>applyCodeText(by("codeEditor").value);
+function applyInteractiveCode(source,ask=true){
+ // Preserve synchronous editing for all existing commands.
+ let parsed;try{parsed=JSON.parse(source);}catch{return applyCodeText(source,ask);}
+ if(!Array.isArray(parsed)||!parsed.some(c=>c&&Object.hasOwn(c,"addModels")))return applyCodeText(source,ask);
+ return (async()=>{
+  const prepared=[];let busy=false;
+  try{
+   if(nativeBusy||presetBusy||mediaLoading||pauseBusy||dragging||recoveryBusy||focusLocked())throw Error("処理中またはロック中です。");
+   const plan=planCodeEdits(source),models=plan.additions.filter(c=>c.kind==="model");
+   if(clips.length+plan.additions.length>10000||assets.size+models.length>10000)throw Error("素材・アイテム数上限10000");
+   if(ask&&!confirm(plan.additions.length+"件の追加・"+plan.plans.length+"件の編集を行います。3DモデルはGLB素材として生成します。続けますか？"))return false;
+   const token=psdGeneration,signature=JSON.stringify([clips.map(snapshotCodeClip),layerCount,selected,layer,initialOrthographic]);
+   mediaLoading++;busy=true;by("codeStatus").textContent="3Dモデル生成中…";
+   for(const item of models){
+    const file=await TokieModeling.exportModelFile(item.model,item.text+".glb");
+    const modelMeta=await TokieModelPreview.inspectAsset(file);
+    if(token!==psdGeneration)throw Error("プロジェクトが変更されました。");
+    prepared.push({signature:JSON.stringify(item.model),file,modelMeta,url:URL.createObjectURL(file)});
+   }
+   if(token!==psdGeneration||signature!==JSON.stringify([clips.map(snapshotCodeClip),layerCount,selected,layer,initialOrthographic])||focusLocked())throw Error("生成中に編集状態が変わりました。再実行してください。");
+   const ok=applyCodeText(source,false,prepared);if(!ok)return false;
+   const failures=[];
+   for(const a of prepared){
+    const mediaRef=await cacheMediaFile(a.file,failures);
+    if(token===psdGeneration&&mediaRef&&assets.get(a.assetId)?.file===a.file)assets.get(a.assetId).mediaRef=mediaRef;
+   }
+   if(failures.length)note("生成素材の端末保存に失敗しました。GLB素材を保存してください: "+failures.join("、"));
+   return true;
+  }catch(err){by("codeStatus").classList.add("error");by("codeStatus").textContent="適用できません: "+err.message;return false;}
+  finally{for(const a of prepared)if(a.assetId===undefined)URL.revokeObjectURL(a.url);if(busy){mediaLoading--;wsAssetButtons();}}
+ })();
+}
+by("codeApply").onclick=()=>applyInteractiveCode(by("codeEditor").value);
 by("codeDialog").addEventListener("click",e=>{if(e.target===by("codeDialog"))by("codeDialog").close();});
 by("codeOpen").disabled=false;by("analysisYmmp").disabled=true;
 
@@ -6247,9 +6317,16 @@ function setupCommandLine(){
   if(!source){note("コマンドを入力してください。");input.focus();return;}
   if(blocked()){note("処理中のためコマンドを実行できません。");return;}
   status.classList.remove("error");status.textContent="";
-  try{if(source.startsWith("/")?runTokieCommand(source):applyCodeText(source,true)){input.value="";if(source.toLowerCase()!=="/clear"){const pending=/^\/(analysis|highlights|pauses|resolution|save)(?:\s|$)/i.test(source);tokieConsole.record(source,pending?"ACCEPTED":"OK",pending?"既存の解析・確認画面に処理を渡しました。":status.textContent);}return;}}catch(err){status.classList.add("error");status.textContent=err.message;}
-  if(status.classList.contains("error")){tokieConsole.record(source,"ERROR",status.textContent);note(status.textContent);alert(status.textContent);}
-  else{tokieConsole.record(source,"CANCELLED");note("コマンドの実行をキャンセルしました。");}
+  function finish(ok){
+   if(ok){if(input.value.trim()===source)input.value="";if(source.toLowerCase()!=="/clear"){const pending=/^\/(analysis|highlights|pauses|resolution|save)(?:\s|$)/i.test(source);tokieConsole.record(source,pending?"ACCEPTED":"OK",pending?"既存の解析・確認画面に処理を渡しました。":status.textContent);}return;}
+   if(status.classList.contains("error")){tokieConsole.record(source,"ERROR",status.textContent);note(status.textContent);alert(status.textContent);}
+   else{tokieConsole.record(source,"CANCELLED");note("コマンドの実行をキャンセルしました。");}
+  }
+  try{
+   const result=source.startsWith("/")?runTokieCommand(source):typeof applyInteractiveCode==="function"?applyInteractiveCode(source,true):applyCodeText(source,true);
+   if(result&&typeof result.then==="function"){result.then(finish,e=>{status.classList.add("error");status.textContent=e.message;finish(false);});return;}
+   finish(result);
+  }catch(err){status.classList.add("error");status.textContent=err.message;finish(false);}
  });
  input.addEventListener("keydown",e=>{
   if(e.key!=="Enter"||e.shiftKey||e.isComposing||e.keyCode===229||e.repeat)return;
