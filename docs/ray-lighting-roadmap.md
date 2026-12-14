@@ -2,7 +2,7 @@
 
 更新日: 2026-12-14 (JST)
 対象: ShigureRune/TokieEditor
-現在の開発先: [PR #218](https://github.com/ShigureRune/TokieEditor/pull/218) / `feature/positional-ssgi-phase4.4c`
+現在の開発先: [PR #219](https://github.com/ShigureRune/TokieEditor/pull/219) / `feature/json-scene-spawn`
 Phase 4.1 実装コミット: `c686c71665b7483187c9f7bbc462391f456eef03`
 Phase 4.2 実装コミット: `9b22a4bff8bbce87e2bc959fd7fe8f34ca358307`
 Phase 4.3 実装コミット: `f7b6104de0a4d4273ac60852a07ecd480d47768b`
@@ -10,12 +10,12 @@ Phase 4.4a 実装コミット: `602a6f5f205153dcc510d524eac9f64dc0d51031`
 Phase 4.4b 実装コミット: `e41a8e2e1f13b1e7a1acce37d46f603cdc4dc216`
 Phase 4.4c 実装コミット: `9420b110e4c2765f77354cbb81e855adf1d388b4`
 **Phase 4.4c（途中）: 点・スポット光SSGIと深度/法線対応4タップ合成を追加。次は4.4d: 影のある直接拡散光の取得・実WebGL検証。**
-この文書追加後は固定SHAでなく #218 の最新headを確認する。
+この文書追加後は固定SHAでなく #219 の最新headを確認する。
 
 ## 開発ルール（必ず守る）
 
 - 毎回作業前に最新PR、関連ブランチ、現行コード、既存研究記録を確認。前スレが完全に引き継がれないことがあるため、同じ機能を二度作らない。
-- #194〜#218 は直列の draft PR スタック。最新の先端から次の機能ブランチを作る。mainへのマージ、Pages公開、版番号変更は別途指示があるまで行わない。
+- #194〜#219 は直列の draft PR スタック。最新の先端から次の機能ブランチを作る。mainへのマージ、Pages公開、版番号変更は別途指示があるまで行わない。
 - 既存機能・プロジェクト互換性・Canvas/mobile/exportフォールバックを維持。新しいオプションは原則として旧設定の見た目を変えない初期値。
 - Ray実ファイルを必要な範囲で直接読み、ファイルパス・行番号・アルゴリズム・Tokieへの対応・差異を各Phaseの研究Markdownに記録。Rayのソース・テクスチャ等の直接転載をしない。参考資料はユーザー提供 `Ray-0.1.0a0-32fd0a4-nightly(2).zip` (Ray Shader License 1.0)。次スレでZIPにアクセスできなければその事実を明示し、確認できたふりをしない。
 - 数値検証と正式Nodeテスト、GLSLコンパイル、実GPUのピクセル検証、FPS、動画出力を区別。試作品を製品完成と呼ばない。PRのベース差分・head・CI状態を確認。
@@ -99,7 +99,7 @@ Phase 4.4c 実装コミット: `9420b110e4c2765f77354cbb81e855adf1d388b4`
 - `core.js` の `renderSSGI` / `SSGI_TRACE_SHADER` / `SSGI_COMPOSITE_SHADER` と `scene.js` の `ssgiCommonLight` を確認。URL `?ssgi=1` 明示時のみ。単一共通平行光、無影、同一カメラ、対応不透明GLB。CPU GIとの排他は早期成功returnで確保。描画失敗時CPUへ戻る。GIは解析的な直接拡散光で、元PBR radianceは未使用。
 - まずGPU/GLSLコンパイル・画素・色空間・透明背景・失敗退避を検証。点/スポット・影・混在スコープはまだCPUのみ。遮蔽、受光マスクと深度に基づくアップサンプル、粒状ノイズ、画面外欠落、CPUとGPUの光量差を改善する。Phase 4.5の履歴と混同しない。
 
-## JSON召喚・試用支援
+## JSON召喚・試用支援（PR #219）
 
 - Pages試用時にJSONから光源・3D図形を新規追加できない問題が判明。`addLights` と `addModels` を追加。GLB生成は既存モデリング幾何・材質、素材検証と履歴を再利用。既存同期コマンドは維持。3Dモデルは新規平行投影プロジェクト専用。生成素材は通常のGLBとして保存・再リンクする。SSGI本体の次Phaseは4.4dのまま。
 
@@ -119,4 +119,4 @@ Phase 4.4c 実装コミット: `9420b110e4c2765f77354cbb81e855adf1d388b4`
 
 ## 次スレ開始用
 
-「@GitHub TokieEditorの #218 最新head にある docs/ray-lighting-roadmap.md を読み、Phase 4.4dから継続パナ。既存PRと実装の重複確認、Ray ZIPの実コード参照・研究記録、既存機能維持、テストの実施範囲明示を徹底。main/Pagesは変更しない。」
+「@GitHub TokieEditorの #219 最新head にある docs/ray-lighting-roadmap.md を読み、Phase 4.4dから継続パナ。既存PRと実装の重複確認、Ray ZIPの実コード参照・研究記録、既存機能維持、テストの実施範囲明示を徹底。main/Pagesは変更しない。」
