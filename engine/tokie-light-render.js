@@ -333,7 +333,14 @@ function paintStars(ctx,row,rig,width,height,scale,viewPoint){
  let painted=false;
  ctx.save();ctx.globalCompositeOperation="source-over";
  for(const s of skyStars(p.starDensity)){
-  const direction=starDirection(s,c,sn,cx,sx),q=projectStarDirection(direction,basis,f,width,height);if(!q)continue;
+  let direction=starDirection(s,c,sn,cx,sx);
+  if(row.skyStarMatrix){
+   const v=starDirection(s,c,sn,1,0),eq=[-v.y,v.x,v.z];
+   const local=row.skyStarMatrix.map(axis=>axis[0]*eq[0]+axis[1]*eq[1]+axis[2]*eq[2]);
+   direction={x:local[0],y:local[1],z:local[2]};
+   if(direction.y>0)continue;
+  }
+  const q=projectStarDirection(direction,basis,f,width,height);if(!q)continue;
   const alpha=starAlpha(s,p,row.time,direction.y);if(alpha<=0)continue;
   const x=q.x*scale,y=q.y*scale,r=Math.max(.55,p.starSize*height/1080*scale*(.35+.85*s.brightness));
   ctx.fillStyle=palette[Math.min(palette.length-1,Math.floor(s.color*palette.length))];ctx.globalAlpha=alpha;

@@ -23,10 +23,10 @@ test("actual timeline sampler responds to clock changes, preview draft, seek and
  const html=fs.readFileSync("index.html","utf8");
  const code=html.slice(html.indexOf("function sampleLightRows(active)"),html.indexOf("function sampleFogRows("));
  const evaluate=new Function("TokieLights","TokieLightRender","TokieCompression","TokieCelestial3D","position","offlinePreview","lightPreview","readLayerSettings","lightSettings","sampleSpecialAnimation","renderCompressionFactor",code+";return sampleLightRows;"); 
- const sample=(at,c,draft=null)=>evaluate(L,R,{light:p=>({...p})},null,at,false,draft,()=>({hidden:false}),c=>c.light,(c,k,p)=>p,()=>1)(at>=c.start&&at<c.start+c.length?[c]:[]);
+ const sample=(at,c,draft=null)=>evaluate(L,R,{light:p=>({...p})},require("../engine/tokie-celestial3d.js"),at,false,draft,()=>({hidden:false}),c=>c.light,(c,k,p)=>p,()=>1)(at>=c.start&&at<c.start+c.length?[c]:[]);
  const c={id:1,kind:"light",layer:1,start:0,length:30,props:{visible:true},light:L.createSky("time",{skyTimeStart:720,skyTimeRate:3600})};
  const noon=sample(0,c),evening=sample(6,c),night=sample(12,c),draft=sample(0,c,{clip:c,value:L.createSky("time",{skyTimeStart:1080,skyTimeRate:0})});
- assert.equal(noon.length,2);assert.ok(R.hasSkyVisual(noon[0]));assert.equal(L.skyType(noon[1].item),"sun");assert.equal(night.length,3);assert.deepEqual(night.map(v=>L.skyType(v.item)),["atmosphere","moon","stars"]);
+ assert.equal(noon.length,2);assert.ok(R.hasSkyVisual(noon[0]));assert.equal(L.skyType(noon[1].item),"system");assert.ok(noon[1].clockSurface);assert.equal(night.length,3);assert.deepEqual(night.map(v=>L.skyType(v.item)),["atmosphere","stars","system"]);assert.ok(night.every(v=>!R.affectsRow(v,7,0)));
  assert.notEqual(noon[0].item.props.skyZenith,night[0].item.props.skyZenith);
  assert.deepEqual(evening[0].skySunDirection,draft[0].skySunDirection);
  assert.equal(sample(30,c).length,0);
