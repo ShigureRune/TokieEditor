@@ -41,3 +41,7 @@ Reset preserves Sky subtype and restores the subtype's creation defaults (not or
 ## Clear-sky correction
 
 An active Sky Time now supplies a 1.5-degree visual-only Sun if no explicit Sun or visible physical system exists. The disk follows the actual clock direction and camera FOV, so at noon a horizontal camera cannot see the overhead Sun. It is not an extra scene light, has no volume, and is not a persisted clip. Explicit Sun settings still take precedence. A narrower horizon gradient and weaker, more localized solar halo improve clarity while retaining adjustable twilight and haze. The below-horizon background is still a stylized color, not terrain. Existing simple and physical celestial systems remain available.
+
+## Visible celestial defaults and night sky
+
+New/reset simple Sun and Moon are placed 15/10 degrees above the default horizon, with different azimuths, so both are inside the default camera view. Existing explicitly saved rotations are not modified. Active Sky Time controls direction and daylight/night visibility as before, and adds a render-only Moon and star field when missing, respecting explicit items (including disabled ones) and physical-scale systems. The automatic Moon uses the simple full-moon opposite-Sun model, not an astronomical lunar ephemeris. Overhead/off-screen bodies are not forced into frame. Render-only rows do not add scene lighting.

@@ -18,7 +18,7 @@ test("sun scene light follows twilight without mutating original and manual sun 
  const rows=at(360),out=R.tintAtmosphereLights(rows);
  assert.equal(rows[1].item.props.color,"#ffffff");assert.ok(out[1].item.props.color!=="#ffffff");
  assert.equal(R.tintAtmosphereLights(at(720))[1].item.props.color,"#ffffff");
- const a={item:L.createSky("atmosphere")},sun={item:L.createSky("sun",{rotationX:90})};
+ const a={item:L.createSky("atmosphere")},sun={item:L.createSky("sun",{rotationX:90,rotationY:0})};
  assert.ok(R.atmosphereSun(a,[sun])[2]<-.99);
  assert.equal(R.tintAtmosphereLights([sun])[0],sun);
  assert.throws(()=>L.createSky("atmosphere",{skyTwilight:101}));
