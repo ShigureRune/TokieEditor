@@ -304,8 +304,12 @@ function paintAtmosphere(canvas,ctx,row,rig,width,height,w,h,viewPoint,sun){
  }
  ctx.save();ctx.globalAlpha=clamp(p.skyOpacity/100,0,1);ctx.globalCompositeOperation="source-over";ctx.imageSmoothingEnabled=true;ctx.drawImage(cache.surface,0,0,w,h);ctx.restore();return true;
 }
-function starProjection(s,basis,rotation,f,width,height){
- const c=Math.cos(rotation),sn=Math.sin(rotation),x=s.x*c+s.z*sn,y=s.y,z=s.z*c-s.x*sn;
+// Local catalog azimuth first, then the common daily X-axis rotation.
+function starDirection(s,c,sn,cx,sx){
+ const x=s.x*c+s.z*sn,z=s.z*c-s.x*sn;
+ return {x,y:s.y*cx-z*sx,z:s.y*sx+z*cx};
+}
+function projectStarDirection({x,y,z},basis,f,width,height){
  const [a,b,d]=basis;
  const vx=x*a.x+y*b.x+z*d.x,vy=x*a.y+y*b.y+z*d.y,vz=x*a.distance+y*b.distance+z*d.distance;
  if(vz<=.001)return null;
@@ -313,20 +317,24 @@ function starProjection(s,basis,rotation,f,width,height){
  if(sx< -8||sx>width+8||sy< -8||sy>height+8)return null;
  return {x:sx,y:sy};
 }
-function starAlpha(s,p,time){
- const horizon=1-clamp(Math.abs(s.y)*4,0,1);
+function starProjection(s,basis,rotation,f,width,height,clockPitch=0){
+ return projectStarDirection(starDirection(s,Math.cos(rotation),Math.sin(rotation),Math.cos(clockPitch),Math.sin(clockPitch)),basis,f,width,height);
+}
+function starAlpha(s,p,time,worldY=s.y){
+ const horizon=1-clamp(Math.abs(worldY)*4,0,1);
  const twinkle=1+clamp(p.starTwinkle/100,0,1)*(.22+.28*horizon)*Math.sin((Number.isFinite(time)?time:0)*s.rate+s.phase);
  const fade=1-clamp(p.horizonFade/100,0,1)*horizon;
  return clamp(p.starOpacity/100*s.brightness*twinkle*fade,0,1);
 }
 function paintStars(ctx,row,rig,width,height,scale,viewPoint){
- const p=row.item.props,basis=skyBasis(rig,viewPoint),f=height/(2*Math.tan(rig.fov*radians/2))*rig.zoom/100,rotation=p.starRotation*radians;
+ const p=row.item.props,basis=skyBasis(rig,viewPoint),f=height/(2*Math.tan(rig.fov*radians/2))*rig.zoom/100,rotation=p.starRotation*radians,pitch=(row.skyClockRotationX||0)*radians;
+ const c=Math.cos(rotation),sn=Math.sin(rotation),cx=Math.cos(pitch),sx=Math.sin(pitch);
  const palette=p.starColorMode==="white"?["#ffffff"]:p.starColorMode==="mixed"?["#fff6df","#ffd5b2","#ffffff","#c3d8ff","#b8c7ff"]:["#ffffff","#eef5ff","#d4e5ff","#b6ceff"];
  let painted=false;
  ctx.save();ctx.globalCompositeOperation="source-over";
  for(const s of skyStars(p.starDensity)){
-  const q=starProjection(s,basis,rotation,f,width,height);if(!q)continue;
-  const alpha=starAlpha(s,p,row.time);if(alpha<=0)continue;
+  const direction=starDirection(s,c,sn,cx,sx),q=projectStarDirection(direction,basis,f,width,height);if(!q)continue;
+  const alpha=starAlpha(s,p,row.time,direction.y);if(alpha<=0)continue;
   const x=q.x*scale,y=q.y*scale,r=Math.max(.55,p.starSize*height/1080*scale*(.35+.85*s.brightness));
   ctx.fillStyle=palette[Math.min(palette.length-1,Math.floor(s.color*palette.length))];ctx.globalAlpha=alpha;
   ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();

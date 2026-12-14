@@ -110,7 +110,7 @@ function applySkyClock(rows,clock){
    next.intensity*=type==="sun"?(row.skyPreviewOnly?smooth((Math.cos(clock.angle*Math.PI/180)+.009)/.018):clock.sun):clock.night;
   }else if(type==="stars"){
    next.starOpacity*=clock.night;next.intensity*=clock.night;
-   next.starRotation=(next.starRotation+clock.seconds/240)%360;
+   // Manual starRotation remains an independent local azimuth offset.
   }else{
    next.intensity*=.06+.94*clock.day;
    next.skyZenith=mixSkyColor("#050b24",p.skyZenith,clock.day);
@@ -118,7 +118,7 @@ function applySkyClock(rows,clock){
    next.skyGround=mixSkyColor("#090f1b",p.skyGround,clock.day);
   }
   const angle=clock.angle*Math.PI/180;
-  return {...row,...(type==="atmosphere"?{skySunDirection:[0,-Math.cos(angle),-Math.sin(angle)]}:{}),item:{...row.item,props:next}};
+  return {...row,...(type==="atmosphere"?{skySunDirection:[0,-Math.cos(angle),-Math.sin(angle)]}:type==="stars"?{skyClockRotationX:clock.angle}:{}),item:{...row.item,props:next}};
  });
 }
 // Reset settings, not the editor-facing Sky subtype.

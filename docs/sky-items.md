@@ -45,3 +45,7 @@ An active Sky Time now supplies a 1.5-degree visual-only Sun if no explicit Sun 
 ## Visible celestial defaults and night sky
 
 New/reset simple Sun and Moon are placed 15/10 degrees above the default horizon, with different azimuths, so both are inside the default camera view. Existing explicitly saved rotations are not modified. Active Sky Time controls direction and daylight/night visibility as before, and adds a render-only Moon and star field when missing, respecting explicit items (including disabled ones) and physical-scale systems. The automatic Moon uses the simple full-moon opposite-Sun model, not an astronomical lunar ephemeris. Overhead/off-screen bodies are not forced into frame. Render-only rows do not add scene lighting.
+
+## Shared celestial rotation
+
+Sky Time now sends its daily X-axis hour angle to the star renderer, instead of adding time to the manual Y-axis catalog azimuth. Sun, Moon, atmospheric solar direction and simple star field use the same daily rotation, including seek/export and midnight wrap. Manual starRotation remains a local catalog orientation; horizon fade uses the rotated altitude. Rotation is runtime-only and no project data changes. This remains a simplified 24-hour celestial model; sidereal drift, lunar orbital drift and latitude are not modeled by the simple clock.
