@@ -18,6 +18,35 @@ function fogEffectRow(clip,settings,position){
  const intensity=Math.max(0,settings.fogDensity)*fade;
  return intensity>0?{id:clip.id,layer:clip.layer,time:settings.fogVolume===1&&(settings.fogWindX||settings.fogWindY||settings.fogWindZ)?elapsed+(clip.offset||0):0,item:{lightType:"fog",props:{enabled:true,intensity,color:settings.color}},...(settings.fogVolume===1?{volume:{...settings}}:{})}:null;
 }
+// Scope sky illumination to the fog receiver, not to the entire timeline.
+// Keep the old veil untouched. Bounded fog consumes directional scattering
+// in its own ray pass; global distance fog only receives a diffuse tint.
+function skyFogRows(fogs,lights){
+ const sky=lights.filter(row=>!row.skyPreviewOnly&&(row.skyAutoLight||["sun","moon"].includes(row.item.props.directionalMode)||["atmosphere","stars"].includes(row.item.props.ambientMode)));
+ return fogs.map(row=>{
+  if(!row.volume&&row.item.props.fogMode!=="volume")return row;
+  const selected=sky.filter(light=>affectsRow(light,row.id,row.layer)&&light.item.props.enabled&&light.item.props.intensity>0);
+  if(!selected.length)return row;
+  const ambient=[0,0,0],direct=[];
+  for(const light of selected){
+   const p=light.item.props,gain=clamp(p.intensity/100,0,4),c=rgb(p.color).map(x=>Math.pow(x/255,2.2)*gain);
+   if(light.item.lightType==="ambient"){for(let k=0;k<3;k++)ambient[k]+=c[k];}
+   else if(light.item.lightType==="directional"){
+    const d=direction3(p);
+    direct.push({direction:[-d[0],d[1],-d[2]],color:c,gain});
+   }
+  }
+  direct.sort((a,b)=>b.gain-a.gain);
+  const illumination={ambient,direct:direct.slice(0,2).map(({direction,color})=>({direction,color}))};
+  if(row.volume)return {...row,skyIllumination:illumination};
+  const p=row.item.props,base=rgb(p.color);
+  const color="#"+base.map((x,k)=>{
+   const energy=ambient[k]+illumination.direct.reduce((s,l)=>s+l.color[k]*.25,0);
+   return Math.round(clamp(x*Math.pow(Math.max(0,energy),1/2.2),0,255)).toString(16).padStart(2,"0");
+  }).join("");
+  return {...row,item:{...row.item,props:{...p,color}}};
+ });
+}
 function fogDensity(rows){return 1-rows.reduce((remain,row)=>row.item.lightType==="fog"&&row.item.props.enabled?remain*Math.exp(-Math.max(0,row.item.props.intensity)/450):remain,1);}
 // Volume mode is opt-in. Combine active media using optical-depth weights.
 function volumetricFog(rows){
@@ -762,6 +791,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({effectiveRange,fogEffectRow,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,clockSceneLights,skyAmbientEstimate,twilightStrength,twilightState,solarTint,atmosphereSun,tintAtmosphereLights,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({effectiveRange,fogEffectRow,skyFogRows,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,clockSceneLights,skyAmbientEstimate,twilightStrength,twilightState,solarTint,atmosphereSun,tintAtmosphereLights,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;
