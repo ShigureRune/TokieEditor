@@ -62,6 +62,34 @@ function createNew(type,props={},frames=[]){
  const initial=type==="fog"?{fogMode:"volume"}:type==="spot"?{volumeStrength:200}:type==="directional"?{volumeStrength:35}:{};
  return create(type,{...initial,...props},frames);
 }
+// Sky is an editor-facing family; persisted light clips and rendering stay compatible.
+const skyTypes=Object.freeze({sun:"太陽",moon:"月",stars:"星空",fog:"霧（フォグ）"});
+const skyLightTypes=Object.freeze({directional:"太陽・月",ambient:"星空",fog:"霧（フォグ）"});
+function skyType(item){
+ const p=item?.props||{};
+ if(item?.lightType==="fog")return "fog";
+ if(item?.lightType==="directional"&&["sun","moon"].includes(p.directionalMode))return p.directionalMode;
+ if(item?.lightType==="ambient"&&p.ambientMode==="stars")return "stars";
+ return null;
+}
+function editorTypes(item){return skyType(item)?skyLightTypes:Object.fromEntries(Object.entries(types).filter(([k])=>k!=="fog"));}
+function editorLabel(item){return skyTypes[skyType(item)]||types[item.lightType];}
+function createSky(type,props={},frames=[]){
+ if(!Object.hasOwn(skyTypes,type))throw Error("Skyタイプが不正です。");
+ if(!props||typeof props!=="object"||Array.isArray(props))throw Error("Skyプロパティが不正です。");
+ if(type==="fog")return createNew("fog",props,frames);
+ const celestial=type!=="stars",mode=celestial?"directionalMode":"ambientMode";
+ if(Object.hasOwn(props,mode)&&props[mode]!==type)throw Error("Skyタイプとモードが一致しません。");
+ return createNew(celestial?"directional":"ambient",{...props,[mode]:type},frames);
+}
+function switchEditorType(item,type){
+ if(!Object.hasOwn(editorTypes(item),type))throw Error("アイテムタイプが不正です。");
+ const next=switchType(item,type);
+ if(!skyType(item)||skyType(next))return next;
+ if(type==="directional")return create(type,{...next.props,directionalMode:"sun"},next.keys||[]);
+ if(type==="ambient")return create(type,{...next.props,ambientMode:"stars"},next.keys||[]);
+ return next;
+}
 function switchType(item,type){
  const old=normalize(item.lightType,item.props),next=schema(type);
  const values=Object.fromEntries(Object.entries(old).filter(([k])=>Object.hasOwn(next,k)));
@@ -103,6 +131,6 @@ function remapTargets(item,idMap,keepExternal=false){
  next.props.targetIds=normalize(next.lightType,{targetIds:ids.join(",")}).targetIds;
  return next;
 }
-return Object.freeze({types,schema,defaults,normalize,create,createNew,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
+return Object.freeze({types,skyTypes,skyType,editorTypes,editorLabel,createSky,switchEditorType,schema,defaults,normalize,create,createNew,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLights;
