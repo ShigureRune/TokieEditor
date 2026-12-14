@@ -94,7 +94,7 @@ test("screen-space shaders have bounded traversal, receiver mask and depth guard
  for(const token of ["j<=16","k<4","i<4","projectPoint","inFront","dot(normalAt(hit),dir)","gMask","gAlbedo","sum*0.25"])assert.ok(SSGI_TRACE_SHADER.includes(token),token);
  for(const token of ["base.a>0.0","gMask","abs(z-lz)","colorspace_fragment"])assert.ok(SSGI_COMPOSITE_SHADER.includes(token),token);
 });
-test("scope accepts only identical single unshadowed directional sources and keeps CPU fallback",()=>{
+test("scope accepts only identical single unshadowed supported sources and keeps CPU fallback",()=>{
  const c={};vm.runInNewContext(read("engine/renderer/scene.js"),c);
  const {ssgiCommonLight}=c.TokieRendererScene;
  const l={type:"directional",giId:7,giStrength:.5,sourceGain:.6,direction:[0,0,1],color:[1,1,1]};
@@ -106,4 +106,29 @@ test("scope accepts only identical single unshadowed directional sources and kee
  const src=read("engine/renderer/scene.js");
  assert.ok(src.indexOf("if(done)return true")<src.indexOf("for(const bounce of estimateGIBounces"));
  assert.ok(src.includes('get("ssgi")==="1"'));
+});
+
+test("positional source scope compares actual native source parameters, not center gain or direction",()=>{
+ const c={};vm.runInNewContext(read("engine/renderer/scene.js"),c);
+ const {ssgiCommonLight,giIncident}=c.TokieRendererScene;
+ for(const type of ["point","spot"]){
+  const l={type,giId:7,giStrength:.5,sourceGain:.6,gain:.2,direction:[0,0,1],color:[1,.5,.25],position:[0,0,256],range:1024,decay:2,aim:[0,0,-1],cone:Math.PI/4,penumbra:.5};
+  const a={id:1,giModel:true,opaque:true,opacity:1,camera:{projection:"orthographic"},hasTimelineLights:true,lights:[l]};
+  const b={...a,id:2,lights:[{...l,gain:.1,direction:[1,0,0],color:[1,.5+1e-12,.25]}]};
+  assert.equal(ssgiCommonLight([a],[a,b]),l);
+  for(const change of [{giOnly:true},{shadow:{}},{giId:8},{position:[0,0,257]},{range:0},{range:1000},{decay:-1},{decay:1},{sourceGain:.7},{giStrength:.4},{color:[1,0,0]}]){
+   assert.equal(ssgiCommonLight([a],[a,{...b,lights:[{...b.lights[0],...change}]}]),null);
+  }
+  assert.equal(ssgiCommonLight([a],[a,{...b,shadowId:0}]),null);
+  if(type==="spot")for(const change of [{aim:[0,0,1]},{aim:[0,0,0]},{cone:0},{penumbra:1.1},{penumbra:.1}])assert.equal(ssgiCommonLight([a],[a,{...b,lights:[{...l,...change}]}]),null);
+  const incident=giIncident(l,[0,0,0]);assert.ok(incident.attenuation>0);
+  assert.equal(giIncident(l,[0,0,-800]),null);
+ }
+});
+test("shader evaluates position-dependent source and rejects invalid upsample taps",()=>{
+ for(const token of ["directDiffuse(hit)","lightPosition-positionAt","65536.0","distanceToLight>=lightRange","lightType==2","lightPenumbra","x*x*(3.0-2.0*x)"])assert.ok(SSGI_TRACE_SHADER.includes(token),token);
+ for(const token of ["lowSize","y<2","x<2","gMask,nearest","gMask,uv","td>=1.0","similarity<0.8","plane>=planeTol","sum/weights","abs(z-lz)"])assert.ok(SSGI_COMPOSITE_SHADER.includes(token),token);
+ const core=read("engine/renderer/core.js");
+ assert.ok(core.includes("applyMatrix4(camera.matrixWorldInverse)"));
+ assert.ok(core.includes("lightAim:aim"));
 });

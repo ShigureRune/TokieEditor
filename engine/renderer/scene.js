@@ -222,19 +222,38 @@
     }
     return {triangles,centers};
   }
-  // Conservative opt-in: only the exact same single directional source across
+  // Conservative opt-in: only the exact same single supported source across
   // all visible rows. No shadows, fog, mixed cameras, emitters or other layers.
   function ssgiCommonLight(pass,rows){
     if(pass.length!==1||rows.length<2||!rows.includes(pass[0]))return null;
     const first=pass[0],rig=JSON.stringify(first.camera);
-    const eligible=r=>r.giModel&&r.opaque&&r.opacity===1&&!r.emitter&&!r.pbr&&!r.distanceFog&&!r.shadowId&&!r.shadowIds?.length&&
+    const eligible=r=>r.giModel&&r.opaque&&r.opacity===1&&!r.emitter&&!r.pbr&&!r.distanceFog&&r.shadowId==null&&!r.shadowIds?.length&&
       r.hasTimelineLights&&JSON.stringify(r.camera)===rig&&r.lights?.length===1;
     if(!rows.every(eligible))return null;
     const l=first.lights[0];
-    if(!isGILight(l)||l.type!=="directional"||l.giOnly||l.shadow||!l.direction?.every(Number.isFinite)||l.direction.length!==3||
-      !l.color?.every(Number.isFinite)||l.color.length!==3||!Number.isFinite(l.sourceGain??l.gain)||!(l.sourceGain??l.gain)||!unit(l.direction))return null;
-    const signature=JSON.stringify(l);
-    return rows.every(r=>JSON.stringify(r.lights[0])===signature)?l:null;
+    const vector=v=>Array.isArray(v)&&v.length===3&&v.every(Number.isFinite);
+    function valid(s){
+      if(!isGILight(s)||s.giOnly||s.shadow||!Number.isFinite(s.giStrength)||s.giStrength>1||
+        !vector(s.color)||s.color.some(v=>v<0||v>1)||!Number.isFinite(s.sourceGain??s.gain)||!(s.sourceGain??s.gain))return false;
+      if(s.type==="directional")return vector(s.direction)&&!!unit(s.direction);
+      if(!vector(s.position)||!(s.range>0)||!Number.isFinite(s.range)||!Number.isFinite(s.decay)||s.decay<0)return false;
+      return s.type==="point"||(vector(s.aim)&&!!unit(s.aim)&&Number.isFinite(s.cone)&&s.cone>0&&s.cone<Math.PI/2&&
+        Number.isFinite(s.penumbra)&&s.penumbra>=0&&s.penumbra<=1);
+    }
+    // Positional center gain/direction vary per model; native light creation
+    // instead uses sourceGain, position, range, decay, cone and aim.
+    // Refuse GI-only entries to avoid differing actual direct light coverage.
+    function fields(s){
+      return [s.giStrength,s.sourceGain??s.gain,...s.color,...(s.type==="directional"?s.direction:
+        [...s.position,s.range,s.decay,...(s.type==="spot"?[...s.aim,s.cone,s.penumbra]:[])])];
+    }
+    if(!valid(l))return null;
+    const signature=fields(l);
+    return rows.every(r=>{
+      const s=r.lights[0];
+      if(!valid(s)||s.giId!==l.giId||s.type!==l.type)return false;
+      return fields(s).every((v,i)=>Math.abs(v-signature[i])<=1e-9*Math.max(1,Math.abs(v),Math.abs(signature[i])));
+    })?l:null;
   }
   function create(THREE) {
     const scene = new THREE.Scene();
