@@ -22,7 +22,7 @@
     let width = 0;
     let height = 0;
     let transmissionTarget=null,volumeDepthTarget=null;
-    const volumeShadowTargets=[null,null];
+    const volumeShadowTargets=[null,null],volumeTransmissionTargets=[null,null];
 
     function handleLoss(event) {
       event.preventDefault();
@@ -54,22 +54,26 @@
 
     // Render the nearest eligible glass surface from the light camera.
     // DepthTexture separates projected tint from foreground receivers.
-    function renderTransmission(scene, light, entries) {
-      if(!available()||!entries.length||!light?.shadow||light.isPointLight)return null;
-      const size=Math.min(1024,Math.max(128,light.shadow.mapSize.x||512),renderer.capabilities.maxTextureSize);
+    function renderTransmission(scene, light, entries, volumeSlot=null) {
+      const volume=volumeSlot!==null;
+      if(!available()||!entries.length||(volume?(![0,1].includes(volumeSlot)||!(light?.isPerspectiveCamera||light?.isOrthographicCamera)):(!light?.shadow||light.isPointLight)))return null;
+      const size=volume?Math.min(512,renderer.capabilities.maxTextureSize):Math.min(1024,Math.max(128,light.shadow.mapSize.x||512),renderer.capabilities.maxTextureSize);
       const previousTarget=renderer.getRenderTarget(),previousFace=renderer.getActiveCubeFace(),previousMip=renderer.getActiveMipmapLevel();
       const previousColor=renderer.getClearColor(new THREE.Color()),previousAlpha=renderer.getClearAlpha();
       const previousShadow=renderer.shadowMap.enabled,previousAutoClear=renderer.autoClear;
-      const masks=[],materials=[],camera=light.shadow.camera,previousCameraMask=camera.layers.mask;
+      const masks=[],materials=[],camera=volume?light:light.shadow.camera,previousCameraMask=camera.layers.mask;
       try {
-        if(!transmissionTarget||transmissionTarget.width!==size){
-          transmissionTarget?.dispose();
-          transmissionTarget=new THREE.WebGLRenderTarget(size,size,{
+        let map=volume?volumeTransmissionTargets[volumeSlot]:transmissionTarget;
+        if(!map||map.width!==size){
+          map?.dispose();
+          if(volume)volumeTransmissionTargets[volumeSlot]=null;else transmissionTarget=null;
+          map=new THREE.WebGLRenderTarget(size,size,{
             minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter,
             depthBuffer:true,stencilBuffer:false,generateMipmaps:false
           });
-          transmissionTarget.depthTexture=new THREE.DepthTexture(size,size,THREE.UnsignedIntType);
-          transmissionTarget.depthTexture.minFilter=transmissionTarget.depthTexture.magFilter=THREE.NearestFilter;
+          map.depthTexture=new THREE.DepthTexture(size,size,THREE.UnsignedIntType);
+          map.depthTexture.minFilter=map.depthTexture.magFilter=THREE.NearestFilter;
+          if(volume)volumeTransmissionTargets[volumeSlot]=map;else transmissionTarget=map;
         }
         const selected=new Map(entries.map(e=>[e.mesh,e.tint]));
         scene.traverse(node=>{
@@ -83,12 +87,12 @@
           });
           materials.push([node,old,replacement]);node.material=replacement;
         });
-        scene.updateMatrixWorld(true);light.shadow.updateMatrices(light);camera.layers.mask=1;
+        scene.updateMatrixWorld(true);if(!volume)light.shadow.updateMatrices(light);camera.layers.mask=1;
         renderer.shadowMap.enabled=false;renderer.autoClear=true;
-        renderer.setRenderTarget(transmissionTarget);renderer.setClearColor(0xffffff,1);
+        renderer.setRenderTarget(map);renderer.setClearColor(0xffffff,1);
         renderer.render(scene,camera);
         if(!available())return null;
-        return {type:light.isSpotLight?1:2,color:transmissionTarget.texture,depth:transmissionTarget.depthTexture,strength:light.shadow.intensity};
+        return {type:(volume?camera.isPerspectiveCamera:light.isSpotLight)?1:2,color:map.texture,depth:map.depthTexture,strength:volume?1:light.shadow.intensity};
       } catch(error) {
         // Keep the original opaque shadow when a GPU cannot create this pass.
         return null;
@@ -145,6 +149,7 @@
       transmissionTarget?.dispose();transmissionTarget=null;
       volumeDepthTarget?.dispose();volumeDepthTarget=null;
       for(let i=0;i<volumeShadowTargets.length;i++){volumeShadowTargets[i]?.dispose();volumeShadowTargets[i]=null;}
+      for(let i=0;i<volumeTransmissionTargets.length;i++){volumeTransmissionTargets[i]?.dispose();volumeTransmissionTargets[i]=null;}
       renderer.dispose();
       renderer.forceContextLoss();
       canvas.remove();

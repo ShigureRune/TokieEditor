@@ -19,6 +19,6 @@ test("perspective depth decodes blocker distance",()=>{
 test("separate light maps preserve scene depth and clean bindings",()=>{
  const c=read("engine/renderer/core.js"),s=read("engine/renderer/scene.js"),l=read("engine/renderer/lighting.js");
  for(const m of ["volumeShadowTargets=[null,null]","512/Math.max(w,h)","shadowSlot===null?volumeDepthTarget:volumeShadowTargets[shadowSlot]","volumeShadowTargets[i]?.dispose()"])assert.ok(c.includes(m),m);
- for(const m of ["shadowSlot>=2","r.shadowCaster&&r.shadowScope?.includes(row.id)","surface.renderVolumeDepth(scene,lightCamera,512,512,shadowSlot++)","beam.bind(null,null)"])assert.ok(s.includes(m),m);
+ for(const m of ["shadowSlot>=2","r.shadowCaster&&r.shadowScope?.includes(row.id)","surface.renderVolumeDepth(scene,lightCamera,512,512,slot)","beam.bind(null,null)"])assert.ok(s.includes(m),m);
  for(const m of ["lightCamera.lookAt(target)","lightCamera.updateMatrixWorld(true)","remaining*=attenuation","uniforms.beamShadowStrength.value=texture&&camera?shadowStrength:0"])assert.ok(l.includes(m),m);
 });
