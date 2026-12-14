@@ -339,7 +339,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script type="importmap">{"imports":{"three":"./engine/vendor/three-r170/build/three.module.min.js?rev=0.34.8","three/addons/":"./engine/vendor/three-r170/examples/jsm/"}}</script>
 <script src="engine/renderer/core.js?rev=shadow1"></script>
 <script src="engine/renderer/scene.js?rev=0.53.0-caption3dv2-5"></script>
-<script src="engine/renderer/lighting.js?rev=0.53.0-shafts"></script>
+<script src="engine/renderer/lighting.js?rev=0.53.0-shafts-volume"></script>
 <script src="engine/tokie-3d-text.js?rev=0.53.0-pbrtext-inset1"></script>
 <script src="engine/tokie-caption3d-centerline.js?rev=0.53.0-branches"></script>
 <script src="engine/tokie-caption3d-sweep.js?rev=2-junction"></script>
@@ -349,13 +349,13 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/vendor/clipper-v6.js?rev=6.4.2"></script>
 <script src="engine/vendor/poly2tri-v6.js?rev=1.5.0"></script>
 <script src="engine/tokie-caption3d-v6.js?rev=12-topology-band"></script>
-<script src="engine/tokie-model-preview.js?rev=0.53.0-surface-pick"></script>
+<script src="engine/tokie-model-preview.js?rev=0.53.0-surface-pick-volume"></script>
 <script src="engine/tokie-modeling.js?rev=0.53.0-timeline-glb"></script>
 <script src="engine/tokie-camera.js?rev=0.53.0"></script>
 <script src="engine/tokie-compression.js?rev=0.53.0"></script>
 <script src="engine/tokie-look-at.js?rev=0.53.0"></script>
-<script src="engine/tokie-lights.js?rev=0.53.0-fog"></script>
-<script src="engine/tokie-light-render.js?rev=0.53.0-fog"></script>
+<script src="engine/tokie-lights.js?rev=0.53.0-volume"></script>
+<script src="engine/tokie-light-render.js?rev=0.53.0-volume"></script>
 <script src="engine/tokie-web-export.js?rev=0.53.0"></script>
 <script src="engine/tokie-mobile-export.js?rev=0.53.0"></script>
 <script src="engine/tokie-frame-export.js?rev=0.53.0"></script>
@@ -1022,6 +1022,7 @@ function lightControls(item){
   ["発光点",["emitterVisible","emitterSize","emitterStrength"]],
   ["レンズフレア",["flareStrength","flareLength","haloSize","haloStrength"]],
   ["影",["shadows","shadowStrength","shadowSoftness","shadowDistance"]],
+  ["3D霧",["fogMode","fogAnisotropy"]],
   ["ミラーボール",["dotCount","dotSize","spinSpeed","colorMode","colorSpeed"]]
  ];
  const groups=new Map();
@@ -1030,7 +1031,7 @@ function lightControls(item){
   const group=fieldGroups.map(([title])=>groups.get(title)).find(entry=>entry.keys.has(key));if(!group)continue;
   const label=document.createElement("label");label.className="ipField";label.textContent=rule.label;
   const input=document.createElement(rule.kind==="select"?"select":"input");input.dataset.lightProp=key;
-  if(rule.kind==="select"){for(const v of rule.values)input.append(new Option(({single:"単色",multi:"多色",rainbow:"虹色",scene:"下位素材（全対象）",items:"下位素材（3D距離）",selected:"下位素材の指定ID（3D距離）"})[v]||v,v));}
+  if(rule.kind==="select"){for(const v of rule.values)input.append(new Option(({legacy:"従来の霧",volume:"3D体積散乱（試験版）",single:"単色",multi:"多色",rainbow:"虹色",scene:"下位素材（全対象）",items:"下位素材（3D距離）",selected:"下位素材の指定ID（3D距離）"})[v]||v,v));}
   else{input.type=rule.kind==="boolean"?"checkbox":rule.kind==="ids"?"text":rule.kind;if(rule.kind==="ids")input.placeholder="例: 3, 7, 12";if(rule.kind==="number"){input.min=rule.min;input.max=rule.max;input.step=rule.step;}}
   if(rule.kind==="boolean")input.checked=item.props[key];else input.value=String(item.props[key]);
   label.append(input);group.grid.append(label);
@@ -2533,10 +2534,12 @@ function drawModels(active,order,exportTimeline=null){
    const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem();
    rows.push({id:c.id,kind:"canvas",source:node.canvas,sourceSize:node.planeSize,sourceKey:JSON.stringify([node.planeSize,node.canvas.width,node.canvas.height]),sourceRevision:node.planeRevision,pose,rig,opacity:1,lights:[],exposure,pbr,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),order:order.get(c.id)});
   }
+  const volumeFog=TokieLightRender.volumetricFog(fogRows);
+  let volumeBudget=2;
   for(const row of objectLightRows.filter(row=>lightHasEmitter(row)||row.item.lightType==="spot")){
    const p=row.item.props,camera=TokieCamera.itemFor(clips,row.layer,position,l=>readLayerSettings(l).hidden),rig=camera?cameraRenderSettings(camera):TokieCamera.defaultItem();
    const pose=TokieCamera.legacyPoseToWorld({x:p.x,y:p.y,z:p.z,rx:p.rotationX||0,ry:p.rotationY||0,rz:p.rotationZ||0,scale:1});
-   const emitter={visible:lightHasEmitter(row),color:p.color,size:p.emitterSize,opacity:TokieLightRender.strength(p.intensity)*p.emitterStrength/100,flareStrength:p.flareStrength,flareLength:p.flareLength,haloSize:p.haloSize,haloStrength:p.haloStrength,mirrorBall:row.item.lightType==="mirrorBall",spin:-((row.time*(p.spinSpeed||0))%360)*Math.PI/180,beam:row.item.lightType==="spot"?{range:TokieLightRender.effectiveRange(p),angle:p.angle,opacity:TokieLightRender.strength(p.intensity)*TokieLightRender.fogDensity(fogRows),cameraFacing:spotFacesCamera(p,rig)}:null};
+   const emitter={visible:lightHasEmitter(row),color:p.color,size:p.emitterSize,opacity:TokieLightRender.strength(p.intensity)*p.emitterStrength/100,flareStrength:p.flareStrength,flareLength:p.flareLength,haloSize:p.haloSize,haloStrength:p.haloStrength,mirrorBall:row.item.lightType==="mirrorBall",spin:-((row.time*(p.spinSpeed||0))%360)*Math.PI/180,beam:row.item.lightType==="spot"?{range:TokieLightRender.effectiveRange(p),angle:p.angle,opacity:TokieLightRender.strength(p.intensity)*TokieLightRender.fogDensity(fogRows),cameraFacing:spotFacesCamera(p,rig),volume:volumeFog&&volumeBudget-->0?{...volumeFog,strength:TokieLightRender.strength(p.intensity)}:null}:null};
    rows.push({id:row.id,kind:"emitter",pose,rig,emitter,opacity:1,order:1000});
   }
  }
