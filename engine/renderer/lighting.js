@@ -308,18 +308,39 @@
 
   // Native lights are isolated to one material pass. Artist range is retained
   // as a smooth cutoff; gain is not a calibrated candela value.
-  // At most one native shadow light per isolated receiver pass (point = six faces).
+  // Match the renderer's actual light budget: selecting a source outside this
+  // window would enable a shadow pass without a corresponding native light.
+  const nativeLightLimit = 16;
   function strongestShadow(rows) {
-    return rows.filter(row => row.shadow && row.shadow.id != null && ["point","spot","directional"].includes(row.shadow.type) && (row.sourceGain ?? row.gain) > 0)
-      .sort((a,b) => (b.sourceGain ?? b.gain)*b.shadow.strength - (a.sourceGain ?? a.gain)*a.shadow.strength)[0]?.shadow ?? null;
+    let best = null, bestScore = 0;
+    for (const row of rows.slice(0,nativeLightLimit)) {
+      const shadow = row.shadow;
+      if (!shadow || shadow.id == null || !["point","spot","directional"].includes(shadow.type)) continue;
+      if (shadow.type !== "directional" && row.range != null && !(row.range > 0)) continue;
+      // Model rows carry receiver-local gain; plane rows carry source gain.
+      const gain = row.gain ?? row.sourceGain;
+      const score = gain * shadow.strength;
+      if (Number.isFinite(score) && score > bestScore) {best = shadow;bestScore = score;}
+    }
+    return best;
+  }
+  // Adapt the map budget to project dimensions, not transient frame timings.
+  // Point lights use a 4x2 cube atlas, so their per-face size stays smaller.
+  // Scale the PCF radius with resolution to preserve normalized blur width.
+  function shadowMapSettings(point, extent, softness) {
+    const reference = point ? 512 : 1024;
+    const span = Number.isFinite(extent) && extent > 0 ? extent : 1920;
+    const size = reference * (span <= 720 ? .5 : span > 2160 ? 2 : 1);
+    const soft = Number.isFinite(softness) ? Math.max(0,Math.min(100,softness)) : 0;
+    return {size,radius:(1+soft/20)*size/reference};
   }
   function configureShadow(light, spec, extent) {
     if (!spec || !light.shadow) return;
     light.castShadow = true;
-    const size = light.isPointLight ? 512 : 1024;
+    const {size,radius} = shadowMapSettings(!!light.isPointLight,extent,spec.softness);
     light.shadow.mapSize.set(size,size);
     light.shadow.intensity = spec.strength;
-    light.shadow.radius = 1 + spec.softness / 20;
+    light.shadow.radius = radius;
     light.shadow.bias = -0.0001;
     light.shadow.normalBias = 0.15;
     const camera = light.shadow.camera;
@@ -336,7 +357,7 @@
     group.clear();
   }
   function addPlanePBRLights(THREE, group, rows, selectedShadow = null, extent = 1920, caption3D = false) {
-    for (const row of rows.slice(0, 16)) {
+    for (const row of rows.slice(0, nativeLightLimit)) {
       const {x,y,z,range,color,gain,direction,shape} = row;
       if (gain <= 0) continue;
       const positional=shape[0]===1||(shape[0]===0&&range>0);
@@ -365,5 +386,5 @@
     }
   }
 
-  root.TokieRendererLighting = {emitter, attachPlaneExposure, planePBR, updatePlanePBR, addPlanePBRLights, strongestShadow, configureShadow, clearLights};
+  root.TokieRendererLighting = {emitter, attachPlaneExposure, planePBR, updatePlanePBR, addPlanePBRLights, strongestShadow, shadowMapSettings, configureShadow, clearLights};
 })(globalThis);
