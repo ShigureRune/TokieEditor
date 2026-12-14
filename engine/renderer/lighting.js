@@ -160,7 +160,7 @@
       beamShadowDepth:{value:null},beamShadowStrength:{value:0},beamShadowNear:{value:.001},
       beamShadowTexel:{value:1/512},localToLightClip:{value:new THREE.Matrix4()},parallelBeam:{value:false},
       beamGlassColor:{value:null},beamGlassDepth:{value:null},useBeamGlass:{value:false},
-      volumeNoise:{value:null},useVolumeNoise:{value:false},volumeNoiseOffset:{value:new THREE.Vector2()},volumeOffscreen:{value:false}
+      volumeNoise:{value:null},useVolumeNoise:{value:false},volumeNoiseOffset:{value:new THREE.Vector2()},volumeOffscreen:{value:false},volumeHDR:{value:false}
     };
     const material=new THREE.ShaderMaterial({
       uniforms,
@@ -180,7 +180,7 @@
         uniform bool useBeamGlass,useVolumeNoise;
         uniform sampler2D volumeNoise;
         uniform vec2 volumeNoiseOffset;
-        uniform bool volumeOffscreen;
+        uniform bool volumeOffscreen,volumeHDR;
         uniform float beamShadowStrength,beamShadowNear,beamShadowTexel;
         vec3 beamVisibility(vec3 q){
           if(beamShadowStrength<=0.0)return vec3(1.0);
@@ -276,7 +276,15 @@
           #include <tonemapping_fragment>
           // Offscreen target output is linear in r170. Match the existing
           // sRGB default framebuffer's display-encoded additive blend.
-          if(volumeOffscreen){gl_FragColor=sRGBTransferOETF(gl_FragColor);}
+          if(volumeOffscreen){
+            gl_FragColor=sRGBTransferOETF(gl_FragColor);
+            if(volumeHDR){
+              // Preserve the old display-space additive appearance below saturation.
+              // Store unclipped intensity in RGB; alpha keeps the old coverage rule.
+              float energy=min(max(0.0,peak*beamStrength),1024.0);
+              gl_FragColor=vec4(gl_FragColor.rgb*energy,gl_FragColor.a*gl_FragColor.a);
+            }
+          }
           else{
             #include <colorspace_fragment>
           }
@@ -287,7 +295,15 @@
     const mesh=new THREE.Mesh(geometry,material);
     mesh.frustumCulled=false;mesh.visible=false;
     mesh.userData.tokieVolumePhase=phase=>{const p=volumeNoisePhase(phase);uniforms.volumeNoiseOffset.value.set(...p);};
-    mesh.userData.tokieVolumeRaster=(w,h,offscreen)=>{uniforms.screenSize.value.set(w||1,h||1);uniforms.volumeOffscreen.value=!!offscreen;};
+    mesh.userData.tokieVolumeRaster=(w,h,offscreen,hdr=false)=>{
+      uniforms.screenSize.value.set(w||1,h||1);uniforms.volumeOffscreen.value=!!offscreen;
+      uniforms.volumeHDR.value=!!offscreen&&!!hdr;
+      material.blending=uniforms.volumeHDR.value?THREE.CustomBlending:THREE.AdditiveBlending;
+      if(uniforms.volumeHDR.value){
+        material.blendEquation=material.blendEquationAlpha=THREE.AddEquation;
+        material.blendSrc=material.blendDst=material.blendSrcAlpha=material.blendDstAlpha=THREE.OneFactor;
+      }
+    };
     mesh.userData.tokieVolumeDepth=(data,w,h)=>{
       uniforms.sceneDepth.value=data??null;uniforms.useSceneDepth.value=!!data;
       uniforms.screenSize.value.set(w||1,h||1);material.depthTest=!data;

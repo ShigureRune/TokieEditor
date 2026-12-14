@@ -24,7 +24,7 @@ test("premultiplied additive buffer must not apply alpha twice",()=>{
 });
 test("low pass updates viewport and preserves full-resolution fallback and cleanup",()=>{
  const c=read("engine/renderer/core.js"),s=read("engine/renderer/scene.js"),l=read("engine/renderer/lighting.js");
- for(const marker of ["renderer.setSize(nextWidth, nextHeight, false)","tokieVolumeRaster(lw,lh,true)","tokieVolumeRaster(w,h,false)","blendSrc:THREE.OneFactor,blendDst:THREE.OneFactor","renderer.autoClear=false","lowVolumeTarget?.dispose()","node.layers.mask=mask","if(target!==null)return false"])assert.ok(c.includes(marker),marker);
+ for(const marker of ["renderer.setSize(nextWidth, nextHeight, false)","tokieVolumeRaster(lw,lh,true,hdr)","tokieVolumeRaster(w,h,false)","blendSrc:THREE.OneFactor,blendDst:THREE.OneFactor","renderer.autoClear=false","lowVolumeTarget?.dispose()","node.layers.mask=mask","if(target!==null)return false"])assert.ok(c.includes(marker),marker);
  for(const marker of ["canSplitVolume(pass,depthRequired,volumeDepth","split?lowMeshes:null"])assert.ok(s.includes(marker),marker);
  for(const marker of ["gl_FragCoord.xy/screenSize","volumeOffscreen","sRGBTransferOETF(gl_FragColor)"])assert.ok(l.includes(marker),marker);
 });

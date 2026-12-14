@@ -1077,14 +1077,16 @@ function timelineRenderer({host,onChange,onError}){
      if(plan.previous===0){n.key=null;n.volumeHistoryCount=0;}
      let complete=true;
      for(let phase=plan.previous;phase<plan.end;phase++){
-      if(!scene.render(renderer,pass,ready,renderScale,phase)){complete=false;break;}
+      const renderedPhase=phase===0?scene.render(renderer,pass,ready,renderScale,phase,4):scene.render(renderer,pass,ready,renderScale,phase);
+      if(!renderedPhase){complete=false;break;}
       volumeScratch??=document.createElement("canvas");
       accumulateVolumeFrame(canvas,volumeScratch,renderer.canvas,phase);
       n.key=signature;n.volumeHistoryCount=phase+1;
+      if(phase===0&&renderer.volumeSampleCount?.()===4){n.volumeHistoryCount=4;break;}
      }
      if(!complete)continue;
      canvas.hidden=false;
-     needsRefine||=plan.more;
+     needsRefine||=plan.more&&n.volumeHistoryCount<4;
     }else if(direct){
      if(directKey!==signature&&!scene.render(renderer,pass,ready,renderScale))continue;
      directKey=signature;

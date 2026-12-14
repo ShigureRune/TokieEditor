@@ -29,7 +29,7 @@
       perspective: new THREE.PerspectiveCamera()
     };
 
-    function render(surface, pass, casters = [], renderScale = 1, volumePhase = 0) {
+    function render(surface, pass, casters = [], renderScale = 1, volumePhase = 0, volumeSamples = 1) {
       const first = pass[0];
       const {camera: rig, v} = first;
       const camera = cameras[rig.projection];
@@ -147,7 +147,7 @@
         }
         for(const material of receivers)lighting?.setTransmission(THREE,material,transmission);
         const split=lowMeshes.length&&canSplitVolume(pass,depthRequired,volumeDepth,THREE.AdditiveBlending);
-        return surface.render(scene, camera, w, h, split?lowMeshes:null, split?volumeDepth:null);
+        return surface.render(scene, camera, w, h, split?lowMeshes:null, split?volumeDepth:null, volumePhase, volumeSamples);
       } finally {
         scene.fog=null;
         for(const bind of volumeBindings)bind(null,1,1);
