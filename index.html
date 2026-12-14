@@ -1025,7 +1025,7 @@ function lightControls(item){
   ["基本",["enabled","color","intensity"]],["照射対象",["targetMode","targetIds"]],
   ["位置",["x","y","z"]],["向き",["rotationX","rotationY","rotationZ"]],
   ["太陽・月（外観）",["directionalMode","celestialVisible","celestialSize","celestialOpacity","celestialHalo","moonPhase","moonPhaseRotation"]],
-   ["Skyモード",["ambientMode"]],["時刻制御",["skyTimeStart","skyTimeRate"]],["暦・観測地点",["skyOrbitMode","skyDate","skyLatitude","skyLongitude","skyUtcOffset","skyAxialTilt"]],["実物大3D天体",["systemView","systemPhase","systemDay","systemSunLight","systemOpacity","systemEclipses"]],["大気（外観）",["skyVisible","skyZenith","skyHorizon","skyGround","skyOpacity","skyHaze","skySunGlow","skyTwilight","skyDawnColor","skyDuskColor","skyAntisolarColor"]],["星空（外観）",["starVisible","starDensity","starSize","starTwinkle","starOpacity","starRotation","starColorMode","horizonFade"]],
+   ["Skyモード",["ambientMode"]],["時刻制御",["skyTimeStart","skyTimeRate"]],["天空照明",["skyAutoLighting","skyDirectStrength","skyMoonStrength","skyAmbientStrength","skyAutoShadows"]],["暦・観測地点",["skyOrbitMode","skyDate","skyLatitude","skyLongitude","skyUtcOffset","skyAxialTilt"]],["実物大3D天体",["systemView","systemPhase","systemDay","systemSunLight","systemOpacity","systemEclipses"]],["大気（外観）",["skyVisible","skyZenith","skyHorizon","skyGround","skyOpacity","skyHaze","skySunGlow","skyTwilight","skyDawnColor","skyDuskColor","skyAntisolarColor"]],["星空（外観）",["starVisible","starDensity","starSize","starTwinkle","starOpacity","starRotation","starColorMode","horizonFade"]],
   ["照射範囲",["range","autoRange","falloff","angle","softness","width","height"]],
   ["発光点",["emitterVisible","emitterSize","emitterStrength"]],
   ["レンズフレア",["flareStrength","flareLength","haloSize","haloStrength"]],
@@ -1069,7 +1069,7 @@ function lightControls(item){
  }
  for(const [title,{fieldset,grid}] of groups)if(grid.childElementCount){
   // Keep hidden inputs in the draft to preserve old saved visual parameters.
-  if(title==="実物大3D天体"&&sky!=="system"||sky==="system"&&!["基本","Skyモード","実物大3D天体"].includes(title)||["時刻制御","暦・観測地点"].includes(title)&&sky!=="time"||sky==="time"&&!["基本","Skyモード","時刻制御","暦・観測地点"].includes(title)||!legacyModeKeys&&((!sky&&["太陽・月（外観）","Skyモード"].includes(title))||(title==="星空（外観）"&&sky!=="stars")||(title==="大気（外観）"&&sky!=="atmosphere")))fieldset.hidden=true;
+  if(title==="実物大3D天体"&&sky!=="system"||sky==="system"&&!["基本","Skyモード","実物大3D天体"].includes(title)||["時刻制御","暦・観測地点","天空照明"].includes(title)&&sky!=="time"||sky==="time"&&!["基本","照射対象","Skyモード","時刻制御","暦・観測地点","天空照明"].includes(title)||!legacyModeKeys&&((!sky&&["太陽・月（外観）","Skyモード"].includes(title))||(title==="星空（外観）"&&sky!=="stars")||(title==="大気（外観）"&&sky!=="atmosphere")))fieldset.hidden=true;
   if(["time","system"].includes(sky)&&title==="基本")for(const key of ["color","intensity"]){const input=grid.querySelector('[data-light-prop="'+key+'"]');if(input)input.parentElement.hidden=true;}
   host.append(fieldset);
  }
@@ -2356,7 +2356,16 @@ function sampleLightRows(active){
   });
  }
  const output=TokieLightRender.tintAtmosphereLights(evaluated).filter(v=>v.item.props.enabled&&(v.item.props.intensity>0||TokieLightRender.hasAtmosphere(v)));
- if(clockSurface)output.push(clockSurface);
+ if(clockSurface){
+  output.push(clockSurface);
+  const c=controller.clip,local=position-c.start;
+  const fade=Math.min(1,c.fadeIn>0?local/c.fadeIn:1,c.fadeOut>0?(c.length-local)/c.fadeOut:1);
+  // Include explicit sky rows even when disabled, plus the evaluated atmosphere for color.
+  const lightingRows=[...evaluated,...rows.filter(row=>!evaluated.some(v=>v.id===row.id))];
+  const sampled=TokieLights.sample({lightType:"ambient",props:cp,keys:lightSettings(c).keys||[]},Math.max(0,local)+(c.offset||0));
+  const props={...cp,...sampleSpecialAnimation(c,"light",sampled.props)};
+  output.push(...TokieLightRender.clockSceneLights(lightingRows,{clip:c,props,fade},clock,frame,TokieCelestial3D.rotationForDirection,TokieLights.createNew));
+ }
  if(physical){
   output.push(physical);
   const p=physical.item.props,system=TokieCelestial3D.bodies(physical.systemSeconds,p.systemPhase,p.systemDay);
