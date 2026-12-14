@@ -16,6 +16,34 @@
     return !!previous&&!!next&&previous.key===next.key&&previous.w===next.w&&previous.h===next.h&&
       Number.isFinite(previous.time)&&Number.isFinite(next.time)&&next.time>previous.time&&next.time-previous.time<=.12&&next.frame===previous.frame+1;
   }
+  // Phase 4.4a: bounded, half-resolution opaque GI inputs. No automatic render path.
+  function ssgiBufferSize(w,h,maxTextureSize){
+    if(![w,h,maxTextureSize].every(Number.isFinite)||w<1||h<1||maxTextureSize<1)return null;
+    const scale=Math.min(.5,768/Math.max(w,h),Math.floor(maxTextureSize)/Math.max(w,h));
+    return [Math.max(1,Math.ceil(w*scale)),Math.max(1,Math.ceil(h*scale))];
+  }
+  function ssgiCaptureMeshes(scene){
+    if(scene.background||scene.environment||scene.fog||scene.overrideMaterial)return null;
+    const meshes=[];let unsupported=false;
+    scene.traverseVisible(node=>{
+      if(node.isLight&&!(node.isDirectionalLight||node.isPointLight||node.isSpotLight))unsupported=true;
+      if(node.isSprite||node.isLine||node.isPoints)unsupported=true;
+      if(!node.isMesh)return;
+      const m=node.material;
+      if(m?.visible===false&&!Array.isArray(m))return;
+      // Only static, opaque, untextured standard materials until the capture
+      // passes can preserve all material/geometry features consistently.
+      if(node.userData?.captionDecoration||node.isSkinnedMesh||node.isInstancedMesh||node.isBatchedMesh||node.morphTargetInfluences?.length||
+        !node.geometry?.getAttribute("normal")||!m||Array.isArray(m)||!m.isMeshStandardMaterial||m.isMeshPhysicalMaterial||
+        m.transparent||m.opacity!==1||!m.depthWrite||m.depthTest===false||m.colorWrite===false||m.wireframe||
+        m.alphaTest>0||m.vertexColors||m.map||m.alphaMap||m.normalMap||m.bumpMap||m.displacementMap||m.roughnessMap||m.metalnessMap||
+        m.lightMap||m.aoMap||m.envMap||m.emissiveMap||m.clippingPlanes?.length||m.polygonOffset||
+        (m.emissive&&(m.emissive.r||m.emissive.g||m.emissive.b))||!m.color||
+        ![m.color.r,m.color.g,m.color.b,m.metalness].every(Number.isFinite)){unsupported=true;return;}
+      meshes.push(node);
+    });
+    return !unsupported&&meshes.length?meshes:null;
+  }
   function create(THREE, onAvailabilityChange) {
     root.TokieRendererLighting?.installContactShadows(THREE);
     const renderer = new THREE.WebGLRenderer({
@@ -39,9 +67,10 @@
     const volumeHistoryTargets=[null,null];let hdrFailed=false,lastVolumeSamples=1;
     let dynamicHistory=null,dynamicDepth=null,dynamicResolve=null,dynamicDepthCopy=null;
     const volumeShadowTargets=[null,null],volumeTransmissionTargets=[null,null];
+    let ssgiTargets=null;
 
     function handleLoss(event) {
-      dynamicHistory=null;
+      dynamicHistory=null;releaseSSGIBuffers();
       event.preventDefault();
       onAvailabilityChange();
     }
@@ -422,6 +451,78 @@
       }
     }
 
+    function releaseSSGIBuffers(){
+      if(ssgiTargets)for(const target of Object.values(ssgiTargets))target.dispose();
+      ssgiTargets=null;
+    }
+    // Borrowed textures are valid only until the next capture, resize, release,
+    // context loss or dispose. The caller must supply an isolated, direct-only
+    // scene with a single common light scope; never feed the CPU GI result in.
+    // This is a capture API, not an active SSGI compositor.
+    function captureSSGIBuffers(scene,camera,w,h,{directOnly=false}={}){
+      if(!available()||directOnly!==true||!renderer.extensions.has("EXT_color_buffer_float")||
+        !(camera?.isPerspectiveCamera||camera?.isOrthographicCamera)||renderer.xr?.isPresenting)return null;
+      const size=ssgiBufferSize(w,h,renderer.capabilities.maxTextureSize),meshes=ssgiCaptureMeshes(scene);
+      if(!size||!meshes)return null;
+      const [sw,sh]=size;
+      const previousTarget=renderer.getRenderTarget(),previousFace=renderer.getActiveCubeFace(),previousMip=renderer.getActiveMipmapLevel();
+      const previousColor=renderer.getClearColor(new THREE.Color()),previousAlpha=renderer.getClearAlpha();
+      const previousShadow=renderer.shadowMap.enabled,previousAutoClear=renderer.autoClear;
+      const replacements=new Map(),originals=meshes.map(mesh=>[mesh,mesh.material]);
+      function makeTarget(type,depth=false){
+        const t=new THREE.WebGLRenderTarget(sw,sh,{type,depthBuffer:true,stencilBuffer:false,
+          minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter,generateMipmaps:false});
+        t.texture.colorSpace=THREE.NoColorSpace;
+        if(depth){
+          t.depthTexture=new THREE.DepthTexture(sw,sh,THREE.UnsignedIntType);
+          t.depthTexture.minFilter=t.depthTexture.magFilter=THREE.NearestFilter;
+        }
+        return t;
+      }
+      function draw(target){
+        renderer.setRenderTarget(target);
+        if(context.checkFramebufferStatus(context.FRAMEBUFFER)!==context.FRAMEBUFFER_COMPLETE)throw Error("SSGI framebuffer unavailable");
+        renderer.clear(true,true,true);renderer.render(scene,camera);
+        if(!available())throw Error("SSGI context unavailable");
+      }
+      try{
+        if(!ssgiTargets||ssgiTargets.radiance.width!==sw||ssgiTargets.radiance.height!==sh){
+          releaseSSGIBuffers();ssgiTargets={};
+          ssgiTargets.radiance=makeTarget(THREE.HalfFloatType,true);
+          ssgiTargets.normal=makeTarget(THREE.UnsignedByteType);
+          ssgiTargets.albedo=makeTarget(THREE.UnsignedByteType);
+        }
+        renderer.setClearColor(0,0);renderer.autoClear=false;
+        // Original direct-lit PBR outgoing radiance, linear HDR; may include specular.
+        draw(ssgiTargets.radiance);
+        renderer.shadowMap.enabled=false;
+        for(const [mesh,m] of originals){
+          if(!replacements.has(m)){
+            const normal=new THREE.MeshNormalMaterial({side:m.side,flatShading:m.flatShading,toneMapped:false});
+            replacements.set(m,{normal,albedo:null});
+            const color=m.color.clone().multiplyScalar(1-Math.max(0,Math.min(1,m.metalness)));
+            replacements.get(m).albedo=new THREE.MeshBasicMaterial({color,side:m.side,toneMapped:false});
+          }
+          mesh.material=replacements.get(m).normal;
+        }
+        draw(ssgiTargets.normal);
+        for(const [mesh,m] of originals)mesh.material=replacements.get(m).albedo;
+        draw(ssgiTargets.albedo);
+        return {width:sw,height:sh,depth:ssgiTargets.radiance.depthTexture,radiance:ssgiTargets.radiance.texture,
+          normal:ssgiTargets.normal.texture,albedo:ssgiTargets.albedo.texture,
+          projection:camera.projectionMatrix.clone(),inverseProjection:camera.projectionMatrixInverse.clone(),
+          near:camera.near,far:camera.far,orthographic:!!camera.isOrthographicCamera};
+      }catch(error){
+        releaseSSGIBuffers();return null;
+      }finally{
+        for(const [mesh,material] of originals)mesh.material=material;
+        for(const {normal,albedo} of replacements.values()){normal.dispose();albedo?.dispose();}
+        renderer.shadowMap.enabled=previousShadow;renderer.autoClear=previousAutoClear;
+        renderer.setRenderTarget(previousTarget,previousFace,previousMip);
+        renderer.setClearColor(previousColor,previousAlpha);
+      }
+    }
+
     // Original opaque materials preserve cutouts and skinned/displaced depth.
     function renderVolumeDepth(scene,camera,w,h,shadowSlot=null){
       if(!available()||(shadowSlot!==null&&shadowSlot!==0&&shadowSlot!==1))return null;
@@ -462,6 +563,7 @@
       disposed = true;
       canvas.removeEventListener("webglcontextlost", handleLoss);
       canvas.removeEventListener("webglcontextrestored", handleRestore);
+      releaseSSGIBuffers();
       transmissionTarget?.dispose();transmissionTarget=null;
       volumeDepthTarget?.dispose();volumeDepthTarget=null;
       for(let i=0;i<volumeShadowTargets.length;i++){volumeShadowTargets[i]?.dispose();volumeShadowTargets[i]=null;}
@@ -476,8 +578,8 @@
       canvas.remove();
     }
 
-    return {canvas, available, render, renderTransmission, renderVolumeDepth, volumeSampleCount:()=>lastVolumeSamples, resetDynamicVolumeHistory:()=>{dynamicHistory=null;}, dispose};
+    return {canvas, available, render, captureSSGIBuffers, releaseSSGIBuffers, renderTransmission, renderVolumeDepth, volumeSampleCount:()=>lastVolumeSamples, resetDynamicVolumeHistory:()=>{dynamicHistory=null;}, dispose};
   }
 
-  root.TokieRendererCore = {create,lowVolumeSize,volumeHistorySchedule,canReprojectVolume};
+  root.TokieRendererCore = {create,lowVolumeSize,volumeHistorySchedule,canReprojectVolume,ssgiBufferSize,ssgiCaptureMeshes};
 })(globalThis);
