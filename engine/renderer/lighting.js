@@ -152,7 +152,7 @@
     geometry.translate(0,-.5,0);
     const uniforms={
       beamColor:{value:new THREE.Color(0xffffff)},beamStrength:{value:0},
-      mediumDensity:{value:0},anisotropy:{value:.35},coneAspect:{value:1},
+      mediumDensity:{value:0},anisotropy:{value:.35},coneAspect:{value:1},multipleScattering:{value:0},
       localEye:{value:new THREE.Vector3()},localForward:{value:new THREE.Vector3()},
       orthographicView:{value:false},sceneDepth:{value:null},useSceneDepth:{value:false},
       screenSize:{value:new THREE.Vector2(1,1)},clipPlanes:{value:new THREE.Vector2(.5,10000)},
@@ -171,7 +171,7 @@
         }`,
       fragmentShader:`varying vec3 localPosition;
         uniform vec3 beamColor,localEye,localForward;
-        uniform float beamStrength,mediumDensity,anisotropy,coneAspect;
+        uniform float beamStrength,mediumDensity,anisotropy,coneAspect,multipleScattering;
         uniform bool orthographicView,useSceneDepth,parallelBeam;
         uniform sampler2D sceneDepth;
         uniform vec2 screenSize,clipPlanes;
@@ -205,6 +205,22 @@
             visible+=open*tint;
           }
           return mix(vec3(1.0),visible*0.25,beamShadowStrength);
+        }
+        // HG phase normalized to one at g=0, bounded for editor exposure.
+        float volumePhaseHG(float mu,float g){
+          return min(4.0,(1.0-g*g)/pow(max(0.001,1.0+g*g-2.0*g*mu),1.5));
+        }
+        // Bounded local escape-probability approximation. Higher HG orders
+        // broaden the lobe: convolution of ideal HG phases gives g^order.
+        float higherOrderPhase(float mu,float g,float depth,float radial){
+          if(multipleScattering<=0.0)return 0.0;
+          float transverse=(1.0-radial)*coneAspect*(parallelBeam?1.0:depth);
+          float extent=max(0.0,min(min(depth,1.0-depth),transverse));
+          // Density uses the existing beam-range-normalized optical metric.
+          // This local path estimate is not a traced secondary ray.
+          float probability=0.6*(1.0-exp(-4.0*mediumDensity*extent));
+          float g2=g*g;
+          return multipleScattering*probability*(volumePhaseHG(mu,g2)+probability*volumePhaseHG(mu,g2*g));
         }
         float safeComponent(float v){return abs(v)<0.000001?(v<0.0?-0.000001:0.000001):v;}
         void main(){
@@ -263,8 +279,7 @@
             float axial=parallelBeam?smoothstep(0.0,0.1,depth)*(1.0-smoothstep(0.9,1.0,depth)):smoothstep(0.0,0.04,depth)*(1.0-smoothstep(0.8,1.0,depth));
             vec3 lightDirection=parallelBeam?vec3(0.0,-1.0,0.0):normalize(q*metric);
             float mu=dot(lightDirection,viewDirection);
-            // HG phase normalized to one at g=0, bounded for editor exposure.
-            float phase=min(4.0,(1.0-g*g)/pow(max(0.001,1.0+g*g-2.0*g*mu),1.5));
+            float phase=volumePhaseHG(mu,g)+higherOrderPhase(mu,g,depth,radial);
             float extinction=mediumDensity*2.0*ds;
             float attenuation=exp(-extinction);
             float lightFalloff=parallelBeam?1.0:1.0/(1.0+4.0*dot(q*metric,q*metric));
@@ -375,6 +390,7 @@
       mesh.scale.set(radius,range,radius);
       uniforms.beamColor.value.set(color);uniforms.beamStrength.value=Math.max(0,strength);
       uniforms.mediumDensity.value=volume.density;uniforms.anisotropy.value=volume.anisotropy;
+      uniforms.multipleScattering.value=Number.isFinite(volume.multipleScattering)?Math.max(0,Math.min(1,volume.multipleScattering)):0;
       uniforms.coneAspect.value=radius/range;
     },dispose(){noiseTexture?.dispose();noiseTexture=null;geometry.dispose();material.dispose();}};
   }

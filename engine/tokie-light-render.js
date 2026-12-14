@@ -9,14 +9,15 @@ function effectiveRange(p){const base=Number(p.range)||0;return base>0?base*(p.a
 function fogDensity(rows){return 1-rows.reduce((remain,row)=>row.item.lightType==="fog"&&row.item.props.enabled?remain*Math.exp(-Math.max(0,row.item.props.intensity)/450):remain,1);}
 // Volume mode is opt-in. Combine active media using optical-depth weights.
 function volumetricFog(rows){
- let weight=0,anisotropy=0;
+ let weight=0,anisotropy=0,multipleScattering=0;
  for(const {item} of rows){
   const p=item.props;
   if(item.lightType!=="fog"||!p.enabled||p.fogMode!=="volume"||!(p.intensity>0))continue;
   const w=Math.min(1e6,p.intensity)/450;
   weight+=w;anisotropy+=w*Math.max(-.8,Math.min(.8,p.fogAnisotropy??.35));
+  multipleScattering+=w*clamp(Number.isFinite(p.fogMultipleScattering)?p.fogMultipleScattering/100:0,0,1);
  }
- return weight>0?{density:1-Math.exp(-weight),anisotropy:anisotropy/weight}:null;
+ return weight>0?{density:1-Math.exp(-weight),anisotropy:anisotropy/weight,multipleScattering:multipleScattering/weight}:null;
 }
 // Exponential-squared distance haze; reference distance in project units.
 function depthFog(rows){
