@@ -86,6 +86,17 @@ function createSky(type,props={},frames=[]){
 // Stateless clock: a real second at 1x equals one simulated second.
 const clamp01=x=>Math.max(0,Math.min(1,x));
 const smooth=x=>{x=clamp01(x);return x*x*(3-2*x);};
+// Snapshot helpers: never return or persist the original geolocation coordinates.
+function coarseSkyLocation(latitude,longitude){
+ if(!Number.isFinite(latitude)||!Number.isFinite(longitude)||Math.abs(latitude)>90||Math.abs(longitude)>180)throw Error("位置情報が不正です。");
+ const round=v=>Math.sign(v)*Math.round(Math.abs(v)/5)*5||0;
+ return {skyLatitude:round(latitude),skyLongitude:round(longitude)};
+}
+function localSkyTime(now=new Date()){
+ if(!(now instanceof Date)||!Number.isFinite(now.getTime()))throw Error("端末の時刻が不正です。");
+ const pad=v=>String(v).padStart(2,"0"),skyDate=String(now.getFullYear()).padStart(4,"0")+"-"+pad(now.getMonth()+1)+"-"+pad(now.getDate());
+ return {skyDate,skyTimeStart:now.getHours()*60+now.getMinutes(),skyUtcOffset:-now.getTimezoneOffset()/60};
+}
 function skyClock(p,elapsed){
  const totalSeconds=p.skyTimeStart*60+Math.max(0,elapsed)*p.skyTimeRate,seconds=((totalSeconds%86400)+86400)%86400;
  const angle=(seconds/3600-12)*15,altitude=Math.cos(angle*Math.PI/180);
@@ -200,6 +211,6 @@ function remapTargets(item,idMap,keepExternal=false){
  next.props.targetIds=normalize(next.lightType,{targetIds:ids.join(",")}).targetIds;
  return next;
 }
-return Object.freeze({types,skyTypes,skyType,editorTypes,editorLabel,createSky,reset,withClockAtmosphere,withClockSun,withClockNight,skyClock,clockAtSun,formatSkyTime,applySkyClock,switchEditorType,schema,defaults,normalize,create,createNew,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
+return Object.freeze({types,skyTypes,skyType,editorTypes,editorLabel,createSky,reset,withClockAtmosphere,withClockSun,withClockNight,skyClock,coarseSkyLocation,localSkyTime,clockAtSun,formatSkyTime,applySkyClock,switchEditorType,schema,defaults,normalize,create,createNew,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLights;
