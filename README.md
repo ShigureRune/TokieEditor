@@ -2,6 +2,10 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
+**v0.58.0 — Ray lighting integration candidate**
+
+Ray風照明・体積光・SSGI試験とJSON召喚を統合候補として検証中。main未統合。SSGIは明示有効化のみ。
+
 **v0.53.0 — Camera motion blur (temporal approximation)**
 
 カメラアイテムに motionShutter（シャッター角度0〜360、既定0で無効）、motionSamples（2〜8、既定5）、motionMax（最大軌跡0〜100px、既定80）を追加。過去1フレーム以内の姿勢・カメラを複数時刻で評価し、投影した中心の移動方向に重み付き残像を合成。回転・拡大・視点変化による軸の移動は追加のぼかしで近似する。カメラ下位の素材、平面・3D字幕/モデルのプレビュー、Chromium、Canvas書き出しを接続。旧プロジェクトは無効。実際の過去映像、ピクセル単位の速度バッファ、遮蔽・回転の厳密な再描画、粒子内部や光源/霧の動きは対象外。最大サンプル数を制限しているが、実機性能とブラウザー描画一致は未確認。Canvasの回転ぼかしにfilter非対応の場合は書き出しエラー。

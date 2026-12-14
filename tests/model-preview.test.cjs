@@ -299,7 +299,7 @@ test("shadow receivers are isolated while other geometry remains available as ca
  const row=id=>({id,order:id,opacity:1,opaque:true,camera:{projection:"orthographic"},lights:[]});
  assert.deepEqual(sharedModelPasses([row(1),{...row(2),shadowId:9},row(3)]).map(p=>p.map(r=>r.id)),[[1],[2],[3]]);
  const scene=fs.readFileSync(path.join(__dirname,"../engine/renderer/scene.js"),"utf8");
- for(const marker of ["row.shadowScope?.includes(shadowId)","colorWrite:false,depthWrite:false","mesh.material=material","material.dispose()"])assert.ok(scene.includes(marker),marker);
+ for(const marker of ["shadowIds.some(id=>row.shadowScope?.includes(id))","colorWrite:false,depthWrite:false","mesh.material=material","material.dispose()"])assert.ok(scene.includes(marker),marker);
 });
 
 test("V6 is the default 3D caption engine; legacy selection is explicit",()=>{
