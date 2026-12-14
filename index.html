@@ -337,9 +337,9 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-spatial.js?rev=0.53.0"></script>
 <script src="engine/tokie-preview-coordinates.js?rev=0.53.0-coordinate-copy"></script>
 <script type="importmap">{"imports":{"three":"./engine/vendor/three-r170/build/three.module.min.js?rev=0.34.8","three/addons/":"./engine/vendor/three-r170/examples/jsm/"}}</script>
-<script src="engine/renderer/core.js?rev=shadow1"></script>
-<script src="engine/renderer/scene.js?rev=0.53.0-caption3dv2-5"></script>
-<script src="engine/renderer/lighting.js?rev=0.53.0-shafts-volume"></script>
+<script src="engine/renderer/core.js?rev=shadow1-depthfog"></script>
+<script src="engine/renderer/scene.js?rev=0.53.0-caption3dv2-5-depthfog"></script>
+<script src="engine/renderer/lighting.js?rev=0.53.0-shafts-volume-depthfog"></script>
 <script src="engine/tokie-3d-text.js?rev=0.53.0-pbrtext-inset1"></script>
 <script src="engine/tokie-caption3d-centerline.js?rev=0.53.0-branches"></script>
 <script src="engine/tokie-caption3d-sweep.js?rev=2-junction"></script>
@@ -349,13 +349,13 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/vendor/clipper-v6.js?rev=6.4.2"></script>
 <script src="engine/vendor/poly2tri-v6.js?rev=1.5.0"></script>
 <script src="engine/tokie-caption3d-v6.js?rev=12-topology-band"></script>
-<script src="engine/tokie-model-preview.js?rev=0.53.0-surface-pick-volume"></script>
+<script src="engine/tokie-model-preview.js?rev=0.53.0-surface-pick-volume-depthfog"></script>
 <script src="engine/tokie-modeling.js?rev=0.53.0-timeline-glb"></script>
 <script src="engine/tokie-camera.js?rev=0.53.0"></script>
 <script src="engine/tokie-compression.js?rev=0.53.0"></script>
 <script src="engine/tokie-look-at.js?rev=0.53.0"></script>
-<script src="engine/tokie-lights.js?rev=0.53.0-volume"></script>
-<script src="engine/tokie-light-render.js?rev=0.53.0-volume"></script>
+<script src="engine/tokie-lights.js?rev=0.53.0-volume-depthfog"></script>
+<script src="engine/tokie-light-render.js?rev=0.53.0-volume-depthfog"></script>
 <script src="engine/tokie-web-export.js?rev=0.53.0"></script>
 <script src="engine/tokie-mobile-export.js?rev=0.53.0"></script>
 <script src="engine/tokie-frame-export.js?rev=0.53.0"></script>
@@ -1022,7 +1022,7 @@ function lightControls(item){
   ["発光点",["emitterVisible","emitterSize","emitterStrength"]],
   ["レンズフレア",["flareStrength","flareLength","haloSize","haloStrength"]],
   ["影",["shadows","shadowStrength","shadowSoftness","shadowDistance"]],
-  ["3D霧",["fogMode","fogAnisotropy"]],
+  ["3D霧",["fogMode","fogAnisotropy","fogDistance"]],
   ["ミラーボール",["dotCount","dotSize","spinSpeed","colorMode","colorSpeed"]]
  ];
  const groups=new Map();
@@ -2545,6 +2545,8 @@ function drawModels(active,order,exportTimeline=null){
  }
  for(const row of rows){if(row.kind==="emitter"||!row.rig.motionShutter)continue;const c=active.find(v=>v.id===row.id);if(!c)continue;const m=sampleMotionTrail(c,row.rig,TokieCamera.worldPoseToLegacy(row.pose));if(!m)continue;row.motionTrail=m.trail;if(!exportTimeline){const f=motionFilter(c.id,"screen",m.trail);if(f)row.glint=[row.glint==="none"?"":row.glint,f].filter(Boolean).join(" ");}}
  for(const row of rows){if(row.kind==="emitter"||!row.rig.dofBlur)continue;const d=TokieCamera.worldItemViewPoint(row.pose,row.rig).distance;row.dofBlur=TokieCamera.depthOfField(d,row.rig);const f=cameraDOFCSS(row.dofBlur);if(f)row.glint=[row.glint==="none"?"":row.glint,f].filter(Boolean).join(" ");}
+ const distanceFog=TokieLightRender.depthFog(fogRows);
+ for(const row of rows)if(row.kind!=="emitter")row.distanceFog=distanceFog;
  if(exportTimeline)return exportTimeline.draw(rows,projectWidth,projectHeight,{motion:false});
  refreshCaptionDebug(rows,active);
  // Keep recently hidden captions across empty timeline gaps.
@@ -6549,10 +6551,10 @@ function setupRenderExport(){
    // editor's preview timeline or playing its audio. Global sampling state is
    // restored synchronously, before awaiting any mesh preparation.
    function sampleSolid(active,visuals,at,comp){
-    const saved=[position,compressionFrame,objectLightRows];
+    const saved=[position,compressionFrame,objectLightRows,fogRows];
     try{
      position=at;compressionFrame=comp;
-     const lights=sampleLightRows(active),fog=lights.filter(v=>v.item.lightType==="fog");
+     const lights=sampleLightRows(active),fog=lights.filter(v=>v.item.lightType==="fog");fogRows=fog;
      objectLightRows=lights.filter(v=>v.item.lightType!=="fog");
      const scopedCameraActive=active.some(c=>c.kind==="camera"),cameras=new Map(),materials=new Map();
      for(const c of visuals)if(c.material&&!mobileCaption3D(c))materials.set(c.id,materialRenderSettings(c));
@@ -6567,7 +6569,7 @@ function setupRenderExport(){
      const sources=objectLightRows.filter(row=>lightHasEmitter(row)||row.item.lightType==="spot");
      if(lightCanvas&&initialOrthographic)paintLightEmitters(lightCanvas,sources,fog);
      return {order,cameras,materials,scopedCameraActive,rendered:solidTimeline?drawModels(active.filter(mobileCaption3D),order,solidTimeline):new Set(),lights:objectLightRows,fog:TokieLightRender.fogAppearance(fog),emitters:!!(lightCanvas&&initialOrthographic&&sources.length)};
-    }finally{[position,compressionFrame,objectLightRows]=saved;}
+    }finally{[position,compressionFrame,objectLightRows,fogRows]=saved;}
    }
    async function frame(at,sync=true){
     const active=list.filter(c=>c.start<=at&&at<c.start+c.length).sort((a,b)=>a.layer-b.layer||a.id-b.id),top=active.filter(c=>["image","video"].includes(c.kind)).at(-1),levels=new Map();

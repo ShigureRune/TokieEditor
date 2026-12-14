@@ -21,7 +21,7 @@
     let disposed = false;
     let width = 0;
     let height = 0;
-    let transmissionTarget=null;
+    let transmissionTarget=null,volumeDepthTarget=null;
 
     function handleLoss(event) {
       event.preventDefault();
@@ -101,18 +101,51 @@
       }
     }
 
+    // Original opaque materials preserve cutouts and skinned/displaced depth.
+    function renderVolumeDepth(scene,camera,w,h){
+      if(!available())return null;
+      const scale=Math.min(1,1024/Math.max(w,h),renderer.capabilities.maxTextureSize/Math.max(w,h));
+      const dw=Math.max(1,Math.round(w*scale)),dh=Math.max(1,Math.round(h*scale));
+      const target=renderer.getRenderTarget(),face=renderer.getActiveCubeFace(),mip=renderer.getActiveMipmapLevel();
+      const previousShadow=renderer.shadowMap.enabled,previousAutoClear=renderer.autoClear;
+      const masks=[];
+      try{
+        if(!volumeDepthTarget||volumeDepthTarget.width!==dw||volumeDepthTarget.height!==dh){
+          volumeDepthTarget?.dispose();
+          volumeDepthTarget=new THREE.WebGLRenderTarget(dw,dh,{depthBuffer:true,stencilBuffer:false,minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter});
+          volumeDepthTarget.depthTexture=new THREE.DepthTexture(dw,dh,THREE.UnsignedIntType);
+          volumeDepthTarget.depthTexture.minFilter=volumeDepthTarget.depthTexture.magFilter=THREE.NearestFilter;
+        }
+        scene.traverse(node=>{
+          if(!(node.isMesh||node.isSprite||node.isLine||node.isPoints))return;
+          const materials=Array.isArray(node.material)?node.material:[node.material];
+          if(node.isMesh&&!node.userData.captionDecoration&&materials.length&&materials.every(m=>m&&m.depthWrite!==false&&m.transparent!==true&&!(m.transmission>0)&&(m.opacity??1)>=1))return;
+          masks.push([node,node.layers.mask]);node.layers.mask=0;
+        });
+        renderer.shadowMap.enabled=false;renderer.autoClear=true;
+        renderer.setRenderTarget(volumeDepthTarget);renderer.clear(true,true,true);renderer.render(scene,camera);
+        return available()?volumeDepthTarget.depthTexture:null;
+      }catch(error){return null;}
+      finally{
+        for(const [node,mask] of masks)node.layers.mask=mask;
+        renderer.shadowMap.enabled=previousShadow;renderer.autoClear=previousAutoClear;
+        renderer.setRenderTarget(target,face,mip);
+      }
+    }
+
     function dispose() {
       if (disposed) return;
       disposed = true;
       canvas.removeEventListener("webglcontextlost", handleLoss);
       canvas.removeEventListener("webglcontextrestored", handleRestore);
       transmissionTarget?.dispose();transmissionTarget=null;
+      volumeDepthTarget?.dispose();volumeDepthTarget=null;
       renderer.dispose();
       renderer.forceContextLoss();
       canvas.remove();
     }
 
-    return {canvas, available, render, renderTransmission, dispose};
+    return {canvas, available, render, renderTransmission, renderVolumeDepth, dispose};
   }
 
   root.TokieRendererCore = {create};

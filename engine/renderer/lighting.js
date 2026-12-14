@@ -117,7 +117,9 @@
       beamColor:{value:new THREE.Color(0xffffff)},beamStrength:{value:0},
       mediumDensity:{value:0},anisotropy:{value:.35},coneAspect:{value:1},
       localEye:{value:new THREE.Vector3()},localForward:{value:new THREE.Vector3()},
-      orthographicView:{value:false}
+      orthographicView:{value:false},sceneDepth:{value:null},useSceneDepth:{value:false},
+      screenSize:{value:new THREE.Vector2(1,1)},clipPlanes:{value:new THREE.Vector2(.5,10000)},
+      localToView:{value:new THREE.Matrix4()}
     };
     const material=new THREE.ShaderMaterial({
       uniforms,
@@ -129,7 +131,10 @@
       fragmentShader:`varying vec3 localPosition;
         uniform vec3 beamColor,localEye,localForward;
         uniform float beamStrength,mediumDensity,anisotropy,coneAspect;
-        uniform bool orthographicView;
+        uniform bool orthographicView,useSceneDepth;
+        uniform sampler2D sceneDepth;
+        uniform vec2 screenSize,clipPlanes;
+        uniform mat4 localToView;
         float safeComponent(float v){return abs(v)<0.000001?(v<0.0?-0.000001:0.000001):v;}
         void main(){
           // March backwards from the proxy's exit face, then integrate front-to-back.
@@ -142,6 +147,18 @@
           float entry=max(nearT.x,max(nearT.y,nearT.z));
           float eyeLimit=orthographicView?dot(delta,ray):length(delta);
           float span=min(max(-entry,0.0),max(eyeLimit,0.0));
+          float exitOffset=0.0;
+          if(useSceneDepth){
+            float d=texture2D(sceneDepth,gl_FragCoord.xy/screenSize).r;
+            if(d<1.0){
+              float n=clipPlanes.x,f=clipPlanes.y;
+              float stopDepth=orthographicView?mix(n,f,d):n*f/max(0.000001,f-d*(f-n));
+              float exitDepth=-(localToView*vec4(localPosition,1.0)).z;
+              float slope=-(localToView*vec4(ray,0.0)).z;
+              exitOffset=clamp((exitDepth-stopDepth)/max(slope,0.000001),0.0,span);
+              span-=exitOffset;
+            }
+          }
           if(span<0.00001)discard;
           vec3 metric=vec3(coneAspect,1.0,coneAspect);
           vec3 viewDirection=-normalize(ray*metric);
@@ -149,7 +166,7 @@
           float g=clamp(anisotropy,-0.8,0.8);
           float remaining=1.0,scatter=0.0;
           for(int i=0;i<24;i++){
-            vec3 q=localPosition-ray*(span-(float(i)+0.5)*span/24.0);
+            vec3 q=localPosition-ray*(exitOffset+span-(float(i)+0.5)*span/24.0);
             float depth=-q.y;
             if(depth<=0.0||depth>=1.0)continue;
             float radial=length(q.xz)/max(depth,0.0001);
@@ -175,6 +192,10 @@
     });
     const mesh=new THREE.Mesh(geometry,material);
     mesh.frustumCulled=false;mesh.visible=false;
+    mesh.userData.tokieVolumeDepth=(data,w,h)=>{
+      uniforms.sceneDepth.value=data??null;uniforms.useSceneDepth.value=!!data;
+      uniforms.screenSize.value.set(w||1,h||1);material.depthTest=!data;
+    };
     const inverse=new THREE.Matrix4(),direction=new THREE.Vector3();
     mesh.onBeforeRender=(_renderer,_scene,camera)=>{
       inverse.copy(mesh.matrixWorld).invert();
@@ -182,6 +203,8 @@
       camera.getWorldDirection(direction);
       uniforms.localForward.value.copy(direction).transformDirection(inverse);
       uniforms.orthographicView.value=!!camera.isOrthographicCamera;
+      uniforms.clipPlanes.value.set(camera.near,camera.far);
+      uniforms.localToView.value.multiplyMatrices(camera.matrixWorldInverse,mesh.matrixWorld);
     };
     return {mesh,update(range,angle,color,strength,volume){
       const radius=range*Math.tan(THREE.MathUtils.degToRad(angle/2));

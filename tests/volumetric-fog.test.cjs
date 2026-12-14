@@ -24,7 +24,7 @@ test("volume shader uses a bounded ray integral and preserves the legacy path",(
  const read=p=>fs.readFileSync(path.join(__dirname,"..",p),"utf8");
  const shader=read("engine/renderer/lighting.js"),html=read("index.html"),model=read("engine/tokie-model-preview.js");
  for(const marker of ["new THREE.BoxGeometry(2,1,2)","for(int i=0;i<24;i++)","remaining*=attenuation","THREE.BackSide","camera.getWorldDirection(direction)","legacy.update(range,angle,color,enabled?0:strength)"])assert.ok(shader.includes(marker),marker);
- assert.ok(html.includes('["3D霧",["fogMode","fogAnisotropy"]]'));
+ assert.ok(html.includes('["3D霧",["fogMode","fogAnisotropy","fogDistance"]]'));
  assert.ok(html.includes("let volumeBudget=2"));
  assert.ok(model.includes("e.color,beam.opacity||0,beam.volume"));
 });
