@@ -112,7 +112,7 @@ function previewPlan(plan,read){
   for(const k of keys){if(JSON.stringify(a[k])!==JSON.stringify(b[k]))diff[k]={before:a[k]??null,after:b[k]??null};}
   return {id:before.id,changes:diff};
  });
- const additions=plan.additions.slice(0,100).map(c=>({kind:c.kind||"text",text:c.text,start:c.start,length:c.length,layer:c.layer,props:c.props,particle:c.particle}));
+ const additions=plan.additions.slice(0,100).map(c=>({kind:c.kind||"text",text:c.text,start:c.start,length:c.length,layer:c.layer,props:c.props,particle:c.particle,...(c.light?{light:c.light}:{}),...(c.model?{model:c.model}:{})}));
  return {schema:"tokie-edit-preview/1",applied:false,editCount:plan.plans.length,addCount:plan.additions.length,overlaps:plan.overlaps,maxLayer:plan.maxLayer,changes,additions,truncated:plan.plans.length>100||plan.additions.length>100};
 }
 function suggestions(source,items){

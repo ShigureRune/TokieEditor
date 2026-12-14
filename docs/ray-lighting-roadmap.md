@@ -99,6 +99,10 @@ Phase 4.4c 実装コミット: `9420b110e4c2765f77354cbb81e855adf1d388b4`
 - `core.js` の `renderSSGI` / `SSGI_TRACE_SHADER` / `SSGI_COMPOSITE_SHADER` と `scene.js` の `ssgiCommonLight` を確認。URL `?ssgi=1` 明示時のみ。単一共通平行光、無影、同一カメラ、対応不透明GLB。CPU GIとの排他は早期成功returnで確保。描画失敗時CPUへ戻る。GIは解析的な直接拡散光で、元PBR radianceは未使用。
 - まずGPU/GLSLコンパイル・画素・色空間・透明背景・失敗退避を検証。点/スポット・影・混在スコープはまだCPUのみ。遮蔽、受光マスクと深度に基づくアップサンプル、粒状ノイズ、画面外欠落、CPUとGPUの光量差を改善する。Phase 4.5の履歴と混同しない。
 
+## JSON召喚・試用支援
+
+- Pages試用時にJSONから光源・3D図形を新規追加できない問題が判明。`addLights` と `addModels` を追加。GLB生成は既存モデリング幾何・材質、素材検証と履歴を再利用。既存同期コマンドは維持。3Dモデルは新規平行投影プロジェクト専用。生成素材は通常のGLBとして保存・再リンクする。SSGI本体の次Phaseは4.4dのまま。
+
 ## 4.4d の開始点
 
 - `core.js` の SSGI_TRACE_SHADER/directDiffuse、SSGI_COMPOSITE_SHADER、renderSSGI、`scene.js` の ssgiCommonLight、`tests/ssgi-buffers.test.cjs` と `tests/ssgi-webgl-smoke.html` を確認。4.4cは同一の非影平行/点/スポット光を共有する限定GLBに対応。4タップの深度・法線・受光マスク合成を追加。全解像度法線・時間履歴なし。

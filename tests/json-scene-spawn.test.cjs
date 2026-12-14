@@ -1,0 +1,27 @@
+const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs");
+const L=require("../engine/tokie-lights.js"),M=require("../engine/tokie-modeling.js"),C=require("../engine/tokie-commands.js");
+const html=fs.readFileSync("index.html","utf8");
+const part=html.slice(html.indexOf("function planCodeEdits("),html.indexOf("  if(cmd.addParticles!==undefined){",html.indexOf("function planCodeEdits(")));
+const plan=(commands,options={})=>{
+ const env={ymDocument:null,presetEdit:false,initialOrthographic:true,layerCount:12,fps:60,maxTime:14400,TokieLights:L,TokieModeling:M,clips:[],
+ nativeObject:(v,keys)=>{if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).some(k=>!keys.includes(k)))throw Error("invalid");},
+ nativeString:(v,n)=>{if(typeof v!=="string"||v.length>n)throw Error("name");return v;},
+ validateCodeNumber:(v,k,a,b,i)=>{if(!Number.isFinite(v)||v<a||v>b||i&&!Number.isInteger(v))throw Error(k);},
+ validateCodeProps:p=>{if(!p||typeof p!=="object"||Array.isArray(p))throw Error("props");},
+ defaults:()=>({scale:100}),frame:n=>Math.round(n*60)/60,...options};
+ return new Function(...Object.keys(env),part+'throw Error("unexpected command");}return {additions,touched,maxLayer};}return planCodeEdits;')(...Object.values(env))(JSON.stringify(commands));
+};
+const light={start:0,length:10,layer:3,light:{lightType:"spot",props:{intensity:220,giStrength:70}}};
+const fog={start:0,length:10,layer:4,light:{lightType:"fog",props:{fogMode:"volume",intensity:180}}};
+const model={start:0,length:10,layer:0,model:{schema:"tokie-model/1",objects:[M.fresh("cube",1)]}};
+test("JSON adds spot, fog and primitive models without mutating the timeline",()=>{
+ const p=plan([{addLights:[light,fog]},{addModels:[model]}]);assert.equal(p.touched,3);assert.equal(p.additions[0].light.props.giStrength,70);assert.equal(p.additions[1].light.props.fogMode,"volume");assert.equal(p.additions[2].model.objects[0].shape,"cube");assert.equal(p.additions[2].kind,"model");
+ const preview=C.previewPlan({...p,plans:[],overlaps:0},x=>x);assert.equal(preview.additions[1].light.lightType,"fog");assert.equal(preview.additions[2].model.objects.length,1);
+});
+test("JSON validates mode, transforms, light props, item count and time",()=>{
+ for(const [cmd,opts] of [[{addLights:[light]},{ymDocument:{}}],[{addModels:[model]},{initialOrthographic:false}],[{addModels:[model]},{presetEdit:true}],[{addLights:[{...light,layer:512}]},{}],[{addLights:[{...light,length:0}]},{}],[{addLights:[{...light,light:{lightType:"spot",props:{bad:1}}}]},{}],[{addModels:[{...model,model:{schema:"tokie-model/1",objects:[]}}]},{}],[{addModels:Array(17).fill(model)},{}]])assert.throws(()=>plan([cmd],opts));
+});
+test("model generation reuses shared geometry; existing synchronous undo stores generated asset IDs",()=>{
+ for(const token of ["exportModelFile","inspectAsset(file)","applyCodeText(source,false,prepared)","assets.set(asset","assetId=asset","snapshotCodeClip(clip)","signature!==JSON.stringify","URL.revokeObjectURL(a.url)"])assert.ok(html.includes(token),token);
+ assert.ok(typeof M.exportModelFile==="function");
+});
