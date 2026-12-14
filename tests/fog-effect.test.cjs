@@ -1,7 +1,7 @@
 const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs");
-const P=require("../engine/environment-particles.js"),L=require("../engine/tokie-light-render.js"),M=require("../engine/tokie-mobile-export.js"),Lights=require("../engine/tokie-lights.js");
+const P=require("node:vm").runInNewContext(fs.readFileSync(require("node:path").join(__dirname,"../engine/environment-particles.js"),"utf8")+"\nEnvironmentParticles"),L=require("../engine/tokie-light-render.js"),M=require("../engine/tokie-mobile-export.js"),Lights=require("../engine/tokie-lights.js");
 test("independent fog preserves the legacy fog math, without direct illumination",()=>{
- const p=P.normalize({type:"fog"});assert.deepEqual(p,{type:"fog",fogDensity:100,color:"#aab5c5"});
+ const p=P.normalize({type:"fog"});assert.deepEqual({...p},{type:"fog",fogDensity:100,color:"#aab5c5"});
  assert.throws(()=>P.normalize({type:"fog",fogDensity:-1}));assert.throws(()=>P.normalize({type:"fog",count:2}));
  const c={kind:"particle",id:2,layer:3,start:0,length:5,props:{visible:true}},r=L.fogEffectRow(c,p,2);
  const old={item:Lights.create("fog"),id:2,layer:3,time:0};
