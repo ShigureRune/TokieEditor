@@ -2,20 +2,58 @@
 
 更新日: 2026-12-14 (JST)
 対象: ShigureRune/TokieEditor
-現在の開発先: [PR #219](https://github.com/ShigureRune/TokieEditor/pull/219) / `feature/json-scene-spawn`
+現在の開発先: [PR #220](https://github.com/ShigureRune/TokieEditor/pull/220) / `codex/integration-v058`
 Phase 4.1 実装コミット: `c686c71665b7483187c9f7bbc462391f456eef03`
 Phase 4.2 実装コミット: `9b22a4bff8bbce87e2bc959fd7fe8f34ca358307`
 Phase 4.3 実装コミット: `f7b6104de0a4d4273ac60852a07ecd480d47768b`
 Phase 4.4a 実装コミット: `602a6f5f205153dcc510d524eac9f64dc0d51031`
 Phase 4.4b 実装コミット: `e41a8e2e1f13b1e7a1acce37d46f603cdc4dc216`
 Phase 4.4c 実装コミット: `9420b110e4c2765f77354cbb81e855adf1d388b4`
-**Phase 4.4c（途中）: 点・スポット光SSGIと深度/法線対応4タップ合成を追加。次は4.4d: 影のある直接拡散光の取得・実WebGL検証。**
-この文書追加後は固定SHAでなく #219 の最新headを確認する。
+**現在の最優先: v0.58.0 実機フィードバックに基づくスポット／平行光の体積光露出・散乱バランス修正。main統合は保留。SSGIの開発自体はPhase 4.4cまで、次は4.4d。**
+最終確認済み実装: `1bbebf5fe23cb0fafb3dacc7dc9e8b6d110de772`（この資料の更新コミットとは異なる）。
+Pages試用元: `codex/ray-pages-preview`、公開確認済みSHA `1bbebf5fe23cb0fafb3dacc7dc9e8b6d110de772`。
+main: `a3a3159d572b31ed43ce587461506e7071751dce`（未変更）。
+この文書追加後は固定SHAでなく #220 の最新headを確認する。
+
+## 最優先の引き継ぎ（2026-12-14 16:16 JSTの実機報告まで）
+
+### 確認済み
+
+- [PR #220](https://github.com/ShigureRune/TokieEditor/pull/220) は draft、main未統合。最新headは毎回APIで取得する。
+- [正式CI 49232316730](https://github.com/ShigureRune/TokieEditor/actions/runs/49232316730): Node 689/689、Python通常75件中40実行・35スキップ、必須Chromium描画40/40、日本語V6グリフ回帰、Windows EXEビルド成功。リリースはスキップ。SSGI3光源の専用描画テストはChromiumで成功したが、実ハードウェアGPU・iPhoneのSSGI、品質・FPSを保証するものではない。
+- [Pagesデプロイ 49232384322](https://github.com/ShigureRune/TokieEditor/actions/runs/49232384322) と [PagesブランチCI 49232385871](https://github.com/ShigureRune/TokieEditor/actions/runs/49232385871) 成功。公開URL https://shigurerune.github.io/TokieEditor/ 。ホーム画面版v0.58.0への更新をユーザーが確認。
+- iPhoneでJSONによる球体・立方体・スポット・光源フォグの4アイテム生成、素材未接続0・未対応0を確認。旧式の一様ベールを除いた後に体積光が非常に薄くなり、`1bbebf5` の露出・アルファ修正後は光芒が以前より見える。16:15の画像ではスポットは依然暗め、16:16の画像では光源をディレクショナルに変更すると画面全体が強い青色、球体右下に暗い筋が見える。後者は遮蔽の可能性があるが、画像だけで遮蔽アルゴリズムの正しさを断定しない。両画像で光源強度220%、後者はX回転4°、Z回転-34°。同一光源種類だけを変えた厳密比較ではない。
+- 立方体の赤色が青灰色に見える問題は未解決。青色照明・霧・材質を個別に切り分ける。旧式霧復活でごまかさない。
+
+### 次の実装順序（mainは変更しない）
+
+1. 現行の光源フォグ・体積光の露出を比較。 `engine/tokie-light-render.js` 8行目 `volumeLightStrength` は intensity/100 を0〜16に制限。148〜152行目 `directionalVolume` は half=clamp(hypot(width,height),500,10000)、range=2*half。1920×1080でrange約4405.8。スポットの比較設定は850。 `engine/renderer/lighting.js` 283〜291行目付近では正規化された光路長 ds に mediumDensity*2 を掛け、平行光は lightFalloff=1、スポットは1/(1+4*dot(q*metric,q*metric))。HG位相関数、円錐・箱の境界、影、深度クリップ、露出、透明Canvasの合成も含めて切り分ける。範囲の比だけで輝度の差を説明しない。
+2. 光源別に体積光専用の調整（名称・範囲・初期値は設計検討）と、同じ媒体での散乱/吸収・距離の整合を検討。旧プロジェクト互換、光源直接照明強度と旧式エフェクトの動作は維持。前回修正のlinear coverage / premultiplied RGB / One-Oneを壊さない。 `index.html` drawModels の volumeBudget=2、スポット優先、`scene.js` の深度/影マップ、`core.js` の半解像度HDR合成と8bit退避を再利用。
+3. 同一カメラ・同一媒体・同一物体で、光源種類だけを変えた比較テストを追加。黒背景上のピーク輝度・総輝度・飽和画素・遮蔽の内外・透明面コピー・直描画/低解像度経路を比較し、単純に明るくするだけでなく適切な調整幅を確保。 `tests/test_fog_ssgi_browser.py` の `test_volume_exposure_survives_transparent_canvas_copy` を維持。ユーザーのiPhoneで再確認する。
+4. #193から統合済みの有限XYZフォグは独立CPU画面合成。まだGPU光源散乱/深度とは未連動。これを既存GPU体積光と統合する設計は別の段階で進める。局所密度場・光路と視線の透過率・サンプル予算を検討し、Ray ZIP実コードを直接参照して研究記録を残す。
+5. 上記の問題が解決したら、Phase 4.4d（影付き二次面の直接拡散光・SSGI）へ復帰。4.5以降は下記ロードマップ通り。実機・性能・旧プロジェクト再読込・出力確認が揃うまでmain統合をしない。
+
+### 再現用JSON（新規平行投影プロジェクト、コンソールに貼り付け）
+
+```json
+[
+  {"addModels":[
+    {"name":"Sphere","start":0,"length":10,"layer":0,"props":{"x":100,"y":0,"scale":100},"model":{"schema":"tokie-model/1","objects":[{"id":1,"shape":"sphere","name":"White Sphere","position":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1],"color":"#eeeeee","roughness":0.75,"metalness":0,"emission":0}]}},
+    {"name":"Cube","start":0,"length":10,"layer":1,"props":{"x":-180,"y":50,"rotationY":30,"scale":80},"model":{"schema":"tokie-model/1","objects":[{"id":1,"shape":"cube","name":"Red Cube","position":[0,0,0],"rotation":[0,0,0],"scale":[1,1,1],"color":"#db3030","roughness":0.75,"metalness":0,"emission":0}]}}
+  ]},
+  {"addLights":[
+    {"name":"Spotlight","start":0,"length":10,"layer":3,"light":{"lightType":"spot","props":{"x":-160,"y":-240,"z":100,"rotationX":-19,"rotationZ":-34,"color":"#90cfff","intensity":220,"range":850,"autoRange":false,"angle":65,"softness":25,"giStrength":70,"shadows":true,"shadowStrength":80}}},
+    {"name":"Volume Fog","start":0,"length":10,"layer":4,"light":{"lightType":"fog","props":{"fogMode":"volume","color":"#637a9b","intensity":180,"fogAnisotropy":0.45,"fogMultipleScattering":25,"fogDistance":1600}}}
+  ]}
+]
+```
+
+注意: このJSONは光源フォグ・体積光の比較用。影・霧ありのため現行SSGI適用条件外、CPU GIに退避。SSGI単独は [専用smoke](https://shigurerune.github.io/TokieEditor/tests/ssgi-webgl-smoke.html) を使う。有限XYZノイズフォグは `addParticles` の `particle.type="fog"`（別機能）。
 
 ## 開発ルール（必ず守る）
 
 - 毎回作業前に最新PR、関連ブランチ、現行コード、既存研究記録を確認。前スレが完全に引き継がれないことがあるため、同じ機能を二度作らない。
-- #194〜#219 は直列の draft PR スタック。最新の先端から次の機能ブランチを作る。mainへのマージ、Pages公開、版番号変更は別途指示があるまで行わない。
+- #194〜#220 は直列の draft PR スタック。最新の先端から次の機能ブランチを作る。mainへのマージ、Pages公開、版番号変更は別途指示があるまで行わない。
 - 既存機能・プロジェクト互換性・Canvas/mobile/exportフォールバックを維持。新しいオプションは原則として旧設定の見た目を変えない初期値。
 - Ray実ファイルを必要な範囲で直接読み、ファイルパス・行番号・アルゴリズム・Tokieへの対応・差異を各Phaseの研究Markdownに記録。Rayのソース・テクスチャ等の直接転載をしない。参考資料はユーザー提供 `Ray-0.1.0a0-32fd0a4-nightly(2).zip` (Ray Shader License 1.0)。次スレでZIPにアクセスできなければその事実を明示し、確認できたふりをしない。
 - 数値検証と正式Nodeテスト、GLSLコンパイル、実GPUのピクセル検証、FPS、動画出力を区別。試作品を製品完成と呼ばない。PRのベース差分・head・CI状態を確認。
@@ -103,20 +141,32 @@ Phase 4.4c 実装コミット: `9420b110e4c2765f77354cbb81e855adf1d388b4`
 
 - Pages試用時にJSONから光源・3D図形を新規追加できない問題が判明。`addLights` と `addModels` を追加。GLB生成は既存モデリング幾何・材質、素材検証と履歴を再利用。既存同期コマンドは維持。3Dモデルは新規平行投影プロジェクト専用。生成素材は通常のGLBとして保存・再リンクする。SSGI本体の次Phaseは4.4dのまま。
 
+## main統合準備（v0.58.0候補、main変更禁止）
+
+- #193の有限XYZ・密度ノイズフォグと#192の依存部分を選択統合。#190/191のクロマキー・押し出しは未統合。光源フォグと独立フォグの双方を維持し、独立フォグはCPU視線積分。深度・散乱共有は未対応。旧式ベールは legacy のみに限定し、volume の二重合成を除外。新規光源は createNew/switchType で volume、旧 create は互換維持。SSGIは引き続き明示opt-in。
+- 失敗した3件の回帰テストを修正し、初回正式Node 678/678成功。Chromiumの旧スポット光テストでbeam.meshがGroup化したことによるエラーを確認し、子メッシュの検査へ修正。実ブラウザの有限霧画素・SSGI3光源の専用テストを追加。正式CIと実GPU/iPhone確認を完了扱いにしない。mainやPages公開元は変更しない。
+
+## v0.58.0 実機報告：体積光が暗い
+
+- iPhoneホーム画面版v0.58.0で旧ベールがなくなった後、光芒が非常に暗い。光源フォグ（独立XYZフォグとは別）を使用。PR #220の既存CIは688 Node/39 Chromium成功済み。
+- 原因候補: 光源強度を旧式の飽和式 1-exp(-intensity/100) に通していた。新しい体積光だけ線形（上限16倍）に変更。220%は約0.889から2.2。従来2D/旧式の強度曲線は維持。
+- 体積光の透明WebGL面は従来RGBが色×エネルギー、alphaがエネルギーの二乗。Canvas2Dやブラウザ合成時に不正なpremultiplied RGBAが光を弱め得る。直描画/8bit/HDRを明示premultiplied RGB・線形coverage・One/Oneに統一。RGBのHDR値は維持。二重ベールは復活させない。実ブラウザで強度・透明面コピー・低解像度合成の画素を比較する回帰テストを追加。
+- 修正後のiPhone画像で体積光の改善を確認。ただしスポットは弱く、平行光は過度に明るい。原因の厳密な分離と追加調整は未実施。main統合は保留。
+
 ## 4.4d の開始点
 
 - `core.js` の SSGI_TRACE_SHADER/directDiffuse、SSGI_COMPOSITE_SHADER、renderSSGI、`scene.js` の ssgiCommonLight、`tests/ssgi-buffers.test.cjs` と `tests/ssgi-webgl-smoke.html` を確認。4.4cは同一の非影平行/点/スポット光を共有する限定GLBに対応。4タップの深度・法線・受光マスク合成を追加。全解像度法線・時間履歴なし。
-- ChromiumでWebGL2作成が失敗し実GPU未確認。ローカルHTTPサーバで smoke HTML を開き、GLSL・描画・色転写・透明背景を確認し、影付き二次面の直接拡散光・遮蔽を実装する。CPU退避を維持し、未検証項目を完了扱いしない。
+- 以前のローカルChromiumではWebGL2作成が失敗したが、#220の必須Chromium CIでSSGI3光源のsmokeは成功。色転写・透明背景の精密なゴールデン画像、実ハードウェアGPU、影付き二次面の直接拡散光・遮蔽は未確認/未実装。CPU退避を維持し、未検証項目を完了扱いしない。
 
 ## 未解決・技術的負債
 
-- スタックは未マージ。main/Pagesは現時点の試作を配信していない。正式CI・実Three/WebGL描画・GLSL・端末FPS・書き出し結果は未確認。数値/ソース接続テストの成功を実映像の成功と混同しない。
+- スタックは未マージ。Pages試用ブランチは#220の確認済み実装を公開中。正式CI・Chromiumの描画テストは成功。iPhoneのSSGI、端末FPS、全新機能の書き出し・旧プロジェクト互換の実機検証は未完了。数値/ソフトウェアWebGLの成功を実GPUの品質保証と混同しない。
 - 4.1は受光中心近似でピクセルGIではない。自己反射、テクスチャの反射色、透明、非GLB遮蔽物、スキン/モーフ/インスタンス未対応。上限を超えるメッシュはGIを停止。分離パス・CPU交差判定による性能低下と光漏れ/欠落を検証する。
 - 体積光は同時最大2光源、スポット・平行光限定。プロキシのクリップ、平行光の可視性、透過層、画面外、動く物体/空のTAA、8bit退避を実GPUで確認。RGBA16Fは表示符号化済み加算色で完全な線形HDRではない。最終出力SDR。
-- Phase 3.14は局所高次散乱近似。遮蔽物裏への伝播を実際に解いていない。密度ノイズ・有限霧の#193との統合は未実施。
+- Phase 3.14は局所高次散乱近似。遮蔽物裏への伝播を実際に解いていない。#193の有限霧は#220で独立CPU合成として統合。光源散乱・物体深度との共有は未実施。
 - Rayの3段階スクリーンスペースgod rays、完全なボクセルGI、SSGI、複数反射、物理的光輸送は別機能であり、完成済みとしない。
 - 4.1以降も小さなPR単位で、必要な修正は次機能の前に行う。正式検証で不具合が判明したらロードマップより修正を優先。
 
 ## 次スレ開始用
 
-「@GitHub TokieEditorの #219 最新head にある docs/ray-lighting-roadmap.md を読み、Phase 4.4dから継続パナ。既存PRと実装の重複確認、Ray ZIPの実コード参照・研究記録、既存機能維持、テストの実施範囲明示を徹底。main/Pagesは変更しない。」
+「@GitHub TokieEditorのPR #220の最新headにある docs/ray-lighting-roadmap.md を読んで引き継ぎパナ。最優先はv0.58.0のスポット・平行光の体積光露出/散乱バランス修正。再現JSONと実機報告、CIを確認し、旧式霧を復活させずに改善。その後、有限XYZフォグのGPU連動とPhase 4.4dへ進む。既存実装の重複確認・Ray Shaderの実コード参照・研究記録・互換性・テスト範囲明示を徹底。mainには統合しない。Pagesは試用ブランチのみ、ユーザー指示に従う。」

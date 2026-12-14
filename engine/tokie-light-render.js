@@ -3,9 +3,21 @@ const TokieLightRender=(()=>{
 "use strict";
 const radians=Math.PI/180, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const strength=n=>1-Math.exp(-n/100);
+// Volume radiance responds linearly to timeline intensity until a bounded
+// editor exposure limit. Keep the old strength curve for legacy 2D effects.
+const volumeLightStrength=n=>Number.isFinite(n)?clamp(n/100,0,16):0;
 // Square-root reach models the distance of a fixed illumination threshold.
 // Keep base range in project JSON; derive only from the sampled intensity.
 function effectiveRange(p){const base=Number(p.range)||0;return base>0?base*(p.autoRange===false?1:Math.sqrt(Math.max(0,p.intensity??100)/100)):0;}
+// Bridge the independent fog effect to the existing fog compositor. The
+// adapter never enters the list of direct illumination sources.
+function fogEffectRow(clip,settings,position){
+ if(clip?.kind!=="particle"||settings?.type!=="fog"||clip.props?.visible===false||position<clip.start||position>=clip.start+clip.length)return null;
+ const elapsed=position-clip.start,remaining=clip.length-elapsed;
+ const fade=clamp(Math.min(1,clip.fadeIn?elapsed/clip.fadeIn:1,clip.fadeOut?remaining/clip.fadeOut:1),0,1);
+ const intensity=Math.max(0,settings.fogDensity)*fade;
+ return intensity>0?{id:clip.id,layer:clip.layer,time:settings.fogVolume===1&&(settings.fogWindX||settings.fogWindY||settings.fogWindZ)?elapsed+(clip.offset||0):0,item:{lightType:"fog",props:{enabled:true,intensity,color:settings.color}},...(settings.fogVolume===1?{volume:{...settings}}:{})}:null;
+}
 function fogDensity(rows){return 1-rows.reduce((remain,row)=>row.item.lightType==="fog"&&row.item.props.enabled?remain*Math.exp(-Math.max(0,row.item.props.intensity)/450):remain,1);}
 // Volume mode is opt-in. Combine active media using optical-depth weights.
 function volumetricFog(rows){
@@ -38,6 +50,8 @@ function fogAppearance(rows){
   if(next>0)color=color.map((v,i)=>(v*alpha*(1-a)+c[i]*a)/next);alpha=next;}
  return {color:color.map(Math.round),alpha};
 }
+// Volume light haze and bounded fog must not also get a flat veil.
+function legacyFogAppearance(rows){return fogAppearance(rows.filter(row=>!row.volume&&row.item.props.fogMode!=="volume"));}
 function rgb(hex){return [1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));}
 function rgba(c,a){return "rgba("+c.join(",")+","+clamp(a,0,1)+")";}
 function hsv(h){const f=n=>{const k=(n+h/60)%6;return Math.round(255*(1-Math.max(0,Math.min(k,4-k,1))));};return [f(5),f(3),f(1)];}
@@ -316,6 +330,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({effectiveRange,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,axis,direction3,directionalVolume,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({effectiveRange,fogEffectRow,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,axis,direction3,directionalVolume,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;

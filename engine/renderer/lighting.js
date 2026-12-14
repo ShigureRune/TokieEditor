@@ -287,25 +287,25 @@
             remaining*=attenuation;
           }
           float peak=max(scatter.r,max(scatter.g,scatter.b));
-          gl_FragColor=vec4(beamColor*(scatter/max(peak,0.000001)),clamp(peak*beamStrength,0.0,1.0));
+          float energy=min(max(0.0,peak*beamStrength),1024.0);
+          float coverage=clamp(energy,0.0,1.0);
+          gl_FragColor=vec4(beamColor*(scatter/max(peak,0.000001)),coverage);
           #include <tonemapping_fragment>
-          // Offscreen target output is linear in r170. Match the existing
-          // sRGB default framebuffer's display-encoded additive blend.
+          // Keep display-space additive color, but supply valid premultiplied
+          // coverage to both WebGL's transparent canvas and Canvas2D copies.
+          // The previous SrcAlpha/SrcAlpha rule squared alpha and could lose
+          // faint RGB contributions when the browser composited the canvas.
           if(volumeOffscreen){
             gl_FragColor=sRGBTransferOETF(gl_FragColor);
-            if(volumeHDR){
-              // Preserve the old display-space additive appearance below saturation.
-              // Store unclipped intensity in RGB; alpha keeps the old coverage rule.
-              float energy=min(max(0.0,peak*beamStrength),1024.0);
-              gl_FragColor=vec4(gl_FragColor.rgb*energy,gl_FragColor.a*gl_FragColor.a);
-            }
-          }
-          else{
+          }else{
             #include <colorspace_fragment>
           }
+          gl_FragColor=vec4(gl_FragColor.rgb*(volumeHDR?energy:coverage),coverage);
         }`,
       transparent:true,depthTest:true,depthWrite:false,side:THREE.BackSide,
-      blending:THREE.AdditiveBlending,toneMapped:false
+      blending:THREE.CustomBlending,blendEquation:THREE.AddEquation,
+      blendSrc:THREE.OneFactor,blendDst:THREE.OneFactor,
+      blendEquationAlpha:THREE.AddEquation,blendSrcAlpha:THREE.OneFactor,blendDstAlpha:THREE.OneFactor,toneMapped:false
     });
     const mesh=new THREE.Mesh(geometry,material);
     mesh.frustumCulled=false;mesh.visible=false;
@@ -313,11 +313,7 @@
     mesh.userData.tokieVolumeRaster=(w,h,offscreen,hdr=false)=>{
       uniforms.screenSize.value.set(w||1,h||1);uniforms.volumeOffscreen.value=!!offscreen;
       uniforms.volumeHDR.value=!!offscreen&&!!hdr;
-      material.blending=uniforms.volumeHDR.value?THREE.CustomBlending:THREE.AdditiveBlending;
-      if(uniforms.volumeHDR.value){
-        material.blendEquation=material.blendEquationAlpha=THREE.AddEquation;
-        material.blendSrc=material.blendDst=material.blendSrcAlpha=material.blendDstAlpha=THREE.OneFactor;
-      }
+      // All raster modes use the same explicit premultiplied One/One blend.
     };
     mesh.userData.tokieVolumeDepth=(data,w,h)=>{
       uniforms.sceneDepth.value=data??null;uniforms.useSceneDepth.value=!!data;

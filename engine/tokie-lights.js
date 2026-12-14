@@ -57,9 +57,11 @@ function keys(type,rows=[]){
  }).sort((a,b)=>a.time-b.time||a.field.localeCompare(b.field));
 }
 function create(type,props={},frames=[]){const k=keys(type,frames);return {lightType:type,props:normalize(type,props),...(k.length?{keys:k}:{})};}
+function createNew(type,props={},frames=[]){return create(type,type==="fog"?{fogMode:"volume",...props}:props,frames);}
 function switchType(item,type){
  const old=normalize(item.lightType,item.props),next=schema(type);
- return create(type,Object.fromEntries(Object.entries(old).filter(([k])=>Object.hasOwn(next,k))),(item.keys||[]).filter(k=>keyFields(type).includes(k.field)));
+ const values=Object.fromEntries(Object.entries(old).filter(([k])=>Object.hasOwn(next,k)));
+ return (item.lightType===type?create:createNew)(type,values,(item.keys||[]).filter(k=>keyFields(type).includes(k.field)));
 }
 function putKey(item,row){return create(item.lightType,item.props,[...(item.keys||[]).filter(k=>k.field!==row.field||k.time!==row.time),row]);}
 function removeKey(item,field,time){return create(item.lightType,item.props,(item.keys||[]).filter(k=>k.field!==field||k.time!==time));}
@@ -94,6 +96,6 @@ function remapTargets(item,idMap,keepExternal=false){
  next.props.targetIds=normalize(next.lightType,{targetIds:ids.join(",")}).targetIds;
  return next;
 }
-return Object.freeze({types,schema,defaults,normalize,create,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
+return Object.freeze({types,schema,defaults,normalize,create,createNew,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLights;
