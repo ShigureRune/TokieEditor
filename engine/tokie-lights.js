@@ -15,13 +15,14 @@ const emitter={
 };
 const flare={flareStrength:num("光条の強度 %",35,0,100),flareLength:num("光条の長さ %",75,0,300),haloSize:num("ハローの大きさ %",65,0,300),haloStrength:num("ハローの強度 %",70,0,100)};
 const giStrength=num("間接照明（GI）の強度 %",0,0,100,1);
+const volumeStrength=num("体積光の強度 %",100,0,800,1);
 const fields=Object.freeze({
  point:Object.freeze({...pos,...range,...emitter,...flare,giStrength}),
- spot:Object.freeze({...pos,z:num("Z",0,-1000000000000,1000000000000),...rot,...range,...emitter,...flare,angle:num("照射角度",45,1,179),softness:num("境界のぼかし",20,0,100),giStrength}),
- directional:Object.freeze({...rot,giStrength}),
+ spot:Object.freeze({...pos,z:num("Z",0,-1000000000000,1000000000000),...rot,...range,...emitter,...flare,angle:num("照射角度",45,1,179),softness:num("境界のぼかし",20,0,100),giStrength,volumeStrength}),
+ directional:Object.freeze({...rot,giStrength,volumeStrength}),
  area:Object.freeze({...pos,...rot,...range,...emitter,...flare,width:num("幅",320,1,1000000000000),height:num("高さ",180,1,1000000000000)}),
  ambient:Object.freeze({}),
- fog:Object.freeze({fogMode:choice("霧の描画方式","legacy",["legacy","volume"]),fogAnisotropy:num("前方散乱",.35,-.8,.8,.05),fogMultipleScattering:num("多重散乱の強度 %",0,0,100,1),fogDistance:num("霧の基準距離 px",3000,100,100000,.1)}),
+ fog:Object.freeze({fogMode:choice("霧の描画方式","legacy",["legacy","volume"]),fogAnisotropy:num("前方散乱",.35,-.8,.8,.05),fogMultipleScattering:num("多重散乱の強度 %",0,0,100,1),fogDistance:num("霧の基準距離 px",3000,100,100000,.1),fogVolumeReference:num("体積散乱の基準距離 px（0＝従来）",0,0,100000,1)}),
  mirrorBall:Object.freeze({...pos,...rot,...range,...emitter,emitterSize:num("球体の直径",96,1,1000),dotCount:num("光点数",64,1,512),dotSize:num("光点サイズ",12,1,200),spinSpeed:num("回転速度（度/秒）",30,-1000000000000,1000000000000),colorMode:choice("色モード","single",["single","multi","rainbow"]),colorSpeed:num("色変化速度",1,0,20,.1)})
 });
 const shadowFields=Object.freeze({shadows:Object.freeze({label:"落ち影を有効化",value:false,kind:"boolean"}),shadowStrength:num("影の濃さ %",65,0,100),shadowSoftness:num("影のぼかし px",16,0,100),shadowDistance:num("影の距離 px",30,0,200)});
@@ -57,10 +58,16 @@ function keys(type,rows=[]){
  }).sort((a,b)=>a.time-b.time||a.field.localeCompare(b.field));
 }
 function create(type,props={},frames=[]){const k=keys(type,frames);return {lightType:type,props:normalize(type,props),...(k.length?{keys:k}:{})};}
-function createNew(type,props={},frames=[]){return create(type,type==="fog"?{fogMode:"volume",...props}:props,frames);}
+function createNew(type,props={},frames=[]){
+ const initial=type==="fog"?{fogMode:"volume"}:type==="spot"?{volumeStrength:200}:type==="directional"?{volumeStrength:35}:{};
+ return create(type,{...initial,...props},frames);
+}
 function switchType(item,type){
  const old=normalize(item.lightType,item.props),next=schema(type);
  const values=Object.fromEntries(Object.entries(old).filter(([k])=>Object.hasOwn(next,k)));
+ // On light-type changes use the target type preset if the old gain was not customized.
+ const oldPreset=item.lightType==="spot"?200:item.lightType==="directional"?35:100;
+ if(item.lightType!==type&&(old.volumeStrength===100||old.volumeStrength===oldPreset)&&!(item.keys||[]).some(k=>k.field==="volumeStrength"))delete values.volumeStrength;
  return (item.lightType===type?create:createNew)(type,values,(item.keys||[]).filter(k=>keyFields(type).includes(k.field)));
 }
 function putKey(item,row){return create(item.lightType,item.props,[...(item.keys||[]).filter(k=>k.field!==row.field||k.time!==row.time),row]);}

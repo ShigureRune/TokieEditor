@@ -15,6 +15,11 @@ Pages試用元: `codex/ray-pages-preview`、公開確認済みSHA `1bbebf5fe23cb
 main: `a3a3159d572b31ed43ce587461506e7071751dce`（未変更）。
 この文書追加後は固定SHAでなく #220 の最新headを確認する。
 
+## 体積光バランス修正候補（PR #220 の後続）
+
+- `codex/volume-balance-v058` で、光源別体積光強度と任意の実距離消散を追加。旧プロジェクトは従来値。新規スポット200%、新規平行光35%は未較正の試用初期値。実距離基準は0で旧方式、正値で有効（有効範囲100〜100000px）。
+- 詳細・互換・試験範囲: `docs/ray-lighting-research-volume-balance.md`。正式CI・iPhone確認・赤色の切り分けが終わるまで完了扱いしない。有限XYZフォグGPU連動と4.4dは次段階。main/Pagesは変更しない。
+
 ## 最優先の引き継ぎ（2026-12-14 16:16 JSTの実機報告まで）
 
 ### 確認済み
@@ -51,6 +56,8 @@ main: `a3a3159d572b31ed43ce587461506e7071751dce`（未変更）。
 注意: このJSONは光源フォグ・体積光の比較用。影・霧ありのため現行SSGI適用条件外、CPU GIに退避。SSGI単独は [専用smoke](https://shigurerune.github.io/TokieEditor/tests/ssgi-webgl-smoke.html) を使う。有限XYZノイズフォグは `addParticles` の `particle.type="fog"`（別機能）。
 
 ## 開発ルール（必ず守る）
+
+- ユーザー決定（2026-12-14）: v1.0.0までWindows EXEビルドを通常CIから除外。Node/Python/必須Chromium/V6回帰は維持。EXEビルドとその配布は `v1.0.0` タグのみで有効（以後の版の配布条件は改めて決定）。PyInstaller設定・ソースは削除しない。
 
 - 毎回作業前に最新PR、関連ブランチ、現行コード、既存研究記録を確認。前スレが完全に引き継がれないことがあるため、同じ機能を二度作らない。
 - #194〜#220 は直列の draft PR スタック。最新の先端から次の機能ブランチを作る。mainへのマージ、Pages公開、版番号変更は別途指示があるまで行わない。

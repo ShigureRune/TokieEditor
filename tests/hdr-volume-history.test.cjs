@@ -41,6 +41,6 @@ test("volume exposure is linear up to the safety bound; legacy strength is untou
  const L=require("../engine/tokie-light-render.js");
  assert.equal(L.volumeLightStrength(0),0);assert.equal(L.volumeLightStrength(100),1);assert.equal(L.volumeLightStrength(220),2.2);assert.equal(L.volumeLightStrength(440),4.4);assert.equal(L.volumeLightStrength(1e12),16);assert.equal(L.volumeLightStrength(NaN),0);assert.equal(L.volumeLightStrength(-1),0);
  assert.equal(L.strength(220),1-Math.exp(-2.2));
- assert.equal(read("index.html").split("strength:TokieLightRender.volumeLightStrength(p.intensity)").length-1,2);
+ assert.equal(read("index.html").split("strength:TokieLightRender.volumeLightStrength(p.intensity,p.volumeStrength)").length-1,2);
  assert.ok(!read("engine/renderer/lighting.js").includes("gl_FragColor.a*gl_FragColor.a"));
 });
