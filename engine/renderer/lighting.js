@@ -423,6 +423,79 @@
     }
     camera.updateProjectionMatrix();
   }
+  // First-stage colored shadows: uniform, untextured transmissive surfaces.
+  // Color values from Three materials are already in linear RGB.
+  function transmissionTint(m) {
+    if(!m || m.visible===false || !m.color || m.map || m.alphaMap || m.alphaTest>0 ||
+      !Number.isFinite(m.transmission) || m.transmission<=0) return null;
+    const clamp=v=>Math.max(0,Math.min(1,v));
+    const opacity=clamp(m.opacity??1), t=clamp(m.transmission)*(1-clamp(m.metalness??0));
+    const rgb=[m.color.r,m.color.g,m.color.b];
+    if(!rgb.every(Number.isFinite))return null;
+    return rgb.map(c=>1-opacity+opacity*t*clamp(c));
+  }
+  const transmissionBindings=new WeakMap();
+  function transmissionShader(fragment, chunk) {
+    const pars="#include <shadowmap_pars_fragment>", begin="#include <lights_fragment_begin>";
+    if(!fragment.includes(pars)||!fragment.includes(begin)||typeof chunk!=="string")return null;
+    let next=chunk;
+    for(const [kind,coord,type] of [["spot","vSpotLightCoord",1],["directional","vDirectionalShadowCoord",2]]){
+      const lines=next.split("\n"), index=lines.findIndex(line=>line.includes("getShadow( "+kind+"ShadowMap[ i ]"));
+      if(index<0)return null;
+      lines.splice(index+1,0,"#if UNROLLED_LOOP_INDEX == 0",
+        "if (tokieTransmissionType == "+type+" && directLight.visible && receiveShadow) directLight.color *= tokieTransmissionAt("+coord+"[ i ]);",
+        "#endif");
+      next=lines.join("\n");
+    }
+    const code=`
+      uniform int tokieTransmissionType;
+      uniform sampler2D tokieTransmissionColor;
+      uniform sampler2D tokieTransmissionDepth;
+      uniform float tokieTransmissionStrength;
+      vec3 tokieTransmissionAt(vec4 coord){
+        if(coord.w<=0.0)return vec3(1.0);
+        vec3 p=coord.xyz/coord.w;
+        if(any(lessThan(p,vec3(0.0)))||any(greaterThan(p,vec3(1.0))))return vec3(1.0);
+        float d=texture2D(tokieTransmissionDepth,p.xy).r;
+        if(d+0.00002>=p.z)return vec3(1.0);
+        return mix(vec3(1.0),texture2D(tokieTransmissionColor,p.xy).rgb,tokieTransmissionStrength);
+      }
+    `;
+    return fragment.replace(pars,pars+"\n"+code).replace(begin,()=>next);
+  }
+  function transmissionReceiver(material) {
+    return !!(material?.isMeshStandardMaterial||material?.isMeshPhongMaterial||material?.isMeshLambertMaterial);
+  }
+  function transmissionAvailable(THREE, materials) {
+    // Do not disable ordinary casting if a lit receiver cannot use the tint.
+    const list=[...materials].filter(m=>m?.visible!==false);
+    return list.some(transmissionReceiver)&&list.every(m=>transmissionReceiver(m)||m?.isMeshBasicMaterial)&&
+      !!transmissionShader("#include <shadowmap_pars_fragment>\n#include <lights_fragment_begin>",THREE.ShaderChunk?.lights_fragment_begin);
+  }
+  function setTransmission(THREE, material, data) {
+    if(!material)return;
+    let binding=transmissionBindings.get(material);
+    if(!binding && data && transmissionReceiver(material)){
+      const uniforms={
+        tokieTransmissionType:{value:0},tokieTransmissionColor:{value:null},
+        tokieTransmissionDepth:{value:null},tokieTransmissionStrength:{value:1}
+      };
+      const prior=material.onBeforeCompile, priorKey=material.customProgramCacheKey;
+      material.onBeforeCompile=function(shader,renderer){
+        prior?.call(this,shader,renderer);
+        const fragment=transmissionShader(shader.fragmentShader,THREE.ShaderChunk.lights_fragment_begin);
+        if(fragment){shader.fragmentShader=fragment;Object.assign(shader.uniforms,uniforms);}
+      };
+      material.customProgramCacheKey=function(){return (priorKey?.call(this)??"")+"|"+String(prior)+"|tokie-transmission-v1";};
+      binding=uniforms;transmissionBindings.set(material,binding);material.needsUpdate=true;
+    }
+    if(binding){
+      binding.tokieTransmissionType.value=data?.type??0;
+      binding.tokieTransmissionColor.value=data?.color??null;
+      binding.tokieTransmissionDepth.value=data?.depth??null;
+      binding.tokieTransmissionStrength.value=data?.strength??1;
+    }
+  }
   function clearLights(group) {
     for (const node of group.children) if (node.isLight) node.shadow?.dispose();
     group.clear();
@@ -457,5 +530,5 @@
     }
   }
 
-  root.TokieRendererLighting = {emitter, attachPlaneExposure, planePBR, updatePlanePBR, addPlanePBRLights, strongestShadow, selectShadows, selectedShadowFor, shadowMapSettings, installContactShadows, configureShadow, clearLights};
+  root.TokieRendererLighting = {emitter, attachPlaneExposure, planePBR, updatePlanePBR, addPlanePBRLights, strongestShadow, selectShadows, selectedShadowFor, shadowMapSettings, installContactShadows, configureShadow, transmissionTint, transmissionShader, transmissionAvailable, setTransmission, clearLights};
 })(globalThis);

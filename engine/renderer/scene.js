@@ -38,7 +38,9 @@
       const shadowIds = first.shadowIds ?? (first.shadowId == null ? [] : [first.shadowId]);
       const hasShadows=shadowIds.length>0;
       const eligibleCaster=row=>row.shadowCaster && shadowIds.some(id=>row.shadowScope?.includes(id));
-      const borrowed = [], temporary = [], hiddenNodes = [];
+      const borrowed = [], temporary = [], hiddenNodes = [], glass = [], receivers = new Set();
+      const lighting=root.TokieRendererLighting;
+      const supportsTransmission=shadowIds.length===1&&typeof surface.renderTransmission==="function"&&!!lighting;
       // Separate compositing passes still share eligible shadow geometry. Borrow
       // the original pivot (including skinning) but hide its color/depth output.
       function mark(row, proxy) {
@@ -54,6 +56,11 @@
           borrowed.push(old);
           mesh.castShadow = hasShadows && !!eligibleCaster(row);
           mesh.receiveShadow = !proxy && hasShadows;
+          if(!proxy)for(const material of materials)receivers.add(material);
+          // Cross-object glass only, to avoid self-filtering mixed geometry.
+          if(proxy&&supportsTransmission&&mesh.castShadow&&materials.length===1&&!Array.isArray(mesh.material)){
+            const tint=lighting.transmissionTint(materials[0]);if(tint)glass.push({mesh,tint});
+          }
           if (proxy) {
             const hidden = materials.map(m => {
               const replacement = new THREE.MeshBasicMaterial({
@@ -73,8 +80,18 @@
           if (pass.includes(row) || !eligibleCaster(row)) continue;
           objects.add(row.node.pivot);mark(row,true);
         }
+        let transmission=null;
+        if(glass.length&&lighting.transmissionAvailable(THREE,receivers)){
+          const lights=first.node.extraLights.children.filter(n=>n.castShadow&&(n.isSpotLight||n.isDirectionalLight));
+          if(lights.length===1){
+            transmission=surface.renderTransmission(scene,lights[0],glass);
+            if(transmission)for(const {mesh} of glass)mesh.castShadow=false;
+          }
+        }
+        for(const material of receivers)lighting?.setTransmission(THREE,material,transmission);
         return surface.render(scene, camera, Math.max(1,Math.round(v.width*renderScale)), Math.max(1,Math.round(v.height*renderScale)));
       } finally {
+        for(const material of receivers)lighting?.setTransmission(THREE,material,null);
         for (const {mesh,material,cast,receive} of borrowed) {mesh.material=material;mesh.castShadow=cast;mesh.receiveShadow=receive;}
         for (const [node,visible] of hiddenNodes) node.visible=visible;
         for (const material of temporary) material.dispose();
