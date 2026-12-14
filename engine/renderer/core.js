@@ -156,6 +156,10 @@
           uniform vec2 clip,lowSize;
           uniform float cameraMove;
           float linearDepth(float d){return orthographic?mix(clip.x,clip.y,d):clip.x*clip.y/max(0.000001,clip.y-d*(clip.y-clip.x));}
+          // Logarithmic RGB limits the influence of HDR outliers; alpha remains coverage.
+          vec4 historySpace(vec4 v){return vec4(log2(1.0+max(v.rgb,vec3(0.0))),clamp(v.a,0.0,1.0));}
+          vec4 displaySpace(vec4 v){return vec4(max(exp2(v.rgb)-1.0,vec3(0.0)),clamp(v.a,0.0,1.0));}
+          float relativeDepth(float a,float b){return abs(a-b)/max(min(a,b),clip.x);}
           void main(){
             vec4 now=texture2D(current,vUv);gl_FragColor=now;
             if(!useHistory)return;
@@ -171,23 +175,60 @@
             vec2 oldUV=oldNdc.xy*0.5+0.5;
             float motionPixels=length((oldUV-vUv)*lowSize);
             if(motionPixels>12.0)return;
-            vec2 sampleUV=(clamp(floor(oldUV*lowSize),vec2(0.0),lowSize-1.0)+0.5)/lowSize;
-            float stored=texture2D(previousDepth,sampleUV).r;
-            if(stored<0.0)return;
+            // Reconstruct history with four individually validated depth taps.
+            // Reject taps rather than interpolate across a disocclusion.
+            vec2 p=oldUV*lowSize-0.5,base=floor(p),f=fract(p);
             float expected=linearDepth(oldNdc.z*0.5+0.5);
-            float oldDepth=exp2(stored)-1.0;
-            if(abs(oldDepth-expected)>0.02*expected+0.5)return;
-            // A small current-frame cross limits residual ghosts from volume parallax.
-            vec4 lo=now,hi=now;
+            vec4 past=vec4(0.0);float support=0.0;
             for(int i=0;i<4;i++){
-              vec2 o=i<2?vec2(i==0?-1.0:1.0,0.0):vec2(0.0,i==2?-1.0:1.0);
-              vec4 v=texture2D(current,clamp(vUv+o/lowSize,0.5/lowSize,1.0-0.5/lowSize));
-              lo=min(lo,v);hi=max(hi,v);
+              vec2 o=vec2(mod(float(i),2.0),floor(float(i)*0.5));
+              vec2 sampleUV=(clamp(base+o,vec2(0.0),lowSize-1.0)+0.5)/lowSize;
+              float stored=texture2D(previousDepth,sampleUV).r;
+              if(stored<0.0)continue;
+              float oldDepth=exp2(stored)-1.0;
+              if(abs(oldDepth-expected)>0.02*expected+0.5)continue;
+              vec2 spatial=mix(1.0-f,f,o);
+              float w=spatial.x*spatial.y;
+              past+=texture2D(previous,sampleUV)*w;support+=w;
             }
-            vec4 margin=(hi-lo)*0.1+vec4(0.0001);
-            vec4 old=clamp(texture2D(previous,sampleUV),max(vec4(0.0),lo-margin),hi+margin);
-            float currentWeight=mix(0.2,0.65,clamp(motionPixels/12.0,0.0,1.0));
-            gl_FragColor=mix(old,now,currentWeight);
+            if(support<0.25)return;
+            past/=support;
+
+            // Estimate local distribution only from surfaces at similar depth.
+            // Center is always included, even at the edge of the viewport.
+            vec4 center=historySpace(now);
+            vec4 lo=center,hi=center,first=center,second=center*center;
+            float total=1.0,centerDepth=linearDepth(d);
+            for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+              if(x==0&&y==0)continue;
+              vec2 uv=vUv+vec2(float(x),float(y))/lowSize;
+              if(any(lessThan(uv,0.5/lowSize))||any(greaterThan(uv,1.0-0.5/lowSize)))continue;
+              float raw=texture2D(currentDepth,uv).r;
+              if(raw>=1.0)continue;
+              float delta=relativeDepth(linearDepth(raw),centerDepth);
+              if(delta>0.05)continue;
+              float w=exp(-32.0*delta)/(1.0+float(x*x+y*y));
+              vec4 v=historySpace(texture2D(current,uv));
+              lo=min(lo,v);hi=max(hi,v);
+              first+=v*w;second+=v*v*w;total+=w;
+            }
+            vec4 mean=first/total,sigma=sqrt(max(second/total-mean*mean,vec4(0.0)));
+            float speed=clamp(motionPixels/12.0,0.0,1.0);
+            float radius=mix(1.8,1.0,speed);
+            vec4 pad=vec4(0.002,0.002,0.002,0.001);
+            vec4 lower=min(center,max(lo,mean-radius*sigma))-pad;
+            vec4 upper=max(center,min(hi,mean+radius*sigma))+pad;
+            vec4 history=historySpace(past),delta=history-center;
+            // Clip along the history-to-current vector; unlike independent
+            // channel clamps this preserves the direction of the correction.
+            vec4 limits=mix(center-lower,upper-center,step(vec4(0.0),delta));
+            vec4 ratios=max(limits,vec4(0.0))/max(abs(delta),vec4(0.000001));
+            float retain=min(1.0,min(min(ratios.r,ratios.g),min(ratios.b,ratios.a)));
+            vec4 old=displaySpace(center+delta*retain);
+            float confidence=clamp(support,0.0,1.0)*retain;
+            float historyWeight=mix(0.8,0.35,speed)*confidence;
+            // Blend in the original additive space, not logarithmic space.
+            gl_FragColor=mix(now,old,historyWeight);
           }`);
         dynamicDepthCopy=fullScreen({depth:{value:null},clip:{value:new THREE.Vector2()},orthographic:{value:false}},`varying vec2 vUv;
           uniform sampler2D depth;uniform vec2 clip;uniform bool orthographic;

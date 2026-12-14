@@ -27,7 +27,7 @@ test("orthographic camera translation reference maps current pixel to prior UV",
 });
 test("GPU path has reprojection, depth rejection, neighborhood bound and resets",()=>{
  const c=read("engine/renderer/core.js"),m=read("engine/tokie-model-preview.js"),s=read("engine/renderer/scene.js"),h=read("index.html");
- for(const x of ["inverseVP*vec4","previousVP*vec4","motionPixels>12.0","cameraMove>0.03*linearDepth(d)","abs(oldDepth-expected)>0.02*expected+0.5","clamp(texture2D(previous,sampleUV)","dynamicHistory={...next,slot:write","bindChecked(dynamicDepth)","dynamicHistory=null","dynamicDepth?.dispose()"])assert.ok(c.includes(x),x);
+ for(const x of ["inverseVP*vec4","previousVP*vec4","motionPixels>12.0","cameraMove>0.03*linearDepth(d)","abs(oldDepth-expected)>0.02*expected+0.5","past+=texture2D(previous,sampleUV)*w","dynamicHistory={...next,slot:write","bindChecked(dynamicDepth)","dynamicHistory=null","dynamicDepth?.dispose()"])assert.ok(c.includes(x),x);
  for(const x of ["direct&&motion&&temporal===","ready.length===rows.length","renderer.resetDynamicVolumeHistory?.()","frame%4,1,dynamic"])assert.ok(m.includes(x),x);
  assert.ok(s.includes("split?dynamicVolume:null"));assert.ok(h.includes('playing&&!scrub&&!dragging?"dynamic"'));
 });
