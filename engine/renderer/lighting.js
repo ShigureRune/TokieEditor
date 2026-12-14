@@ -311,8 +311,8 @@
   // Match the renderer's actual light budget: selecting a source outside this
   // window would enable a shadow pass without a corresponding native light.
   const nativeLightLimit = 16;
-  function strongestShadow(rows) {
-    let best = null, bestScore = 0;
+  function rankedShadows(rows) {
+    const candidates = [];
     for (const row of rows.slice(0,nativeLightLimit)) {
       const shadow = row.shadow;
       if (!shadow || shadow.id == null || !["point","spot","directional"].includes(shadow.type)) continue;
@@ -320,9 +320,31 @@
       // Model rows carry receiver-local gain; plane rows carry source gain.
       const gain = row.gain ?? row.sourceGain;
       const score = gain * shadow.strength;
-      if (Number.isFinite(score) && score > bestScore) {best = shadow;bestScore = score;}
+      if (Number.isFinite(score) && score > 0) candidates.push({shadow,score});
     }
-    return best;
+    return candidates.sort((a,b)=>b.score-a.score).map(entry=>entry.shadow);
+  }
+  function strongestShadow(rows) {return rankedShadows(rows)[0]??null;}
+  // Three r170 uses a shared castShadow flag for each mesh during a pass.
+  // Combine only lights with identical caster sets; never leak shadows across scopes.
+  // A cube map costs six faces, so cap the pass at eight faces and three lights.
+  function selectShadows(rows, casters = []) {
+    const selected = [], seen = new Set();
+    let faces = 0;
+    for (const spec of rankedShadows(rows)) {
+      if (seen.has(spec.id)) continue;
+      if (selected.length >= 3) break;
+      const cost = spec.type === "point" ? 6 : 1;
+      if (faces + cost > 8) continue;
+      if (selected.length && !casters.every(row => row.shadowCaster === false || row.emitter ||
+        !!row.shadowScope?.includes(spec.id) === !!row.shadowScope?.includes(selected[0].id))) continue;
+      selected.push(spec);seen.add(spec.id);faces += cost;
+    }
+    return selected;
+  }
+  function selectedShadowFor(selected, id) {
+    if (id == null) return null;
+    return Array.isArray(selected) ? selected.find(spec=>spec.id===id)??null : selected?.id===id?selected:null;
   }
   // Adapt the map budget to project dimensions, not transient frame timings.
   // Point lights use a 4x2 cube atlas, so their per-face size stays smaller.
@@ -382,9 +404,9 @@
       } else if (shape[0] === 0) {
         light = new THREE.AmbientLight(color,gain);
       }
-      if (light) { if (selectedShadow && row.shadow?.id === selectedShadow.id) configureShadow(light,selectedShadow,extent); group.add(light); }
+      if (light) { const spec=selectedShadowFor(selectedShadow,row.shadow?.id);if(spec)configureShadow(light,spec,extent);group.add(light); }
     }
   }
 
-  root.TokieRendererLighting = {emitter, attachPlaneExposure, planePBR, updatePlanePBR, addPlanePBRLights, strongestShadow, shadowMapSettings, configureShadow, clearLights};
+  root.TokieRendererLighting = {emitter, attachPlaneExposure, planePBR, updatePlanePBR, addPlanePBRLights, strongestShadow, selectShadows, selectedShadowFor, shadowMapSettings, configureShadow, clearLights};
 })(globalThis);

@@ -916,8 +916,8 @@ function timelineRenderer({host,onChange,onError}){
     const highlightTick=row.kind==="caption3d"&&row.pbr?.highlightStrength>0?Math.floor((row.captionTime||0)*highlightFPS)*30/highlightFPS:-1;
     if(row.kind==="caption3d"&&n.highlightTick!==highlightTick){n.loaded.updateTime(highlightTick<0?row.captionTime||0:highlightTick/30+1e-7,row.pbr);n.highlightTick=highlightTick;}
     const v=timelinePose(row.pose,width,height,row.rig),lights=row.lights||[];
-    const shadow=root.TokieRendererLighting.strongestShadow(row.pbr?(row.pbr.receiveLight?row.exposure||[]:[]):lights);
-    const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadow,width,height]),key=JSON.stringify([v,lights,!!row.hasTimelineLights,!!row.disableStudio,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope,highlightTick,row.shatter,row.shatter?row.shatterTime:0]);
+    const shadows=root.TokieRendererLighting.selectShadows(row.pbr?(row.pbr.receiveLight?row.exposure||[]:[]):lights,rows),shadowIds=shadows.map(s=>s.id);
+    const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadows,width,height]),key=JSON.stringify([v,lights,shadowIds,!!row.hasTimelineLights,!!row.disableStudio,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope,highlightTick,row.shatter,row.shatter?row.shatterTime:0]);
     if(!renderer){
      scene=root.TokieRendererScene.create(n.loaded.T);
      renderer=root.TokieRendererCore.create(n.loaded.T,invalidateSurface);
@@ -983,7 +983,7 @@ function timelineRenderer({host,onChange,onError}){
     if(n.lightKey!==lightKey){
      root.TokieRendererLighting.clearLights(n.extraLights);
      const T=n.loaded.T;
-     if(row.pbr)root.TokieRendererLighting.addPlanePBRLights(T,n.extraLights,row.pbr.receiveLight?row.exposure||[]:[],shadow,Math.max(width,height),captionLighting);
+     if(row.pbr)root.TokieRendererLighting.addPlanePBRLights(T,n.extraLights,row.pbr.receiveLight?row.exposure||[]:[],shadows,Math.max(width,height),captionLighting);
      else for(const entry of lights){
       const color=new T.Color().setRGB(...entry.color);
       // GLB models are fitted to 256 editor units; compensate point/spot intensity for inverse-square falloff.
@@ -991,22 +991,22 @@ function timelineRenderer({host,onChange,onError}){
       const intensity=2.5*(entry.sourceGain??entry.gain)*(positional?256*256:1);
       if(entry.type==="point"&&entry.range>0){
        const light=new T.PointLight(color,intensity,entry.range,entry.decay);
-       light.position.set(...entry.position);if(shadow&&entry.shadow?.id===shadow.id)root.TokieRendererLighting.configureShadow(light,shadow,Math.max(width,height));n.extraLights.add(light);
+       light.position.set(...entry.position);const spec=root.TokieRendererLighting.selectedShadowFor(shadows,entry.shadow?.id);if(spec)root.TokieRendererLighting.configureShadow(light,spec,Math.max(width,height));n.extraLights.add(light);
       }else if(entry.type==="spot"&&entry.range>0){
        const light=new T.SpotLight(color,intensity,entry.range,entry.cone,entry.penumbra,entry.decay);
        light.position.set(...entry.position);light.target.position.set(...entry.position.map((p,i)=>p+entry.aim[i]));
-       if(shadow&&entry.shadow?.id===shadow.id)root.TokieRendererLighting.configureShadow(light,shadow,Math.max(width,height));n.extraLights.add(light,light.target);
+       const spec=root.TokieRendererLighting.selectedShadowFor(shadows,entry.shadow?.id);if(spec)root.TokieRendererLighting.configureShadow(light,spec,Math.max(width,height));n.extraLights.add(light,light.target);
       }else if(entry.type==="directional"){
        const light=new T.DirectionalLight(color,intensity);
        light.position.set(...v.position.map((p,i)=>p+entry.direction[i]*1000));
-       light.target.position.set(...v.position);if(shadow&&entry.shadow?.id===shadow.id)root.TokieRendererLighting.configureShadow(light,shadow,Math.max(width,height));n.extraLights.add(light,light.target);
+       light.target.position.set(...v.position);const spec=root.TokieRendererLighting.selectedShadowFor(shadows,entry.shadow?.id);if(spec)root.TokieRendererLighting.configureShadow(light,spec,Math.max(width,height));n.extraLights.add(light,light.target);
       }else n.extraLights.add(new T.AmbientLight(color,entry.gain));
      }
      n.lightKey=lightKey;
     }
     const shatterOpacity=updateMeshShatter(n,row);n.canvas.style.opacity=String(row.opacity*shatterOpacity);
     if(row.shatter&&n.shatterCache&&!n.shatterCache.effect&&!n.shatterCache.warned){n.shatterCache.warned=true;onError(n.id,Error("このメッシュは立体破砕の試験版では未対応です。元の形状を表示します。"));}
-    ready.push({id:row.id,kind:row.kind,order:row.order,opacity:row.opacity*shatterOpacity,opaque:n.opaque&&!row.pbr&&!row.glint&&!row.shatter&&!row.motionTrail,transmissive:n.transmissive&&!row.glint&&!row.shatter&&!row.motionTrail,glint:row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,shadowId:shadow?.id,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
+    ready.push({id:row.id,kind:row.kind,order:row.order,opacity:row.opacity*shatterOpacity,opaque:n.opaque&&!row.pbr&&!row.glint&&!row.shatter&&!row.motionTrail,transmissive:n.transmissive&&!row.glint&&!row.shatter&&!row.motionTrail,glint:row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,shadowId:shadowIds[0],shadowIds,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
    }catch(e){n.error=true;n.canvas.width=n.canvas.height=1;onError(n.id,e);}
   }
   if(!renderer){pickRows=[];pickPasses=[];return rendered;}
@@ -1031,7 +1031,7 @@ function timelineRenderer({host,onChange,onError}){
   if(!direct)directKey=null;
   for(const pass of passes){
    const first=pass[0],n=first.node,canvas=n.canvas,v=first.v;
-   const signature=JSON.stringify([renderScale,pass.map(r=>[r.id,r.node.serial,r.key]),first.shadowId==null?null:ready.filter(r=>r.shadowCaster&&r.shadowScope.includes(first.shadowId)).map(r=>[r.id,r.node.serial,r.key])]);
+   const signature=JSON.stringify([renderScale,pass.map(r=>[r.id,r.node.serial,r.key]),first.shadowId==null?null:ready.filter(r=>r.shadowCaster&&first.shadowIds.some(id=>r.shadowScope.includes(id))).map(r=>[r.id,r.node.serial,r.key])]);
    try{
     if(direct){
      if(directKey!==signature&&!scene.render(renderer,pass,ready,renderScale))continue;
