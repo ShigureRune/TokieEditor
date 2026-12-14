@@ -121,7 +121,8 @@
       screenSize:{value:new THREE.Vector2(1,1)},clipPlanes:{value:new THREE.Vector2(.5,10000)},
       localToView:{value:new THREE.Matrix4()},
       beamShadowDepth:{value:null},beamShadowStrength:{value:0},beamShadowNear:{value:.001},
-      beamShadowTexel:{value:1/512},localToLightClip:{value:new THREE.Matrix4()},parallelBeam:{value:false}
+      beamShadowTexel:{value:1/512},localToLightClip:{value:new THREE.Matrix4()},parallelBeam:{value:false},
+      beamGlassColor:{value:null},beamGlassDepth:{value:null},useBeamGlass:{value:false}
     };
     const material=new THREE.ShaderMaterial({
       uniforms,
@@ -137,23 +138,32 @@
         uniform sampler2D sceneDepth;
         uniform vec2 screenSize,clipPlanes;
         uniform mat4 localToView,localToLightClip;
-        uniform sampler2D beamShadowDepth;
+        uniform sampler2D beamShadowDepth,beamGlassColor,beamGlassDepth;
+        uniform bool useBeamGlass;
         uniform float beamShadowStrength,beamShadowNear,beamShadowTexel;
-        float beamVisibility(vec3 q){
-          if(beamShadowStrength<=0.0)return 1.0;
+        vec3 beamVisibility(vec3 q){
+          if(beamShadowStrength<=0.0)return vec3(1.0);
           vec4 projected=localToLightClip*vec4(q,1.0);
-          if(projected.w<=0.0)return 1.0;
+          if(projected.w<=0.0)return vec3(1.0);
           vec2 uv=projected.xy/projected.w*0.5+0.5;
           float depth=-q.y;
-          if(depth<=beamShadowNear||depth>=1.0||any(lessThan(uv,vec2(0.0)))||any(greaterThan(uv,vec2(1.0))))return 1.0;
-          float visible=0.0;
+          if(depth<=beamShadowNear||depth>=1.0||any(lessThan(uv,vec2(0.0)))||any(greaterThan(uv,vec2(1.0))))return vec3(1.0);
+          vec3 visible=vec3(0.0);
+          float projectedDepth=projected.z/projected.w*0.5+0.5;
           for(int j=0;j<4;j++){
             vec2 offset=vec2(mod(float(j),2.0),floor(float(j)*0.5))-0.5;
-            float d=texture2D(beamShadowDepth,clamp(uv+offset*beamShadowTexel,vec2(0.0),vec2(1.0))).r;
+            vec2 tap=clamp(uv+offset*beamShadowTexel,vec2(0.0),vec2(1.0));
+            float d=texture2D(beamShadowDepth,tap).r;
             float blocker=parallelBeam?mix(beamShadowNear,1.0,d):beamShadowNear/max(0.000001,1.0-d*(1.0-beamShadowNear));
-            visible+=step(depth-0.0015,blocker);
+            float open=step(depth-0.0015,blocker);
+            vec3 tint=vec3(1.0);
+            if(useBeamGlass&&open>0.0){
+              float glassDepth=texture2D(beamGlassDepth,tap).r;
+              if(glassDepth+0.00002<projectedDepth)tint=texture2D(beamGlassColor,tap).rgb;
+            }
+            visible+=open*tint;
           }
-          return mix(1.0,visible*0.25,beamShadowStrength);
+          return mix(vec3(1.0),visible*0.25,beamShadowStrength);
         }
         float safeComponent(float v){return abs(v)<0.000001?(v<0.0?-0.000001:0.000001):v;}
         void main(){
@@ -184,7 +194,8 @@
           vec3 viewDirection=-normalize(ray*metric);
           float ds=span*length(ray*metric)/24.0;
           float g=clamp(anisotropy,-0.8,0.8);
-          float remaining=1.0,scatter=0.0;
+          float remaining=1.0;
+          vec3 scatter=vec3(0.0);
           for(int i=0;i<24;i++){
             vec3 q=localPosition-ray*(exitOffset+span-(float(i)+0.5)*span/24.0);
             float depth=-q.y;
@@ -203,7 +214,8 @@
             scatter+=remaining*(1.0-attenuation)*edge*axial*phase*lightFalloff*beamVisibility(q);
             remaining*=attenuation;
           }
-          gl_FragColor=vec4(beamColor,clamp(scatter*beamStrength,0.0,1.0));
+          float peak=max(scatter.r,max(scatter.g,scatter.b));
+          gl_FragColor=vec4(beamColor*(scatter/max(peak,0.000001)),clamp(peak*beamStrength,0.0,1.0));
           #include <tonemapping_fragment>
           #include <colorspace_fragment>
         }`,
@@ -238,7 +250,10 @@
         lightCamera.updateProjectionMatrix();lightCamera.updateMatrixWorld(true);
         return lightCamera;
       },
-      bind(texture,camera){
+      bind(texture,camera,glass=null){
+        uniforms.beamGlassColor.value=glass?.color??null;
+        uniforms.beamGlassDepth.value=glass?.depth??null;
+        uniforms.useBeamGlass.value=!!(texture&&camera&&glass?.color&&glass?.depth);
         uniforms.beamShadowDepth.value=texture??null;
         uniforms.beamShadowStrength.value=texture&&camera?shadowStrength:0;
         if(!texture||!camera)return;

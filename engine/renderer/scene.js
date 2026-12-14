@@ -95,12 +95,22 @@
             if(!lightCamera)return;
             const scoped=depthRows.filter(r=>r.shadowCaster&&r.shadowScope?.includes(row.id));
             if(!scoped.length)return;
-            let lightDepth=null;
+            let lightDepth=null,glassMap=null;
+            const slot=shadowSlot++;
             try{
               for(const caster of scoped)objects.add(caster.node.pivot);
-              lightDepth=surface.renderVolumeDepth(scene,lightCamera,512,512,shadowSlot++);
+              lightDepth=surface.renderVolumeDepth(scene,lightCamera,512,512,slot);
+              if(lightDepth&&surface.renderTransmission&&lighting?.transmissionTint){
+                const entries=[];
+                for(const caster of scoped)caster.node.pivot.traverseVisible(node=>{
+                  if(!node.isMesh||node.userData.captionDecoration||Array.isArray(node.material))return;
+                  const tint=lighting.transmissionTint(node.material);
+                  if(tint)entries.push({mesh:node,tint});
+                });
+                if(entries.length)glassMap=surface.renderTransmission(scene,lightCamera,entries,slot);
+              }
             }finally{objects.clear();}
-            beam.bind(lightDepth,lightCamera);
+            beam.bind(lightDepth,lightCamera,glassMap);
           });
         }
         const fog=first.distanceFog;
