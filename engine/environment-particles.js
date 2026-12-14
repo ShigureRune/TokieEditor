@@ -59,6 +59,17 @@ const effectDefs={
 };
 const billboardType="minecraftBillboard",defaultSprite="1x1:ffffffff";
 presets[billboardType]={count:80,size:28,opacity:100,color:"#ffffff",seed:1,spread:300,depth:300,lifetime:2,gravity:80,wind:0,speed:-90,loop:1,sprite:defaultSprite};names[billboardType]="Minecraft 3D ビルボード";
+// Editor grouping only: keep all original particle type IDs and renderers.
+const skyParticleTypes=Object.freeze({localFog:"fog",mist:"mist",rain:"rain",snow:"snow",lightning:"lightning",leaves:"leaves",petals:"petals",fireflies:"fireflies",dust:"dust",blackHole:"blackHole"});
+function skyParticleId(type){return Object.hasOwn(skyParticleTypes,type)?skyParticleTypes[type]:null;}
+function isSkyParticle(type){return Object.values(skyParticleTypes).includes(type);}
+function isSkyExclusiveParticle(type){return isSkyParticle(type)&&type!=="lightning";}
+function skyParticleLabel(type){return type==="localFog"?"局所3D霧":type==="lightning"?"雷（電撃）":names[skyParticleId(type)];}
+function createSkyParticle(type,props={}){
+ const id=skyParticleId(type);
+ if(!id||!props||typeof props!=="object"||Array.isArray(props)||Object.hasOwn(props,"type"))throw Error("Sky粒子の設定が不正です。");
+ return normalize({type:id,...props});
+}
 const isEffect=t=>Object.hasOwn(effectDefs,t);
 const isShatter=t=>typeof t==="string"&&t.startsWith("shatter")&&isEffect(t);
 const isDissolve=t=>typeof t==="string"&&t.startsWith("dissolve")&&isEffect(t);
@@ -625,5 +636,5 @@ function draw(ctx,p,t,w,h,count=p.type===particleChainType?particleChainRenderCo
  }
  ctx.restore();
 }
-return Object.freeze({names:Object.freeze(names),limits:Object.freeze(limits),allLimits:Object.freeze(allLimits),limitsFor,cost,normalize,sample,draw,isEffect,isShatter,isDissolve,particleCategory,shardMesh,shardPose,dissolvePose,burnProgress,burnEdge,burnClip,burnPose,drawBurn,expandAlphaMask,clipParts,normalizeClip,clipEnabled,clipComposite,burnSourceHidden,drawAttachedPass,billboardType,parseSprite,billboardPose,billboardRows,drawBillboards,particleChainType,particleChainStageTypes,defaultParticleChain,normalizeParticleChain,particleChainDuration,particleChainRenderCount,particleChainStageAt});
+return Object.freeze({names:Object.freeze(names),limits:Object.freeze(limits),allLimits:Object.freeze(allLimits),skyParticleTypes,skyParticleId,isSkyParticle,isSkyExclusiveParticle,skyParticleLabel,createSkyParticle,limitsFor,cost,normalize,sample,draw,isEffect,isShatter,isDissolve,particleCategory,shardMesh,shardPose,dissolvePose,burnProgress,burnEdge,burnClip,burnPose,drawBurn,expandAlphaMask,clipParts,normalizeClip,clipEnabled,clipComposite,burnSourceHidden,drawAttachedPass,billboardType,parseSprite,billboardPose,billboardRows,drawBillboards,particleChainType,particleChainStageTypes,defaultParticleChain,normalizeParticleChain,particleChainDuration,particleChainRenderCount,particleChainStageAt});
 })();

@@ -361,7 +361,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-mobile-export.js?rev=0.58.0"></script>
 <script src="engine/tokie-frame-export.js?rev=0.58.0"></script>
 <script src="engine/tokie-materials.js?rev=0.58.0-face-material-depth-fix"></script>
-<script src="engine/environment-particles.js?rev=0.58.0-particle-chain"></script>
+<script src="engine/environment-particles.js?rev=0.58.0-sky-environment"></script>
 <script src="engine/subtitle-effects.js?rev=0.58.0"></script>
 <script src="engine/preset-core.js?rev=0.58.0"></script>
 <script src="engine/pause-analysis.js?rev=0.58.0"></script>
@@ -1247,7 +1247,14 @@ function minecraftPluginChanged(){syncMinecraftPluginUI();refreshInspector(find(
 function particleSettings(c){return EnvironmentParticles.normalize(c.particle||{});}
 function particleName(type){return type===EnvironmentParticles.particleChainType?"連鎖エフェクト（破砕→炎→灰化→消滅）":EnvironmentParticles.names[type]||String(type||"エフェクト");}
 function particleControls(p){
- syncMinecraftPluginUI();if(p.type==="minecraftBillboard"&&!minecraftFeatureEnabled("particle"))return;by("particleType").value=p.type;
+ syncMinecraftPluginUI();if(p.type==="minecraftBillboard"&&!minecraftFeatureEnabled("particle"))return;const selector=by("particleType"),owner=find(),sky=owner?.kind==="particle"&&EnvironmentParticles.isSkyParticle(owner.particle?.type);
+ particleGroup.querySelector("summary").textContent=sky?"Sky環境設定":"エフェクト詳細設定";
+ for(const option of selector.options){
+  const allowed=sky?EnvironmentParticles.isSkyParticle(option.value):!EnvironmentParticles.isSkyExclusiveParticle(option.value);
+  option.hidden=option.disabled=!allowed&&option.value!==p.type;
+ }
+ for(const group of selector.querySelectorAll("optgroup"))group.hidden=[...group.children].every(o=>o.hidden);
+ selector.value=p.type;
  const chained=p.type===EnvironmentParticles.particleChainType;particleOptionsGrid.hidden=chained;particleChainPanel.hidden=!chained;
  if(chained){particleChainDraft=JSON.parse(JSON.stringify(p.stages));refreshParticleChainStages();installInlineMotionButtons();refreshInlineMotion(find());return;}
  const spec=EnvironmentParticles.limitsFor(p.type);for(const k of Object.keys(EnvironmentParticles.allLimits)){const el=by("particle_"+k),enabled=Object.hasOwn(spec,k);el.parentElement.style.display=enabled?"":"none";el.parentElement.hidden=!enabled;el.disabled=!enabled;el.dataset.particleProp=k;if(enabled){const [lo,hi,step]=spec[k];el.min=String(lo);el.max=String(hi);el.step=String(step);el.value=String(p[k]);}}by("particleColor").value=p.color;by("particleFlameRow").style.display=p.type==="dissolveBurn"?"":"none";by("particleFlameColor").value=p.flameColor||"#ff7824";by("particleColor").dataset.particleProp="color";by("particleFlameColor").dataset.particleProp="flameColor";by("particleFlameRow").hidden=p.type!=="dissolveBurn";installInspectorSliders(particleGroup);installInlineMotionButtons();refreshInlineMotion(find());
@@ -1643,8 +1650,8 @@ function refreshInspector(c){
  effectGroup.hidden=["audio","unsupported","light","camera","compression"].includes(c.kind)||c.ymType==="VoiceItem";for(const label of spatialAxisLabels)label.hidden=effectGroup.hidden;spatialGroup.hidden=effectGroup.hidden;by("spatialReset").disabled=effectGroup.hidden;by("spatialApply").disabled=effectGroup.hidden||!!ymDocument;by("spatialInfo").textContent=(workspace3D(c)?"3D有効（YMMP保存非対応）":"2D表示 / Z・X軸・Y軸回転で3Dを有効化")+(worldInspector(c)?"。位置Y+上。詳細JSON・数式・編集コードは移行前の従来座標。":"。既存プロジェクトとの座標互換を維持。");by("motionApply").disabled=false;by("motionClear").disabled=false;motionKeyframes.disabled=!keyframeEditable(c);by("effectEdit").disabled=effectGroup.hidden;
  const particleType=c.kind==="particle"?particleSettings(c).type:null;
  by("effectInfo").textContent=particleType===null?Object.keys(c.workspaceAnimation||{}).length+" アニメーション / "+Object.keys(c.workspaceEffects||{}).length+" エフェクト"+(workspacePreviewOnly(c)?"（YMMP保存非対応）":""):particleType==="none"?"エフェクト未設定":particleName(particleType);
- by("effectEdit").textContent=particleType&&particleType!=="none"?"＋ エフェクトを変更":"＋ エフェクトを追加";by("effectRemove").hidden=!particleType||particleType==="none";
- by("ipType").textContent=(c.ymType||({video:"動画",audio:"音声・BGM",image:"画像",psd:"PSDグループ",particle:"エフェクトアイテム",light:TokieLights.skyType(c.light)?"Skyアイテム":"光源アイテム",camera:"カメラアイテム",compression:"圧縮アイテム",text:"テキスト",unsupported:"未対応"}[c.kind]))+" / ID "+c.id;
+ by("effectEdit").textContent=EnvironmentParticles.isSkyParticle(particleType)?"＋ Sky環境を変更":particleType&&particleType!=="none"?"＋ エフェクトを変更":"＋ エフェクトを追加";by("effectRemove").hidden=!particleType||particleType==="none";
+ by("ipType").textContent=(c.ymType||({video:"動画",audio:"音声・BGM",image:"画像",psd:"PSDグループ",particle:EnvironmentParticles.isSkyParticle(c.particle?.type)?"Skyアイテム":"エフェクトアイテム",light:TokieLights.skyType(c.light)?"Skyアイテム":"光源アイテム",camera:"カメラアイテム",compression:"圧縮アイテム",text:"テキスト",unsupported:"未対応"}[c.kind]))+" / ID "+c.id;
  ipForm.querySelector('[data-prop="layer"]').max=layerCount-1;by("ipText").hidden=c.kind!=="text";by("ipAudio").hidden=!["video","audio"].includes(c.kind);refreshAudioControls(c);by("ipOffsetRow").hidden=!["video","audio"].includes(c.kind);
  const a=assets.get(c.asset);
  ipForm.querySelector('[data-prop="offset"]').max=a?Math.max(0,a.duration-c.length):0;
@@ -2998,7 +3005,24 @@ by("tlEffects").onclick=()=>addEmptyEffectItem();
 by("tlCamera").onclick=()=>{if(ymDocument||focusLocked()||hasProjectCamera()||position>=maxTime-1/fps)return;if(!canPlaceClip(position,5,layer))return;const before=beginNormalHistory();stopClock();const c=add("camera","カメラ",null,position,5,layer);c.cameraItem=projectDefaultCamera();c.props=defaults("camera");cameraItemGroup.open=true;finishNormalHistory(before,"カメラアイテム追加");enter();render();show();note("カメラアイテムを追加しました。下位レイヤーに適用されます。");};
 by("tlCompression").onclick=()=>{if(ymDocument||focusLocked()||position>=maxTime-1/fps||!canPlaceClip(position,5,layer))return;const before=beginNormalHistory();stopClock();const c=add("compression","圧縮",null,position,5,layer);c.compression={rate:1,keys:[]};c.props=defaults("compression");compressionGroup.open=true;finishNormalHistory(before,"圧縮アイテム追加");enter();render();show();};
 by("tlLight").onclick=()=>{if(ymDocument||focusLocked()||position>=maxTime-1/fps)return;if(!canPlaceClip(position,5,layer))return;const before=beginNormalHistory();stopClock();const c=add("light",TokieLights.types.point,null,position,5,layer);c.light=TokieLights.create("point");c.props=defaults("light");lightGroup.open=true;finishNormalHistory(before,"光源アイテム追加");enter();render();show();note("光源アイテムを追加しました。");};
-by("tlSky").onclick=()=>{if(ymDocument||focusLocked()||position>=maxTime-1/fps)return;if(!canPlaceClip(position,5,layer))return;const before=beginNormalHistory();stopClock();const c=add("light",TokieLights.skyTypes.sun,null,position,5,layer);c.light=TokieLights.createSky("sun");c.props=defaults("light");lightGroup.open=true;finishNormalHistory(before,"Skyアイテム追加");enter();render();show();note("Skyアイテムを追加しました。Sky設定から太陽・月・星空・霧を選択できます。");};
+let skyAfterAdd=()=>{};
+const skyDialog=document.createElement("dialog");skyDialog.id="skyDialog";skyDialog.className="codeDialog";skyDialog.setAttribute("aria-labelledby","skyDialogTitle");
+skyDialog.innerHTML='<div class="codeHead"><strong id="skyDialogTitle">Skyアイテムを追加</strong><button type="button" id="skyClose">閉じる</button></div><div class="codeBody"><label>種類 <select id="skyChoice"></select></label><p id="skyStatus" role="status"></p><button type="button" id="skyApply">追加</button></div>';document.body.append(skyDialog);
+for(const [label,types] of [["天体・全体霧",["sun","moon","stars","fog"]],["気象・大気",["localFog","mist","rain","snow","lightning"]],["自然環境",["leaves","petals","fireflies","dust"]],["宇宙演出",["blackHole"]]]){
+ const group=document.createElement("optgroup");group.label=label;
+ for(const type of types)group.append(new Option(type==="fog"?"全体霧":TokieLights.skyTypes[type]||EnvironmentParticles.skyParticleLabel(type),type));
+ by("skyChoice").append(group);
+}
+by("skyClose").onclick=()=>skyDialog.close();
+by("tlSky").onclick=()=>{if(ymDocument||focusLocked()||position>=maxTime-1/fps)return;stopClock();by("skyStatus").textContent="";skyDialog.showModal();};
+by("skyApply").onclick=()=>{
+ if(ymDocument||focusLocked()||position>=maxTime-1/fps)return;
+ const start=frame(position),length=Math.min(5,maxTime-start),target=spawnLayer(start,length,layer);
+ if(target===null){by("skyStatus").textContent="下方向に空いているレイヤーがありません。";return;}
+ const skyType=by("skyChoice").value,raw=JSON.stringify([{addSkies:[{start,length,layer:target,sky:{skyType}}]}]);
+ if(applyCodeText(raw,false)){skyDialog.close();lightGroup.open=true;particleGroup.open=true;enter();show();skyAfterAdd();note("Skyアイテムを追加しました。");}
+ else by("skyStatus").textContent=by("codeStatus").textContent;
+};
 by("tlText").onclick=()=>{if(focusLocked())return;const val=prompt("追加するテキスト","字幕");if(val===null||!val.trim())return;if(!canPlaceClip(position,5,layer))return;const before=beginNormalHistory();stopClock();const c=add("text",val,null,position,5,layer);c.ymType="TextItem";c.ymNew=!!ymDocument;c.props=defaults("text");finishNormalHistory(before,"字幕追加");enter();render();show();};
 by("tlDelete").onclick=remove;
 by("tlRippleDelete").onclick=rippleDelete;
@@ -3595,13 +3619,26 @@ function planCodeEdits(source){
   let cmd=commands[i];if(!cmd||typeof cmd!=="object"||Array.isArray(cmd))throw Error((i+1)+"件目はオブジェクトにしてください。");
   if(Object.hasOwn(cmd,"coordinateSystem")){if(cmd.coordinateSystem==="y-up"&&ymDocument)throw Error("YMMP互換編集では従来座標を使用してください。");cmd=TokieCamera.worldEditCommand(cmd);}
   if(cmd.addSkies!==undefined){
-   if(Object.keys(cmd).length!==1||!Array.isArray(cmd.addSkies)||!cmd.addSkies.length||cmd.addSkies.length>128)throw Error("addSkies は1〜128件の配列です。");
-   cmd={addLights:cmd.addSkies.map(item=>{
+   if(ymDocument||presetEdit)throw Error("addSkies は独自プロジェクト専用です。");
+   if(Object.keys(cmd).length!==1||!Array.isArray(cmd.addSkies)||!cmd.addSkies.length||cmd.addSkies.length>128||additions.length+cmd.addSkies.length>2000)throw Error("addSkies は1〜128件の配列です。");
+   for(const item of cmd.addSkies){
     nativeObject(item,["name","start","length","layer","sky"],"addSkies");
     nativeObject(item.sky,["skyType","props","keys"],"sky");
-    const light=TokieLights.createSky(item.sky.skyType,item.sky.props,item.sky.keys||[]);
-    return {name:item.name===undefined?TokieLights.editorLabel(light):item.name,start:item.start,length:item.length,layer:item.layer,light};
-   })};
+    validateCodeNumber(item.start,"start",0,maxTime);validateCodeNumber(item.length,"length",1/fps,maxTime);validateCodeNumber(item.layer,"layer",0,511,true);
+    const start=frame(item.start),length=Math.max(1/fps,frame(item.length));if(start+length>maxTime+1e-9)throw Error("最大時間超過");
+    let extra,label;
+    if(EnvironmentParticles.skyParticleId(item.sky.skyType)){
+     if(item.sky.keys!==undefined)throw Error("Sky粒子のキーは通常のアイテムアニメーションで指定してください。");
+     const particle=EnvironmentParticles.createSkyParticle(item.sky.skyType,item.sky.props);
+     extra={kind:"particle",particle,props:defaults("particle")};label=EnvironmentParticles.skyParticleLabel(item.sky.skyType);
+    }else{
+     const light=TokieLights.createSky(item.sky.skyType,item.sky.props,item.sky.keys||[]);
+     extra={kind:"light",light,props:defaults("light")};label=TokieLights.editorLabel(light);
+    }
+    const name=item.name===undefined?label:nativeString(item.name,80,"name");
+    if(!name.trim()||/[\\/]/.test(name))throw Error("名前が不正です。");
+    additions.push({...extra,text:name,start,length,layer:item.layer,fadeIn:0,fadeOut:0});maxLayer=Math.max(maxLayer,item.layer);touched++;
+   }continue;
   }
   if(cmd.addLights!==undefined||cmd.addModels!==undefined){
    const isModel=cmd.addModels!==undefined,key=isModel?"addModels":"addLights",rows=cmd[key];
@@ -5067,7 +5104,12 @@ function addEmptyEffectItem(){
  if(applyCodeText(JSON.stringify(emptyEffectCommand(position,target,maxTime,fps)),false)){enter();show();note("エフェクトアイテムを追加しました。映像エフェクトの＋から設定できます。");}else{refreshWorkspaceInspector(find());note(by("codeStatus").textContent);}
 }
 let effectsPreferredMode="new";
-function inspectorLibraryModes(entry,c){return libraryModes(entry,c,!!ymDocument).filter(mode=>mode===effectsPreferredMode);}
+function inspectorLibraryModes(entry,c){
+ const skyOwner=c?.kind==="particle"&&EnvironmentParticles.isSkyParticle(c.particle?.type);
+ if(skyOwner&&effectsPreferredMode==="replace"&&(entry?.kind!=="particle"||!EnvironmentParticles.isSkyParticle(entry.id)))return [];
+ if(!skyOwner&&entry?.kind==="particle"&&EnvironmentParticles.isSkyExclusiveParticle(entry.id))return [];
+ return libraryModes(entry,c,!!ymDocument).filter(mode=>mode===effectsPreferredMode);
+}
 function libraryEntry(){return effectCatalog.find(e=>e.key===by("effectsChoice").value);}
 function refreshEffectsChoice(){
  const select=by("effectsChoice"),previous=select.value,query=by("effectsSearch").value.trim().toLowerCase();
@@ -5097,6 +5139,7 @@ function refreshEffectsTarget(){
 }
 function openEffectsLibrary(fromInspector){
  stopClock();effectsPreferredMode=find()?.kind==="particle"?"replace":"source";
+ by("effectsTitle").textContent=find()?.kind==="particle"&&EnvironmentParticles.isSkyParticle(find().particle?.type)?"Sky環境を変更":"エフェクトを追加";
  by("effectsMode").closest("label").hidden=true;
  by("effectsSearch").value="";by("effectsChoice").replaceChildren();refreshEffectsChoice();
  by("effectsMode").value=effectsPreferredMode;refreshEffectsTarget();by("effectsDialog").showModal();
@@ -5954,6 +5997,7 @@ function setupMobileWorkspace(){
    dock.inert=false;inspector.inert=false;
   }
  }
+ skyAfterAdd=()=>{if(mobileQuery.matches)openPanel("settings");};
  function mode(next){mobileMode=next;document.body.dataset.mobileMode=next;by("mobMulti").setAttribute("aria-pressed",String(next==="multi"));by("mobMove").setAttribute("aria-pressed",String(next==="edit"));by("mobMove").querySelector("span").textContent=next==="edit"?"移動中":"移動・伸縮";by("mobMulti").querySelector("span").textContent=next==="multi"?"選択中":"複数選択";if(mobileQuery.matches)note(next==="edit"?"移動モード：アイテムや端をドラッグ":next==="multi"?"複数選択：アイテムをタップ":"スワイプで移動・ピンチで拡縮・長押しでアイテム移動");}
  by("mobAdd").onclick=()=>{openPanel("");for(const [id,b] of choices)b.disabled=by(id).disabled;addDialog.showModal();};
  by("mobAddClose").onclick=()=>addDialog.close();
