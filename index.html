@@ -2542,6 +2542,17 @@ function drawModels(active,order,exportTimeline=null){
    const emitter={visible:lightHasEmitter(row),color:p.color,size:p.emitterSize,opacity:TokieLightRender.strength(p.intensity)*p.emitterStrength/100,flareStrength:p.flareStrength,flareLength:p.flareLength,haloSize:p.haloSize,haloStrength:p.haloStrength,mirrorBall:row.item.lightType==="mirrorBall",spin:-((row.time*(p.spinSpeed||0))%360)*Math.PI/180,beam:row.item.lightType==="spot"?{range:TokieLightRender.effectiveRange(p),angle:p.angle,opacity:TokieLightRender.strength(p.intensity)*TokieLightRender.fogDensity(fogRows),cameraFacing:spotFacesCamera(p,rig),volume:volumeFog&&volumeBudget-->0?{...volumeFog,strength:TokieLightRender.strength(p.intensity),shadowStrength:TokieLightRender.shadowSpec(row)?.strength??0}:null}:null};
    rows.push({id:row.id,kind:"emitter",pose,rig,emitter,opacity:1,order:1000});
   }
+  // Preserve spot priority; directional lights use only the remaining shared budget.
+  if(volumeFog)for(const row of objectLightRows){
+   if(volumeBudget<=0)break;
+   if(row.item.lightType!=="directional")continue;
+   const p=row.item.props,volume=TokieLightRender.directionalVolume(p,projectWidth,projectHeight);
+   if(!volume)continue;
+   const scoped=TokieCamera.itemFor(clips,row.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):TokieCamera.defaultItem();
+   const pose={x:0,y:0,z:0,rx:0,ry:0,rz:0,scale:1};
+   const emitter={visible:false,color:p.color,size:1,opacity:0,beam:{range:volume.range,angle:1,opacity:0,volume:{...volumeFog,...volume,strength:TokieLightRender.strength(p.intensity),shadowStrength:TokieLightRender.shadowSpec(row)?.strength??0}}};
+   volumeBudget--;rows.push({id:row.id,kind:"emitter",pose,rig,emitter,opacity:1,order:1000});
+  }
  }
  for(const row of rows){if(row.kind==="emitter"||!row.rig.motionShutter)continue;const c=active.find(v=>v.id===row.id);if(!c)continue;const m=sampleMotionTrail(c,row.rig,TokieCamera.worldPoseToLegacy(row.pose));if(!m)continue;row.motionTrail=m.trail;if(!exportTimeline){const f=motionFilter(c.id,"screen",m.trail);if(f)row.glint=[row.glint==="none"?"":row.glint,f].filter(Boolean).join(" ");}}
  for(const row of rows){if(row.kind==="emitter"||!row.rig.dofBlur)continue;const d=TokieCamera.worldItemViewPoint(row.pose,row.rig).distance;row.dofBlur=TokieCamera.depthOfField(d,row.rig);const f=cameraDOFCSS(row.dofBlur);if(f)row.glint=[row.glint==="none"?"":row.glint,f].filter(Boolean).join(" ");}
