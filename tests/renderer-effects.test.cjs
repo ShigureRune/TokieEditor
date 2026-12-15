@@ -1,0 +1,24 @@
+const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
+const fx=require("../engine/renderer/effects.js"),filters=require("../engine/visual-filters.js"),mobile=require("../engine/tokie-mobile-export.js");
+const root=path.join(__dirname,".."),particles=vm.runInNewContext(fs.readFileSync(path.join(root,"engine/environment-particles.js"),"utf8")+"\nEnvironmentParticles");
+test("all registered particle kinds and the chain pass the export type gate",()=>{
+ for(const type of new Set([...Object.keys(particles.names),particles.particleChainType]))assert.equal(mobile.unsupportedReason({kind:"particle",particle:{type}},{},false,true,false),null,type);
+});
+test("particle budget and top-six limit are shared",()=>{
+ const clips=Array.from({length:8},(_,id)=>({kind:"particle",id,particle:{type:"snow"}}));
+ const p=fx.particlePlan(clips,c=>({...c.particle,count:500}),()=>true,{cost:()=>2,particleChainRenderCount:p=>p.count});
+ assert.deepEqual(p.map(v=>v.c.id),[7,6,5,4,3,2]);assert.deepEqual(p.map(v=>v.n),[500,500,200,0,0,0]);
+});
+test("lower burn mask affects lower layers only and full burn hides the row",()=>{
+ const s=[{layer:3,progress:.5,p:{seed:1}}],api={burnEdge:()=>.5};
+ assert.equal(fx.lowerMask(s,3,api),null);assert.equal(fx.lowerMask(s,2,api).length,35);
+ assert.deepEqual(fx.lowerMask([{...s[0],progress:1}],2,api),[]);assert.equal(fx.clip({},[],100,100),false);
+});
+test("Canvas filters preserve shared definitions, units and chain order",()=>{
+ assert.equal(filters.canvas({blur:10,visualChain:[{type:"blur",value:4}]},.5),"blur(5px) blur(2px)");
+ assert.equal(mobile.unsupportedReason({kind:"image",workspaceEffects:{blur:10}},{},false,true,false),null);
+ assert.equal(mobile.unsupportedReason({kind:"image",workspaceEffects:{attached:{}}},{},false,true,false),"エフェクト: attached");
+});
+test("both rendering paths share particle planning and burn mask",()=>{
+ const h=fs.readFileSync(path.join(root,"index.html"),"utf8");assert.equal((h.match(/TokieRenderEffects\.particlePlan\(/g)||[]).length,2);assert.ok(h.includes("function sampleParticles("));assert.ok(h.includes("TokieRenderEffects.lowerMask"));
+});

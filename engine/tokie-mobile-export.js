@@ -2,10 +2,11 @@
    Composites 2D media/text/audio with actual V6 subtitle render surfaces; other unsupported projects are rejected by the caller. */
 const TokieMobileExport=(()=>{
 "use strict";
+const visualFilters=typeof module!=="undefined"&&module.exports?require("./visual-filters.js"):null;
+const renderEffects=typeof module!=="undefined"&&module.exports?require("./renderer/effects.js"):TokieRenderEffects;
 const MAX_SECONDS=120,MAX_EDGE=1280,MAX_FPS=30,MAX_MEDIA=24;
 function unsupportedReason(c,p,solid,spatial,has3D){
- const fogEffect=c.kind==="particle"&&c.particle?.type==="fog";
- if(!fogEffect&&!["image","video","text","audio","compression","light","camera"].includes(c.kind))return "素材種別 "+c.kind;
+ if(!["image","video","text","audio","compression","light","camera","particle"].includes(c.kind))return "素材種別 "+c.kind;
  if(c.portrait)return "立ち絵";
  if(c.kind==="text"&&c.ymType==="VoiceItem")return "YMM音声字幕";
  if(c.material&&!solid&&!["text","image","video"].includes(c.kind))return "材質";
@@ -14,7 +15,9 @@ function unsupportedReason(c,p,solid,spatial,has3D){
  if(c.kind==="text"&&p.text3D&&!solid)return "旧3D字幕";
  const glyph=!solid&&c.kind==="text"&&c.workspaceEffects?.meshShatter?.glyphMode===1;
  if(glyph){const why=glyph2DReason(c,p);if(why)return "2D文字物理: "+why;}
- const allowed=solid?["blink","meshShatter","visualChain"]:c.kind==="text"?["shake","blink","captionStyle","subtitle",...(glyph?["meshShatter"]:[])]:["image","video"].includes(c.kind)?["shake","blink"]:[];
+ const filters=["blur","color","shadow","glow","outline","visualChain"];
+ const allowed=solid?["blink","meshShatter","visualChain"]:c.kind==="text"?["shake","blink","captionStyle","subtitle",...filters,...(glyph?["meshShatter"]:[])]:["image","video","particle"].includes(c.kind)?["shake","blink",...filters]:[];
+ if(!solid&&c.workspaceEffects?.visualChain!=null&&(!Array.isArray(c.workspaceEffects.visualChain)||c.workspaceEffects.visualChain.some(stage=>!filters.includes(stage?.type)||stage.type==="visualChain")))return "エフェクト: visualChain";
  if(solid&&c.workspaceEffects?.visualChain!=null){
   const chain=c.workspaceEffects.visualChain;
   if(!Array.isArray(chain))return "エフェクト: visualChain";
@@ -63,10 +66,26 @@ function paintLit(ctx,w,h,row){
   ctx.drawImage(litCanvas,0,0);
  }finally{ctx.restore();}
 }
+let effectSurface;
 function paint(ctx,w,h,rows){
  ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle="#000";ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);
  for(const row of rows){
   if(row.opacity<=0||row.scale<=0)continue;
+  const cw=ctx.canvas.width,ch=ctx.canvas.height,filter=row.effects?(visualFilters||TokieVisualFilters).canvas(row.effects,cw/w):"none";
+  if(row.mask!=null||filter!=="none"){
+   ctx.save();try{
+    if(!renderEffects.clip(ctx,row.mask,cw,ch))continue;
+    if(filter==="none"){paintOne(ctx,w,h,row);continue;}
+    if(!("filter" in ctx))throw Error("このブラウザーはCanvasフィルターに非対応です。");
+    effectSurface??=(ctx.canvas.ownerDocument||document).createElement("canvas");
+    const layer=scratch(effectSurface,cw,ch);paintOne(layer,w,h,row);
+    ctx.filter=filter;if(ctx.filter==="none")throw Error("Canvasフィルターの適用に失敗しました。");
+    ctx.drawImage(effectSurface,0,0);
+   }finally{ctx.restore();}
+  }else paintOne(ctx,w,h,row);
+ }
+}
+function paintOne(ctx,w,h,row){
   if(row.motionTrail){
    const cw=ctx.canvas.width,ch=ctx.canvas.height,doc=ctx.canvas.ownerDocument||document,trail=row.motionTrail;
    motionSource??=doc.createElement("canvas");motionAccum??=doc.createElement("canvas");
@@ -79,7 +98,6 @@ function paint(ctx,w,h,rows){
     ctx.drawImage(motionAccum,0,0);
    }finally{ctx.restore();}
   }else paintBase(ctx,w,h,row);
- }
 }
 function paintBase(ctx,w,h,row){
   if(row.dofBlur>0){
@@ -244,10 +262,10 @@ function captionTexture(ctx,row){
 }
 function cameraTexture(ctx,w,h,row){
  if(row.source){
-  const sw=row.source.videoWidth||row.source.naturalWidth,sh=row.source.videoHeight||row.source.naturalHeight;
+  const sw=row.source.videoWidth||row.source.naturalWidth||row.source.width,sh=row.source.videoHeight||row.source.naturalHeight||row.source.height;
   if(!sw||!sh)throw Error("素材の描画準備ができていません。");
   const fit=Math.min(w/sw,h/sh);
-  return {source:row.source,sw,sh,width:sw*fit,height:sh*fit,ax:.5,ay:.5};
+  return {source:row.source,sw,sh,width:row.sourceWidth??sw*fit,height:row.sourceHeight??sh*fit,ax:.5,ay:.5};
  }
  return captionTexture(ctx,row);
 
@@ -292,8 +310,8 @@ function paintRow(ctx,w,h,row){
    if(row.camera){paintCameraRow(ctx,w,h,row);return;}
    ctx.scale(ctx.canvas.width/w,ctx.canvas.height/h);ctx.translate(w/2+row.x,h/2+row.y);ctx.rotate((row.rotation%360)*Math.PI/180);ctx.scale(row.scale/100,row.scale/100);ctx.globalAlpha=Math.min(1,row.opacity/100);
    if(row.source){
-    const sw=row.source.videoWidth||row.source.naturalWidth,sh=row.source.videoHeight||row.source.naturalHeight;if(!sw||!sh)throw Error("素材の描画準備ができていません。");
-    const fit=Math.min(w/sw,h/sh);ctx.drawImage(row.source,-sw*fit/2,-sh*fit/2,sw*fit,sh*fit);
+    const sw=row.source.videoWidth||row.source.naturalWidth||row.source.width,sh=row.source.videoHeight||row.source.naturalHeight||row.source.height;if(!sw||!sh)throw Error("素材の描画準備ができていません。");
+    const fit=Math.min(w/sw,h/sh),dw=row.sourceWidth??sw*fit,dh=row.sourceHeight??sh*fit;ctx.drawImage(row.source,-dw/2,-dh/2,dw,dh);
    }else if(row.text!==undefined){
     const tex=captionTexture(ctx,row);ctx.drawImage(tex.source,-tex.width*tex.ax,-tex.height*tex.ay,tex.width,tex.height);
    }

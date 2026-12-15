@@ -53,7 +53,9 @@ function css(effects,width){
  }
  return f.join(" ")||"none";
 }
+// Canvas uses output pixels rather than CSS container query units.
+function canvas(effects,scale){if(!Number.isFinite(scale)||scale<=0)throw Error("invalid filter scale");return css(effects,100).replace(/(-?\d+(?:\.\d+)?)cqw/g,(_,n)=>Number((Number(n)*scale).toFixed(8))+"px");}
 for(const rows of Object.values(fields)){for(const row of rows)Object.freeze(row);Object.freeze(rows);}
-return Object.freeze({fields:Object.freeze(fields),names:Object.freeze(names),defaults,validate,validateChain,css});
+return Object.freeze({fields:Object.freeze(fields),names:Object.freeze(names),defaults,validate,validateChain,css,canvas});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieVisualFilters;
