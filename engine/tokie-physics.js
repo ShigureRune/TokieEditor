@@ -44,7 +44,69 @@ function collider(b){
  if(!Number.isFinite(h)||h<0||h>10000)throw Error("カプセルの軸半長が不正です。");
  return {core:[0,h,0],r:b.radius,min:b.radius};
 }
+
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],minus=(a,b)=>a.map((v,i)=>v-b[i]),addScaled=(a,b,t)=>a.map((v,i)=>v+b[i]*t),clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),norm=a=>Math.hypot(...a);
+const identity=[[1,0,0],[0,1,0],[0,0,1]];
+function rotationAxes(e){
+ const [x,y,z]=e.map(v=>(v%360)*Math.PI/180),a=Math.cos(x),b=Math.sin(x),c=Math.cos(y),d=Math.sin(y),f=Math.cos(z),g=Math.sin(z);
+ return [[f*c,g*c,-d],[f*d*b-g*a,g*d*b+f*a,c*b],[f*d*a+g*b,g*d*a-f*b,c*a]];
+}
+function rotationAt(b,t){
+ const ks=b.rotations;
+ if(ks){const u=clamp(t,0,1)*(ks.length-1),i=Math.min(ks.length-2,Math.floor(u)),f=u-i;b.axes=rotationAxes(ks[i].map((v,k)=>v+(ks[i+1][k]-v)*f));}
+ const a=b.axes;
+ b.extents=[0,1,2].map(k=>b.r+b.core.reduce((s,x,i)=>s+x*Math.abs(a[i][k]),0));b.extentY=b.extents[1];
+}
+function fitBox(dimensions,scale=1){
+ if(!Array.isArray(dimensions)||dimensions.length!==3||!dimensions.every(v=>Number.isFinite(v)&&v>=0)||!Number.isFinite(scale)||scale<=0||!dimensions.some(v=>v>0))throw Error("形状寸法が不正です。");
+ const out=dimensions.map(v=>Math.max(1,v*scale/2));if(out.some(v=>v>10000))throw Error("コライダーのサイズ上限を超えています。");return out;
+}
+function supportRadius(b,n){return b.r+b.core.reduce((s,x,i)=>s+x*Math.abs(dot(b.axes[i],n)),0);}
+function sat(a,b,axes){
+ const d=minus(b.p,a.p);let best=null;
+ for(const axis of axes){const l=norm(axis);if(l<1e-9)continue;const n=axis.map(x=>x/l),v=dot(d,n),depth=supportRadius(a,n)+supportRadius(b,n)-Math.abs(v);if(depth<=0)return null;if(!best||depth<best.depth)best={n:v<0?n.map(x=>-x):n,depth};}
+ return best;
+}
+function isBox(b){return b.r===0;}
+function endpoints(b){return [addScaled(b.p,b.axes[1],-b.core[1]),addScaled(b.p,b.axes[1],b.core[1])];}
+function closestSegments(a,b,c,d){
+ const u=minus(b,a),v=minus(d,c),w=minus(a,c),uu=dot(u,u),vv=dot(v,v),uv=dot(u,v),uw=dot(u,w),vw=dot(v,w);let s=0,t=0;
+ if(uu<1e-16&&vv<1e-16)return [a,c];
+ if(uu<1e-16)t=clamp(vw/vv,0,1);
+ else if(vv<1e-16)s=clamp(-uw/uu,0,1);
+ else {const den=uu*vv-uv*uv;s=den>1e-12*uu*vv?clamp((uv*vw-uw*vv)/den,0,1):0;t=(uv*s+vw)/vv;if(t<0){t=0;s=clamp(-uw/uu,0,1);}else if(t>1){t=1;s=clamp((uv-uw)/uu,0,1);}}
+ return [addScaled(a,u,s),addScaled(c,v,t)];
+}
+// Exact segment/box distance via piecewise quadratic minimization in box coordinates.
+function segmentBox(a,b,box){
+ const local=p=>box.axes.map(n=>dot(minus(p,box.p),n)),s=local(a),d=minus(local(b),s),e=box.core,knots=[0,1];
+ for(let k=0;k<3;k++)if(Math.abs(d[k])>1e-12)for(const sign of [-1,1]){const t=(sign*e[k]-s[k])/d[k];if(t>0&&t<1)knots.push(t);}
+ knots.sort((a,b)=>a-b);let best=null;
+ function consider(t){const p=addScaled(s,d,t),q=p.map((v,k)=>clamp(v,-e[k],e[k])),delta=minus(q,p),dist=dot(delta,delta);if(!best||dist<best.dist)best={delta,dist};}
+ for(let i=1;i<knots.length;i++){const lo=knots[i-1],hi=knots[i],mid=(lo+hi)/2;let aa=0,bb=0;
+  for(let k=0;k<3;k++){const v=s[k]+d[k]*mid;if(Math.abs(v)>e[k]){aa+=d[k]*d[k];bb+=d[k]*(s[k]-Math.sign(v)*e[k]);}}
+  consider(lo);consider(hi);if(aa>0)consider(clamp(-bb/aa,lo,hi));
+ }
+ return {dist:Math.sqrt(best.dist),delta:box.axes.reduce((v,n,i)=>addScaled(v,n,best.delta[i]),[0,0,0])};
+}
+function orientedContact(a,b){
+ const d=minus(b.p,a.p);
+ if(a.extents.some((v,i)=>Math.abs(d[i])>=v+b.extents[i]))return null;
+ if(isBox(a)&&isBox(b))return sat(a,b,[...a.axes,...b.axes,...a.axes.flatMap(x=>b.axes.map(y=>cross(x,y)))]);
+ if(isBox(a)||isBox(b)){
+  const box=isBox(a)?a:b,round=isBox(a)?b:a,flip=box===a;
+  const [s,t]=endpoints(round),hit=segmentBox(s,t,box);if(hit.dist>=round.r)return null;
+  if(hit.dist>1e-9)return {n:hit.delta.map(x=>x/hit.dist*(flip?-1:1)),depth:round.r-hit.dist};
+  return sat(a,b,[...box.axes,...box.axes.map(x=>cross(x,round.axes[1]))]);
+ }
+ const [s,t]=endpoints(a),[u,v]=endpoints(b),[pa,pb]=closestSegments(s,t,u,v),delta=minus(pb,pa),len=norm(delta),r=a.r+b.r;
+ if(len>=r)return null;
+ if(len>1e-9)return {n:delta.map(x=>x/len),depth:r-len};
+ let n=cross(a.axes[1],b.axes[1]);if(norm(n)<1e-9){const axis=a.core[1]>0?a.axes[1]:b.axes[1];n=cross(axis,Math.abs(axis[0])<.9?[1,0,0]:[0,1,0]);}return {n:n.map(v=>v/norm(n)),depth:r};
+}
+
 function shapeContact(a,b){
+ if(a.rotations||b.rotations)return orientedContact(a,b);
  const dx=b.p[0]-a.p[0],dy=b.p[1]-a.p[1],dz=b.p[2]-a.p[2],r=a.r+b.r;
  const ex=a.core[0]+b.core[0],ey=a.core[1]+b.core[1],ez=a.core[2]+b.core[2];
  const ax=Math.abs(dx),ay=Math.abs(dy),az=Math.abs(dz);
@@ -65,9 +127,10 @@ function bakeCollisions({duration,count,gravity=980,floor=540,bounce=.45,frictio
  if(![duration,count,gravity,floor,bounce,friction].every(Number.isFinite)||duration<=0||duration>20||!Number.isInteger(count)||count<2||count>64||gravity<0||gravity>100000||Math.abs(floor)>1e12||bounce<0||bounce>1||friction<0||friction>1||!Array.isArray(bodies)||bodies.length<2||bodies.length>24)throw Error("衝突ベイクの設定が不正です（2〜24体・20秒以内）。");
  const seen=new Set(),rows=bodies.map(b=>{
   if(!b||!Number.isSafeInteger(b.id)||seen.has(b.id)||!Array.isArray(b.origin)||b.origin.length!==3||!Array.isArray(b.velocity)||b.velocity.length!==3||![...b.origin,...b.velocity,b.mass].every(Number.isFinite)||b.origin.some(x=>Math.abs(x)>1e12)||b.velocity.some(x=>Math.abs(x)>100000)||b.mass<0||b.mass>10000||b.mass>0&&b.mass<.01)throw Error("衝突物体の設定が不正です。");
-  seen.add(b.id);const inv=b.mass===0?0:1/b.mass,shape=collider(b),extentY=shape.core[1]+shape.r;
-  if(inv&&b.origin[1]+extentY>floor+1e-7)throw Error("動く物体が床より下にあります。");
-  return {id:b.id,p:[...b.origin],v:inv?[...b.velocity]:[0,0,0],...shape,extentY,inv,samples:[]};
+  seen.add(b.id);const inv=b.mass===0?0:1/b.mass,shape=collider(b);
+  const rotations=b.rotations??null;if(rotations!==null&&(!Array.isArray(rotations)||rotations.length<2||rotations.length>64||rotations.some(e=>!Array.isArray(e)||e.length!==3||e.some(x=>!Number.isFinite(x)||Math.abs(x)>1e12))))throw Error("衝突形状の回転が不正です。");
+  const row={id:b.id,p:[...b.origin],v:inv?[...b.velocity]:[0,0,0],...shape,rotations,axes:identity,inv,samples:[]};rotationAt(row,0);
+  if(inv&&b.origin[1]+row.extentY>floor+1e-7)throw Error("動く物体が床より下にあります。");return row;
  }).sort((a,b)=>a.id-b.id);
  const dynamic=rows.filter(b=>b.inv);if(!dynamic.length)throw Error("動く物体を1体以上指定してください。");
  for(let i=0;i<rows.length;i++)for(let j=i+1;j<rows.length;j++){const a=rows[i],b=rows[j];if((a.inv||b.inv)&&(shapeContact(a,b)?.depth??0)>1e-7)throw Error("初期位置で物体が重なっています。半径または位置を調整してください。");}
@@ -95,6 +158,7 @@ function bakeCollisions({duration,count,gravity=980,floor=540,bounce=.45,frictio
  }
  for(let sample=0;sample<count;sample++){
   if(sample)for(let s=0;s<steps;s++){
+   for(const b of rows)if(b.rotations)rotationAt(b,((sample-1)+(s+1)/steps)/(count-1));
    for(const b of dynamic){b.v[1]+=gravity*dt;for(let k=0;k<3;k++)b.p[k]+=b.v[k]*dt;}
    for(let iter=0;iter<6;iter++){for(const b of dynamic)floorContact(b);for(let i=0;i<rows.length;i++)for(let j=i+1;j<rows.length;j++)contact(rows[i],rows[j]);}
    for(const b of dynamic)floorContact(b);
@@ -103,5 +167,5 @@ function bakeCollisions({duration,count,gravity=980,floor=540,bounce=.45,frictio
  }
  return dynamic.map(b=>({id:b.id,animation:Object.fromEntries(["x","y","z"].map((k,i)=>[k,{easing:"linear",values:b.samples.map(p=>p[i])}]))}));
 }
-const api=Object.freeze({vertical,bake,bakeCollisions});if(typeof module==="object"&&module.exports)module.exports=api;else root.TokiePhysics=api;
+const api=Object.freeze({vertical,bake,bakeCollisions,fitBox});if(typeof module==="object"&&module.exports)module.exports=api;else root.TokiePhysics=api;
 })(globalThis);

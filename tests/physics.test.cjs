@@ -39,3 +39,27 @@ test("invalid proxy dimensions are rejected and old sphere API remains unchanged
  const a=body(1,-30,40),b=body(2,30,-40);assert.deepEqual(scene([a,b]),scene([{...a,shape:"sphere"},{...b,shape:"sphere"}]));
 });
 test("shape controls and parameters are connected",()=>{const h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");for(const s of ["data-collision-shape","halfExtents:[v.hx,v.hy,v.hz]","halfHeight:v.halfHeight","syncShape"])assert.ok(h.includes(s),s);});
+
+const orient=(b,e)=>({...b,rotations:[e,e]});
+test("oriented box differs from an axis-aligned box",()=>{
+ const a=body(1,0,0),long=box(2,0,0,0,[30,2,2],25);
+ assert.equal(scene([a,long]).length,1);assert.throws(()=>scene([a,orient(long,[0,0,90])]));
+});
+test("oriented box-box, capsule-box, and capsule-capsule",()=>{
+ const shapes=[orient(box(1,-50,70),[0,20,35]),orient(cap(1,-50,70),[0,0,90])];
+ for(const a of shapes)for(const b of [orient(box(2,0,0,0),[20,0,25]),orient(cap(2,0,0,0),[20,0,35])]){
+  const r=scene([a,b]);assert.deepEqual(r,scene([b,a]));assert.ok(r[0].animation.x.values.at(-1)<20);
+ }
+});
+test("oriented capsule tip and box corner preserve separation",()=>{
+ const a=orient(cap(1,0,0),[0,0,90]);assert.throws(()=>scene([a,body(2,35,0,0)]));assert.equal(scene([a,body(2,0,0,0,25)]).length,1);
+ const b=orient(box(2,0,0,0),[0,0,45]);assert.equal(scene([body(1,22,0,1,22),b]).length,1);
+});
+test("rotated floor extent and animated orientation",()=>{
+ const a=orient(box(1,0,0,1,[30,5,5]),[0,0,90]),fixed=body(2,500,0,0);
+ let r=scene([a,fixed],{duration:2,gravity:100,floor:60,bounce:0});assert.ok(Math.abs(r[0].animation.y.values.at(-1)-30)<1e-8);
+ r=scene([{...a,rotations:[[0,0,0],[0,0,90]]},fixed],{duration:2,gravity:100,floor:60,bounce:0});const ys=r[0].animation.y.values;
+ assert.ok(ys.every((y,i)=>y+30*Math.sin(i*Math.PI/120)+5*Math.cos(i*Math.PI/120)<=60+1e-7));assert.ok(Math.abs(ys.at(-1)-30)<1);
+});
+test("auto box dimensions and invalid orientation",()=>{assert.deepEqual(P.fitBox([256,128,0],.5),[64,32,1]);assert.throws(()=>P.fitBox([0,0,0]));assert.throws(()=>scene([{...body(1,-30,0),rotations:[[0,0,0]]},body(2,30,0)]));});
+test("fit and existing rotation are wired into inspector",()=>{const h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");for(const s of ["collisionAngles(x,at)","collisionFitBox(x)","TokieModelPreview.loadCaption3D(spec,geometry,material)","形状から箱寸法を取得"])assert.ok(h.includes(s),s);});
