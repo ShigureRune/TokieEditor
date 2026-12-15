@@ -254,7 +254,7 @@ function hasAtmosphere(row){
 function hasCelestialSystem(row){const p=row.item.props;return row.item.lightType==="ambient"&&p.enabled&&p.ambientMode==="system"&&p.systemOpacity>0;}
 function hasSkyVisual(row){
  const {lightType,props:p}=row.item;
- return hasCelestialSystem(row)||hasAtmosphere(row)||!!p.enabled&&p.intensity>0&&((lightType==="ambient"&&p.ambientMode==="stars"&&p.starVisible&&(p.starDensity>0||p.starMapMode==="hdr")&&p.starOpacity>0)||(lightType==="directional"&&["sun","moon"].includes(p.directionalMode)&&p.celestialVisible&&p.celestialOpacity>0));
+ return hasCelestialSystem(row)||hasAtmosphere(row)||!!p.enabled&&p.intensity>0&&((lightType==="ambient"&&p.ambientMode==="stars"&&p.starVisible&&(p.starDensity>0||p.starMapMode==="catalog"||p.starMapMode==="hdr")&&p.starOpacity>0)||(lightType==="directional"&&["sun","moon"].includes(p.directionalMode)&&p.celestialVisible&&p.celestialOpacity>0));
 }
 function skyBasis(rig,viewPoint){
  const pose={...rig,x:0,y:0,z:0};
@@ -636,7 +636,7 @@ function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint){
  // Stars are behind all disks regardless of timeline order; bounded mobile cost.
  for(const row of rows.filter(r=>r.item.lightType==="ambient"&&r.item.props.ambientMode==="stars"&&hasSkyVisual(r)).slice(0,2)){
   const rig=cameraFor(row);
-  if(row.item.props.starMapMode==="hdr"&&typeof TokieStarMap!=="undefined"&&TokieStarMap.paint(canvas,ctx,row,rig,skyBasis(rig,viewPoint),width,height,w,h))painted=true;
+  if(["catalog","hdr"].includes(row.item.props.starMapMode)&&typeof TokieStarMap!=="undefined"&&TokieStarMap.paint(canvas,ctx,row,rig,skyBasis(rig,viewPoint),width,height,w,h))painted=true;
   else if(paintStars(ctx,row,rig,width,height,scale,viewPoint))painted=true;
  }
  if(physical&&typeof TokieCelestial3D!=="undefined"){const rig=aim?cameraFor(physical):baseRig;return TokieCelestial3D.paint(canvas,ctx,aim?{...physical,telescopeGround:true}:physical,rig,skyBasis(rig,viewPoint),width,height,w,h,atmosphereOpacity)||painted;}

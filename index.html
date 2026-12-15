@@ -354,10 +354,10 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-camera.js?rev=telescope-camera-v1"></script>
 <script src="engine/tokie-compression.js?rev=0.58.9"></script>
 <script src="engine/tokie-look-at.js?rev=0.58.9"></script>
-<script src="engine/tokie-lights.js?rev=solar-system-planets"></script>
+<script src="engine/tokie-lights.js?rev=hyg-catalog-v1"></script>
 <script src="engine/tokie-celestial3d.js?rev=telescope-camera-v1"></script>
-<script src="engine/tokie-starmap.js?rev=0.58.9"></script>
-<script src="engine/tokie-light-render.js?rev=telescope-camera-v1"></script>
+<script src="engine/tokie-starmap.js?rev=hyg-catalog-v1"></script>
+<script src="engine/tokie-light-render.js?rev=hyg-catalog-v1"></script>
 <script src="engine/tokie-volume-fog.js?rev=0.58.9"></script>
 <script src="engine/tokie-web-export.js?rev=0.58.9"></script>
 <script src="engine/tokie-mobile-export.js?rev=0.58.9"></script>
@@ -1026,7 +1026,7 @@ function lightControls(item){
   ["基本",["enabled","color","intensity"]],["照射対象",["targetMode","targetIds"]],
   ["位置",["x","y","z"]],["向き",["rotationX","rotationY","rotationZ"]],
   ["太陽・月（外観）",["directionalMode","celestialVisible","celestialSize","celestialOpacity","celestialHalo","moonPhase","moonPhaseRotation"]],
-   ["Skyモード",["ambientMode"]],["時刻制御",["skyTimeStart","skyTimeRate"]],["天空照明",["skyAutoLighting","skyDirectStrength","skyMoonStrength","skyAmbientStrength","skyAutoShadows"]],["暦・観測地点",["skyOrbitMode","skyDate","skyLatitude","skyLongitude","skyUtcOffset","skyAxialTilt","skyPlanetsVisible"]],["実物大3D天体",["systemView","systemPhase","systemDay","systemSunLight","systemOpacity","systemEclipses"]],["大気（外観）",["skyVisible","skyZenith","skyHorizon","skyGround","skyOpacity","skyHaze","skySunGlow","skyTwilight","skyDawnColor","skyDuskColor","skyAntisolarColor"]],["惑星テクスチャ",["skyPlanetTextures","skyVenusRadar"]],["HDR星図",["starMapMode","starMapQuality","starMapExposure"]],["星空（外観）",["starVisible","starDensity","starSize","starTwinkle","starOpacity","starRotation","starColorMode","horizonFade"]],
+   ["Skyモード",["ambientMode"]],["時刻制御",["skyTimeStart","skyTimeRate"]],["天空照明",["skyAutoLighting","skyDirectStrength","skyMoonStrength","skyAmbientStrength","skyAutoShadows"]],["暦・観測地点",["skyOrbitMode","skyDate","skyLatitude","skyLongitude","skyUtcOffset","skyAxialTilt","skyPlanetsVisible"]],["実物大3D天体",["systemView","systemPhase","systemDay","systemSunLight","systemOpacity","systemEclipses"]],["大気（外観）",["skyVisible","skyZenith","skyHorizon","skyGround","skyOpacity","skyHaze","skySunGlow","skyTwilight","skyDawnColor","skyDuskColor","skyAntisolarColor"]],["惑星テクスチャ",["skyPlanetTextures","skyVenusRadar"]],["恒星カタログ",["starMapMode","starMapExposure"]],["星空（外観）",["starVisible","starDensity","starSize","starTwinkle","starOpacity","starRotation","starColorMode","horizonFade"]],
   ["照射範囲",["range","autoRange","falloff","angle","softness","width","height"]],
   ["発光点",["emitterVisible","emitterSize","emitterStrength"]],
   ["レンズフレア",["flareStrength","flareLength","haloSize","haloStrength"]],
@@ -1071,21 +1071,15 @@ function lightControls(item){
   status();grid.append(note,download,source);
  }
  if(sky==="stars"||sky==="time"){
-  const grid=groups.get("HDR星図").grid;
+  const grid=groups.get("恒星カタログ").grid;
   const note=document.createElement("p");note.className="ipHint ipWide";note.setAttribute("role","status");
-  const picker=document.createElement("input");picker.type="file";picker.accept=".exr";picker.className="ipWide";picker.setAttribute("aria-label","HDR星図 EXR");
-  const download=document.createElement("button");download.type="button";download.className="ipWide";download.textContent="NASA公式4K EXRを取得";
-  const source=document.createElement("a");source.href="https://svs.gsfc.nasa.gov/4851/";source.target="_blank";source.rel="noopener noreferrer";source.className="ipWide";source.textContent="NASA SVS / Ernie Wright — Deep Star Maps 2020";
-  const quality=()=>grid.querySelector('[data-light-prop="starMapQuality"]').value;
-  const status=()=>{const s=TokieStarMap.status();note.textContent=s.ready?"読み込み済み: "+s.info.name+" / "+s.info.width+"×"+s.info.width/2+"（"+(s.info.sourceWidth===s.info.width?"原寸":"HDR縮小")+"）。星図はこのタブで共用します。":"HDR星図を選択してEXRを読み込んでください。未読込時はプレビューのみ従来の星空になります。スマホは縮小済み2K推奨。";};
-  const run=async action=>{
-   if(TokieStarMap.status().loading||nativeBusy||webExportCapturing)return;
-   picker.disabled=download.disabled=true;note.textContent="HDR星図を読み込み中…";
-   try{await action();status();show();}catch(e){note.textContent=(e.message||String(e))+" 公式取得が失敗した場合はEXRを端末に保存して選択してください。";}
-   finally{picker.disabled=download.disabled=false;picker.value="";}
-  };
-  picker.onchange=()=>{const file=picker.files?.[0];if(file)run(()=>TokieStarMap.load(file,quality()));};
-  download.onclick=()=>run(()=>TokieStarMap.download(quality()));
+  const picker=document.createElement("input");picker.type="file";picker.accept=".bin";picker.className="ipWide";picker.setAttribute("aria-label","HYG恒星カタログ");
+  const download=document.createElement("button");download.type="button";download.className="ipWide";download.textContent="HYG 約12万恒星を取得（約2MB）";
+  const source=document.createElement("a");source.href="https://github.com/ShigureRune/TokieEditor/tree/star-catalog-assets";source.target="_blank";source.rel="noopener noreferrer";source.className="ipWide";source.textContent="HYG v4.1 / Astronexus — CC BY-SA 4.0";
+  const status=()=>{const s=TokieStarMap.status();note.textContent=s.ready?s.info.count.toLocaleString()+" 星 / "+(s.info.bytes/1000000).toFixed(2)+" MB 読込済み（タブ内共用）":"未読込：取得ボタンで恒星カタログを読み込みます。未読込時はプレビューのみ手続き星空を表示します。";};
+  const run=async action=>{if(TokieStarMap.status().loading||nativeBusy||webExportCapturing)return;picker.disabled=download.disabled=true;note.textContent="恒星データを読み込み中…";try{await action();status();show();}catch(e){note.textContent=e.message||String(e);}finally{picker.disabled=download.disabled=false;picker.value="";}};
+  picker.onchange=()=>{const file=picker.files?.[0];if(file)run(()=>TokieStarMap.load(file));};
+  download.onclick=()=>run(()=>TokieStarMap.download());
   status();grid.append(note,picker,download,source);
  }
  if(sky==="time"){
@@ -1097,7 +1091,7 @@ function lightControls(item){
  }
  for(const [title,{fieldset,grid}] of groups)if(grid.childElementCount){
   // Keep hidden inputs in the draft to preserve old saved visual parameters.
-  if(title==="実物大3D天体"&&sky!=="system"||sky==="system"&&!["基本","Skyモード","実物大3D天体","惑星テクスチャ"].includes(title)||["時刻制御","暦・観測地点","天空照明"].includes(title)&&sky!=="time"||sky==="time"&&!["基本","照射対象","Skyモード","時刻制御","暦・観測地点","天空照明","HDR星図","惑星テクスチャ"].includes(title)||title==="惑星テクスチャ"&&!["time","system"].includes(sky)||title==="HDR星図"&&!["stars","time"].includes(sky)||!legacyModeKeys&&((!sky&&["太陽・月（外観）","Skyモード"].includes(title))||(title==="星空（外観）"&&sky!=="stars")||(title==="大気（外観）"&&sky!=="atmosphere")))fieldset.hidden=true;
+  if(title==="実物大3D天体"&&sky!=="system"||sky==="system"&&!["基本","Skyモード","実物大3D天体","惑星テクスチャ"].includes(title)||["時刻制御","暦・観測地点","天空照明"].includes(title)&&sky!=="time"||sky==="time"&&!["基本","照射対象","Skyモード","時刻制御","暦・観測地点","天空照明","恒星カタログ","惑星テクスチャ"].includes(title)||title==="惑星テクスチャ"&&!["time","system"].includes(sky)||title==="恒星カタログ"&&!["stars","time"].includes(sky)||!legacyModeKeys&&((!sky&&["太陽・月（外観）","Skyモード"].includes(title))||(title==="星空（外観）"&&sky!=="stars")||(title==="大気（外観）"&&sky!=="atmosphere")))fieldset.hidden=true;
   if(["time","system"].includes(sky)&&title==="基本")for(const key of ["color","intensity"]){const input=grid.querySelector('[data-light-prop="'+key+'"]');if(input)input.parentElement.hidden=true;}
   host.append(fieldset);
  }
@@ -2373,7 +2367,7 @@ function sampleLightRows(active){
  const frame=clock&&!physical?(calendar?TokieCelestial3D.calendarFrame(clock.totalSeconds,calendar):TokieCelestial3D.clockFrame(clock.totalSeconds,cp.systemPhase,cp.systemDay)):null;
  if(calendar)clock=TokieLights.clockAtSun(clock,frame.sun);
  if(controller)for(const row of filtered)if(row.skyPreviewOnly&&TokieLights.skyType(row.item)==="stars"){
-  row.item={...row.item,props:{...row.item.props,starMapMode:cp.starMapMode??"procedural",starMapQuality:cp.starMapQuality??"auto",starMapExposure:cp.starMapExposure??8}};
+  row.item={...row.item,props:{...row.item.props,starMapMode:cp.starMapMode??"catalog",starMapExposure:cp.starMapExposure??0}};
  }
  let evaluated=TokieLights.applySkyClock(filtered,clock);
  let clockSurface=null;
@@ -6842,10 +6836,10 @@ function setupRenderExport(){
   const requested=clips.some(c=>c.kind==="light"&&c.start<end&&c.start+c.length>start&&!readLayerSettings(c.layer).hidden&&c.light?.props?.enabled!==false&&["time","system"].includes(TokieLights.skyType(c.light))&&(c.light?.props?.skyPlanetTextures===true||(c.light?.keys||[]).some(k=>k.field==="skyPlanetTextures"&&k.value===true)));
   if(requested&&!TokieCelestial3D.planetTextureStatus().ready)throw Error("惑星観測画像が未読込です。天空の設定から8惑星＋月の画像を取得してください。");
  }
- function requireHDRStarMap(start,end){
+ function requireStarCatalog(start,end){
   if(TokieStarMap.status().ready)return;
-  const requested=clips.some(c=>c.kind==="light"&&c.start<end&&c.start+c.length>start&&!readLayerSettings(c.layer).hidden&&c.light?.props?.enabled!==false&&["stars","time"].includes(TokieLights.skyType(c.light))&&(c.light?.props?.starMapMode==="hdr"||(c.light?.keys||[]).some(k=>k.field==="starMapMode"&&k.value==="hdr")));
-  if(requested)throw Error("HDR星図が未読込です。天空の設定からEXRを読み込んでください。");
+  const requested=clips.some(c=>c.kind==="light"&&c.start<end&&c.start+c.length>start&&!readLayerSettings(c.layer).hidden&&c.light?.props?.enabled!==false&&["stars","time"].includes(TokieLights.skyType(c.light))&&c.light?.props?.starMapMode!=="procedural");
+  if(requested)throw Error("恒星カタログが未読込です。天空の設定からHYG恒星データを取得してください。");
  }
  async function startMobile(){
   if(webController||webUrl||job||uploading)return;
@@ -6855,7 +6849,7 @@ function setupRenderExport(){
   try{
    if(ymDocument||presetEdit||nativeBusy||mediaLoading||presetBusy||document.hidden)throw Error("現在は書き出せません。");
    const o=renderOptions(),start=o.start??0,end=o.end??total(),duration=end-start,format=by("renderFormat").value,audio=by("renderWebAudio").checked;
-   requireHDRStarMap(start,end);requirePlanetTextures(start,end);
+   requireStarCatalog(start,end);requirePlanetTextures(start,end);
    if(!webSupported()||!formatSupported())throw Error("選択した書き出し方式・音声に非対応です。");
    if(duration>TokieMobileExport.MAX_SECONDS||o.fps>(offline?TokieFrameExport.MAX_FPS:TokieMobileExport.MAX_FPS))throw Error(offline?"フレーム確定描画は120秒・60FPSまでです。":"スマホ試験版は120秒・30FPSまでです。");
    const list=mobileClips(start,end),[w,h]=TokieMobileExport.size(projectWidth,projectHeight);
@@ -7026,7 +7020,7 @@ function setupRenderExport(){
   try{
    if(ymDocument||presetEdit||nativeBusy||mediaLoading||presetBusy||document.hidden)throw Error("現在は書き出せません。");
    const o=renderOptions(),start=o.start??0,end=o.end??total(),format=by("renderFormat").value,audio=by("renderWebAudio").checked;
-   requireHDRStarMap(start,end);requirePlanetTextures(start,end);
+   requireStarCatalog(start,end);requirePlanetTextures(start,end);
    if(end-start>TokieWebExport.MAX_SECONDS)throw Error("ブラウザ内書き出しは最大10分です。区間を分割してください。");
    if(!TokieWebExport.chooseMime(format,audio))throw Error("出力形式に非対応です。WebMを選択してください。");
    for(const c of clips.filter(c=>c.start<end&&c.start+c.length>start&&c.asset!=null)){if(!assets.get(c.asset)?.url)throw Error("素材を再リンクしてください: "+c.text);}

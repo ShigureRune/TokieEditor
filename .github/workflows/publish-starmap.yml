@@ -1,39 +1,38 @@
-name: Publish NASA HDR star map
+name: Publish HYG star catalogue
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, codex/hyg-star-catalog]
     paths:
       - '.github/workflows/publish-starmap.yml'
+      - 'scripts/build_star_catalog.py'
 permissions:
   contents: write
 concurrency:
-  group: publish-starmap
+  group: publish-hyg-catalog
   cancel-in-progress: false
 jobs:
-  mirror:
-    if: github.ref == 'refs/heads/main'
+  publish:
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/hyg-star-catalog'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Download original and validate EXR
+      - name: Download pinned HYG v4.1 and convert
         run: |
-          curl --fail --location --retry 3 --connect-timeout 20 --max-time 300 --proto '=https' --output "$RUNNER_TEMP/starmap_2020_4k.exr" 'https://svs.gsfc.nasa.gov/vis/a000000/a004800/a004851/starmap_2020_4k.exr'
-          node -e 'const fs=require("node:fs"),s=require("./engine/tokie-starmap.js"),b=fs.readFileSync(process.argv[1]); if(b.length<1000000||b.length>50000000||s.inspect(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength)).width!==4096) throw Error("Invalid 4K EXR")' "$RUNNER_TEMP/starmap_2020_4k.exr"
-      - name: Publish unchanged EXR on dedicated asset branch
+          curl --fail --location --retry 3 --connect-timeout 20 --max-time 180 --proto '=https' --max-filesize 40000000 -o "$RUNNER_TEMP/hyg.csv" 'https://raw.githubusercontent.com/astronexus/HYG-Database/c7f7f883fe678cc7680169a50ccd7dcc49b060ce/hyg/CURRENT/hygdata_v41.csv'
+          python3 scripts/build_star_catalog.py "$RUNNER_TEMP/hyg.csv" "$RUNNER_TEMP/hyg-v41.bin"
+          node -e 'const fs=require("node:fs"),s=require("./engine/tokie-starmap.js"),b=fs.readFileSync(process.argv[1]); console.log(s.parse(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength)).count)' "$RUNNER_TEMP/hyg-v41.bin"
+      - name: Publish separately licensed catalogue
         run: |
-          if git ls-remote --exit-code --heads origin refs/heads/starmap-assets; then
-            git fetch origin refs/heads/starmap-assets:refs/remotes/origin/starmap-assets
-            git switch -c starmap-assets --track origin/starmap-assets
+          if git ls-remote --exit-code --heads origin refs/heads/star-catalog-assets; then
+            git fetch origin refs/heads/star-catalog-assets:refs/remotes/origin/star-catalog-assets
+            git switch -c star-catalog-assets --track origin/star-catalog-assets
           else
-            git switch --orphan starmap-assets
+            git switch --orphan star-catalog-assets
           fi
-          cp "$RUNNER_TEMP/starmap_2020_4k.exr" starmap_2020_4k.exr
-          printf '%s\n' '# NASA SVS Deep Star Maps 2020' 'Credit: NASA Scientific Visualization Studio / Ernie Wright.' 'Source: https://svs.gsfc.nasa.gov/4851/' 'Unmodified 4K celestial linear half-float EXR. See https://svs.gsfc.nasa.gov/help/ for usage terms. No NASA endorsement implied.' > README.md
-          git add starmap_2020_4k.exr README.md
+          cp "$RUNNER_TEMP/hyg-v41.bin" hyg-v41.bin
+          printf '%s\n' '# HYG v4.1 compact star catalogue' 'Astronexus / David Nash — HYG Database v4.1, CC BY-SA 4.0.' 'https://github.com/astronexus/HYG-Database/tree/c7f7f883fe678cc7680169a50ccd7dcc49b060ce/hyg/CURRENT' 'https://creativecommons.org/licenses/by-sa/4.0/' 'Adapted: Sun excluded, selected RA/Dec/V magnitude/B-V, missing B-V estimated as 0.65, sorted by magnitude, float32 binary.' > README.md
+          git add hyg-v41.bin README.md
           if git diff --cached --quiet; then exit 0; fi
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Mirror original NASA SVS 4K HDR star map'
-          git push origin HEAD:refs/heads/starmap-assets
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Publish HYG v4.1 compact star catalogue'
+          git push origin HEAD:refs/heads/star-catalog-assets
