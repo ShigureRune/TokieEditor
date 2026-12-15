@@ -40,7 +40,7 @@ test("remaining phase 2 effects pass the supported visual type gate",()=>{
  for(const kind of ["image","video","text","particle"])assert.equal(mobile.unsupportedReason({kind,workspaceEffects:{minecraftGlint:{strength:55}}},{},false,true,false),null);
  assert.equal(mobile.unsupportedReason({kind:"text",workspaceEffects:{burn:{},attached:{},minecraftGlint:{}}},{},true,true,false),null);
  assert.equal(mobile.unsupportedReason({kind:"audio",workspaceEffects:{minecraftGlint:{}}},{},false,false,false),"エフェクト: minecraftGlint");
- assert.equal(mobile.unsupportedReason({kind:"model",workspaceEffects:{minecraftGlint:{}}},{},false,true,true),"素材種別 model");
+ assert.equal(mobile.unsupportedReason({kind:"model",workspaceEffects:{minecraftGlint:{}}},{},true,true,true),null);
 });
 test("alpha bounds use visible pixels and reject an empty render surface",()=>{
  const data=new Uint8ClampedArray(4*3*4);const ctx={canvas:{width:4,height:3},getImageData:()=>({data})};

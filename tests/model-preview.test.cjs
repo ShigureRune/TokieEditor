@@ -62,12 +62,12 @@ test("GLB media registration retains original data and supports guarded timeline
  assert.ok(html.includes('if(a?.kind==="model"&&(!initialOrthographic||presetEdit))'));
  assert.ok(html.includes('TokieModelPreview.verifyAsset(matches[0],a.modelMeta)'));
  assert.ok(html.includes('TokieModelPreview.assetMeta(a.modelMeta)'));
- assert.ok(html.includes('if(!webMode()&&clips.some(c=>c.kind==="model"))throw Error('));
+ assert.ok(html.includes('const mobileSolid=c=>c.kind==="model"||mobileCaption3D(c)'));
  assert.ok(html.includes('if(webMode()){await startFrameExport();return;}'));
  const exportUI=html.slice(html.indexOf("function setupRenderExport(){"),html.indexOf("function setupCharacterProfiles"));
  assert.doesNotMatch(exportUI,/startWeb|TokieWebExport\.(open|record)|captureStream/);
  const mobile=require("../engine/tokie-mobile-export.js");
- assert.equal(mobile.unsupportedReason({kind:"model"},{},false,true,true),"素材種別 model");
+ assert.equal(mobile.unsupportedReason({kind:"model"},{},true,true,true),null);
  assert.ok(html.includes("used+file.size>128*1024*1024"));
  assert.ok(html.includes('value="model">3Dモデル'));
 });
@@ -81,7 +81,9 @@ test("model metadata validates identity and exact bounding dimensions",async()=>
  assert.throws(()=>assetMeta({...meta,size:33*1024*1024}));
  assert.throws(()=>assetMeta({...meta,hash:"bad"}));
  await assert.rejects(verifyAsset({size:20},meta),/一致/);
- for(const name of ["render_project.py","render_browser.py","render_jobs.py"])assert.ok(fs.readFileSync(path.join(__dirname,"../scripts",name),"utf8").includes("GLB rendering is not implemented"));
+ assert.ok(fs.readFileSync(path.join(__dirname,"../scripts/render_project.py"),"utf8").includes("GLB rendering is not implemented"));
+ assert.ok(fs.readFileSync(path.join(__dirname,"../scripts/render_jobs.py"),"utf8").includes("GLB requires Chromium browser renderer"));
+ assert.doesNotMatch(fs.readFileSync(path.join(__dirname,"../scripts/render_browser.py"),"utf8"),/GLB rendering is not implemented/);
 });
 
 test("timeline model poses use world axes and fixed pixel-unit orthographic camera",()=>{

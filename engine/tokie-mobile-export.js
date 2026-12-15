@@ -7,10 +7,11 @@ const renderEffects=typeof module!=="undefined"&&module.exports?require("./rende
 const glintAPI=()=>typeof module!=="undefined"&&module.exports?require("./tokie-minecraft-glint.js"):TokieMinecraftGlint;
 const MAX_SECONDS=120,MAX_EDGE=1280,MAX_FPS=30,MAX_MEDIA=24;
 function unsupportedReason(c,p,solid,spatial,has3D){
- if(!["image","video","text","audio","compression","light","camera","particle"].includes(c.kind))return "素材種別 "+c.kind;
- if(c.portrait)return "立ち絵";
+ if(!["image","video","text","audio","compression","light","camera","particle","model","psd"].includes(c.kind))return "素材種別 "+c.kind;
+ if(c.portrait&&!["image","psd"].includes(c.kind))return "立ち絵素材種別";
+ if(c.kind==="model"&&!solid)return "GLB描画面";
  if(c.kind==="text"&&c.ymType==="VoiceItem")return "YMM音声字幕";
- if(c.material&&!solid&&!["text","image","video"].includes(c.kind))return "材質";
+ if(c.material&&!solid&&!["text","image","video","psd"].includes(c.kind))return "材質";
  if(c.material&&!solid&&c.material.reflectionStrength)return "材質の鏡面反射";
  if(has3D&&!solid&&!spatial)return "3D変形";
  if(c.kind==="text"&&p.text3D&&!solid)return "旧3D字幕";
@@ -18,7 +19,7 @@ function unsupportedReason(c,p,solid,spatial,has3D){
  if(glyph){const why=glyph2DReason(c,p);if(why)return "2D文字物理: "+why;}
  const filters=["blur","color","shadow","glow","outline","visualChain"];
  const attached=["burn","attached"];
- const allowed=solid?["blink","meshShatter","minecraftGlint",...filters,...attached]:c.kind==="text"?["shake","blink","captionStyle","subtitle","minecraftGlint",...filters,...attached,...(glyph?["meshShatter"]:[])]:["image","video"].includes(c.kind)?["shake","blink","minecraftGlint",...filters,...attached]:c.kind==="particle"?["shake","blink","minecraftGlint",...filters]:[];
+ const allowed=solid?["blink","meshShatter","minecraftGlint",...filters,...(c.kind==="model"?["shake"]:attached)]:c.kind==="text"?["shake","blink","captionStyle","subtitle","minecraftGlint",...filters,...attached,...(glyph?["meshShatter"]:[])]:["image","video","psd"].includes(c.kind)?["shake","blink","minecraftGlint",...filters,...attached]:c.kind==="particle"?["shake","blink","minecraftGlint",...filters]:[];
  if(!solid&&c.workspaceEffects?.visualChain!=null&&(!Array.isArray(c.workspaceEffects.visualChain)||c.workspaceEffects.visualChain.some(stage=>!filters.includes(stage?.type)||stage.type==="visualChain")))return "エフェクト: visualChain";
  if(solid&&c.workspaceEffects?.visualChain!=null){
   const chain=c.workspaceEffects.visualChain;
