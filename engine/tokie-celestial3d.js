@@ -124,15 +124,25 @@ function hitScalar(cx,cy,cz,dx,dy,dz,r2){
  const half=Math.sqrt(h2),near=along-half,far=along+half;
  return near>0?near:far>0?far:Infinity;
 }
+// Atmospheric path radiance lies in front of the Moon. Keep the old night
+// shading and fade in a pale sunlit contribution over the daylight sky.
+function moonSkyPixel(light,daylight,occulting=false){
+ const lit=Math.sqrt(clamp(light,0,1)),night=.008+.992*lit;
+ const day=occulting?0:clamp(daylight,0,1),alpha=1-day+day*lit;
+ const channels=[180,180,175],pale=[244,246,249];
+ return [...channels.map((v,k)=>Math.round(((1-day)*v*night+day*lit*pale[k])/Math.max(alpha,1e-8))),alpha];
+}
 const cache=new WeakMap();
-function paint(canvas,ctx,row,rig,basis,width,height,w,h){
+function paint(canvas,ctx,row,rig,basis,width,height,w,h,atmosphereOpacity=0){
  const p=row.item.props,seconds=row.systemSeconds??0,frame=row.clockSurface?(row.clockFrameData||(row.clockCalendar?calendarFrame(seconds,row.clockCalendar):clockFrame(seconds,p.systemPhase,p.systemDay))):null;
+ const t=frame?clamp((-frame.sun[1]+.08)/.16,0,1):0;
+ const daylight=frame?t*t*(3-2*t)*clamp(atmosphereOpacity,0,1):0;
  const system=frame?frame.system:(row.systemFrameData||bodies(seconds,p.systemPhase,p.systemDay));
  // Ground sky is orientation-only: scene camera translations are not metre offsets.
  const view=frame?{origin:frame.origin,transform:v=>v}:pose(system,p.systemView,rig);
  const f=height/(2*Math.tan(rig.fov*Math.PI/360))*rig.zoom/100;
  const scale=Math.min(1,800/Math.max(width,height)),sw=Math.max(1,Math.round(width*scale)),sh=Math.max(1,Math.round(height*scale));
- const key=JSON.stringify([sw,sh,width,height,f,basis,frame?0:rig.x,frame?0:rig.y,frame?0:rig.z,p.systemView,p.systemPhase,p.systemDay,p.systemEclipses,seconds,!!frame,row.clockVisibility,row.clockCalendar]);
+ const key=JSON.stringify([sw,sh,width,height,f,basis,frame?0:rig.x,frame?0:rig.y,frame?0:rig.z,p.systemView,p.systemPhase,p.systemDay,p.systemEclipses,seconds,!!frame,row.clockVisibility,row.clockCalendar,daylight]);
  let entry=cache.get(canvas);
  if(!entry||entry.key!==key){
   if(!entry||entry.sw!==sw||entry.sh!==sh){
@@ -175,6 +185,7 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h){
      if(frame&&dy>0)continue;
      const t=hitScalar(bx,by,bz,dx,dy,dz,r2),i=y*sw+x;
      if(t>=depth[i])continue;
+     const occulting=Number.isFinite(depth[i]);
      depth[i]=t;
      const hx=ox+dx*t,hy=oy+dy*t,hz=oz+dz*t;
      const nx0=hx-body.center[0],ny0=hy-body.center[1],nz0=hz-body.center[2],nn=Math.hypot(nx0,ny0,nz0)||1;
@@ -188,6 +199,11 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h){
       if(blocker&&light>0){
        const cx=blocker.center[0]-(hx+nx*bias),cy=blocker.center[1]-(hy+ny*bias),cz=blocker.center[2]-(hz+nz*bias);
        if(hitScalar(cx,cy,cz,ux,uy,uz,blocker.radius**2)<dist)light=0;
+      }
+      if(!earth&&daylight>0){
+       const pixel=moonSkyPixel(light,daylight,occulting);
+       data[j]=pixel[0];data[j+1]=pixel[1];data[j+2]=pixel[2];data[j+3]=Math.round(alpha*pixel[3]);
+       continue;
       }
       const gain=.008+.992*Math.sqrt(clamp(light,0,1));
       data[j]=Math.round((earth?66:180)*gain);data[j+1]=Math.round((earth?140:180)*gain);data[j+2]=Math.round((earth?211:175)*gain);
@@ -206,6 +222,6 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h){
 function incomingRotation(system){
  return rotationForDirection(unit(system[0].center));
 }
-return Object.freeze({AU,MOON_DISTANCE,DAY,YEAR,MONTH,SIDEREAL_DAY,LUNAR_ORBIT,radii,bodies,clockFrame,calendarBodies,calendarFrame,rotationForDirection,illuminatedFraction,hit,surfaceLight,pose,rayFor,paint,incomingRotation});
+return Object.freeze({AU,MOON_DISTANCE,DAY,YEAR,MONTH,SIDEREAL_DAY,LUNAR_ORBIT,radii,bodies,clockFrame,calendarBodies,calendarFrame,rotationForDirection,illuminatedFraction,hit,surfaceLight,pose,rayFor,paint,moonSkyPixel,incomingRotation});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieCelestial3D;

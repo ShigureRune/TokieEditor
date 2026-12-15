@@ -202,8 +202,8 @@ function moonLight(x,y,phase){
  const z=Math.sqrt(Math.max(0,1-x*x-y*y)),angle=2*Math.PI*clamp(phase,0,100)/100;
  return Math.max(0,x*Math.sin(angle)-z*Math.cos(angle));
 }
-function moonTexture(doc,phase){
- const key=Math.round(phase*2)/2;
+function moonTexture(doc,phase,daylight=0){
+ const phaseKey=Math.round(phase*2)/2,day=Math.round(clamp(daylight,0,1)*16)/16,key=phaseKey+":"+day;
  if(moonTextures.has(key))return moonTextures.get(key);
  const c=doc.createElement("canvas");c.width=c.height=160;
  const ctx=c.getContext("2d");if(!ctx)return null;
@@ -212,7 +212,7 @@ function moonTexture(doc,phase){
  for(let iy=0;iy<160;iy++)for(let ix=0;ix<160;ix++){
   const x=(ix+.5)/80-1,y=(iy+.5)/80-1,r=Math.hypot(x,y);
   if(r>1)continue;
-  const z=Math.sqrt(Math.max(0,1-r*r)),light=moonLight(x,y,key);
+  const z=Math.sqrt(Math.max(0,1-r*r)),light=moonLight(x,y,phaseKey);
   let albedo=.88+.045*Math.sin(x*71+y*29)*Math.sin(y*53-x*17)+.05*Math.sin(x*13+y*19);
   for(const [cx,cy,cr,depth] of craters){
    const q=Math.hypot(x-cx,y-cy)/cr;
@@ -221,8 +221,10 @@ function moonTexture(doc,phase){
   }
   const value=clamp(albedo*(.025+.975*Math.pow(light,.45))*(.80+.20*z),0,1);
   const i=(iy*160+ix)*4;
-  img.data[i]=Math.round(235*value);img.data[i+1]=Math.round(242*value);img.data[i+2]=Math.round(255*value);
-  img.data[i+3]=Math.round(255*clamp((1-r)*80,0,1));
+  const lit=Math.pow(light,.45),alpha=1-day+day*lit,dayValue=clamp(albedo*(.80+.20*z),0,1);
+  const blend=((1-day)*value+day*lit*dayValue)/Math.max(alpha,1e-8);
+  img.data[i]=Math.round(235*blend);img.data[i+1]=Math.round(242*blend);img.data[i+2]=Math.round(255*blend);
+  img.data[i+3]=Math.round(255*clamp((1-r)*80,0,1)*alpha);
  }
  ctx.putImageData(img,0,0);
  if(moonTextures.size>=8)moonTextures.delete(moonTextures.keys().next().value);
@@ -607,19 +609,19 @@ function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint){
  const scale=Math.min(1,1280/Math.max(width,height)),w=Math.max(1,Math.round(width*scale)),h=Math.max(1,Math.round(height*scale));
  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
  const ctx=canvas.getContext("2d");if(!ctx)return false;
- ctx.clearRect(0,0,w,h);let painted=false;
+ ctx.clearRect(0,0,w,h);let painted=false,atmosphereOpacity=0;
  // The atmosphere is the farthest background, then stars, then disks.
  const atmosphere=rows.filter(hasAtmosphere).sort((a,b)=>b.layer-a.layer)[0];
  if(atmosphere){
   const sun=atmosphereSun(atmosphere,rows);
-  if(paintAtmosphere(canvas,ctx,atmosphere,cameraFor(atmosphere),width,height,w,h,viewPoint,sun))painted=true;
+  if(paintAtmosphere(canvas,ctx,atmosphere,cameraFor(atmosphere),width,height,w,h,viewPoint,sun)){painted=true;atmosphereOpacity=clamp(atmosphere.item.props.skyOpacity/100,0,1);}
  }
  // Stars are behind all disks regardless of timeline order; bounded mobile cost.
  for(const row of rows.filter(r=>r.item.lightType==="ambient"&&r.item.props.ambientMode==="stars"&&hasSkyVisual(r)).slice(0,2)){
   if(paintStars(ctx,row,cameraFor(row),width,height,scale,viewPoint))painted=true;
  }
  const physical=rows.filter(hasCelestialSystem).sort((a,b)=>b.layer-a.layer||b.id-a.id)[0];
- if(physical&&typeof TokieCelestial3D!=="undefined"){const rig=cameraFor(physical);return TokieCelestial3D.paint(canvas,ctx,physical,rig,skyBasis(rig,viewPoint),width,height,w,h)||painted;}
+ if(physical&&typeof TokieCelestial3D!=="undefined"){const rig=cameraFor(physical);return TokieCelestial3D.paint(canvas,ctx,physical,rig,skyBasis(rig,viewPoint),width,height,w,h,atmosphereOpacity)||painted;}
  // At most four visible disks, independent of the two-light volume budget.
  for(const row of rows.filter(r=>r.item.lightType==="directional"&&r.item.props.directionalMode!=="normal").slice(0,4)){
   const p=row.item.props,q=celestialProjection(p,cameraFor(row),width,height,viewPoint);if(!q)continue;
@@ -633,7 +635,9 @@ function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint){
    ctx.fillStyle=g;ctx.fillRect(x-4*r,y-4*r,8*r,8*r);
   }
   if(moon){
-   const texture=moonTexture(canvas.ownerDocument,p.moonPhase);
+   const sun=atmosphere&&atmosphereSun(atmosphere,rows);
+   const daylight=sun?skySmooth((-sun[1]+.08)/.16)*atmosphereOpacity:0;
+   const texture=moonTexture(canvas.ownerDocument,p.moonPhase,daylight);
    if(texture){ctx.translate(x,y);ctx.rotate(p.moonPhaseRotation*radians);ctx.drawImage(texture,-r,-r,2*r,2*r);}
   }else{
    const g=ctx.createRadialGradient(x,y,0,x,y,r);
