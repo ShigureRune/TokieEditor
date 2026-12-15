@@ -65,7 +65,7 @@ class WebExportBrowserTest(unittest.TestCase):
             browser = pw.chromium.launch(headless=True)
             try:
                 page = browser.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
-                for path in ("engine/tokie-web-export.js","engine/visual-filters.js","engine/renderer/effects.js","engine/tokie-mobile-export.js"):
+                for path in ("engine/tokie-web-export.js","engine/visual-filters.js","engine/renderer/effects.js","engine/tokie-minecraft-glint.js","engine/tokie-mobile-export.js"):
                     page.add_script_tag(path=str(root/path))
                 result=page.evaluate("""async()=>{
                     const canvas=document.createElement('canvas');canvas.width=160;canvas.height=90;document.body.append(canvas);
@@ -101,7 +101,7 @@ class WebExportBrowserTest(unittest.TestCase):
             browser = pw.chromium.launch(headless=True)
             try:
                 page = browser.new_page()
-                for path in ("engine/environment-particles.js","engine/visual-filters.js","engine/renderer/effects.js","engine/tokie-mobile-export.js"):
+                for path in ("engine/environment-particles.js","engine/visual-filters.js","engine/renderer/effects.js","engine/tokie-minecraft-glint.js","engine/tokie-mobile-export.js"):
                     page.add_script_tag(path=str(root/path))
                 result = page.evaluate("""() => {
                     const canvas=document.createElement("canvas"),source=document.createElement("canvas");
@@ -142,7 +142,7 @@ class WebExportBrowserTest(unittest.TestCase):
             browser = pw.chromium.launch(headless=True)
             try:
                 page = browser.new_page()
-                for path in ("engine/environment-particles.js","engine/visual-filters.js","engine/renderer/effects.js","engine/tokie-mobile-export.js"):
+                for path in ("engine/environment-particles.js","engine/visual-filters.js","engine/renderer/effects.js","engine/tokie-minecraft-glint.js","engine/tokie-mobile-export.js"):
                     page.add_script_tag(path=str(root/path))
                 result = page.evaluate("""() => {
                     const canvas=document.createElement("canvas"),source=document.createElement("canvas");
@@ -160,5 +160,45 @@ class WebExportBrowserTest(unittest.TestCase):
                 }""")
                 self.assertEqual(result["normal"], [0,0,0,255])
                 self.assertEqual(result["inverse"], [255,0,0,255])
+            finally:
+                browser.close()
+
+    def test_fixed_solid_post_and_glint_preserve_alpha(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                self.fail("Playwright required")
+            self.skipTest("optional Chromium integration test")
+        root = Path(__file__).resolve().parent.parent
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True)
+            try:
+                page = browser.new_page()
+                for path in ("engine/environment-particles.js","engine/visual-filters.js","engine/renderer/effects.js","engine/tokie-minecraft-glint.js","engine/tokie-mobile-export.js"):
+                    page.add_script_tag(path=str(root/path))
+                result=page.evaluate("""() => {
+                    const source=document.createElement("canvas"),out=document.createElement("canvas");
+                    source.width=160;source.height=90;const s=source.getContext("2d");
+                    s.fillStyle="rgba(0,0,0,.5)";s.fillRect(40,20,80,50);
+                    const rgba=(c,x,y)=>Array.from(c.getContext("2d").getImageData(x,y,1,1).data);
+                    const glint={value:{color:"#ff00ff",strength:100,speed:1,spacing:28,angle:35},time:.2};
+                    TokieMobileExport.paintSolidEffects(out,source,160,90,{glint});
+                    const glinted=rgba(out,80,45),outside=rgba(out,5,5),original=rgba(source,80,45);
+                    const api=EnvironmentParticles,burn={duration:1,seed:3,stagger:72};
+                    const sample=(inverse)=>{
+                        const burnConfig=api.normalizeClip("dissolveBurn",{mode:"all",inverse});
+                        const entries=[{key:"@burn",type:"dissolveBurn",particle:{type:"dissolveBurn",applyBelow:0,seed:3,lifetime:1,stagger:72},clip:burnConfig}];
+                        TokieMobileExport.paintSolidEffects(out,source,160,90,{attached:{api,burn,burnConfig,entries,time:2,wind:{}}});
+                        return rgba(out,80,45);
+                    };
+                    return {glinted,outside,original,normal:sample(false),inverse:sample(true)};
+                }""")
+                self.assertEqual(result["outside"],[0,0,0,0])
+                self.assertEqual(result["original"][:3],[0,0,0])
+                self.assertEqual(result["glinted"][3],result["original"][3])
+                self.assertGreater(result["glinted"][0],0)
+                self.assertEqual(result["normal"],[0,0,0,0])
+                self.assertGreater(result["inverse"][3],0)
             finally:
                 browser.close()

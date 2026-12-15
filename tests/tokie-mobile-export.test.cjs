@@ -66,7 +66,7 @@ test("V6 mesh shatter works through both direct effects and a shatter-only chain
  assert.equal(m.unsupportedReason(clip({meshShatter:{count:64},blink:{}}),p,true,true,false),null);
  assert.equal(m.unsupportedReason(clip({visualChain:[{type:"meshShatter",value:{count:125}}]}),p,true,true,false),null);
  assert.equal(m.unsupportedReason(clip({visualChain:[{type:"meshShatter",value:{}},{type:"glow",value:{}}]}),p,true,true,false),null);
- assert.equal(m.unsupportedReason(clip({attached:{}}),p,true,true,false),"エフェクト: attached");
+ assert.equal(m.unsupportedReason(clip({attached:{}}),p,true,true,false),null);
  assert.equal(m.unsupportedReason({kind:"text",workspaceEffects:{meshShatter:{}}},p,false,true,false),"エフェクト: meshShatter");
 });
 test("mobile export checks renderer errors rather than silently exporting intact shatter meshes",()=>{

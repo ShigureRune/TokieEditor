@@ -36,3 +36,21 @@ test("preview and export reuse attached pass painter and preserve solid filter m
  assert.ok(h.includes("surface.effects=c.workspaceEffects"));
  assert.ok(h.includes("surface.mask=TokieRenderEffects.lowerMask"));
 });
+test("remaining phase 2 effects pass the supported visual type gate",()=>{
+ for(const kind of ["image","video","text","particle"])assert.equal(mobile.unsupportedReason({kind,workspaceEffects:{minecraftGlint:{strength:55}}},{},false,true,false),null);
+ assert.equal(mobile.unsupportedReason({kind:"text",workspaceEffects:{burn:{},attached:{},minecraftGlint:{}}},{},true,true,false),null);
+ assert.equal(mobile.unsupportedReason({kind:"audio",workspaceEffects:{minecraftGlint:{}}},{},false,false,false),"エフェクト: minecraftGlint");
+ assert.equal(mobile.unsupportedReason({kind:"model",workspaceEffects:{minecraftGlint:{}}},{},false,true,true),"素材種別 model");
+});
+test("alpha bounds use visible pixels and reject an empty render surface",()=>{
+ const data=new Uint8ClampedArray(4*3*4);const ctx={canvas:{width:4,height:3},getImageData:()=>({data})};
+ assert.equal(mobile.alphaBounds(ctx),null);data[(1*4+2)*4+3]=255;data[(2*4+3)*4+3]=1;
+ assert.deepEqual(mobile.alphaBounds(ctx),{x:2,y:1,w:2,h:2});
+});
+test("V6 postprocessing preserves cached raw WebGL surface and uses shared callback",()=>{
+ const h=fs.readFileSync(path.join(root,"index.html"),"utf8"),model=fs.readFileSync(path.join(root,"engine/tokie-model-preview.js"),"utf8");
+ assert.equal((h.match(/postprocess:TokieMobileExport\.paintSolidEffects/g)||[]).length,2);
+ assert.ok(model.includes("postprocess(out,raw,width,height,first.postEffects)"));
+ assert.ok(model.includes("out.hidden=false;raw.hidden=true"));
+ assert.ok(h.includes("row.glintEffect=frameGlint(c,at)"));
+});

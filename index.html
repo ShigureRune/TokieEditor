@@ -333,7 +333,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-commands.js?rev=0.59.3"></script>
 <script src="engine/tokie-plugins.js?rev=0.59.3-mc3"></script>
 <script src="engine/minecraft-ui-importer.js?rev=9"></script>
-<script src="engine/tokie-minecraft-glint.js?rev=2"></script>
+<script src="engine/tokie-minecraft-glint.js?rev=3"></script>
 <script src="engine/tokie-spatial.js?rev=0.59.3"></script>
 <script src="engine/tokie-preview-coordinates.js?rev=0.59.3-coordinate-copy"></script>
 <script type="importmap">{"imports":{"three":"./engine/vendor/three-r170/build/three.module.min.js?rev=0.34.8","three/addons/":"./engine/vendor/three-r170/examples/jsm/"}}</script>
@@ -1461,7 +1461,7 @@ function minecraftFeatureEnabled(feature){
  return !!minimum&&TokiePlugins.builtinEnabled(localStorage,TokieCommands,"minecraft-ui-importer",minimum);
 }
 function minecraftParticleAllowed(p){
- if(p?.type!=="minecraftBillboard")return true;
+ if(p?.type!=="minecraftBillboard"||offlinePreview)return true;
  if(!minecraftFeatureEnabled("particle"))return false;
  if((p.spriteFrames||p.motion)&&!minecraftFeatureEnabled("behavior"))return false;
  if((p.motionVersion===5||p.motion&&!["generic","flame","smoke","heart","portal"].includes(p.motion))&&!minecraftFeatureEnabled("expanded"))return false;
@@ -2395,7 +2395,7 @@ function drawAttachedBurn(el,c){
 function applyLowerLayerScopes(active,scopes,visual){
  const byId=new Map(active.map(c=>[c.id,c])),keep=new Set(),burnKeep=new Set();
  function attach(el,c,parent){if(!c)return;keep.add(el);setScopePlane(el,c,scopes,parent);const flame=drawAttachedBurn(el,c);if(flame){burnKeep.add(c.id);keep.add(flame);setScopePlane(flame,c,scopes,overlay);}}
- for(const [id,el] of textNodes)attach(el,byId.get(id),caption);
+ for(const [id,el] of textNodes){if(el.dataset.caption3dState==="v2-mesh"){keep.add(el);setScopePlane(el,null,[],caption);continue;}attach(el,byId.get(id),caption);}
  for(const [id,node] of psdNodes)attach(node.canvas,byId.get(id),overlay);
  for(const [id,node] of portraitNodes)attach(node.canvas,byId.get(id),overlay);
  for(const [id,node] of particleNodes)attach(node.canvas,byId.get(id),overlay);
@@ -2770,7 +2770,15 @@ function show(){
  try{showFrame();}finally{const elapsed=performance.now()-at;m.count++;m.sum+=elapsed;m.max=Math.max(m.max,elapsed);}
 }
 let modelTimeline=null;
-function minecraftGlintAllowed(p){return !p||minecraftFeatureEnabled("glint")&&(!p.texture||minecraftFeatureEnabled("originalGlint"));}
+function minecraftGlintAllowed(p){return !p||offlinePreview||minecraftFeatureEnabled("glint")&&(!p.texture||minecraftFeatureEnabled("originalGlint"));}
+function frameGlint(c,at){
+ const value=c.workspaceEffects?.minecraftGlint;
+ return value&&value.strength!==0&&minecraftGlintAllowed(value)&&TokieMinecraftGlint.supported(c)?{value,time:Math.max(0,at-c.start)+(c.offset||0)}:null;
+}
+function frameAttachment(c,at){
+ const entries=attachedEntries(c),burn=c.workspaceEffects?.burn||null;
+ return entries.length?{entries,wind:skyWindAt(c.layer,at),time:Math.max(0,at-c.start),burn,burnConfig:burn?burnClipConfig(burn):null,api:EnvironmentParticles}:null;
+}
 function minecraftGlintCSS(c){const p=c.workspaceEffects?.minecraftGlint;return p&&minecraftGlintAllowed(p)&&TokieMinecraftGlint.supported(c)?minecraftGlintRenderer.filter(c.id,p,Math.max(0,position-c.start)+(c.offset||0)):"";}
 function useThreePlanes(active){
  return initialOrthographic&&!ymDocument&&!cameraView.enabled&&!active.some(c=>c.kind==="particle"&&c.particle?.type!=="fog"||c.workspaceEffects?.burn||c.workspaceEffects?.attached);
@@ -2808,7 +2816,7 @@ function drawModels(active,order,exportTimeline=null){
   const chainShatter=chainMeshShatter(c),filter=TokieVisualFilters.css(c.workspaceEffects,projectWidth),glint=[minecraftGlintCSS(c),filter==="none"?"":filter].filter(Boolean).join(" ");
   return {id:c.id,file:a.modelPreviewFile.file,pose,rig,glint,opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights,exposure,hasTimelineLights,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),shatter:chainShatter?meshShatterSettings(chainShatter.value):c.workspaceEffects?.meshShatter?meshShatterSettings(c.workspaceEffects.meshShatter):null,shatterTime:Math.max(0,position-c.start),order:order.get(c.id)||1};
  });
- const text3D=active.filter(c=>c.kind==="text"&&c.ymType!=="VoiceItem"&&!readLayerSettings(c.layer).hidden&&materialRenderSettings(c)?.text3D&&Object.keys(c.workspaceEffects||{}).every(k=>["meshShatter","blink","visualChain","blur","color","shadow","glow","outline"].includes(k))&&order.has(c.id)).slice(-4);
+ const text3D=active.filter(c=>c.kind==="text"&&c.ymType!=="VoiceItem"&&!readLayerSettings(c.layer).hidden&&materialRenderSettings(c)?.text3D&&Object.keys(c.workspaceEffects||{}).every(k=>["meshShatter","blink","visualChain","blur","color","shadow","glow","outline","attached","burn","minecraftGlint"].includes(k))&&order.has(c.id)).slice(-4);
  for(const c of text3D){
   const q=props(c),p=materialRenderSettings(c),g=spatialGroupLook(c),text=String(c.text),[ax,ay]=anchor(q.basePoint),size=evaluated(c,"fontSize");
   if(q.wrap||q.underline||q.strike||q.letterSpacing!==0||!text.trim()||text.length>600||/[\r\n\t]/.test(text)||(!caption3DV2Enabled()&&!fontState(q).good)||document.fonts?.status==="loading")continue;
@@ -2818,8 +2826,9 @@ function drawModels(active,order,exportTimeline=null){
   const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:renderSpatialZ(c),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
   const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):projectDefaultCamera(),exposure=p.receiveLight?planeExposure(c):[];
   const fade=Math.min(c.fadeIn?bounded((position-c.start)/c.fadeIn,0,1):1,c.fadeOut?bounded((c.start+c.length-position)/c.fadeOut,0,1):1),extra=workspaceVisual(c.workspaceEffects,Math.max(0,position-c.start));
-  const chainShatter=chainMeshShatter(c);
-  rows.push({id:c.id,kind:"caption3d",caption:spec,captionKey:JSON.stringify(spec),geometry,geometryKey:JSON.stringify(geometry),captionTime:Math.max(0,position-c.start),shatter:chainShatter?meshShatterSettings(chainShatter.value):c.workspaceEffects?.meshShatter?meshShatterSettings(c.workspaceEffects.meshShatter):null,shatterTime:Math.max(0,position-c.start),pose,rig,glint:TokieVisualFilters.css(c.workspaceEffects,projectWidth),opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights:[],exposure,pbr:p,hasTimelineLights:exposure.length>0,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),order:order.get(c.id)});
+  const chainShatter=chainMeshShatter(c),attached=frameAttachment(c,position),glint=frameGlint(c,position),mask=exportTimeline?null:TokieRenderEffects.lowerMask(lowerBurnScopes(active,position,particleRenderSettings),c.layer,EnvironmentParticles);
+  const postEffects=attached||glint||mask!==null?{attached,glint,mask}:null;
+  rows.push({id:c.id,kind:"caption3d",postEffects,caption:spec,captionKey:JSON.stringify(spec),geometry,geometryKey:JSON.stringify(geometry),captionTime:Math.max(0,position-c.start),shatter:chainShatter?meshShatterSettings(chainShatter.value):c.workspaceEffects?.meshShatter?meshShatterSettings(c.workspaceEffects.meshShatter):null,shatterTime:Math.max(0,position-c.start),pose,rig,glint:TokieVisualFilters.css(c.workspaceEffects,projectWidth),opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights:[],exposure,pbr:p,hasTimelineLights:exposure.length>0,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),order:order.get(c.id)});
  }
  // Keep the original CSS path for noneligible media, including lighting,
  // material filters, animation effects and older project cameras.
@@ -2893,13 +2902,13 @@ function drawModels(active,order,exportTimeline=null){
  for(const row of rows){if(row.kind==="emitter"||!row.rig.dofBlur)continue;const d=TokieCamera.worldItemViewPoint(row.pose,row.rig).distance;row.dofBlur=TokieCamera.depthOfField(d,row.rig);const f=cameraDOFCSS(row.dofBlur);if(f)row.glint=[row.glint==="none"?"":row.glint,f].filter(Boolean).join(" ");}
  const distanceFog=TokieLightRender.depthFog(fogRows);
  for(const row of rows)if(row.kind!=="emitter")row.distanceFog=distanceFog;
- if(exportTimeline)return exportTimeline.draw(rows,projectWidth,projectHeight,{motion:false,temporal:"fixed"});
+ if(exportTimeline)return exportTimeline.draw(rows,projectWidth,projectHeight,{motion:false,temporal:"fixed",postprocess:TokieMobileExport.paintSolidEffects});
  refreshCaptionDebug(rows,active);
  // Keep recently hidden captions across empty timeline gaps.
  if(!rows.length)return modelTimeline?.draw([],projectWidth,projectHeight)||new Set();
  if(!modelTimeline)modelTimeline=TokieModelPreview.timelineRenderer({host:overlay,onChange:()=>{if(projectMode&&!playing)show();},onError:(id,e)=>{note("3D描画失敗（"+id+"）: "+e.message);}});
  const motion=!offlinePreview&&(playing||scrub||dragging||performance.now()<captionPreviewSeekUntil);
- return modelTimeline.draw(rows,projectWidth,projectHeight,{motion,temporal:offlinePreview?"fixed":playing&&!scrub&&!dragging?"dynamic":motion?"off":"progressive",timelineTime:position});
+ return modelTimeline.draw(rows,projectWidth,projectHeight,{motion,temporal:offlinePreview?"fixed":playing&&!scrub&&!dragging?"dynamic":motion?"off":"progressive",timelineTime:position,postprocess:TokieMobileExport.paintSolidEffects});
 }
 function showFrame(){
  let scene;
@@ -5381,9 +5390,10 @@ function effectTargetAllowed(c){return !!c&&!["audio","unsupported"].includes(c.
 function libraryModes(entry,c,isYm){
  if(!entry)return [];
  if(entry.id==="fog"&&entry.kind==="particle")return isYm?[]:c?.kind==="particle"?["new","replace"]:["new"];
+ if(c?.kind==="text"&&c.material?.text3D&&!isYm&&entry.id!=="shatter3d"&&entry.id!=="minecraftBillboard"&&entry.id!=="minecraftGlint"&&(entry.kind==="particle"&&entry.id!=="fog"&&entry.id!==EnvironmentParticles.particleChainType||entry.kind==="source"&&entry.id==="burn"))return entry.kind==="particle"?["new","source"]:["source"];
  if(meshEffectTarget(c)&&entry.id!=="minecraftBillboard"&&entry.id!=="minecraftGlint"){if(entry.dimension==="2d")return entry.kind==="particle"&&!isYm?["new"]:[];if(entry.kind==="particle"&&entry.id==="shatter3d")return isYm?[]:["new","source"];if(entry.dimension==="3d")return isYm?[]:["source"];}
  if(entry.dimension==="3d")return [];
- if(entry.id==="minecraftGlint")return !(meshEffectTarget(c)&&c.kind==="text")&&!isYm&&minecraftFeatureEnabled("glint")&&TokieMinecraftGlint.supported(c)?["source"]:[];
+ if(entry.id==="minecraftGlint")return !isYm&&minecraftFeatureEnabled("glint")&&TokieMinecraftGlint.supported(c)?["source"]:[];
  if(entry.kind==="subtitle")return c?.kind==="text"&&c.ymType!=="VoiceItem"?["source"]:[];
  if(entry.kind==="source"){if(["color","shadow","glow","outline"].includes(entry.id))return c&&["image","video","psd","text"].includes(c.kind)&&c.ymType!=="VoiceItem"?["source"]:[];return effectTargetAllowed(c)?["source"]:[];}
  if(isYm)return [];
@@ -6999,6 +7009,7 @@ function setupRenderExport(){
    const p=props(c);
    const solid=mobileCaption3D(c);
    if(c.kind==="particle"&&!minecraftParticleAllowed(c.particle))throw Error("Minecraft粒子のプラグイン機能を有効にしてください。");
+   if(!minecraftGlintAllowed(c.workspaceEffects?.minecraftGlint))throw Error("Minecraft光沢のプラグイン機能を有効にしてください。");
    const why=TokieMobileExport.unsupportedReason(c,p,solid,supportedSpatial(c),workspace3D(c));
    if(why)throw Error("スマホCanvas未対応の素材・効果: "+(c.name||c.text||c.kind)+"（"+why+"）。ローカルChromiumのフレーム確定描画をご利用ください。");
    if(solid&&(p.wrap||p.underline||p.strike||(p.letterSpacing||0)!==0||TokieModelPreview.caption3DVersion()!=="v6"||!String(c.text).trim()||String(c.text).length>600||/[\r\n\t]/.test(c.text)||c.material.transmission))throw Error("スマホV6立体字幕未対応: "+(c.name||c.text)+"（単行600文字以内・折り返し/下線/取消線/文字間隔変更/透過材質なし・V6）");
@@ -7101,6 +7112,7 @@ function setupRenderExport(){
        if(scoped||workspace3D(c)||initialPerspective){const pose={x:g.x,y:g.y,z:renderSpatialZ(c),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100};row.camera={rig,pose,viewPoint:TokieCamera.itemViewPoint,surfacePoint:TokieLightRender.surfacePoint};}
        row.effects=c.workspaceEffects;
       }
+      row.glintEffect=frameGlint(c,at);
       row.mask=TokieRenderEffects.lowerMask(scopes,c.layer,EnvironmentParticles);
       rows.push(row);
      }
@@ -7155,8 +7167,7 @@ function setupRenderExport(){
        row.style.motion={effect,time,duration:c.length,split:SubtitleEffects.split,activeParts:SubtitleEffects.activeParts,sample:SubtitleEffects.sample,confetti:SubtitleEffects.confetti};}
      }
      else{row.source=entries.get(c.id).el;if(c.kind==="video"&&row.source.readyState<2)throw Error("動画フレームの準備が間に合いませんでした。区間を短くしてください。");}
-     const attached=attachedEntries(c);
-     if(attached.length)row.attached={entries:attached,wind:skyWindAt(c.layer,at),time:Math.max(0,at-c.start),burn:c.workspaceEffects?.burn||null,burnConfig:c.workspaceEffects?.burn?burnClipConfig(c.workspaceEffects.burn):null,api:EnvironmentParticles};
+     row.attached=frameAttachment(c,at);row.glintEffect=frameGlint(c,at);
      if(order)row.order=order.get(c.id);
      rows.push(row);
     }
