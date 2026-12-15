@@ -1178,7 +1178,7 @@ function lightControls(item){
  selector.value=item.lightType;const host=by("lightFields");if(host.contains(motionGroup))ipForm.append(motionGroup);host.replaceChildren();
  const fieldGroups=[
   ["基本",["enabled","color","intensity"]],["照射対象",["targetMode","targetIds"]],
-  ["位置",["x","y","z"]],["向き",["rotationX","rotationY","rotationZ"]],["環境風（下位レイヤー）",["skyWindEnabled","skyWindX","skyWindY","skyWindZ"]],
+  ["位置",["x","y","z"]],["向き",["rotationX","rotationY","rotationZ"]],["環境風（下位レイヤー）",["skyWindEnabled","skyWindX","skyWindY","skyWindZ","skyWindVariation","skyWindResponse","skyWindTurbulence","skyWindFrequency"]],
   ["太陽・月（外観）",["directionalMode","celestialVisible","celestialSize","celestialOpacity","celestialHalo","moonPhase","moonPhaseRotation"]],
    ["Skyモード",["ambientMode"]],["時刻制御",["skyTimeStart","skyTimeRate"]],["天空照明",["skyAutoLighting","skyDirectStrength","skyMoonStrength","skyAmbientStrength","skyAutoShadows"]],["暦・観測地点",["skyOrbitMode","skyDate","skyLatitude","skyLongitude","skyUtcOffset","skyAxialTilt","skyPlanetsVisible"]],["実物大3D天体",["systemView","systemPhase","systemDay","systemSunLight","systemOpacity","systemEclipses"]],["大気（外観）",["skyVisible","skyZenith","skyHorizon","skyGround","skyOpacity","skyHaze","skySunGlow","skyTwilight","skyDawnColor","skyDuskColor","skyAntisolarColor"]],["惑星テクスチャ",["skyPlanetTextures","skyVenusRadar"]],["恒星カタログ",["starMapMode","starMapExposure","starSize","starOpacity"]],["星空（外観）",["starVisible","starDensity","starTwinkle","starRotation","starColorMode","horizonFade"]],
   ["照射範囲",["range","autoRange","falloff","angle","softness","width","height"]],
@@ -2393,7 +2393,7 @@ function drawAttachedBurn(el,c){
   const config={...e.clip,defaults:EnvironmentParticles.clipParts(e.type)};
   const p={...EnvironmentParticles.withSkyWind(base,skyWindAt(c.layer))};
   // Convert 1080p effect sizes to the preview-local drawing scale.
-  for(const key of ["size","spread","speed","wind","gravity","depth","turbulence","roam","flameHeight","skyWindX","skyWindY","skyWindZ"])if(typeof p[key]==="number")p[key]*=px/unit;
+  for(const key of ["size","spread","speed","wind","gravity","depth","turbulence","roam","flameHeight","skyWindX","skyWindY","skyWindZ","skyWindTurbulence"])if(typeof p[key]==="number")p[key]*=px/unit;
   if("sourceX" in p){p.sourceX=(r.x+r.w*(base.sourceX/100))/pw*100;p.sourceY=(r.y+r.h*(base.sourceY/100))/ph*100;}
   if("sourceWidth" in p){p.sourceWidth=r.w/unit;p.sourceHeight=r.h/unit;}
   if(e.type==="dissolveBurn"){p.sourceX=(r.x+r.w/2)/pw*100;p.sourceY=(r.y+r.h/2)/ph*100;p.depth=0;if(config.inverse&&config.mode!=="none"){p.sourceWidth=pw/unit;p.sourceHeight=ph/unit;p.sourceX=50;p.sourceY=50;}}
