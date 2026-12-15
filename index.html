@@ -1002,6 +1002,43 @@ by("physicsBakeApply").onclick=()=>{const c=find();if(!physicsBakeEligible(c))re
  by("physicsBakeStatus").textContent="ベイク完了（最大64点・Undo対応）。";
  }catch(e){by("physicsBakeStatus").textContent=e.message;}};
 
+
+const collisionPanel=document.createElement("details");collisionPanel.className="ipGroup";collisionPanel.innerHTML='<summary>物体間の衝突（球近似）</summary><div class="ipGrid"><p class="ipHint ipWide">同じ開始・長さの字幕、GLB、位置付き光源を2〜24体選択。半径はpx、質量0は固定物体。床Yは従来座標（下＋）。最大20秒・64点。</p><button type="button" id="collisionPick" class="ipWide">対象アイテムを読み込む</button>'+[["gravity","重力（px/s²）",980,0,100000,10],["floor","床Y（下＋）",540,-1000000000000,1000000000000,1],["bounce","反発",.45,0,1,.01],["friction","摩擦",.25,0,1,.01]].map(([k,l,v,min,max,step])=>'<label class="ipField">'+l+'<input type="number" data-collision-global="'+k+'" value="'+v+'" min="'+min+'" max="'+max+'" step="'+step+'"></label>').join("")+'<div id="collisionBodies" class="ipWide"></div><button type="button" id="collisionApply" class="ipWide">衝突をまとめてベイク</button><div id="collisionStatus" class="ipHint ipWide" role="status"></div></div>';
+physicsBakeGroup.after(collisionPanel);
+let collisionAnchor=null,collisionSignature="";
+function collisionEligible(c){return !!c&&!layerClipLocked(c)&&!readLayerSettings(c.layer).hidden&&props(c).visible!==false&&!c.groupPath?.length&&c.length>=2/fps&&(c.kind==="text"&&c.ymType!=="VoiceItem"||c.kind==="model"||c.kind==="light"&&["point","spot","area","mirrorBall"].includes(c.light?.lightType));}
+function collisionCandidates(c){return clips.filter(x=>collisionEligible(x)&&Math.abs(x.start-c.start)<1e-7&&Math.abs(x.length-c.length)<1e-7).sort((a,b)=>a.layer-b.layer||a.id-b.id);}
+function collisionKey(c){return JSON.stringify([c.id,c.start,c.length,collisionCandidates(c).map(x=>x.id)]);}
+function refreshCollision(c){
+ const ok=physicsBakeEligible(c)&&collisionEligible(c)&&motionDuration(c,fps)<=20;collisionPanel.hidden=!ok;collisionPanel.style.display=ok?"":"none";
+ if(!ok||collisionSignature!==collisionKey(c)){collisionAnchor=null;collisionSignature="";by("collisionBodies").replaceChildren();by("collisionApply").disabled=true;by("collisionStatus").textContent="対象アイテムを読み込んでください。";}
+}
+function collisionRead(el){const n=Number(el.value);if(!el.value.trim()||!Number.isFinite(n)||n<Number(el.min)||n>Number(el.max))throw Error("衝突設定の範囲を確認してください。");return n;}
+by("collisionPick").onclick=()=>{const c=find();if(!physicsBakeEligible(c)||!collisionEligible(c))return;const list=collisionCandidates(c),host=by("collisionBodies");host.replaceChildren();collisionAnchor=c.id;collisionSignature=collisionKey(c);by("collisionApply").disabled=list.length<2||list.length>24;
+ if(list.length>24){by("collisionStatus").textContent="候補が24体を超えています。対象の開始・長さを分けてください。";return;}
+ for(const x of list){const row=document.createElement("fieldset");row.className="ipGrid";row.dataset.collisionId=String(x.id);const label=document.createElement("label"),check=document.createElement("input");check.type="checkbox";check.checked=true;check.dataset.collisionInclude="1";label.className="ipWide";label.append(check,document.createTextNode(" "+String(x.name||x.text||x.kind)+" / ID "+x.id));row.append(label);
+  for(const [k,l,v,min,max,step] of [["radius","半径（px）",50,1,10000,1],["mass","質量（0＝固定）",1,0,10000,.01],["vx","初速X",0,-100000,100000,1],["vy","初速Y",0,-100000,100000,1],["vz","初速Z",0,-100000,100000,1]]){const field=document.createElement("label"),input=document.createElement("input");field.className="ipField";field.textContent=l;input.type="number";input.value=String(v);input.min=String(min);input.max=String(max);input.step=String(step);input.dataset.collisionField=k;field.append(input);row.append(field);}host.append(row);}
+ collisionPanel.querySelector('[data-collision-global="floor"]').value=String(projectHeight/2);by("collisionStatus").textContent=list.length+"体の候補。チェックを外すと対象外になります。";
+};
+by("collisionApply").onclick=()=>{const c=find();try{
+ if(!physicsBakeEligible(c)||c.id!==collisionAnchor||collisionKey(c)!==collisionSignature||nativeBusy||presetBusy||mediaLoading||pauseBusy||dragging||analysisJob||pythonWorker)throw Error("対象を読み込み直してください。");
+ if(clips.some(x=>x.kind==="compression"&&x.start<c.start+c.length&&x.start+x.length>c.start&&!readLayerSettings(x.layer).hidden))throw Error("圧縮アイテムが重なる区間の衝突は未対応です。");
+ const globals=Object.fromEntries([...collisionPanel.querySelectorAll("[data-collision-global]")].map(el=>[el.dataset.collisionGlobal,collisionRead(el)])),byId=new Map(collisionCandidates(c).map(x=>[x.id,x]));
+ const bodies=[...by("collisionBodies").querySelectorAll("[data-collision-id]")].filter(row=>row.querySelector("[data-collision-include]").checked).map(row=>{
+  const x=byId.get(Number(row.dataset.collisionId));if(!x)throw Error("対象が変更されました。");
+  const v=Object.fromEntries([...row.querySelectorAll("[data-collision-field]")].map(el=>[el.dataset.collisionField,collisionRead(el)]));
+  const sample=x.kind==="light"?sampleSpecialAnimation(x,"light",TokieLights.sample(lightSettings(x),x.offset||0).props,x.start):null;
+  const origin=["x","y","z"].map(k=>sample?sample[k]:evaluated(x,k,x.start));
+  if(v.mass===0&&["x","y","z"].some(k=>x.workspaceAnimation?.[sample?"light."+k:k]||x.ymAnim?.[k])||v.mass===0&&sample&&x.light.keys?.length)throw Error("固定物体には既存の位置アニメーションを使用できません。");
+  return {id:x.id,origin,velocity:[v.vx,v.vy,v.vz],mass:v.mass,radius:v.radius};
+ });
+ const baked=TokiePhysics.bakeCollisions({...globals,bodies,duration:motionDuration(c,fps),count:Math.min(64,Math.max(2,Math.round(c.length*fps)))});
+ const commands=baked.map(({id,animation})=>{const x=byId.get(id);if(x.kind==="light")animation=Object.fromEntries(Object.entries(animation).map(([k,v])=>["light."+k,v]));validateWorkspaceAnimation(animation);validateSpecialAnimationOwner(x,animation);return {match:{id},set:{animation}};});
+ if(!confirm(commands.length+"体の位置アニメーションをまとめて置き換えます（Undo対応）。続けますか？"))return;
+ if(!applyCodeText(JSON.stringify(commands),false))throw Error(by("codeStatus").textContent);
+ by("collisionStatus").textContent=commands.length+"体の衝突ベイク完了。";
+ }catch(e){by("collisionStatus").textContent=e.message;}};
+
 const psdGroup=document.createElement("details");psdGroup.className="ipGroup";psdGroup.open=true;psdGroup.hidden=true;psdGroup.innerHTML="<summary>PSD / レイヤーグループ</summary><div class=\"ipGrid\"><div class=\"ipHint ipWide\" id=\"psdInfo\"></div><label class=\"ipField ipWide\">内部レイヤー<select id=\"psdLayer\"></select></label><label class=\"ipField ipWide\">表示<select id=\"psd_visible\"><option value=\"original\">PSD初期状態</option><option value=\"true\">表示</option><option value=\"false\">非表示</option></select></label><label class=\"ipField \">不透明度 %<input id=\"psd_opacity\" type=\"number\" min=\"0\" max=\"100\" step=\"1\"></label><label class=\"ipField \">X移動 px<input id=\"psd_x\" type=\"number\" min=\"-2000\" max=\"2000\" step=\"1\"></label><label class=\"ipField \">Y移動 px<input id=\"psd_y\" type=\"number\" min=\"-2000\" max=\"2000\" step=\"1\"></label><label class=\"ipField \">揺れ幅 px<input id=\"psd_shake\" type=\"number\" min=\"0\" max=\"150\" step=\"1\"></label><label class=\"ipField \">揺れ Hz<input id=\"psd_hz\" type=\"number\" min=\"0.1\" max=\"12\" step=\"0.1\"></label><label class=\"ipField \">ゆらゆら回転 °<input id=\"psd_sway\" type=\"number\" min=\"0\" max=\"45\" step=\"0.5\"></label><label class=\"ipField \">回転 Hz<input id=\"psd_swayHz\" type=\"number\" min=\"0.1\" max=\"5\" step=\"0.1\"></label><label class=\"ipField ipWide\">瞬き<select id=\"psd_blink\"><option value=\"off\">なし</option><option value=\"hide\">開き目：瞬き中に非表示</option><option value=\"show\">閉じ目：瞬き中のみ表示</option></select></label><label class=\"ipField \">周期 秒<input id=\"psd_period\" type=\"number\" min=\"0.3\" max=\"60\" step=\"0.1\"></label><label class=\"ipField \">閉じる時間 秒<input id=\"psd_closed\" type=\"number\" min=\"0.03\" max=\"2\" step=\"0.01\"></label><label class=\"ipField \">位相 秒<input id=\"psd_phase\" type=\"number\" min=\"-60\" max=\"60\" step=\"0.1\"></label><button id=\"psdApply\" type=\"button\" class=\"ipWide\">このレイヤーに適用</button><button id=\"psdReset\" type=\"button\" class=\"ipWide\">このレイヤーを初期化</button><div class=\"ipHint ipWide\" id=\"psdStatus\"></div></div>";spatialGroup.after(psdGroup);
 const particleGroup=document.createElement("details");particleGroup.className="ipGroup";particleGroup.open=true;particleGroup.hidden=true;
 const particleLabels={fogDensity:"霧の濃度",fogVolume:"3Dモード（0=旧2D / 1=3D）",fogX:"霧の中心 X",fogY:"霧の中心 Y（上が正）",fogZ:"霧の中心 Z",fogWidth:"霧の幅 X",fogHeight:"霧の高さ Y",fogDepth:"霧の奥行き Z",fogNoise:"密度のムラ %",fogNoiseScale:"ムラの大きさ px",fogEdge:"境界フェード %",fogSeed:"乱数シード",fogWindX:"霧の流れ X px/s",fogWindY:"霧の流れ Y px/s",fogWindZ:"霧の流れ Z px/s",fogQuality:"描画品質（1=軽量 / 2=標準 / 3=高）",count:"粒子数",speed:"落下速度 px/s（負で上昇）",wind:"風 px/s",size:"サイズ px",opacity:"粒子の不透明度 %",turbulence:"揺らぎ px",seed:"乱数シード",density:"霧の濃さ %",softness:"柔らかさ %",spread:"拡散幅 px",sourceX:"発生源 X %",sourceY:"発生源 Y %",lifetime:"寿命 秒",spin:"回転速度 °/s",flutter:"ひらひら %",glow:"発光 %",blinkHz:"点滅 Hz",roam:"移動範囲 px",loop:"ループ（0=単発 / 1=連続）",gravity:"重力 px/s²（負で上昇）",depth:"Z方向の飛散 px",crackTime:"ヒビ先行時間 %",shape:"破片形状（0=不規則 / 1=直角）",sourceWidth:"粒子化範囲の幅 px",sourceHeight:"粒子化範囲の高さ px",direction:"進行方向（0=上から / 1=下から / 2=左から / 3=右から / 4=ランダム）",stagger:"発生時間差 %",flameHeight:"炎の高さ px",flameIntensity:"炎の強さ %",emberAmount:"火の粉の割合 %",applyBelow:"適用範囲（1=下位全体 / 0=演出のみ）"};
@@ -1739,7 +1776,7 @@ by("fontRemove").onclick=()=>{const key=fontKey(by("fontTarget").value,by("fontV
 function worldInspector(c){return initialOrthographic&&!ymDocument&&supportedSpatial(c);}
 function refreshInspector(c){
  cameraItemPreview=null;lightPreview=null;materialSpacingPreview=null;clearInspectorSliderPreview();
- const hide=!c||groupSelection.size>1||layerClipLocked(c)||!minecraftParticleAllowed(c.particle);refreshPhysicsBake(c);ipForm.hidden=hide;by("ipEmpty").hidden=!hide;by("ipReset").disabled=hide;
+ const hide=!c||groupSelection.size>1||layerClipLocked(c)||!minecraftParticleAllowed(c.particle);refreshPhysicsBake(c);refreshCollision(c);ipForm.hidden=hide;by("ipEmpty").hidden=!hide;by("ipReset").disabled=hide;
  if(hide){closeInlineMotion();refreshWorkspaceInspector(c);return;}
  const p=props(c);modelInspectorHint.hidden=c.kind!=="model";psdRefresh(c);particleRefresh(c);lightRefresh(c);cameraItemRefresh(c);refreshCompression(c);materialRefresh(c);refreshAttachedBurnControls(c);refreshMeshShatter(c);refreshSubtitleControls(c);refreshCaptionStyle(c);refreshVisualFilters(c);refreshMinecraftGlint(c);
  if(c.kind==="text"){
