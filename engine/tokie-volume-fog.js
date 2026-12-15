@@ -1,5 +1,5 @@
 /* World-space heterogeneous fog. CPU ray integration for a bounded preview.
-   Deliberately independent of the direct-light and particle engines.
+   Sky light is supplied once per volume; scattering uses a bounded angular phase.
    Overlay compositing does not yet consume scene depth or light shadow maps. */
 (function(root){
 "use strict";
@@ -24,7 +24,7 @@ function prepare(row,rig){
  const rotate=(a,b,c)=>{const b1=b*cx-c*sx,c1=b*sx+c*cx,a2=a*cy+c1*sy,c2=-a*sy+c1*cy;return [a2*cz-b1*sz,a2*sz+b1*cz,c2];};
  return {p,center,half,min:center.map((v,i)=>v-half[i]),max:center.map((v,i)=>v+half[i]),wind:[p.fogWindX*t,p.fogWindY*t,p.fogWindZ*t],seed:p.fogSeed>>>0,
   strength:row.item.props.intensity/450/2000, color:[1,3,5].map(i=>parseInt(row.item.props.color.slice(i,i+2),16)),
-  origin,rotate,forward:rotate(0,0,-1),rig,steps:qualities[p.fogQuality]?.[1]||24};
+  illumination:row.skyIllumination||null,origin,rotate,forward:rotate(0,0,-1),rig,steps:qualities[p.fogQuality]?.[1]||24};
 }
 function ray(v,u,w,projectWidth,projectHeight){
  const r=v.rig,zoom=r.zoom/100;
@@ -68,14 +68,28 @@ function integrate(v,r,steps=v.steps){
  }
  return -Math.expm1(-optical);
 }
+// Relative Henyey-Greenstein phase (isotropic = 1); cap the forward lobe
+// for the low-resolution preview. Work per ray, never per density sample.
+function scatterColor(v,direction){
+ const light=v.illumination;if(!light)return v.color;
+ const energy=light.ambient.slice(),g=.65;
+ for(const l of light.direct){
+  const cos=clamp(direction[0]*l.direction[0]+direction[1]*l.direction[1]+direction[2]*l.direction[2],-1,1);
+  const phase=Math.min(4,(1-g*g)/Math.pow(1+g*g-2*g*cos,1.5));
+  for(let k=0;k<3;k++)energy[k]+=l.color[k]*phase*.5;
+ }
+ return v.color.map((c,k)=>clamp(c*Math.pow(Math.max(0,energy[k]),1/2.2),0,255));
+}
 // Premultiplied source-over, in the timeline's existing order. No shared depth yet.
 function raster(volumes,width,height,projectWidth,projectHeight){
  const out=new Uint8ClampedArray(width*height*4);
  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
   let alpha=0,r=0,g=0,b=0;
   for(const v of volumes){
-   const a=integrate(v,ray(v,(x+.5)/width,(y+.5)/height,projectWidth,projectHeight)),k=1-a;
-   r=r*k+v.color[0]*a;g=g*k+v.color[1]*a;b=b*k+v.color[2]*a;alpha=alpha*k+a;
+   const view=ray(v,(x+.5)/width,(y+.5)/height,projectWidth,projectHeight),a=integrate(v,view),k=1-a;
+   if(a<=0)continue;
+   const color=scatterColor(v,view.direction);
+   r=r*k+color[0]*a;g=g*k+color[1]*a;b=b*k+color[2]*a;alpha=alpha*k+a;
   }
   const i=(y*width+x)*4;if(alpha>0){out[i]=r/alpha;out[i+1]=g/alpha;out[i+2]=b/alpha;out[i+3]=alpha*255;}
  }
@@ -94,5 +108,5 @@ function paint(canvas,rows,rigFor,projectWidth,projectHeight){
  const pixels=ctx.createImageData(w,h);pixels.data.set(raster(pairs.map(([row,rig])=>prepare(row,rig)),w,h,projectWidth,projectHeight));ctx.putImageData(pixels,0,0);
  cache.set(canvas,signature);return true;
 }
-const api={hash,noise,prepare,ray,intersect,density,integrate,raster,paint,MAX_VOLUMES};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieVolumeFog=api;
+const api={hash,noise,prepare,ray,intersect,density,integrate,scatterColor,raster,paint,MAX_VOLUMES};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieVolumeFog=api;
 })(globalThis);
