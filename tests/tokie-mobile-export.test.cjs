@@ -75,3 +75,24 @@ test("mobile export checks renderer errors rather than silently exporting intact
  assert.match(html,/shatter:chainShatter\?meshShatterSettings\(chainShatter\.value\):c\.workspaceEffects\?\.meshShatter/);
  assert.equal((html.match(/assertSolidShatter\(solids\);/g)||[]).length,2);
 });
+
+test("Phase 4A: fixed WebGL PBR planes use the preview builder and required IDs",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ assert.ok(html.includes("drawModels(active,order,solidTimeline,entries,required)"));
+ assert.ok(html.includes("exportRequired?.add(row.id)"));
+ assert.ok(html.includes("[...result.required].some(id=>!result.rendered.has(id))"));
+ assert.ok(html.includes("mobileSolid(c)||result?.rendered.has(c.id)"));
+ assert.ok(html.includes('c.light?.lightType==="fog"||c.kind==="particle"'));
+ assert.ok(html.includes("volumeExportCanvas.width=volumeExportCanvas.height=1"));
+});
+test("Phase 4A: fallback material response preserves preview gain and emission",()=>{
+ const l=require("../engine/tokie-light-render.js"),rgb=[.1,.3,.5],appearance=(material,light)=>({slope:light.map(v=>1+v),intercept:[.2,0,0],opacity:.5});
+ assert.deepEqual(l.materialResponse(null,rgb,false,false,appearance),{slope:[1.1,1.3,1.5],intercept:[.2,0,0],opacity:.5});
+ assert.deepEqual(l.materialResponse(null,rgb,true,false,appearance),{slope:[.2,.6,1],intercept:[.2,0,0],opacity:.5});
+ assert.deepEqual(l.materialResponse(null,rgb,true,true,appearance).slope,[1,1,1]);
+});
+test("Phase 4A: plain GLB passes may share depth; effect-bearing rows remain isolated",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ assert.ok(html.includes("isolate:!!exportTimeline&&(!useThreePlanes(active)||Object.keys(c.workspaceEffects||{}).length>0)"));
+ assert.ok(html.includes("isolate:!!exportTimeline,caption:spec"));
+});

@@ -2431,8 +2431,7 @@ function applyObjectLight(el,c,look){
  const spatial=initialOrthographic&&!ymDocument,disableStudio=suppressNeutralLight(c),material=materialRenderSettings(c);
  const rgb=spatial||material?.receiveLight===false?[0,0,0]:TokieLightRender.objectLight(objectLightRows,c.id,{x:look.x,y:look.y,z:renderSpatialZ(c)},c.layer);
  if(!spatial&&!disableStudio&&!c.material&&!rgb.some(v=>v>1e-6))return;
- const response=TokieMaterials.appearance(material,spatial||disableStudio?[0,0,0]:rgb);
- if(!spatial&&disableStudio)response.slope=response.slope.map((v,i)=>v*2*rgb[i]);
+ const response=TokieLightRender.materialResponse(material,rgb,disableStudio,spatial,TokieMaterials.appearance);
  if(!objectLightDefs){
   const svg=document.createElementNS(lightNS,"svg");svg.setAttribute("width","0");svg.setAttribute("height","0");svg.setAttribute("aria-hidden","true");svg.style.cssText="position:absolute;pointer-events:none";
   svg.append(document.createElementNS(lightNS,"defs"));overlay.append(svg);objectLightDefs=svg;
@@ -2807,7 +2806,7 @@ function shadowParticipation(c){
  return {shadowCaster:p?.castShadow!==false,shadowScope:objectLightRows.filter(row=>TokieLightRender.shadowSpec(row)&&TokieLightRender.affectsRow(row,c.id,c.layer)).map(row=>row.id)};
 }
 function caption3DV2Enabled(){return TokieModelPreview.caption3DVersion()!=="v1";}
-function drawModels(active,order,exportTimeline=null){
+function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRequired=null){
  const list=active.filter(c=>c.kind==="model"&&!readLayerSettings(c.layer).hidden&&assets.get(c.asset)?.file&&assets.get(c.asset)?.url);
  // Bound memory/CPU during the experimental renderer. Highest layers take priority.
  const rows=list.slice(-4).map(c=>{
@@ -2822,7 +2821,7 @@ function drawModels(active,order,exportTimeline=null){
   const lights=lightTarget?TokieLightRender.modelLights(objectLightRows,c.id,{x:g.x,y:g.y,z:pose.z},c.layer).filter(l=>l.type!=="mirrorBall"):[];
   const exposure=lightTarget?planeExposure(c).filter(e=>e.shape[0]===4):[];
   const chainShatter=chainMeshShatter(c),filter=TokieVisualFilters.css(c.workspaceEffects,projectWidth),glint=[minecraftGlintCSS(c),filter==="none"?"":filter].filter(Boolean).join(" ");
-  return {id:c.id,file:a.modelPreviewFile.file,pose,rig,glint,isolate:!!exportTimeline,opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights,exposure,hasTimelineLights,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),shatter:chainShatter?meshShatterSettings(chainShatter.value):c.workspaceEffects?.meshShatter?meshShatterSettings(c.workspaceEffects.meshShatter):null,shatterTime:Math.max(0,position-c.start),order:order.get(c.id)||1};
+  return {id:c.id,file:a.modelPreviewFile.file,pose,rig,glint,isolate:!!exportTimeline&&(!useThreePlanes(active)||Object.keys(c.workspaceEffects||{}).length>0),opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights,exposure,hasTimelineLights,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),shatter:chainShatter?meshShatterSettings(chainShatter.value):c.workspaceEffects?.meshShatter?meshShatterSettings(c.workspaceEffects.meshShatter):null,shatterTime:Math.max(0,position-c.start),order:order.get(c.id)||1};
  });
  const text3D=active.filter(c=>c.kind==="text"&&c.ymType!=="VoiceItem"&&!readLayerSettings(c.layer).hidden&&materialRenderSettings(c)?.text3D&&Object.keys(c.workspaceEffects||{}).every(k=>["meshShatter","blink","visualChain","blur","color","shadow","glow","outline","attached","burn","minecraftGlint"].includes(k))&&order.has(c.id)).slice(-4);
  for(const c of text3D){
@@ -2840,20 +2839,20 @@ function drawModels(active,order,exportTimeline=null){
  }
  // Keep the original CSS path for noneligible media, including lighting,
  // material filters, animation effects and older project cameras.
- if(!exportTimeline&&useThreePlanes(active)){
+ if(useThreePlanes(active)&&(!exportTimeline||exportEntries)){
   const eligible=active.filter(c=>["image","video"].includes(c.kind)&&!c.portrait&&!readLayerSettings(c.layer).hidden&&!Object.keys(c.workspaceEffects||{}).length&&assets.get(c.asset)?.file&&assets.get(c.asset)?.url&&order.has(c.id));
   const images=eligible.filter(c=>c.kind==="image").slice(-4),videos=eligible.filter(c=>c.kind==="video").slice(-2);
   for(const c of [...images,...videos]){
    const a=assets.get(c.asset),g=spatialGroupLook(c);
    if(g.opacity!==100||c.fadeIn||c.fadeOut)continue;
    const exposure=c.material?.receiveLight===false?[]:planeExposure(c),pbr=planePBRSettings(c,exposure);
-   if(!exposure||c.material&&!pbr)continue;
+   if(!exposure||c.material&&!pbr||exportTimeline&&!pbr)continue;
    const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:renderSpatialZ(c),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
    const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):projectDefaultCamera();
    const row={id:c.id,kind:c.kind,file:a.file,url:a.url,pose,rig,opacity:1,lights:[],exposure,pbr,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),order:order.get(c.id)};
    if(c.kind==="video"){
-    const el=activeClip===c&&activeAsset===a?pvideo:extraMediaNodes.get(c.id)?.el;
-    if(!TokieModelPreview.videoFrameReady(el,a.url,c.offset+position-c.start,playing?.22:.035))continue;
+    const el=exportEntries?exportEntries.get(c.id)?.el:activeClip===c&&activeAsset===a?pvideo:extraMediaNodes.get(c.id)?.el;
+    if(!TokieModelPreview.videoFrameReady(el,a.url,(c.offset||0)+position-c.start,exportTimeline?.035:playing?.22:.035))continue;
     row.video=el;row.videoSize=el.videoWidth+"x"+el.videoHeight;
    }
    rows.push(row);
@@ -2865,12 +2864,14 @@ function drawModels(active,order,exportTimeline=null){
    const q=props(c),g=spatialGroupLook(c),text=String(c.text),[ax,ay]=anchor(q.basePoint);
    if(ax!==50||ay!==50||q.wrap||q.underline||q.strike||q.letterSpacing!==0||g.opacity!==100||c.fadeIn||c.fadeOut||!text.trim()||text.length>600||/[\r\n\t]/.test(text)||!fontState(q).good||document.fonts?.status==="loading")continue;
    const exposure=c.material?.receiveLight===false?[]:planeExposure(c),pbr=planePBRSettings(c,exposure);
-   if(!exposure||c.material&&!pbr)continue;
+   if(!exposure||c.material&&!pbr||exportTimeline&&!pbr)continue;
    const size=evaluated(c,"fontSize"),spec={text,size,lineHeight:q.lineHeight/100,stroke:q.strokeWidth,strokeColor:q.strokeColor,color:q.color,font:(q.italic?"italic ":"normal ")+(q.bold?"700 ":"400 ")+size+"px "+fontFamily(q)};
    const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:renderSpatialZ(c),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
    const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):projectDefaultCamera();
    rows.push({id:c.id,kind:"caption",caption:spec,captionKey:JSON.stringify(spec),pose,rig,opacity:1,lights:[],exposure,pbr,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),order:order.get(c.id)});
   }
+  // The editor's portrait buffers and emitter passes are not export-owned yet.
+  if(!exportTimeline){
   // Preserve the existing compositor, including expression, blink and mouth poses.
   const portraits=active.filter(c=>(c.kind==="psd"||c.kind==="image"&&c.portrait)&&!readLayerSettings(c.layer).hidden&&!Object.keys(c.workspaceEffects||{}).length&&order.has(c.id)).slice(-4);
   for(const c of portraits){
@@ -2905,12 +2906,13 @@ function drawModels(active,order,exportTimeline=null){
    const emitter={visible:false,color:p.color,size:1,opacity:0,beam:{range:volume.range,angle:1,opacity:0,volume:{...TokieLightRender.volumeMediumForRange(medium,volume.range),...volume,strength:TokieLightRender.volumeLightStrength(p.intensity,beamStrength),shadowStrength:TokieLightRender.shadowSpec(row)?.strength??0}}};
    volumeBudget--;rows.push({id:row.id,kind:"emitter",pose,rig,emitter,opacity:1,order:1000});
   }
+  }
  }
  for(const row of rows){if(row.kind==="emitter"||!row.rig.motionShutter)continue;const c=active.find(v=>v.id===row.id);if(!c)continue;const m=sampleMotionTrail(c,row.rig,TokieCamera.worldPoseToLegacy(row.pose));if(!m)continue;row.motionTrail=m.trail;if(!exportTimeline){const f=motionFilter(c.id,"screen",m.trail);if(f)row.glint=[row.glint==="none"?"":row.glint,f].filter(Boolean).join(" ");}}
  for(const row of rows){if(row.kind==="emitter"||!row.rig.dofBlur)continue;const d=TokieCamera.worldItemViewPoint(row.pose,row.rig).distance;row.dofBlur=TokieCamera.depthOfField(d,row.rig);const f=cameraDOFCSS(row.dofBlur);if(f)row.glint=[row.glint==="none"?"":row.glint,f].filter(Boolean).join(" ");}
  const distanceFog=TokieLightRender.depthFog(fogRows);
  for(const row of rows)if(row.kind!=="emitter")row.distanceFog=distanceFog;
- if(exportTimeline)return exportTimeline.draw(rows,projectWidth,projectHeight,{motion:false,temporal:"fixed",postprocess:TokieMobileExport.paintSolidEffects});
+ if(exportTimeline){for(const row of rows)exportRequired?.add(row.id);return exportTimeline.draw(rows,projectWidth,projectHeight,{motion:false,temporal:"fixed",postprocess:TokieMobileExport.paintSolidEffects});}
  refreshCaptionDebug(rows,active);
  // Keep recently hidden captions across empty timeline gaps.
  if(!rows.length)return modelTimeline?.draw([],projectWidth,projectHeight)||new Set();
@@ -7067,7 +7069,7 @@ function setupRenderExport(){
    const canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;canvas.style.cssText="display:block;width:100%;max-height:35vh;object-fit:contain;background:#000;";
    host=document.createElement("div");host.append(canvas);progress.before(host);const ctx=canvas.getContext("2d");if(!ctx)throw Error("Canvas描画に非対応です。");
    const solidErrors=new Map();
-   if(list.some(mobileSolid)){
+   if(list.some(mobileSolid)||initialOrthographic&&list.some(c=>["image","video","text"].includes(c.kind))&&list.some(c=>c.material||c.kind==="light")){
     solidHost=document.createElement("div");
     solidTimeline=TokieModelPreview.timelineRenderer({host:solidHost,onChange:()=>{},onError:(id,e)=>{solidErrors.set(id,e);console.warn("V6 Canvas export",id,e);}});
    }
@@ -7078,7 +7080,7 @@ function setupRenderExport(){
    }
    if(list.some(c=>c.kind==="light"||c.kind==="particle"&&c.particle?.type==="fog"))lightCanvas=document.createElement("canvas");
    if(list.some(c=>c.kind==="light"&&["directional","ambient"].includes(c.light?.lightType)))celestialExportCanvas=document.createElement("canvas");
-   if(list.some(c=>c.kind==="particle"&&c.particle?.type==="fog"))volumeExportCanvas=document.createElement("canvas");
+   if(list.some(c=>c.kind==="light"&&c.light?.lightType==="fog"||c.kind==="particle"&&c.particle?.type==="fog"))volumeExportCanvas=document.createElement("canvas");
    const cameraItems=list.some(c=>c.kind==="camera"),spatialPlanes=list.some(c=>supportedSpatial(c)&&workspace3D(c));
    // Reuse the actual V6 geometry/material/pose builder without touching the
    // editor's preview timeline or playing its audio. Global sampling state is
@@ -7089,7 +7091,8 @@ function setupRenderExport(){
      position=at;compressionFrame=comp;
      const lights=sampleLightRows(active),fog=sampleFogRows(active,lights);fogRows=fog;
      objectLightRows=lights.filter(v=>v.item.lightType!=="fog");
-     const scopedCameraActive=active.some(c=>c.kind==="camera"),cameras=new Map(),materials=new Map();
+     const scopedCameraActive=active.some(c=>c.kind==="camera"),cameras=new Map(),materials=new Map(),points=new Map();
+     for(const c of visuals){const g=spatialGroupLook(c);points.set(c.id,{x:g.x,y:g.y,z:renderSpatialZ(c)});}
      for(const c of visuals)if(c.material&&!mobileSolid(c))materials.set(c.id,materialRenderSettings(c));
      for(const c of visuals){
       if(mobileSolid(c))continue;
@@ -7098,12 +7101,14 @@ function setupRenderExport(){
       const rig=camera?cameraRenderSettings(camera):projectDefaultCamera(),g=spatialGroupLook(c),pose={x:g.x,y:g.y,z:renderSpatialZ(c),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100};
       cameras.set(c.id,{rig,pose,motionTrail:sampleMotionTrail(c,rig,pose)?.trail});
      }
-     const order=particleOrder||new Map(TokieSpatial.depthRows(visuals,!scopedCameraActive,cameraDepth,!cameraView.enabled).map((c,i)=>[c.id,i+1]));
+     const depthMode=cameraView.enabled||active.some(c=>supportedSpatial(c)&&workspace3D(c))||active.some(c=>c.kind==="text"&&materialRenderSettings(c)?.text3D);
+     const order=particleOrder||new Map(TokieSpatial.depthRows(visuals,depthMode&&!scopedCameraActive,cameraDepth,!cameraView.enabled).map((c,i)=>[c.id,i+1]));
      const sources=objectLightRows.filter(row=>lightHasEmitter(row)||row.item.lightType==="spot");
      if(lightCanvas&&initialOrthographic)paintLightEmitters(lightCanvas,sources,fog);
      const celestials=!!(celestialExportCanvas&&!ymDocument&&TokieLightRender.paintCelestials(celestialExportCanvas,objectLightRows,fogCamera,projectWidth,projectHeight,TokieCamera.itemViewPoint));
      const volume=volumeExportCanvas&&TokieVolumeFog.paint(volumeExportCanvas,fog,fogCamera,projectWidth,projectHeight);
-     return {volume,celestials,order,cameras,materials,scopedCameraActive,rendered:solidTimeline?drawModels(active.filter(mobileSolid),order,solidTimeline):new Set(),lights:objectLightRows,fog:TokieLightRender.legacyFogAppearance(fog),emitters:!!(lightCanvas&&initialOrthographic&&sources.length)};
+     const required=new Set(),rendered=solidTimeline?drawModels(active,order,solidTimeline,entries,required):new Set();
+     return {volume,celestials,order,cameras,materials,points,required,scopedCameraActive,rendered,lights:objectLightRows,fog:TokieLightRender.legacyFogAppearance(fog),emitters:!!(lightCanvas&&initialOrthographic&&sources.length)};
     }finally{[position,compressionFrame,objectLightRows,fogRows]=saved;}
    }
    // Evaluate the same particle settings, wind, budget and burn scopes as preview.
@@ -7172,17 +7177,17 @@ function setupRenderExport(){
      if(solids.filter(mobileCaption3D).length>4||solids.filter(c=>c.kind==="model").length>4)throw Error("同時描画はV6立体字幕4個・GLB4個までです。");
      result=sampleSolid(active,visuals,at,comp,particleOrder);
      assertSolidShatter(solids);
-     if(solids.some(c=>!result.rendered.has(c.id))){
+     if((solids.some(c=>!result.rendered.has(c.id))||[...result.required].some(id=>!result.rendered.has(id)))){
       await solidTimeline.settle();if(signal.aborted)throw signal.reason;
       result=sampleSolid(active,visuals,at,comp,particleOrder);
       assertSolidShatter(solids);
-      if(solids.some(c=>!result.rendered.has(c.id)))throw Error("GLB・V6立体素材を描画できません: "+solids.filter(c=>!result.rendered.has(c.id)).map(c=>c.id).join(", ")+"。平面への置き換えは行いません。");
+      if((solids.some(c=>!result.rendered.has(c.id))||[...result.required].some(id=>!result.rendered.has(id))))throw Error("GLB・V6・PBR描画面を確定できません: "+[...new Set([...solids.map(c=>c.id),...result.required])].filter(id=>!result.rendered.has(id)).join(", ")+"。平面への置き換えは行いません。");
      }
-     if(solids.length||result.scopedCameraActive||result.cameras.size)order=result.order;
+     if(solids.length||result.rendered.size||result.scopedCameraActive||result.cameras.size)order=result.order;
     }
     if(!order&&!initialOrthographic&&visuals.filter(c=>c.kind!=="text").length===1)visuals.sort((a,b)=>Number(a.kind==="text")-Number(b.kind==="text")||a.layer-b.layer||a.id-b.id);
     for(const c of visuals){
-     if(mobileSolid(c))continue;
+     if(mobileSolid(c)||result?.rendered.has(c.id))continue;
      const p=props(c),extra=workspaceVisual(c.workspaceEffects,Math.max(0,at-c.start)),g=TokieCompression.pose(GroupCore.transform(c,{x:evaluated(c,"x",at)+extra.dx,y:evaluated(c,"y",at)+extra.dy,scale:evaluated(c,"scale",at),rotation:evaluated(c,"rotation",at),opacity:evaluated(c,"opacity",at)}),comp.factorFor(c.layer)),fade=Math.min(c.fadeIn?bounded((at-c.start)/c.fadeIn,0,1):1,c.fadeOut?bounded((c.start+c.length-at)/c.fadeOut,0,1):1);
      const material=result?.materials.get(c.id),appearance=material?TokieMaterials.appearance(material,[0,0,0]):null;
      const row={...g,opacity:g.opacity*fade*extra.opacity*(appearance?.opacity??1),effects:c.workspaceEffects,mask:TokieRenderEffects.lowerMask(particleFrame.scopes,c.layer,EnvironmentParticles)};
@@ -7190,12 +7195,12 @@ function setupRenderExport(){
      if(material?.reflectionStrength)throw Error("スマホCanvas未対応: "+(c.name||c.kind)+"（材質の鏡面反射）");
      const view=result?.cameras.get(c.id);
      if(view){row.camera={rig:view.rig,pose:view.pose,viewPoint:TokieCamera.itemViewPoint,surfacePoint:TokieLightRender.surfacePoint};row.motionTrail=view.motionTrail;row.dofBlur=TokieCamera.depthOfField(TokieCamera.itemViewPoint(view.pose,view.rig).distance,view.rig);}
-     if(result?.lights.length&&material?.receiveLight!==false){
-      const lights=result.lights,disabled=TokieLightRender.suppressesNeutralLight(lights,c.layer);
-      if(disabled||lights.some(v=>TokieLightRender.affectsRow(v,c.id,c.layer))){
-       if(initialOrthographic){const map=TokieLightRender.exposureMap(lights,c.id,{width:projectWidth,height:projectHeight,x:0,y:0,z:0,scale:1,rx:0,ry:0,rz:0,ax:.5,ay:.5},c.layer,32,32,disabled);row.light={map,width:32,height:32};}
-       else{const rgb=TokieLightRender.objectLight(lights,c.id,{x:g.x,y:g.y,z:0},c.layer);row.light={gain:rgb.map(v=>disabled?2*v:1+v)};}
-       if(material?.castShadow!==false)row.shadow=TokieLightRender.shadowFor(lights,c.id,{x:g.x,y:g.y,z:0},c.layer);
+     if(result?.lights.length){
+      const lights=result.lights,disabled=TokieLightRender.suppressesNeutralLight(lights,c.layer),point=result.points.get(c.id),receives=material?.receiveLight!==false;
+      if(disabled||receives&&lights.some(v=>TokieLightRender.affectsRow(v,c.id,c.layer))){
+       if(initialOrthographic){const map=TokieLightRender.exposureMap(receives?lights:[],c.id,{width:projectWidth,height:projectHeight,x:0,y:0,z:point.z,scale:1,rx:0,ry:0,rz:0,ax:.5,ay:.5},c.layer,32,32,disabled);row.light={map,width:32,height:32};}
+       else{const rgb=receives?TokieLightRender.objectLight(lights,c.id,point,c.layer):[0,0,0];row.material=TokieLightRender.materialResponse(material,rgb,disabled,false,TokieMaterials.appearance);}
+       if(receives&&material?.castShadow!==false)row.shadow=TokieLightRender.shadowFor(lights,c.id,point,c.layer);
       }
      }
      if(c.kind==="text"){
@@ -7210,11 +7215,11 @@ function setupRenderExport(){
      if(order)row.order=order.get(c.id);
      rows.push(row);
     }
-    if(solids.length){
+    if(result?.rendered.size){
      const surfaces=TokieMobileExport.solidRows(solidHost);
-     if(!surfaces.length)throw Error("V6立体字幕の描画面を取得できません。");
+     if(!surfaces.length)throw Error("WebGL描画面を取得できません。");
      for(const surface of surfaces){
-      const c=solids.find(c=>order?.get(c.id)===surface.order);
+      const c=visuals.find(c=>result.rendered.has(c.id)&&order?.get(c.id)===surface.order);
       if(!c)throw Error("立体字幕の合成順を確定できません。");
       surface.effects=c.workspaceEffects;
       if(c.kind==="model")surface.glintEffect=frameGlint(c,at);
@@ -7250,7 +7255,7 @@ function setupRenderExport(){
    webUrl=URL.createObjectURL(blob);by("renderDownload").download="TokieEditor."+format;progress.value=1;jobStatus.textContent="書き出し完了 ("+w+"×"+h+" / "+(blob.size/1048576).toFixed(1)+" MiB)";completed=true;
    }
   }catch(e){jobStatus.textContent="フレーム確定描画停止: "+(signal.reason?.message||e.message||e);}
-  finally{controller.abort();document.removeEventListener("visibilitychange",hidden);webExportCapturing=false;solidTimeline?.clear();for(const surface of assetSurfaces.values())surface.width=surface.height=1;assetSurfaces.clear();for(const surface of particleSurfaces.values())surface.width=surface.height=1;particleSurfaces.clear();if(lightCanvas)lightCanvas.width=lightCanvas.height=1;if(celestialExportCanvas)celestialExportCanvas.width=celestialExportCanvas.height=1;TokieMobileExport.dispose(entries);host?.remove();webController=null;if(!completed)progress.value=0;controls();}
+  finally{controller.abort();document.removeEventListener("visibilitychange",hidden);webExportCapturing=false;solidTimeline?.clear();for(const surface of assetSurfaces.values())surface.width=surface.height=1;assetSurfaces.clear();for(const surface of particleSurfaces.values())surface.width=surface.height=1;particleSurfaces.clear();if(lightCanvas)lightCanvas.width=lightCanvas.height=1;if(celestialExportCanvas)celestialExportCanvas.width=celestialExportCanvas.height=1;if(volumeExportCanvas)volumeExportCanvas.width=volumeExportCanvas.height=1;TokieMobileExport.dispose(entries);host?.remove();webController=null;if(!completed)progress.value=0;controls();}
  }
  by("renderStart").onclick=async()=>{
   if(webMode()){await startFrameExport();return;}
