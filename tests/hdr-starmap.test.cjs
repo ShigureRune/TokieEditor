@@ -32,3 +32,26 @@ test("old star presets remain procedural and HDR is explicit in both rendering p
  for(const marker of ["tokie-starmap.js","starMapMode:cp.starMapMode","skyStarJd:frame.jd","requireHDRStarMap(start,end)","TokieStarMap.load(file,quality())"])assert.ok(h.includes(marker),marker);
  assert.ok(r.includes("TokieStarMap.paint(canvas,ctx,row,rig"));
 });
+
+test("HDR download prefers GitHub mirror and preserves the EXR blob",async()=>{
+ const urls=[],blob=new Blob(["test"]);
+ const result=await S.download("4k",async(url,options)=>{
+  urls.push(url);assert.equal(options.mode,"cors");assert.equal(options.credentials,"omit");
+  return {ok:true,blob:async()=>blob};
+ },async(b,q)=>{assert.equal(b,blob);assert.equal(q,"4k");return {width:4096};});
+ assert.deepEqual(urls,[S.MIRROR]);assert.equal(result.width,4096);
+});
+test("HDR download falls back to NASA after mirror failure",async()=>{
+ const urls=[],blob=new Blob(["test"]);
+ await S.download("auto",async url=>{
+  urls.push(url);if(url===S.MIRROR)return {ok:false,status:404};
+  return {ok:true,blob:async()=>blob};
+ },async b=>{assert.equal(b,blob);});
+ assert.deepEqual(urls,[S.MIRROR,S.NASA]);
+});
+test("HDR download reports both failures including browser Load failed",async()=>{
+ await assert.rejects(S.download("auto",async url=>{
+  if(url===S.MIRROR)throw Error("Load failed");
+  return {ok:false,status:503};
+ },async()=>{assert.fail("must not decode");}),/GitHub: Load failed.*NASA: HTTP 503/);
+});
