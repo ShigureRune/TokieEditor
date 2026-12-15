@@ -274,8 +274,12 @@ function twilightStrength(sun){
  return smooth((altitude+18)/14)*(1-smooth((altitude-2)/16));
 }
 function isSkyDawn(sun,geographic=false){return !!sun&&(geographic?sun[0]<0:sun[2]>=0);}
+function skySmooth(t){t=clamp(t,0,1);return t*t*(3-2*t);}
 function twilightState(palette,sun,geographic=false){
- return {strength:twilightStrength(sun)*palette.twilight,warm:isSkyDawn(sun,geographic)?palette.dawn:palette.dusk,cool:palette.antisolar};
+ const altitude=sun?Math.asin(clamp(-sun[1],-1,1))/radians:90;
+ const groundMix=palette.twilight*(1-skySmooth((altitude+2)/14));
+ return {strength:twilightStrength(sun)*palette.twilight,warm:isSkyDawn(sun,geographic)?palette.dawn:palette.dusk,cool:palette.antisolar,
+  groundMix,groundGain:1-.92*groundMix,roseGain:.36*Math.exp(-(((altitude+2)/6)**2)),roseBrightness:clamp((altitude+10)/12,0,1)*.65+.12};
 }
 function solarTint(color,sun,amount=1,geographic=false){
  const t=twilightStrength(sun)*clamp(amount,0,1),warm=isSkyDawn(sun,geographic)?[255,194,139]:[255,150,91];
@@ -499,14 +503,12 @@ function atmosphereInto(data,i,x,y,z,p,sun,twilight,solarHalo,solarAz,physical){
  }
  const lx=(toward+1)*.5*(SKY_W-1),ly=Math.sqrt(e)*(SKY_H-1);
  const weight=physical?physical.weight*.82:0;
- const altitude=sun?Math.asin(clamp(-sun[1],-1,1))/radians:90;
- const smooth=n=>{n=clamp(n,0,1);return n*n*(3-2*n);};
- const upper=physical?physical.weight*.62*smooth(e/.36):0;
+ const upper=physical?physical.weight*.62*skySmooth(e/.36):0;
  // An artistic thin rose band, graded from the user's warm/cool palette.
  // Keep the direct horizon orange and the upper sky blue, with a soft fade.
- const rose=physical?physical.weight*.36*Math.exp(-(((altitude+2)/6)**2))*Math.exp(-(((e-.12)/.09)**2))*(.35+.65*(toward+1)/2):0;
+ const rose=physical?physical.weight*twilight.roseGain*Math.exp(-(((e-.12)/.09)**2))*(.35+.65*(toward+1)/2):0;
  const down=1-Math.exp(Math.min(0,elevation)*24);
- const groundGain=1-twilight.strength*(.78+.14*smooth((-altitude+1)/8));
+ const groundGain=twilight.groundGain;
  for(let k=0;k<3;k++){
   let rgb=(horizon[k]+(zenith[k]-horizon[k])*t)*(1-halo)+(k===0?255:k===1?245:223)*halo;
   if(sun&&twilight.strength>0)rgb=(rgb*(1-coolness)+twilight.cool[k]*coolness)*(1-warmth)+twilight.warm[k]*warmth;
@@ -516,15 +518,14 @@ function atmosphereInto(data,i,x,y,z,p,sun,twilight,solarHalo,solarAz,physical){
    rgb=rgb*(1-upper)+zenith[k]*upper;
    const grade=k===0?1.2:k===1?.83:1.3;
    const neutral=(twilight.warm[k]*.55+twilight.cool[k]*.45)*grade;
-   const brightness=clamp((altitude+10)/12,0,1)*.65+.12;
-   rgb=rgb*(1-rose)+neutral*brightness*rose;
+   rgb=rgb*(1-rose)+neutral*twilight.roseBrightness*rose;
   }
   if(elevation<0){
    const old=1-Math.exp(elevation*9);
    // At zero twilight, exactly preserve the previous daytime/manual gradient.
-   const blend=old+(down-old)*twilight.strength;
+   const blend=old+(down-old)*twilight.groundMix;
    rgb=rgb*(1-blend)+ground[k]*groundGain*blend;
-   if(!twilight.strength)rgb=(horizon[k]+(ground[k]-horizon[k])*old)*(1-halo)+(k===0?255:k===1?245:223)*halo;
+   if(!twilight.groundMix)rgb=(horizon[k]+(ground[k]-horizon[k])*old)*(1-halo)+(k===0?255:k===1?245:223)*halo;
   }
   data[i+k]=Math.round(clamp(rgb,0,255));
  }
