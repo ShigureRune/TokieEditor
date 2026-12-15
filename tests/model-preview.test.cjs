@@ -63,7 +63,11 @@ test("GLB media registration retains original data and supports guarded timeline
  assert.ok(html.includes('TokieModelPreview.verifyAsset(matches[0],a.modelMeta)'));
  assert.ok(html.includes('TokieModelPreview.assetMeta(a.modelMeta)'));
  assert.ok(html.includes('if(!webMode()&&clips.some(c=>c.kind==="model"))throw Error('));
- assert.ok(html.includes('if(webMode()){await startWeb();return;}'));
+ assert.ok(html.includes('if(webMode()){await startFrameExport();return;}'));
+ const exportUI=html.slice(html.indexOf("function setupRenderExport(){"),html.indexOf("function setupCharacterProfiles"));
+ assert.doesNotMatch(exportUI,/startWeb|TokieWebExport\.(open|record)|captureStream/);
+ const mobile=require("../engine/tokie-mobile-export.js");
+ assert.equal(mobile.unsupportedReason({kind:"model"},{},false,true,true),"素材種別 model");
  assert.ok(html.includes("used+file.size>128*1024*1024"));
  assert.ok(html.includes('value="model">3Dモデル'));
 });

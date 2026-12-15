@@ -84,7 +84,7 @@ function paint(ctx,w,h,rows){
 function paintBase(ctx,w,h,row){
   if(row.dofBlur>0){
    const cw=ctx.canvas.width,ch=ctx.canvas.height,doc=ctx.canvas.ownerDocument||document,radius=row.dofBlur*cw/w;
-   if(!("filter" in ctx))throw Error("このブラウザーのCanvasは被写界深度書き出しに未対応です。Chromiumまたは画面共有書き出しをご利用ください。");
+   if(!("filter" in ctx))throw Error("このブラウザーのCanvasは被写界深度書き出しに未対応です。ローカルChromiumのフレーム確定描画をご利用ください。");
    dofCanvas??=doc.createElement("canvas");const layer=scratch(dofCanvas,cw,ch),plain={...row,dofBlur:0};
    if(plain.light||plain.material)paintLit(layer,w,h,plain);else paintRow(layer,w,h,plain);
    ctx.save();try{ctx.globalAlpha=1;ctx.filter="blur("+radius+"px)";if(ctx.filter==="none")throw Error("Canvasのぼかし機能が利用できません。");ctx.drawImage(dofCanvas,0,0);}finally{ctx.restore();}
