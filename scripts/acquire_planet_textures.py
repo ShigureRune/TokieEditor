@@ -12,16 +12,26 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 LIMIT = 150 * 1024 * 1024
-ALLOWED = {"assets.science.nasa.gov", "svs.gsfc.nasa.gov", "maps.jpl.nasa.gov", "space.jpl.nasa.gov", "planetarymaps.usgs.gov", "archive.stsci.edu", "stdatu.stsci.edu"}
+ALLOWED = {"assets.science.nasa.gov", "svs.gsfc.nasa.gov", "maps.jpl.nasa.gov", "space.jpl.nasa.gov", "planetarymaps.usgs.gov", "archive.stsci.edu", "stdatu.stsci.edu", "asc-pds-services.s3.us-west-2.amazonaws.com"}
 Image.MAX_IMAGE_PIXELS = 100_000_000
 
+def approved(url):
+    parsed = urllib.parse.urlsplit(url)
+    return parsed.scheme == "https" and parsed.hostname in ALLOWED and parsed.username is None and parsed.password is None and parsed.port in (None, 443)
+
+class ApprovedRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not approved(newurl):
+            raise ValueError("unapproved redirect host: " + str(urllib.parse.urlsplit(newurl).hostname))
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
 def get(url):
-    if urllib.parse.urlsplit(url).scheme != "https" or urllib.parse.urlsplit(url).hostname not in ALLOWED:
+    if not approved(url):
         raise ValueError("unapproved URL")
     req = urllib.request.Request(url, headers={"User-Agent": "TokieEditor planetary map acquisition/1.0"})
-    with urllib.request.urlopen(req, timeout=70) as response:
-        if urllib.parse.urlsplit(response.geturl()).scheme != "https" or urllib.parse.urlsplit(response.geturl()).hostname not in ALLOWED:
-            raise ValueError("unapproved redirect")
+    with urllib.request.build_opener(ApprovedRedirect()).open(req, timeout=70) as response:
+        if not approved(response.geturl()):
+            raise ValueError("unapproved final host: " + str(urllib.parse.urlsplit(response.geturl()).hostname))
         b = response.read(LIMIT + 1)
     if len(b) > LIMIT:
         raise ValueError("download exceeds size limit")
