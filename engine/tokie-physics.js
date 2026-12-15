@@ -105,7 +105,72 @@ function orientedContact(a,b){
  let n=cross(a.axes[1],b.axes[1]);if(norm(n)<1e-9){const axis=a.core[1]>0?a.axes[1]:b.axes[1];n=cross(axis,Math.abs(axis[0])<.9?[1,0,0]:[0,1,0]);}return {n:n.map(v=>v/norm(n)),depth:r};
 }
 
+
+const MAX_MESH_TRIANGLES=12000,MAX_MESH_WORK=6000000;
+function triangleTree(ts){
+ const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];for(const t of ts)for(let k=0;k<3;k++){lo[k]=Math.min(lo[k],t.lo[k]);hi[k]=Math.max(hi[k],t.hi[k]);}
+ if(ts.length<=8)return {lo,hi,ts};
+ const spans=hi.map((x,k)=>x-lo[k]),axis=spans.indexOf(Math.max(...spans));ts.sort((a,b)=>a.center[axis]-b.center[axis]||a.id-b.id);
+ const mid=ts.length>>1;return {lo,hi,left:triangleTree(ts.slice(0,mid)),right:triangleTree(ts.slice(mid))};
+}
+function makeMesh(b,budget){
+ if(b.mass!==0||!Array.isArray(b.triangles)||!b.triangles.length||b.triangles.length>MAX_MESH_TRIANGLES)throw Error("実メッシュは固定物体・1〜12000三角形専用です。");
+ const e=b.meshRotation??[0,0,0];if(!Array.isArray(e)||e.length!==3||e.some(v=>!Number.isFinite(v)||Math.abs(v)>1e12)||b.rotations!=null)throw Error("実メッシュの回転は固定してください。");
+ const axes=rotationAxes(e),ts=[];
+ for(const [id,t] of b.triangles.entries()){
+  if(!Array.isArray(t)||t.length!==9||t.some(v=>!Number.isFinite(v)||Math.abs(v)>1000000))throw Error("実メッシュの頂点が不正です。");
+  const points=[];for(let i=0;i<9;i+=3){const v=t.slice(i,i+3);points.push(axes.reduce((a,n,k)=>addScaled(a,n,v[k]),[0,0,0]));}
+  const [a,c,d]=points,edges=[minus(c,a),minus(d,c),minus(a,d)],n=cross(edges[0],minus(d,a)),l=norm(n);if(l<1e-9)continue;
+  const lo=[0,1,2].map(k=>Math.min(...points.map(v=>v[k]))),hi=[0,1,2].map(k=>Math.max(...points.map(v=>v[k])));
+  ts.push({id,points,edges,n:n.map(v=>v/l),lo,hi,center:lo.map((x,k)=>(x+hi[k])/2)});
+ }
+ if(!ts.length)throw Error("有効な三角形がありません。");
+ const root=triangleTree(ts);return {mesh:root,budget,p:[...b.origin],id:b.id,inv:0,v:[0,0,0],samples:[]};
+}
+// Closest point on triangle (Voronoi regions). Inputs are relative to mesh origin.
+function closestTriangle(p,t){
+ const [a,b,c]=t.points,ab=minus(b,a),ac=minus(c,a),ap=minus(p,a),d1=dot(ab,ap),d2=dot(ac,ap);
+ if(d1<=0&&d2<=0)return a;const bp=minus(p,b),d3=dot(ab,bp),d4=dot(ac,bp);if(d3>=0&&d4<=d3)return b;
+ const vc=d1*d4-d3*d2;if(vc<=0&&d1>=0&&d3<=0)return addScaled(a,ab,d1/(d1-d3));
+ const cp=minus(p,c),d5=dot(ab,cp),d6=dot(ac,cp);if(d6>=0&&d5<=d6)return c;
+ const vb=d5*d2-d1*d6;if(vb<=0&&d2>=0&&d6<=0)return addScaled(a,ac,d2/(d2-d6));
+ const va=d3*d6-d5*d4;if(va<=0&&d4-d3>=0&&d5-d6>=0)return addScaled(b,minus(c,b),(d4-d3)/((d4-d3)+(d5-d6)));
+ const inv=1/(va+vb+vc);return addScaled(addScaled(a,ab,vb*inv),ac,vc*inv);
+}
+function closestSegmentTriangle(s,u,t){
+ const d=minus(u,s),den=dot(d,t.n),a=t.points[0];let best=null;
+ function consider(p,q){const delta=minus(q,p),dist=dot(delta,delta);if(!best||dist<best.dist)best={delta,dist};}
+ if(Math.abs(den)>1e-12){const k=dot(minus(a,s),t.n)/den;if(k>=0&&k<=1){const p=addScaled(s,d,k),q=closestTriangle(p,t);if(norm(minus(q,p))<1e-7)return {delta:[0,0,0],dist:0};}}
+ consider(s,closestTriangle(s,t));consider(u,closestTriangle(u,t));
+ if(norm(d)>1e-9)for(let i=0;i<3;i++){const [p,q]=closestSegments(s,u,t.points[i],t.points[(i+1)%3]);consider(p,q);}
+ return best;
+}
+function triangleProxyContact(b,t,center){
+ if(b.r===0){
+  // Triangle/OBB separating axes, with directional exit distances even for zero-thickness triangles.
+  const axes=[...b.axes,t.n,...b.axes.flatMap(a=>t.edges.map(e=>cross(a,e)))];let best=null;
+  for(const axis of axes){const l=norm(axis);if(l<1e-9)continue;const n=axis.map(v=>v/l),r=supportRadius(b,n),proj=t.points.map(p=>dot(minus(p,center),n)),left=r-Math.min(...proj),right=Math.max(...proj)+r;
+   if(left<=0||right<=0)return null;
+   const depth=Math.min(left,right),dir=left<=right?n:n.map(v=>-v);if(!best||depth<best.depth)best={n:dir,depth};
+  }return best;
+ }
+ const a=addScaled(center,b.axes[1],-b.core[1]),c=addScaled(center,b.axes[1],b.core[1]),hit=closestSegmentTriangle(a,c,t),len=Math.sqrt(hit.dist);
+ if(len>=b.r)return null;if(len>1e-9)return {n:hit.delta.map(v=>v/len),depth:b.r-len};
+ const side=dot(minus(center,t.points[0]),t.n),sign=side>0?-1:side<0?1:dot(b.v,t.n)>=0?1:-1;
+ // Segment crosses the surface: use the plane exit distance, not just the radius.
+ const depth=b.r+b.core[1]*Math.abs(dot(b.axes[1],t.n))-Math.abs(side);
+ return {n:t.n.map(v=>v*sign),depth:Math.max(b.r,depth)};
+}
+function meshContact(b,m){
+ const center=minus(b.p,m.p),lo=center.map((v,k)=>v-b.extents[k]),hi=center.map((v,k)=>v+b.extents[k]);let best=null;
+ const intersects=(a,c)=>!a.some((x,k)=>x>hi[k]||c[k]<lo[k]);
+ function spend(){if(--m.budget.left<0)throw Error("実メッシュ衝突の演算上限を超えました。三角形数・時間・物体数を減らしてください。");}
+ function visit(node){spend();if(!intersects(node.lo,node.hi))return;if(node.ts){for(const t of node.ts){spend();if(!intersects(t.lo,t.hi))continue;const hit=triangleProxyContact(b,t,center);if(hit&&(!best||hit.depth>best.depth||hit.depth===best.depth&&t.id<best.id))best={...hit,id:t.id};}}else{visit(node.left);visit(node.right);}}
+ visit(m.mesh);return best;
+}
+
 function shapeContact(a,b){
+ if(a.mesh||b.mesh){if(a.mesh&&b.mesh)return null;const hit=a.mesh?meshContact(b,a):meshContact(a,b);return hit&&a.mesh?{...hit,n:hit.n.map(v=>-v)}:hit;}
  if(a.rotations||b.rotations)return orientedContact(a,b);
  const dx=b.p[0]-a.p[0],dy=b.p[1]-a.p[1],dz=b.p[2]-a.p[2],r=a.r+b.r;
  const ex=a.core[0]+b.core[0],ey=a.core[1]+b.core[1],ez=a.core[2]+b.core[2];
@@ -125,9 +190,9 @@ function shapeContact(a,b){
 
 function bakeCollisions({duration,count,gravity=980,floor=540,bounce=.45,friction=.25,bodies}){
  if(![duration,count,gravity,floor,bounce,friction].every(Number.isFinite)||duration<=0||duration>20||!Number.isInteger(count)||count<2||count>64||gravity<0||gravity>100000||Math.abs(floor)>1e12||bounce<0||bounce>1||friction<0||friction>1||!Array.isArray(bodies)||bodies.length<2||bodies.length>24)throw Error("衝突ベイクの設定が不正です（2〜24体・20秒以内）。");
- const seen=new Set(),rows=bodies.map(b=>{
+ const seen=new Set(),budget={left:MAX_MESH_WORK};let triangles=0;const rows=bodies.map(b=>{
   if(!b||!Number.isSafeInteger(b.id)||seen.has(b.id)||!Array.isArray(b.origin)||b.origin.length!==3||!Array.isArray(b.velocity)||b.velocity.length!==3||![...b.origin,...b.velocity,b.mass].every(Number.isFinite)||b.origin.some(x=>Math.abs(x)>1e12)||b.velocity.some(x=>Math.abs(x)>100000)||b.mass<0||b.mass>10000||b.mass>0&&b.mass<.01)throw Error("衝突物体の設定が不正です。");
-  seen.add(b.id);const inv=b.mass===0?0:1/b.mass,shape=collider(b);
+  seen.add(b.id);if(b.shape==="mesh"){triangles+=b.triangles?.length||0;if(triangles>MAX_MESH_TRIANGLES)throw Error("全実メッシュの合計は12000三角形までです。");return makeMesh(b,budget);}const inv=b.mass===0?0:1/b.mass,shape=collider(b);
   const rotations=b.rotations??null;if(rotations!==null&&(!Array.isArray(rotations)||rotations.length<2||rotations.length>64||rotations.some(e=>!Array.isArray(e)||e.length!==3||e.some(x=>!Number.isFinite(x)||Math.abs(x)>1e12))))throw Error("衝突形状の回転が不正です。");
   const row={id:b.id,p:[...b.origin],v:inv?[...b.velocity]:[0,0,0],...shape,rotations,axes:identity,inv,samples:[]};rotationAt(row,0);
   if(inv&&b.origin[1]+row.extentY>floor+1e-7)throw Error("動く物体が床より下にあります。");return row;
@@ -135,7 +200,7 @@ function bakeCollisions({duration,count,gravity=980,floor=540,bounce=.45,frictio
  const dynamic=rows.filter(b=>b.inv);if(!dynamic.length)throw Error("動く物体を1体以上指定してください。");
  for(let i=0;i<rows.length;i++)for(let j=i+1;j<rows.length;j++){const a=rows[i],b=rows[j];if((a.inv||b.inv)&&(shapeContact(a,b)?.depth??0)>1e-7)throw Error("初期位置で物体が重なっています。半径または位置を調整してください。");}
  const speed=Math.max(...dynamic.map(b=>Math.hypot(...b.v)+Math.sqrt(2*gravity*Math.max(0,floor-b.extentY-b.p[1]))+gravity/120));
- const minRadius=Math.min(...rows.map(b=>b.min)),hz=Math.max(120,Math.ceil(4*speed/minRadius));
+ const minRadius=Math.min(...rows.filter(b=>!b.mesh).map(b=>b.min)),hz=Math.max(120,Math.ceil(4*speed/minRadius));
  if(hz>480)throw Error("速度に対して衝突半径が小さすぎます。半径・重力・初速を調整してください。");
  const interval=duration/(count-1),steps=Math.ceil(interval*hz),dt=interval/steps;
  function floorContact(b){
@@ -167,5 +232,5 @@ function bakeCollisions({duration,count,gravity=980,floor=540,bounce=.45,frictio
  }
  return dynamic.map(b=>({id:b.id,animation:Object.fromEntries(["x","y","z"].map((k,i)=>[k,{easing:"linear",values:b.samples.map(p=>p[i])}]))}));
 }
-const api=Object.freeze({vertical,bake,bakeCollisions,fitBox});if(typeof module==="object"&&module.exports)module.exports=api;else root.TokiePhysics=api;
+const api=Object.freeze({vertical,bake,bakeCollisions,fitBox,MAX_MESH_TRIANGLES});if(typeof module==="object"&&module.exports)module.exports=api;else root.TokiePhysics=api;
 })(globalThis);

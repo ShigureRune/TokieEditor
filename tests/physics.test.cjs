@@ -63,3 +63,29 @@ test("rotated floor extent and animated orientation",()=>{
 });
 test("auto box dimensions and invalid orientation",()=>{assert.deepEqual(P.fitBox([256,128,0],.5),[64,32,1]);assert.throws(()=>P.fitBox([0,0,0]));assert.throws(()=>scene([{...body(1,-30,0),rotations:[[0,0,0]]},body(2,30,0)]));});
 test("fit and existing rotation are wired into inspector",()=>{const h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");for(const s of ["collisionAngles(x,at)","collisionFitBox(x)","TokieModelPreview.loadCaption3D(spec,geometry,material)","形状から箱寸法を取得"])assert.ok(h.includes(s),s);});
+
+const tri=(a,b,c)=>[...a,...b,...c];
+const wall=(id,x=0,y=0,z=0)=>({id,shape:"mesh",mass:0,origin:[x,y,z],velocity:[0,0,0],triangles:[tri([0,-100,-100],[0,100,-100],[0,100,100]),tri([0,-100,-100],[0,100,100],[0,-100,100])]});
+test("sphere, box and capsule bounce from actual mesh triangles",()=>{
+ for(const a of [body(1,-30,60),box(1,-30,60),cap(1,-30,60),orient(box(1,-30,60),[0,0,20]),orient(cap(1,-40,70),[0,0,45])]){
+  const b=wall(2),r=scene([a,b]);assert.equal(r.length,1);assert.ok(r[0].animation.x.values.at(-1)<-20);assert.deepEqual(r,scene([b,a]));
+ }
+});
+test("triangle mesh hole allows passage, not a solid bounding box",()=>{
+ const m=wall(2);m.triangles=[];
+ for(const [lo,hi] of [[-100,-20],[20,100]])m.triangles.push(tri([0,lo,-100],[0,hi,-100],[0,hi,100]),tri([0,lo,-100],[0,hi,100],[0,lo,100]));
+ let r=scene([body(1,-30,60),m]);assert.ok(Math.abs(r[0].animation.x.values.at(-1)-30)<1e-6);
+ const a={...body(1,-30,60),origin:[-30,35,0]};r=scene([a,m]);assert.ok(r[0].animation.x.values.at(-1)<-30);
+});
+test("mesh translation and fixed rotation match the local coordinates",()=>{
+ const m=wall(2,10);let r=scene([body(1,-30,60),m]);assert.ok(r[0].animation.x.values.at(-1)<-10);
+ const rotated={...wall(2),meshRotation:[0,90,0]},a={...body(1,0,0),origin:[0,0,-30],velocity:[0,0,60]};r=scene([a,rotated]);assert.ok(r[0].animation.z.values.at(-1)<-20);
+});
+test("mesh edges and vertices are not infinite planes",()=>{
+ const m=wall(2);m.triangles=[tri([0,0,0],[0,20,0],[0,0,20])];const a={...body(1,-30,60),origin:[-30,30,30]};assert.ok(Math.abs(scene([a,m])[0].animation.x.values.at(-1)-30)<1e-6);
+ const b={...a,origin:[-30,3,3]};assert.ok(scene([b,m])[0].animation.x.values.at(-1)<-20);
+});
+test("mesh rejects moving mass, bad triangles, overlap and over-limit",()=>{
+ const m=wall(2);assert.throws(()=>scene([body(1,-30,60),{...m,mass:1}]));assert.throws(()=>scene([body(1,-30,60),{...m,triangles:[[0,0,0]]}]));assert.throws(()=>scene([body(1,-5,60),m]));assert.throws(()=>scene([body(1,-30,60),{...m,triangles:Array(12001).fill(m.triangles[0])}]));
+});
+test("mesh extraction and async inspector path are connected",()=>{const h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8"),m=fs.readFileSync(path.join(__dirname,"../engine/tokie-model-preview.js"),"utf8");for(const s of ["実メッシュ（固定）","await collisionMeshData","collisionMeshKey(x)","collisionBakeBusy"])assert.ok(h.includes(s),s);assert.ok(m.includes("collisionTriangles"));assert.ok(m.includes("traverseVisible(extract)"));});

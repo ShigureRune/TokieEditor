@@ -51,6 +51,33 @@ async function loadModel(f){
   return {T,model:loaded.scene,min,max,dispose};
  }catch(e){dispose();throw e;}
 }
+
+/* Extract actual static triangles in local legacy project coordinates.
+   No WebGL context or replacement render geometry is needed. */
+function collisionTriangles(loaded,scale=1,{limit=12000,caption=false}={}){
+ if(!loaded?.T||!loaded.model||!Number.isFinite(scale)||scale<=0||!Number.isInteger(limit)||limit<1||limit>12000)throw Error("メッシュ取得の設定が不正です。");
+ const {T,model}=loaded,fit=caption?null:modelFit(loaded.min,loaded.max,256),triangles=[];
+ model.updateMatrixWorld(true);
+ function extract(o){
+  if(!o.isMesh)return;
+  if(o.isSkinnedMesh||o.isInstancedMesh||o.geometry?.morphAttributes?.position?.length)throw Error("スキン・インスタンス・モーフを含むメッシュは未対応です。");
+  const g=o.geometry,pos=g?.attributes?.position;if(!pos||pos.itemSize!==3)throw Error("三角形の頂点がありません。");
+  const index=g.index,total=index?.count??pos.count,start=g.drawRange?.start??0,end=Math.min(total,start+(g.drawRange?.count??Infinity));
+  if(start%3||end%3)throw Error("三角形の描画範囲が不正です。");
+  const materials=Array.isArray(o.material)?o.material:[o.material],groups=Array.isArray(o.material)?g.groups:[{start:0,count:total,materialIndex:0}],v=new T.Vector3();
+  for(const group of groups){if(materials[group.materialIndex]?.visible===false)continue;const lo=Math.max(start,group.start),hi=Math.min(end,group.start+group.count);if(lo%3||hi%3)throw Error("三角形の材質範囲が不正です。");
+   for(let i=lo;i<hi;i+=3){if(triangles.length>=limit)throw Error("実メッシュの三角形数が上限を超えています。箱などの近似形状を使用してください。");
+    const row=[];for(let k=0;k<3;k++){const j=index?index.getX(i+k):i+k;if(!Number.isInteger(j)||j<0||j>=pos.count)throw Error("メッシュの頂点番号が不正です。");
+     v.fromBufferAttribute(pos,j).applyMatrix4(o.matrixWorld);if(fit)v.multiplyScalar(fit.scale).add(new T.Vector3(...fit.offset));row.push(v.x*scale,-v.y*scale,v.z*scale);}
+    if(row.some(v=>!Number.isFinite(v)||Math.abs(v)>1000000))throw Error("メッシュ頂点が範囲外です。");triangles.push(row);
+   }
+  }
+ }
+ // Caption root is the solid mesh; do not include decorative glow/shadow planes.
+ if(caption)extract(model);else model.traverseVisible(extract);
+ if(!triangles.length)throw Error("衝突用三角形を取得できません。");return triangles;
+}
+
 // Inventory retains the source File, not a live WebGL scene or a rasterized preview.
 async function inspectAsset(file){
  const loaded=await loadModel(file);
@@ -1175,5 +1202,5 @@ function timelineRenderer({host,onChange,onError}){
  function captionBevelReport(id){const n=nodes.get(id);if(!n||n.inactive||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource,outlineIoU:data.outlineIoU,outlineAttempts:data.outlineAttempts?.length||0}))||null;}
  return {draw,clear,settle,captionBevelReport,pickWorldAt};
 }
-const api={volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);
