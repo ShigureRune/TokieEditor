@@ -160,9 +160,18 @@ function projectItem(height,projection="perspective"){
  return {...item,projection,z,focusDistance:z,near:Math.min(item.near,z/2),far:Math.max(item.far,z+8000)};
 }
 const compressedRenderItems=new WeakSet();
+const telescopeTargets=Object.freeze({sun:"太陽",mercury:"水星",venus:"金星",earth:"地球（月付近から）",moon:"月",mars:"火星",jupiter:"木星",saturn:"土星",uranus:"天王星",neptune:"海王星"});
+function telescopeSettings(v){
+ if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).some(k=>!["target","mode","fov"].includes(k))||!Object.hasOwn(telescopeTargets,v.target)||!["ground","space"].includes(v.mode))throw Error("望遠鏡設定が不正です。");
+ // Zero is auto-fit; manual angles remain independent of normal camera FOV.
+ const fov=checked(v.fov,"望遠鏡FOV",[0,10]);
+ if(fov!==0&&fov<.001)throw Error("望遠鏡FOVは0（自動）または0.001〜10°です。");
+ if(v.target==="earth"&&v.mode!=="space")throw Error("地球は宇宙観察で選択してください。");
+ return {target:v.target,mode:v.mode,fov};
+}
 function itemPose(v){
  if(v&&compressedRenderItems.has(v))return v;
- if(!v||typeof v!=="object"||Array.isArray(v)||!["orthographic","perspective"].includes(v.projection)||Object.keys(v).some(k=>k!=="projection"&&!Object.hasOwn(itemLimits,k)))throw Error("カメラアイテム設定が不正です。");
+ if(!v||typeof v!=="object"||Array.isArray(v)||!["orthographic","perspective"].includes(v.projection)||Object.keys(v).some(k=>k!=="projection"&&k!=="telescope"&&!Object.hasOwn(itemLimits,k)))throw Error("カメラアイテム設定が不正です。");
  const result={projection:v.projection};
  const defaults={near:1,far:10000,focusDistance:2000,focusRange:500,dofBlur:0,motionShutter:0,motionSamples:5,motionMax:80};
  for(const [key,range] of Object.entries(itemLimits)){
@@ -170,13 +179,14 @@ function itemPose(v){
   result[key]=checked(value,key,range);
  }
  if(result.near>=result.far)throw Error("Near は Far より小さくしてください。");
+ if(v.telescope!==undefined)result.telescope=telescopeSettings(v.telescope);
  return result;
 }
 function compressedRenderItem(raw,factor){
  const p=itemPose(raw);
  if(!Number.isFinite(factor)||factor<1)throw Error("圧縮率不正");
  const next={...p,x:p.x/factor,y:p.y/factor,z:p.z/factor,near:p.near/factor,far:p.far/factor,focusDistance:p.focusDistance/factor,focusRange:p.focusRange/factor,zoom:p.projection==="orthographic"?p.zoom*factor:p.zoom};
- if(!Object.values(next).slice(1).every(Number.isFinite)||next.near<=0||next.far<=next.near||next.zoom<=0)throw Error("圧縮カメラの描画範囲が不正です。");
+ if(!Object.keys(itemLimits).every(k=>Number.isFinite(next[k]))||next.near<=0||next.far<=next.near||next.zoom<=0)throw Error("圧縮カメラの描画範囲が不正です。");
  Object.freeze(next);compressedRenderItems.add(next);return next;
 }
 function isCompressedRenderItem(v){return !!v&&compressedRenderItems.has(v);}
@@ -321,6 +331,6 @@ function decodePlanarProject(doc){
  const {planarCoordinates,...rest}=doc;
  return reflectPlanarProject(rest);
 }
-return Object.freeze({motionTrail,localMotionTrail,depthOfField,encodePlanarProject,decodePlanarProject,worldEditCommand,inspectorValue,legacyPoseToWorld:reflectPose,worldPoseToLegacy:reflectPose,worldItemViewPoint,worldItemTransform,compressedRenderItem,isCompressedRenderItem,itemLimits,defaultItem,projectItem,cameraItem,sampleItem,itemFor,itemViewPoint,itemTransform,fixedCamera,fixedProjectPoint,legacyToWorld:reflectY,worldToLegacy:reflectY,legacyRotationToWorld:reflectYRotation,worldRotationToLegacy:reflectYRotation,scopedCameraCandidates,effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
+return Object.freeze({motionTrail,localMotionTrail,depthOfField,encodePlanarProject,decodePlanarProject,worldEditCommand,inspectorValue,legacyPoseToWorld:reflectPose,worldPoseToLegacy:reflectPose,worldItemViewPoint,worldItemTransform,compressedRenderItem,isCompressedRenderItem,telescopeTargets,telescopeSettings,itemLimits,defaultItem,projectItem,cameraItem,sampleItem,itemFor,itemViewPoint,itemTransform,fixedCamera,fixedProjectPoint,legacyToWorld:reflectY,worldToLegacy:reflectY,legacyRotationToWorld:reflectYRotation,worldRotationToLegacy:reflectYRotation,scopedCameraCandidates,effectLanes,limits,normalize,transform,plan,frameLimits,defaultFrame,frame,frameActive,frameTransform,keyEasings,keyframes,sample,putKey,defaultView,view,focal,viewPoint,viewTransform,effectNames,effectLimits,effect,effects,effectPreset,effectOffset,compositeEffects});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieCamera;

@@ -274,6 +274,29 @@ function samplePlanetTexture(map,u,v,out){
  if(alpha>0)for(let c=0;c<3;c++)out[c]/=alpha;
  return alpha;
 }
+// A virtual telescope aims directly at a body in the exact frame being rendered.
+// Basis columns match rayFor/atmosphereRay; avoid Euler singularities at zenith.
+function telescopeAim(frame,settings,aspect=1){
+ if(!frame||!settings||!Number.isFinite(aspect)||aspect<=0)return null;
+ const body=frame.system.find(b=>b.id===settings.target);
+ if(!body)return null;
+ const space=settings.mode==="space";
+ if(body.id==="earth"&&!space)return null;
+ let origin=frame.origin;
+ if(body.id==="earth"){
+  const moon=frame.system.find(b=>b.id==="moon");if(!moon)return null;
+  origin=add(moon.center,mul(unit(sub(body.center,moon.center)),moon.radius+10000));
+ }
+ const delta=sub(body.center,origin),distance=norm(delta);
+ if(distance<=body.radius)return null;
+ const forward=unit(delta),reference=Math.abs(forward[1])>.99999?[0,0,1]:[0,-1,0];
+ const right=unit(cross(reference,forward)),down=unit(cross(right,forward));
+ // Keep normal camera handedness: forward -Z gives right +X and down +Y.
+ const basis=[0,1,2].map(i=>({x:right[i],y:down[i],distance:forward[i]}));
+ const diameter=2*Math.asin(clamp((body.ringPole?2.4:1)*body.radius/distance,0,1))/DEG;
+ const fov=settings.fov||clamp(diameter*1.45*Math.max(1,1/aspect),.001,10);
+ return {frame:origin===frame.origin?frame:{...frame,origin},basis,fov,space,target:body.id,altitude:Math.asin(clamp(-forward[1],-1,1))/DEG};
+}
 const cache=new WeakMap();
 function paint(canvas,ctx,row,rig,basis,width,height,w,h,atmosphereOpacity=0){
  const p=row.item.props,seconds=row.systemSeconds??0,frame=row.clockSurface?(row.clockFrameData||(row.clockCalendar?calendarFrame(seconds,row.clockCalendar):clockFrame(seconds,p.systemPhase,p.systemDay))):null;
@@ -283,8 +306,8 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h,atmosphereOpacity=0){
  // Ground sky is orientation-only: scene camera translations are not metre offsets.
  const view=frame?{origin:frame.origin,transform:v=>v}:pose(system,p.systemView,rig);
  const f=height/(2*Math.tan(rig.fov*Math.PI/360))*rig.zoom/100;
- const scale=Math.min(1,800/Math.max(width,height)),sw=Math.max(1,Math.round(width*scale)),sh=Math.max(1,Math.round(height*scale));
- const key=JSON.stringify([sw,sh,width,height,f,basis,frame?0:rig.x,frame?0:rig.y,frame?0:rig.z,p.systemView,p.systemPhase,p.systemDay,p.systemEclipses,seconds,!!frame,row.clockVisibility,row.clockCalendar,daylight,p.skyPlanetTextures,p.skyVenusRadar,textureVersion]);
+ const scale=Math.min(1,(row.telescopeTarget||row.telescopeGround?Math.min(1920,Math.max(w,h)):800)/Math.max(width,height)),sw=Math.max(1,Math.round(width*scale)),sh=Math.max(1,Math.round(height*scale));
+ const key=JSON.stringify([sw,sh,width,height,f,basis,frame?0:rig.x,frame?0:rig.y,frame?0:rig.z,p.systemView,p.systemPhase,p.systemDay,p.systemEclipses,seconds,!!frame,row.clockVisibility,row.clockCalendar,daylight,row.telescopeTarget,row.telescopeGround,frame?.origin,p.skyPlanetTextures,p.skyVenusRadar,textureVersion]);
  let entry=cache.get(canvas);
  if(!entry||entry.key!==key){
   if(!entry||entry.sw!==sw||entry.sh!==sh){
@@ -301,13 +324,14 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h,atmosphereOpacity=0){
   const [rightAxis,downAxis,frontAxis]=axes,[ox,oy,oz]=view.origin;
   const kx=width/(2*f),ky=height/(2*f),planeX=Math.hypot(1,kx),planeY=Math.hypot(1,ky);
   for(const body of system){
+   if(row.telescopeTarget&&body.id!==row.telescopeTarget)continue;
    const opacity=frame?(row.clockVisibility?.[body.id]??(body.id==="earth"?0:1)):1;
    if(opacity<=0||planetStyle[body.id]&&row.clockVisibility?.planets===false)continue;
    const delta=sub(body.center,view.origin),distance=norm(delta);
-   if(distance<=body.radius||(frame&&delta[1]>body.radius))continue;
+   if(distance<=body.radius||(frame&&!row.telescopeTarget&&delta[1]>body.radius))continue;
    const [cx,cy,cz]=axes.map(a=>dot(delta,a)),R=body.radius,style=planetStyle[body.id],ring=body.ringPole,B=ring?R*2.4:R;
    let planetFade=1;
-   if(style&&frame){
+   if(style&&frame&&!row.telescopeTarget){
     const altitude=Math.asin(clamp(-delta[1]/distance,-1,1))/DEG,sunAlt=Math.asin(clamp(-frame.sun[1],-1,1))/DEG;
     const twilight=clamp((-sunAlt+2)/14,0,1);
     planetFade=(1-clamp(atmosphereOpacity,0,1)*(1-twilight*twilight*(3-2*twilight)))*Math.exp(-.12/Math.max(.035,Math.sin(Math.max(0,altitude)*DEG)));
@@ -343,13 +367,13 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h,atmosphereOpacity=0){
    const texture=p.skyPlanetTextures&&(body.id!=="venus"||p.skyVenusRadar)?planetTextures.get(body.id):null;
    const texAxes=texture?(body.id==="moon"?lunarTextureAxes(body,system,frame,seconds):planetTextureAxes(body.id,frame,seconds)):null,texColor=[0,0,0];
    const [bx,by,bz]=delta,r2=R*R,sun=body.id==="sun",earth=body.id==="earth",alpha=Math.round(255*opacity*planetFade),[sx,sy,sz]=system[0].center;
-   const blocker=p.systemEclipses&&!sun?system.find(o=>o!==body&&o.id!=="sun"):null,bias=Math.max(.01,R*1e-9);
+   const blocker=p.systemEclipses&&!sun&&!row.telescopeTarget?system.find(o=>o!==body&&o.id!=="sun"):null,bias=Math.max(.01,R*1e-9);
    for(let y=top;y<=bottom;y++){
     const py=(y+.5)*height/sh-height/2;
     for(let x=left;x<=right;x++){
      const px=(x+.5)*width/sw-width/2,n=Math.hypot(px,py,f)||1;
      const dx=(px*rightAxis[0]+py*downAxis[0]+f*frontAxis[0])/n,dy=(px*rightAxis[1]+py*downAxis[1]+f*frontAxis[1])/n,dz=(px*rightAxis[2]+py*downAxis[2]+f*frontAxis[2])/n;
-     if(frame&&dy>0)continue;
+     if(frame&&!row.telescopeTarget&&dy>0)continue;
      const t=hitScalar(bx,by,bz,dx,dy,dz,r2),i=y*sw+x;
      if(ring){
       const ray=[dx,dy,dz],den=dot(ray,ring),rt=Math.abs(den)>1e-8?dot(delta,ring)/den:Infinity;
@@ -404,6 +428,6 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h,atmosphereOpacity=0){
 function incomingRotation(system){
  return rotationForDirection(unit(system[0].center));
 }
-return Object.freeze({AU,MOON_DISTANCE,DAY,YEAR,MONTH,SIDEREAL_DAY,LUNAR_ORBIT,radii,bodies,clockFrame,calendarBodies,calendarFrame,heliocentric,planetBodies,planetVisual,planetTextureStatus,downloadPlanetTextures,planetTextureAxes,lunarTextureAxes,planetTextureUV,samplePlanetTexture,rotationForDirection,illuminatedFraction,hit,surfaceLight,pose,rayFor,paint,moonSkyPixel,incomingRotation});
+return Object.freeze({AU,MOON_DISTANCE,DAY,YEAR,MONTH,SIDEREAL_DAY,LUNAR_ORBIT,radii,bodies,clockFrame,calendarBodies,calendarFrame,telescopeAim,heliocentric,planetBodies,planetVisual,planetTextureStatus,downloadPlanetTextures,planetTextureAxes,lunarTextureAxes,planetTextureUV,samplePlanetTexture,rotationForDirection,illuminatedFraction,hit,surfaceLight,pose,rayFor,paint,moonSkyPixel,incomingRotation});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieCelestial3D;

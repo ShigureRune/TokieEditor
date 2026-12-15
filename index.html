@@ -351,13 +351,13 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-caption3d-v6.js?rev=12-topology-band"></script>
 <script src="engine/tokie-model-preview.js?rev=0.58.9-surface-pick-volume-depthfog"></script>
 <script src="engine/tokie-modeling.js?rev=0.58.9"></script>
-<script src="engine/tokie-camera.js?rev=0.58.9"></script>
+<script src="engine/tokie-camera.js?rev=telescope-camera-v1"></script>
 <script src="engine/tokie-compression.js?rev=0.58.9"></script>
 <script src="engine/tokie-look-at.js?rev=0.58.9"></script>
 <script src="engine/tokie-lights.js?rev=solar-system-planets"></script>
-<script src="engine/tokie-celestial3d.js?rev=planet-lunar-observation-textures"></script>
+<script src="engine/tokie-celestial3d.js?rev=telescope-camera-v1"></script>
 <script src="engine/tokie-starmap.js?rev=0.58.9"></script>
-<script src="engine/tokie-light-render.js?rev=0.58.9-shared-sky-rotation"></script>
+<script src="engine/tokie-light-render.js?rev=telescope-camera-v1"></script>
 <script src="engine/tokie-volume-fog.js?rev=0.58.9"></script>
 <script src="engine/tokie-web-export.js?rev=0.58.9"></script>
 <script src="engine/tokie-mobile-export.js?rev=0.58.9"></script>
@@ -1344,7 +1344,8 @@ by("particleApply").onclick=()=>{const c=find();if(c?.kind!=="particle")return;t
 by("particleReset").onclick=()=>{const c=find();if(c?.kind!=="particle"||!minecraftParticleAllowed(c.particle))return;const current=particleSettings(c);let next;if(current.type===EnvironmentParticles.particleChainType)next=EnvironmentParticles.defaultParticleChain();else next=EnvironmentParticles.normalize({type:current.type,...(c.particle?.type===EnvironmentParticles.billboardType?{sprite:c.particle.sprite,...(c.particle.spriteFrames?{spriteFrames:c.particle.spriteFrames}:{}),...(c.particle.motion?{motion:c.particle.motion}:{}),...(c.particle.motionVersion?{motionVersion:c.particle.motionVersion}:{})}:{})});const before=beginNormalHistory();stopClock();c.particle=next;for(const key of Object.keys(c.workspaceAnimation||{}))if(key.startsWith("particle."))delete c.workspaceAnimation[key];finishNormalHistory(before,"粒子設定初期化");render();show();};
 
 const cameraItemGroup=document.createElement("details");cameraItemGroup.className="ipGroup";cameraItemGroup.open=true;cameraItemGroup.hidden=true;
-cameraItemGroup.innerHTML='<summary>カメラ設定</summary><div class="ipGrid"><label class="ipField ipWide">投影方式<select id="cameraItemProjection"><option value="orthographic">平行投影</option><option value="perspective">透視投影</option></select></label><div class="ipGrid ipWide" id="cameraItemFields"></div><fieldset class="ipAxisGroup ipWide"><legend>キーフレーム</legend><div class="ipGrid"><label class="ipField ipWide">登録済みカメラキー<select id="cameraItemKeys"></select></label><label class="ipField">補間<select id="cameraItemEase"><option value="linear">直線</option><option value="smooth">滑らか</option><option value="hold">保持</option></select></label><button type="button" id="cameraItemPutKey">現在位置にキーを設定</button><button type="button" id="cameraItemDeleteKey">現在位置のキーを削除</button></div></fieldset><div id="cameraItemStatus" class="ipHint ipWide">設定値は変更時に自動反映。Y+ 上、下位レイヤーに適用。被写界深度は最大ぼかし0で無効。モーションブラーはシャッター角度0で無効、時間サンプルで軌跡を近似。</div></div>';lightGroup.after(cameraItemGroup);
+cameraItemGroup.innerHTML='<summary>カメラ設定</summary><div class="ipGrid"><label class="ipField ipWide">投影方式<select id="cameraItemProjection"><option value="orthographic">平行投影</option><option value="perspective">透視投影</option></select></label><fieldset class="ipAxisGroup ipWide"><legend>望遠鏡モード（天空専用）</legend><div class="ipGrid"><label class="ipField ipWide">観測方式<select id="cameraTelescopeMode"><option value="off">無効（通常カメラ）</option><option value="ground">地上観測（地平線・大気あり）</option><option value="space">宇宙観察（天体単独）</option></select></label><label class="ipField ipWide">追尾天体<select id="cameraTelescopeTarget"></select></label><label class="ipField">垂直FOV °（0=自動）<input id="cameraTelescopeFov" type="number" min="0" max="10" step="any"></label><p class="ipHint ipWide">時刻アイテムを下位レイヤーに置き、軌道モデルを暦に設定。天体を自動追尾。宇宙観察は地平線・大気を省略し、地球は月付近から表示します。通常の素材には通常カメラの設定を適用します。</p></div></fieldset><div class="ipGrid ipWide" id="cameraItemFields"></div><fieldset class="ipAxisGroup ipWide"><legend>キーフレーム</legend><div class="ipGrid"><label class="ipField ipWide">登録済みカメラキー<select id="cameraItemKeys"></select></label><label class="ipField">補間<select id="cameraItemEase"><option value="linear">直線</option><option value="smooth">滑らか</option><option value="hold">保持</option></select></label><button type="button" id="cameraItemPutKey">現在位置にキーを設定</button><button type="button" id="cameraItemDeleteKey">現在位置のキーを削除</button></div></fieldset><div id="cameraItemStatus" class="ipHint ipWide">設定値は変更時に自動反映。Y+ 上、下位レイヤーに適用。被写界深度は最大ぼかし0で無効。モーションブラーはシャッター角度0で無効、時間サンプルで軌跡を近似。</div></div>';lightGroup.after(cameraItemGroup);
+for(const [value,label] of Object.entries(TokieCamera.telescopeTargets))by("cameraTelescopeTarget").add(new Option(label,value));
 const cameraFieldGroups=[["位置",["x","y","z"]],["回転",["rotationX","rotationY","rotationZ"]],["投影",["zoom","fov"]],["クリッピング",["near","far"]],["被写界深度（簡易）",["focusDistance","focusRange","dofBlur"]],["モーションブラー（簡易）",["motionShutter","motionSamples","motionMax"]]];
 const cameraFieldsets=new Map();
 for(const [title] of cameraFieldGroups){const fieldset=document.createElement("fieldset"),legend=document.createElement("legend"),grid=document.createElement("div");fieldset.className="ipAxisGroup ipWide";legend.textContent=title;grid.className="ipGrid";fieldset.append(legend,grid);cameraFieldsets.set(title,grid);by("cameraItemFields").append(fieldset);}
@@ -1374,6 +1375,8 @@ function cameraRenderSettings(c){
 }
 function syncCameraItemFields(c){
  const v=TokieCamera.sampleItem(cameraItemSettings(c),cameraKeyTime(c));by("cameraItemProjection").value=v.projection;
+ by("cameraTelescopeMode").value=v.telescope?.mode||"off";by("cameraTelescopeTarget").value=v.telescope?.target||"venus";by("cameraTelescopeFov").value=v.telescope?.fov??0;
+ by("cameraTelescopeTarget").disabled=by("cameraTelescopeFov").disabled=!v.telescope;
  for(const input of by("cameraItemFields").querySelectorAll("[data-camera-item-field]")){input.value=v[input.dataset.cameraItemField];input.disabled=input.dataset.cameraItemField==="fov"&&v.projection==="orthographic";}
  const time=cameraKeyTime(c),key=c.cameraItem.keys?.find(k=>k.time===time);
  by("cameraItemKeys").value=key?String(time):"";
@@ -1394,6 +1397,8 @@ function cameraItemRefresh(c){
 function editableCameraItem(c){return c?.kind==="camera"&&groupSelection.size===1&&!layerClipLocked(c)&&!nativeBusy&&!presetBusy&&!mediaLoading&&!pauseBusy&&!dragging;}
 function readCameraItemDraft(){
  const v={projection:by("cameraItemProjection").value};
+ const mode=by("cameraTelescopeMode").value,target=by("cameraTelescopeTarget").value;
+ if(mode!=="off")v.telescope={mode,target,fov:by("cameraTelescopeFov").value.trim()?Number(by("cameraTelescopeFov").value):NaN};
  for(const input of by("cameraItemFields").querySelectorAll("[data-camera-item-field]"))v[input.dataset.cameraItemField]=input.value.trim()?Number(input.value):NaN;
  return TokieCamera.cameraItem(v);
 }
@@ -1418,6 +1423,9 @@ function cameraItemAutoChange(commit,addKey=false){
  }
 }
 by("cameraItemProjection").onchange=()=>cameraItemAutoChange(true);
+by("cameraTelescopeMode").onchange=()=>{if(by("cameraTelescopeMode").value==="ground"&&by("cameraTelescopeTarget").value==="earth")by("cameraTelescopeTarget").value="moon";cameraItemAutoChange(true);};
+by("cameraTelescopeTarget").onchange=()=>{if(by("cameraTelescopeTarget").value==="earth")by("cameraTelescopeMode").value="space";cameraItemAutoChange(true);};
+by("cameraTelescopeFov").onchange=()=>cameraItemAutoChange(true);
 by("cameraItemPutKey").onclick=()=>cameraItemAutoChange(true,true);
 by("cameraItemKeys").onchange=()=>{
  const c=find(),time=by("cameraItemKeys").value;
