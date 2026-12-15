@@ -2385,31 +2385,7 @@ function drawAttachedBurn(el,c){
   else if(!paintAttachedMask(mc,el,r,c))return null;
   original=mc.getImageData(0,0,pw,ph);
  }catch{return null;}
- const accept=(nx,ny)=>{const x=Math.max(0,Math.min(pw-1,Math.floor(r.x+nx*r.w))),y=Math.max(0,Math.min(ph-1,Math.floor(r.y+ny*r.h)));return original.data[(y*pw+x)*4+3]>8;};
- let budget=1200;
- for(const e of entries){
-  const base=EnvironmentParticles.normalize(e.particle);
-  if(e.key==="@burn"&&t>=base.lifetime)continue;
-  const config={...e.clip,defaults:EnvironmentParticles.clipParts(e.type)};
-  const p={...EnvironmentParticles.withSkyWind(base,skyWindAt(c.layer))};
-  // Convert 1080p effect sizes to the preview-local drawing scale.
-  for(const key of ["size","spread","speed","wind","gravity","depth","turbulence","roam","flameHeight","skyWindX","skyWindY","skyWindZ"])if(typeof p[key]==="number")p[key]*=px/unit;
-  if("sourceX" in p){p.sourceX=(r.x+r.w*(base.sourceX/100))/pw*100;p.sourceY=(r.y+r.h*(base.sourceY/100))/ph*100;}
-  if("sourceWidth" in p){p.sourceWidth=r.w/unit;p.sourceHeight=r.h/unit;}
-  if(e.type==="dissolveBurn"){p.sourceX=(r.x+r.w/2)/pw*100;p.sourceY=(r.y+r.h/2)/ph*100;p.depth=0;if(config.inverse&&config.mode!=="none"){p.sourceWidth=pw/unit;p.sourceHeight=ph/unit;p.sourceX=50;p.sourceY=50;}}
-  const parts=Object.keys(config.defaults),cost=EnvironmentParticles.cost(e.type)*parts.length;
-  const count=Math.min(p.count,Math.floor(budget/cost));if(count<1)continue;budget-=count*cost;
-  if(parts.some(part=>EnvironmentParticles.clipEnabled(config,part))){
-   const mask=mc.createImageData(pw,ph);mask.data.set(original.data);
-   EnvironmentParticles.expandAlphaMask(mask.data,pw,ph,config.expansion*px,config.feather*px);mc.putImageData(mask,0,0);
-  }
-  for(const part of parts){
-   const originTest=e.type==="dissolveBurn"&&config.inverse&&config.mode!=="none"?(nx,ny)=>{const x=Math.max(0,Math.min(pw-1,Math.floor(nx*pw))),y=Math.max(0,Math.min(ph-1,Math.floor(ny*ph)));return original.data[(y*pw+x)*4+3]<=8;}:accept;
-   EnvironmentParticles.drawAttachedPass(pc,p,t,pw,ph,count,part,originTest);
-   if(EnvironmentParticles.clipEnabled(config,part)){pc.save();pc.globalCompositeOperation=EnvironmentParticles.clipComposite(config);pc.drawImage(node.mask,0,0);pc.restore();}
-   ctx.drawImage(node.pass,0,0);
-  }
- }
+ TokieRenderEffects.drawAttached({ctx,mc,pc,maskCanvas:node.mask,passCanvas:node.pass,original,r,pw,ph,px,t,entries,wind:skyWindAt(c.layer),api:EnvironmentParticles});
  const plane=node.plane;plane.style.width=w+"px";plane.style.height=h+"px";
  for(const key of ["left","top","transform","transformOrigin","opacity","zIndex"])plane.style[key]=el.style[key];
  node.canvas.style.left=-pad+"px";node.canvas.style.top=-pad+"px";node.canvas.style.width=cw+"px";node.canvas.style.height=ch+"px";
@@ -2832,7 +2808,7 @@ function drawModels(active,order,exportTimeline=null){
   const chainShatter=chainMeshShatter(c),filter=TokieVisualFilters.css(c.workspaceEffects,projectWidth),glint=[minecraftGlintCSS(c),filter==="none"?"":filter].filter(Boolean).join(" ");
   return {id:c.id,file:a.modelPreviewFile.file,pose,rig,glint,opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights,exposure,hasTimelineLights,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),shatter:chainShatter?meshShatterSettings(chainShatter.value):c.workspaceEffects?.meshShatter?meshShatterSettings(c.workspaceEffects.meshShatter):null,shatterTime:Math.max(0,position-c.start),order:order.get(c.id)||1};
  });
- const text3D=active.filter(c=>c.kind==="text"&&c.ymType!=="VoiceItem"&&!readLayerSettings(c.layer).hidden&&materialRenderSettings(c)?.text3D&&Object.keys(c.workspaceEffects||{}).every(k=>["meshShatter","blink","visualChain"].includes(k))&&order.has(c.id)).slice(-4);
+ const text3D=active.filter(c=>c.kind==="text"&&c.ymType!=="VoiceItem"&&!readLayerSettings(c.layer).hidden&&materialRenderSettings(c)?.text3D&&Object.keys(c.workspaceEffects||{}).every(k=>["meshShatter","blink","visualChain","blur","color","shadow","glow","outline"].includes(k))&&order.has(c.id)).slice(-4);
  for(const c of text3D){
   const q=props(c),p=materialRenderSettings(c),g=spatialGroupLook(c),text=String(c.text),[ax,ay]=anchor(q.basePoint),size=evaluated(c,"fontSize");
   if(q.wrap||q.underline||q.strike||q.letterSpacing!==0||!text.trim()||text.length>600||/[\r\n\t]/.test(text)||(!caption3DV2Enabled()&&!fontState(q).good)||document.fonts?.status==="loading")continue;
@@ -7142,7 +7118,6 @@ function setupRenderExport(){
     const particleFrame=sampleParticles(active,at,comp);
     const rows=[],visuals=active.filter(c=>["text","image","video"].includes(c.kind));
     const solids=visuals.filter(mobileCaption3D),particleIds=new Set([...visuals.map(c=>c.id),...particleFrame.rows.map(row=>row.clipId)]),particleOrder=particleFrame.rows.length?new Map(active.filter(c=>particleIds.has(c.id)).map((c,i)=>[c.id,i+1])):null;let order=particleOrder,result=null;
-    if(solids.some(c=>TokieRenderEffects.lowerMask(particleFrame.scopes,c.layer,EnvironmentParticles)!==null))throw Error("立体字幕への下位レイヤー燃焼マスクは未対応です。");
     if(solidTimeline||lightCanvas||cameraItems||spatialPlanes||visuals.some(c=>c.material)){
      if(solids.length>4)throw Error("スマホV6立体字幕は同時4個までです。");
      result=sampleSolid(active,visuals,at,comp,particleOrder);
@@ -7180,13 +7155,21 @@ function setupRenderExport(){
        row.style.motion={effect,time,duration:c.length,split:SubtitleEffects.split,activeParts:SubtitleEffects.activeParts,sample:SubtitleEffects.sample,confetti:SubtitleEffects.confetti};}
      }
      else{row.source=entries.get(c.id).el;if(c.kind==="video"&&row.source.readyState<2)throw Error("動画フレームの準備が間に合いませんでした。区間を短くしてください。");}
+     const attached=attachedEntries(c);
+     if(attached.length)row.attached={entries:attached,wind:skyWindAt(c.layer,at),time:Math.max(0,at-c.start),burn:c.workspaceEffects?.burn||null,burnConfig:c.workspaceEffects?.burn?burnClipConfig(c.workspaceEffects.burn):null,api:EnvironmentParticles};
      if(order)row.order=order.get(c.id);
      rows.push(row);
     }
     if(solids.length){
      const surfaces=TokieMobileExport.solidRows(solidHost);
      if(!surfaces.length)throw Error("V6立体字幕の描画面を取得できません。");
-     rows.push(...surfaces);
+     for(const surface of surfaces){
+      const c=solids.find(c=>order?.get(c.id)===surface.order);
+      if(!c)throw Error("立体字幕の合成順を確定できません。");
+      surface.effects=c.workspaceEffects;
+      surface.mask=TokieRenderEffects.lowerMask(particleFrame.scopes,c.layer,EnvironmentParticles);
+      rows.push(surface);
+     }
     }
     for(const row of particleFrame.rows){row.order=order?.get(row.clipId);rows.push(row);}
     if(order)rows.sort((a,b)=>a.order-b.order);

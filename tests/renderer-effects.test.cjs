@@ -17,8 +17,22 @@ test("lower burn mask affects lower layers only and full burn hides the row",()=
 test("Canvas filters preserve shared definitions, units and chain order",()=>{
  assert.equal(filters.canvas({blur:10,visualChain:[{type:"blur",value:4}]},.5),"blur(5px) blur(2px)");
  assert.equal(mobile.unsupportedReason({kind:"image",workspaceEffects:{blur:10}},{},false,true,false),null);
- assert.equal(mobile.unsupportedReason({kind:"image",workspaceEffects:{attached:{}}},{},false,true,false),"エフェクト: attached");
+ assert.equal(mobile.unsupportedReason({kind:"image",workspaceEffects:{attached:{}}},{},false,true,false),null);
 });
 test("both rendering paths share particle planning and burn mask",()=>{
  const h=fs.readFileSync(path.join(root,"index.html"),"utf8");assert.equal((h.match(/TokieRenderEffects\.particlePlan\(/g)||[]).length,2);assert.ok(h.includes("function sampleParticles("));assert.ok(h.includes("TokieRenderEffects.lowerMask"));
+});
+test("burn mask preserves inverse source and removes completed normal burn",()=>{
+ const burn={duration:2,seed:5,stagger:72},normal={mode:"auto",inverse:false},inverse={mode:"auto",inverse:true};
+ assert.equal(fx.burnMask(burn,normal,0,particles),null);
+ assert.equal(fx.burnMask(burn,inverse,2,particles),null);
+ assert.deepEqual(fx.burnMask(burn,normal,2,particles),[]);
+ assert.equal(fx.burnMask(burn,normal,.5,particles).length,35);
+});
+test("preview and export reuse attached pass painter and preserve solid filter mapping",()=>{
+ const h=fs.readFileSync(path.join(root,"index.html"),"utf8"),m=fs.readFileSync(path.join(root,"engine/tokie-mobile-export.js"),"utf8");
+ assert.ok(h.includes("TokieRenderEffects.drawAttached"));
+ assert.ok(m.includes("renderEffects.drawAttached"));
+ assert.ok(h.includes("surface.effects=c.workspaceEffects"));
+ assert.ok(h.includes("surface.mask=TokieRenderEffects.lowerMask"));
 });

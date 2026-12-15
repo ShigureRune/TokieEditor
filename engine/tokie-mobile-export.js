@@ -16,12 +16,13 @@ function unsupportedReason(c,p,solid,spatial,has3D){
  const glyph=!solid&&c.kind==="text"&&c.workspaceEffects?.meshShatter?.glyphMode===1;
  if(glyph){const why=glyph2DReason(c,p);if(why)return "2D文字物理: "+why;}
  const filters=["blur","color","shadow","glow","outline","visualChain"];
- const allowed=solid?["blink","meshShatter","visualChain"]:c.kind==="text"?["shake","blink","captionStyle","subtitle",...filters,...(glyph?["meshShatter"]:[])]:["image","video","particle"].includes(c.kind)?["shake","blink",...filters]:[];
+ const attached=["burn","attached"];
+ const allowed=solid?["blink","meshShatter",...filters]:c.kind==="text"?["shake","blink","captionStyle","subtitle",...filters,...attached,...(glyph?["meshShatter"]:[])]:["image","video"].includes(c.kind)?["shake","blink",...filters,...attached]:c.kind==="particle"?["shake","blink",...filters]:[];
  if(!solid&&c.workspaceEffects?.visualChain!=null&&(!Array.isArray(c.workspaceEffects.visualChain)||c.workspaceEffects.visualChain.some(stage=>!filters.includes(stage?.type)||stage.type==="visualChain")))return "エフェクト: visualChain";
  if(solid&&c.workspaceEffects?.visualChain!=null){
   const chain=c.workspaceEffects.visualChain;
   if(!Array.isArray(chain))return "エフェクト: visualChain";
-  const unsupported=chain.filter(stage=>stage?.type!=="meshShatter").map(stage=>stage?.type||"不明");
+  const unsupported=chain.filter(stage=>stage?.type!=="meshShatter"&&(!filters.includes(stage?.type)||stage.type==="visualChain")).map(stage=>stage?.type||"不明");
   if(unsupported.length)return "エフェクト: visualChain ("+unsupported.join(", ")+")";
  }
  const effects=Object.keys(c.workspaceEffects||{}).filter(k=>c.workspaceEffects[k]!=null&&!allowed.includes(k));
@@ -69,8 +70,9 @@ function paintLit(ctx,w,h,row){
 let effectSurface;
 function paint(ctx,w,h,rows){
  ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle="#000";ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);
- for(const row of rows){
-  if(row.opacity<=0||row.scale<=0)continue;
+ for(const originalRow of rows){
+  if(originalRow.opacity<=0||originalRow.scale<=0)continue;
+  const row=originalRow.attached?attachedTexture(ctx,w,h,originalRow):originalRow;
   const cw=ctx.canvas.width,ch=ctx.canvas.height,filter=row.effects?(visualFilters||TokieVisualFilters).canvas(row.effects,cw/w):"none";
   if(row.mask!=null||filter!=="none"){
    ctx.save();try{
@@ -261,6 +263,7 @@ function captionTexture(ctx,row){
  return {source:textPlane,sw,sh,width,height,ax:(pad+(tw+2*bx)*p.anchor[0]/100)/width,ay:(pad+(th+2*by)*p.anchor[1]/100)/height};
 }
 function cameraTexture(ctx,w,h,row){
+ if(row.texture)return row.texture;
  if(row.source){
   const sw=row.source.videoWidth||row.source.naturalWidth||row.source.width,sh=row.source.videoHeight||row.source.naturalHeight||row.source.height;
   if(!sw||!sh)throw Error("素材の描画準備ができていません。");
@@ -269,6 +272,27 @@ function cameraTexture(ctx,w,h,row){
  }
  return captionTexture(ctx,row);
 
+}
+// Reuse the preview's alpha-mask particle painter in the material-local
+// plane before applying camera projection and the scene-level burn mask.
+let attachedSource,attachedMask,attachedPass,attachedResult;
+function attachedTexture(ctx,w,h,row){
+ const a=row.attached,tex=cameraTexture(ctx,w,h,row),doc=ctx.canvas.ownerDocument||document;
+ const pad=Math.ceil(Math.max(24,...a.entries.map(e=>e.clip.expansion+e.clip.feather+8),Math.min(420,Math.max(tex.width,tex.height)*.6)));
+ const width=tex.width+2*pad,height=tex.height+2*pad,ratio=Math.min(1,960/Math.max(width,height)),pw=Math.max(1,Math.round(width*ratio)),ph=Math.max(1,Math.round(height*ratio));
+ attachedSource??=doc.createElement("canvas");attachedMask??=doc.createElement("canvas");attachedPass??=doc.createElement("canvas");attachedResult??=doc.createElement("canvas");
+ const out=scratch(attachedSource,pw,ph),mc=scratch(attachedMask,pw,ph),pc=scratch(attachedPass,pw,ph),result=scratch(attachedResult,pw,ph);
+ const r={x:pad*ratio,y:pad*ratio,w:tex.width*ratio,h:tex.height*ratio};
+ mc.drawImage(tex.source,r.x,r.y,r.w,r.h);
+ const original=mc.getImageData(0,0,pw,ph);
+ const mask=renderEffects.burnMask(a.burn,a.burnConfig,a.time,a.api);
+ result.save();try{
+  result.translate(r.x,r.y);
+  if(renderEffects.clip(result,mask,r.w,r.h))result.drawImage(tex.source,0,0,r.w,r.h);
+ }finally{result.restore();}
+ renderEffects.drawAttached({ctx:out,mc,pc,maskCanvas:attachedMask,passCanvas:attachedPass,original,r,pw,ph,px:ratio,t:a.time,entries:a.entries,wind:a.wind,api:a.api});
+ result.drawImage(attachedSource,0,0);
+ return {...row,texture:{source:attachedResult,sw:pw,sh:ph,width,height,ax:(pad+tex.width*tex.ax)/width,ay:(pad+tex.height*tex.ay)/height}};
 }
 let projectedPlane;
 function paintCameraRow(ctx,w,h,row){
@@ -309,7 +333,8 @@ function paintRow(ctx,w,h,row){
    if(row.surface){ctx.globalAlpha=Math.min(1,row.opacity/100);ctx.drawImage(row.surface,0,0,ctx.canvas.width,ctx.canvas.height);return;}
    if(row.camera){paintCameraRow(ctx,w,h,row);return;}
    ctx.scale(ctx.canvas.width/w,ctx.canvas.height/h);ctx.translate(w/2+row.x,h/2+row.y);ctx.rotate((row.rotation%360)*Math.PI/180);ctx.scale(row.scale/100,row.scale/100);ctx.globalAlpha=Math.min(1,row.opacity/100);
-   if(row.source){
+   if(row.texture){const tex=row.texture;ctx.drawImage(tex.source,-tex.width*tex.ax,-tex.height*tex.ay,tex.width,tex.height);}
+   else if(row.source){
     const sw=row.source.videoWidth||row.source.naturalWidth||row.source.width,sh=row.source.videoHeight||row.source.naturalHeight||row.source.height;if(!sw||!sh)throw Error("素材の描画準備ができていません。");
     const fit=Math.min(w/sw,h/sh),dw=row.sourceWidth??sw*fit,dh=row.sourceHeight??sh*fit;ctx.drawImage(row.source,-dw/2,-dh/2,dw,dh);
    }else if(row.text!==undefined){

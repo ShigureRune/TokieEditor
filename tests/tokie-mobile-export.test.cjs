@@ -53,7 +53,7 @@ test("mobile camera items share scoped sampling and keep non-V6 plane compositio
 test("flat caption options are accepted and remaining effects are named",()=>{
  const p={wrap:true,underline:true,strike:true,letterSpacing:4};
  assert.equal(m.unsupportedReason({kind:"text",material:{text3D:false},workspaceEffects:{captionStyle:{},subtitle:{}}},p,false,true,false),null);
- assert.equal(m.unsupportedReason({kind:"text",workspaceEffects:{burn:{}}},p,false,true,false),"エフェクト: burn");
+ assert.equal(m.unsupportedReason({kind:"text",workspaceEffects:{burn:{}}},p,false,true,false),null);
 });
 test("caption layout wraps, preserves explicit newlines and applies spacing",()=>{
  const result=m.captionLayout("ABC\nD",{fontSize:20,lineHeight:100,letterSpacing:2,wrap:true,maxWidth:22},s=>s.length*10);
@@ -65,7 +65,8 @@ test("V6 mesh shatter works through both direct effects and a shatter-only chain
  const p={},clip=workspaceEffects=>({kind:"text",material:{text3D:true},workspaceEffects});
  assert.equal(m.unsupportedReason(clip({meshShatter:{count:64},blink:{}}),p,true,true,false),null);
  assert.equal(m.unsupportedReason(clip({visualChain:[{type:"meshShatter",value:{count:125}}]}),p,true,true,false),null);
- assert.equal(m.unsupportedReason(clip({visualChain:[{type:"meshShatter",value:{}},{type:"glow",value:{}}]}),p,true,true,false),"エフェクト: visualChain (glow)");
+ assert.equal(m.unsupportedReason(clip({visualChain:[{type:"meshShatter",value:{}},{type:"glow",value:{}}]}),p,true,true,false),null);
+ assert.equal(m.unsupportedReason(clip({attached:{}}),p,true,true,false),"エフェクト: attached");
  assert.equal(m.unsupportedReason({kind:"text",workspaceEffects:{meshShatter:{}}},p,false,true,false),"エフェクト: meshShatter");
 });
 test("mobile export checks renderer errors rather than silently exporting intact shatter meshes",()=>{

@@ -129,3 +129,36 @@ class WebExportBrowserTest(unittest.TestCase):
                 self.assertTrue(result["hasParticles"])
             finally:
                 browser.close()
+
+    def test_attached_clipping_and_source_burn(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                self.fail("Playwright required")
+            self.skipTest("optional Chromium integration test")
+        root = Path(__file__).resolve().parent.parent
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True)
+            try:
+                page = browser.new_page()
+                for path in ("engine/environment-particles.js","engine/visual-filters.js","engine/renderer/effects.js","engine/tokie-mobile-export.js"):
+                    page.add_script_tag(path=str(root/path))
+                result = page.evaluate("""() => {
+                    const canvas=document.createElement("canvas"),source=document.createElement("canvas");
+                    canvas.width=source.width=160;canvas.height=source.height=90;
+                    const ctx=canvas.getContext("2d"),src=source.getContext("2d");
+                    src.fillStyle="#ff0000";src.fillRect(40,20,80,50);
+                    const api=EnvironmentParticles,burn={duration:1,seed:3,stagger:72};
+                    const sample=(inverse,time)=>{
+                        const burnConfig=api.normalizeClip("dissolveBurn",{mode:"all",inverse});
+                        const entries=[{key:"@burn",type:"dissolveBurn",particle:{type:"dissolveBurn",applyBelow:0,seed:3,lifetime:1,stagger:72},clip:burnConfig}];
+                        TokieMobileExport.paint(ctx,160,90,[{source,x:0,y:0,scale:100,rotation:0,opacity:100,attached:{api,burn,burnConfig,entries,time,wind:{}}}]);
+                        return Array.from(ctx.getImageData(80,45,1,1).data);
+                    };
+                    return {normal:sample(false,2),inverse:sample(true,2)};
+                }""")
+                self.assertEqual(result["normal"], [0,0,0,255])
+                self.assertEqual(result["inverse"], [255,0,0,255])
+            finally:
+                browser.close()
