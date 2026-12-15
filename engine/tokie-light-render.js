@@ -357,7 +357,7 @@ function skyExtinction(depth,k,mie){
  return Math.exp(-SKY_RAY[k]*depth[0]-mie*1.1*depth[1]-SKY_OZONE[k]*depth[2]);
 }
 function buildSkyLut(alt,haze){
- const result=new Float32Array(SKY_W*SKY_H*3),sm=Math.sin(alt*radians),sc=Math.cos(alt*radians),mie=.003+.019*haze,g=.76,table=skyDepthLut(),sd=[0,0,0];
+ const result=new Float32Array(SKY_W*SKY_H*3),escape=new Float32Array(SKY_H*3),sm=Math.sin(alt*radians),sc=Math.cos(alt*radians),mie=.003+.019*haze,g=.76,table=skyDepthLut(),sd=[0,0,0];
  for(let y=0;y<SKY_H;y++){
   const mu=(y/(SKY_H-1))**2,vc=Math.sqrt(1-mu*mu),len=skyExit(SKY_R,mu);
   // Observer-path depth and sample positions are shared across all azimuths.
@@ -368,6 +368,10 @@ function buildSkyLut(alt,haze){
    const depth=view.map((v,k)=>v+d[k]*ds/2);
    for(let k=0;k<3;k++)view[k]+=d[k]*ds;
    samples.push({l,ds,r,d,trans:SKY_RAY.map((_,k)=>skyExtinction(depth,k,mie))});
+  }
+  for(let k=0;k<3;k++){
+   const scatterDepth=SKY_RAY[k]*view[0]+mie*view[1];
+   escape[y*3+k]=(1-Math.exp(-scatterDepth))*scatterDepth/Math.max(1e-8,scatterDepth+SKY_OZONE[k]*view[2]+.1*mie*view[1]);
   }
   for(let x=0;x<SKY_W;x++){
    const az=2*x/(SKY_W-1)-1,cos=clamp(mu*sm+vc*sc*az,-1,1);
@@ -383,6 +387,22 @@ function buildSkyLut(alt,haze){
    }
    for(let k=0;k<3;k++)result[(y*SKY_W+x)*3+k]=rgb[k];
   }
+ }
+ // Approximate higher orders from the hemispheric first-order radiance.
+ // Integrate solid angle (uniform mu and azimuth, not uniform LUT indices).
+ // This is an isotropic local closure, not a spatial multiple-scattering solver.
+ const mean=[0,0,0];let total=0;
+ for(let y=0;y<SKY_H;y++){
+  const low=Math.max(0,(y-.5)/(SKY_H-1))**2,high=Math.min(1,(y+.5)/(SKY_H-1))**2;
+  for(let x=0;x<SKY_W;x++){
+   const lo=Math.max(-1,2*(x-.5)/(SKY_W-1)-1),hi=Math.min(1,2*(x+.5)/(SKY_W-1)-1);
+   const w=(high-low)*(Math.acos(lo)-Math.acos(hi));total+=w;
+   for(let k=0;k<3;k++)mean[k]+=result[(y*SKY_W+x)*3+k]*w;
+  }
+ }
+ for(let y=0;y<SKY_H;y++)for(let x=0;x<SKY_W;x++)for(let k=0;k<3;k++){
+  const prob=.55*escape[y*3+k];
+  result[(y*SKY_W+x)*3+k]+=mean[k]/total*prob/(1-prob);
  }
  return result;
 }
@@ -466,24 +486,45 @@ function atmosphereRGB(ray,palette,sun=null,twilight=twilightState(palette,sun))
 // Shared scalar/raster path: no per-pixel arrays or ray marching.
 function atmosphereInto(data,i,x,y,z,p,sun,twilight,solarHalo,solarAz,physical){
  const elevation=clamp(-y,-1,1),{zenith,horizon,ground,haze}=p;
- const base=elevation>=0?zenith:ground,t=elevation>=0?1-Math.exp(-elevation*(5+10*(1-haze))):1-Math.exp(elevation*9);
+ // Evaluate the sky at the geometric horizon for downward rays; then blend
+ // into a shaded ground proxy. No direct solar halo below the horizon.
+ const e=Math.max(0,elevation),t=1-Math.exp(-e*(5+10*(1-haze)));
  const d=sun?Math.max(0,clamp(x*sun[0]+y*sun[1]+z*sun[2],-1,1)):0;
  const halo=solarHalo*(.045*Math.pow(d,8)+.18*Math.pow(d,100));
  let warmth=0,coolness=0,toward=0;
  if(sun&&twilight.strength>0){
   const az=Math.hypot(x,z)*solarAz;toward=az>1e-8?clamp((x*sun[0]+z*sun[2])/az,-1,1):0;
-  const band=twilight.strength*Math.exp(-Math.abs(elevation)*(3.8-1.4*haze));
+  const band=twilight.strength*Math.exp(-e*(6.2-1.4*haze));
   warmth=band*(.12+.84*Math.pow((toward+1)/2,2));coolness=band*.65*Math.pow((1-toward)/2,2);
  }
- const lx=(toward+1)*.5*(SKY_W-1),ly=Math.sqrt(Math.max(0,elevation))*(SKY_H-1);
- const weight=physical?physical.weight*.82*clamp(1+elevation*25,0,1):0;
+ const lx=(toward+1)*.5*(SKY_W-1),ly=Math.sqrt(e)*(SKY_H-1);
+ const weight=physical?physical.weight*.82:0;
+ const altitude=sun?Math.asin(clamp(-sun[1],-1,1))/radians:90;
+ const smooth=n=>{n=clamp(n,0,1);return n*n*(3-2*n);};
+ const upper=physical?physical.weight*.62*smooth(e/.36):0;
+ // An artistic thin rose band, graded from the user's warm/cool palette.
+ // Keep the direct horizon orange and the upper sky blue, with a soft fade.
+ const rose=physical?physical.weight*.36*Math.exp(-(((altitude+2)/6)**2))*Math.exp(-(((e-.12)/.09)**2))*(.35+.65*(toward+1)/2):0;
+ const down=1-Math.exp(Math.min(0,elevation)*24);
+ const groundGain=1-twilight.strength*(.78+.14*smooth((-altitude+1)/8));
  for(let k=0;k<3;k++){
-  let rgb=(horizon[k]+(base[k]-horizon[k])*t)*(1-halo)+(k===0?255:k===1?245:223)*halo;
+  let rgb=(horizon[k]+(zenith[k]-horizon[k])*t)*(1-halo)+(k===0?255:k===1?245:223)*halo;
   if(sun&&twilight.strength>0)rgb=(rgb*(1-coolness)+twilight.cool[k]*coolness)*(1-warmth)+twilight.warm[k]*warmth;
   if(weight>0){
    const scatter=skyLookup(physical.display,lx,ly,k);
-   // Keep the existing authored palette as a bounded artistic grade.
    rgb=rgb*(1-weight)+scatter*weight;
+   rgb=rgb*(1-upper)+zenith[k]*upper;
+   const grade=k===0?1.2:k===1?.83:1.3;
+   const neutral=(twilight.warm[k]*.55+twilight.cool[k]*.45)*grade;
+   const brightness=clamp((altitude+10)/12,0,1)*.65+.12;
+   rgb=rgb*(1-rose)+neutral*brightness*rose;
+  }
+  if(elevation<0){
+   const old=1-Math.exp(elevation*9);
+   // At zero twilight, exactly preserve the previous daytime/manual gradient.
+   const blend=old+(down-old)*twilight.strength;
+   rgb=rgb*(1-blend)+ground[k]*groundGain*blend;
+   if(!twilight.strength)rgb=(horizon[k]+(ground[k]-horizon[k])*old)*(1-halo)+(k===0?255:k===1?245:223)*halo;
   }
   data[i+k]=Math.round(clamp(rgb,0,255));
  }
