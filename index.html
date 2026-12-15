@@ -7076,7 +7076,7 @@ function setupRenderExport(){
    // Reuse the actual V6 geometry/material/pose builder without touching the
    // editor's preview timeline or playing its audio. Global sampling state is
    // restored synchronously, before awaiting any mesh preparation.
-   function sampleSolid(active,visuals,at,comp){
+   function sampleSolid(active,visuals,at,comp,particleOrder=null){
     const saved=[position,compressionFrame,objectLightRows,fogRows];
     try{
      position=at;compressionFrame=comp;
@@ -7091,7 +7091,7 @@ function setupRenderExport(){
       const rig=camera?cameraRenderSettings(camera):projectDefaultCamera(),g=spatialGroupLook(c),pose={x:g.x,y:g.y,z:renderSpatialZ(c),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100};
       cameras.set(c.id,{rig,pose,motionTrail:sampleMotionTrail(c,rig,pose)?.trail});
      }
-     const order=new Map(TokieSpatial.depthRows(visuals,!scopedCameraActive,cameraDepth,!cameraView.enabled).map((c,i)=>[c.id,i+1]));
+     const order=particleOrder||new Map(TokieSpatial.depthRows(visuals,!scopedCameraActive,cameraDepth,!cameraView.enabled).map((c,i)=>[c.id,i+1]));
      const sources=objectLightRows.filter(row=>lightHasEmitter(row)||row.item.lightType==="spot");
      if(lightCanvas&&initialOrthographic)paintLightEmitters(lightCanvas,sources,fog);
      const celestials=!!(celestialExportCanvas&&!ymDocument&&TokieLightRender.paintCelestials(celestialExportCanvas,objectLightRows,fogCamera,projectWidth,projectHeight,TokieCamera.itemViewPoint));
@@ -7141,33 +7141,19 @@ function setupRenderExport(){
     await TokieMobileExport.seekVideos(entries,at,levels,signal);
     const particleFrame=sampleParticles(active,at,comp);
     const rows=[],visuals=active.filter(c=>["text","image","video"].includes(c.kind));
-    const solids=visuals.filter(mobileCaption3D);let order=null,result=null;
+    const solids=visuals.filter(mobileCaption3D),particleIds=new Set([...visuals.map(c=>c.id),...particleFrame.rows.map(row=>row.clipId)]),particleOrder=particleFrame.rows.length?new Map(active.filter(c=>particleIds.has(c.id)).map((c,i)=>[c.id,i+1])):null;let order=particleOrder,result=null;
     if(solids.some(c=>TokieRenderEffects.lowerMask(particleFrame.scopes,c.layer,EnvironmentParticles)!==null))throw Error("立体字幕への下位レイヤー燃焼マスクは未対応です。");
     if(solidTimeline||lightCanvas||cameraItems||spatialPlanes||visuals.some(c=>c.material)){
      if(solids.length>4)throw Error("スマホV6立体字幕は同時4個までです。");
-     result=sampleSolid(active,visuals,at,comp);
+     result=sampleSolid(active,visuals,at,comp,particleOrder);
      assertSolidShatter(solids);
      if(solids.some(c=>!result.rendered.has(c.id))){
       await solidTimeline.settle();if(signal.aborted)throw signal.reason;
-      result=sampleSolid(active,visuals,at,comp);
+      result=sampleSolid(active,visuals,at,comp,particleOrder);
       assertSolidShatter(solids);
       if(solids.some(c=>!result.rendered.has(c.id)))throw Error("V6立体字幕を描画できません。平面への置き換えは行いません。");
      }
      if(solids.length||result.scopedCameraActive||result.cameras.size)order=result.order;
-    }
-    if(particleFrame.rows.length){
-     // Preview switches to layer stacking when ordinary particles are present.
-     // Existing solid surfaces must use the same order as the frame renderer.
-     const ids=new Set([...visuals.map(c=>c.id),...particleFrame.rows.map(row=>row.clipId)]);
-     order=new Map(active.filter(c=>ids.has(c.id)).map((c,i)=>[c.id,i+1]));
-     if(solids.length){
-      const saved=[position,compressionFrame,objectLightRows,fogRows];try{
-       position=at;compressionFrame=comp;
-       const lights=sampleLightRows(active);fogRows=sampleFogRows(active,lights);objectLightRows=lights.filter(v=>v.item.lightType!=="fog");
-       const rendered=drawModels(active.filter(mobileCaption3D),order,solidTimeline);
-       if(solids.some(c=>!rendered.has(c.id)))throw Error("粒子と立体字幕の合成面を確定できません。");
-      }finally{[position,compressionFrame,objectLightRows,fogRows]=saved;}
-     }
     }
     if(!order&&!initialOrthographic&&visuals.filter(c=>c.kind!=="text").length===1)visuals.sort((a,b)=>Number(a.kind==="text")-Number(b.kind==="text")||a.layer-b.layer||a.id-b.id);
     for(const c of visuals){

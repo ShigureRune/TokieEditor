@@ -65,7 +65,7 @@ class WebExportBrowserTest(unittest.TestCase):
             browser = pw.chromium.launch(headless=True)
             try:
                 page = browser.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
-                for path in ("engine/tokie-web-export.js","engine/tokie-mobile-export.js"):
+                for path in ("engine/tokie-web-export.js","engine/visual-filters.js","engine/renderer/effects.js","engine/tokie-mobile-export.js"):
                     page.add_script_tag(path=str(root/path))
                 result=page.evaluate("""async()=>{
                     const canvas=document.createElement('canvas');canvas.width=160;canvas.height=90;document.body.append(canvas);
@@ -88,3 +88,44 @@ class WebExportBrowserTest(unittest.TestCase):
                 self.assertEqual((result["w"],result["h"]),(160,90))
                 self.assertGreater(result["size"],100)
             finally:browser.close()
+
+    def test_fixed_canvas_particle_filter_and_lower_mask_pixels(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                self.fail("Playwright required")
+            self.skipTest("optional Chromium integration test")
+        root = Path(__file__).resolve().parent.parent
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True)
+            try:
+                page = browser.new_page()
+                for path in ("engine/environment-particles.js","engine/visual-filters.js","engine/renderer/effects.js","engine/tokie-mobile-export.js"):
+                    page.add_script_tag(path=str(root/path))
+                result = page.evaluate("""() => {
+                    const canvas=document.createElement("canvas"),source=document.createElement("canvas");
+                    canvas.width=source.width=160;canvas.height=source.height=90;
+                    const ctx=canvas.getContext("2d"),src=source.getContext("2d");
+                    src.fillStyle="#ff0000";src.fillRect(0,0,160,90);
+                    const mask=TokieRenderEffects.lowerMask([{layer:2,progress:.5,p:{seed:1}}],1,{burnEdge:()=>.5});
+                    const color={...TokieVisualFilters.defaults("color"),brightness:0};
+                    TokieMobileExport.paint(ctx,160,90,[{source,x:0,y:0,scale:100,rotation:0,opacity:100,mask}]);
+                    const top=Array.from(ctx.getImageData(80,20,1,1).data),bottom=Array.from(ctx.getImageData(80,70,1,1).data);
+                    TokieMobileExport.paint(ctx,160,90,[{source,x:0,y:0,scale:100,rotation:0,opacity:100,effects:{color}}]);
+                    const filtered=Array.from(ctx.getImageData(80,20,1,1).data);
+                    const p=EnvironmentParticles.normalize({type:"snow",count:60,seed:5});
+                    EnvironmentParticles.draw(src,p,.5,160,90,60);
+                    const first=Array.from(src.getImageData(0,0,160,90).data);
+                    EnvironmentParticles.draw(src,p,.5,160,90,60);
+                    const second=src.getImageData(0,0,160,90).data;
+                    TokieMobileExport.paint(ctx,160,90,[{source,x:0,y:0,scale:100,rotation:0,opacity:100}]);
+                    return {top,bottom,filtered,deterministic:first.every((x,i)=>x===second[i]),hasParticles:first.some((x,i)=>i%4===3&&x>0)};
+                }""")
+                self.assertEqual(result["top"], [255,0,0,255])
+                self.assertEqual(result["bottom"], [0,0,0,255])
+                self.assertEqual(result["filtered"], [0,0,0,255])
+                self.assertTrue(result["deterministic"])
+                self.assertTrue(result["hasParticles"])
+            finally:
+                browser.close()

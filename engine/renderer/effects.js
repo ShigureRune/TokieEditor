@@ -3,8 +3,8 @@ const TokieRenderEffects=(()=>{
 "use strict";
 function particlePlan(active,settings,allowed,api){
  let budget=2400;
- return active.filter(c=>c.kind==="particle"&&c.particle?.type!=="none"&&c.particle?.type!=="fog"&&allowed(c.particle)).slice().reverse().slice(0,6).map(c=>{
-  const p=settings(c),cost=api.cost(p.type),n=Math.min(api.particleChainRenderCount(p),Math.floor(budget/cost));budget-=n*cost;
+ return active.filter(c=>c.kind==="particle"&&allowed(c.particle)).map(c=>({c,p:settings(c)})).filter(({p})=>p.type!=="none"&&p.type!=="fog").reverse().slice(0,6).map(({c,p})=>{
+  const cost=api.cost(p.type),n=Math.min(api.particleChainRenderCount(p),Math.floor(budget/cost));budget-=n*cost;
   return {c,p,n};
  });
 }
