@@ -332,7 +332,7 @@ function paintSolidEffects(target,source,w,h,post){
  if(post.mask!=null){
   ctx.save();try{
    if(!post.mask.length)ctx.clearRect(0,0,sw,sh);
-   else{ctx.globalCompositeOperation="destination-in";ctx.fillStyle="#fff";ctx.beginPath();post.mask.forEach(([x,y],i)=>i?ctx.lineTo(x*sw,y*sh):ctx.moveTo(x*sw,y*sh));ctx.closePath();
+   else{ctx.globalCompositeOperation="destination-in";
     // Draw a full-frame alpha mask so pixels outside the path are removed.
     const doc=target.ownerDocument||document;solidMask??=doc.createElement("canvas");const mc=scratch(solidMask,sw,sh);mc.fillStyle="#fff";mc.beginPath();post.mask.forEach(([x,y],i)=>i?mc.lineTo(x*sw,y*sh):mc.moveTo(x*sw,y*sh));mc.closePath();mc.fill();ctx.drawImage(solidMask,0,0);}
   }finally{ctx.restore();}

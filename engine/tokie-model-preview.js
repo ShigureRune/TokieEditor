@@ -1068,7 +1068,7 @@ function timelineRenderer({host,onChange,onError}){
   task.then(()=>loading.delete(task),()=>loading.delete(task));
  }
  function draw(rows,width,height,{motion=false,temporal="off",timelineTime=null,postprocess=null}={}){
-  for(const n of nodes.values())if(n.postCanvas)n.postCanvas.hidden=true;
+  for(const n of nodes.values())if(n.postCanvas){n.postCanvas.hidden=true;if(!rows.some(r=>r.id===n.id&&r.postEffects)){n.postCanvas.width=n.postCanvas.height=1;n.postCanvas.remove();n.postCanvas=null;}}
   if(temporal!=="progressive"||motion||!rows.length)cancelVolumeRefine();
   else if(!refining)refineBudget=3;
   let needsRefine=false;
