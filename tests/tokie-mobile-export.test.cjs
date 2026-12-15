@@ -30,7 +30,7 @@ test("mobile light sampling is shared with preview and feeds the V6 renderer",()
  assert.match(html,/const lights=sampleLightRows\(active\),fog=/);
  assert.match(html,/objectLightRows=lights\.filter/);
  assert.match(html,/paintLightEmitters\(lightCanvas,sources,fog\)/);
- assert.match(html,/row\.light=\{map,width:32,height:32\}/);
+ assert.match(html,/row\.light=\{local:\{pose,size,sample:/);
 });
 
 test("camera projection preserves orthographic position and perspective depth",()=>{
@@ -80,7 +80,7 @@ test("Phase 4A: fixed WebGL PBR planes use the preview builder and required IDs"
  const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
  assert.ok(html.includes("drawModels(active,order,solidTimeline,entries,required,assetPlanes)"));
  assert.ok(html.includes("exportRequired?.add(row.id)"));
- assert.ok(html.includes("[...result.required].some(id=>!result.rendered.has(id))"));
+ assert.ok(html.includes("const missing=()=>[...expected].filter(id=>!result.rendered.has(id))"));
  assert.ok(html.includes("mobileSolid(c)||result?.rendered.has(c.id)"));
  assert.ok(html.includes('c.light?.lightType==="fog"||c.kind==="particle"'));
  assert.ok(html.includes("volumeExportCanvas.width=volumeExportCanvas.height=1"));
@@ -106,9 +106,22 @@ test("Phase 4B: fixed portraits share the same PBR builder and one prepared surf
 });
 test("Phase 4B: emitter WebGL pass excludes duplicate Canvas glow and keeps fixed quality",()=>{
  const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
- assert.ok(html.includes('row.item.lightType==="spot")&&!rendered.has(row.id)'));
+ assert.ok(html.includes('String(id).startsWith("emitter:"+row.id+":source:")'));
  assert.ok(html.includes("if(surface.order===1000){emitterSurfaces.push(surface);continue;}"));
  assert.ok(html.includes("rows.push(...emitterSurfaces)"));
  assert.ok(html.includes('motion:false,temporal:"fixed"'));
  assert.ok(html.includes("for(const id of expected)result.required.add(id)"));
+});
+
+test("Phase 4C: spatial light map follows source dimensions and anchor",()=>{
+ const pose={x:12,y:24,z:30,scale:.5,rx:10,ry:20,rz:30};
+ assert.deepEqual(m.localExposurePose({width:320,height:180,ax:0,ay:1},pose),{...pose,width:320,height:180,ax:0,ay:1});
+});
+test("Phase 4C: fixed frame retains required IDs and drains bounded loading queue",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ assert.ok(html.includes("attempt<=expected.size"));
+ assert.ok(html.includes("if(missing().length>=before)break"));
+ assert.ok(html.includes("emitterKey(row,\"source\")"));
+ assert.ok(html.includes("emitterKey(row,\"volume\")"));
+ assert.ok(html.includes('motion:false,temporal:"fixed"'));
 });

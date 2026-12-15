@@ -46,7 +46,18 @@ function modulatePixels(data,map,gain,material){
  }
  return data;
 }
-let litCanvas,mapCanvas,mapSmall,dofCanvas,motionSource,motionAccum;
+let litCanvas,mapCanvas,mapSmall,localLightCanvas,localLightMap,dofCanvas,motionSource,motionAccum;
+function localExposurePose(tex,pose){return {...pose,width:tex.width,height:tex.height,ax:tex.ax,ay:tex.ay};}
+function lightTexture(ctx,w,h,row){
+ const tex=cameraTexture(ctx,w,h,row),spec=row.light.local,doc=ctx.canvas.ownerDocument||document;
+ const ratio=Math.min(1,1280/Math.max(tex.sw,tex.sh)),tw=Math.max(1,Math.round(tex.sw*ratio)),th=Math.max(1,Math.round(tex.sh*ratio));
+ localLightCanvas??=doc.createElement("canvas");localLightMap??=doc.createElement("canvas");mapSmall??=doc.createElement("canvas");
+ const target=scratch(localLightCanvas,tw,th),scaled=scratch(localLightMap,tw,th),size=spec.size,small=scratch(mapSmall,size,size);
+ const pose=localExposurePose(tex,spec.pose),image=small.createImageData(size,size);image.data.set(spec.sample(pose,size));small.putImageData(image,0,0);
+ target.drawImage(tex.source,0,0,tw,th);scaled.imageSmoothingEnabled=true;scaled.drawImage(mapSmall,0,0,tw,th);
+ const pixels=target.getImageData(0,0,tw,th);modulatePixels(pixels.data,scaled.getImageData(0,0,tw,th).data,null,row.material);target.putImageData(pixels,0,0);
+ return {...row,texture:{...tex,source:localLightCanvas,sw:tw,sh:th},light:null,material:null};
+}
 function scratch(canvas,w,h){
  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
  const c=canvas.getContext("2d",{willReadFrequently:true});
@@ -55,7 +66,9 @@ function scratch(canvas,w,h){
 function paintLit(ctx,w,h,row){
  const cw=ctx.canvas.width,ch=ctx.canvas.height,doc=ctx.canvas.ownerDocument||document;
  litCanvas??=doc.createElement("canvas");const layer=scratch(litCanvas,cw,ch);
- paintRow(layer,w,h,{...row,opacity:100,light:null,shadow:null});
+ const local=!!row.light?.local;
+ paintRow(layer,w,h,{...(local?lightTexture(ctx,w,h,row):row),opacity:100,light:null,shadow:null});
+ if(!local){
  const pixels=layer.getImageData(0,0,cw,ch);let map=null;
  if(row.light?.map){
   mapCanvas??=doc.createElement("canvas");mapSmall??=doc.createElement("canvas");
@@ -63,6 +76,7 @@ function paintLit(ctx,w,h,row){
   const scaled=scratch(mapCanvas,cw,ch);scaled.imageSmoothingEnabled=true;scaled.drawImage(mapSmall,0,0,cw,ch);map=scaled.getImageData(0,0,cw,ch).data;
  }
  modulatePixels(pixels.data,map,row.light?.gain,row.material);layer.putImageData(pixels,0,0);
+ }
  ctx.save();try{
   ctx.globalAlpha=Math.min(1,row.opacity/100);
   if(row.shadow){ctx.shadowColor="rgba(0,0,0,"+row.shadow.alpha+")";ctx.shadowOffsetX=row.shadow.x*cw/w;ctx.shadowOffsetY=row.shadow.y*ch/h;ctx.shadowBlur=row.shadow.blur*cw/w;}
@@ -436,6 +450,6 @@ function sync(entries,at,levels,onError){
   if(!e.playing){e.playing=true;try{e.pending=Promise.resolve(e.el.play()).catch(error=>onError(Error("素材再生失敗: "+(error.message||error))));}catch(error){onError(error);}}
  }
 }
-return Object.freeze({supported,size,solidRows,modulatePixels,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,alphaBounds,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
+return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,alphaBounds,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMobileExport;

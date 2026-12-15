@@ -351,7 +351,7 @@
             volumeShadowBindings.push(beam);
             const lightCamera=beam.camera();
             if(!lightCamera)return;
-            const scoped=depthRows.filter(r=>r.shadowCaster&&r.shadowScope?.includes(row.id));
+            const scoped=depthRows.filter(r=>r.shadowCaster&&r.shadowScope?.includes(row.lightId??row.id));
             if(!scoped.length)return;
             let lightDepth=null,glassMap=null;
             const slot=shadowSlot++;
