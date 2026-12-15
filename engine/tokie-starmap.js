@@ -51,6 +51,17 @@ function reduce(decoded,width){
 }
 // Inverse of the calendar frame's orthonormal equatorial-to-local matrix.
 // Mean mode follows its equatorial-observer rotation around local X.
+function mip(map){
+ const width=map.width/2,height=map.height/2,data=new Float32Array(width*height*3);
+ for(let y=0;y<height;y++){
+  const a=Math.cos(Math.PI*y/height)-Math.cos(Math.PI*(y+.5)/height),b=Math.cos(Math.PI*(y+.5)/height)-Math.cos(Math.PI*(y+1)/height),w=2*(a+b);
+  for(let x=0;x<width;x++)for(let k=0;k<3;k++){
+   const i=(2*y*map.width+2*x)*3+k,j=i+map.width*3;
+   data[(y*width+x)*3+k]=((map.data[i]+map.data[i+3])*a+(map.data[j]+map.data[j+3])*b)/w;
+  }
+ }
+ return {width,height,data};
+}
 function equatorial(x,y,z,matrix,pitch=0,rotation=0,jd=null){
  const c=Math.cos(rotation*rad),s=Math.sin(rotation*rad),a=c*x-s*z,b=s*x+c*z;x=a;z=b;
  let e;
@@ -85,6 +96,7 @@ async function load(blob,q="auto"){
   const max=Math.min(header.width,quality(q,mobile)),next={};
   next[2048]=reduce(decoded,2048);
   if(max>=4096)next[4096]=reduce(decoded,4096);
+  for(let size=1024;size>=128;size/=2)next[size]=mip(next[size*2]);
   maps=next;version++;info={name:blob.name||"NASA starmap",sourceWidth:header.width,width:max};
   return {...info};
  }finally{loading=false;}
@@ -94,13 +106,16 @@ function status(){return {loading,ready:!!maps,info};}
 function clear(){maps=null;info=null;version++;}
 function paint(canvas,ctx,row,rig,basis,width,height,w,h){
  if(!maps)return false;
- const p=row.item.props,map=maps[quality(p.starMapQuality,isMobile())]||maps[2048],edge=map.width===2048?480:800;
+ const p=row.item.props,base=maps[quality(p.starMapQuality,isMobile())]||maps[2048],edge=base.width===2048?480:800;
  const scale=Math.min(1,edge/Math.max(w,h)),sw=Math.max(1,Math.round(w*scale)),sh=Math.max(1,Math.round(h*scale)),f=height/(2*Math.tan(rig.fov*rad/2))*rig.zoom/100;
- const key=JSON.stringify([version,sw,sh,width,height,f,basis,row.skyStarMatrix,row.skyClockRotationX,row.skyStarJd,p.starRotation,p.starMapExposure,p.starOpacity,p.horizonFade]);
+ const footprint=base.width/(TAU*Math.max(1,f*sw/width));
+ const level=Math.min(Math.log2(base.width/128),Math.max(0,Math.log2(Math.max(1,footprint))));
+ const map=maps[base.width/2**Math.floor(level)],coarse=maps[base.width/2**Math.ceil(level)],mix=level%1;
+ const key=JSON.stringify([version,base.width,sw,sh,width,height,f,basis,row.skyStarMatrix,row.skyClockRotationX,row.skyStarJd,p.starRotation,p.starMapExposure,p.starOpacity,p.horizonFade]);
  let entry=cache.get(canvas);
  if(!entry||entry.sw!==sw||entry.sh!==sh){const surface=canvas.ownerDocument.createElement("canvas");surface.width=sw;surface.height=sh;const g=surface.getContext("2d");if(!g)return false;entry={surface,g,image:g.createImageData(sw,sh),sw,sh};cache.set(canvas,entry);}
  if(entry.key!==key){
-  const pixels=entry.image.data,exposure=p.starMapExposure??8,opacity=clamp(p.starOpacity/100,0,1),out=[0,0,0];
+  const pixels=entry.image.data,exposure=p.starMapExposure??8,opacity=clamp(p.starOpacity/100,0,1),out=[0,0,0],out2=[0,0,0];
   // The inverse sky transform is linear: compute once per raster, not per ray.
   const axes=[[1,0,0],[0,1,0],[0,0,1]].map(v=>equatorial(...v,row.skyStarMatrix,row.skyClockRotationX||0,p.starRotation,row.skyStarJd));
   const v0=basis.map(b=>b.x),v1=basis.map(b=>b.y),v2=basis.map(b=>b.distance);
@@ -112,7 +127,7 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h){
    if(localY>0){pixels.fill(0,i,i+4);continue;}
    const a=px*right[0]+py*down[0]+f*front[0],b=px*right[1]+py*down[1]+f*front[1],c=px*right[2]+py*down[2]+f*front[2];
    const u=((.5-Math.atan2(b,a)/TAU)%1+1)%1,v=.5-Math.asin(clamp(c/n,-1,1))/Math.PI;
-   sample(map,u,v,out);const r=display(out[0],exposure),g=display(out[1],exposure),b1=display(out[2],exposure),peak=Math.max(r,g,b1);
+   sample(map,u,v,out);if(mix>0){sample(coarse,u,v,out2);for(let k=0;k<3;k++)out[k]+=mix*(out2[k]-out[k]);}const r=display(out[0],exposure),g=display(out[1],exposure),b1=display(out[2],exposure),peak=Math.max(r,g,b1);
    const fade=1-clamp(p.horizonFade/100,0,1)*(1-clamp(-localY*4,0,1));
    if(peak<=0){pixels.fill(0,i,i+4);continue;}
    pixels[i]=255*r/peak;pixels[i+1]=255*g/peak;pixels[i+2]=255*b1/peak;pixels[i+3]=255*peak*opacity*fade;
@@ -121,6 +136,6 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h){
  }
  ctx.save();ctx.globalCompositeOperation="lighter";ctx.globalAlpha=1;ctx.drawImage(entry.surface,0,0,w,h);ctx.restore();return true;
 }
-return Object.freeze({NASA,quality,inspect,half,reduce,equatorial,uv,sample,display,load,download,status,clear,paint});
+return Object.freeze({NASA,quality,inspect,half,reduce,mip,equatorial,uv,sample,display,load,download,status,clear,paint});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieStarMap;
