@@ -4,6 +4,7 @@
 const TokieStarMap=(()=>{
 "use strict";
 const NASA="https://svs.gsfc.nasa.gov/vis/a000000/a004800/a004851/starmap_2020_4k.exr";
+const MIRROR="https://raw.githubusercontent.com/ShigureRune/TokieEditor/starmap-assets/starmap_2020_4k.exr";
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),TAU=2*Math.PI,rad=Math.PI/180;
 let maps=null,version=0,loading=false,info=null;
 const cache=new WeakMap();
@@ -101,7 +102,19 @@ async function load(blob,q="auto"){
   return {...info};
  }finally{loading=false;}
 }
-async function download(q){const response=await fetch(NASA,{mode:"cors",credentials:"omit"});if(!response.ok)throw Error("NASAのEXR取得に失敗しました。");return load(await response.blob(),q);}
+// The asset branch contains the original EXR, published by publish-starmap.yml.
+async function download(q,fetcher=fetch,loader=load){
+ const errors=[];
+ for(const [name,url] of [["GitHub",MIRROR],["NASA",NASA]]){
+  try{
+   const response=await fetcher(url,{mode:"cors",credentials:"omit"});
+   if(!response.ok)throw Error("HTTP "+response.status);
+   const blob=await response.blob();
+   return await loader(blob,q);
+  }catch(e){errors.push(name+": "+(e.message||String(e)));}
+ }
+ throw Error("HDR星図の自動取得に失敗しました。("+errors.join(" / ")+")");
+}
 function status(){return {loading,ready:!!maps,info};}
 function clear(){maps=null;info=null;version++;}
 function paint(canvas,ctx,row,rig,basis,width,height,w,h){
@@ -136,6 +149,6 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h){
  }
  ctx.save();ctx.globalCompositeOperation="lighter";ctx.globalAlpha=1;ctx.drawImage(entry.surface,0,0,w,h);ctx.restore();return true;
 }
-return Object.freeze({NASA,quality,inspect,half,reduce,mip,equatorial,uv,sample,display,load,download,status,clear,paint});
+return Object.freeze({NASA,MIRROR,quality,inspect,half,reduce,mip,equatorial,uv,sample,display,load,download,status,clear,paint});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieStarMap;
