@@ -606,10 +606,27 @@ function paintStars(ctx,row,rig,width,height,scale,viewPoint){
  ctx.restore();return painted;
 }
 function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint){
- const scale=Math.min(1,1280/Math.max(width,height)),w=Math.max(1,Math.round(width*scale)),h=Math.max(1,Math.round(height*scale));
+ const physical=rows.filter(hasCelestialSystem).sort((a,b)=>b.layer-a.layer||b.id-a.id)[0];
+ const baseRig=physical?cameraFor(physical):null;
+ const settings=baseRig?.telescope;
+ const aim=settings&&physical.clockFrameData&&typeof TokieCelestial3D!=="undefined"?TokieCelestial3D.telescopeAim(physical.clockFrameData,settings,width/height):null;
+ const scale=Math.min(1,(aim?1920:1280)/Math.max(width,height)),w=Math.max(1,Math.round(width*scale)),h=Math.max(1,Math.round(height*scale));
  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
  const ctx=canvas.getContext("2d");if(!ctx)return false;
  ctx.clearRect(0,0,w,h);let painted=false,atmosphereOpacity=0;
+ if(aim){
+  const rig={...baseRig,projection:"perspective",fov:aim.fov,zoom:100};
+  if(aim.space){
+   // Isolated simulated observation, not an actual above-horizon prediction.
+   ctx.fillStyle="#000000";ctx.fillRect(0,0,w,h);
+   const row={...physical,telescopeTarget:aim.target,clockFrameData:aim.frame,clockVisibility:{...physical.clockVisibility,[aim.target]:1,planets:true}};
+   TokieCelestial3D.paint(canvas,ctx,row,rig,aim.basis,width,height,w,h,0);
+   return true;
+  }
+  // All sky layers use the same target-centred basis and focal length.
+  cameraFor=()=>rig;
+  viewPoint=point=>({x:point.x*aim.basis[0].x+point.y*aim.basis[1].x+point.z*aim.basis[2].x,y:point.x*aim.basis[0].y+point.y*aim.basis[1].y+point.z*aim.basis[2].y,distance:point.x*aim.basis[0].distance+point.y*aim.basis[1].distance+point.z*aim.basis[2].distance});
+ }
  // The atmosphere is the farthest background, then stars, then disks.
  const atmosphere=rows.filter(hasAtmosphere).sort((a,b)=>b.layer-a.layer)[0];
  if(atmosphere){
@@ -622,8 +639,7 @@ function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint){
   if(row.item.props.starMapMode==="hdr"&&typeof TokieStarMap!=="undefined"&&TokieStarMap.paint(canvas,ctx,row,rig,skyBasis(rig,viewPoint),width,height,w,h))painted=true;
   else if(paintStars(ctx,row,rig,width,height,scale,viewPoint))painted=true;
  }
- const physical=rows.filter(hasCelestialSystem).sort((a,b)=>b.layer-a.layer||b.id-a.id)[0];
- if(physical&&typeof TokieCelestial3D!=="undefined"){const rig=cameraFor(physical);return TokieCelestial3D.paint(canvas,ctx,physical,rig,skyBasis(rig,viewPoint),width,height,w,h,atmosphereOpacity)||painted;}
+ if(physical&&typeof TokieCelestial3D!=="undefined"){const rig=aim?cameraFor(physical):baseRig;return TokieCelestial3D.paint(canvas,ctx,aim?{...physical,telescopeGround:true}:physical,rig,skyBasis(rig,viewPoint),width,height,w,h,atmosphereOpacity)||painted;}
  // At most four visible disks, independent of the two-light volume budget.
  for(const row of rows.filter(r=>r.item.lightType==="directional"&&r.item.props.directionalMode!=="normal").slice(0,4)){
   const p=row.item.props,q=celestialProjection(p,cameraFor(row),width,height,viewPoint);if(!q)continue;
