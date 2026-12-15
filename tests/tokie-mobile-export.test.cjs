@@ -12,7 +12,7 @@ test("V6 surfaces retain pass order and opacity and exclude hidden buffers",()=>
 });
 test("mobile editor uses a dedicated V6 timeline and rejects failed meshes",()=>{
  const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
- assert.match(html,/if\(exportTimeline\)\{for\(const row of rows\)exportRequired\?\.add\(row\.id\);return exportTimeline\.draw\(rows/);
+ assert.match(html,/if\(exportTimeline\)\{[^\n]*for\(const row of rows\)exportRequired\?\.add\(row\.id\);return exportTimeline\.draw\(rows/);
  assert.match(html,/await solidTimeline\.settle\(\)/);
  assert.match(html,/TokieMobileExport\.solidRows\(solidHost\)/);
  assert.match(html,/solidTimeline\?\.clear\(\)/);
@@ -78,7 +78,7 @@ test("mobile export checks renderer errors rather than silently exporting intact
 
 test("Phase 4A: fixed WebGL PBR planes use the preview builder and required IDs",()=>{
  const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
- assert.ok(html.includes("drawModels(active,order,solidTimeline,entries,required)"));
+ assert.ok(html.includes("drawModels(active,order,solidTimeline,entries,required,assetPlanes)"));
  assert.ok(html.includes("exportRequired?.add(row.id)"));
  assert.ok(html.includes("[...result.required].some(id=>!result.rendered.has(id))"));
  assert.ok(html.includes("mobileSolid(c)||result?.rendered.has(c.id)"));
@@ -95,4 +95,20 @@ test("Phase 4A: plain GLB passes may share depth; effect-bearing rows remain iso
  const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
  assert.ok(html.includes("isolate:!!exportTimeline&&(!useThreePlanes(active)||Object.keys(c.workspaceEffects||{}).length>0)"));
  assert.ok(html.includes("isolate:!!exportTimeline,caption:spec"));
+});
+
+test("Phase 4B: fixed portraits share the same PBR builder and one prepared surface per frame",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ assert.ok(html.includes("exportTimeline?exportAssetPlanes?.get(c.id)"));
+ assert.ok(html.includes("planeRevision:++assetPlaneRevision"));
+ assert.ok(html.includes("Object.assign(row,assetPlanes.get(c.id))"));
+ assert.equal((html.match(/sampleAssetPlane\(c,active,at,comp\)/g)||[]).length,2);
+});
+test("Phase 4B: emitter WebGL pass excludes duplicate Canvas glow and keeps fixed quality",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ assert.ok(html.includes('row.item.lightType==="spot")&&!rendered.has(row.id)'));
+ assert.ok(html.includes("if(surface.order===1000){emitterSurfaces.push(surface);continue;}"));
+ assert.ok(html.includes("rows.push(...emitterSurfaces)"));
+ assert.ok(html.includes('motion:false,temporal:"fixed"'));
+ assert.ok(html.includes("for(const id of expected)result.required.add(id)"));
 });

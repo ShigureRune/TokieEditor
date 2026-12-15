@@ -25,5 +25,5 @@ test("preview and export use shared asset painters and explicitly validate missi
  assert.equal((html.match(/paintPsdPixels\(/g)||[]).length,3);
  assert.ok(html.includes("await TokieModelPreview.verifyAsset(file,a.modelMeta)"));
  assert.ok(html.includes("!lastRenderedPlaneIds.has(c.id)"));
- assert.ok(html.includes("drawModels(active,order,solidTimeline,entries,required)"));
+ assert.ok(html.includes("drawModels(active,order,solidTimeline,entries,required,assetPlanes)"));
 });
