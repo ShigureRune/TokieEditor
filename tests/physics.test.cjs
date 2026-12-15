@@ -217,3 +217,25 @@ test("obstacle settings integrated with both rendering paths and inspector",()=>
  const h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8"),v=fs.readFileSync(path.join(__dirname,"../engine/visual-filters.js"),"utf8"),m=fs.readFileSync(path.join(__dirname,"../engine/tokie-model-preview.js"),"utf8"),e=fs.readFileSync(path.join(__dirname,"../engine/tokie-mobile-export.js"),"utf8");
  assert.ok(h.includes("obstacleEnabled:0"));assert.ok(v.includes("obstacleEnabled:0"));assert.ok(h.includes("captureFragmentObstacle(source,dest.origin,dims)"));assert.ok(m.includes("obstacle:physics.fragmentObstacle(p)"));assert.ok(e.includes("planar:true,obstacle:physics.fragmentObstacle"));
 });
+
+test("uniform wind single body, signs, drag and legacy default",()=>{
+ const o={duration:2,count:3,origin:[10,20,30],gravity:0,windX:100,windZ:-50};
+ const r=P.bake(o);assert.deepEqual(r.x.values,[10,60,210]);assert.deepEqual(r.z.values,[30,5,-70]);assert.deepEqual(r.y.values,[20,20,20]);
+ const d=P.bake({...o,drag:2});assert.ok(Math.abs(d.x.values.at(-1)-(10+100*(2-(1-Math.exp(-4))/2)/2))<1e-8);
+ assert.ok(Math.abs(P.bake({...o,drag:1e-10}).x.values.at(-1)-210)<1e-6);
+ const base={...o,windX:0,windZ:0};const {windX,windZ,...legacy}=base;assert.deepEqual(P.bake(base),P.bake(legacy));
+ assert.throws(()=>P.bake({...o,windX:2001}));assert.throws(()=>P.bake({...o,windZ:NaN}));
+});
+test("wind accelerates moving colliders, not fixed ones, with reproducible results",()=>{
+ const a=body(1,0,0),b=body(2,500,0,0),opts={windX:20,windZ:-10};
+ const r=scene([a,b],opts);assert.equal(r.length,1);assert.deepEqual(r,scene([b,a],opts));assert.ok(Math.abs(r[0].animation.x.values.at(-1)-10)<.1);assert.ok(Math.abs(r[0].animation.z.values.at(-1)+5)<.1);
+ assert.deepEqual(scene([a,b]),scene([a,b],{windX:0,windZ:0}));
+ assert.throws(()=>scene([a,b],{windZ:Infinity}));assert.throws(()=>scene([a,b],{windX:2000}));
+});
+test("wind-driven body collides with a fixed obstacle",()=>{
+ const r=scene([body(1,-30,0),body(2,0,0,0)],{windX:100});
+ assert.ok(r[0].animation.x.values.every(x=>x<=-20+1e-8));assert.ok(r[0].animation.x.values.at(-1)<-20);
+});
+test("wind inspector controls and Z-only motion are wired",()=>{
+ const h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");assert.equal(h.split('["windX","風 X（px/s²）"').length,3);assert.equal(h.split('["windZ","風 Z（px/s²）"').length,3);assert.ok(h.includes('opts.vz===0&&opts.windZ===0'));
+});

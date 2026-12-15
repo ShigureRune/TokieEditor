@@ -21,11 +21,15 @@ function vertical(t,v,g,h,e){
  }
  return Math.min(h,h-up*remaining+g*remaining*remaining/2);
 }
-function bake({duration,count,origin,vx=0,vy=0,vz=0,gravity=980,floor=300,bounce=.45,drag=0,spin=0,rotation=0}){
+// Constant horizontal wind acceleration in project pixels/s². Zero preserves legacy motion.
+function windValid(x,z){return [x,z].every(v=>Number.isFinite(v)&&Math.abs(v)<=2000);}
+function bake({duration,count,origin,vx=0,vy=0,vz=0,gravity=980,floor=300,bounce=.45,drag=0,spin=0,rotation=0,windX=0,windZ=0}){
+ if(!windValid(windX,windZ))throw Error("風の加速度は各軸±2000 px/s²以内です。");
  if(!Array.isArray(origin)||origin.length!==3||![...origin,duration,count,vx,vy,vz,gravity,floor,bounce,drag,spin,rotation].every(Number.isFinite)||duration<=0||!Number.isInteger(count)||count<2||count>64||gravity<0||floor<0||bounce<0||bounce>1||drag<0)throw Error("物理ベイクの設定が不正です。");
  const rows=Array.from({length:count},(_,i)=>{
   const t=duration*i/(count-1),travel=drag===0?t:-Math.expm1(-drag*t)/drag;
-  return [origin[0]+vx*travel,origin[1]+vertical(t,vy,gravity,floor,bounce),origin[2]+vz*travel,rotation+spin*t];
+  const q=drag*t,windTravel=windX===0&&windZ===0?0:drag===0?t*t/2:q<.001?t*t*(.5-q/6+q*q/24-q*q*q/120):(t-travel)/drag;
+  return [origin[0]+vx*travel+windX*windTravel,origin[1]+vertical(t,vy,gravity,floor,bounce),origin[2]+vz*travel+windZ*windTravel,rotation+spin*t];
  });
  return Object.fromEntries(["x","y","z","rotation"].map((key,j)=>[key,{easing:"linear",values:rows.map(r=>r[j])}]));
 }
@@ -232,7 +236,8 @@ function shapeContact(a,b,swept=false){
 }
 // Bounded, deterministic translation-only solver in uncompressed legacy coordinates.
 
-function bakeCollisions({duration,count,gravity=980,floor=540,bounce=.45,friction=.25,bodies}){
+function bakeCollisions({duration,count,gravity=980,floor=540,bounce=.45,friction=.25,bodies,windX=0,windZ=0}){
+ if(!windValid(windX,windZ))throw Error("風の加速度は各軸±2000 px/s²以内です。");
  if(![duration,count,gravity,floor,bounce,friction].every(Number.isFinite)||duration<=0||duration>20||!Number.isInteger(count)||count<2||count>64||gravity<0||gravity>100000||Math.abs(floor)>1e12||bounce<0||bounce>1||friction<0||friction>1||!Array.isArray(bodies)||bodies.length<2||bodies.length>24)throw Error("衝突ベイクの設定が不正です（2〜24体・20秒以内）。");
  const seen=new Set(),budget={left:MAX_MESH_WORK};let triangles=0;const rows=bodies.map(b=>{
   if(!b||!Number.isSafeInteger(b.id)||seen.has(b.id)||!Array.isArray(b.origin)||b.origin.length!==3||!Array.isArray(b.velocity)||b.velocity.length!==3||![...b.origin,...b.velocity,b.mass].every(Number.isFinite)||b.origin.some(x=>Math.abs(x)>1e12)||b.velocity.some(x=>Math.abs(x)>100000)||b.mass<0||b.mass>10000||b.mass>0&&b.mass<.01)throw Error("衝突物体の設定が不正です。");
@@ -243,9 +248,9 @@ function bakeCollisions({duration,count,gravity=980,floor=540,bounce=.45,frictio
  }).sort((a,b)=>a.id-b.id);
  const dynamic=rows.filter(b=>b.inv);if(!dynamic.length)throw Error("動く物体を1体以上指定してください。");
  for(let i=0;i<rows.length;i++)for(let j=i+1;j<rows.length;j++){const a=rows[i],b=rows[j];if(a.inv||b.inv){const hit=shapeContact(a,b);if(hit&&(hit.depth>1e-7||a.mesh&&b.mesh))throw Error("初期位置で物体が重なっているか実メッシュ面が接触しています。位置・寸法を調整してください。");}}
- const speed=Math.max(...dynamic.map(b=>Math.hypot(...b.v)+Math.sqrt(2*gravity*Math.max(0,floor-b.extentY-b.p[1]))+gravity/120));
+ const speed=Math.max(...dynamic.map(b=>Math.hypot(...b.v)+Math.sqrt(2*gravity*Math.max(0,floor-b.extentY-b.p[1]))+gravity/120+Math.hypot(windX,windZ)*duration));
  const minRadius=Math.min(...rows.filter(b=>!b.mesh||b.inv).map(b=>b.min)),hz=Math.max(120,Math.ceil(4*speed/minRadius));
- if(hz>480)throw Error("速度に対して衝突半径が小さすぎます。半径・重力・初速を調整してください。");
+ if(hz>480)throw Error("速度に対して衝突半径が小さすぎます。半径・重力・初速・風を調整してください。");
  const interval=duration/(count-1),steps=Math.ceil(interval*hz),dt=interval/steps;
  function floorContact(b){
   if(!b.inv||b.p[1]+b.extentY<floor)return;
@@ -274,7 +279,7 @@ function bakeCollisions({duration,count,gravity=980,floor=540,bounce=.45,frictio
   if(sample)for(let s=0;s<steps;s++){
    for(const b of rows)if(b.rotations)rotationAt(b,((sample-1)+(s+1)/steps)/(count-1));
    for(const b of rows)if(b.mesh)b.prev=[...b.p];
-   for(const b of dynamic){b.v[1]+=gravity*dt;for(let k=0;k<3;k++)b.p[k]+=b.v[k]*dt;}
+   for(const b of dynamic){b.v[0]+=windX*dt;b.v[1]+=gravity*dt;b.v[2]+=windZ*dt;for(let k=0;k<3;k++)b.p[k]+=b.v[k]*dt;}
    for(let i=0;i<rows.length;i++)for(let j=i+1;j<rows.length;j++)if(rows[i].mesh&&rows[j].mesh)contact(rows[i],rows[j],true);
    for(let iter=0;iter<6;iter++){for(const b of dynamic)floorContact(b);for(let i=0;i<rows.length;i++)for(let j=i+1;j<rows.length;j++)contact(rows[i],rows[j]);}
    for(const b of dynamic)floorContact(b);
