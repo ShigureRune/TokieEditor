@@ -74,20 +74,28 @@ function color(bv){
  const t=clamp((bv+.35)/2.35,0,1);
  return t<.45?[Math.round(185+70*t/.45),Math.round(210+45*t/.45),255]:[255,Math.round(255-105*(t-.45)/.55),Math.round(255-160*(t-.45)/.55)];
 }
+// Perceptual display response, not a change to the astronomical magnitudes.
+function starAppearance(mag,exposure,opacity,fade,size,height){
+ const signal=10**(-.2*(mag-5))*2**(clamp(exposure,-12,20)/2);
+ const response=signal/(1+signal);
+ const alpha=clamp(response*opacity*fade,0,1);
+ // Radius is in actual raster pixels; do not shrink faint stars below one
+ // raster pixel diameter even on mobile or in the narrow telescope view.
+ const r=(.85+1.45*response)*clamp(size/1.4,.15,5.72)*Math.max(1,height/1080);
+ return {alpha,r};
+}
 function paint(canvas,ctx,row,rig,basis,width,height,w,h){
  if(!catalog)return false;
  const p=row.item.props,opacity=clamp(p.starOpacity/100,0,1),scale=h/height,exposure=p.starMapExposure??0;
  ctx.save();ctx.globalCompositeOperation="lighter";
  visibleStars(catalog.data,row,rig,basis,width,height,(x,y,mag,bv,fade,limit)=>{
-  const flux=10**(-.4*(mag-2))*2**exposure;
-  // Screen-space PSF: optical stars never grow into texture squares.
-  const alpha=clamp(Math.max(.045*(1-(mag/Math.max(1,limit))*.5),1-Math.exp(-flux))*opacity*fade,0,1);
-  const r=clamp(.48+Math.max(0,4-mag)*.17,.48,2.2)*clamp((p.starSize??1.4)/1.4,.3,3)*Math.max(.7,h/1080);
+  const {alpha,r}=starAppearance(mag,exposure,opacity,fade,p.starSize??1.4,h);
+  if(alpha<1/255)return;
   const rgb=color(bv);ctx.fillStyle="rgb("+rgb.join(",")+")";ctx.globalAlpha=alpha;
   ctx.beginPath();ctx.arc(x*w/width,y*scale,r,0,Math.PI*2);ctx.fill();
  });
  ctx.restore();return true;
 }
-return Object.freeze({URL,parse,load,download,status,clear,equatorial,axesFor,visibleStars,color,paint});
+return Object.freeze({URL,parse,load,download,status,clear,equatorial,axesFor,visibleStars,color,starAppearance,paint});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieStarMap;
