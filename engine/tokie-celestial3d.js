@@ -189,6 +189,80 @@ function moonSkyPixel(light,daylight,occulting=false){
  const channels=[180,180,175],pale=[244,246,249];
  return [...channels.map((v,k)=>Math.round(((1-day)*v*night+day*lit*pale[k])/Math.max(alpha,1e-8))),alpha];
 }
+// Observation-derived surface/cloud texture pack. Explicit user-initiated download.
+// Credits, original source URLs and limitations are carried by the asset manifest.
+const textureIds=["mercury","venus","earth","mars","jupiter","saturn","uranus","neptune"];
+const textureRoot="https://raw.githubusercontent.com/ShigureRune/TokieEditor/planet-assets/";
+let planetTextures=new Map(),textureVersion=0,textureLoading=false,textureErrors=[];
+function planetTextureStatus(){return {loading:textureLoading,ready:planetTextures.size===textureIds.length,count:planetTextures.size,errors:[...textureErrors]};}
+async function decodePlanetTexture(blob){
+ if(blob.size>24*1024*1024)throw Error("惑星画像が大きすぎます。");
+ let img,url;
+ try{
+  if(typeof createImageBitmap==="function")img=await createImageBitmap(blob);
+  else{
+   url=URL.createObjectURL(blob);
+   img=await new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve(image);image.onerror=()=>reject(Error("惑星画像の読込失敗"));image.src=url;});
+  }
+  const w=img.width,h=img.height;
+  if(w<256||w>4096||w!==2*h)throw Error("惑星画像は2:1の全球地図である必要があります。");
+  const canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;
+  const ctx=canvas.getContext("2d",{willReadFrequently:true});if(!ctx)throw Error("Canvasを利用できません。");
+  ctx.drawImage(img,0,0);return {width:w,height:h,data:ctx.getImageData(0,0,w,h).data};
+ }finally{if(img&&typeof img.close==="function")img.close();if(url)URL.revokeObjectURL(url);}
+}
+async function downloadPlanetTextures(fetcher=fetch,decoder=decodePlanetTexture){
+ if(textureLoading)throw Error("惑星画像の取得中です。");
+ textureLoading=true;textureErrors=[];
+ const next=new Map(planetTextures),quality=typeof matchMedia==="function"&&matchMedia("(pointer: coarse)").matches?"mobile":"pc";
+ try{
+  for(const id of textureIds){
+   if(next.has(id))continue;
+   try{
+    const response=await fetcher(textureRoot+id+"-"+quality+".webp",{mode:"cors",credentials:"omit"});
+    if(!response.ok)throw Error("HTTP "+response.status);
+    next.set(id,await decoder(await response.blob()));
+   }catch(e){textureErrors.push(id+": "+(e.message||String(e)));}
+  }
+  planetTextures=next;textureVersion++;
+ }finally{textureLoading=false;}
+ return planetTextureStatus();
+}
+// Fixed-pole, approximate IAU rotation angles at J2000; map prime meridians
+// and east/west convention are visual approximations for historic mosaics.
+// [right ascension, declination, W0, degrees/day, map offset, longitude sign].
+const textureRotation={
+ mercury:[281.01,61.45,329.5988,6.1385108,0,1],
+ venus:[272.76,67.16,160.20,-1.4813688,.5,1],
+ earth:[0,90,190.147,360.9856235,.5,1],
+ mars:[317.681,52.887,176.63,350.89198226,.5,1],
+ jupiter:[268.057,64.495,284.95,870.536,.5,-1],
+ saturn:[40.589,83.537,38.90,810.7939024,.5,-1],
+ uranus:[257.311,-15.175,203.81,-501.1600928,.5,1],
+ neptune:[299.36,43.46,249.978,541.1397757,.5,-1]
+};
+function planetTextureAxes(id,frame,seconds){
+ const model=textureRotation[id];if(!model)return null;
+ const [ra,dec,w0,rate,offset,sign]=model,jd=frame?.jd??2451545+seconds/DAY,W=((w0+rate*(jd-2451545))%360+360)%360;
+ const a=[-sinD(ra),cosD(ra),0],b=[-cosD(ra)*sinD(dec),-sinD(ra)*sinD(dec),cosD(dec)],pole=[cosD(ra)*cosD(dec),sinD(ra)*cosD(dec),sinD(dec)];
+ const transform=v=>frame?.starMatrix?frame.starMatrix.map(axis=>dot(axis,precessPlanet(v,jd))):[v[0],-v[2],v[1]];
+ return {x:transform(add(mul(a,cosD(W)),mul(b,sinD(W)))),y:transform(add(mul(a,-sinD(W)),mul(b,cosD(W)))),z:transform(pole),offset,sign};
+}
+function planetTextureUV(normal,axes){
+ const lon=Math.atan2(dot(normal,axes.y),dot(normal,axes.x)),lat=Math.asin(clamp(dot(normal,axes.z),-1,1));
+ return [((axes.sign*lon/TAU+axes.offset)%1+1)%1,.5-lat/Math.PI];
+}
+// Bilinear sampling, wrapping across longitude; transparent observation gaps
+// retain the procedural base rather than claiming invented observation data.
+function samplePlanetTexture(map,u,v,out){
+ const w=map.width,h=map.height,x=((u%1+1)%1)*w-.5,y=clamp(v*h-.5,0,h-1),ix=Math.floor(x),iy=Math.floor(y),dx=x-ix,dy=y-iy;
+ const x0=(ix+w)%w,x1=(x0+1)%w,y1=Math.min(h-1,iy+1),d=map.data;
+ const indexes=[(iy*w+x0)*4,(iy*w+x1)*4,(y1*w+x0)*4,(y1*w+x1)*4],weights=[(1-dx)*(1-dy),dx*(1-dy),(1-dx)*dy,dx*dy];
+ let alpha=0;out[0]=out[1]=out[2]=0;
+ for(let k=0;k<4;k++){const at=indexes[k],a=weights[k]*d[at+3]/255;alpha+=a;for(let c=0;c<3;c++)out[c]+=a*d[at+c];}
+ if(alpha>0)for(let c=0;c<3;c++)out[c]/=alpha;
+ return alpha;
+}
 const cache=new WeakMap();
 function paint(canvas,ctx,row,rig,basis,width,height,w,h,atmosphereOpacity=0){
  const p=row.item.props,seconds=row.systemSeconds??0,frame=row.clockSurface?(row.clockFrameData||(row.clockCalendar?calendarFrame(seconds,row.clockCalendar):clockFrame(seconds,p.systemPhase,p.systemDay))):null;
@@ -199,7 +273,7 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h,atmosphereOpacity=0){
  const view=frame?{origin:frame.origin,transform:v=>v}:pose(system,p.systemView,rig);
  const f=height/(2*Math.tan(rig.fov*Math.PI/360))*rig.zoom/100;
  const scale=Math.min(1,800/Math.max(width,height)),sw=Math.max(1,Math.round(width*scale)),sh=Math.max(1,Math.round(height*scale));
- const key=JSON.stringify([sw,sh,width,height,f,basis,frame?0:rig.x,frame?0:rig.y,frame?0:rig.z,p.systemView,p.systemPhase,p.systemDay,p.systemEclipses,seconds,!!frame,row.clockVisibility,row.clockCalendar,daylight]);
+ const key=JSON.stringify([sw,sh,width,height,f,basis,frame?0:rig.x,frame?0:rig.y,frame?0:rig.z,p.systemView,p.systemPhase,p.systemDay,p.systemEclipses,seconds,!!frame,row.clockVisibility,row.clockCalendar,daylight,p.skyPlanetTextures,p.skyVenusRadar,textureVersion]);
  let entry=cache.get(canvas);
  if(!entry||entry.key!==key){
   if(!entry||entry.sw!==sw||entry.sh!==sh){
@@ -255,6 +329,8 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h,atmosphereOpacity=0){
    }
    if(left>right||top>bottom)continue;
    dirty.push([left,top,right,bottom]);
+   const texture=p.skyPlanetTextures&&(body.id!=="venus"||p.skyVenusRadar)?planetTextures.get(body.id):null;
+   const texAxes=texture?planetTextureAxes(body.id,frame,seconds):null,texColor=[0,0,0];
    const [bx,by,bz]=delta,r2=R*R,sun=body.id==="sun",earth=body.id==="earth",alpha=Math.round(255*opacity*planetFade),[sx,sy,sz]=system[0].center;
    const blocker=p.systemEclipses&&!sun?system.find(o=>o!==body&&o.id!=="sun"):null,bias=Math.max(.01,R*1e-9);
    for(let y=top;y<=bottom;y++){
@@ -299,7 +375,8 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h,atmosphereOpacity=0){
       const gain=.008+.992*Math.sqrt(clamp(style?Math.max(0,nx*ux+ny*uy+nz*uz):light,0,1));
       const base=style?style.color:earth?[66,140,211]:[180,180,175];
       const band=body.id==="jupiter"?.87+.13*Math.cos(ny*24):body.id==="saturn"?.93+.07*Math.cos(ny*18):1;
-      data[j]=Math.round(base[0]*gain*band);data[j+1]=Math.round(base[1]*gain*band);data[j+2]=Math.round(base[2]*gain*band);
+      const uv=texAxes?planetTextureUV([nx,ny,nz],texAxes):null,coverage=uv?samplePlanetTexture(texture,uv[0],uv[1],texColor):0;
+      for(let c=0;c<3;c++)data[j+c]=Math.round(gain*(base[c]*band*(1-coverage)+texColor[c]*coverage));
      }
      data[j+3]=alpha;
     }
@@ -315,6 +392,6 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h,atmosphereOpacity=0){
 function incomingRotation(system){
  return rotationForDirection(unit(system[0].center));
 }
-return Object.freeze({AU,MOON_DISTANCE,DAY,YEAR,MONTH,SIDEREAL_DAY,LUNAR_ORBIT,radii,bodies,clockFrame,calendarBodies,calendarFrame,heliocentric,planetBodies,planetVisual,rotationForDirection,illuminatedFraction,hit,surfaceLight,pose,rayFor,paint,moonSkyPixel,incomingRotation});
+return Object.freeze({AU,MOON_DISTANCE,DAY,YEAR,MONTH,SIDEREAL_DAY,LUNAR_ORBIT,radii,bodies,clockFrame,calendarBodies,calendarFrame,heliocentric,planetBodies,planetVisual,planetTextureStatus,downloadPlanetTextures,planetTextureAxes,planetTextureUV,samplePlanetTexture,rotationForDirection,illuminatedFraction,hit,surfaceLight,pose,rayFor,paint,moonSkyPixel,incomingRotation});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieCelestial3D;
