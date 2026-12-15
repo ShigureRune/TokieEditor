@@ -1,0 +1,93 @@
+[
+  {
+    "id": "mercury",
+    "url": "https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a011100/a011197/Image1_rawpng.png",
+    "page": "https://science.nasa.gov/svs/hypercolor-mosaic/",
+    "credit": "NASA / MESSENGER / Johns Hopkins APL / Carnegie Institution",
+    "note": "Enhanced color; not naked-eye color",
+    "opal": false,
+    "alternates": [
+      "https://svs.gsfc.nasa.gov/vis/a010000/a011100/a011197/Image1_rawpng.png",
+      "https://assets.science.nasa.gov/content/dam/science/psd/photojournal/pia/pia17/pia17386/PIA17386.jpg"
+    ]
+  },
+  {
+    "id": "venus",
+    "url": "https://planetarymaps.usgs.gov/mosaic/Venus_Magellan_C3-MDIR_Colorized_Global_Mosaic_4641m.tif",
+    "page": "https://astrogeology.usgs.gov/search/map/venus_magellan_global_c3_mdir_synthetic_color_mosaic_4641m",
+    "credit": "NASA/JPL-Caltech/USGS (Magellan); fallback: Caltech/JPL/USGS, https://maps.jpl.nasa.gov/tmaps/venus.html",
+    "note": "Radar with synthetic color; surface below clouds; not optical appearance; fallback is the lower-resolution Magellan radar mosaic from JPL Solar System Simulator",
+    "opal": false,
+    "alternates": [
+      "https://asc-pds-services.s3.us-west-2.amazonaws.com/mosaic/Venus_Magellan_C3-MDIR_Colorized_Global_Mosaic_4641m.tif",
+      "https://maps.jpl.nasa.gov/tmaps/pix/ven0auu1.jpg"
+    ]
+  },
+  {
+    "id": "earth",
+    "url": "https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-base/january/world.200401.3x5400x2700.jpg",
+    "page": "https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/",
+    "credit": "NASA Earth Observatory / MODIS",
+    "note": "January 2004 composite; not live weather",
+    "opal": false,
+    "alternates": []
+  },
+  {
+    "id": "mars",
+    "url": "https://maps.jpl.nasa.gov/tmaps/pix/mar0kuu2.jpg",
+    "page": "https://maps.jpl.nasa.gov/tmaps/mars.html",
+    "credit": "NASA/JPL-Caltech/USGS (Viking)",
+    "note": "Historical color mosaic, native 1440×720",
+    "opal": false,
+    "alternates": []
+  },
+  {
+    "id": "jupiter",
+    "url": "https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a012000/a012021/Hubble_Jupiter_color_global_map_2015a.tif",
+    "page": "https://science.nasa.gov/svs/hubble-maps-jupiter-in-4k-ultra-hd/",
+    "credit": "NASA/ESA / A. Simon / M. Wong / G. Orton / NASA SVS",
+    "note": "Hubble 2015 cloud snapshot; not live",
+    "opal": false,
+    "alternates": [
+      "https://svs.gsfc.nasa.gov/vis/a010000/a012000/a012021/Hubble_Jupiter_color_global_map_2015a.tif"
+    ]
+  },
+  {
+    "id": "saturn",
+    "url": "https://archive.stsci.edu/hlsps/opal/cycle27/saturn/hlsp_opal_hst_wfc3-uvis_saturn-2020a_f395n-f502n-f631n_v1_globalmap.tif",
+    "page": "https://archive.stsci.edu/hlsp/opal/opal-saturn-cycle-27",
+    "credit": "NASA/ESA HST / Amy Simon (OPAL) / STScI / MAST; DOI 10.17909/T9G593; CC BY 4.0",
+    "note": "2020 cloud snapshot; unobserved pixels masked",
+    "opal": true,
+    "alternates": []
+  },
+  {
+    "id": "uranus",
+    "url": "https://archive.stsci.edu/hlsps/opal/cycle27/uranus/hlsp_opal_hst_wfc3-uvis_uranus-2019a_f467m-f547m-f657n_v1_globalmap.tif",
+    "page": "https://archive.stsci.edu/hlsp/opal/opal-uranus-cycle-27",
+    "credit": "NASA/ESA HST / Amy Simon (OPAL) / STScI / MAST; DOI 10.17909/T9G593; CC BY 4.0",
+    "note": "2019 cloud snapshot; unobserved pixels masked; composite filename to be verified",
+    "opal": true,
+    "alternates": []
+  },
+  {
+    "id": "neptune",
+    "url": "https://archive.stsci.edu/hlsps/opal/cycle27/neptune/hlsp_opal_hst_wfc3-uvis_neptune-2020a_f467m-f547m-f657n_v1_globalmap.tif",
+    "page": "https://archive.stsci.edu/hlsp/opal/opal-neptune-cycle-27",
+    "credit": "NASA/ESA HST / Amy Simon (OPAL) / STScI / MAST; DOI 10.17909/T9G593; CC BY 4.0",
+    "note": "2020 cloud snapshot; unobserved pixels masked",
+    "opal": true,
+    "alternates": []
+  },
+  {
+    "id": "moon",
+    "url": "https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_poles_4k.tif",
+    "page": "https://svs.gsfc.nasa.gov/4720/",
+    "credit": "NASA Scientific Visualization Studio / Ernie Wright / LRO LROC and LOLA teams",
+    "note": "2019 CGI Moon Kit color map, LROC WAC mosaic with polar albedo completion; centered on longitude 0; visual rather than scientific map",
+    "opal": false,
+    "alternates": [
+      "https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_2k.jpg"
+    ]
+  }
+]

@@ -1,0 +1,46 @@
+name: Acquire planetary textures
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, codex/solar-system-planets]
+    paths:
+      - 'scripts/acquire_planet_textures.py'
+      - 'data/planet-texture-sources.json'
+      - '.github/workflows/publish-planet-textures.yml'
+permissions:
+  contents: write
+concurrency:
+  group: planet-textures
+  cancel-in-progress: false
+jobs:
+  acquire:
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/solar-system-planets'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install Pillow
+      - name: Fetch eight planetary maps and lunar map and generate texture variants
+        run: python scripts/acquire_planet_textures.py --output "$RUNNER_TEMP/planet-textures"
+      - name: Save conversion report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: planet-textures
+          path: ${{ runner.temp }}/planet-textures/
+      - name: Publish validated complete pack to asset branch
+        run: |
+          if git ls-remote --exit-code --heads origin refs/heads/planet-assets; then
+            git fetch origin refs/heads/planet-assets:refs/remotes/origin/planet-assets
+            git switch -c planet-assets --track origin/planet-assets
+          else
+            git switch --orphan planet-assets
+          fi
+          cp "$RUNNER_TEMP/planet-textures/"* .
+          git add -- *.webp README.md manifest.json
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Publish observation-derived planet textures'
+          git push origin HEAD:refs/heads/planet-assets
