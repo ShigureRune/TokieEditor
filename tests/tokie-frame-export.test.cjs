@@ -21,7 +21,14 @@ test("frame export does not require MediaRecorder and checks audio support separ
  assert.equal(f.supported(env),true);assert.equal(f.supported(env,true),false);
  assert.equal(f.supported({...env,AudioEncoder:class{},OfflineAudioContext:class{}},true),true);
 });
-test("editor offers fixed frame mode and seeks video instead of playing it",()=>{
+test("editor exposes only confirmed-frame export, without real-time fallback",()=>{
  const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
- assert.match(html,/option value="frames"/);assert.match(html,/if\(offline\)await TokieMobileExport\.seekVideos/);assert.match(html,/TokieFrameExport\.encode/);
+ const section=html.slice(html.indexOf("function setupRenderExport(){"),html.indexOf("function setupCharacterProfiles"));
+ assert.ok(section.includes('type="hidden" id="renderBackend"'));
+ assert.ok(section.includes('value=local?"browser":"frames"'));
+ assert.ok(section.includes('value=enabled?"browser":"frames"'));
+ assert.ok(section.includes('await TokieMobileExport.seekVideos'));
+ assert.ok(section.includes('TokieFrameExport.encode'));
+ assert.ok(section.includes('backend:"browser"'));
+ assert.doesNotMatch(section,/captureStream|TokieWebExport\.(open|record)|startWeb|<select id="renderBackend"/);
 });

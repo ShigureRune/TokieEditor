@@ -48,14 +48,13 @@ test("recorder yields a local blob and rejects cancelled recording",async()=>{
  const c=new AbortController();
  await assert.rejects(web.record({...settings,signal:c.signal,play:async()=>{c.abort();}}),/中断/);
 });
-test("editor defaults the public site to web export and preserves local API",()=>{
+test("editor keeps shared bitrate utility and local API without invoking recording",()=>{
  const h=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
- assert.ok(h.includes('engine/tokie-web-export.js'));
- assert.ok(h.includes('value=local?"ffmpeg":"web"'));
- assert.ok(h.includes('await TokieWebExport.open'));
- assert.ok(h.includes('await TokieWebExport.record'));
- assert.ok(h.includes('URL.createObjectURL(blob)'));
- assert.ok(h.includes('/api/render/capabilities'));
+ const section=h.slice(h.indexOf("function setupRenderExport(){"),h.indexOf("function setupCharacterProfiles"));
+ assert.ok(section.includes('TokieWebExport.bitrate'));
+ assert.ok(section.includes('URL.createObjectURL(blob)'));
+ assert.ok(section.includes('/api/render/capabilities'));
+ assert.doesNotMatch(section,/TokieWebExport\.(open|record)/);
 });
 
 test("capture reports preparation and cropping phases without hiding the original error",async()=>{
@@ -66,10 +65,10 @@ test("capture reports preparation and cropping phases without hiding the origina
  await assert.rejects(web.open({element:"preview",fps:30,audio:true,prepare:b.prepare,env:b.env}),/プレビュー領域の取得.*wrong tab/);
  assert.equal(b.stats().stops,b.stream.getTracks().length);
 });
-test("browser export tolerates viewport resize and preserves stop reason",()=>{
+test("fixed export aborts on hidden tab instead of falling back to recording",()=>{
  const h=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
- assert.ok(h.includes('window.addEventListener("resize",resizeCapture)'));
- assert.ok(!h.includes('window.addEventListener("resize",cancel)'));
- assert.ok(h.includes('if(webExportCapturing)return'));
- assert.ok(h.includes('書き出し停止 ["+phase+"]'));
+ const section=h.slice(h.indexOf("function setupRenderExport(){"),h.indexOf("function setupCharacterProfiles"));
+ assert.ok(section.includes('document.addEventListener("visibilitychange",hidden)'));
+ assert.ok(section.includes('controller.abort'));
+ assert.ok(section.includes('フレーム確定描画停止'));
 });
