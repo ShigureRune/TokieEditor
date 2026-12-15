@@ -2836,7 +2836,7 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
   const fade=Math.min(c.fadeIn?bounded((position-c.start)/c.fadeIn,0,1):1,c.fadeOut?bounded((c.start+c.length-position)/c.fadeOut,0,1):1),extra=workspaceVisual(c.workspaceEffects,Math.max(0,position-c.start));
   const chainShatter=chainMeshShatter(c),attached=frameAttachment(c,position),glint=frameGlint(c,position),mask=exportTimeline?null:TokieRenderEffects.lowerMask(lowerBurnScopes(active,position,particleRenderSettings),c.layer,EnvironmentParticles);
   const postEffects=attached||glint||mask!==null?{attached,glint,mask}:null;
-  rows.push({id:c.id,kind:"caption3d",postEffects,isolate:!!exportTimeline,caption:spec,captionKey:JSON.stringify(spec),geometry,geometryKey:JSON.stringify(geometry),captionTime:Math.max(0,position-c.start),shatter:chainShatter?meshShatterSettings(chainShatter.value):c.workspaceEffects?.meshShatter?meshShatterSettings(c.workspaceEffects.meshShatter):null,shatterTime:Math.max(0,position-c.start),pose,rig,glint:TokieVisualFilters.css(c.workspaceEffects,projectWidth),opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights:[],exposure,pbr:p,hasTimelineLights:exposure.length>0,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),order:order.get(c.id)});
+  rows.push({id:c.id,kind:"caption3d",postEffects,isolate:!!exportTimeline&&(!useThreePlanes(active)||Object.keys(c.workspaceEffects||{}).length>0),caption:spec,captionKey:JSON.stringify(spec),geometry,geometryKey:JSON.stringify(geometry),captionTime:Math.max(0,position-c.start),shatter:chainShatter?meshShatterSettings(chainShatter.value):c.workspaceEffects?.meshShatter?meshShatterSettings(c.workspaceEffects.meshShatter):null,shatterTime:Math.max(0,position-c.start),pose,rig,glint:TokieVisualFilters.css(c.workspaceEffects,projectWidth),opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights:[],exposure,pbr:p,hasTimelineLights:exposure.length>0,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),order:order.get(c.id)});
  }
  // Keep the original CSS path for noneligible media, including lighting,
  // material filters, animation effects and older project cameras.
@@ -7199,7 +7199,7 @@ function setupRenderExport(){
       for(const id of result.required)expected.add(id);
       for(const id of expected)result.required.add(id);
       assertSolidShatter(solids);
-      if(missing().length>=before)break;
+      if(missing().length>=before&&!solidTimeline.hasPending())break;
      }
      if(missing().length)throw Error("GLB・V6・PBR・光源の描画面を確定できません: "+missing().join(", ")+"。平面への置き換えは行いません。");
      if(solids.length||result.rendered.size||result.scopedCameraActive||result.cameras.size)order=result.order;

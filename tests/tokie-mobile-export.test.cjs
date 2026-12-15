@@ -94,7 +94,7 @@ test("Phase 4A: fallback material response preserves preview gain and emission",
 test("Phase 4A: plain GLB passes may share depth; effect-bearing rows remain isolated",()=>{
  const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
  assert.ok(html.includes("isolate:!!exportTimeline&&(!useThreePlanes(active)||Object.keys(c.workspaceEffects||{}).length>0)"));
- assert.ok(html.includes("isolate:!!exportTimeline,caption:spec"));
+ assert.ok(html.includes("postEffects,isolate:!!exportTimeline&&(!useThreePlanes(active)||Object.keys(c.workspaceEffects||{}).length>0),caption:spec"));
 });
 
 test("Phase 4B: fixed portraits share the same PBR builder and one prepared surface per frame",()=>{
@@ -120,7 +120,7 @@ test("Phase 4C: spatial light map follows source dimensions and anchor",()=>{
 test("Phase 4C: fixed frame retains required IDs and drains bounded loading queue",()=>{
  const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
  assert.ok(html.includes("attempt<=expected.size"));
- assert.ok(html.includes("if(missing().length>=before)break"));
+ assert.ok(html.includes("if(missing().length>=before&&!solidTimeline.hasPending())break"));
  assert.ok(html.includes("emitterKey(row,\"source\")"));
  assert.ok(html.includes("emitterKey(row,\"volume\")"));
  assert.ok(html.includes('motion:false,temporal:"fixed"'));

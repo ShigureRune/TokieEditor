@@ -1,5 +1,5 @@
 const test=require("node:test"),assert=require("node:assert/strict");
-const {sharedModelPasses,singleDepthBlendPlane}=require("../engine/tokie-model-preview.js");
+const {sharedModelPasses,singleDepthBlendPlane,nativePBRLightKey,orderedDepthRanges}=require("../engine/tokie-model-preview.js");
 const base={opacity:1,opaque:true,camera:{projection:"orthographic"},lights:[]};
 const row=(id,extra={})=>({...base,id,order:id,...extra});
 const ids=rows=>sharedModelPasses(rows).map(p=>p.map(r=>r.id));
@@ -40,4 +40,25 @@ test("both fixed routes keep high quality and queue draining",()=>{
  assert.ok(html.includes("modelTimeline?.hasPending()&&batch<64"));
  assert.ok(html.includes("missingEmitters.length"));
  assert.ok(!html.includes("function emitterKey(row,pass){if(!exportTimeline)"));
+});
+
+test("Phase 4D2: V6 native-light groups share only equal studio and intensity policies",()=>{
+ const plane={kind:"image",pbr:{receiveLight:true},exposure:[],hasTimelineLights:true},solid={...plane,kind:"caption3d"};
+ assert.equal(nativePBRLightKey(plane,false),nativePBRLightKey(solid,true));
+ const lit={...plane,exposure:[{gain:1,shape:[1,0,0],range:50}]};
+ assert.ok(nativePBRLightKey(lit,false)!==nativePBRLightKey({...lit,kind:"caption3d"},true));
+ assert.ok(nativePBRLightKey({...plane,hasTimelineLights:false},false)!==nativePBRLightKey({...solid,hasTimelineLights:false},true));
+ const directional={...plane,exposure:[{gain:1,shape:[2,0,0],range:0}]};
+ assert.equal(nativePBRLightKey(directional,false),nativePBRLightKey({...directional,kind:"caption3d"},true));
+ const key=nativePBRLightKey(plane,false);
+ assert.deepEqual(ids([row(1,{pbr:true,sharedLightKey:key}),row(2,{pbr:true,sharedLightKey:key,text3d:true})]),[[1,2]]);
+});
+test("Phase 4D2: separated alpha planes share depth only in back-to-front order",()=>{
+ const soft={opaque:false,depthBlend:true};
+ assert.equal(orderedDepthRanges([20,30],[10,15]),true);
+ for(const [a,b] of [[[10,20],[15,25]],[[10,20],[30,40]],[[10,20],[0,10]],[[NaN,20],[0,5]],[null,[0,5]]])assert.equal(orderedDepthRanges(a,b),false);
+ assert.deepEqual(ids([row(1),row(2,{...soft,depthRange:[30,40]}),row(3,{...soft,depthRange:[10,20]})]),[[1,2,3]]);
+ assert.deepEqual(ids([row(1),row(2,{...soft,depthRange:[30,40]}),row(3,{...soft,depthRange:[35,45]})]),[[1,2],[3]]);
+ assert.deepEqual(ids([row(1,{...soft,depthRange:[30,40]}),row(2,{...soft,depthRange:[10,20]}),row(3)]),[[1,2],[3]]);
+ assert.deepEqual(ids([row(1,{...soft,depthRange:[30,40]}),row(3,{...soft,depthRange:[10,20]})]),[[1],[3]]);
 });

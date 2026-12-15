@@ -165,6 +165,25 @@ function sharedPassKey(row){
  if(row.opacity!==1||row.shadowId!=null||hasGI(row)||row.postEffects||row.glint||row.motionTrail||row.dofBlur>0||row.pbr&&!row.sharedLightKey)return null;
  return JSON.stringify([row.camera,row.lights||[],!!row.hasTimelineLights,!!row.disableStudio,row.distanceFog??null,!!row.pbr,row.sharedLightKey??null]);
 }
+// Native PBR planes and V6 meshes can share a light group only when the
+// actual light intensity/decay and studio-light policy match.
+function nativePBRLightKey(row,captionLighting){
+ const exposure=row.pbr?.receiveLight?row.exposure||[]:[];
+ const positional=exposure.slice(0,16).some(e=>e.gain>0&&(e.shape[0]===1||e.shape[0]===0&&e.range>0));
+ const studio=!!(row.kind==="caption3d"&&row.pbr?.receiveLight&&!row.hasTimelineLights&&!row.disableStudio);
+ return JSON.stringify(["pbr",studio,!!(captionLighting&&positional),exposure]);
+}
+function orderedDepthRanges(back,front){
+ return Array.isArray(back)&&Array.isArray(front)&&back.length===2&&front.length===2&&[...back,...front].every(Number.isFinite)&&back[0]<=back[1]&&front[0]<=front[1]&&back[0]>front[1]+1e-6;
+}
+function planeDepthRange(node,camera){
+ const T=node.loaded.T,mesh=node.loaded.model;
+ const direction=new T.Vector3(0,0,-1).applyEuler(new T.Euler(...camera.rotation,"ZYX")),origin=new T.Vector3(...camera.position);
+ mesh.updateWorldMatrix(true,false);
+ const distances=[];
+ for(const x of [-.5,.5])for(const y of [-.5,.5])distances.push(mesh.localToWorld(new T.Vector3(x,y,0)).sub(origin).dot(direction));
+ return distances.every(v=>Number.isFinite(v)&&v>=camera.near&&v<=camera.far)?[Math.min(...distances),Math.max(...distances)]:null;
+}
 function sharedModelPasses(rows){
  const result=[];
  for(const row of [...rows].sort((a,b)=>a.order-b.order)){
@@ -173,13 +192,13 @@ function sharedModelPasses(rows){
   const adjacent=!!previous&&previous.order+1===row.order;
   const matching=adjacent&&key!==null&&last.signature===key;
   const refractiveBackground=!row.pbr&&!!row.transmissive&&matching&&last.rows.every(bg=>bg.opaque===true&&!bg.pbr);
-  // One transparent plane can test against opaque depth without writing it.
-  // Do not add a second translucent surface or a later opaque layer to this
-  // pass: arbitrary transparent intersections need a different compositor.
+  // Further soft-alpha planes may join only in strictly separated,
+  // back-to-front camera depth order. Intersections remain independent.
   const softBackground=!!row.depthBlend&&matching&&last.rows.every(bg=>bg.opaque===true);
+  const orderedSoft=!!row.depthBlend&&adjacent&&key!==null&&last.blendKey===key&&previous.depthBlend&&orderedDepthRanges(previous.depthRange,row.depthRange);
   if(signature!==null&&matching)last.rows.push(row);
-  else if(refractiveBackground||softBackground){last.rows.push(row);last.signature=null;}
-  else result.push({signature,rows:[row]});
+  else if(refractiveBackground||softBackground||orderedSoft){last.rows.push(row);last.signature=null;last.blendKey=softBackground||orderedSoft?key:null;}
+  else result.push({signature,rows:[row],blendKey:row.depthBlend?key:null});
  }
  return result.map(p=>p.rows);
 }
@@ -1204,11 +1223,14 @@ function timelineRenderer({host,onChange,onError}){
     if(row.shatter&&n.shatterCache&&!n.shatterCache.effect&&!n.shatterCache.warned){n.shatterCache.warned=true;onError(n.id,Error(row.shatter.glyphMode===1?"この字幕は文字境界を安全に分離できません。V6・単一行の対応文字を使用してください。元の字幕を表示します。":"このメッシュは立体破砕の試験版では未対応です。元の形状を表示します。"));}
     const independent=!!(row.isolate||row.glint&&row.glint!=="none"||row.shatter||row.motionTrail||row.postEffects||row.dofBlur>0);
     const flatPBR=!!row.pbr&&!!n.imagePlane&&!captionLighting&&(row.pbr.opacity??100)===100&&!row.pbr.transmission;
-    const shareLights=!n.loaded.emitter&&(!row.pbr||flatPBR)&&!shadowIds.length;
-    const sharedLightKey=shareLights?JSON.stringify(row.pbr?["plane-pbr",row.pbr.receiveLight?row.exposure||[]:[]]:["legacy",lights]):null;
-    const opaque=!independent&&(!row.pbr||flatPBR)&&(n.imagePlane?shareableModel(n.loaded.model,n.loaded.T):n.opaque);
+    const solidPBR=!!row.pbr&&row.kind==="caption3d"&&captionLighting&&caption3DVersion()==="v6"&&(row.pbr.opacity??100)===100&&!row.pbr.transmission;
+    const compatiblePBR=flatPBR||solidPBR;
+    const shareLights=!n.loaded.emitter&&(!row.pbr||compatiblePBR)&&!shadowIds.length;
+    const sharedLightKey=shareLights?(row.pbr?nativePBRLightKey(row,captionLighting):JSON.stringify(["legacy",lights])):null;
+    const opaque=!independent&&(!row.pbr||compatiblePBR)&&(n.imagePlane||solidPBR?shareableModel(n.loaded.model,n.loaded.T):n.opaque);
     const depthBlend=!independent&&!!n.imagePlane&&(!row.pbr||flatPBR)&&singleDepthBlendPlane(n.loaded.model,n.loaded.T);
-    ready.push({id:row.id,lightId:row.lightId,kind:row.kind,sharedLightKey,depthBlend,giModel:(!row.kind||row.kind==="model")&&!row.shatter&&!row.motionTrail&&!row.glint&&n.opaque&&!n.transmissive,order:row.order,opacity:row.opacity*shatterOpacity,opaque,transmissive:n.transmissive&&!independent,postEffects:row.postEffects,glint:row.glint==="none"?"":row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,volumeBeam:!!row.emitter?.beam?.volume,distanceFog:row.distanceFog,shadowId:shadowIds[0],shadowIds,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
+    const depthRange=depthBlend?planeDepthRange(n,v.camera):null;
+    ready.push({id:row.id,lightId:row.lightId,kind:row.kind,sharedLightKey,depthBlend,depthRange,giModel:(!row.kind||row.kind==="model")&&!row.shatter&&!row.motionTrail&&!row.glint&&n.opaque&&!n.transmissive,order:row.order,opacity:row.opacity*shatterOpacity,opaque,transmissive:n.transmissive&&!independent,postEffects:row.postEffects,glint:row.glint==="none"?"":row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,volumeBeam:!!row.emitter?.beam?.volume,distanceFog:row.distanceFog,shadowId:shadowIds[0],shadowIds,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
    }catch(e){n.error=true;n.canvas.width=n.canvas.height=1;onError(n.id,e);}
   }
   if(!renderer){pickRows=[];pickPasses=[];return rendered;}
@@ -1305,24 +1327,24 @@ function timelineRenderer({host,onChange,onError}){
  }
  function pickWorldAt(clientX,clientY,rect){
   if(!renderer?.available()||!pickRows.length||!rect||![clientX,clientY,rect.left,rect.top,rect.width,rect.height,pickWidth,pickHeight].every(Number.isFinite)||rect.width<=0||rect.height<=0)return null;
-  const row=pickRows.find(r=>r.node?.loaded?.T&&r.node?.pivot);
-  if(!row)return null;
-  const T=row.node.loaded.T,rig=row.camera,aspect=pickWidth/pickHeight;
-  const camera=rig.projection==="orthographic"
-   ?new T.OrthographicCamera(rig.left,rig.right,rig.top,rig.bottom,rig.near,rig.far)
-   :new T.PerspectiveCamera(rig.fov,rig.aspect||aspect,rig.near,rig.far);
-  camera.zoom=rig.zoom;camera.position.set(...rig.position);camera.rotation.set(...rig.rotation,"ZYX");camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
   const x=(clientX-rect.left)/rect.width,y=(clientY-rect.top)/rect.height;
   if(x<0||x>1||y<0||y>1)return null;
-  const raycaster=new T.Raycaster();raycaster.setFromCamera(new T.Vector2(x*2-1,1-y*2),camera);
   let selected=null;
   for(const pass of [...pickPasses].reverse()){
+   const row=pass.find(r=>r.node?.loaded?.T&&r.node?.pivot);
+   if(!row)continue;
+   const T=row.node.loaded.T,rig=row.camera,aspect=pickWidth/pickHeight;
+   const camera=rig.projection==="orthographic"
+    ?new T.OrthographicCamera(rig.left,rig.right,rig.top,rig.bottom,rig.near,rig.far)
+    :new T.PerspectiveCamera(rig.fov,rig.aspect||aspect,rig.near,rig.far);
+   camera.zoom=rig.zoom;camera.position.set(...rig.position);camera.rotation.set(...rig.rotation,"ZYX");camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
+   const raycaster=new T.Raycaster();raycaster.setFromCamera(new T.Vector2(x*2-1,1-y*2),camera);
    const intersections=[];
    for(const target of pass){
     const pivot=target.node?.pivot;if(!pivot||!pivot.visible)continue;
     pivot.updateMatrixWorld(true);
     for(const hit of raycaster.intersectObject(pivot,true)){
-     if(hit.object.userData?.captionDecoration)continue;
+     if(hit.object.userData?.captionDecoration||hit.distance<0)continue;
      let visible=true;for(let object=hit.object;object;object=object.parent)if(!object.visible){visible=false;break;}
      if(!visible)continue;
      const materials=Array.isArray(hit.object.material)?hit.object.material:[hit.object.material];
@@ -1343,5 +1365,5 @@ function timelineRenderer({host,onChange,onError}){
  function captionBevelReport(id){const n=nodes.get(id);if(!n||n.inactive||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource,outlineIoU:data.outlineIoU,outlineAttempts:data.outlineAttempts?.length||0}))||null;}
  return {draw,clear,settle,hasPending:()=>loading.size>0,captionBevelReport,pickWorldAt};
 }
-const api={volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,singleDepthBlendPlane,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentPhysicsCache,fragmentPhysicsSample,glyphInkBounds,assignGlyphRegions,glyphRegionIndices,buildGlyphShatter,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,nativePBRLightKey,orderedDepthRanges,singleDepthBlendPlane,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentPhysicsCache,fragmentPhysicsSample,glyphInkBounds,assignGlyphRegions,glyphRegionIndices,buildGlyphShatter,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);
