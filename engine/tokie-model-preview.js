@@ -808,6 +808,105 @@ function fractureSplitPiece(T,piece,plane,budget){
  if(sides.some(s=>!s.length))return null;
  return sides.map(s=>fracturePiece(T,s));
 }
+
+/* V6 has original per-region index ranges. Group complete regions into
+   measured glyph ink bounds rather than cutting the shape at a guessed x. */
+function glyphInkBounds(spec,measure){
+ if(!spec||typeof spec.text!=="string"||typeof measure!=="function"||!Number.isFinite(spec.size)||spec.size<=0||!/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{P}A-Za-z0-9 \u3000]+$/u.test(spec.text)||/\p{Mark}/u.test(spec.text))return null;
+ const chars=Array.from(spec.text);if(chars.length>64)return null;
+ const full=measure(spec.text),w=full.width,anchor=spec.anchor||[50,50];
+ if(![w,full.actualBoundingBoxLeft,full.actualBoundingBoxRight,anchor[0]].every(Number.isFinite)||w<=0)return null;
+ // measure uses textAlign=left, so left overhang and right extent are
+ // converted to centered metrics for the V6 captionLayout formula.
+ const layoutWidth=Math.ceil(2*(Math.max(w/2,w/2+full.actualBoundingBoxLeft,full.actualBoundingBoxRight-w/2)+4));
+ const offset=(.5-anchor[0]/100)*layoutWidth-w/2;
+ const out=[];let prefix="",prev=0,prevWidth=0;
+ for(let i=0;i<chars.length;i++){
+  const ch=chars[i],g=measure(ch);prefix+=ch;const next=measure(prefix).width;
+  if(![g.width,g.actualBoundingBoxLeft,g.actualBoundingBoxRight,next].every(Number.isFinite)||g.width<=0||next<=prev)return null;
+  const kern=next-prev-g.width;if(Math.abs(kern)>Math.min(g.width,prevWidth||g.width)*.25+.15)return null;
+  if(i&&Math.abs(measure(chars[i-1]+ch).width-prevWidth-g.width-kern)>.2)return null;
+  if(!/^[ \u3000]$/.test(ch)){
+   const x=offset+next-g.width,lo=x-g.actualBoundingBoxLeft,hi=x+g.actualBoundingBoxRight;
+   if(hi<=lo)return null;out.push({index:i,char:ch,lo,hi});
+  }
+  prev=next;prevWidth=g.width;
+ }
+ return out.length>=2?out:null;
+}
+function assignGlyphRegions(glyphs,regions,tolerance=1){
+ if(!Array.isArray(glyphs)||glyphs.length<2||!Array.isArray(regions)||!regions.length||!Number.isFinite(tolerance)||tolerance<0)return null;
+ const groups=glyphs.map(g=>({index:g.index,char:g.char,regions:[]}));
+ for(const region of regions){
+  const b=region.bounds;if(!b||![b.minX,b.maxX].every(Number.isFinite)||b.maxX<b.minX)return null;
+  const matches=glyphs.map((g,i)=>b.minX>=g.lo-tolerance&&b.maxX<=g.hi+tolerance?i:-1).filter(i=>i>=0);
+  if(matches.length!==1)return null;groups[matches[0]].regions.push(region);
+ }
+ return groups.every(g=>g.regions.length)?groups:null;
+}
+function glyphRegionIndices(source,regions,materialIndex){
+ const key=["cap","side","bevel"][materialIndex],out=[];
+ if(!key)throw Error("文字メッシュの材質番号が不正です。");
+ for(const region of regions){
+  const start=region[key+"Start"]??0,count=region[key+"Count"]??0;
+  if(!Number.isInteger(start)||!Number.isInteger(count)||start<0||count<0||start+count>source.length||count%3)throw Error("文字メッシュの範囲が不正です。");
+  for(let i=start;i<start+count;i++)out.push(source[i]);
+ }
+ return out;
+}
+function buildGlyphShatter(T,pivot,source,spec){
+ const geometry=source.geometry,regions=geometry?.userData?.v6?.regions;
+ if(!regions?.length||!geometry.index||!geometry.attributes?.position||geometry.attributes.position.count>350000)return null;
+ const canvas=document.createElement("canvas"),ctx=canvas.getContext("2d");if(!ctx)return null;
+ let glyphs;try{ctx.font=spec.font;ctx.textAlign="left";ctx.textBaseline="alphabetic";glyphs=glyphInkBounds(spec,s=>ctx.measureText(s));}finally{canvas.width=canvas.height=1;}
+ const groups=glyphs&&assignGlyphRegions(glyphs,regions,1);if(!groups)return null;
+ const group=new T.Group(),fragments=[],originalIndex=geometry.index.array;
+ // Coordinates remain in the original V6 mesh local space, including anchors.
+ pivot.updateWorldMatrix(true,true);const matrix=pivot.matrixWorld.clone().invert().multiply(source.matrixWorld);
+ let installed=false;
+ try{
+  for(const entry of groups){
+   const g=new T.BufferGeometry(),map=new Map(),indices=[];
+   // Register ownership immediately so even a partially built mesh is disposed on failure.
+   const fragment=new T.Group(),mesh=new T.Mesh(g,source.material);mesh.frustumCulled=false;fragment.add(mesh);group.add(fragment);
+   const materialCount=Array.isArray(source.material)?source.material.length:1;if(materialCount>3)throw Error("文字メッシュの材質が未対応です。");
+   for(let k=0;k<3;k++){
+    const from=indices.length;
+    for(const old of glyphRegionIndices(originalIndex,entry.regions,k)){
+     if(!Number.isInteger(old)||old<0||old>=geometry.attributes.position.count)throw Error("文字メッシュの頂点番号が不正です。");
+     if(!map.has(old))map.set(old,map.size);indices.push(map.get(old));
+    }
+    if(indices.length>from)g.addGroup(from,indices.length-from,k);
+   }
+   if(!indices.length)throw Error("文字メッシュが空です。");
+   for(const [name,attribute] of Object.entries(geometry.attributes)){
+    const values=new Float32Array(map.size*attribute.itemSize);
+    for(const [old,i] of map)for(let k=0;k<attribute.itemSize;k++)values[i*attribute.itemSize+k]=attribute.getComponent(old,k);
+    g.setAttribute(name,new T.BufferAttribute(values,attribute.itemSize));
+   }
+   g.setIndex(indices);g.applyMatrix4(matrix);g.computeBoundingBox();const center=g.boundingBox.getCenter(new T.Vector3()),size=g.boundingBox.getSize(new T.Vector3());
+   g.translate(-center.x,-center.y,-center.z);g.computeBoundingBox();g.computeBoundingSphere();fragment.position.copy(center);
+   // In-plane radius is intentional for thin extruded letters.
+   const radius=Math.max(1e-5,Math.min(size.x,size.y)/2);
+   fragments.push({fragment,center,radius,direction:null,meshes:[{mesh,batch:{o:source}}]});
+  }
+  const bounds=new T.Box3();for(const f of fragments)bounds.expandByPoint(f.center);
+  const origin=bounds.getCenter(new T.Vector3()),extent=Math.max(...bounds.getSize(new T.Vector3()).toArray(),1);
+  for(const f of fragments)f.direction=f.center.clone().sub(origin).divideScalar(extent).toArray();
+  group.visible=false;pivot.add(group);installed=true;return fragmentEffect(T,group,fragments,groups.length,0);
+ }finally{if(!installed){group.removeFromParent();group.traverse(o=>{if(o.isMesh)o.geometry.dispose();});}}
+}
+function fragmentEffect(T,group,fragments,target,attempts){
+ let physicsCache=null,physicsKey=null;
+ return {group,fragments,requestedCount:target,attempts,update(p,time){let opacity=1;
+ const key=p.fragmentBounce>=0?JSON.stringify([p.duration,p.hold,p.seed,p.spread,p.gravity,p.fragmentBounce,p.fragmentFriction,p.fragmentRadiusScale,p.floorBounce,p.floorDistance]):null;
+ if(key!==physicsKey){physicsCache=key?fragmentPhysicsCache(p,fragments):null;physicsKey=key;}
+ for(let i=0;i<fragments.length;i++){
+  const f=fragments[i],pose=meshShatterPose(p,time,f.direction,i);f.fragment.position.copy(f.center).add(new T.Vector3(...(physicsCache?fragmentPhysicsSample(physicsCache,p,time,i):pose.translation)));f.fragment.rotation.set(...pose.rotation);opacity=pose.opacity;
+  for(const {mesh,batch} of f.meshes)mesh.material=batch.o.material;
+ }return opacity;},dispose(){group.removeFromParent();for(const f of fragments)for(const {mesh} of f.meshes)mesh.geometry.dispose();}};
+}
+
 function buildMeshShatter(T,pivot,source,count,seed=1){
  pivot.updateWorldMatrix(true,true);
  const inv=pivot.matrixWorld.clone().invert(),parts=[],budget={left:1000000};
@@ -869,20 +968,14 @@ function buildMeshShatter(T,pivot,source,count,seed=1){
   fragments.push({fragment,center,radius,direction:center.clone().sub(origin).divideScalar(extent).toArray(),meshes});
  }
  if(fragments.length<2){group.traverse(x=>{if(x.isMesh)x.geometry.dispose();});return null;}
- group.visible=false;pivot.add(group);let physicsCache=null,physicsKey=null;
- return {group,fragments,requestedCount:target,attempts,update(p,time){let opacity=1;
- const key=p.fragmentBounce>=0?JSON.stringify([p.duration,p.hold,p.seed,p.spread,p.gravity,p.fragmentBounce,p.fragmentFriction,p.fragmentRadiusScale,p.floorBounce,p.floorDistance]):null;
- if(key!==physicsKey){physicsCache=key?fragmentPhysicsCache(p,fragments):null;physicsKey=key;}for(let i=0;i<fragments.length;i++){
-  const f=fragments[i],pose=meshShatterPose(p,time,f.direction,i);f.fragment.position.copy(f.center).add(new T.Vector3(...(physicsCache?fragmentPhysicsSample(physicsCache,p,time,i):pose.translation)));f.fragment.rotation.set(...pose.rotation);opacity=pose.opacity;
-  for(const {mesh,batch} of f.meshes)mesh.material=batch.o.material;
- }return opacity;},dispose(){group.removeFromParent();for(const f of fragments)for(const {mesh} of f.meshes)mesh.geometry.dispose();}};
+ group.visible=false;pivot.add(group);return fragmentEffect(T,group,fragments,target,attempts);
 }
 function clearMeshShatter(n){if(n.shatterCache?.effect)n.shatterCache.effect.dispose();if(n.loaded&&n.shatterCache)n.loaded.model.visible=n.shatterCache.originalVisible;n.shatterCache=null;}
 function updateMeshShatter(n,row){
  const p=row.shatter,t=row.shatterTime||0;
  if(!p){clearMeshShatter(n);return 1;}
- const signature=JSON.stringify([p.count,p.seed,row.geometryKey]);
- if(n.shatterCache?.signature!==signature){clearMeshShatter(n);n.shatterCache={signature,originalVisible:n.loaded.model.visible,effect:buildMeshShatter(n.loaded.T,n.pivot,n.loaded.model,p.count,p.seed)};if(!n.shatterCache.effect)return 1;}
+ const signature=JSON.stringify([p.count,p.seed,p.glyphMode??0,row.geometryKey,row.captionKey]);
+ if(n.shatterCache?.signature!==signature){clearMeshShatter(n);n.shatterCache={signature,originalVisible:n.loaded.model.visible,effect:p.glyphMode===1?(row.kind==="caption3d"?buildGlyphShatter(n.loaded.T,n.pivot,n.loaded.model,row.caption):null):buildMeshShatter(n.loaded.T,n.pivot,n.loaded.model,p.count,p.seed)};if(!n.shatterCache.effect)return 1;}
  const cache=n.shatterCache;if(!cache.effect)return 1;
  const pose=meshShatterPose(p,t,[0,0,0],0);
  cache.effect.group.visible=pose.active&&pose.opacity>0;n.loaded.model.visible=cache.originalVisible&&!pose.active;
@@ -1092,7 +1185,7 @@ function timelineRenderer({host,onChange,onError}){
      n.lightKey=lightKey;
     }
     const shatterOpacity=updateMeshShatter(n,row);n.canvas.style.opacity=String(row.opacity*shatterOpacity);
-    if(row.shatter&&n.shatterCache&&!n.shatterCache.effect&&!n.shatterCache.warned){n.shatterCache.warned=true;onError(n.id,Error("このメッシュは立体破砕の試験版では未対応です。元の形状を表示します。"));}
+    if(row.shatter&&n.shatterCache&&!n.shatterCache.effect&&!n.shatterCache.warned){n.shatterCache.warned=true;onError(n.id,Error(row.shatter.glyphMode===1?"この字幕は文字境界を安全に分離できません。V6・単一行の対応文字を使用してください。元の字幕を表示します。":"このメッシュは立体破砕の試験版では未対応です。元の形状を表示します。"));}
     ready.push({id:row.id,kind:row.kind,giModel:(!row.kind||row.kind==="model")&&!row.shatter&&!row.motionTrail&&!row.glint&&n.opaque&&!n.transmissive,order:row.order,opacity:row.opacity*shatterOpacity,opaque:n.opaque&&!row.pbr&&!row.glint&&!row.shatter&&!row.motionTrail,transmissive:n.transmissive&&!row.glint&&!row.shatter&&!row.motionTrail,glint:row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,volumeBeam:!!row.emitter?.beam?.volume,distanceFog:row.distanceFog,shadowId:shadowIds[0],shadowIds,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
    }catch(e){n.error=true;n.canvas.width=n.canvas.height=1;onError(n.id,e);}
   }
@@ -1220,5 +1313,5 @@ function timelineRenderer({host,onChange,onError}){
  function captionBevelReport(id){const n=nodes.get(id);if(!n||n.inactive||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource,outlineIoU:data.outlineIoU,outlineAttempts:data.outlineAttempts?.length||0}))||null;}
  return {draw,clear,settle,captionBevelReport,pickWorldAt};
 }
-const api={volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentPhysicsCache,fragmentPhysicsSample,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentPhysicsCache,fragmentPhysicsSample,glyphInkBounds,assignGlyphRegions,glyphRegionIndices,buildGlyphShatter,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);

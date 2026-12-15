@@ -145,3 +145,24 @@ test("fragment renderer cache matches original seeded launch direction",()=>{
  assert.deepEqual(fragmentPhysicsSample(r,p,0,0),[0,0,0]);
 });
 test("fragment settings default to off and renderer caches tracks",()=>{const h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8"),v=fs.readFileSync(path.join(__dirname,"../engine/visual-filters.js"),"utf8"),m=fs.readFileSync(path.join(__dirname,"../engine/tokie-model-preview.js"),"utf8");assert.ok(h.includes("fragmentBounce:-1"));assert.ok(v.includes("fragmentBounce:-1"));assert.ok(m.includes("physicsCache?fragmentPhysicsSample"));});
+
+test("glyph boundaries preserve kerning, spaces and anchor offset",()=>{
+ const {glyphInkBounds}=require("../engine/tokie-model-preview.js"),measure=s=>({width:[...s].length*10,actualBoundingBoxLeft:0,actualBoundingBoxRight:[...s].length*10});
+ const a=glyphInkBounds({text:"字 A",size:10,anchor:[50,50]},measure);assert.deepEqual(a,[{index:0,char:"字",lo:-15,hi:-5},{index:2,char:"A",lo:5,hi:15}]);
+ const b=glyphInkBounds({text:"AB",size:10,anchor:[0,50]},measure);assert.equal(b[0].lo,4);assert.equal(glyphInkBounds({text:"A",size:10},measure),null);assert.equal(glyphInkBounds({text:"A🙂",size:10},measure),null);
+});
+test("separate strokes of one glyph share one body, ambiguous boundaries rejected",()=>{
+ const {assignGlyphRegions}=require("../engine/tokie-model-preview.js"),glyphs=[{index:0,char:"i",lo:0,hi:10},{index:1,char:"字",lo:12,hi:22}],region=(id,minX,maxX)=>({id,bounds:{minX,maxX}});
+ const r=[region(0,1,3),region(1,2,4),region(2,14,20)],a=assignGlyphRegions(glyphs,r);
+ assert.deepEqual(a.map(g=>g.regions.map(r=>r.id)),[[0,1],[2]]);
+ assert.equal(assignGlyphRegions(glyphs,[region(0,1,15),r[2]]),null);assert.equal(assignGlyphRegions(glyphs,[r[0]]),null);
+ assert.equal(assignGlyphRegions([{index:0,lo:0,hi:11},{index:1,lo:9,hi:20}],[region(0,9,10),r[2]]),null);
+});
+test("glyph geometry preserves original cap, side and bevel triangle ranges",()=>{
+ const {glyphRegionIndices}=require("../engine/tokie-model-preview.js"),src=[0,1,2,3,4,5,6,7,8,9,10,11],r=[{capStart:0,capCount:3,sideStart:6,sideCount:3},{capStart:3,capCount:3,bevelStart:9,bevelCount:3}];
+ assert.deepEqual(glyphRegionIndices(src,r,0),[0,1,2,3,4,5]);assert.deepEqual(glyphRegionIndices(src,r,1),[6,7,8]);assert.deepEqual(glyphRegionIndices(src,r,2),[9,10,11]);assert.throws(()=>glyphRegionIndices(src,[{capStart:11,capCount:3}],0));
+});
+test("glyph mode opt-in and V6 region ownership are wired",()=>{
+ const h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8"),m=fs.readFileSync(path.join(__dirname,"../engine/tokie-model-preview.js"),"utf8"),v=fs.readFileSync(path.join(__dirname,"../engine/visual-filters.js"),"utf8");
+ assert.ok(h.includes("glyphMode:0"));assert.ok(v.includes("glyphMode:0"));assert.ok(m.includes("geometry?.userData?.v6?.regions"));assert.ok(m.includes("p.glyphMode===1?"));assert.ok(m.includes("fragmentEffect(T,group,fragments,groups.length"));
+});
