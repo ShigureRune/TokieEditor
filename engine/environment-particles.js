@@ -116,6 +116,12 @@ function normalizeParticleChain(stages){
 function particleChainDuration(p){return p?.type===particleChainType?(p.stages||[]).reduce((sum,stage)=>sum+stage.duration,0):0;}
 function particleChainRenderCount(p){return p?.type===particleChainType?Math.max(1,...(p.stages||[]).map(stage=>stage.settings?.count||1)):p?.count||1;}
 function effectLimits(type){return {count:[1,type==="vignette"?1:400,1],size:[.5,600,.5],opacity:[0,100,1],spread:[0,1500,1],lifetime:[.1,30,.1],sourceX:[0,100,1],sourceY:[0,100,1],seed:[0,4294967295,1],loop:[0,1,1],...(isShatter(type)?shatterLimits:{}),...(isDissolve(type)?dissolveLimits:{}),...(type==="dissolveBurn"?burnLimits:{})};}
+// Render-only parameters; never passed back into project normalization.
+function withSkyWind(p,wind){
+ if(!wind||(!wind.x&&!wind.y&&!wind.z))return p;
+ return {...p,skyWindX:wind.x,skyWindY:wind.y,skyWindZ:wind.z};
+}
+const windDrift=(p,axis,age,unit=1)=>(p["skyWind"+axis]||0)*age*unit;
 function drawEffect(ctx,p,t,w,h,count){
  if(p.type==="dissolveBurn")return drawBurn(ctx,p,t,w,h,count);
  if(isDissolve(p.type))return drawDissolve(ctx,p,t,w,h,count);
@@ -140,7 +146,7 @@ function drawEffect(ctx,p,t,w,h,count){
   ctx.save();ctx.fillStyle=p.color;ctx.strokeStyle=p.color;ctx.globalAlpha=A;ctx.lineWidth=Math.max(.5,s*.25);
   switch(p.type){
    case "explosion":{const k=1-Math.pow(1-q,2),px=x+Math.cos(a)*d*k,py=y+Math.sin(a)*d*k+R*q*q*.18;ctx.globalAlpha=A*(1-q);softDisc(ctx,px,py,s*(1+q),i%4===0?"#fff2b0":p.color,90);break;}
-   case "flame":{const px=x+(r(i,2)-.5)*R*(1-q*.6)+Math.sin(q*8+a)*R*.12,py=y-q*R*1.8;ctx.globalAlpha=A*fade;softDisc(ctx,px,py,s*(1-q*.7),i%3===0?"#ffdd72":p.color,85);break;}
+   case "flame":{const px=x+(r(i,2)-.5)*R*(1-q*.6)+Math.sin(q*8+a)*R*.12+windDrift(p,"X",q*p.lifetime,unit),py=y-q*R*1.8+windDrift(p,"Y",q*p.lifetime,unit);ctx.globalAlpha=A*fade;softDisc(ctx,px,py,s*(1-q*.7),i%3===0?"#ffdd72":p.color,85);break;}
    case "focusLines":case "speedLines":{const far=Math.hypot(w,h),angle=(i+r(i,1)*.75)*T/count;ctx.lineWidth=Math.max(.5,s);if(p.type==="focusLines"){const inner=Math.min(far*.95,R+(Math.min(w,h)*.18)*(r(i,2)));line(x+Math.cos(angle)*inner,y+Math.sin(angle)*inner,x+Math.cos(angle)*far,y+Math.sin(angle)*far);}else{const py=r(i,2)*h,px=wrap(r(i,3)*w-t*w*.8,w+R);line(px,py,px-R*(.3+r(i,4)),py);}break;}
    case "lightning":{ctx.globalAlpha=A*fade;ctx.lineWidth=Math.max(.6,s*.7);ctx.beginPath();ctx.moveTo(x+(r(i,2)-.5)*R,y-R*.65);for(let j=1;j<=7;j++)ctx.lineTo(x+(r(i,j+7)-.5)*R*.7,y-R*.65+j*R*.2);ctx.stroke();break;}
    case "shockwave":{const z=p.loop?wrap(q+i/count,1):Math.max(0,u-i*.08);ctx.globalAlpha=A*(1-z);ctx.lineWidth=Math.max(.5,s*(1-z));if(z>0)circle(x,y,Math.max(.1,R*z),false);break;}
@@ -224,7 +230,7 @@ function shardPose(p,i,c,t,w,h){
  case "shatterPeel":x*=.5;y*=.18;z=Math.abs(z);break;
  case "shatterBounce":{const floor=R*.8+Math.abs(cy)*R*.2;const g=p.gravity*unit;const hit=g>0?Math.sqrt(2*floor/g):Infinity;y=secs<hit?.5*g*secs*secs:floor-Math.abs(Math.sin((secs-hit)*5))*floor*.35*Math.exp(-(secs-hit)*2);break;}
  }
- x+=wind;if(p.type!=="shatterBounce")y+=fall;
+ x+=wind+windDrift(p,"X",secs,unit);if(p.type!=="shatterBounce")y+=fall+windDrift(p,"Y",secs,unit);z+=windDrift(p,"Z",secs,unit);
  const angular=p.spin*Math.PI/180*secs;
  const rx=(r(6)*2-1)*angular+flutter*Math.sin(secs*5+r(4)*6)*q;
  const ry=(r(7)*2-1)*angular+flutter*Math.sin(secs*4+r(5)*6)*q;
@@ -286,7 +292,7 @@ function dissolvePose(p,i,t,w,h){
  const angle=r(4)*Math.PI*2,dist=R*(.15+.85*r(5))*q;
  let dx=Math.cos(angle)*dist*.5+p.wind*unit*secs;
  let dy=Math.sin(angle)*dist*.32+.5*p.gravity*unit*secs*secs;
- let z=(r(6)*2-1)*p.depth*unit*q;
+ let z=(r(6)*2-1)*p.depth*unit*q+windDrift(p,"Z",secs,unit);dx+=windDrift(p,"X",secs,unit);dy+=windDrift(p,"Y",secs,unit);
  const sway=p.turbulence*unit*q;
  dx+=sway*Math.sin(secs*4+r(7)*6);dy+=sway*.25*Math.cos(secs*3+r(8)*6);
  let size=p.size*unit*(.55+r(9)*.9);
@@ -348,7 +354,7 @@ function burnPose(p,i,t,w,h){
  x+=Math.sin(age*5+r(16)*6.28)*p.turbulence*unit*q;
  y+=Math.cos(age*3+r(17)*6.28)*p.turbulence*unit*q*.3;
  const alpha=u<release?0:p.opacity/100*Math.min(1,q*15)*(1-smooth((q-.55)/.45));
- const z=(r(18)-.5)*p.depth*unit*q,focal=Math.max(w,h)*1.6,scale=focal/(focal-Math.min(focal*.72,z));
+ x+=windDrift(p,"X",age,unit);y+=windDrift(p,"Y",age,unit);const z=(r(18)-.5)*p.depth*unit*q+windDrift(p,"Z",age,unit),focal=Math.max(w,h)*1.6,scale=focal/(focal-Math.min(focal*.72,z));
  return {x:cx+(x-cx)*scale,y:cy+(y-cy)*scale,alpha,size:Math.max(.3,p.size*unit*(.45+r(19))*(1-.7*q)*scale),ember,angle:r(20)*6.28+age*(r(21)-.5)*5,progress};
 }
 function drawBurn(ctx,p,t,w,h,count,pass="both",acceptOrigin=null){
@@ -370,7 +376,7 @@ function drawBurn(ctx,p,t,w,h,count,pass="both",acceptOrigin=null){
    const pulse=.72+.28*Math.sin(elapsed*(4+r(25)*5)+r(26)*6.28);
    const rise=p.flameHeight*unit*(.35+.65*r(27))*pulse;
    const base=Math.max(1,width/flameCount*(.6+r(28)*.5));
-   const lean=p.wind*unit*.08+Math.sin(elapsed*4+r(29)*6.28)*rise*.16;
+   const lean=(p.wind+(p.skyWindX||0))*unit*.08+Math.sin(elapsed*4+r(29)*6.28)*rise*.16;
    const grad=ctx.createLinearGradient(x,y-rise,x,y+base*.3);
    grad.addColorStop(0,p.flameColor+"00");grad.addColorStop(.38,p.flameColor);grad.addColorStop(.85,"#ffe3a0");grad.addColorStop(1,p.flameColor+"00");
    ctx.globalAlpha=a*strength*(.65+.35*pulse);ctx.fillStyle=grad;
@@ -474,7 +480,7 @@ function random(seed,index,channel){let h=(seed^Math.imul(index+1,0x9e3779b1)^Ma
 const wrap=(x,n)=>((x%n)+n)%n;
 function sample(p,i,t,w,h){
  const r=k=>random(p.seed,i,k),unit=h/1080,depth=.35+.65*r(0),phase=r(1)*Math.PI*2,rate=.35+r(2)*1.4;
- const velocity=p.speed*unit*depth,wind=p.wind*unit*depth,sway=p.turbulence*unit*depth,sz=p.size*unit*(.5+depth*.8),margin=Math.max(8*unit,sz*3,p.type==="rain"?Math.abs(velocity)*.055:0);
+ const velocity=(p.speed+(p.skyWindY||0))*unit*depth,wind=(p.wind+(p.skyWindX||0))*unit*depth,sway=p.turbulence*unit*depth,sz=p.size*unit*(.5+depth*.8),margin=Math.max(8*unit,sz*3,p.type==="rain"?Math.abs(velocity)*.055:0);
  if(p.type==="smoke"){
   const age=wrap(t+r(3)*p.lifetime,p.lifetime),u=age/p.lifetime,spread=p.spread*unit;
   const fade=Math.min(1,u*12,(1-u)*3);
@@ -532,9 +538,9 @@ function billboardPose(p,i,t){
    case "wave":x=0;y=p.speed*age;zpos=0;size*=.5+3*u;alpha*=fade;break;
    case "orbit":{const a=angle+u*Math.PI*2;x=Math.cos(a)*p.spread*(.5+.5*(1-u))+p.wind*age;zpos=Math.sin(a)*p.depth*(.5+.5*(1-u));y=p.speed*age+Math.sin(a*2)*p.spread*.15;alpha*=fade;break;}
   }
-  return {x,y,z:zpos,size,alpha,frame};
+  return {x:x+windDrift(p,"X",age),y:y+windDrift(p,"Y",age),z:zpos+windDrift(p,"Z",age),size,alpha,frame};
  }
- return {x:Math.cos(angle)*rad*distance+p.wind*age,y:Math.sin(angle)*rad*distance+p.speed*age+.5*p.gravity*age*age,z:z*p.depth*u,size:p.size*(.65+.7*r(4)),alpha:p.opacity/100*Math.min(1,u*10,(1-u)*5),frame};
+ return {x:Math.cos(angle)*rad*distance+p.wind*age+windDrift(p,"X",age),y:Math.sin(angle)*rad*distance+p.speed*age+.5*p.gravity*age*age+windDrift(p,"Y",age),z:z*p.depth*u+windDrift(p,"Z",age),size:p.size*(.65+.7*r(4)),alpha:p.opacity/100*Math.min(1,u*10,(1-u)*5),frame};
 }
 function billboardRows(p,t,count,project,origin={x:0,y:0,z:0,scale:1}){
  const rows=[];
@@ -570,10 +576,11 @@ function chainAlphaPoints(canvas,limit){
  const result=[];for(let i=0;i<limit;i++)result.push(found[Math.floor((i+.5)*found.length/limit)]);return result;
 }
 function chainStageSettings(stage){return stage.type==="disappear"?null:{type:stage.type,...stage.settings,lifetime:stage.duration,loop:0};}
+function windChainStages(p){if(!p.skyWindX&&!p.skyWindY&&!p.skyWindZ)return p.stages;return p.stages.map(stage=>stage.type==="disappear"?stage:{...stage,settings:withSkyWind(stage.settings,{x:p.skyWindX,y:p.skyWindY,z:p.skyWindZ})});}
 function drawChainFlame(ctx,stage,input,time,width,height){
  ctx.clearRect(0,0,width,height);const p=stage.settings,progress=clamp01(time/stage.duration),unit=height/1080,points=input.points,n=Math.min(points.length,p.count);
  ctx.save();for(let i=0;i<n;i++){
-  const point=points[Math.floor(i*points.length/n)],seed=(p.seed^Math.imul(i+1,0x9e3779b1))>>>0,r=k=>random(seed,i,k),x=point.x*width+(r(1)-.5)*p.size*unit*1.4,y=point.y*height-progress*p.size*unit*(2.2+r(2)*1.7),pulse=.72+.28*Math.sin((progress*stage.duration*7+r(3)*6.28)),radius=Math.max(.6,p.size*unit*(.45+r(4)*.7)*(1-progress*.24));
+  const point=points[Math.floor(i*points.length/n)],seed=(p.seed^Math.imul(i+1,0x9e3779b1))>>>0,r=k=>random(seed,i,k),x=point.x*width+(r(1)-.5)*p.size*unit*1.4+windDrift(p,"X",time,unit),y=point.y*height-progress*p.size*unit*(2.2+r(2)*1.7)+windDrift(p,"Y",time,unit),pulse=.72+.28*Math.sin((progress*stage.duration*7+r(3)*6.28)),radius=Math.max(.6,p.size*unit*(.45+r(4)*.7)*(1-progress*.24));
   ctx.globalAlpha=p.opacity/100*point.alpha*(.55+.45*pulse);softDisc(ctx,x,y,radius*2.5,p.color,95);ctx.globalAlpha*=.62;softDisc(ctx,x,y+radius*.25,radius*.65,"#fff0a0",95);
  }
  ctx.restore();
@@ -581,7 +588,7 @@ function drawChainFlame(ctx,stage,input,time,width,height){
 function drawChainAsh(ctx,stage,input,time,width,height){
  ctx.clearRect(0,0,width,height);const p=stage.settings,progress=clamp01(time/stage.duration),unit=height/1080,points=input.points,n=Math.min(points.length,p.count);
  ctx.save();for(let i=0;i<n;i++){
-  const point=points[Math.floor(i*points.length/n)],seed=(p.seed^Math.imul(i+1,0x85ebca6b))>>>0,r=k=>random(seed,i,k),x=point.x*width+(r(1)-.5)*p.spread*unit*progress+p.wind*unit*progress*.25,y=point.y*height-p.size*unit*progress*(1.3+r(2))+p.gravity*unit*progress*progress*.18,size=Math.max(.45,p.size*unit*(.55+r(3)*.75)*(1-progress*.4));
+  const point=points[Math.floor(i*points.length/n)],seed=(p.seed^Math.imul(i+1,0x85ebca6b))>>>0,r=k=>random(seed,i,k),x=point.x*width+(r(1)-.5)*p.spread*unit*progress+p.wind*unit*progress*.25+windDrift(p,"X",time,unit),y=point.y*height-p.size*unit*progress*(1.3+r(2))+p.gravity*unit*progress*progress*.18+windDrift(p,"Y",time,unit),size=Math.max(.45,p.size*unit*(.55+r(3)*.75)*(1-progress*.4));
   ctx.globalAlpha=p.opacity/100*point.alpha*(.86-.18*progress);ctx.fillStyle=p.color;ctx.fillRect(x-size/2,y-size/2,size,size);
  }
  ctx.restore();
@@ -619,7 +626,7 @@ function drawParticleChain(ctx,p,time,width,height,count){
  drawParticleChainOperator(ctx,stage,input,local,width,height);
 }
 function draw(ctx,p,t,w,h,count=p.type===particleChainType?particleChainRenderCount(p):p.count){
- if(p.type===particleChainType)return drawParticleChain(ctx,p,t,w,h,count);
+ if(p.type===particleChainType)return drawParticleChain(ctx,{...p,stages:windChainStages(p)},t,w,h,count);
  if(p.type===billboardType)return drawBillboards(ctx,p,t,w,h,count,v=>({x:w/2+v.x*h/1080,y:h/2+v.y*h/1080,scale:h/1080,distance:2000-v.z}));
  if(p.type==="none"){ctx.clearRect(0,0,w,h);return;}
  if(p.type==="fog"){ctx.clearRect(0,0,w,h);return;}
@@ -636,5 +643,5 @@ function draw(ctx,p,t,w,h,count=p.type===particleChainType?particleChainRenderCo
  }
  ctx.restore();
 }
-return Object.freeze({names:Object.freeze(names),limits:Object.freeze(limits),allLimits:Object.freeze(allLimits),skyParticleTypes,skyParticleId,isSkyParticle,isSkyExclusiveParticle,skyParticleLabel,createSkyParticle,limitsFor,cost,normalize,sample,draw,isEffect,isShatter,isDissolve,particleCategory,shardMesh,shardPose,dissolvePose,burnProgress,burnEdge,burnClip,burnPose,drawBurn,expandAlphaMask,clipParts,normalizeClip,clipEnabled,clipComposite,burnSourceHidden,drawAttachedPass,billboardType,parseSprite,billboardPose,billboardRows,drawBillboards,particleChainType,particleChainStageTypes,defaultParticleChain,normalizeParticleChain,particleChainDuration,particleChainRenderCount,particleChainStageAt});
+return Object.freeze({names:Object.freeze(names),limits:Object.freeze(limits),allLimits:Object.freeze(allLimits),skyParticleTypes,skyParticleId,isSkyParticle,isSkyExclusiveParticle,skyParticleLabel,createSkyParticle,limitsFor,cost,normalize,withSkyWind,sample,draw,isEffect,isShatter,isDissolve,particleCategory,shardMesh,shardPose,dissolvePose,burnProgress,burnEdge,burnClip,burnPose,drawBurn,expandAlphaMask,clipParts,normalizeClip,clipEnabled,clipComposite,burnSourceHidden,drawAttachedPass,billboardType,parseSprite,billboardPose,billboardRows,drawBillboards,particleChainType,particleChainStageTypes,defaultParticleChain,normalizeParticleChain,particleChainDuration,particleChainRenderCount,particleChainStageAt});
 })();

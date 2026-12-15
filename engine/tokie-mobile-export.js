@@ -12,7 +12,9 @@ function unsupportedReason(c,p,solid,spatial,has3D){
  if(c.material&&!solid&&c.material.reflectionStrength)return "材質の鏡面反射";
  if(has3D&&!solid&&!spatial)return "3D変形";
  if(c.kind==="text"&&p.text3D&&!solid)return "旧3D字幕";
- const allowed=solid?["blink","meshShatter","visualChain"]:c.kind==="text"?["shake","blink","captionStyle","subtitle"]:["image","video"].includes(c.kind)?["shake","blink"]:[];
+ const glyph=!solid&&c.kind==="text"&&c.workspaceEffects?.meshShatter?.glyphMode===1;
+ if(glyph){const why=glyph2DReason(c,p);if(why)return "2D文字物理: "+why;}
+ const allowed=solid?["blink","meshShatter","visualChain"]:c.kind==="text"?["shake","blink","captionStyle","subtitle",...(glyph?["meshShatter"]:[])]:["image","video"].includes(c.kind)?["shake","blink"]:[];
  if(solid&&c.workspaceEffects?.visualChain!=null){
   const chain=c.workspaceEffects.visualChain;
   if(!Array.isArray(chain))return "エフェクト: visualChain";
@@ -132,7 +134,79 @@ function captionLayout(text,p,measure){
  const widths=lines.map(widthOf);
  return {lines,widths,width:Math.max(0,...widths),height:lines.length*p.fontSize*(p.lineHeight||100)/100};
 }
+
+/* Phase 4B2: plain 2D captions share the same texture renderer between
+   the DOM preview and Canvas export. Coordinates are local project pixels. */
+function glyph2DReason(c,p){
+ if(c.kind!=="text"||c.ymType==="VoiceItem"||c.material)return "通常2D字幕専用";
+ if(p.wrap||p.underline||p.strike||(p.letterSpacing||0)!==0)return "折り返し・下線・取消線・字間変更は未対応";
+ if(c.workspaceAnimation?.fontSize||c.animation?.fontSize||c.ymAnim?.fontSize)return "文字サイズアニメーションは未対応";
+ if(Object.keys(c.workspaceEffects||c.effects||{}).some(k=>!["meshShatter","shake","blink"].includes(k)))return "他の字幕装飾・演出との併用は未対応";
+ const chars=Array.from(String(c.text));
+ if(chars.length>64||chars.filter(ch=>!/^[ \u3000]$/.test(ch)).length<2||!/^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{P}A-Za-z0-9 \u3000]+$/u.test(c.text)||/\p{Mark}/u.test(c.text))return "対応文字の単一行・2〜64文字専用";
+ return null;
+}
+function glyph2DLayout(text,p,measure){
+ const chars=Array.from(text),fs=p.fontSize,lh=fs*(p.lineHeight||100)/100,full=measure(text),width=full.width;
+ if(chars.length>64||!Number.isFinite(width)||width<=0||!Number.isFinite(lh)||lh<=0||!Number.isFinite(fs)||fs<=0)return null;
+ const units=[];let prefix="",prev=0,prevWidth=0;
+ for(let i=0;i<chars.length;i++){
+  const ch=chars[i],g=measure(ch);prefix+=ch;const next=measure(prefix).width;
+  if(![g.width,g.actualBoundingBoxLeft,g.actualBoundingBoxRight,g.actualBoundingBoxAscent,g.actualBoundingBoxDescent,next].every(Number.isFinite)||g.width<=0||next<=prev)return null;
+  const kern=next-prev-g.width;
+  if(Math.abs(kern)>Math.min(g.width,prevWidth||g.width)*.25+.15||i&&Math.abs(measure(chars[i-1]+ch).width-prevWidth-g.width-kern)>.2)return null;
+  if(!/^[ \u3000]$/.test(ch)){
+   const left=next-g.width,inkWidth=g.actualBoundingBoxLeft+g.actualBoundingBoxRight,inkHeight=g.actualBoundingBoxAscent+g.actualBoundingBoxDescent;
+   if(inkWidth<=0||inkHeight<=0)return null;
+   units.push({char:ch,left,center:left+g.width/2,radius:Math.max(.01,Math.min(inkWidth,inkHeight)/2),extent:Math.hypot(Math.max(Math.abs(-g.actualBoundingBoxLeft-g.width/2),Math.abs(g.actualBoundingBoxRight-g.width/2)),Math.max(Math.abs(g.actualBoundingBoxAscent),Math.abs(g.actualBoundingBoxDescent)))});
+  }
+  prev=next;prevWidth=g.width;
+ }
+ return units.length>=2?{width,height:lh,units}:null;
+}
+function glyph2DPlan(layout,p,physics,model,anchor=[50,50]){
+ const duration=p.duration*(1-p.hold/100),{units,width}=layout;
+ const bodies=units.map((u,i)=>{
+  const direction=[(u.center-width/2)/Math.max(1,width),0,0],pose=model.meshShatterPose({...p,gravity:0,floorBounce:-1},p.duration,direction,i);
+  return {center:[u.center,0,0],velocity:[pose.translation[0]/duration,pose.translation[1]/duration,0],radius:u.radius*(p.fragmentRadiusScale??.85),direction};
+ });
+ // Disabled fragment contacts retain the old seeded translation; optional
+ // floor bounce and independent spin still use the analytic shatter pose.
+ const cache=p.fragmentBounce>=0?physics.bakeFragments({duration,gravity:p.gravity,bounce:p.fragmentBounce,friction:p.fragmentFriction??.2,floorBounce:p.floorBounce??-1,floorDistance:p.floorDistance??300,bodies,planar:true,obstacle:physics.fragmentObstacle(p,[layout.width*anchor[0]/100,layout.height*(.5-anchor[1]/100),0])}):null;
+ return {layout,p,bodies,cache};
+}
+function glyph2DFrame(plan,time,physics,model){
+ const {layout,p,bodies,cache}=plan,localTime=Math.max(0,time-p.duration*p.hold/100);
+ return layout.units.map((u,i)=>{
+  const pose=model.meshShatterPose(p,time,bodies[i].direction,i),d=cache?physics.sampleFragments(cache,localTime,i):pose.translation;
+  return {...u,x:u.center+d[0],y:layout.height/2-d[1],rotation:-pose.rotation[2],opacity:pose.opacity,active:pose.active};
+ });
+}
+const glyph2DCache=new Map();
+function glyph2DTexture(ctx,row,canvas=null){
+ const p=row.style,{settings,time}=p.glyphPhysics,physics=typeof module!=="undefined"&&module.exports?require("./tokie-physics.js"):globalThis.TokiePhysics,model=typeof module!=="undefined"&&module.exports?require("./tokie-model-preview.js"):globalThis.TokieModelPreview;
+ const font=(p.italic?"italic ":"normal ")+(p.bold?"700 ":"400 ")+p.fontSize+"px "+p.fontFamily;
+ ctx.save();let layout;try{ctx.font=font;ctx.textAlign="left";ctx.textBaseline="middle";layout=glyph2DLayout(String(row.text),p,s=>ctx.measureText(s));}finally{ctx.restore();}
+ if(!layout)throw Error("2D文字物理: フォントの文字境界を分離できません。");
+ const key=JSON.stringify([font,layout,settings,p.anchor]);let plan=glyph2DCache.get(key);
+ if(!plan)plan=glyph2DPlan(layout,settings,physics,model,p.anchor);
+ glyph2DCache.delete(key);glyph2DCache.set(key,plan);while(glyph2DCache.size>8)glyph2DCache.delete(glyph2DCache.keys().next().value);
+ const frames=glyph2DFrame(plan,time,physics,model),pad=Math.max(2,(p.strokeWidth||0)+2);
+ let left=-pad,top=-pad,right=layout.width+pad,bottom=layout.height+pad;
+ for(const f of frames){const r=f.extent+pad;left=Math.min(left,f.x-r);right=Math.max(right,f.x+r);top=Math.min(top,f.y-r);bottom=Math.max(bottom,f.y+r);}
+ const width=Math.max(1,right-left),height=Math.max(1,bottom-top),ratio=Math.min(1,MAX_EDGE/Math.max(width,height)),sw=Math.max(1,Math.ceil(width*ratio)),sh=Math.max(1,Math.ceil(height*ratio));
+ if(!canvas){textPlane??=(ctx.canvas.ownerDocument||document).createElement("canvas");canvas=textPlane;}
+ const c=scratch(canvas,sw,sh);c.save();try{
+  c.scale(sw/width,sh/height);c.translate(-left,-top);c.font=font;c.textBaseline="middle";c.textAlign="left";c.lineJoin="round";c.fillStyle=p.color;c.strokeStyle=p.strokeColor;c.lineWidth=p.strokeWidth||1;
+  function paint(value,x,y){if(p.strokeWidth>0)c.strokeText(value,x,y);c.fillText(value,x,y);}
+  if(!frames[0].active)paint(String(row.text),0,layout.height/2);
+  else for(const f of frames){if(f.opacity<=0)continue;c.save();try{c.globalAlpha=f.opacity;c.translate(f.x,f.y);c.rotate(f.rotation);paint(f.char,f.left-f.center,0);}finally{c.restore();}}
+ }finally{c.restore();}
+ return {source:canvas,sw,sh,width,height,ax:(layout.width*p.anchor[0]/100-left)/width,ay:(layout.height*p.anchor[1]/100-top)/height,left,top,layoutWidth:layout.width,layoutHeight:layout.height};
+}
+
 function captionTexture(ctx,row){
+ if(row.style?.glyphPhysics)return glyph2DTexture(ctx,row);
  const p={...row.style},d=p.decoration||{},font=()=> (p.italic?"italic ":"normal ")+(p.bold?"700 ":"400 ")+p.fontSize+"px "+p.fontFamily;
  ctx.font=font();
  if(d.autoFit){const avail=Math.max(1,(p.maxWidth||1920)-(d.captionBackground?2*d.paddingX:0)-p.strokeWidth-2*(d.outerWidth||0));let low=Math.min(8,p.fontSize),high=p.fontSize;
@@ -273,6 +347,6 @@ function sync(entries,at,levels,onError){
   if(!e.playing){e.playing=true;try{e.pending=Promise.resolve(e.el.play()).catch(error=>onError(Error("素材再生失敗: "+(error.message||error))));}catch(error){onError(error);}}
  }
 }
-return Object.freeze({supported,size,solidRows,modulatePixels,unsupportedReason,captionLayout,projectCameraPoint,clipDepth,triangleTransform,paint,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
+return Object.freeze({supported,size,solidRows,modulatePixels,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMobileExport;
