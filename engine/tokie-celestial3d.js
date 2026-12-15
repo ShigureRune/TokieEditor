@@ -120,7 +120,7 @@ function calendarFrame(seconds,p){
  const matrix=[[s,-c,0],[-cl*c,-cl*s,-sl],[-sl*c,-sl*s,cl]];
  const local=v=>matrix.map(axis=>dot(axis,v));
  const base=calendarBodies(jd);
- const system=[...base,...planetBodies(jd,base[2].center,tilt)].map(b=>{const [x,y,z]=b.center;return {...b,center:local([x,y*ce-z*se,y*se+z*ce])};});
+ const system=[...base,...planetBodies(jd,base[2].center,23.4393-3.563e-7*(jd-2451543.5))].map(b=>{const [x,y,z]=b.center;const out={...b,center:local([x,y*ce-z*se,y*se+z*ce])};if(b.id==="saturn"){const ra=40.589,dec=83.537;out.ringPole=local(precessPlanet([cosD(dec)*cosD(ra),cosD(dec)*sinD(ra),sinD(dec)],jd));}return out;});
  const origin=[0,-radii.earth-2,0],sun=unit(sub(system[0].center,origin)),moon=unit(sub(system[2].center,origin));
  return {system,origin,sun,moon,starMatrix:matrix,starPitch:theta,moonLight:illuminatedFraction(system[2],system[0],origin),jd};
 }
@@ -217,10 +217,10 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h,atmosphereOpacity=0){
   const kx=width/(2*f),ky=height/(2*f),planeX=Math.hypot(1,kx),planeY=Math.hypot(1,ky);
   for(const body of system){
    const opacity=frame?(row.clockVisibility?.[body.id]??(body.id==="earth"?0:1)):1;
-   if(opacity<=0)continue;
+   if(opacity<=0||planetStyle[body.id]&&row.clockVisibility?.planets===false)continue;
    const delta=sub(body.center,view.origin),distance=norm(delta);
    if(distance<=body.radius||(frame&&delta[1]>body.radius))continue;
-   const [cx,cy,cz]=axes.map(a=>dot(delta,a)),R=body.radius,style=planetStyle[body.id];
+   const [cx,cy,cz]=axes.map(a=>dot(delta,a)),R=body.radius,style=planetStyle[body.id],ring=body.ringPole,B=ring?R*2.4:R;
    let planetFade=1;
    if(style&&frame){
     const altitude=Math.asin(clamp(-delta[1]/distance,-1,1))/DEG,sunAlt=Math.asin(clamp(-frame.sun[1],-1,1))/DEG;
@@ -229,7 +229,7 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h,atmosphereOpacity=0){
     if(planetFade<.0001)continue;
    }
    // At ordinary camera FOV planets are subpixel objects, not oversized spheres.
-   if(style&&cz>0&&R*f/cz*sw/width<1.5){
+   if(style&&cz>0&&B*f/cz*sw/width<1.5){
     const px=(width/2+f*cx/cz)*sw/width-.5,py=(height/2+f*cy/cz)*sh/height-.5;
     const l=Math.max(0,Math.floor(px-2)),r=Math.min(sw-1,Math.ceil(px+2)),t=Math.max(0,Math.floor(py-2)),b=Math.min(sh-1,Math.ceil(py+2));
     if(l>r||t>b)continue;
@@ -245,10 +245,10 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h,atmosphereOpacity=0){
     continue;
    }
    // Sphere against all four frustum planes, including near-plane crossings.
-   if(cz+R<=0||Math.abs(cx)-kx*cz>R*planeX||Math.abs(cy)-ky*cz>R*planeY)continue;
+   if(cz+B<=0||Math.abs(cx)-kx*cz>B*planeX||Math.abs(cy)-ky*cz>B*planeY)continue;
    let left=0,right=sw-1,top=0,bottom=sh-1;
-   if(cz>R){
-    const bounds=c=>{const v=[(c-R)/(cz-R),(c-R)/(cz+R),(c+R)/(cz-R),(c+R)/(cz+R)];return [Math.min(...v),Math.max(...v)];};
+   if(cz>B){
+    const bounds=c=>{const v=[(c-B)/(cz-B),(c-B)/(cz+B),(c+B)/(cz-B),(c+B)/(cz+B)];return [Math.min(...v),Math.max(...v)];};
     const [x0,x1]=bounds(cx),[y0,y1]=bounds(cy);
     left=Math.max(0,Math.floor((width/2+f*x0)*sw/width)-1);right=Math.min(sw-1,Math.ceil((width/2+f*x1)*sw/width)+1);
     top=Math.max(0,Math.floor((height/2+f*y0)*sh/height)-1);bottom=Math.min(sh-1,Math.ceil((height/2+f*y1)*sh/height)+1);
@@ -264,6 +264,17 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h,atmosphereOpacity=0){
      const dx=(px*rightAxis[0]+py*downAxis[0]+f*frontAxis[0])/n,dy=(px*rightAxis[1]+py*downAxis[1]+f*frontAxis[1])/n,dz=(px*rightAxis[2]+py*downAxis[2]+f*frontAxis[2])/n;
      if(frame&&dy>0)continue;
      const t=hitScalar(bx,by,bz,dx,dy,dz,r2),i=y*sw+x;
+     if(ring){
+      const ray=[dx,dy,dz],den=dot(ray,ring),rt=Math.abs(den)>1e-8?dot(delta,ring)/den:Infinity;
+      if(rt>0&&rt<t&&rt<depth[i]){
+       const rr=norm(sub(mul(ray,rt),delta))/R;
+       if(rr>=1.25&&rr<=2.4&&!(rr>1.97&&rr<2.06)){
+        const lit=.22+.78*Math.sqrt(Math.abs(dot(unit(sub(system[0].center,body.center)),ring)));
+        const stripe=(.72+.28*Math.cos(rr*54)**2)*lit,j=i*4;
+        depth[i]=rt;data[j]=Math.round(235*stripe);data[j+1]=Math.round(215*stripe);data[j+2]=Math.round(177*stripe);data[j+3]=alpha;continue;
+       }
+      }
+     }
      if(t>=depth[i])continue;
      const occulting=Number.isFinite(depth[i]);
      depth[i]=t;
