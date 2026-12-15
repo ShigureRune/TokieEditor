@@ -26,7 +26,7 @@ const fields=Object.freeze({
  mirrorBall:Object.freeze({...pos,...rot,...range,...emitter,emitterSize:num("球体の直径",96,1,1000),dotCount:num("光点数",64,1,512),dotSize:num("光点サイズ",12,1,200),spinSpeed:num("回転速度（度/秒）",30,-1000000000000,1000000000000),colorMode:choice("色モード","single",["single","multi","rainbow"]),colorSpeed:num("色変化速度",1,0,20,.1)})
 });
 const shadowFields=Object.freeze({shadows:Object.freeze({label:"落ち影を有効化",value:false,kind:"boolean"}),shadowStrength:num("影の濃さ %",65,0,100),shadowSoftness:num("影のぼかし px",16,0,100),shadowDistance:num("影の距離 px",30,0,200)});
-const skyWindFields=Object.freeze({skyWindEnabled:Object.freeze({label:"環境風を有効化",value:false,kind:"boolean"}),skyWindX:num("風 X（1080p px/s）",0,-2000,2000,5),skyWindY:num("風 Y（下＋）",0,-2000,2000,5),skyWindZ:num("風 Z（奥行き）",0,-2000,2000,5)});
+const skyWindFields=Object.freeze({skyWindEnabled:Object.freeze({label:"環境風を有効化",value:false,kind:"boolean"}),skyWindX:num("風 X（1080p px/s）",0,-2000,2000,5),skyWindY:num("風 Y（下＋）",0,-2000,2000,5),skyWindZ:num("風 Z（奥行き）",0,-2000,2000,5),skyWindVariation:num("粒子ごとの風の感度差 %",70,0,100,1),skyWindResponse:num("風への追従率（1/s、0＝即時）",2.5,0,20,.1),skyWindTurbulence:num("乱気流の強さ（1080p px/s）",90,0,500,5),skyWindFrequency:num("乱気流の周波数 Hz",1.1,.1,5,.1)});
 function schema(type){
  if(!Object.hasOwn(types,type))throw Error("光源タイプが不正です。");
  return {...common,...(type==="fog"?{intensity:num("霧の濃度",100,0,1000000000000),color:Object.freeze({label:"霧の色",value:"#aab5c5",kind:"color"})}:{}),...fields[type],...(["ambient","directional","fog"].includes(type)?skyWindFields:{}),...(["point","spot","directional","area"].includes(type)?shadowFields:{})};
@@ -85,7 +85,7 @@ function windForLayer(rows,targetLayer){
  }
  if(!nearest)return null;
  const p=nearest.item.props;
- return {x:p.skyWindX??0,y:p.skyWindY??0,z:p.skyWindZ??0};
+ return {x:p.skyWindX??0,y:p.skyWindY??0,z:p.skyWindZ??0,variation:p.skyWindVariation??70,response:p.skyWindResponse??2.5,turbulence:p.skyWindTurbulence??90,frequency:p.skyWindFrequency??1.1};
 }
 function editorTypes(item){return skyType(item)?skyLightTypes:Object.fromEntries(Object.entries(types).filter(([k])=>k!=="fog"));}
 function editorLabel(item){return skyTypes[skyType(item)]||types[item.lightType];}

@@ -37,3 +37,31 @@ test("editor uses Sky wind for standalone and attached particle rendering",()=>{
  const h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
  for(const marker of ["環境風（下位レイヤー）","skyWindAt(c.layer)","TokieLights.windForLayer(rows,targetLayer)","EnvironmentParticles.withSkyWind(base,skyWindAt(c.layer))"])assert.ok(h.includes(marker));
 });
+
+test("natural Sky wind defaults and individual drag are deterministic, not rigid translation",()=>{
+ const wind=L.windForLayer([sky(2,300,{skyWindY:-80})],1);
+ assert.equal(wind.variation,70);assert.equal(wind.response,2.5);assert.equal(wind.turbulence,90);
+ for(const [field,value] of [["skyWindVariation",101],["skyWindResponse",-1],["skyWindTurbulence",501],["skyWindFrequency",0]])assert.throws(()=>L.createSky("time",{[field]:value}));
+ const p=P.normalize({type:"dissolveAsh",count:180,depth:0,spread:0,wind:0,gravity:0,turbulence:0,stagger:0,lifetime:5}),q=P.withSkyWind(p,wind);
+ const delta=(i,t)=>{const a=P.dissolvePose(p,i,t,1920,1080),b=P.dissolvePose(q,i,t,1920,1080);return [b.x-a.x,b.y-a.y];};
+ const offsets=Array.from({length:180},(_,i)=>delta(i,2));
+ assert.ok(Math.max(...offsets.map(v=>v[0]))-Math.min(...offsets.map(v=>v[0]))>200);
+ assert.ok(offsets.reduce((sum,v)=>sum+v[0],0)/180>150);
+ assert.equal(JSON.stringify(delta(7,2)),JSON.stringify(delta(7,2)));
+ assert.ok(delta(7,0).every(v=>Math.abs(v)<1e-8));
+ assert.ok(Math.abs(delta(7,2.0001)[0]-delta(7,2)[0])<1);
+ const again=P.withSkyWind({...p,seed:2},wind);
+ assert.ok(P.dissolvePose(again,7,2,1920,1080).x!==P.dissolvePose(q,7,2,1920,1080).x);
+});
+test("drag ramps wind motion and turbulence can act without directional wind",()=>{
+ const p=P.normalize({type:P.billboardType,loop:0,lifetime:5,spread:0,depth:0,speed:0,gravity:0,wind:0});
+ const x=(w,t)=>P.billboardPose(P.withSkyWind(p,w),0,t).x;
+ const w={x:300,y:0,z:0,variation:0,response:2.5,turbulence:0};
+ assert.ok(x(w,.1)>0&&x(w,.1)<30);
+ assert.ok(x(w,2)>300&&x(w,2)<600);
+ const turbulence={x:0,y:0,z:0,turbulence:90,frequency:1.1};
+ assert.ok(Math.abs(x(turbulence,1))>1e-6);
+ const a=P.billboardPose(P.withSkyWind(p,turbulence),0,1),b=P.billboardPose(P.withSkyWind(p,turbulence),1,1);
+ assert.ok(a.x!==b.x||a.y!==b.y||a.z!==b.z);
+ assert.equal(x({x:300,y:0,z:0,variation:0,response:0,turbulence:0},2),600);
+});
