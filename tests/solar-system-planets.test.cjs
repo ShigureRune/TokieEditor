@@ -51,3 +51,43 @@ test("planet visibility is persisted and wired to the calendar sky",()=>{
  assert.equal(L.createSky("time",{skyPlanetsVisible:false}).props.skyPlanetsVisible,false);
  assert.ok(fs.readFileSync("index.html","utf8").includes("planets:cp.skyPlanetsVisible!==false"));
 });
+
+test("planet texture coordinates use body axes and wrap longitude",()=>{
+ const axes=A.planetTextureAxes("mars",null,0);
+ for(const k of ["x","y","z"])assert.ok(Math.abs(Math.hypot(...axes[k])-1)<1e-10);
+ assert.ok(Math.abs(A.planetTextureUV(axes.z,axes)[1])<1e-8);
+ assert.ok(Math.abs(A.planetTextureUV(axes.x,axes)[1]-.5)<1e-8);
+ const rotated=A.planetTextureAxes("mars",null,A.DAY/2);
+ assert.notDeepEqual(axes.x,rotated.x);
+ assert.equal(A.planetTextureAxes("moon",null,0),null);
+});
+test("texture interpolation wraps across seam and keeps unobserved regions transparent",()=>{
+ const out=[0,0,0],map={width:2,height:1,data:new Uint8ClampedArray([100,20,0,255,0,60,100,255])};
+ assert.equal(A.samplePlanetTexture(map,0,.5,out),1);
+ assert.deepEqual(out,[50,40,50]);
+ A.samplePlanetTexture(map,1,.5,out);assert.deepEqual(out,[50,40,50]);
+ map.data[7]=0;assert.equal(A.samplePlanetTexture(map,0,.5,out),.5);
+ assert.deepEqual(out,[100,20,0]);
+ assert.equal(A.samplePlanetTexture(map,.75,.5,out),0);
+});
+test("observational texture settings opt in and connect to both preview and browser export",()=>{
+ const p=L.createSky("time").props;
+ assert.equal(p.skyPlanetTextures,false);assert.equal(p.skyVenusRadar,false);
+ assert.equal(L.createSky("time",{skyPlanetTextures:true}).props.skyPlanetTextures,true);
+ const html=fs.readFileSync("index.html","utf8");
+ assert.ok(html.includes("skyPlanetTextures:cp.skyPlanetTextures"));
+ assert.ok(html.includes("TokieCelestial3D.downloadPlanetTextures()"));
+ assert.ok(html.includes("requirePlanetTextures(start,end)"));
+ const sources=JSON.parse(fs.readFileSync("data/planet-texture-sources.json","utf8"));
+ assert.deepEqual(sources.map(s=>s.id),ids);
+ for(const source of sources)assert.ok(source.url.startsWith("https://")&&source.credit&&source.note);
+});
+test("texture download keeps successes and retries failed planets",async()=>{
+ const urls=[],map={width:2,height:1,data:new Uint8ClampedArray(8)};
+ const fetcher=async url=>{urls.push(url);return {ok:!url.includes("neptune"),status:404,blob:async()=>({})}};
+ const first=await A.downloadPlanetTextures(fetcher,async()=>map);
+ assert.equal(first.count,7);assert.equal(first.ready,false);assert.equal(first.errors.length,1);
+ const retry=await A.downloadPlanetTextures(async url=>{urls.push(url);return {ok:true,blob:async()=>({})}},async()=>map);
+ assert.equal(retry.count,8);assert.equal(retry.ready,true);assert.equal(urls.length,9);
+ assert.ok(urls[8].includes("neptune"));
+});
