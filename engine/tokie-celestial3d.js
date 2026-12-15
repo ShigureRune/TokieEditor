@@ -52,6 +52,62 @@ function calendarBodies(jd){
  const xyz=(lon,lat,r)=>[r*cosD(lon)*cosD(lat),r*sinD(lon)*cosD(lat),r*sinD(lat)];
  return [{id:"sun",center:xyz(sl,0,sr*AU),radius:radii.sun},{id:"earth",center:[0,0,0],radius:radii.earth},{id:"moon",center:xyz(ml,mb,distance),radius:radii.moon}];
 }
+// JPL approximate planetary positions, Table 2a/2b (3000 BC–3000 AD).
+// https://ssd.jpl.nasa.gov/planets/approx_pos.html
+// [a,e,I,L,perihelion longitude,node], then rates per Julian century.
+const planetElements={
+ mercury:[[.38709843,.20563661,7.00559432,252.25166724,77.45771895,48.33961819],[0,.00002123,-.00590158,149472.67486623,.15940013,-.12214182]],
+ venus:[[.72332102,.00676399,3.39777545,181.97970850,131.76755713,76.67261496],[-.00000026,-.00005107,.00043494,58517.81560260,.05679648,-.27274174]],
+ earth:[[1.00000018,.01673163,-.00054346,100.46691572,102.93005885,-5.11260389],[-.00000003,-.00003661,-.01337178,35999.37306329,.31795260,-.24123856]],
+ mars:[[1.52371243,.09336511,1.85181869,-4.56813164,-23.91744784,49.71320984],[.00000097,.00009149,-.00724757,19140.29934243,.45223625,-.26852431]],
+ jupiter:[[5.20248019,.04853590,1.29861416,34.33479152,14.27495244,100.29282654],[-.00002864,.00018026,-.00322699,3034.90371757,.18199196,.13024619],[-.00012452,.06064060,-.35635438,38.35125]],
+ saturn:[[9.54149883,.05550825,2.49424102,50.07571329,92.86136063,113.63998702],[-.00003065,-.00032044,.00451969,1222.11494724,.54179478,-.25015002],[.00025899,-.13434469,.87320147,38.35125]],
+ uranus:[[19.18797948,.04685740,.77298127,314.20276625,172.43404441,73.96250215],[-.00020455,-.00001550,-.00180155,428.49512595,.09266985,.05739699],[.00058331,-.97731848,.17689245,7.67025]],
+ neptune:[[30.06952752,.00895439,1.77005520,304.22289287,46.68158724,131.78635853],[.00006447,.00000818,.00022400,218.46515314,.01009938,-.00606302],[-.00041348,.68346318,-.10162547,7.67025]]
+};
+const planetStyle={
+ mercury:{radius:2439700,color:[170,163,155],mag:-.42},
+ venus:{radius:6051800,color:[255,235,190],mag:-4.4},
+ mars:{radius:3389500,color:[230,126,78],mag:-1.52},
+ jupiter:{radius:69911000,color:[231,201,166],mag:-9.4},
+ saturn:{radius:58232000,color:[237,216,166],mag:-8.88},
+ uranus:{radius:25362000,color:[155,224,230],mag:-7.19},
+ neptune:{radius:24622000,color:[110,151,231],mag:-6.87}
+};
+function heliocentric(id,jd){
+ const T=(jd-2451545)/36525,model=planetElements[id];
+ if(!model||!Number.isFinite(T)||jd<625000||jd>2817152.5)return null;
+ const [base,rates,extra]=model,[a,e,i,L,peri,node]=base.map((v,k)=>v+rates[k]*T);
+ const [b,c,s,f]=extra||[0,0,0,0],M=L-peri+b*T*T+c*cosD(f*T)+s*sinD(f*T);
+ const [v,rr]=kepler(M,e),u=v+peri-node,R=a*rr*AU;
+ return [R*(cosD(node)*cosD(u)-sinD(node)*sinD(u)*cosD(i)),R*(sinD(node)*cosD(u)+cosD(node)*sinD(u)*cosD(i)),R*sinD(u)*sinD(i)];
+}
+// Precess J2000 equatorial vectors to the date used by the existing sidereal matrix.
+function precessPlanet(v,jd){
+ const T=(jd-2451545)/36525,sec=DEG/3600;
+ const zeta=(2306.2181*T+.30188*T*T+.017998*T*T*T)*sec,z=(2306.2181*T+1.09468*T*T+.018203*T*T*T)*sec,th=(2004.3109*T-.42665*T*T-.041833*T*T*T)*sec;
+ const rz=(p,a)=>[Math.cos(a)*p[0]-Math.sin(a)*p[1],Math.sin(a)*p[0]+Math.cos(a)*p[1],p[2]];
+ const p=rz(v,zeta);return rz([Math.cos(th)*p[0]-Math.sin(th)*p[2],p[1],Math.sin(th)*p[0]+Math.cos(th)*p[2]],z);
+}
+function planetBodies(jd,moonDate,tilt){
+ const emb=heliocentric("earth",jd);if(!emb)return [];
+ const eps=23.43928,ce=cosD(eps),se=sinD(eps),ct=cosD(tilt),st=sinD(tilt);
+ const toDate=v=>{const [x,y,z]=precessPlanet([v[0],v[1]*ce-v[2]*se,v[1]*se+v[2]*ce],jd);return [x,y*ct+z*st,-y*st+z*ct];};
+ const earthDate=sub(toDate(emb),mul(moonDate,.0121505856));
+ return Object.entries(planetStyle).map(([id,style])=>{
+  const now=toDate(heliocentric(id,jd)),delay=norm(sub(now,earthDate))/299792458/DAY;
+  const center=sub(toDate(heliocentric(id,jd-delay)||heliocentric(id,jd)),earthDate);
+  return {id,center,radius:style.radius};
+ });
+}
+// Approximate visual magnitude with Lambert phase; no scientific photometry claim.
+function planetVisual(body,sun,observer){
+ const r=norm(sub(body.center,sun.center))/AU,d=norm(sub(body.center,observer))/AU;
+ const angle=Math.acos(clamp(dot(unit(sub(sun.center,body.center)),unit(sub(observer,body.center))),-1,1));
+ const phase=Math.max(1e-8,(Math.sin(angle)+(Math.PI-angle)*Math.cos(angle))/Math.PI);
+ const magnitude=planetStyle[body.id].mag+5*Math.log10(r*d)-2.5*Math.log10(phase);
+ return {magnitude,phase,angularRadius:Math.asin(clamp(body.radius/(d*AU),0,1))};
+}
 function calendarFrame(seconds,p){
  const jd=Date.parse(p.skyDate+"T00:00:00Z")/86400000+2440587.5+(seconds-p.skyUtcOffset*3600)/DAY;
  const d=jd-2451545,T=d/36525,theta=(280.46061837+360.98564736629*d+.000387933*T*T-T*T*T/38710000+p.skyLongitude)%360;
@@ -63,7 +119,8 @@ function calendarFrame(seconds,p){
  // East/down/north would mirror the visible sky.
  const matrix=[[s,-c,0],[-cl*c,-cl*s,-sl],[-sl*c,-sl*s,cl]];
  const local=v=>matrix.map(axis=>dot(axis,v));
- const system=calendarBodies(jd).map(b=>{const [x,y,z]=b.center;return {...b,center:local([x,y*ce-z*se,y*se+z*ce])};});
+ const base=calendarBodies(jd);
+ const system=[...base,...planetBodies(jd,base[2].center,tilt)].map(b=>{const [x,y,z]=b.center;return {...b,center:local([x,y*ce-z*se,y*se+z*ce])};});
  const origin=[0,-radii.earth-2,0],sun=unit(sub(system[0].center,origin)),moon=unit(sub(system[2].center,origin));
  return {system,origin,sun,moon,starMatrix:matrix,starPitch:theta,moonLight:illuminatedFraction(system[2],system[0],origin),jd};
 }
@@ -163,7 +220,30 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h,atmosphereOpacity=0){
    if(opacity<=0)continue;
    const delta=sub(body.center,view.origin),distance=norm(delta);
    if(distance<=body.radius||(frame&&delta[1]>body.radius))continue;
-   const [cx,cy,cz]=axes.map(a=>dot(delta,a)),R=body.radius;
+   const [cx,cy,cz]=axes.map(a=>dot(delta,a)),R=body.radius,style=planetStyle[body.id];
+   let planetFade=1;
+   if(style&&frame){
+    const altitude=Math.asin(clamp(-delta[1]/distance,-1,1))/DEG,sunAlt=Math.asin(clamp(-frame.sun[1],-1,1))/DEG;
+    const twilight=clamp((-sunAlt+2)/14,0,1);
+    planetFade=(1-clamp(atmosphereOpacity,0,1)*(1-twilight*twilight*(3-2*twilight)))*Math.exp(-.12/Math.max(.035,Math.sin(Math.max(0,altitude)*DEG)));
+    if(planetFade<.0001)continue;
+   }
+   // At ordinary camera FOV planets are subpixel objects, not oversized spheres.
+   if(style&&cz>0&&R*f/cz*sw/width<1.5){
+    const px=(width/2+f*cx/cz)*sw/width-.5,py=(height/2+f*cy/cz)*sh/height-.5;
+    const l=Math.max(0,Math.floor(px-2)),r=Math.min(sw-1,Math.ceil(px+2)),t=Math.max(0,Math.floor(py-2)),b=Math.min(sh-1,Math.ceil(py+2));
+    if(l>r||t>b)continue;
+    const v=planetVisual(body,system[0],view.origin);
+    const flux=10**(-.4*v.magnitude),a=opacity*planetFade*(1-Math.exp(-.8*flux*Math.min(64,Math.max(1,(rig.zoom/100)**2))));
+    if(a<1/255)continue;
+    dirty.push([l,t,r,b]);
+    for(let y=t;y<=b;y++)for(let x=l;x<=r;x++){
+     const i=y*sw+x,j=i*4,weight=Math.exp(-((x-px)**2+(y-py)**2)/.65),alpha=Math.round(255*a*weight);
+     if(!alpha||distance>=depth[i])continue;
+     depth[i]=distance;data[j]=style.color[0];data[j+1]=style.color[1];data[j+2]=style.color[2];data[j+3]=alpha;
+    }
+    continue;
+   }
    // Sphere against all four frustum planes, including near-plane crossings.
    if(cz+R<=0||Math.abs(cx)-kx*cz>R*planeX||Math.abs(cy)-ky*cz>R*planeY)continue;
    let left=0,right=sw-1,top=0,bottom=sh-1;
@@ -175,7 +255,7 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h,atmosphereOpacity=0){
    }
    if(left>right||top>bottom)continue;
    dirty.push([left,top,right,bottom]);
-   const [bx,by,bz]=delta,r2=R*R,sun=body.id==="sun",earth=body.id==="earth",alpha=Math.round(255*opacity),[sx,sy,sz]=system[0].center;
+   const [bx,by,bz]=delta,r2=R*R,sun=body.id==="sun",earth=body.id==="earth",alpha=Math.round(255*opacity*planetFade),[sx,sy,sz]=system[0].center;
    const blocker=p.systemEclipses&&!sun?system.find(o=>o!==body&&o.id!=="sun"):null,bias=Math.max(.01,R*1e-9);
    for(let y=top;y<=bottom;y++){
     const py=(y+.5)*height/sh-height/2;
@@ -200,13 +280,15 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h,atmosphereOpacity=0){
        const cx=blocker.center[0]-(hx+nx*bias),cy=blocker.center[1]-(hy+ny*bias),cz=blocker.center[2]-(hz+nz*bias);
        if(hitScalar(cx,cy,cz,ux,uy,uz,blocker.radius**2)<dist)light=0;
       }
-      if(!earth&&daylight>0){
+      if(!earth&&!style&&daylight>0){
        const pixel=moonSkyPixel(light,daylight,occulting);
        data[j]=pixel[0];data[j+1]=pixel[1];data[j+2]=pixel[2];data[j+3]=Math.round(alpha*pixel[3]);
        continue;
       }
-      const gain=.008+.992*Math.sqrt(clamp(light,0,1));
-      data[j]=Math.round((earth?66:180)*gain);data[j+1]=Math.round((earth?140:180)*gain);data[j+2]=Math.round((earth?211:175)*gain);
+      const gain=.008+.992*Math.sqrt(clamp(style?Math.max(0,nx*ux+ny*uy+nz*uz):light,0,1));
+      const base=style?style.color:earth?[66,140,211]:[180,180,175];
+      const band=body.id==="jupiter"?.87+.13*Math.cos(ny*24):body.id==="saturn"?.93+.07*Math.cos(ny*18):1;
+      data[j]=Math.round(base[0]*gain*band);data[j+1]=Math.round(base[1]*gain*band);data[j+2]=Math.round(base[2]*gain*band);
      }
      data[j+3]=alpha;
     }
@@ -222,6 +304,6 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h,atmosphereOpacity=0){
 function incomingRotation(system){
  return rotationForDirection(unit(system[0].center));
 }
-return Object.freeze({AU,MOON_DISTANCE,DAY,YEAR,MONTH,SIDEREAL_DAY,LUNAR_ORBIT,radii,bodies,clockFrame,calendarBodies,calendarFrame,rotationForDirection,illuminatedFraction,hit,surfaceLight,pose,rayFor,paint,moonSkyPixel,incomingRotation});
+return Object.freeze({AU,MOON_DISTANCE,DAY,YEAR,MONTH,SIDEREAL_DAY,LUNAR_ORBIT,radii,bodies,clockFrame,calendarBodies,calendarFrame,heliocentric,planetBodies,planetVisual,rotationForDirection,illuminatedFraction,hit,surfaceLight,pose,rayFor,paint,moonSkyPixel,incomingRotation});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieCelestial3D;
