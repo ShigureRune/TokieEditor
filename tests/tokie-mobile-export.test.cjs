@@ -12,7 +12,7 @@ test("V6 surfaces retain pass order and opacity and exclude hidden buffers",()=>
 });
 test("mobile editor uses a dedicated V6 timeline and rejects failed meshes",()=>{
  const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
- assert.match(html,/if\(exportTimeline\)return exportTimeline\.draw\(rows/);
+ assert.match(html,/if\(exportTimeline\)\{for\(const row of rows\)exportRequired\?\.add\(row\.id\);return exportTimeline\.draw\(rows/);
  assert.match(html,/await solidTimeline\.settle\(\)/);
  assert.match(html,/TokieMobileExport\.solidRows\(solidHost\)/);
  assert.match(html,/solidTimeline\?\.clear\(\)/);
