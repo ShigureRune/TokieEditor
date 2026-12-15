@@ -85,7 +85,38 @@ test("mesh edges and vertices are not infinite planes",()=>{
  const m=wall(2);m.triangles=[tri([0,0,0],[0,20,0],[0,0,20])];const a={...body(1,-30,60),origin:[-30,30,30]};assert.ok(Math.abs(scene([a,m])[0].animation.x.values.at(-1)-30)<1e-6);
  const b={...a,origin:[-30,3,3]};assert.ok(scene([b,m])[0].animation.x.values.at(-1)<-20);
 });
-test("mesh rejects moving mass, bad triangles, overlap and over-limit",()=>{
- const m=wall(2);assert.throws(()=>scene([body(1,-30,60),{...m,mass:1}]));assert.throws(()=>scene([body(1,-30,60),{...m,triangles:[[0,0,0]]}]));assert.throws(()=>scene([body(1,-5,60),m]));assert.throws(()=>scene([body(1,-30,60),{...m,triangles:Array(12001).fill(m.triangles[0])}]));
+test("mesh rejects animated orientation, bad triangles, overlap and over-limit",()=>{
+ const m=wall(2);assert.throws(()=>scene([body(1,-30,60),{...m,rotations:[[0,0,0],[0,0,10]]}]));assert.throws(()=>scene([body(1,-30,60),{...m,triangles:[[0,0,0]]}]));assert.throws(()=>scene([body(1,-5,60),m]));assert.throws(()=>scene([body(1,-30,60),{...m,triangles:Array(12001).fill(m.triangles[0])}]));
 });
 test("mesh extraction and async inspector path are connected",()=>{const h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8"),m=fs.readFileSync(path.join(__dirname,"../engine/tokie-model-preview.js"),"utf8");for(const s of ["実メッシュ（固定）","await collisionMeshData","collisionMeshKey(x)","collisionBakeBusy"])assert.ok(h.includes(s),s);assert.ok(m.includes("collisionTriangles"));assert.ok(m.includes("traverseVisible(extract)"));});
+
+const movingMesh=(id,x,v,mass=1)=>({...wall(id,x),mass,velocity:[v,0,0]});
+const cubeMesh=(id,x,v,mass=1,y=0,z=0)=>{
+ const vertices=[[-5,-5,-5],[5,-5,-5],[5,5,-5],[-5,5,-5],[-5,-5,5],[5,-5,5],[5,5,5],[-5,5,5]],faces=[[0,1,2,3],[4,7,6,5],[0,4,5,1],[3,2,6,7],[0,3,7,4],[1,5,6,2]];
+ return {id,shape:"mesh",mass,origin:[x,y,z],velocity:[v,0,0],triangles:faces.flatMap(([a,b,c,d])=>[tri(vertices[a],vertices[b],vertices[c]),tri(vertices[a],vertices[c],vertices[d])])};
+};
+test("moving mesh transfers momentum to a sphere",()=>{
+ const a=movingMesh(1,-30,60),b=body(2,0,0),r=scene([a,b]);assert.equal(r.length,2);assert.ok(r[0].animation.x.values.at(-1)<-9);assert.ok(r[1].animation.x.values.at(-1)>20);assert.deepEqual(r,scene([b,a]));
+});
+test("swept actual mesh surfaces collide with a fixed mesh and separate after rebound",()=>{
+ const a=cubeMesh(1,-30,60),b=wall(2),r=scene([a,b]);assert.ok(r[0].animation.x.values.at(-1)<-20);assert.ok(r[0].animation.x.values.every(x=>x<=-5+1e-8));assert.deepEqual(r,scene([b,a]));
+});
+test("two moving cube meshes exchange velocity",()=>{
+ const a=cubeMesh(1,-25,40),b=cubeMesh(2,25,-40),r=scene([a,b]);
+ assert.ok(r[0].animation.x.values.at(-1)<-5);assert.ok(r[1].animation.x.values.at(-1)>5);assert.ok(r[0].animation.x.values.every((v,i)=>r[1].animation.x.values[i]-v>=9.999));assert.deepEqual(r,scene([b,a]));
+});
+test("real mesh opening allows another mesh to pass",()=>{
+ const m=wall(2);m.triangles=[];for(const [lo,hi] of [[-100,-20],[20,100]])m.triangles.push(tri([0,lo,-100],[0,hi,-100],[0,hi,100]),tri([0,lo,-100],[0,hi,100],[0,lo,100]));
+ const a=cubeMesh(1,-30,60);assert.ok(Math.abs(scene([a,m])[0].animation.x.values.at(-1)-30)<1e-6);
+ assert.ok(scene([cubeMesh(1,-30,60,1,35),m])[0].animation.x.values.at(-1)<-20);
+});
+test("dynamic mesh floor uses actual lowest vertex",()=>{
+ const a=cubeMesh(1,0,0),r=scene([a,wall(2,500)],{duration:2,gravity:100,floor:40,bounce:0});
+ assert.ok(r[0].animation.y.values.every(v=>v<=35+1e-8));assert.ok(Math.abs(r[0].animation.y.values.at(-1)-35)<1e-8);
+});
+test("coplanar but disjoint mesh triangles do not collide",()=>{
+ const a={...cubeMesh(1,-30,60),triangles:[tri([0,0,0],[0,10,0],[0,0,10])]},b={...wall(2),triangles:[tri([0,30,30],[0,40,30],[0,30,40])]};
+ assert.ok(Math.abs(scene([a,b])[0].animation.x.values.at(-1)-30)<1e-6);
+});
+test("initial touching or crossing mesh surfaces are rejected",()=>{assert.throws(()=>scene([cubeMesh(1,-5,60),wall(2)]));assert.throws(()=>scene([cubeMesh(1,0,60),wall(2)]));});
+test("moving mesh UI is wired to mass, velocity and geometry extraction",()=>{const h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");for(const s of ["meshDynamic","実メッシュ（移動・姿勢固定）","remaining,b.mass>0","mass:v.mass,shape:\"mesh\""])assert.ok(h.includes(s),s);});
