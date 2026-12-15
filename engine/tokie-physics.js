@@ -283,5 +283,58 @@ function bakeCollisions({duration,count,gravity=980,floor=540,bounce=.45,frictio
  }
  return dynamic.map(b=>({id:b.id,animation:Object.fromEntries(["x","y","z"].map((k,i)=>[k,{easing:"linear",values:b.samples.map(p=>p[i])}]))}));
 }
-const api=Object.freeze({vertical,bake,bakeCollisions,fitBox,MAX_MESH_TRIANGLES});if(typeof module==="object"&&module.exports)module.exports=api;else root.TokiePhysics=api;
+
+/* Local fragment sphere contacts. Freshly cut pieces may have overlapping
+   proxy spheres; enable these pairs only after first separation. */
+function bakeFragments({duration,gravity=300,bounce=.35,friction=.2,floorBounce=-1,floorDistance=300,bodies}){
+ if(![duration,gravity,bounce,friction,floorBounce,floorDistance].every(Number.isFinite)||duration<=0||duration>30||Math.abs(gravity)>2000||bounce<0||bounce>1||friction<0||friction>1||floorBounce< -1||floorBounce>1||floorDistance<0||floorDistance>100000||!Array.isArray(bodies)||bodies.length<2||bodies.length>125)throw Error("破片物理の設定が不正です。");
+ const rows=bodies.map((b,id)=>{
+  if(!b||!Array.isArray(b.center)||b.center.length!==3||!Array.isArray(b.velocity)||b.velocity.length!==3||![...b.center,...b.velocity,b.radius].every(Number.isFinite)||b.radius<=0||b.radius>1000000||b.center.some(x=>Math.abs(x)>1000000)||b.velocity.some(x=>Math.abs(x)>1000000))throw Error("破片の座標・半径が不正です。");
+  return {id,p:[...b.center],origin:[...b.center],v:[...b.velocity],r:b.radius,inv:1/Math.max(.001,b.radius**3),floor:b.center[1]-floorDistance};
+ });
+ const n=rows.length,blocked=new Uint8Array(n*n),pending=[];
+ for(let i=0;i<n;i++)for(let j=i+1;j<n;j++)if(norm(minus(rows[i].p,rows[j].p))<rows[i].r+rows[j].r-1e-9){blocked[i*n+j]=1;pending.push([i,j]);}
+ const sampleCount=Math.max(2,Math.ceil(duration*30)+1),interval=duration/(sampleCount-1),steps=Math.ceil(interval*120),dt=interval/steps;
+ const data=new Float64Array(sampleCount*n*3),order=[...rows];
+ function ground(b){
+  if(floorBounce<0||gravity<0||b.p[1]>=b.floor)return;
+  b.p[1]=b.floor;if(b.v[1]>=0)return;
+  const speed=-b.v[1],e=speed<Math.max(1,gravity*dt*2)?0:floorBounce;b.v[1]=speed*e;
+  const tangent=Math.hypot(b.v[0],b.v[2]),factor=tangent?Math.max(0,1-friction*(1+e)*speed/tangent):0;b.v[0]*=factor;b.v[2]*=factor;
+ }
+ function contacts(){
+  // Snapshot interval endpoints to avoid invalidating sweep order during correction.
+  const ranges=order.map(b=>({b,lo:b.p[0]-b.r,hi:b.p[0]+b.r})).sort((a,b)=>a.lo-b.lo||a.b.id-b.b.id);
+  for(let i=0;i<n;i++){
+   const a=ranges[i].b;
+   for(let j=i+1;j<n;j++){
+    if(ranges[j].lo>=ranges[i].hi)break;const b=ranges[j].b;
+    if(Math.abs(b.p[1]-a.p[1])>=a.r+b.r||Math.abs(b.p[2]-a.p[2])>=a.r+b.r)continue;
+    const d=minus(b.p,a.p),l=norm(d),r=a.r+b.r,key=Math.min(a.id,b.id)*n+Math.max(a.id,b.id);
+    if(blocked[key]||l>=r)continue;
+    const normal=l>1e-9?d.map(x=>x/l):[a.id<b.id?1:-1,0,0],sum=a.inv+b.inv,depth=r-l;
+    for(let k=0;k<3;k++){a.p[k]-=normal[k]*depth*a.inv/sum;b.p[k]+=normal[k]*depth*b.inv/sum;}
+    const rel=minus(b.v,a.v),vn=dot(rel,normal);if(vn>=0)continue;
+    const e=-vn<Math.max(1,Math.abs(gravity)*dt*2)?0:bounce,jn=-(1+e)*vn/sum,tan=addScaled(rel,normal,-vn),tl=norm(tan),jt=tl?Math.min(tl/sum,friction*jn):0;
+    for(let k=0;k<3;k++){const impulse=jn*normal[k]-(tl?jt*tan[k]/tl:0);a.v[k]-=impulse*a.inv;b.v[k]+=impulse*b.inv;}
+   }
+  }
+ }
+ for(let sample=0;sample<sampleCount;sample++){
+  if(sample)for(let s=0;s<steps;s++){
+   for(const b of rows){b.v[1]-=gravity*dt;for(let k=0;k<3;k++)b.p[k]+=b.v[k]*dt;ground(b);}
+   for(let i=pending.length-1;i>=0;i--){const [a,b]=pending[i];if(norm(minus(rows[a].p,rows[b].p))>=rows[a].r+rows[b].r){blocked[a*n+b]=0;pending.splice(i,1);}}
+   for(let i=0;i<3;i++){contacts();for(const b of rows)ground(b);}
+  }
+  for(const b of rows)for(let k=0;k<3;k++){const value=b.p[k]-b.origin[k];if(!Number.isFinite(value)||Math.abs(value)>1e9)throw Error("破片物理の座標範囲を超えました。");data[(sample*n+b.id)*3+k]=value;}
+ }
+ return {duration,count:n,sampleCount,data};
+}
+function sampleFragments(cache,time,index){
+ if(!Number.isFinite(time)||!Number.isInteger(index)||index<0||index>=cache.count)throw Error("破片サンプルが不正です。");
+ const u=clamp(time/cache.duration,0,1)*(cache.sampleCount-1),i=Math.min(cache.sampleCount-2,Math.floor(u)),f=u-i,a=(i*cache.count+index)*3,b=a+cache.count*3;
+ return [0,1,2].map(k=>cache.data[a+k]+(cache.data[b+k]-cache.data[a+k])*f);
+}
+
+const api=Object.freeze({vertical,bake,bakeCollisions,fitBox,MAX_MESH_TRIANGLES,bakeFragments,sampleFragments});if(typeof module==="object"&&module.exports)module.exports=api;else root.TokiePhysics=api;
 })(globalThis);

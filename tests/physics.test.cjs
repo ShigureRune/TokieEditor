@@ -120,3 +120,28 @@ test("coplanar but disjoint mesh triangles do not collide",()=>{
 });
 test("initial touching or crossing mesh surfaces are rejected",()=>{assert.throws(()=>scene([cubeMesh(1,-5,60),wall(2)]));assert.throws(()=>scene([cubeMesh(1,0,60),wall(2)]));});
 test("moving mesh UI is wired to mass, velocity and geometry extraction",()=>{const h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");for(const s of ["meshDynamic","実メッシュ（移動・姿勢固定）","remaining,b.mass>0","mass:v.mass,shape:\"mesh\""])assert.ok(h.includes(s),s);});
+
+const fragmentScene=(bodies,extra={})=>P.bakeFragments({duration:1,gravity:0,bounce:1,friction:0,bodies,...extra});
+const frag=(x,v,r=10,y=0)=>({center:[x,y,0],velocity:[v,0,0],radius:r});
+test("fragment proxies exchange velocity and seek deterministically",()=>{
+ const a=[frag(-30,40),frag(30,-40)],r=fragmentScene(a),r2=fragmentScene(a);assert.deepEqual(r.data,r2.data);
+ assert.ok(P.sampleFragments(r,1,0)[0]<20);assert.ok(P.sampleFragments(r,1,1)[0]>-20);
+ assert.deepEqual(P.sampleFragments(r,0,0),[0,0,0]);assert.deepEqual(a[0].center,[-30,0,0]);assert.deepEqual(P.sampleFragments(r,.63,0),P.sampleFragments(r2,.63,0));
+});
+test("overlapping initial fragment proxies separate without a positional jump",()=>{
+ const a=[frag(-5,-10),frag(5,10)],r=fragmentScene(a);assert.deepEqual(P.sampleFragments(r,0,0),[0,0,0]);assert.ok(Math.abs(P.sampleFragments(r,1,0)[0]+10)<1e-8);
+ const b=fragmentScene([frag(0,0),frag(0,0)]);assert.deepEqual(P.sampleFragments(b,1,0),[0,0,0]);
+});
+test("fragment gravity and independent local center floors",()=>{
+ const a=[frag(0,0),frag(100,0,10,20)],r=fragmentScene(a,{duration:2,gravity:100,floorBounce:0,floorDistance:30});assert.ok(Math.abs(P.sampleFragments(r,2,0)[1]+30)<1e-8);assert.ok(Math.abs(P.sampleFragments(r,2,1)[1]+30)<1e-8);
+});
+test("fragment simulation supports max cut count and rejects invalid input",()=>{
+ const a=Array.from({length:125},(_,i)=>frag(i*30,0));const r=fragmentScene(a,{duration:.1});assert.equal(r.count,125);assert.throws(()=>fragmentScene([...a,frag(4000,0)]));assert.throws(()=>fragmentScene([frag(0,0,0),frag(30,0)]));
+});
+test("fragment renderer cache matches original seeded launch direction",()=>{
+ const {fragmentPhysicsCache,fragmentPhysicsSample,meshShatterPose}=require("../engine/tokie-model-preview.js"),p={count:8,duration:2,hold:15,gravity:0,spread:100,spin:240,seed:1,fragmentBounce:.5,fragmentFriction:0,fragmentRadiusScale:.85,floorBounce:-1};
+ const f=[{center:{toArray:()=>[-100,0,0]},radius:1,direction:[-1,0,0]},{center:{toArray:()=>[100,0,0]},radius:1,direction:[1,0,0]}],r=fragmentPhysicsCache(p,f);
+ for(let i=0;i<2;i++){const expected=meshShatterPose(p,1.3,f[i].direction,i).translation;assert.ok(fragmentPhysicsSample(r,p,1.3,i).every((x,k)=>Math.abs(x-expected[k])<1e-8));}
+ assert.deepEqual(fragmentPhysicsSample(r,p,0,0),[0,0,0]);
+});
+test("fragment settings default to off and renderer caches tracks",()=>{const h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8"),v=fs.readFileSync(path.join(__dirname,"../engine/visual-filters.js"),"utf8"),m=fs.readFileSync(path.join(__dirname,"../engine/tokie-model-preview.js"),"utf8");assert.ok(h.includes("fragmentBounce:-1"));assert.ok(v.includes("fragmentBounce:-1"));assert.ok(m.includes("physicsCache?fragmentPhysicsSample"));});

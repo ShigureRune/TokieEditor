@@ -632,6 +632,21 @@ function meshShatterPose(p,time,center,index){
  const fade=Math.max(0,Math.min(1,(q-.7)/.3));
  return {active:q>0,translation,rotation,opacity:1-fade*fade*(3-2*fade)};
 }
+
+function fragmentPhysicsCache(p,fragments){
+ const physics=typeof module==="object"&&module.exports?require("./tokie-physics.js"):root.TokiePhysics;
+ const duration=p.duration*(1-p.hold/100);
+ const bodies=fragments.map((f,i)=>{
+  const pose=meshShatterPose({...p,gravity:0,floorBounce:-1},p.duration,f.direction,i);
+  return {center:f.center.toArray(),radius:f.radius*(p.fragmentRadiusScale??.85),velocity:pose.translation.map(x=>x/duration)};
+ });
+ return physics.bakeFragments({duration,gravity:p.gravity,bounce:p.fragmentBounce,friction:p.fragmentFriction??.2,floorBounce:p.floorBounce??-1,floorDistance:p.floorDistance??300,bodies});
+}
+function fragmentPhysicsSample(cache,p,time,index){
+ const physics=typeof module==="object"&&module.exports?require("./tokie-physics.js"):root.TokiePhysics;
+ return physics.sampleFragments(cache,Math.max(0,time-p.duration*p.hold/100),index);
+}
+
 // Repeated binary cuts: each accepted plane replaces only one piece with two.
 function fractureRandom(seed){
  let state=(seed>>>0)^0xa511e9b3;
@@ -850,12 +865,15 @@ function buildMeshShatter(T,pivot,source,count,seed=1){
    const mesh=new T.Mesh(geometry,o.material);mesh.matrixAutoUpdate=false;mesh.matrix.copy(matrix);mesh.frustumCulled=false;local.add(mesh);meshes.push({mesh,batch:{o}});
   }
   if(!meshes.length){fragment.removeFromParent();continue;}
-  fragments.push({fragment,center,direction:center.clone().sub(origin).divideScalar(extent).toArray(),meshes});
+  const half=piece.bounds.getSize(new T.Vector3()).toArray().map(v=>v/2),radius=Math.max(1e-5,Math.min(...half.filter(v=>v>1e-8)));
+  fragments.push({fragment,center,radius,direction:center.clone().sub(origin).divideScalar(extent).toArray(),meshes});
  }
  if(fragments.length<2){group.traverse(x=>{if(x.isMesh)x.geometry.dispose();});return null;}
- group.visible=false;pivot.add(group);
- return {group,fragments,requestedCount:target,attempts,update(p,time){let opacity=1;for(let i=0;i<fragments.length;i++){
-  const f=fragments[i],pose=meshShatterPose(p,time,f.direction,i);f.fragment.position.copy(f.center).add(new T.Vector3(...pose.translation));f.fragment.rotation.set(...pose.rotation);opacity=pose.opacity;
+ group.visible=false;pivot.add(group);let physicsCache=null,physicsKey=null;
+ return {group,fragments,requestedCount:target,attempts,update(p,time){let opacity=1;
+ const key=p.fragmentBounce>=0?JSON.stringify([p.duration,p.hold,p.seed,p.spread,p.gravity,p.fragmentBounce,p.fragmentFriction,p.fragmentRadiusScale,p.floorBounce,p.floorDistance]):null;
+ if(key!==physicsKey){physicsCache=key?fragmentPhysicsCache(p,fragments):null;physicsKey=key;}for(let i=0;i<fragments.length;i++){
+  const f=fragments[i],pose=meshShatterPose(p,time,f.direction,i);f.fragment.position.copy(f.center).add(new T.Vector3(...(physicsCache?fragmentPhysicsSample(physicsCache,p,time,i):pose.translation)));f.fragment.rotation.set(...pose.rotation);opacity=pose.opacity;
   for(const {mesh,batch} of f.meshes)mesh.material=batch.o.material;
  }return opacity;},dispose(){group.removeFromParent();for(const f of fragments)for(const {mesh} of f.meshes)mesh.geometry.dispose();}};
 }
@@ -1202,5 +1220,5 @@ function timelineRenderer({host,onChange,onError}){
  function captionBevelReport(id){const n=nodes.get(id);if(!n||n.inactive||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource,outlineIoU:data.outlineIoU,outlineAttempts:data.outlineAttempts?.length||0}))||null;}
  return {draw,clear,settle,captionBevelReport,pickWorldAt};
 }
-const api={volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentPhysicsCache,fragmentPhysicsSample,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);
