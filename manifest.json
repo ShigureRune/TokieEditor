@@ -1,0 +1,277 @@
+{
+  "version": 1,
+  "maps": [
+    {
+      "id": "mercury",
+      "url": "https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a011100/a011197/Image1_rawpng.png",
+      "page": "https://science.nasa.gov/svs/hypercolor-mosaic/",
+      "credit": "NASA / MESSENGER / Johns Hopkins APL / Carnegie Institution",
+      "note": "Enhanced color; not naked-eye color",
+      "opal": false,
+      "alternates": [
+        "https://svs.gsfc.nasa.gov/vis/a010000/a011100/a011197/Image1_rawpng.png",
+        "https://assets.science.nasa.gov/content/dam/science/psd/photojournal/pia/pia17/pia17386/PIA17386.jpg"
+      ],
+      "downloaded_from": "https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a011100/a011197/Image1_rawpng.png",
+      "source_size": [
+        6132,
+        3066
+      ],
+      "source_sha256": "7a1acc28024ffbe812de795f6c595c0c02b3735f27562310ce558e3eb9d406f7",
+      "files": {
+        "pc": {
+          "file": "mercury-pc.webp",
+          "width": 4096,
+          "height": 2048,
+          "sha256": "80ba229284576c26a13d8c47b2bb05cdf453d9fe651dc5dbd34f017c54c410aa"
+        },
+        "mobile": {
+          "file": "mercury-mobile.webp",
+          "width": 1024,
+          "height": 512,
+          "sha256": "d9a1a21fb94e5321db170163560f45c6a2c0afc1f83acefba4f2ba9536d84799"
+        }
+      }
+    },
+    {
+      "id": "venus",
+      "url": "https://planetarymaps.usgs.gov/mosaic/Venus_Magellan_C3-MDIR_Colorized_Global_Mosaic_4641m.tif",
+      "page": "https://astrogeology.usgs.gov/search/map/venus_magellan_global_c3_mdir_synthetic_color_mosaic_4641m",
+      "credit": "NASA/JPL-Caltech/USGS (Magellan); fallback: Caltech/JPL/USGS, https://maps.jpl.nasa.gov/tmaps/venus.html",
+      "note": "Radar with synthetic color; surface below clouds; not optical appearance; fallback is the lower-resolution Magellan radar mosaic from JPL Solar System Simulator",
+      "opal": false,
+      "alternates": [
+        "https://asc-pds-services.s3.us-west-2.amazonaws.com/mosaic/Venus_Magellan_C3-MDIR_Colorized_Global_Mosaic_4641m.tif",
+        "https://maps.jpl.nasa.gov/tmaps/pix/ven0auu1.jpg"
+      ],
+      "downloaded_from": "https://planetarymaps.usgs.gov/mosaic/Venus_Magellan_C3-MDIR_Colorized_Global_Mosaic_4641m.tif",
+      "source_size": [
+        8192,
+        4096
+      ],
+      "source_sha256": "6bfcd1ccaa79bad8b6d6943a86b6c77b65c7cf48a6ecbf900e429e334f584f43",
+      "files": {
+        "pc": {
+          "file": "venus-pc.webp",
+          "width": 4096,
+          "height": 2048,
+          "sha256": "aaf09b0ddb9fcdeb99303ac4b6bb07a6bea3092581f6e59aefb0dec3be7d9a01"
+        },
+        "mobile": {
+          "file": "venus-mobile.webp",
+          "width": 1024,
+          "height": 512,
+          "sha256": "ea7a4e05effb35a613bb156d93d5f20163f02981947c860703b055c21d6c1999"
+        }
+      }
+    },
+    {
+      "id": "earth",
+      "url": "https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-base/january/world.200401.3x5400x2700.jpg",
+      "page": "https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/base-map/",
+      "credit": "NASA Earth Observatory / MODIS",
+      "note": "January 2004 composite; not live weather",
+      "opal": false,
+      "alternates": [],
+      "downloaded_from": "https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-base/january/world.200401.3x5400x2700.jpg",
+      "source_size": [
+        5400,
+        2700
+      ],
+      "source_sha256": "99f5faad74efe985fbf1714c8be7296ca9999759a1215b65f99b7f1df278dde5",
+      "files": {
+        "pc": {
+          "file": "earth-pc.webp",
+          "width": 4096,
+          "height": 2048,
+          "sha256": "1c3ced8d6b960131393bfe3f0a34be0c4d03ae2aedc87d8819c1fc763c6b9b04"
+        },
+        "mobile": {
+          "file": "earth-mobile.webp",
+          "width": 1024,
+          "height": 512,
+          "sha256": "0c98c6adafb1b0a0d45e69b4d2c922f0d137871727b598a7473b70c51dd7771b"
+        }
+      }
+    },
+    {
+      "id": "mars",
+      "url": "https://maps.jpl.nasa.gov/tmaps/pix/mar0kuu2.jpg",
+      "page": "https://maps.jpl.nasa.gov/tmaps/mars.html",
+      "credit": "NASA/JPL-Caltech/USGS (Viking)",
+      "note": "Historical color mosaic, native 1440×720",
+      "opal": false,
+      "alternates": [],
+      "downloaded_from": "https://maps.jpl.nasa.gov/tmaps/pix/mar0kuu2.jpg",
+      "source_size": [
+        1440,
+        720
+      ],
+      "source_sha256": "0f9a3faf586ac857623660504e63dd3e2b8358203d8d0c32c27c5fe1585548c6",
+      "files": {
+        "pc": {
+          "file": "mars-pc.webp",
+          "width": 1440,
+          "height": 720,
+          "sha256": "e1ea14e40e1615174bd1352db4dd6916cc59627c66b96d8fc31c68392e934f5a"
+        },
+        "mobile": {
+          "file": "mars-mobile.webp",
+          "width": 1024,
+          "height": 512,
+          "sha256": "d10568ed11f178ba9bc72c43800ba920b5d682de645db38e76a9e8184996df26"
+        }
+      }
+    },
+    {
+      "id": "jupiter",
+      "url": "https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a012000/a012021/Hubble_Jupiter_color_global_map_2015a.tif",
+      "page": "https://science.nasa.gov/svs/hubble-maps-jupiter-in-4k-ultra-hd/",
+      "credit": "NASA/ESA / A. Simon / M. Wong / G. Orton / NASA SVS",
+      "note": "Hubble 2015 cloud snapshot; not live",
+      "opal": false,
+      "alternates": [
+        "https://svs.gsfc.nasa.gov/vis/a010000/a012000/a012021/Hubble_Jupiter_color_global_map_2015a.tif"
+      ],
+      "downloaded_from": "https://assets.science.nasa.gov/content/dam/science/cds/svs/a010000/a012000/a012021/Hubble_Jupiter_color_global_map_2015a.tif",
+      "source_size": [
+        3600,
+        1800
+      ],
+      "source_sha256": "c3b915227ef88899a07a2b62584d9303d77d3491b9bb7de8824fb6df4a52f7b2",
+      "files": {
+        "pc": {
+          "file": "jupiter-pc.webp",
+          "width": 3600,
+          "height": 1800,
+          "sha256": "a4525052860797ccdc8f1b18d6d0427f52de5f3d9c37ac500c3d12f1c229fd8c"
+        },
+        "mobile": {
+          "file": "jupiter-mobile.webp",
+          "width": 1024,
+          "height": 512,
+          "sha256": "89d30ed16e54b3bba47bfdd023832c6047c25aa8f439bfcc1fbc58b210a11ba5"
+        }
+      }
+    },
+    {
+      "id": "saturn",
+      "url": "https://archive.stsci.edu/hlsps/opal/cycle27/saturn/hlsp_opal_hst_wfc3-uvis_saturn-2020a_f395n-f502n-f631n_v1_globalmap.tif",
+      "page": "https://archive.stsci.edu/hlsp/opal/opal-saturn-cycle-27",
+      "credit": "NASA/ESA HST / Amy Simon (OPAL) / STScI / MAST; DOI 10.17909/T9G593; CC BY 4.0",
+      "note": "2020 cloud snapshot; unobserved pixels masked",
+      "opal": true,
+      "alternates": [],
+      "downloaded_from": "https://archive.stsci.edu/hlsps/opal/cycle27/saturn/hlsp_opal_hst_wfc3-uvis_saturn-2020a_f395n-f502n-f631n_v1_globalmap.tif",
+      "source_size": [
+        1800,
+        900
+      ],
+      "source_sha256": "4c94878883f6fdb93015bf1736c040bcf9818af99070b93e40bbcfd819392e52",
+      "files": {
+        "pc": {
+          "file": "saturn-pc.webp",
+          "width": 1800,
+          "height": 900,
+          "sha256": "3c4754a06c37a3df4f564a19f0e9ab45e16d96e4e81d880ab74396212d157951"
+        },
+        "mobile": {
+          "file": "saturn-mobile.webp",
+          "width": 1024,
+          "height": 512,
+          "sha256": "be53fe9490ec374fe42cbbf6095804bc360e01d18590e7b61c78471f3f78ab1e"
+        }
+      }
+    },
+    {
+      "id": "uranus",
+      "url": "https://archive.stsci.edu/hlsps/opal/cycle27/uranus/hlsp_opal_hst_wfc3-uvis_uranus-2019a_f467m-f547m-f657n_v1_globalmap.tif",
+      "page": "https://archive.stsci.edu/hlsp/opal/opal-uranus-cycle-27",
+      "credit": "NASA/ESA HST / Amy Simon (OPAL) / STScI / MAST; DOI 10.17909/T9G593; CC BY 4.0",
+      "note": "2019 cloud snapshot; unobserved pixels masked; composite filename to be verified",
+      "opal": true,
+      "alternates": [],
+      "downloaded_from": "https://archive.stsci.edu/hlsps/opal/cycle27/uranus/hlsp_opal_hst_wfc3-uvis_uranus-2019a_f467m-f547m-f657n_v1_globalmap.tif",
+      "source_size": [
+        721,
+        361
+      ],
+      "source_sha256": "6d176a23a84f56e362b33387268bda68be6b917397dc92f83f33730f2914efbb",
+      "files": {
+        "pc": {
+          "file": "uranus-pc.webp",
+          "width": 720,
+          "height": 360,
+          "sha256": "eb426c0d24c9b501f87d0f85a8a5755c6ccfda40f377b734849517aed6da71da"
+        },
+        "mobile": {
+          "file": "uranus-mobile.webp",
+          "width": 720,
+          "height": 360,
+          "sha256": "eb426c0d24c9b501f87d0f85a8a5755c6ccfda40f377b734849517aed6da71da"
+        }
+      }
+    },
+    {
+      "id": "neptune",
+      "url": "https://archive.stsci.edu/hlsps/opal/cycle27/neptune/hlsp_opal_hst_wfc3-uvis_neptune-2020a_f467m-f547m-f657n_v1_globalmap.tif",
+      "page": "https://archive.stsci.edu/hlsp/opal/opal-neptune-cycle-27",
+      "credit": "NASA/ESA HST / Amy Simon (OPAL) / STScI / MAST; DOI 10.17909/T9G593; CC BY 4.0",
+      "note": "2020 cloud snapshot; unobserved pixels masked",
+      "opal": true,
+      "alternates": [],
+      "downloaded_from": "https://archive.stsci.edu/hlsps/opal/cycle27/neptune/hlsp_opal_hst_wfc3-uvis_neptune-2020a_f467m-f547m-f657n_v1_globalmap.tif",
+      "source_size": [
+        721,
+        361
+      ],
+      "source_sha256": "f55648406e81da085bca0a53e7d2fb47c6625068fbc3cf296ad5b86d301a52b1",
+      "files": {
+        "pc": {
+          "file": "neptune-pc.webp",
+          "width": 720,
+          "height": 360,
+          "sha256": "128fadb550d11cb10aa35ba878b33254a7859ee039d7dfc9e8642aa87b5d5155"
+        },
+        "mobile": {
+          "file": "neptune-mobile.webp",
+          "width": 720,
+          "height": 360,
+          "sha256": "128fadb550d11cb10aa35ba878b33254a7859ee039d7dfc9e8642aa87b5d5155"
+        }
+      }
+    },
+    {
+      "id": "moon",
+      "url": "https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_poles_4k.tif",
+      "page": "https://svs.gsfc.nasa.gov/4720/",
+      "credit": "NASA Scientific Visualization Studio / Ernie Wright / LRO LROC and LOLA teams",
+      "note": "2019 CGI Moon Kit color map, LROC WAC mosaic with polar albedo completion; centered on longitude 0; visual rather than scientific map",
+      "opal": false,
+      "alternates": [
+        "https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_2k.jpg"
+      ],
+      "downloaded_from": "https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_poles_4k.tif",
+      "source_size": [
+        4096,
+        2048
+      ],
+      "source_sha256": "918649a7f8ed2f1329b2cd95bb0d25483befdcb60ae1a66db681a637cc21344f",
+      "files": {
+        "pc": {
+          "file": "moon-pc.webp",
+          "width": 4096,
+          "height": 2048,
+          "sha256": "1af89ec808ddec9a1eec84ba765f86218e18378c5330b38dac263731d4288d5f"
+        },
+        "mobile": {
+          "file": "moon-mobile.webp",
+          "width": 1024,
+          "height": 512,
+          "sha256": "8a4182ce22e516ec3720042d5e557227052cc4cf3aee3e7b1d43b11c8d22f735"
+        }
+      }
+    }
+  ],
+  "failures": []
+}
