@@ -33,6 +33,12 @@ class JobsTests(unittest.TestCase):
                     token=manager.create(x)["token"]
                 self.assertEqual(manager.get(token)["caption3d"],selection or "v6")
             finally:manager.close()
+    def test_glb_requires_browser(self):
+        x=fixture()
+        x["project"]["items"][0]["kind"]="model"
+        with self.assertRaisesRegex(ValueError,"GLB requires Chromium"):j.validate(x)
+        x["backend"]="browser"
+        self.assertEqual(j.validate(x)[1],10)
     def test_validate(self):
         files,frames=j.validate(fixture())
         self.assertEqual(frames,10)
