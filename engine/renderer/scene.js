@@ -400,7 +400,13 @@
             }
           }
         }
-        for (const row of pass) {objects.add(row.node.extraLights);objects.add(row.node.pivot);if(hasShadows)mark(row,false);}
+        // Identical native light groups in a shared pass must not multiply
+        // intensity by the number of participating objects.
+        const addedLightKeys=new Set();
+        for (const row of pass) {
+          if(!row.sharedLightKey||!addedLightKeys.has(row.sharedLightKey)){objects.add(row.node.extraLights);if(row.sharedLightKey)addedLightKeys.add(row.sharedLightKey);}
+          objects.add(row.node.pivot);if(hasShadows)mark(row,false);
+        }
         if (hasShadows) for (const row of casters) {
           if (pass.includes(row) || !eligibleCaster(row)) continue;
           objects.add(row.node.pivot);mark(row,true);

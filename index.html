@@ -2593,9 +2593,10 @@ function drawCelestials(rows){
  if(!celestialCanvas){celestialCanvas=document.createElement("canvas");celestialCanvas.id="tokieCelestials";celestialCanvas.setAttribute("aria-hidden","true");celestialCanvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0";overlay.prepend(celestialCanvas);}
  TokieLightRender.paintCelestials(celestialCanvas,sources,fogCamera,projectWidth,projectHeight,TokieCamera.itemViewPoint);
 }
+function hasDrawnEmitter(drawn,row){return drawn.has(row.id)||[...drawn].some(id=>String(id).startsWith("emitter:"+row.id+":source:"));}
 function drawLightEmitters(rows,drawn){
  if(!initialOrthographic||ymDocument){emitterCanvas?.remove();emitterCanvas=null;return;}
- const sources=rows.filter(row=>(lightHasEmitter(row)||row.item.lightType==="spot")&&!drawn.has(row.id));
+ const sources=rows.filter(row=>(lightHasEmitter(row)||row.item.lightType==="spot")&&!hasDrawnEmitter(drawn,row));
  if(!sources.length){emitterCanvas?.remove();emitterCanvas=null;return;}
  if(!emitterCanvas){emitterCanvas=document.createElement("canvas");emitterCanvas.setAttribute("aria-hidden","true");emitterCanvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1000";overlay.append(emitterCanvas);}
  paintLightEmitters(emitterCanvas,sources,fogRows);
@@ -2776,7 +2777,7 @@ function show(){
  const at=performance.now();
  try{showFrame();}finally{const elapsed=performance.now()-at;m.count++;m.sum+=elapsed;m.max=Math.max(m.max,elapsed);}
 }
-let modelTimeline=null,lastRenderedPlaneIds=new Set();
+let modelTimeline=null,lastRenderedPlaneIds=new Set(),lastRequiredEmitterIds=new Set();
 function minecraftGlintAllowed(p){return !p||offlinePreview||minecraftFeatureEnabled("glint")&&(!p.texture||minecraftFeatureEnabled("originalGlint"));}
 function frameGlint(c,at){
  const value=c.workspaceEffects?.minecraftGlint;
@@ -2884,7 +2885,7 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
   const volumeFog=TokieLightRender.volumetricFog(fogRows);
   let volumeBudget=2;
   const emitterKeys=new Map();
-  function emitterKey(row,pass){if(!exportTimeline)return row.id;const base="emitter:"+row.id+":"+pass,ordinal=emitterKeys.get(base)||0;emitterKeys.set(base,ordinal+1);return base+":"+ordinal;}
+  function emitterKey(row,pass){const base="emitter:"+row.id+":"+pass,ordinal=emitterKeys.get(base)||0;emitterKeys.set(base,ordinal+1);return base+":"+ordinal;}
   for(const row of objectLightRows.filter(row=>lightHasEmitter(row)||row.item.lightType==="spot")){
    const p=row.item.props,camera=TokieCamera.itemFor(clips,row.layer,position,l=>readLayerSettings(l).hidden),rig=camera?cameraRenderSettings(camera):projectDefaultCamera();
    const pose=TokieCamera.legacyPoseToWorld({x:p.x,y:p.y,z:p.z,rx:p.rotationX||0,ry:p.rotationY||0,rz:p.rotationZ||0,scale:1});
@@ -2912,6 +2913,7 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
  const distanceFog=TokieLightRender.depthFog(fogRows);
  for(const row of rows)if(row.kind!=="emitter")row.distanceFog=distanceFog;
  if(exportTimeline){for(const row of rows)exportRequired?.add(row.id);return exportTimeline.draw(rows,projectWidth,projectHeight,{motion:false,temporal:"fixed",postprocess:TokieMobileExport.paintSolidEffects});}
+ lastRequiredEmitterIds=new Set(rows.filter(row=>row.kind==="emitter").map(row=>row.id));
  refreshCaptionDebug(rows,active);
  // Keep recently hidden captions across empty timeline gaps.
  if(!rows.length)return modelTimeline?.draw([],projectWidth,projectHeight)||new Set();
@@ -6938,14 +6940,24 @@ function setupOfflineFrames(){
    show();
    },
    // A completed video seek can make a new texture eligible for this frame.
-   settle:async()=>{await modelTimeline?.settle();},
+   settle:async()=>{
+    // The timeline loader starts at most four resources per draw.
+    // Draining one batch is not enough when more resources are eligible.
+    for(let batch=0;modelTimeline?.hasPending()&&batch<64;batch++){await modelTimeline.settle();show();}
+    if(modelTimeline?.hasPending())throw Error("WebGL描画面の準備が完了しませんでした。");
+   },
    present:async()=>{
    show();pvideo.muted=true;
    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
    if(document.fonts)await document.fonts.ready;
+   for(let batch=0;modelTimeline?.hasPending()&&batch<64;batch++){await modelTimeline.settle();show();}
+   if(modelTimeline?.hasPending())throw Error("WebGL描画面の準備が完了しませんでした。");
+   await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
    },
    validate:()=>{
    const visible=TokieRenderFrame.activeClips(clips,at,c=>props(c).visible&&!readLayerSettings(c.layer).hidden);
+   const missingEmitters=[...lastRequiredEmitterIds].filter(id=>!lastRenderedPlaneIds.has(id));
+   if(missingEmitters.length)throw Error("光源描画面を確定できません: "+missingEmitters.join(", "));
    const missingModels=visible.filter(c=>c.kind==="model"&&!lastRenderedPlaneIds.has(c.id));
    if(missingModels.length)throw Error("GLB描画面を確定できません: "+missingModels.map(c=>c.id).join(", "));
    for(const c of visible){
@@ -7105,7 +7117,7 @@ function setupRenderExport(){
      const celestials=!!(celestialExportCanvas&&!ymDocument&&TokieLightRender.paintCelestials(celestialExportCanvas,objectLightRows,fogCamera,projectWidth,projectHeight,TokieCamera.itemViewPoint));
      const volume=volumeExportCanvas&&TokieVolumeFog.paint(volumeExportCanvas,fog,fogCamera,projectWidth,projectHeight);
      const required=new Set(),rendered=solidTimeline?drawModels(active,order,solidTimeline,entries,required,assetPlanes):new Set();
-     const sources=objectLightRows.filter(row=>(lightHasEmitter(row)||row.item.lightType==="spot")&&![...rendered].some(id=>String(id).startsWith("emitter:"+row.id+":source:")));
+     const sources=objectLightRows.filter(row=>(lightHasEmitter(row)||row.item.lightType==="spot")&&!hasDrawnEmitter(rendered,row));
      if(lightCanvas&&initialOrthographic&&sources.length)paintLightEmitters(lightCanvas,sources,fog);
      return {volume,celestials,order,cameras,materials,points,required,scopedCameraActive,rendered,lights:objectLightRows,fog:TokieLightRender.legacyFogAppearance(fog),emitters:!!(lightCanvas&&initialOrthographic&&sources.length)};
     }finally{[position,compressionFrame,objectLightRows,fogRows]=saved;}

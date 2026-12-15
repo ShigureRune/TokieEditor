@@ -159,18 +159,33 @@ function timelinePose(p,width,height,rig={projection:"orthographic",x:0,y:0,z:20
 // Conservative batching: a DOM layer between models, a different camera or
 // lighting, or compositing opacity must never be swallowed by a shared pass.
 function hasGI(row){return !!row.giModel&&row.lights?.some(l=>["directional","point","spot"].includes(l.type)&&l.giStrength>0&&l.giId!=null);}
+// A native-light key is only supplied for rows whose actual light group can
+// safely be shared. Legacy callers without it retain conservative isolation.
+function sharedPassKey(row){
+ if(row.opacity!==1||row.shadowId!=null||hasGI(row)||row.postEffects||row.glint||row.motionTrail||row.dofBlur>0||row.pbr&&!row.sharedLightKey)return null;
+ return JSON.stringify([row.camera,row.lights||[],!!row.hasTimelineLights,!!row.disableStudio,row.distanceFog??null,!!row.pbr,row.sharedLightKey??null]);
+}
 function sharedModelPasses(rows){
  const result=[];
  for(const row of [...rows].sort((a,b)=>a.order-b.order)){
-  const eligible=row.opaque===true&&row.opacity===1&&!row.pbr&&row.shadowId==null&&!hasGI(row);
-  const signature=eligible?JSON.stringify([row.camera,row.lights||[],!!row.hasTimelineLights,!!row.disableStudio]):null;
+  const key=sharedPassKey(row),signature=row.opaque===true?key:null;
   const last=result.at(-1),previous=last?.rows.at(-1);
-  const refractiveBackground=row.shadowId==null&&!!row.transmissive&&row.opacity===1&&!row.pbr&&!!last?.rows.length&&previous.order+1===row.order&&last.rows.every(bg=>!hasGI(bg)&&bg.shadowId==null&&bg.opaque===true&&bg.opacity===1&&!bg.pbr&&JSON.stringify(bg.camera)===JSON.stringify(row.camera)&&!!bg.disableStudio===!!row.disableStudio);
-  if(signature!==null&&last?.signature===signature&&previous.order+1===row.order)last.rows.push(row);
-  else if(refractiveBackground){last.rows.push(row);last.signature=null;}
+  const adjacent=!!previous&&previous.order+1===row.order;
+  const matching=adjacent&&key!==null&&last.signature===key;
+  const refractiveBackground=!row.pbr&&!!row.transmissive&&matching&&last.rows.every(bg=>bg.opaque===true&&!bg.pbr);
+  // One transparent plane can test against opaque depth without writing it.
+  // Do not add a second translucent surface or a later opaque layer to this
+  // pass: arbitrary transparent intersections need a different compositor.
+  const softBackground=!!row.depthBlend&&matching&&last.rows.every(bg=>bg.opaque===true);
+  if(signature!==null&&matching)last.rows.push(row);
+  else if(refractiveBackground||softBackground){last.rows.push(row);last.signature=null;}
   else result.push({signature,rows:[row]});
  }
  return result.map(p=>p.rows);
+}
+function singleDepthBlendPlane(model,T){
+ const m=model?.material;
+ return !!(model?.isMesh&&!Array.isArray(m)&&m?.transparent&&m.opacity===1&&!(m.transmission>0)&&m.depthTest===true&&m.depthWrite===false&&m.blending===T.NormalBlending);
 }
 function hasTransmission(model){let found=false;model.traverse(o=>{if(o.isMesh)for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m?.transmission>0)found=true;});return found;}
 function shareableModel(model,T){
@@ -1187,7 +1202,13 @@ function timelineRenderer({host,onChange,onError}){
     }
     const shatterOpacity=updateMeshShatter(n,row);n.canvas.style.opacity=String(row.opacity*shatterOpacity);
     if(row.shatter&&n.shatterCache&&!n.shatterCache.effect&&!n.shatterCache.warned){n.shatterCache.warned=true;onError(n.id,Error(row.shatter.glyphMode===1?"この字幕は文字境界を安全に分離できません。V6・単一行の対応文字を使用してください。元の字幕を表示します。":"このメッシュは立体破砕の試験版では未対応です。元の形状を表示します。"));}
-    ready.push({id:row.id,lightId:row.lightId,kind:row.kind,giModel:(!row.kind||row.kind==="model")&&!row.shatter&&!row.motionTrail&&!row.glint&&n.opaque&&!n.transmissive,order:row.order,opacity:row.opacity*shatterOpacity,opaque:n.opaque&&!row.pbr&&!row.glint&&!row.shatter&&!row.motionTrail&&!row.postEffects&&!row.isolate,transmissive:n.transmissive&&!row.glint&&!row.shatter&&!row.motionTrail&&!row.postEffects&&!row.isolate,postEffects:row.postEffects,glint:row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,volumeBeam:!!row.emitter?.beam?.volume,distanceFog:row.distanceFog,shadowId:shadowIds[0],shadowIds,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
+    const independent=!!(row.isolate||row.glint&&row.glint!=="none"||row.shatter||row.motionTrail||row.postEffects||row.dofBlur>0);
+    const flatPBR=!!row.pbr&&!!n.imagePlane&&!captionLighting&&(row.pbr.opacity??100)===100&&!row.pbr.transmission;
+    const shareLights=!n.loaded.emitter&&(!row.pbr||flatPBR)&&!shadowIds.length;
+    const sharedLightKey=shareLights?JSON.stringify(row.pbr?["plane-pbr",row.pbr.receiveLight?row.exposure||[]:[]]:["legacy",lights]):null;
+    const opaque=!independent&&(!row.pbr||flatPBR)&&(n.imagePlane?shareableModel(n.loaded.model,n.loaded.T):n.opaque);
+    const depthBlend=!independent&&!!n.imagePlane&&(!row.pbr||flatPBR)&&singleDepthBlendPlane(n.loaded.model,n.loaded.T);
+    ready.push({id:row.id,lightId:row.lightId,kind:row.kind,sharedLightKey,depthBlend,giModel:(!row.kind||row.kind==="model")&&!row.shatter&&!row.motionTrail&&!row.glint&&n.opaque&&!n.transmissive,order:row.order,opacity:row.opacity*shatterOpacity,opaque,transmissive:n.transmissive&&!independent,postEffects:row.postEffects,glint:row.glint==="none"?"":row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,volumeBeam:!!row.emitter?.beam?.volume,distanceFog:row.distanceFog,shadowId:shadowIds[0],shadowIds,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
    }catch(e){n.error=true;n.canvas.width=n.canvas.height=1;onError(n.id,e);}
   }
   if(!renderer){pickRows=[];pickPasses=[];return rendered;}
@@ -1195,7 +1216,7 @@ function timelineRenderer({host,onChange,onError}){
   renderer.canvas.hidden=true;
   if(!renderer.available())return rendered;
   const passes=sharedModelPasses(ready.filter(row=>!row.emitter));
-  const opaquePass=passes.length===1&&passes[0].every(row=>row.opaque&&row.opacity===1)?passes[0]:null;
+  const opaquePass=passes.length===1&&passes[0].every(row=>row.opaque&&row.opacity===1&&!row.pbr)?passes[0]:null;
   const transmissionPasses=passes.filter(pass=>pass.some(row=>row.transmissive)),transmissionPass=transmissionPasses.length===1?transmissionPasses[0]:null;
   const emitterPasses=new Map();
   for(const row of ready.filter(row=>row.emitter)){
@@ -1320,7 +1341,7 @@ function timelineRenderer({host,onChange,onError}){
   while(loading.size)await Promise.all(loading);
  }
  function captionBevelReport(id){const n=nodes.get(id);if(!n||n.inactive||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource,outlineIoU:data.outlineIoU,outlineAttempts:data.outlineAttempts?.length||0}))||null;}
- return {draw,clear,settle,captionBevelReport,pickWorldAt};
+ return {draw,clear,settle,hasPending:()=>loading.size>0,captionBevelReport,pickWorldAt};
 }
-const api={volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentPhysicsCache,fragmentPhysicsSample,glyphInkBounds,assignGlyphRegions,glyphRegionIndices,buildGlyphShatter,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,singleDepthBlendPlane,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentPhysicsCache,fragmentPhysicsSample,glyphInkBounds,assignGlyphRegions,glyphRegionIndices,buildGlyphShatter,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);
