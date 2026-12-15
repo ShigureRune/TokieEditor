@@ -24,3 +24,21 @@ test("catalogue fetch and status",async()=>{
  S.clear();await S.download(async(url)=>{assert.equal(url,S.URL);return {ok:true,blob:async()=>new Blob([bin([[0,0,1,0]])])};});assert.equal(S.status().info.count,1);S.clear();assert.equal(S.status().ready,false);
  await assert.rejects(S.download(async()=>({ok:false,status:404})),/404/);assert.equal(S.status().loading,false);
 });
+
+test("perceptual brightness improves faint stars at default EV and keeps magnitude ordering",()=>{
+ const a=m=>S.starAppearance(m,0,.8,1,1.4,720);
+ assert.ok(a(6).alpha>.25);assert.ok(a(10).alpha>.05);
+ assert.ok(a(0).alpha>a(3).alpha&&a(3).alpha>a(6).alpha&&a(6).alpha>a(10).alpha);
+ assert.ok(a(10).r>.85&&a(0).r>a(10).r);
+ assert.ok(S.starAppearance(6,4,.8,1,1.4,720).alpha>a(6).alpha);
+ assert.equal(S.starAppearance(6,0,0,1,1.4,720).alpha,0);
+ assert.equal(S.starAppearance(6,0,.8,0,1.4,720).alpha,0);
+ assert.ok(S.starAppearance(6,0,.8,1,2.8,720).r>a(6).r);
+ assert.ok(S.starAppearance(6,0,.8,1,1.4,360).r===a(6).r);
+ for(const m of [-5,0,6,30])for(const e of [-12,0,20]){const p=S.starAppearance(m,e,1,1,8,1080);assert.ok(p.alpha>=0&&p.alpha<=1&&Number.isFinite(p.r));}
+});
+test("time mode forwards existing star appearance controls",()=>{
+ const h=fs.readFileSync("index.html","utf8");
+ assert.ok(h.includes('["恒星カタログ",["starMapMode","starMapExposure","starSize","starOpacity"]]'));
+ assert.ok(h.includes('starSize:cp.starSize??1.4,starOpacity:cp.starOpacity??80'));
+});
