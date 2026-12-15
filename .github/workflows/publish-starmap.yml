@@ -1,0 +1,39 @@
+name: Publish NASA HDR star map
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-starmap.yml'
+permissions:
+  contents: write
+concurrency:
+  group: publish-starmap
+  cancel-in-progress: false
+jobs:
+  mirror:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Download original and validate EXR
+        run: |
+          curl --fail --location --retry 3 --connect-timeout 20 --max-time 300 --proto '=https' --output "$RUNNER_TEMP/starmap_2020_4k.exr" 'https://svs.gsfc.nasa.gov/vis/a000000/a004800/a004851/starmap_2020_4k.exr'
+          node -e 'const fs=require("node:fs"),s=require("./engine/tokie-starmap.js"),b=fs.readFileSync(process.argv[1]); if(b.length<1000000||b.length>50000000||s.inspect(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength)).width!==4096) throw Error("Invalid 4K EXR")' "$RUNNER_TEMP/starmap_2020_4k.exr"
+      - name: Publish unchanged EXR on dedicated asset branch
+        run: |
+          if git ls-remote --exit-code --heads origin refs/heads/starmap-assets; then
+            git fetch origin refs/heads/starmap-assets:refs/remotes/origin/starmap-assets
+            git switch -c starmap-assets --track origin/starmap-assets
+          else
+            git switch --orphan starmap-assets
+          fi
+          cp "$RUNNER_TEMP/starmap_2020_4k.exr" starmap_2020_4k.exr
+          printf '%s\n' '# NASA SVS Deep Star Maps 2020' 'Credit: NASA Scientific Visualization Studio / Ernie Wright.' 'Source: https://svs.gsfc.nasa.gov/4851/' 'Unmodified 4K celestial linear half-float EXR. See https://svs.gsfc.nasa.gov/help/ for usage terms. No NASA endorsement implied.' > README.md
+          git add starmap_2020_4k.exr README.md
+          if git diff --cached --quiet; then exit 0; fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Mirror original NASA SVS 4K HDR star map'
+          git push origin HEAD:refs/heads/starmap-assets
