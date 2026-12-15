@@ -26,9 +26,10 @@ const fields=Object.freeze({
  mirrorBall:Object.freeze({...pos,...rot,...range,...emitter,emitterSize:num("球体の直径",96,1,1000),dotCount:num("光点数",64,1,512),dotSize:num("光点サイズ",12,1,200),spinSpeed:num("回転速度（度/秒）",30,-1000000000000,1000000000000),colorMode:choice("色モード","single",["single","multi","rainbow"]),colorSpeed:num("色変化速度",1,0,20,.1)})
 });
 const shadowFields=Object.freeze({shadows:Object.freeze({label:"落ち影を有効化",value:false,kind:"boolean"}),shadowStrength:num("影の濃さ %",65,0,100),shadowSoftness:num("影のぼかし px",16,0,100),shadowDistance:num("影の距離 px",30,0,200)});
+const skyWindFields=Object.freeze({skyWindEnabled:Object.freeze({label:"環境風を有効化",value:false,kind:"boolean"}),skyWindX:num("風 X（1080p px/s）",0,-2000,2000,5),skyWindY:num("風 Y（下＋）",0,-2000,2000,5),skyWindZ:num("風 Z（奥行き）",0,-2000,2000,5)});
 function schema(type){
  if(!Object.hasOwn(types,type))throw Error("光源タイプが不正です。");
- return {...common,...(type==="fog"?{intensity:num("霧の濃度",100,0,1000000000000),color:Object.freeze({label:"霧の色",value:"#aab5c5",kind:"color"})}:{}),...fields[type],...(["point","spot","directional","area"].includes(type)?shadowFields:{})};
+ return {...common,...(type==="fog"?{intensity:num("霧の濃度",100,0,1000000000000),color:Object.freeze({label:"霧の色",value:"#aab5c5",kind:"color"})}:{}),...fields[type],...(["ambient","directional","fog"].includes(type)?skyWindFields:{}),...(["point","spot","directional","area"].includes(type)?shadowFields:{})};
 }
 function defaults(type){return Object.fromEntries(Object.entries(schema(type)).map(([k,v])=>[k,v.value]));}
 function normalize(type,props={}){
@@ -73,6 +74,18 @@ function skyType(item){
  if(item?.lightType==="directional"&&["sun","moon"].includes(p.directionalMode))return p.directionalMode;
  if(item?.lightType==="ambient"&&["stars","atmosphere","time","system"].includes(p.ambientMode))return p.ambientMode;
  return null;
+}
+// Only actual Sky items with enabled wind participate, not ordinary lights or synthetic skies.
+function windForLayer(rows,targetLayer){
+ let nearest=null;
+ for(const row of rows){
+  const p=row.item?.props;
+  if(!Number.isInteger(row.layer)||!Number.isInteger(targetLayer)||row.layer<=targetLayer||row.hidden||row.visible===false||!skyType(row.item)||p.enabled===false||p.skyWindEnabled!==true)continue;
+  if(!nearest||row.layer<nearest.layer||row.layer===nearest.layer&&row.id>nearest.id)nearest=row;
+ }
+ if(!nearest)return null;
+ const p=nearest.item.props;
+ return {x:p.skyWindX??0,y:p.skyWindY??0,z:p.skyWindZ??0};
 }
 function editorTypes(item){return skyType(item)?skyLightTypes:Object.fromEntries(Object.entries(types).filter(([k])=>k!=="fog"));}
 function editorLabel(item){return skyTypes[skyType(item)]||types[item.lightType];}
@@ -212,6 +225,6 @@ function remapTargets(item,idMap,keepExternal=false){
  next.props.targetIds=normalize(next.lightType,{targetIds:ids.join(",")}).targetIds;
  return next;
 }
-return Object.freeze({types,skyTypes,skyType,editorTypes,editorLabel,createSky,reset,withClockAtmosphere,withClockSun,withClockNight,skyClock,coarseSkyLocation,localSkyTime,clockAtSun,formatSkyTime,applySkyClock,switchEditorType,schema,defaults,normalize,create,createNew,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
+return Object.freeze({types,skyTypes,skyType,windForLayer,editorTypes,editorLabel,createSky,reset,withClockAtmosphere,withClockSun,withClockNight,skyClock,coarseSkyLocation,localSkyTime,clockAtSun,formatSkyTime,applySkyClock,switchEditorType,schema,defaults,normalize,create,createNew,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLights;

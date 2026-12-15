@@ -1178,7 +1178,7 @@ function lightControls(item){
  selector.value=item.lightType;const host=by("lightFields");if(host.contains(motionGroup))ipForm.append(motionGroup);host.replaceChildren();
  const fieldGroups=[
   ["基本",["enabled","color","intensity"]],["照射対象",["targetMode","targetIds"]],
-  ["位置",["x","y","z"]],["向き",["rotationX","rotationY","rotationZ"]],
+  ["位置",["x","y","z"]],["向き",["rotationX","rotationY","rotationZ"]],["環境風（下位レイヤー）",["skyWindEnabled","skyWindX","skyWindY","skyWindZ"]],
   ["太陽・月（外観）",["directionalMode","celestialVisible","celestialSize","celestialOpacity","celestialHalo","moonPhase","moonPhaseRotation"]],
    ["Skyモード",["ambientMode"]],["時刻制御",["skyTimeStart","skyTimeRate"]],["天空照明",["skyAutoLighting","skyDirectStrength","skyMoonStrength","skyAmbientStrength","skyAutoShadows"]],["暦・観測地点",["skyOrbitMode","skyDate","skyLatitude","skyLongitude","skyUtcOffset","skyAxialTilt","skyPlanetsVisible"]],["実物大3D天体",["systemView","systemPhase","systemDay","systemSunLight","systemOpacity","systemEclipses"]],["大気（外観）",["skyVisible","skyZenith","skyHorizon","skyGround","skyOpacity","skyHaze","skySunGlow","skyTwilight","skyDawnColor","skyDuskColor","skyAntisolarColor"]],["惑星テクスチャ",["skyPlanetTextures","skyVenusRadar"]],["恒星カタログ",["starMapMode","starMapExposure","starSize","starOpacity"]],["星空（外観）",["starVisible","starDensity","starTwinkle","starRotation","starColorMode","horizonFade"]],
   ["照射範囲",["range","autoRange","falloff","angle","softness","width","height"]],
@@ -1245,7 +1245,7 @@ function lightControls(item){
  }
  for(const [title,{fieldset,grid}] of groups)if(grid.childElementCount){
   // Keep hidden inputs in the draft to preserve old saved visual parameters.
-  if(title==="実物大3D天体"&&sky!=="system"||sky==="system"&&!["基本","Skyモード","実物大3D天体","惑星テクスチャ"].includes(title)||["時刻制御","暦・観測地点","天空照明"].includes(title)&&sky!=="time"||sky==="time"&&!["基本","照射対象","Skyモード","時刻制御","暦・観測地点","天空照明","恒星カタログ","惑星テクスチャ"].includes(title)||title==="惑星テクスチャ"&&!["time","system"].includes(sky)||title==="恒星カタログ"&&!["stars","time"].includes(sky)||!legacyModeKeys&&((!sky&&["太陽・月（外観）","Skyモード"].includes(title))||(title==="星空（外観）"&&sky!=="stars")||(title==="大気（外観）"&&sky!=="atmosphere")))fieldset.hidden=true;
+  if(title==="環境風（下位レイヤー）"?!sky:title==="実物大3D天体"&&sky!=="system"||sky==="system"&&!["基本","Skyモード","実物大3D天体","惑星テクスチャ"].includes(title)||["時刻制御","暦・観測地点","天空照明"].includes(title)&&sky!=="time"||sky==="time"&&!["基本","照射対象","Skyモード","時刻制御","暦・観測地点","天空照明","恒星カタログ","惑星テクスチャ"].includes(title)||title==="惑星テクスチャ"&&!["time","system"].includes(sky)||title==="恒星カタログ"&&!["stars","time"].includes(sky)||!legacyModeKeys&&((!sky&&["太陽・月（外観）","Skyモード"].includes(title))||(title==="星空（外観）"&&sky!=="stars")||(title==="大気（外観）"&&sky!=="atmosphere")))fieldset.hidden=true;
   if(["time","system"].includes(sky)&&title==="基本")for(const key of ["color","intensity"]){const input=grid.querySelector('[data-light-prop="'+key+'"]');if(input)input.parentElement.hidden=true;}
   host.append(fieldset);
  }
@@ -2391,9 +2391,9 @@ function drawAttachedBurn(el,c){
   const base=EnvironmentParticles.normalize(e.particle);
   if(e.key==="@burn"&&t>=base.lifetime)continue;
   const config={...e.clip,defaults:EnvironmentParticles.clipParts(e.type)};
-  const p={...base};
+  const p={...EnvironmentParticles.withSkyWind(base,skyWindAt(c.layer))};
   // Convert 1080p effect sizes to the preview-local drawing scale.
-  for(const key of ["size","spread","speed","wind","gravity","depth","turbulence","roam","flameHeight"])if(typeof p[key]==="number")p[key]*=px/unit;
+  for(const key of ["size","spread","speed","wind","gravity","depth","turbulence","roam","flameHeight","skyWindX","skyWindY","skyWindZ"])if(typeof p[key]==="number")p[key]*=px/unit;
   if("sourceX" in p){p.sourceX=(r.x+r.w*(base.sourceX/100))/pw*100;p.sourceY=(r.y+r.h*(base.sourceY/100))/ph*100;}
   if("sourceWidth" in p){p.sourceWidth=r.w/unit;p.sourceHeight=r.h/unit;}
   if(e.type==="dissolveBurn"){p.sourceX=(r.x+r.w/2)/pw*100;p.sourceY=(r.y+r.h/2)/ph*100;p.depth=0;if(config.inverse&&config.mode!=="none"){p.sourceWidth=pw/unit;p.sourceHeight=ph/unit;p.sourceX=50;p.sourceY=50;}}
@@ -4786,7 +4786,18 @@ function sampleSpecialAnimation(c,domain,base,at=position){
  return result;
 }
 function materialRenderSettings(c){return c.material?sampleSpecialAnimation(c,"material",!offlinePreview&&materialSpacingPreview?.clip===c?{...c.material,sectionSpacing:materialSpacingPreview.value}:c.material):null;}
-function particleRenderSettings(c){return sampleSpecialAnimation(c,"particle",particleSettings(c));}
+function skyWindAt(targetLayer,at=position){
+ const rows=[];
+ for(const c of clips){
+  if(c.kind!=="light"||c.layer<=targetLayer||at<c.start||at>=c.start+c.length||readLayerSettings(c.layer).hidden||props(c).visible===false)continue;
+  const raw=!offlinePreview&&lightPreview?.clip===c?lightPreview.value:c.light;
+  if(!TokieLights.skyType(raw))continue;
+  const sampled=TokieLights.sample(raw,Math.max(0,at-c.start)+(c.offset||0));
+  rows.push({id:c.id,layer:c.layer,item:{...sampled,props:sampleSpecialAnimation(c,"light",sampled.props,at)}});
+ }
+ return TokieLights.windForLayer(rows,targetLayer);
+}
+function particleRenderSettings(c){return EnvironmentParticles.withSkyWind(sampleSpecialAnimation(c,"particle",particleSettings(c)),skyWindAt(c.layer));}
 
 
 const motionFamilies=[["linear","直線移動"],["Sine","緩急1 / Sine"],["Quad","緩急2 / Quad"],["Cubic","緩急3 / Cubic"],["Quart","緩急4 / Quart"],["Quint","緩急5 / Quint"],["Expo","緩急6 / Expo"],["Circ","円弧 / Circ"],["Elastic","バネ / Elastic"],["Back","戻る / Back"],["Bounce","バウンド / Bounce"],["step","瞬間移動（近似）"],["hold","アニメーションなし（先頭値）"],["easeInOut","旧版の滑らかな加減速"],["bezier","ベジェ曲線（カスタム）"],["velocityBezier","速度ベジェ（積分）"],["segments","任意中間点・複数ベジェ"],["repeat","反復移動"],["wave","波形生成"],["random","ランダム移動"],["formula","数式生成（値・速度）"]];
