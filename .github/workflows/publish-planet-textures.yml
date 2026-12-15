@@ -23,7 +23,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install Pillow
-      - name: Fetch eight approved maps and generate texture variants
+      - name: Fetch eight planetary maps and lunar map and generate texture variants
         run: python scripts/acquire_planet_textures.py --output "$RUNNER_TEMP/planet-textures"
       - name: Save conversion report
         if: always()

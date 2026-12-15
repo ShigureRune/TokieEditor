@@ -355,7 +355,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-compression.js?rev=0.58.9"></script>
 <script src="engine/tokie-look-at.js?rev=0.58.9"></script>
 <script src="engine/tokie-lights.js?rev=solar-system-planets"></script>
-<script src="engine/tokie-celestial3d.js?rev=planet-observation-textures"></script>
+<script src="engine/tokie-celestial3d.js?rev=planet-lunar-observation-textures"></script>
 <script src="engine/tokie-starmap.js?rev=0.58.9"></script>
 <script src="engine/tokie-light-render.js?rev=0.58.9-shared-sky-rotation"></script>
 <script src="engine/tokie-volume-fog.js?rev=0.58.9"></script>
@@ -1064,9 +1064,9 @@ function lightControls(item){
  if(sky==="time"||sky==="system"){
   const grid=groups.get("惑星テクスチャ").grid;
   const note=document.createElement("p");note.className="ipHint ipWide";note.setAttribute("role","status");
-  const download=document.createElement("button");download.type="button";download.className="ipWide";download.textContent="全球観測画像8惑星を取得";
+  const download=document.createElement("button");download.type="button";download.className="ipWide";download.textContent="全球観測画像（8惑星＋月）を取得";
   const source=document.createElement("a");source.href="https://github.com/ShigureRune/TokieEditor/tree/planet-assets";source.target="_blank";source.rel="noopener noreferrer";source.className="ipWide";source.textContent="観測画像の出典・利用条件";
-  const status=()=>{const s=TokieCelestial3D.planetTextureStatus();note.textContent=s.count+"/8 読込済み。画像はこのタブで共用。金星のレーダー画像は雲下の地表で、通常は非表示。"+(s.errors.length?" 取得失敗: "+s.errors.join(" / "):"");};
+  const status=()=>{const s=TokieCelestial3D.planetTextureStatus();note.textContent=s.count+"/9 読込済み。画像はこのタブで共用。金星のレーダー画像は雲下の地表で、通常は非表示。"+(s.errors.length?" 取得失敗: "+s.errors.join(" / "):"");};
   download.onclick=async()=>{if(nativeBusy||webExportCapturing||TokieCelestial3D.planetTextureStatus().loading)return;download.disabled=true;note.textContent="全球観測画像を読み込み中…";try{await TokieCelestial3D.downloadPlanetTextures();status();show();}catch(e){note.textContent=e.message||String(e);}finally{download.disabled=false;}};
   status();grid.append(note,download,source);
  }
@@ -6832,7 +6832,7 @@ function setupRenderExport(){
  }
  function requirePlanetTextures(start,end){
   const requested=clips.some(c=>c.kind==="light"&&c.start<end&&c.start+c.length>start&&!readLayerSettings(c.layer).hidden&&c.light?.props?.enabled!==false&&["time","system"].includes(TokieLights.skyType(c.light))&&(c.light?.props?.skyPlanetTextures===true||(c.light?.keys||[]).some(k=>k.field==="skyPlanetTextures"&&k.value===true)));
-  if(requested&&!TokieCelestial3D.planetTextureStatus().ready)throw Error("惑星観測画像が未読込です。天空の設定から8惑星の画像を取得してください。");
+  if(requested&&!TokieCelestial3D.planetTextureStatus().ready)throw Error("惑星観測画像が未読込です。天空の設定から8惑星＋月の画像を取得してください。");
  }
  function requireHDRStarMap(start,end){
   if(TokieStarMap.status().ready)return;

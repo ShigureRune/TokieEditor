@@ -75,5 +75,16 @@
     "note": "2020 cloud snapshot; unobserved pixels masked",
     "opal": true,
     "alternates": []
+  },
+  {
+    "id": "moon",
+    "url": "https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_poles_4k.tif",
+    "page": "https://svs.gsfc.nasa.gov/4720/",
+    "credit": "NASA Scientific Visualization Studio / Ernie Wright / LRO LROC and LOLA teams",
+    "note": "2019 CGI Moon Kit color map, LROC WAC mosaic with polar albedo completion; centered on longitude 0; visual rather than scientific map",
+    "opal": false,
+    "alternates": [
+      "https://svs.gsfc.nasa.gov/vis/a000000/a004700/a004720/lroc_color_2k.jpg"
+    ]
   }
 ]

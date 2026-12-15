@@ -183,15 +183,15 @@ function hitScalar(cx,cy,cz,dx,dy,dz,r2){
 }
 // Atmospheric path radiance lies in front of the Moon. Keep the old night
 // shading and fade in a pale sunlit contribution over the daylight sky.
-function moonSkyPixel(light,daylight,occulting=false){
+function moonSkyPixel(light,daylight,occulting=false,base=[180,180,175]){
  const lit=Math.sqrt(clamp(light,0,1)),night=.008+.992*lit;
  const day=occulting?0:clamp(daylight,0,1),alpha=1-day+day*lit;
- const channels=[180,180,175],pale=[244,246,249];
- return [...channels.map((v,k)=>Math.round(((1-day)*v*night+day*lit*pale[k])/Math.max(alpha,1e-8))),alpha];
+ const channels=base,pale=[244,246,249];
+ return [...channels.map((v,k)=>Math.round(((1-day)*v*night+day*lit*pale[k]*clamp(v/[180,180,175][k],0,1))/Math.max(alpha,1e-8))),alpha];
 }
 // Observation-derived surface/cloud texture pack. Explicit user-initiated download.
 // Credits, original source URLs and limitations are carried by the asset manifest.
-const textureIds=["mercury","venus","earth","mars","jupiter","saturn","uranus","neptune"];
+const textureIds=["mercury","venus","earth","mars","jupiter","saturn","uranus","neptune","moon"];
 const textureRoot="https://raw.githubusercontent.com/ShigureRune/TokieEditor/planet-assets/";
 let planetTextures=new Map(),textureVersion=0,textureLoading=false,textureErrors=[];
 function planetTextureStatus(){return {loading:textureLoading,ready:planetTextures.size===textureIds.length,count:planetTextures.size,errors:[...textureErrors]};}
@@ -239,7 +239,8 @@ const textureRotation={
  jupiter:[268.057,64.495,284.95,870.536,.5,-1],
  saturn:[40.589,83.537,38.90,810.7939024,.5,-1],
  uranus:[257.311,-15.175,203.81,-501.1600928,.5,1],
- neptune:[299.36,43.46,249.978,541.1397757,.5,-1]
+ neptune:[299.36,43.46,249.978,541.1397757,.5,-1],
+ moon:[269.9949,66.5392,38.3213,13.17635815,.5,1]
 };
 function planetTextureAxes(id,frame,seconds){
  const model=textureRotation[id];if(!model)return null;
@@ -247,6 +248,16 @@ function planetTextureAxes(id,frame,seconds){
  const a=[-sinD(ra),cosD(ra),0],b=[-cosD(ra)*sinD(dec),-sinD(ra)*sinD(dec),cosD(dec)],pole=[cosD(ra)*cosD(dec),sinD(ra)*cosD(dec),sinD(dec)];
  const transform=v=>frame?.starMatrix?frame.starMatrix.map(axis=>dot(axis,precessPlanet(v,jd))):[v[0],-v[2],v[1]];
  return {x:transform(add(mul(a,cosD(W)),mul(b,sinD(W)))),y:transform(add(mul(a,-sinD(W)),mul(b,cosD(W)))),z:transform(pole),offset,sign};
+}
+// For legacy mean-orbit/standalone modes, keep the lunar near side facing Earth.
+function lunarTextureAxes(body,system,frame,seconds){
+ if(frame?.starMatrix)return planetTextureAxes("moon",frame,seconds);
+ const face=unit(sub(system.find(b=>b.id==="earth").center,body.center));
+ const north=frame?[1,0,0]:[0,-1,0];
+ let y=cross(north,face);
+ if(Math.hypot(...y)<1e-8)y=cross([0,0,1],face);
+ y=unit(y);
+ return {x:face,y,z:unit(cross(face,y)),offset:.5,sign:1};
 }
 function planetTextureUV(normal,axes){
  const lon=Math.atan2(dot(normal,axes.y),dot(normal,axes.x)),lat=Math.asin(clamp(dot(normal,axes.z),-1,1));
@@ -330,7 +341,7 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h,atmosphereOpacity=0){
    if(left>right||top>bottom)continue;
    dirty.push([left,top,right,bottom]);
    const texture=p.skyPlanetTextures&&(body.id!=="venus"||p.skyVenusRadar)?planetTextures.get(body.id):null;
-   const texAxes=texture?planetTextureAxes(body.id,frame,seconds):null,texColor=[0,0,0];
+   const texAxes=texture?(body.id==="moon"?lunarTextureAxes(body,system,frame,seconds):planetTextureAxes(body.id,frame,seconds)):null,texColor=[0,0,0];
    const [bx,by,bz]=delta,r2=R*R,sun=body.id==="sun",earth=body.id==="earth",alpha=Math.round(255*opacity*planetFade),[sx,sy,sz]=system[0].center;
    const blocker=p.systemEclipses&&!sun?system.find(o=>o!==body&&o.id!=="sun"):null,bias=Math.max(.01,R*1e-9);
    for(let y=top;y<=bottom;y++){
@@ -367,15 +378,16 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h,atmosphereOpacity=0){
        const cx=blocker.center[0]-(hx+nx*bias),cy=blocker.center[1]-(hy+ny*bias),cz=blocker.center[2]-(hz+nz*bias);
        if(hitScalar(cx,cy,cz,ux,uy,uz,blocker.radius**2)<dist)light=0;
       }
+      const uv=texAxes?planetTextureUV([nx,ny,nz],texAxes):null,coverage=uv?samplePlanetTexture(texture,uv[0],uv[1],texColor):0;
       if(!earth&&!style&&daylight>0){
-       const pixel=moonSkyPixel(light,daylight,occulting);
+       const moonBase=[180,180,175].map((v,c)=>v*(1-coverage)+texColor[c]*coverage);
+       const pixel=moonSkyPixel(light,daylight,occulting,moonBase);
        data[j]=pixel[0];data[j+1]=pixel[1];data[j+2]=pixel[2];data[j+3]=Math.round(alpha*pixel[3]);
        continue;
       }
       const gain=.008+.992*Math.sqrt(clamp(style?Math.max(0,nx*ux+ny*uy+nz*uz):light,0,1));
       const base=style?style.color:earth?[66,140,211]:[180,180,175];
       const band=body.id==="jupiter"?.87+.13*Math.cos(ny*24):body.id==="saturn"?.93+.07*Math.cos(ny*18):1;
-      const uv=texAxes?planetTextureUV([nx,ny,nz],texAxes):null,coverage=uv?samplePlanetTexture(texture,uv[0],uv[1],texColor):0;
       for(let c=0;c<3;c++)data[j+c]=Math.round(gain*(base[c]*band*(1-coverage)+texColor[c]*coverage));
      }
      data[j+3]=alpha;
@@ -392,6 +404,6 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h,atmosphereOpacity=0){
 function incomingRotation(system){
  return rotationForDirection(unit(system[0].center));
 }
-return Object.freeze({AU,MOON_DISTANCE,DAY,YEAR,MONTH,SIDEREAL_DAY,LUNAR_ORBIT,radii,bodies,clockFrame,calendarBodies,calendarFrame,heliocentric,planetBodies,planetVisual,planetTextureStatus,downloadPlanetTextures,planetTextureAxes,planetTextureUV,samplePlanetTexture,rotationForDirection,illuminatedFraction,hit,surfaceLight,pose,rayFor,paint,moonSkyPixel,incomingRotation});
+return Object.freeze({AU,MOON_DISTANCE,DAY,YEAR,MONTH,SIDEREAL_DAY,LUNAR_ORBIT,radii,bodies,clockFrame,calendarBodies,calendarFrame,heliocentric,planetBodies,planetVisual,planetTextureStatus,downloadPlanetTextures,planetTextureAxes,lunarTextureAxes,planetTextureUV,samplePlanetTexture,rotationForDirection,illuminatedFraction,hit,surfaceLight,pose,rayFor,paint,moonSkyPixel,incomingRotation});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieCelestial3D;

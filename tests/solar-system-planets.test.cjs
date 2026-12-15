@@ -59,7 +59,8 @@ test("planet texture coordinates use body axes and wrap longitude",()=>{
  assert.ok(Math.abs(A.planetTextureUV(axes.x,axes)[1]-.5)<1e-8);
  const rotated=A.planetTextureAxes("mars",null,A.DAY/2);
  assert.notDeepEqual(axes.x,rotated.x);
- assert.equal(A.planetTextureAxes("moon",null,0),null);
+ assert.ok(A.planetTextureAxes("moon",null,0));
+ assert.equal(A.planetTextureAxes("pluto",null,0),null);
 });
 test("texture interpolation wraps across seam and keeps unobserved regions transparent",()=>{
  const out=[0,0,0],map={width:2,height:1,data:new Uint8ClampedArray([100,20,0,255,0,60,100,255])};
@@ -79,15 +80,25 @@ test("observational texture settings opt in and connect to both preview and brow
  assert.ok(html.includes("TokieCelestial3D.downloadPlanetTextures()"));
  assert.ok(html.includes("requirePlanetTextures(start,end)"));
  const sources=JSON.parse(fs.readFileSync("data/planet-texture-sources.json","utf8"));
- assert.deepEqual(sources.map(s=>s.id),ids);
+ assert.deepEqual(sources.map(s=>s.id),[...ids,"moon"]);
  for(const source of sources)assert.ok(source.url.startsWith("https://")&&source.credit&&source.note);
 });
 test("texture download keeps successes and retries failed planets",async()=>{
  const urls=[],map={width:2,height:1,data:new Uint8ClampedArray(8)};
  const fetcher=async url=>{urls.push(url);return {ok:!url.includes("neptune"),status:404,blob:async()=>({})}};
  const first=await A.downloadPlanetTextures(fetcher,async()=>map);
- assert.equal(first.count,7);assert.equal(first.ready,false);assert.equal(first.errors.length,1);
+ assert.equal(first.count,8);assert.equal(first.ready,false);assert.equal(first.errors.length,1);
  const retry=await A.downloadPlanetTextures(async url=>{urls.push(url);return {ok:true,blob:async()=>({})}},async()=>map);
- assert.equal(retry.count,8);assert.equal(retry.ready,true);assert.equal(urls.length,9);
- assert.ok(urls[8].includes("neptune"));
+ assert.equal(retry.count,9);assert.equal(retry.ready,true);assert.equal(urls.length,10);
+ assert.ok(urls[9].includes("neptune"));
+});
+
+test("lunar surface map follows the Earth-facing hemisphere in legacy modes",()=>{
+ const system=A.bodies(0,50),moon=system[2];
+ const axes=A.lunarTextureAxes(moon,system,null,0);
+ const face=moon.center.map(v=>-v/Math.hypot(...moon.center));
+ const uv=A.planetTextureUV(face,axes);
+ assert.ok(Math.abs(uv[0]-.5)<1e-8&&Math.abs(uv[1]-.5)<1e-8);
+ const plain=A.moonSkyPixel(.5,.7),dark=A.moonSkyPixel(.5,.7,false,[90,90,87.5]);
+ assert.equal(plain[3],dark[3]);assert.ok(dark[0]<plain[0]);
 });
