@@ -2,6 +2,12 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
+**v0.58.9 — HDR real star map**
+
+星空・時刻アイテムに実データHDR星図モードを追加。NASA SVS Deep Star Maps 2020（Ernie Wright、ICRF/J2000）向け、2K/4K/8Kの2:1 RGB HALF scanline OpenEXR（ZIP/ZIPS/NONE）を読み込み。公式4Kの取得ボタンと端末からのEXR選択に対応。リニア浮動小数点のまま立体角で重み付け縮小・ミップ化し、露出を調整して最後にsRGB表示。暦の恒星行列・簡易歳差・カメラ回転・昼夜フェードに連動。旧プロジェクトと既定の生成星空を保持。プレビュー・ブラウザ書き出し共通経路。星図はタブ内共用でプロジェクトに埋め込まない（再起動後は再読込）。未読込時はプレビューのみ生成星空へフォールバック、ブラウザ書き出しは警告。外部EXRはリポジトリ未同梱、公式取得はCORS・ネット接続に依存。スマホ2K推奨、描画上限480px/800pxのCPUラスタ近似で実機FPS未測定。
+
+データ出典: [NASA SVS, Deep Star Maps 2020](https://svs.gsfc.nasa.gov/4851/), visualization by Ernie Wright. EXR decoder: Three.js r170 EXRLoader / fflate (vendor license notices retained).
+
 **v0.58.8 — Daylight Moon compositing**
 
 時刻アイテムの3D月面と手動月の昼間合成を修正。大気が描画されている昼間は月の暗部を透過し、太陽光を受ける部分を淡い白色に合成する。薄明で夜の不透明な月に滑らかに移行し、宇宙視点・大気非表示・3Dの日食遮蔽は従来の深度処理を保持。大気不透明度も反映。月の位置・位相・影計算・天空照明・霧は変更しない。近似合成であり、月の大気減光や地球照の物理モデル・極小サイズのサブピクセル改善は未対応。
