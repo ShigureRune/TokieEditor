@@ -166,3 +166,28 @@ test("glyph mode opt-in and V6 region ownership are wired",()=>{
  const h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8"),m=fs.readFileSync(path.join(__dirname,"../engine/tokie-model-preview.js"),"utf8"),v=fs.readFileSync(path.join(__dirname,"../engine/visual-filters.js"),"utf8");
  assert.ok(h.includes("glyphMode:0"));assert.ok(v.includes("glyphMode:0"));assert.ok(m.includes("geometry?.userData?.v6?.regions"));assert.ok(m.includes("p.glyphMode===1?"));assert.ok(m.includes("fragmentEffect(T,group,fragments,groups.length"));
 });
+
+test("2D glyph layout retains spaces and centered pivots",()=>{
+ const M=require("../engine/tokie-mobile-export.js"),measure=s=>({width:[...s].length*10,actualBoundingBoxLeft:0,actualBoundingBoxRight:[...s].length*10,actualBoundingBoxAscent:5,actualBoundingBoxDescent:5});
+ const l=M.glyph2DLayout("物 理",{fontSize:10,lineHeight:120},measure);
+ assert.equal(l.width,30);assert.equal(l.height,12);assert.deepEqual(l.units.map(u=>[u.char,u.left,u.center,u.radius]),[["物",0,5,5],["理",20,25,5]]);
+ assert.equal(M.glyph2DLayout("A",{fontSize:10},measure),null);
+});
+test("2D glyph trajectory is planar, deterministic, and preserves hold",()=>{
+ const M=require("../engine/tokie-mobile-export.js"),model=require("../engine/tokie-model-preview.js"),l={width:100,height:20,units:[{char:"A",left:0,center:10,radius:5,extent:10},{char:"B",left:80,center:90,radius:5,extent:10}]},p={duration:2,hold:25,spread:0,gravity:100,spin:0,seed:1,fragmentBounce:.35,fragmentFriction:.2,fragmentRadiusScale:.85,floorBounce:0,floorDistance:30};
+ const a=M.glyph2DPlan(l,p,P,model),b=M.glyph2DPlan(l,p,P,model);
+ assert.deepEqual(M.glyph2DFrame(a,.25,P,model).map(x=>[x.x,x.y,x.active]),[[10,10,false],[90,10,false]]);
+ const f=M.glyph2DFrame(a,2,P,model);assert.deepEqual(f,M.glyph2DFrame(b,2,P,model));assert.ok(f.every(x=>Math.abs(x.y-40)<1e-8));assert.ok(a.bodies.every(x=>x.velocity[2]===0));
+ assert.ok(M.glyph2DFrame(a,1,P,model).every(x=>x.y>10));
+});
+test("2D glyph renderer allows only supported plain captions",()=>{
+ const M=require("../engine/tokie-mobile-export.js"),c={kind:"text",text:"物理",workspaceEffects:{meshShatter:{glyphMode:1}}},p={letterSpacing:0};
+ assert.equal(M.glyph2DReason(c,p),null);assert.equal(M.unsupportedReason(c,p,false,true,false),null);
+ assert.ok(M.glyph2DReason({...c,text:"A🙂"},p));assert.ok(M.glyph2DReason(c,{...p,wrap:true}));assert.ok(M.glyph2DReason({...c,workspaceAnimation:{fontSize:{}}},p));
+ assert.ok(M.unsupportedReason({...c,workspaceEffects:{meshShatter:{glyphMode:0}}},p,false,true,false));assert.ok(M.glyph2DReason({...c,workspaceEffects:{...c.workspaceEffects,subtitle:{}}},p));
+});
+test("2D physics preview and export share the texture renderer",()=>{
+ const h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8"),m=fs.readFileSync(path.join(__dirname,"../engine/tokie-mobile-export.js"),"utf8");
+ for(const s of ["glyph2DEnable","renderGlyph2DPreview","TokieMobileExport.glyph2DTexture","row.style=glyph2DStyle(c,at)"])assert.ok(h.includes(s),s);
+ assert.ok(m.includes("if(row.style?.glyphPhysics)return glyph2DTexture(ctx,row)"));
+});

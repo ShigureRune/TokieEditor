@@ -924,11 +924,11 @@ function burnClipConfig(v){
  const b=attachedBurnSettings(v);
  return EnvironmentParticles.normalizeClip("dissolveBurn",{mode:b.mode??(b.clipping?"auto":"none"),expansion:b.expansion,feather:b.feather,parts:b.parts??{},inverse:b.inverse??false});
 }
-const meshShatterPanel=document.createElement("div");meshShatterPanel.id="meshShatterControls";meshShatterPanel.className="ipGrid";meshShatterPanel.hidden=true;meshShatterPanel.innerHTML='<div class="ipHint ipWide">立体メッシュ破砕（平面切断・断面生成）</div><label class="ipField ipWide" id="glyphModeRow">分割方式<select data-mesh-shatter="glyphMode"><option value="0">平面切断（従来）</option><option value="1">一文字単位（V6・試験版）</option></select></label>'+[["count","分割目安",8,125,1],["duration","時間（秒）",.1,30,.1],["spread","飛散距離",0,4000,1],["gravity","重力",-2000,2000,1],["spin","回転速度",0,1440,1],["hold","待機割合（%）",0,90,1],["seed","シード",0,4294967295,1],["floorBounce","床反発（-1=無効）",-1,1,.01],["floorDistance","床距離（破片中心から）",0,100000,1],["fragmentBounce","破片同士の反発（-1=無効）",-1,1,.01],["fragmentFriction","破片同士の摩擦",0,1,.01],["fragmentRadiusScale","破片判定半径の倍率",.1,1,.01]].map(([k,label,min,max,step])=>'<label class="ipField">'+label+'<input type="number" data-mesh-shatter="'+k+'" min="'+min+'" max="'+max+'" step="'+step+'"></label>').join("")+'<button class="ipWide" type="button" id="meshShatterApply">破砕設定を適用</button><button class="ipWide" type="button" id="meshShatterRemove">破砕を解除</button><div class="ipHint ipWide" id="meshShatterStatus"></div>';effectGroup.append(meshShatterPanel);
+const meshShatterPanel=document.createElement("div");meshShatterPanel.id="meshShatterControls";meshShatterPanel.className="ipGrid";meshShatterPanel.hidden=true;meshShatterPanel.innerHTML='<div class="ipHint ipWide">立体メッシュ破砕（平面切断・断面生成）</div><label class="ipField ipWide" id="glyphModeRow">分割方式<select data-mesh-shatter="glyphMode"><option value="0">平面切断（従来）</option><option value="1">一文字単位（2D / V6・試験版）</option></select></label>'+[["count","分割目安",8,125,1],["duration","時間（秒）",.1,30,.1],["spread","飛散距離",0,4000,1],["gravity","重力",-2000,2000,1],["spin","回転速度",0,1440,1],["hold","待機割合（%）",0,90,1],["seed","シード",0,4294967295,1],["floorBounce","床反発（-1=無効）",-1,1,.01],["floorDistance","床距離（破片中心から）",0,100000,1],["fragmentBounce","破片同士の反発（-1=無効）",-1,1,.01],["fragmentFriction","破片同士の摩擦",0,1,.01],["fragmentRadiusScale","破片判定半径の倍率",.1,1,.01]].map(([k,label,min,max,step])=>'<label class="ipField">'+label+'<input type="number" data-mesh-shatter="'+k+'" min="'+min+'" max="'+max+'" step="'+step+'"></label>').join("")+'<button class="ipWide" type="button" id="meshShatterApply">破砕設定を適用</button><button class="ipWide" type="button" id="meshShatterRemove">破砕を解除</button><div class="ipHint ipWide" id="meshShatterStatus"></div>';effectGroup.append(meshShatterPanel);
 function chainMeshShatter(c){return c?.workspaceEffects?.visualChain?.find(stage=>stage.type==="meshShatter")||null;}
-function refreshMeshShatter(c){const stage=chainMeshShatter(c),p=stage?.value||c?.workspaceEffects?.meshShatter,eligible=stage?meshEffectTarget(c):meshShatterOwner(c);meshShatterPanel.hidden=!p||!eligible;meshShatterPanel.style.display=meshShatterPanel.hidden?"none":"";if(meshShatterPanel.hidden)return;by("glyphModeRow").hidden=c.kind!=="text"||!c.material?.text3D;by("glyphModeRow").style.display=by("glyphModeRow").hidden?"none":"";for(const el of meshShatterPanel.querySelectorAll("[data-mesh-shatter]"))el.value=meshShatterSettings(p)[el.dataset.meshShatter];}
+function refreshMeshShatter(c){const stage=chainMeshShatter(c),p=stage?.value||c?.workspaceEffects?.meshShatter,eligible=stage?meshEffectTarget(c):meshShatterOwner(c);meshShatterPanel.hidden=!p||!eligible;meshShatterPanel.style.display=meshShatterPanel.hidden?"none":"";if(meshShatterPanel.hidden)return;by("glyphModeRow").hidden=c.kind!=="text";by("glyphModeRow").querySelector('option[value="0"]').disabled=c.kind==="text"&&!c.material?.text3D;by("glyphModeRow").style.display=by("glyphModeRow").hidden?"none":"";for(const el of meshShatterPanel.querySelectorAll("[data-mesh-shatter]"))el.value=meshShatterSettings(p)[el.dataset.meshShatter];}
 by("glyphModeRow").querySelector("select").onchange=()=>{const mode=by("glyphModeRow").querySelector("select"),bounce=meshShatterPanel.querySelector('[data-mesh-shatter="fragmentBounce"]');if(mode.value==="1"&&Number(bounce.value)<0)bounce.value=".35";};
-by("meshShatterApply").onclick=()=>{const c=find();if(!meshShatterOwner(c))return;try{const p=meshShatterSettings(Object.fromEntries([...meshShatterPanel.querySelectorAll("[data-mesh-shatter]")].map(el=>[el.dataset.meshShatter,el.value.trim()===""?NaN:Number(el.value)]))),stage=chainMeshShatter(c);if(p.glyphMode===1&&(c.kind!=="text"||!c.material?.text3D||TokieModelPreview.caption3DVersion()!=="v6"))throw Error("一文字単位は3D字幕V6専用です。");if(stage){saveVisualChain(c,c.workspaceEffects.visualChain.map(item=>item===stage?{...item,value:p}:item));}else if(!applyCodeText(JSON.stringify([{match:{id:c.id},set:{effects:{meshShatter:p}}}]),false))throw Error(by("codeStatus").textContent);by("meshShatterStatus").textContent="適用しました。";}catch(e){by("meshShatterStatus").textContent=e.message;}};
+by("meshShatterApply").onclick=()=>{const c=find();if(!meshShatterOwner(c))return;try{const p=meshShatterSettings(Object.fromEntries([...meshShatterPanel.querySelectorAll("[data-mesh-shatter]")].map(el=>[el.dataset.meshShatter,el.value.trim()===""?NaN:Number(el.value)]))),stage=chainMeshShatter(c);if(p.glyphMode===1){if(c.kind!=="text"||c.material?.text3D&&TokieModelPreview.caption3DVersion()!=="v6")throw Error("一文字単位は2D字幕または3D字幕V6専用です。");if(!c.material?.text3D){const why=TokieMobileExport.glyph2DReason(c,props(c));if(why)throw Error(why);}}else if(c.kind==="text"&&!c.material?.text3D)throw Error("2D字幕は一文字単位を選択してください。");if(stage){saveVisualChain(c,c.workspaceEffects.visualChain.map(item=>item===stage?{...item,value:p}:item));}else if(!applyCodeText(JSON.stringify([{match:{id:c.id},set:{effects:{meshShatter:p}}}]),false))throw Error(by("codeStatus").textContent);by("meshShatterStatus").textContent="適用しました。";}catch(e){by("meshShatterStatus").textContent=e.message;}};
 by("meshShatterRemove").onclick=()=>{const c=find(),stage=chainMeshShatter(c);if(stage)saveVisualChain(c,c.workspaceEffects.visualChain.filter(item=>item!==stage));else if(c)applyCodeText(JSON.stringify([{match:{id:c.id},set:{effects:{meshShatter:null}}}]),false);};
 function attachedTarget(c){return !!c&&["image","video","psd","text"].includes(c.kind)&&c.ymType!=="VoiceItem";}
 function attachedEntries(c){
@@ -986,10 +986,11 @@ transformGrid.replaceChildren(transformAxisSet("位置",["x","y","z"]),transform
 const modelInspectorHint=document.createElement("p");modelInspectorHint.id="modelInspectorHint";modelInspectorHint.className="ipHint ipWide";modelInspectorHint.textContent="GLBモデルは対応する光源の落ち影を自動で使用します。材質編集とX/Y/Z別拡縮は未対応です。";transformGrid.append(modelInspectorHint);
 effectGroup.after(spatialGroup);
 const physicsBakeGroup=document.createElement("details");physicsBakeGroup.id="physicsBakeGroup";physicsBakeGroup.className="ipGroup";physicsBakeGroup.hidden=true;
-physicsBakeGroup.innerHTML='<summary>物理演算（ベイク）</summary><div class="ipGrid"><p class="ipHint ipWide">選択アイテムを落下・反発させ、既存のアニメーションにベイクします。床は開始位置から下向きの距離（px）。当たり判定は中心点のみ。</p>'+[["gravity","重力（px/s²）",980,0,100000,10],["floor","床までの距離（px）",300,0,1000000,10],["bounce","反発係数",.45,0,1,.01],["vx","初速 X（px/s）",0,-100000,100000,10],["vy","初速 Y（下＋）",0,-100000,100000,10],["vz","初速 Z（px/s）",0,-100000,100000,10],["drag","水平抵抗（1/s）",0,0,100,.1],["spin","Z回転（度/s）",0,-10000,10000,1]].map(([k,l,v,min,max,step])=>'<label class="ipField">'+l+'<input type="number" data-physics="'+k+'" value="'+v+'" min="'+min+'" max="'+max+'" step="'+step+'"></label>').join("")+'<button type="button" id="physicsBakeApply" class="ipWide">物理演算をベイク</button><div id="physicsBakeStatus" class="ipHint ipWide" role="status"></div></div>';
+physicsBakeGroup.innerHTML='<summary>物理演算（ベイク）</summary><div class="ipGrid"><p class="ipHint ipWide">選択アイテムを落下・反発させ、既存のアニメーションにベイクします。床は開始位置から下向きの距離（px）。当たり判定は中心点のみ。</p>'+[["gravity","重力（px/s²）",980,0,100000,10],["floor","床までの距離（px）",300,0,1000000,10],["bounce","反発係数",.45,0,1,.01],["vx","初速 X（px/s）",0,-100000,100000,10],["vy","初速 Y（下＋）",0,-100000,100000,10],["vz","初速 Z（px/s）",0,-100000,100000,10],["drag","水平抵抗（1/s）",0,0,100,.1],["spin","Z回転（度/s）",0,-10000,10000,1]].map(([k,l,v,min,max,step])=>'<label class="ipField">'+l+'<input type="number" data-physics="'+k+'" value="'+v+'" min="'+min+'" max="'+max+'" step="'+step+'"></label>').join("")+'<button type="button" id="physicsBakeApply" class="ipWide">物理演算をベイク</button><button type="button" id="glyph2DEnable" class="ipWide">2D字幕の一文字物理を追加</button><div id="physicsBakeStatus" class="ipHint ipWide" role="status"></div></div>';
 spatialGroup.after(physicsBakeGroup);
 function physicsBakeEligible(c){return !!c&&!ymDocument&&!presetEdit&&!layerClipLocked(c)&&groupSelection.size===1&&!c.groupPath?.length&&c.length>=2/fps&&(c.kind==="text"&&c.ymType!=="VoiceItem"||c.kind==="model"||c.kind==="light"&&["point","spot","area","mirrorBall"].includes(c.light?.lightType));}
-function refreshPhysicsBake(c){physicsBakeGroup.hidden=!physicsBakeEligible(c);physicsBakeGroup.style.display=physicsBakeGroup.hidden?"none":"";for(const el of physicsBakeGroup.querySelectorAll('[data-physics="spin"]'))el.closest("label").hidden=c?.kind==="light"&&!TokieLights.schema(c.light.lightType).rotationZ;}
+function refreshPhysicsBake(c){by("glyph2DEnable").hidden=c?.kind!=="text"||!!c.material?.text3D;physicsBakeGroup.hidden=!physicsBakeEligible(c);physicsBakeGroup.style.display=physicsBakeGroup.hidden?"none":"";for(const el of physicsBakeGroup.querySelectorAll('[data-physics="spin"]'))el.closest("label").hidden=c?.kind==="light"&&!TokieLights.schema(c.light.lightType).rotationZ;}
+by("glyph2DEnable").onclick=()=>{const c=find();if(!physicsBakeEligible(c)||c.kind!=="text"||c.material?.text3D)return;try{const why=TokieMobileExport.glyph2DReason(c,props(c));if(why)throw Error(why);const p=meshShatterSettings({...c.workspaceEffects?.meshShatter,glyphMode:1,fragmentBounce:c.workspaceEffects?.meshShatter?.fragmentBounce??.35,floorBounce:c.workspaceEffects?.meshShatter?.floorBounce??.45});if(!applyCodeText(JSON.stringify([{match:{id:c.id},set:{effects:{meshShatter:p}}}]),false))throw Error(by("codeStatus").textContent);by("physicsBakeStatus").textContent="一文字物理を追加しました。追加演出の破砕設定で調整できます。";}catch(e){by("physicsBakeStatus").textContent=e.message;}};
 by("physicsBakeApply").onclick=()=>{const c=find();if(!physicsBakeEligible(c))return;try{
  if(nativeBusy||presetBusy||mediaLoading||pauseBusy||dragging||analysisJob||pythonWorker)throw Error("現在は編集できません。");
  const opts={};for(const el of physicsBakeGroup.querySelectorAll("[data-physics]")){const n=Number(el.value);if(!el.value.trim()||!Number.isFinite(n)||n<Number(el.min)||n>Number(el.max))throw Error("物理演算の設定範囲を確認してください。");opts[el.dataset.physics]=n;}
@@ -2694,6 +2695,28 @@ function renderSubtitleEffect(el,c){
  state.dots.forEach((el,i)=>{const v=dots[i];el.style.display=v?"block":"none";if(v){el.style.transform="translate("+v.x+"em,"+v.y+"em) rotate("+v.rotation+"deg)";el.style.opacity=String(v.opacity);el.style.background=v.color;}});
 }
 
+
+function glyph2DStyle(c,at){
+ const p=props(c),raw=c.workspaceEffects?.meshShatter;
+ if(c.kind!=="text"||c.material?.text3D||raw?.glyphMode!==1)return null;
+ const why=TokieMobileExport.glyph2DReason(c,p);if(why)throw Error(why);
+ return {...p,fontSize:evaluated(c,"fontSize",at),fontFamily:fontFamily(p),anchor:anchor(p.basePoint),glyphPhysics:{settings:meshShatterSettings(raw),time:Math.max(0,at-c.start)}};
+}
+function clearGlyph2DPreview(el){
+ if(!el._glyph2DCanvas)return;
+ el._glyph2DCanvas.remove();delete el._glyph2DCanvas;el.style.width="";el.style.height="";el.removeAttribute("aria-label");el.removeAttribute("title");
+}
+function renderGlyph2DPreview(el,c){
+ try{
+  const style=glyph2DStyle(c,position);if(!style){clearGlyph2DPreview(el);return false;}
+  if(document.fonts?.status==="loading"){clearGlyph2DPreview(el);return false;}
+  let canvas=el._glyph2DCanvas;
+  if(!canvas){canvas=document.createElement("canvas");canvas.setAttribute("aria-hidden","true");canvas.style.cssText="position:absolute;pointer-events:none;max-width:none;max-height:none;";el.replaceChildren(canvas);el._glyph2DCanvas=canvas;subtitleRenderCache.delete(el);}
+  const tex=TokieMobileExport.glyph2DTexture(fontProbe,{text:c.text,style},canvas),px=v=>v*100/projectWidth+"cqw";
+  el.style.width=px(tex.layoutWidth);el.style.height=px(tex.layoutHeight);canvas.style.left=px(tex.left);canvas.style.top=px(tex.top);canvas.style.width=px(tex.width);canvas.style.height=px(tex.height);el.setAttribute("aria-label",String(c.text));return true;
+ }catch(e){clearGlyph2DPreview(el);if(find()?.id===c.id)by("meshShatterStatus").textContent="2D文字物理: "+e.message+"（元の字幕を表示）";return false;}
+}
+
 function drawText(active,depthOrder=null){
  const texts=active.filter(c=>c.kind==="text"),ids=new Set(texts.map(c=>c.id));
  for(const [id,el] of textNodes)if(!ids.has(id)){el.remove();textNodes.delete(id);}
@@ -2701,7 +2724,7 @@ function drawText(active,depthOrder=null){
   let el=textNodes.get(c.id);
   if(!el){el=document.createElement("div");el.className="tlcaptionItem";caption.append(el);textNodes.set(c.id,el);}
   const p=props(c);
-  renderSubtitleEffect(el,c);
+  if(!renderGlyph2DPreview(el,c))renderSubtitleEffect(el,c);
   applyLook(el,c);el.style.fontSize=(captionDecorate(el,c,evaluated(c,"fontSize"))*100/projectWidth)+"cqw";el.style.color=p.color;
   el.style.fontFamily=fontFamily(p);
   el.style.fontWeight=p.bold?"700":"400";el.style.fontStyle=p.italic?"italic":"normal";
@@ -3420,7 +3443,7 @@ function nativeValidate(doc){
   if(c.kind==="psd")psdValidateSettings(c.psdLayers||{},a.psdMeta);else if(c.psdLayers!==undefined)throw Error("psdLayers はPSD専用です。");if(c.kind==="particle")EnvironmentParticles.normalize(c.particle);else if(c.particle!==undefined)throw Error("particle はパーティクル専用です。");if(c.kind==="light"){nativeObject(c.light,["lightType","props","keys"],"light");nativeObject(c.light.props,Object.keys(TokieLights.schema(c.light.lightType)),"light.props");lightSettings(c);}else if(c.light!==undefined)throw Error("light は光源専用です。");if(c.kind==="camera"){cameraItemSettings(c);}else if(c.cameraItem!==undefined)throw Error("cameraItem はカメラ専用です。");if(c.lookAt!==undefined){if(c.kind!=="camera")throw Error("lookAt はカメラ専用です。");lookAtSettings(c);}if(c.kind==="compression"){compressionSettings(c);}else if(c.compression!==undefined)throw Error("compression は圧縮専用です。");if(c.material!==undefined){if(!TokieMaterials.supported(c.kind))throw Error("材質は映像素材専用です。");TokieMaterials.normalize(c.material);}const d=defaults(c.kind);nativeObject(c.props,Object.keys(d),"props");
   const filtered={};for(const [k,v] of Object.entries(c.props)){if(k==="visible"||k==="muted"){if(typeof v!=="boolean")throw Error(k+" が不正です。");}else if(k==="volume")validateCodeNumber(v,k,0,100);else if(k==="pan")validateCodeNumber(v,k,-100,100);else filtered[k]=v;}
   validateCodeProps(filtered,"props");const p={...d,...c.props};
-  if(!c.animation||!c.effects)throw Error("animation / effects が必要です。");validateWorkspaceAnimation(c.animation);validateSpecialAnimationOwner(c,c.animation);validateWorkspaceEffects(c.effects);if(Object.keys(c.effects).some(k=>TokieAudio.isAudioEffect(k))&&!audioItem(c))throw Error("音声エフェクトは音声・動画専用です。");if((c.effects.subtitle||c.effects.captionStyle)&&c.kind!=="text")throw Error("実況字幕はテキスト専用です。");if(c.effects.minecraftGlint&&!TokieMinecraftGlint.supported(c))throw Error("エンチャントの対象が不正です。");if(c.effects.attached&&!attachedTarget(c))throw Error("素材エフェクトの対象が不正です。");if(c.effects.meshShatter&&!meshShatterOwner(c))throw Error("立体破砕は3Dモデル・3D字幕専用です。");
+  if(!c.animation||!c.effects)throw Error("animation / effects が必要です。");validateWorkspaceAnimation(c.animation);validateSpecialAnimationOwner(c,c.animation);validateWorkspaceEffects(c.effects);if(Object.keys(c.effects).some(k=>TokieAudio.isAudioEffect(k))&&!audioItem(c))throw Error("音声エフェクトは音声・動画専用です。");if((c.effects.subtitle||c.effects.captionStyle)&&c.kind!=="text")throw Error("実況字幕はテキスト専用です。");if(c.effects.minecraftGlint&&!TokieMinecraftGlint.supported(c))throw Error("エンチャントの対象が不正です。");if(c.effects.attached&&!attachedTarget(c))throw Error("素材エフェクトの対象が不正です。");if(c.effects.meshShatter&&!meshShatterOwner(c))throw Error("破砕・文字物理はモデル・字幕専用です。");
   if(Object.values(c.animation).some(v=>v===null)||Object.values(c.effects).some(v=>v===null))throw Error("保存済み設定にnullは使用できません。");
   if(c.kind!=="text"&&c.animation.fontSize)throw Error("fontSizeはテキスト専用です。");
    if(!["audio","video"].includes(c.kind)&&(c.animation.volume||c.animation.pan||p.pan!==0))throw Error("音声設定は音声・動画専用です。");
@@ -5273,7 +5296,7 @@ function mergeWorkspaceSettings(c,set){
  if(set.effects?.minecraftGlint&&(!minecraftGlintAllowed(set.effects.minecraftGlint)||ymDocument||!TokieMinecraftGlint.supported(c)))throw Error("対応するMinecraftプラグインを有効にして映像素材を選択してください。");
  if(set.effects?.visualChain&&!visualChainTarget(c))throw Error("順序付きフィルターは時描の映像素材専用です。");
  if(set.effects?.visualChain?.some(stage=>stage.type==="meshShatter")&&!meshEffectTarget(c))throw Error("立体破砕を連鎖に入れるには3Dモデルまたは3D字幕を選択してください。");
- if(set.effects?.attached&&!attachedTarget(c))throw Error("素材エフェクトは動画・画像・PSD・字幕専用です。");if(set.effects?.meshShatter&&(ymDocument||!meshShatterOwner(c)))throw Error("立体破砕は時描の3Dモデル・3D字幕専用です。");
+ if(set.effects?.attached&&!attachedTarget(c))throw Error("素材エフェクトは動画・画像・PSD・字幕専用です。");if(set.effects?.meshShatter&&(ymDocument||!meshShatterOwner(c)))throw Error("破砕・文字物理は時描のモデル・字幕専用です。");
  if(set.effects===null)c.workspaceEffects={};
  else if(set.effects!==undefined)for(const [key,value] of Object.entries(set.effects)){
   if(value===null||value===0)delete c.workspaceEffects[key];else c.workspaceEffects[key]=effectCopy(value);
@@ -7068,7 +7091,7 @@ function setupRenderExport(){
       }
      }
      if(c.kind==="text"){
-      row.text=c.text;row.style={...p,fontSize:evaluated(c,"fontSize",at),fontFamily:fontFamily(p),anchor:anchor(p.basePoint)};
+      row.text=c.text;row.style=glyph2DStyle(c,at)||{...p,fontSize:evaluated(c,"fontSize",at),fontFamily:fontFamily(p),anchor:anchor(p.basePoint)};
       if(c.workspaceEffects?.captionStyle)row.style.decoration=TokieCharacters.captionStyle(c.workspaceEffects.captionStyle);
       if(c.workspaceEffects?.subtitle){const effect=SubtitleEffects.normalize(c.workspaceEffects.subtitle),time=Math.max(0,at-c.start);
        row.style.motion={effect,time,duration:c.length,split:SubtitleEffects.split,activeParts:SubtitleEffects.activeParts,sample:SubtitleEffects.sample,confetti:SubtitleEffects.confetti};}
