@@ -1023,7 +1023,7 @@ function timelineRenderer({host,onChange,onError}){
  let renderer=null,scene=null,directKey=null,pending=0,revision=0,serial=0,frameSerial=0,pickRows=[],pickPasses=[],pickWidth=0,pickHeight=0;
  let volumeScratch=null,refineRequest=null,refining=false,refineBudget=0;
  function cancelVolumeRefine(){if(refineRequest!==null){cancelAnimationFrame(refineRequest);refineRequest=null;}refineBudget=0;}
- function remove(id,node){clearMeshShatter(node);nodes.delete(id);if(node.extraLights)root.TokieRendererLighting.clearLights(node.extraLights);node.pbrMaterial?.dispose();node.loaded?.dispose();node.canvas.width=node.canvas.height=1;node.canvas.remove();}
+ function remove(id,node){clearMeshShatter(node);nodes.delete(id);if(node.extraLights)root.TokieRendererLighting.clearLights(node.extraLights);node.pbrMaterial?.dispose();node.loaded?.dispose();node.canvas.width=node.canvas.height=1;node.canvas.remove();if(node.postCanvas){node.postCanvas.width=node.postCanvas.height=1;node.postCanvas.remove();}}
  function pruneInactive(keep){
   const inactive=[...nodes.values()].filter(n=>n.inactive&&!keep.has(n.id)).sort((a,b)=>a.inactiveAt-b.inactiveAt);
   let vertices=inactive.reduce((sum,n)=>sum+(n.loaded?.model?.geometry?.attributes?.position?.count||0),0);
@@ -1067,7 +1067,8 @@ function timelineRenderer({host,onChange,onError}){
   loading.add(task);
   task.then(()=>loading.delete(task),()=>loading.delete(task));
  }
- function draw(rows,width,height,{motion=false,temporal="off",timelineTime=null}={}){
+ function draw(rows,width,height,{motion=false,temporal="off",timelineTime=null,postprocess=null}={}){
+  for(const n of nodes.values())if(n.postCanvas){n.postCanvas.hidden=true;if(!rows.some(r=>r.id===n.id&&r.postEffects)){n.postCanvas.width=n.postCanvas.height=1;n.postCanvas.remove();n.postCanvas=null;}}
   if(temporal!=="progressive"||motion||!rows.length)cancelVolumeRefine();
   else if(!refining)refineBudget=3;
   let needsRefine=false;
@@ -1186,7 +1187,7 @@ function timelineRenderer({host,onChange,onError}){
     }
     const shatterOpacity=updateMeshShatter(n,row);n.canvas.style.opacity=String(row.opacity*shatterOpacity);
     if(row.shatter&&n.shatterCache&&!n.shatterCache.effect&&!n.shatterCache.warned){n.shatterCache.warned=true;onError(n.id,Error(row.shatter.glyphMode===1?"この字幕は文字境界を安全に分離できません。V6・単一行の対応文字を使用してください。元の字幕を表示します。":"このメッシュは立体破砕の試験版では未対応です。元の形状を表示します。"));}
-    ready.push({id:row.id,kind:row.kind,giModel:(!row.kind||row.kind==="model")&&!row.shatter&&!row.motionTrail&&!row.glint&&n.opaque&&!n.transmissive,order:row.order,opacity:row.opacity*shatterOpacity,opaque:n.opaque&&!row.pbr&&!row.glint&&!row.shatter&&!row.motionTrail,transmissive:n.transmissive&&!row.glint&&!row.shatter&&!row.motionTrail,glint:row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,volumeBeam:!!row.emitter?.beam?.volume,distanceFog:row.distanceFog,shadowId:shadowIds[0],shadowIds,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
+    ready.push({id:row.id,kind:row.kind,giModel:(!row.kind||row.kind==="model")&&!row.shatter&&!row.motionTrail&&!row.glint&&n.opaque&&!n.transmissive,order:row.order,opacity:row.opacity*shatterOpacity,opaque:n.opaque&&!row.pbr&&!row.glint&&!row.shatter&&!row.motionTrail&&!row.postEffects,transmissive:n.transmissive&&!row.glint&&!row.shatter&&!row.motionTrail&&!row.postEffects,postEffects:row.postEffects,glint:row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,volumeBeam:!!row.emitter?.beam?.volume,distanceFog:row.distanceFog,shadowId:shadowIds[0],shadowIds,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
    }catch(e){n.error=true;n.canvas.width=n.canvas.height=1;onError(n.id,e);}
   }
   if(!renderer){pickRows=[];pickPasses=[];return rendered;}
@@ -1256,6 +1257,14 @@ function timelineRenderer({host,onChange,onError}){
       n.key=signature;
      }
      canvas.hidden=false;
+    }
+    if(first.postEffects&&postprocess){
+     if(pass.length!==1)throw Error("post-effect pass must be isolated");
+     const raw=direct&&!historyActive?renderer.canvas:canvas;
+     if(!n.postCanvas){n.postCanvas=document.createElement("canvas");n.postCanvas.className="tokieModelPostPlane";host.append(n.postCanvas);}
+     const out=n.postCanvas;out.style.cssText=planeStyle;out.style.zIndex=raw.style.zIndex;out.style.opacity=raw.style.opacity;out.style.filter=raw.style.filter;out.dataset.dofBlur=raw.dataset.dofBlur||"";out.dataset.motionTrail=raw.dataset.motionTrail||"";
+     postprocess(out,raw,width,height,first.postEffects);
+     out.hidden=false;raw.hidden=true;
     }
     for(const r of pass)rendered.add(r.id);
    }catch(e){

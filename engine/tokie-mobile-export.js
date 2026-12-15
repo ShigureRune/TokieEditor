@@ -2,10 +2,12 @@
    Composites 2D media/text/audio with actual V6 subtitle render surfaces; other unsupported projects are rejected by the caller. */
 const TokieMobileExport=(()=>{
 "use strict";
+const visualFilters=typeof module!=="undefined"&&module.exports?require("./visual-filters.js"):null;
+const renderEffects=typeof module!=="undefined"&&module.exports?require("./renderer/effects.js"):TokieRenderEffects;
+const glintAPI=()=>typeof module!=="undefined"&&module.exports?require("./tokie-minecraft-glint.js"):TokieMinecraftGlint;
 const MAX_SECONDS=120,MAX_EDGE=1280,MAX_FPS=30,MAX_MEDIA=24;
 function unsupportedReason(c,p,solid,spatial,has3D){
- const fogEffect=c.kind==="particle"&&c.particle?.type==="fog";
- if(!fogEffect&&!["image","video","text","audio","compression","light","camera"].includes(c.kind))return "素材種別 "+c.kind;
+ if(!["image","video","text","audio","compression","light","camera","particle"].includes(c.kind))return "素材種別 "+c.kind;
  if(c.portrait)return "立ち絵";
  if(c.kind==="text"&&c.ymType==="VoiceItem")return "YMM音声字幕";
  if(c.material&&!solid&&!["text","image","video"].includes(c.kind))return "材質";
@@ -14,11 +16,14 @@ function unsupportedReason(c,p,solid,spatial,has3D){
  if(c.kind==="text"&&p.text3D&&!solid)return "旧3D字幕";
  const glyph=!solid&&c.kind==="text"&&c.workspaceEffects?.meshShatter?.glyphMode===1;
  if(glyph){const why=glyph2DReason(c,p);if(why)return "2D文字物理: "+why;}
- const allowed=solid?["blink","meshShatter","visualChain"]:c.kind==="text"?["shake","blink","captionStyle","subtitle",...(glyph?["meshShatter"]:[])]:["image","video"].includes(c.kind)?["shake","blink"]:[];
+ const filters=["blur","color","shadow","glow","outline","visualChain"];
+ const attached=["burn","attached"];
+ const allowed=solid?["blink","meshShatter","minecraftGlint",...filters,...attached]:c.kind==="text"?["shake","blink","captionStyle","subtitle","minecraftGlint",...filters,...attached,...(glyph?["meshShatter"]:[])]:["image","video"].includes(c.kind)?["shake","blink","minecraftGlint",...filters,...attached]:c.kind==="particle"?["shake","blink","minecraftGlint",...filters]:[];
+ if(!solid&&c.workspaceEffects?.visualChain!=null&&(!Array.isArray(c.workspaceEffects.visualChain)||c.workspaceEffects.visualChain.some(stage=>!filters.includes(stage?.type)||stage.type==="visualChain")))return "エフェクト: visualChain";
  if(solid&&c.workspaceEffects?.visualChain!=null){
   const chain=c.workspaceEffects.visualChain;
   if(!Array.isArray(chain))return "エフェクト: visualChain";
-  const unsupported=chain.filter(stage=>stage?.type!=="meshShatter").map(stage=>stage?.type||"不明");
+  const unsupported=chain.filter(stage=>stage?.type!=="meshShatter"&&(!filters.includes(stage?.type)||stage.type==="visualChain")).map(stage=>stage?.type||"不明");
   if(unsupported.length)return "エフェクト: visualChain ("+unsupported.join(", ")+")";
  }
  const effects=Object.keys(c.workspaceEffects||{}).filter(k=>c.workspaceEffects[k]!=null&&!allowed.includes(k));
@@ -63,10 +68,35 @@ function paintLit(ctx,w,h,row){
   ctx.drawImage(litCanvas,0,0);
  }finally{ctx.restore();}
 }
+let effectSurface,filteredSurface;
 function paint(ctx,w,h,rows){
  ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle="#000";ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);
- for(const row of rows){
-  if(row.opacity<=0||row.scale<=0)continue;
+ for(const originalRow of rows){
+  if(originalRow.opacity<=0||originalRow.scale<=0)continue;
+  const row=originalRow.attached?attachedTexture(ctx,w,h,originalRow):originalRow;
+  const cw=ctx.canvas.width,ch=ctx.canvas.height,filter=row.effects?(visualFilters||TokieVisualFilters).canvas(row.effects,cw/w):"none";
+  const glint=row.glintEffect;
+  if(row.mask!=null||filter!=="none"||glint){
+   ctx.save();try{
+    if(!renderEffects.clip(ctx,row.mask,cw,ch))continue;
+    if(filter==="none"&&!glint){paintOne(ctx,w,h,row);continue;}
+    const doc=ctx.canvas.ownerDocument||document;
+    effectSurface??=doc.createElement("canvas");
+    const layer=scratch(effectSurface,cw,ch);paintOne(layer,w,h,row);
+    let output=effectSurface,outputCtx=layer;
+    if(filter!=="none"){
+     filteredSurface??=doc.createElement("canvas");
+     output=filteredSurface;outputCtx=scratch(output,cw,ch);
+     if(!("filter" in outputCtx))throw Error("このブラウザーはCanvasフィルターに非対応です。");
+     outputCtx.save();try{outputCtx.filter=filter;if(outputCtx.filter==="none")throw Error("Canvasフィルターの適用に失敗しました。");outputCtx.drawImage(effectSurface,0,0);}finally{outputCtx.restore();}
+    }
+    if(glint){const bounds=alphaBounds(outputCtx);if(bounds)glintAPI().paintCanvas(outputCtx,glint.value,glint.time,bounds);}
+    ctx.drawImage(output,0,0);
+   }finally{ctx.restore();}
+  }else paintOne(ctx,w,h,row);
+ }
+}
+function paintOne(ctx,w,h,row){
   if(row.motionTrail){
    const cw=ctx.canvas.width,ch=ctx.canvas.height,doc=ctx.canvas.ownerDocument||document,trail=row.motionTrail;
    motionSource??=doc.createElement("canvas");motionAccum??=doc.createElement("canvas");
@@ -79,7 +109,6 @@ function paint(ctx,w,h,rows){
     ctx.drawImage(motionAccum,0,0);
    }finally{ctx.restore();}
   }else paintBase(ctx,w,h,row);
- }
 }
 function paintBase(ctx,w,h,row){
   if(row.dofBlur>0){
@@ -243,15 +272,73 @@ function captionTexture(ctx,row){
  return {source:textPlane,sw,sh,width,height,ax:(pad+(tw+2*bx)*p.anchor[0]/100)/width,ay:(pad+(th+2*by)*p.anchor[1]/100)/height};
 }
 function cameraTexture(ctx,w,h,row){
+ if(row.texture)return row.texture;
  if(row.source){
-  const sw=row.source.videoWidth||row.source.naturalWidth,sh=row.source.videoHeight||row.source.naturalHeight;
+  const sw=row.source.videoWidth||row.source.naturalWidth||row.source.width,sh=row.source.videoHeight||row.source.naturalHeight||row.source.height;
   if(!sw||!sh)throw Error("素材の描画準備ができていません。");
   const fit=Math.min(w/sw,h/sh);
-  return {source:row.source,sw,sh,width:sw*fit,height:sh*fit,ax:.5,ay:.5};
+  return {source:row.source,sw,sh,width:row.sourceWidth??sw*fit,height:row.sourceHeight??sh*fit,ax:.5,ay:.5};
  }
  return captionTexture(ctx,row);
 
 }
+// Reuse the preview's alpha-mask particle painter in the material-local
+// plane before applying camera projection and the scene-level burn mask.
+let attachedSource,attachedMask,attachedPass,attachedResult;
+function attachedTexture(ctx,w,h,row){
+ const a=row.attached,tex=cameraTexture(ctx,w,h,row),doc=ctx.canvas.ownerDocument||document;
+ const pad=Math.ceil(Math.max(24,...a.entries.map(e=>e.clip.expansion+e.clip.feather+8),Math.min(420,Math.max(tex.width,tex.height)*.6)));
+ const width=tex.width+2*pad,height=tex.height+2*pad,ratio=Math.min(1,960/Math.max(width,height)),pw=Math.max(1,Math.round(width*ratio)),ph=Math.max(1,Math.round(height*ratio));
+ attachedSource??=doc.createElement("canvas");attachedMask??=doc.createElement("canvas");attachedPass??=doc.createElement("canvas");attachedResult??=doc.createElement("canvas");
+ const out=scratch(attachedSource,pw,ph),mc=scratch(attachedMask,pw,ph),pc=scratch(attachedPass,pw,ph),result=scratch(attachedResult,pw,ph);
+ const r={x:pad*ratio,y:pad*ratio,w:tex.width*ratio,h:tex.height*ratio};
+ mc.drawImage(tex.source,r.x,r.y,r.w,r.h);
+ const original=mc.getImageData(0,0,pw,ph);
+ const mask=renderEffects.burnMask(a.burn,a.burnConfig,a.time,a.api);
+ result.save();try{
+  result.translate(r.x,r.y);
+  if(renderEffects.clip(result,mask,r.w,r.h))result.drawImage(tex.source,0,0,r.w,r.h);
+ }finally{result.restore();}
+ renderEffects.drawAttached({ctx:out,mc,pc,maskCanvas:attachedMask,passCanvas:attachedPass,original,r,pw,ph,px:ratio,t:a.time,entries:a.entries,wind:a.wind,api:a.api});
+ result.drawImage(attachedSource,0,0);
+ return {...row,texture:{source:attachedResult,sw:pw,sh:ph,width,height,ax:(pad+tex.width*tex.ax)/width,ay:(pad+tex.height*tex.ay)/height}};
+}
+// Bounds of the rendered silhouette, not the DOM fallback text or mesh box.
+function alphaBounds(ctx){
+ const w=ctx.canvas.width,h=ctx.canvas.height,data=ctx.getImageData(0,0,w,h).data;
+ let left=w,top=h,right=-1,bottom=-1;
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(data[(y*w+x)*4+3]>0){
+  left=Math.min(left,x);right=Math.max(right,x);top=Math.min(top,y);bottom=Math.max(bottom,y);
+ }
+ return right<left?null:{x:left,y:top,w:right-left+1,h:bottom-top+1};
+}
+// Called on each isolated V6 pass by both preview and fixed-frame renderer.
+// The cached WebGL source remains untouched; a separate output canvas is used.
+let solidCrop;
+function paintSolidEffects(target,source,w,h,post){
+ const sw=source.width,sh=source.height,ctx=scratch(target,sw,sh);
+ ctx.drawImage(source,0,0);
+ const bounds=alphaBounds(ctx);if(!bounds)return;
+ if(post.attached){
+  const {x,y,w:bw,h:bh}=bounds,doc=target.ownerDocument||document;
+  solidCrop??=doc.createElement("canvas");
+  const crop=scratch(solidCrop,bw,bh);crop.drawImage(source,x,y,bw,bh,0,0,bw,bh);
+  const scaleX=sw/w,scaleY=sh/h,tw=bw/scaleX,th=bh/scaleY;
+  const row=attachedTexture(ctx,w,h,{source:solidCrop,sourceWidth:tw,sourceHeight:th,attached:post.attached});
+  const tex=row.texture,padX=(tex.width-tw)*scaleX/2,padY=(tex.height-th)*scaleY/2;
+  ctx.clearRect(0,0,sw,sh);ctx.drawImage(tex.source,x-padX,y-padY,tex.width*scaleX,tex.height*scaleY);
+ }
+ if(post.glint)glintAPI().paintCanvas(ctx,post.glint.value,post.glint.time,bounds);
+ if(post.mask!=null){
+  ctx.save();try{
+   if(!post.mask.length)ctx.clearRect(0,0,sw,sh);
+   else{ctx.globalCompositeOperation="destination-in";
+    // Draw a full-frame alpha mask so pixels outside the path are removed.
+    const doc=target.ownerDocument||document;solidMask??=doc.createElement("canvas");const mc=scratch(solidMask,sw,sh);mc.fillStyle="#fff";mc.beginPath();post.mask.forEach(([x,y],i)=>i?mc.lineTo(x*sw,y*sh):mc.moveTo(x*sw,y*sh));mc.closePath();mc.fill();ctx.drawImage(solidMask,0,0);}
+  }finally{ctx.restore();}
+ }
+}
+let solidMask;
 let projectedPlane;
 function paintCameraRow(ctx,w,h,row){
  const {rig,pose,viewPoint,surfacePoint}=row.camera,center=viewPoint(pose,rig);
@@ -291,9 +378,10 @@ function paintRow(ctx,w,h,row){
    if(row.surface){ctx.globalAlpha=Math.min(1,row.opacity/100);ctx.drawImage(row.surface,0,0,ctx.canvas.width,ctx.canvas.height);return;}
    if(row.camera){paintCameraRow(ctx,w,h,row);return;}
    ctx.scale(ctx.canvas.width/w,ctx.canvas.height/h);ctx.translate(w/2+row.x,h/2+row.y);ctx.rotate((row.rotation%360)*Math.PI/180);ctx.scale(row.scale/100,row.scale/100);ctx.globalAlpha=Math.min(1,row.opacity/100);
-   if(row.source){
-    const sw=row.source.videoWidth||row.source.naturalWidth,sh=row.source.videoHeight||row.source.naturalHeight;if(!sw||!sh)throw Error("素材の描画準備ができていません。");
-    const fit=Math.min(w/sw,h/sh);ctx.drawImage(row.source,-sw*fit/2,-sh*fit/2,sw*fit,sh*fit);
+   if(row.texture){const tex=row.texture;ctx.drawImage(tex.source,-tex.width*tex.ax,-tex.height*tex.ay,tex.width,tex.height);}
+   else if(row.source){
+    const sw=row.source.videoWidth||row.source.naturalWidth||row.source.width,sh=row.source.videoHeight||row.source.naturalHeight||row.source.height;if(!sw||!sh)throw Error("素材の描画準備ができていません。");
+    const fit=Math.min(w/sw,h/sh),dw=row.sourceWidth??sw*fit,dh=row.sourceHeight??sh*fit;ctx.drawImage(row.source,-dw/2,-dh/2,dw,dh);
    }else if(row.text!==undefined){
     const tex=captionTexture(ctx,row);ctx.drawImage(tex.source,-tex.width*tex.ax,-tex.height*tex.ay,tex.width,tex.height);
    }
@@ -347,6 +435,6 @@ function sync(entries,at,levels,onError){
   if(!e.playing){e.playing=true;try{e.pending=Promise.resolve(e.el.play()).catch(error=>onError(Error("素材再生失敗: "+(error.message||error))));}catch(error){onError(error);}}
  }
 }
-return Object.freeze({supported,size,solidRows,modulatePixels,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
+return Object.freeze({supported,size,solidRows,modulatePixels,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,alphaBounds,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMobileExport;

@@ -47,6 +47,23 @@ function tile(p,size=256){
   data[k+3]=Math.round(255*p.strength/100*v*.8);
  }return data;
 }
+// Canvas counterpart to the SVG feImage/feOffset/feComposite(atop) path.
+const canvasTiles=new WeakMap();
+function paintCanvas(ctx,value,time,rect={x:0,y:0,w:ctx.canvas.width,h:ctx.canvas.height}){
+ const p=normalize(value);if(!p.strength||rect.w<=0||rect.h<=0)return;
+ const doc=ctx.canvas.ownerDocument||document,key=JSON.stringify([p.color,p.strength,p.spacing,p.angle,p.texture]);
+ let cached=canvasTiles.get(doc);
+ if(!cached||cached.key!==key){
+  const canvas=doc.createElement("canvas");canvas.width=canvas.height=256;
+  const c=canvas.getContext("2d"),image=c.createImageData(256,256);image.data.set(tile(p));c.putImageData(image,0,0);
+  cached={key,canvas};canvasTiles.set(doc,cached);
+ }
+ const {dx,dy}=offset(p,time);
+ ctx.save();try{
+  ctx.globalAlpha=1;ctx.globalCompositeOperation="source-atop";
+  ctx.drawImage(cached.canvas,rect.x+(-1+dx)*rect.w,rect.y+(-1+dy)*rect.h,3*rect.w,3*rect.h);
+ }finally{ctx.restore();}
+}
 function renderer(doc,host){
  const ns="http://www.w3.org/2000/svg",records=new Map();let svg=null,defs=null;
  function el(name,attributes){const n=doc.createElementNS(ns,name);for(const [k,v] of Object.entries(attributes||{}))n.setAttribute(k,String(v));return n;}
@@ -66,5 +83,5 @@ function renderer(doc,host){
  function prune(keep){for(const [id,r] of records)if(!keep.has(id)){r.f.remove();records.delete(id);}if(!records.size&&svg){svg.remove();svg=defs=null;}}
  return {filter,prune};
 }
-const api={defaults,normalize,validateTexture,supported,offset,tile,renderer};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieMinecraftGlint=api;
+const api={defaults,normalize,validateTexture,supported,offset,tile,paintCanvas,renderer};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieMinecraftGlint=api;
 })(globalThis);
