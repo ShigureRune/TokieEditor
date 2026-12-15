@@ -279,7 +279,7 @@ function twilightState(palette,sun,geographic=false){
  const altitude=sun?Math.asin(clamp(-sun[1],-1,1))/radians:90;
  const groundMix=palette.twilight*(1-skySmooth((altitude+2)/14));
  return {strength:twilightStrength(sun)*palette.twilight,warm:isSkyDawn(sun,geographic)?palette.dawn:palette.dusk,cool:palette.antisolar,
-  groundMix,groundGain:1-.92*groundMix,roseGain:.36*Math.exp(-(((altitude+2)/6)**2)),roseBrightness:clamp((altitude+10)/12,0,1)*.65+.12};
+  groundMix,groundGain:1-.92*groundMix,warmFade:skySmooth((altitude+12)/7),roseGain:.36*Math.exp(-(((altitude+2)/6)**2)),roseBrightness:clamp((altitude+10)/12,0,1)*.65+.12};
 }
 function solarTint(color,sun,amount=1,geographic=false){
  const t=twilightStrength(sun)*clamp(amount,0,1),warm=isSkyDawn(sun,geographic)?[255,194,139]:[255,150,91];
@@ -499,7 +499,7 @@ function atmosphereInto(data,i,x,y,z,p,sun,twilight,solarHalo,solarAz,physical){
  if(sun&&twilight.strength>0){
   const az=Math.hypot(x,z)*solarAz;toward=az>1e-8?clamp((x*sun[0]+z*sun[2])/az,-1,1):0;
   const band=twilight.strength*Math.exp(-e*(6.2-1.4*haze));
-  warmth=band*(.12+.84*Math.pow((toward+1)/2,2));coolness=band*.65*Math.pow((1-toward)/2,2);
+  warmth=band*twilight.warmFade*(.12+.84*Math.pow((toward+1)/2,2));coolness=band*.65*Math.pow((1-toward)/2,2);
  }
  const lx=(toward+1)*.5*(SKY_W-1),ly=Math.sqrt(e)*(SKY_H-1);
  const weight=physical?physical.weight*.82:0;
@@ -507,7 +507,7 @@ function atmosphereInto(data,i,x,y,z,p,sun,twilight,solarHalo,solarAz,physical){
  // An artistic thin rose band, graded from the user's warm/cool palette.
  // Keep the direct horizon orange and the upper sky blue, with a soft fade.
  const rose=physical?physical.weight*twilight.roseGain*Math.exp(-(((e-.12)/.09)**2))*(.35+.65*(toward+1)/2):0;
- const down=1-Math.exp(Math.min(0,elevation)*24);
+ const down=elevation<0?1-Math.exp(elevation*24):0;
  const groundGain=twilight.groundGain;
  for(let k=0;k<3;k++){
   let rgb=(horizon[k]+(zenith[k]-horizon[k])*t)*(1-halo)+(k===0?255:k===1?245:223)*halo;
