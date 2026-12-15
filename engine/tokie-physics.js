@@ -30,25 +30,54 @@ function bake({duration,count,origin,vx=0,vy=0,vz=0,gravity=980,floor=300,bounce
  return Object.fromEntries(["x","y","z","rotation"].map((key,j)=>[key,{easing:"linear",values:rows.map(r=>r[j])}]));
 }
 
-// Bounded, deterministic sphere solver in uncompressed legacy coordinates.
-// Mass zero means fixed obstacle; no angular impulse or shape-specific geometry.
+// Fixed-axis convex proxy shapes. Each shape is an axis-aligned core plus a spherical radius.
+// The Minkowski difference of any two supported cores is another axis-aligned box.
+function collider(b){
+ const shape=b.shape??"sphere";
+ const dim=x=>Number.isFinite(x)&&x>=1&&x<=10000;
+ if(shape==="box"){
+  if(!Array.isArray(b.halfExtents)||b.halfExtents.length!==3||!b.halfExtents.every(dim))throw Error("箱の半サイズが不正です。");
+  return {core:[...b.halfExtents],r:0,min:Math.min(...b.halfExtents)};
+ }
+ if(!["sphere","capsule"].includes(shape)||!dim(b.radius))throw Error("衝突形状・半径が不正です。");
+ const h=shape==="capsule"?b.halfHeight:0;
+ if(!Number.isFinite(h)||h<0||h>10000)throw Error("カプセルの軸半長が不正です。");
+ return {core:[0,h,0],r:b.radius,min:b.radius};
+}
+function shapeContact(a,b){
+ const dx=b.p[0]-a.p[0],dy=b.p[1]-a.p[1],dz=b.p[2]-a.p[2],r=a.r+b.r;
+ const ex=a.core[0]+b.core[0],ey=a.core[1]+b.core[1],ez=a.core[2]+b.core[2];
+ const ax=Math.abs(dx),ay=Math.abs(dy),az=Math.abs(dz);
+ if(ax>=ex+r||ay>=ey+r||az>=ez+r)return null;
+ const qx=Math.max(0,ax-ex),qy=Math.max(0,ay-ey),qz=Math.max(0,az-ez),len=Math.hypot(qx,qy,qz);
+ if(len>0){
+  if(len>=r)return null;
+  return {n:[Math.sign(dx)*qx/len,Math.sign(dy)*qy/len,Math.sign(dz)*qz/len],depth:r-len};
+ }
+ // Center lies inside the combined core; take nearest outward face.
+ const gaps=[ex-ax,ey-ay,ez-az],d=[dx,dy,dz],k=gaps.indexOf(Math.min(...gaps)),depth=gaps[k]+r;
+ if(depth<=0)return null;
+ const n=[0,0,0];n[k]=d[k]<0?-1:1;return {n,depth};
+}
+// Bounded, deterministic translation-only solver in uncompressed legacy coordinates.
+
 function bakeCollisions({duration,count,gravity=980,floor=540,bounce=.45,friction=.25,bodies}){
  if(![duration,count,gravity,floor,bounce,friction].every(Number.isFinite)||duration<=0||duration>20||!Number.isInteger(count)||count<2||count>64||gravity<0||gravity>100000||Math.abs(floor)>1e12||bounce<0||bounce>1||friction<0||friction>1||!Array.isArray(bodies)||bodies.length<2||bodies.length>24)throw Error("衝突ベイクの設定が不正です（2〜24体・20秒以内）。");
  const seen=new Set(),rows=bodies.map(b=>{
-  if(!b||!Number.isSafeInteger(b.id)||seen.has(b.id)||!Array.isArray(b.origin)||b.origin.length!==3||!Array.isArray(b.velocity)||b.velocity.length!==3||![...b.origin,...b.velocity,b.radius,b.mass].every(Number.isFinite)||b.origin.some(x=>Math.abs(x)>1e12)||b.velocity.some(x=>Math.abs(x)>100000)||b.radius<1||b.radius>10000||b.mass<0||b.mass>10000||b.mass>0&&b.mass<.01)throw Error("衝突物体の設定が不正です。");
-  seen.add(b.id);const inv=b.mass===0?0:1/b.mass;
-  if(inv&&b.origin[1]+b.radius>floor+1e-7)throw Error("動く物体が床より下にあります。");
-  return {id:b.id,p:[...b.origin],v:inv?[...b.velocity]:[0,0,0],r:b.radius,inv,samples:[]};
+  if(!b||!Number.isSafeInteger(b.id)||seen.has(b.id)||!Array.isArray(b.origin)||b.origin.length!==3||!Array.isArray(b.velocity)||b.velocity.length!==3||![...b.origin,...b.velocity,b.mass].every(Number.isFinite)||b.origin.some(x=>Math.abs(x)>1e12)||b.velocity.some(x=>Math.abs(x)>100000)||b.mass<0||b.mass>10000||b.mass>0&&b.mass<.01)throw Error("衝突物体の設定が不正です。");
+  seen.add(b.id);const inv=b.mass===0?0:1/b.mass,shape=collider(b),extentY=shape.core[1]+shape.r;
+  if(inv&&b.origin[1]+extentY>floor+1e-7)throw Error("動く物体が床より下にあります。");
+  return {id:b.id,p:[...b.origin],v:inv?[...b.velocity]:[0,0,0],...shape,extentY,inv,samples:[]};
  }).sort((a,b)=>a.id-b.id);
  const dynamic=rows.filter(b=>b.inv);if(!dynamic.length)throw Error("動く物体を1体以上指定してください。");
- for(let i=0;i<rows.length;i++)for(let j=i+1;j<rows.length;j++){const a=rows[i],b=rows[j];if((a.inv||b.inv)&&Math.hypot(...a.p.map((x,k)=>x-b.p[k]))<a.r+b.r-1e-7)throw Error("初期位置で物体が重なっています。半径または位置を調整してください。");}
- const speed=Math.max(...dynamic.map(b=>Math.hypot(...b.v)+Math.sqrt(2*gravity*Math.max(0,floor-b.r-b.p[1]))+gravity/120));
- const minRadius=Math.min(...rows.map(b=>b.r)),hz=Math.max(120,Math.ceil(4*speed/minRadius));
+ for(let i=0;i<rows.length;i++)for(let j=i+1;j<rows.length;j++){const a=rows[i],b=rows[j];if((a.inv||b.inv)&&(shapeContact(a,b)?.depth??0)>1e-7)throw Error("初期位置で物体が重なっています。半径または位置を調整してください。");}
+ const speed=Math.max(...dynamic.map(b=>Math.hypot(...b.v)+Math.sqrt(2*gravity*Math.max(0,floor-b.extentY-b.p[1]))+gravity/120));
+ const minRadius=Math.min(...rows.map(b=>b.min)),hz=Math.max(120,Math.ceil(4*speed/minRadius));
  if(hz>480)throw Error("速度に対して衝突半径が小さすぎます。半径・重力・初速を調整してください。");
  const interval=duration/(count-1),steps=Math.ceil(interval*hz),dt=interval/steps;
  function floorContact(b){
-  if(!b.inv||b.p[1]+b.r<floor)return;
-  b.p[1]=floor-b.r;
+  if(!b.inv||b.p[1]+b.extentY<floor)return;
+  b.p[1]=floor-b.extentY;
   if(b.v[1]<=0)return;
   const impact=b.v[1],e=impact<Math.max(2,gravity*dt*2)?0:bounce;
   b.v[1]=-impact*e;
@@ -56,8 +85,8 @@ function bakeCollisions({duration,count,gravity=980,floor=540,bounce=.45,frictio
  }
  function contact(a,b){
   const sum=a.inv+b.inv;if(!sum)return;
-  const d=b.p.map((x,k)=>x-a.p[k]),len=Math.hypot(...d),r=a.r+b.r;if(len>=r)return;
-  const n=len>1e-9?d.map(x=>x/len):[1,0,0],depth=r-len;
+  const hit=shapeContact(a,b);if(!hit)return;
+  const {n,depth}=hit;
   for(let k=0;k<3;k++){a.p[k]-=n[k]*depth*a.inv/sum;b.p[k]+=n[k]*depth*b.inv/sum;}
   const rel=b.v.map((x,k)=>x-a.v[k]),vn=rel.reduce((s,x,k)=>s+x*n[k],0);if(vn>=0)return;
   const e=-vn<Math.max(2,gravity*dt*2)?0:bounce,j=-(1+e)*vn/sum;

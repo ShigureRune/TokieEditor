@@ -11,3 +11,31 @@ test("fixed body reflects a moving body; unequal mass and z separation",()=>{let
 test("floor and friction keep a falling sphere above the floor",()=>{const r=scene([body(1,0,50),body(2,500,0,0)],{duration:2,gravity:100,floor:40,bounce:0,friction:1});assert.ok(r[0].animation.y.values.every(y=>y<=30+1e-9));assert.ok(Math.abs(r[0].animation.y.values.at(-1)-30)<1e-9);assert.ok(r[0].animation.x.values.at(-1)<100);});
 test("reject overlap, unsafe workload, duplicate IDs and all fixed",()=>{assert.throws(()=>scene([body(1,0,0),body(2,5,0)]));assert.throws(()=>scene([body(1,-30,100000),body(2,30,0)]));assert.throws(()=>scene([body(1,-30,0),body(1,30,0)]));assert.throws(()=>scene([body(1,-30,0,0),body(2,30,0,0)]));});
 test("collision UI uses one atomic editing command",()=>{const h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");for(const s of ["collisionCandidates(c)","TokiePhysics.bakeCollisions(","refreshCollision(c)","applyCodeText(JSON.stringify(commands),false)"])assert.ok(h.includes(s),s);});
+
+const box=(id,x,v,mass=1,ext=[10,10,10],y=0,z=0)=>({id,shape:"box",halfExtents:ext,mass,origin:[x,y,z],velocity:[v,0,0]});
+const cap=(id,x,v,mass=1,y=0,z=0)=>({...body(id,x,v,mass,z),shape:"capsule",halfHeight:20,origin:[x,y,z]});
+test("all six proxy shape pairings collide and retain input ordering determinism",()=>{
+ const shapes=[body,box,cap];
+ for(let i=0;i<shapes.length;i++)for(let j=i;j<shapes.length;j++){
+  const a=shapes[i](1,-30,60),b=shapes[j](2,0,0,0),r=scene([a,b]);
+  assert.ok(r[0].animation.x.values.at(-1)<-30,i+" "+j);assert.deepEqual(r,scene([b,a]));
+ }
+});
+test("box uses independent extents; capsule contacts along its Y segment",()=>{
+ const pass=scene([body(1,-30,60,1,30),box(2,0,0,0,[15,15,5])]);assert.ok(Math.abs(pass[0].animation.x.values.at(-1)-30)<1e-6);
+ const sphere={...body(1,-30,60),origin:[-30,18,0]};assert.ok(scene([sphere,cap(2,0,0,0)])[0].animation.x.values.at(-1)<-30);
+});
+test("rounded box corner rejects a false positive but detects actual overlap",()=>{
+ const fixed=box(2,0,0,0),outside={...body(1,18,0,1,18),origin:[18,0,18]};assert.equal(scene([outside,fixed]).length,1);
+ assert.throws(()=>scene([{...outside,origin:[16,0,16]},fixed]));
+});
+test("shape floor uses box height and capsule total half-height",()=>{
+ for(const [a,expected] of [[box(1,0,0,1,[8,20,9]),20],[cap(1,0,0),10]]){
+  const r=scene([a,body(2,500,0,0)],{duration:2,gravity:100,floor:40,bounce:0});assert.ok(r[0].animation.y.values.every(y=>y<=expected+1e-9));assert.ok(Math.abs(r[0].animation.y.values.at(-1)-expected)<1e-9);
+ }
+});
+test("invalid proxy dimensions are rejected and old sphere API remains unchanged",()=>{
+ assert.throws(()=>scene([box(1,-30,0,1,[0,10,10]),body(2,30,0)]));assert.throws(()=>scene([{...cap(1,-30,0),halfHeight:-1},body(2,30,0)]));assert.throws(()=>scene([{...body(1,-30,0),shape:"mesh"},body(2,30,0)]));
+ const a=body(1,-30,40),b=body(2,30,-40);assert.deepEqual(scene([a,b]),scene([{...a,shape:"sphere"},{...b,shape:"sphere"}]));
+});
+test("shape controls and parameters are connected",()=>{const h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");for(const s of ["data-collision-shape","halfExtents:[v.hx,v.hy,v.hz]","halfHeight:v.halfHeight","syncShape"])assert.ok(h.includes(s),s);});
