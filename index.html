@@ -354,8 +354,8 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-camera.js?rev=0.58.9"></script>
 <script src="engine/tokie-compression.js?rev=0.58.9"></script>
 <script src="engine/tokie-look-at.js?rev=0.58.9"></script>
-<script src="engine/tokie-lights.js?rev=0.58.9-shared-sky-rotation"></script>
-<script src="engine/tokie-celestial3d.js?rev=0.58.9-celestial3d"></script>
+<script src="engine/tokie-lights.js?rev=solar-system-planets"></script>
+<script src="engine/tokie-celestial3d.js?rev=solar-system-planets"></script>
 <script src="engine/tokie-starmap.js?rev=0.58.9"></script>
 <script src="engine/tokie-light-render.js?rev=0.58.9-shared-sky-rotation"></script>
 <script src="engine/tokie-volume-fog.js?rev=0.58.9"></script>
@@ -1026,7 +1026,7 @@ function lightControls(item){
   ["基本",["enabled","color","intensity"]],["照射対象",["targetMode","targetIds"]],
   ["位置",["x","y","z"]],["向き",["rotationX","rotationY","rotationZ"]],
   ["太陽・月（外観）",["directionalMode","celestialVisible","celestialSize","celestialOpacity","celestialHalo","moonPhase","moonPhaseRotation"]],
-   ["Skyモード",["ambientMode"]],["時刻制御",["skyTimeStart","skyTimeRate"]],["天空照明",["skyAutoLighting","skyDirectStrength","skyMoonStrength","skyAmbientStrength","skyAutoShadows"]],["暦・観測地点",["skyOrbitMode","skyDate","skyLatitude","skyLongitude","skyUtcOffset","skyAxialTilt"]],["実物大3D天体",["systemView","systemPhase","systemDay","systemSunLight","systemOpacity","systemEclipses"]],["大気（外観）",["skyVisible","skyZenith","skyHorizon","skyGround","skyOpacity","skyHaze","skySunGlow","skyTwilight","skyDawnColor","skyDuskColor","skyAntisolarColor"]],["HDR星図",["starMapMode","starMapQuality","starMapExposure"]],["星空（外観）",["starVisible","starDensity","starSize","starTwinkle","starOpacity","starRotation","starColorMode","horizonFade"]],
+   ["Skyモード",["ambientMode"]],["時刻制御",["skyTimeStart","skyTimeRate"]],["天空照明",["skyAutoLighting","skyDirectStrength","skyMoonStrength","skyAmbientStrength","skyAutoShadows"]],["暦・観測地点",["skyOrbitMode","skyDate","skyLatitude","skyLongitude","skyUtcOffset","skyAxialTilt","skyPlanetsVisible"]],["実物大3D天体",["systemView","systemPhase","systemDay","systemSunLight","systemOpacity","systemEclipses"]],["大気（外観）",["skyVisible","skyZenith","skyHorizon","skyGround","skyOpacity","skyHaze","skySunGlow","skyTwilight","skyDawnColor","skyDuskColor","skyAntisolarColor"]],["HDR星図",["starMapMode","starMapQuality","starMapExposure"]],["星空（外観）",["starVisible","starDensity","starSize","starTwinkle","starOpacity","starRotation","starColorMode","horizonFade"]],
   ["照射範囲",["range","autoRange","falloff","angle","softness","width","height"]],
   ["発光点",["emitterVisible","emitterSize","emitterStrength"]],
   ["レンズフレア",["flareStrength","flareLength","haloSize","haloStrength"]],
@@ -2364,7 +2364,7 @@ function sampleLightRows(active){
   const explicit=type=>rows.filter(v=>TokieLights.skyType(v.item)===type).sort((a,b)=>b.layer-a.layer||b.id-a.id)[0];
   const visibility=type=>{const p=explicit(type)?.item.props;return !p?1:!p.enabled||!p.celestialVisible?0:Math.max(0,Math.min(1,p.celestialOpacity/100));};
   clockSurface={id:controller.clip.id,layer:controller.clip.layer,time:0,systemSeconds:clock.totalSeconds,clockSurface:true,skyPreviewOnly:true,
-   clockVisibility:{sun:visibility("sun"),moon:visibility("moon"),earth:0},clockCalendar:calendar,clockFrameData:frame,
+   clockVisibility:{sun:visibility("sun"),moon:visibility("moon"),earth:0,planets:cp.skyPlanetsVisible!==false},clockCalendar:calendar,clockFrameData:frame,
    item:TokieLights.createSky("system",{systemPhase:cp.systemPhase,systemDay:cp.systemDay,systemEclipses:cp.systemEclipses,systemSunLight:0})};
   evaluated=evaluated.flatMap((row,i)=>{
    const type=TokieLights.skyType(row.item);
