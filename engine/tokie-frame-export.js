@@ -2,6 +2,7 @@
    is fetched on demand. No captureStream or wall-clock timestamps. */
 const TokieFrameExport=(()=>{
 "use strict";
+const framePipeline=typeof module!=="undefined"&&module.exports?require("./renderer/frame.js"):TokieRenderFrame;
 const MAX_FPS=60,MAX_BYTES=128*1024*1024,MAX_AUDIO_BYTES=128*1024*1024,RATE=48000;
 const MODULE_URL="https://cdn.jsdelivr.net/npm/mediabunny@1.65.2/dist/bundles/mediabunny.min.mjs";
 let modulePromise;
@@ -15,8 +16,7 @@ function check(signal){if(signal?.aborted)throw signal.reason||Error("中断し�
 async function runFrames({start,end,fps,signal,render,add,onProgress=()=>{},yieldFrame=()=>new Promise(r=>setTimeout(r,0))}){
  const count=countFrames(start,end,fps);
  for(let i=0;i<count;i++){
-  check(signal);await render(start+i/fps,i);check(signal);
-  await add(i/fps,1/fps,i===0||i===count-1);check(signal);
+  await framePipeline.confirm({signal,draw:()=>render(start+i/fps,i),commit:()=>add(i/fps,1/fps,i===0||i===count-1)});
   onProgress(i+1,count);
   if(i%2===0)await yieldFrame();
  }

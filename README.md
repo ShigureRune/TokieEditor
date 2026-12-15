@@ -2,6 +2,10 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
+**v0.59.2 — Shared rendering foundation / Phase 1**
+
+プレビュー・ブラウザ内確定描画・PC Chromium確定描画で有効アイテム、レイヤー順、主要映像素材と圧縮評価の共通基盤を導入。固定描画の準備・描画・完了待ち・検証・エンコード受け渡しを共通契約で管理。既存DOM/WebGLとCanvasアダプターは維持。素材対応の拡大・画素一致・新しい上限は後続Phase。詳細は [共通レンダリング設計](docs/shared-rendering.md)。
+
 **v0.59.1 — Frame-confirmed video export only**
 
 動画書き出しをフレーム確定方式に統一。公開版は既存のWebCodecs/Mediabunny固定フレーム描画、ローカル補助サーバー接続時はChromium確定描画を自動選択。実時間の領域キャプチャ・Canvas録画はGUIから廃止し、非対応環境で実時間録画に退避しない。形式・FPS・画質・範囲・既存音声処理を維持。ブラウザ内は従来の素材・効果・解像度制限が残る。旧CLI/APIと素材処理モジュールは互換性のため維持。
