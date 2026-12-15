@@ -286,12 +286,43 @@ function bakeCollisions({duration,count,gravity=980,floor=540,bounce=.45,frictio
 
 /* Local fragment sphere contacts. Freshly cut pieces may have overlapping
    proxy spheres; enable these pairs only after first separation. */
-function bakeFragments({duration,gravity=300,bounce=.35,friction=.2,floorBounce=-1,floorDistance=300,bodies}){
+
+/* One explicitly captured, fixed local-space box. All fields are scalar
+   so existing effect validation and persistence can retain them. */
+function fragmentObstacle(p,offset=[0,0,0]){
+ if(p.obstacleEnabled!==1)return null;
+ const center=[p.obstacleX,p.obstacleY,p.obstacleZ].map((v,i)=>v+offset[i]),halfExtents=[p.obstacleHX,p.obstacleHY,p.obstacleHZ];
+ if(!center.every(v=>Number.isFinite(v)&&Math.abs(v)<=2000000)||!halfExtents.every(v=>Number.isFinite(v)&&v>=.01&&v<=100000))throw Error("破片障害物の寸法が不正です。");
+ return {center,halfExtents};
+}
+function captureFragmentObstacle(source,target,halfExtents){
+ if(!source||!Array.isArray(source.origin)||source.origin.length!==3||!source.origin.every(Number.isFinite)||!Array.isArray(target)||target.length!==3||!target.every(Number.isFinite)||!Number.isFinite(source.scale)||source.scale<=0||!Array.isArray(halfExtents)||halfExtents.length!==3||!halfExtents.every(v=>Number.isFinite(v)&&v>0))throw Error("障害物の座標・サイズが不正です。");
+ // Project legacy Y-down to fragment-local Y-up, with unrotated source.
+ const c=target.map((v,i)=>(v-source.origin[i])/source.scale*(i===1?-1:1)),d=halfExtents.map(v=>Math.max(.01,v/source.scale));
+ if(c.some(v=>Math.abs(v)>1000000)||d.some(v=>v>100000))throw Error("障害物の局所座標が範囲外です。");
+ return {obstacleEnabled:1,obstacleX:c[0],obstacleY:c[1],obstacleZ:c[2],obstacleHX:d[0],obstacleHY:d[1],obstacleHZ:d[2]};
+}
+function fragmentBoxContact(b,o,planar){
+ const dims=planar?2:3,d=minus(b.p,o.center),half=o.halfExtents;
+ if(planar&&Math.abs(d[2])>half[2])return null;
+ const delta=[0,0,0];for(let k=0;k<dims;k++)delta[k]=clamp(d[k],-half[k],half[k])-d[k];
+ const len=norm(delta);if(len>=b.r)return null;
+ if(len>1e-9)return {n:delta.map(v=>v/len),depth:b.r-len};
+ let axis=0,dist=half[0]-Math.abs(d[0]);
+ for(let k=1;k<dims;k++){const x=half[k]-Math.abs(d[k]);if(x<dist){dist=x;axis=k;}}
+ const n=[0,0,0];n[axis]=d[axis]<0?1:d[axis]>0?-1:b.v[axis]>=0?1:-1;
+ return {n,depth:b.r+dist};
+}
+
+function bakeFragments({duration,gravity=300,bounce=.35,friction=.2,floorBounce=-1,floorDistance=300,bodies,obstacle=null,planar=false}){
  if(![duration,gravity,bounce,friction,floorBounce,floorDistance].every(Number.isFinite)||duration<=0||duration>30||Math.abs(gravity)>2000||bounce<0||bounce>1||friction<0||friction>1||floorBounce< -1||floorBounce>1||floorDistance<0||floorDistance>100000||!Array.isArray(bodies)||bodies.length<2||bodies.length>125)throw Error("破片物理の設定が不正です。");
  const rows=bodies.map((b,id)=>{
   if(!b||!Array.isArray(b.center)||b.center.length!==3||!Array.isArray(b.velocity)||b.velocity.length!==3||![...b.center,...b.velocity,b.radius].every(Number.isFinite)||b.radius<=0||b.radius>1000000||b.center.some(x=>Math.abs(x)>1000000)||b.velocity.some(x=>Math.abs(x)>1000000))throw Error("破片の座標・半径が不正です。");
   return {id,p:[...b.center],origin:[...b.center],v:[...b.velocity],r:b.radius,inv:1/Math.max(.001,b.radius**3),floor:b.center[1]-floorDistance};
  });
+ if(obstacle&&(!Array.isArray(obstacle.center)||obstacle.center.length!==3||!obstacle.center.every(v=>Number.isFinite(v)&&Math.abs(v)<=2000000)||!Array.isArray(obstacle.halfExtents)||obstacle.halfExtents.length!==3||!obstacle.halfExtents.every(v=>Number.isFinite(v)&&v>=.01&&v<=100000)))throw Error("破片障害物の設定が不正です。");
+ if(planar&&rows.some(b=>b.p[2]!==0||b.v[2]!==0))throw Error("2D破片のZ座標・初速は0専用です。");
+ const obstacleBlocked=rows.map(b=>!!obstacle&&!!fragmentBoxContact(b,obstacle,planar));
  const n=rows.length,blocked=new Uint8Array(n*n),pending=[];
  for(let i=0;i<n;i++)for(let j=i+1;j<n;j++)if(norm(minus(rows[i].p,rows[j].p))<rows[i].r+rows[j].r-1e-9){blocked[i*n+j]=1;pending.push([i,j]);}
  const sampleCount=Math.max(2,Math.ceil(duration*30)+1),interval=duration/(sampleCount-1),steps=Math.ceil(interval*120),dt=interval/steps;
@@ -320,11 +351,21 @@ function bakeFragments({duration,gravity=300,bounce=.35,friction=.2,floorBounce=
    }
   }
  }
+ function obstacleContact(b){
+  if(!obstacle)return;
+  const hit=fragmentBoxContact(b,obstacle,planar);
+  if(obstacleBlocked[b.id]){if(!hit)obstacleBlocked[b.id]=false;return;}
+  if(!hit)return;
+  const {n,depth}=hit;for(let k=0;k<3;k++)b.p[k]-=n[k]*(depth+1e-7);
+  const vn=dot(b.v,n);if(vn<=0)return;
+  const e=vn<Math.max(1,Math.abs(gravity)*dt*2)?0:bounce,tan=addScaled(b.v,n,-vn),tl=norm(tan),factor=tl?Math.max(0,1-friction*(1+e)*vn/tl):0;
+  b.v=tan.map((v,k)=>v*factor-e*vn*n[k]);
+ }
  for(let sample=0;sample<sampleCount;sample++){
   if(sample)for(let s=0;s<steps;s++){
    for(const b of rows){b.v[1]-=gravity*dt;for(let k=0;k<3;k++)b.p[k]+=b.v[k]*dt;ground(b);}
    for(let i=pending.length-1;i>=0;i--){const [a,b]=pending[i];if(norm(minus(rows[a].p,rows[b].p))>=rows[a].r+rows[b].r){blocked[a*n+b]=0;pending.splice(i,1);}}
-   for(let i=0;i<3;i++){contacts();for(const b of rows)ground(b);}
+   for(let i=0;i<3;i++){contacts();for(const b of rows){obstacleContact(b);ground(b);}}
   }
   for(const b of rows)for(let k=0;k<3;k++){const value=b.p[k]-b.origin[k];if(!Number.isFinite(value)||Math.abs(value)>1e9)throw Error("破片物理の座標範囲を超えました。");data[(sample*n+b.id)*3+k]=value;}
  }
@@ -336,5 +377,5 @@ function sampleFragments(cache,time,index){
  return [0,1,2].map(k=>cache.data[a+k]+(cache.data[b+k]-cache.data[a+k])*f);
 }
 
-const api=Object.freeze({vertical,bake,bakeCollisions,fitBox,MAX_MESH_TRIANGLES,bakeFragments,sampleFragments});if(typeof module==="object"&&module.exports)module.exports=api;else root.TokiePhysics=api;
+const api=Object.freeze({vertical,bake,bakeCollisions,fitBox,MAX_MESH_TRIANGLES,bakeFragments,sampleFragments,fragmentObstacle,captureFragmentObstacle});if(typeof module==="object"&&module.exports)module.exports=api;else root.TokiePhysics=api;
 })(globalThis);

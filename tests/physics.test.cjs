@@ -191,3 +191,29 @@ test("2D physics preview and export share the texture renderer",()=>{
  for(const s of ["glyph2DEnable","renderGlyph2DPreview","TokieMobileExport.glyph2DTexture","row.style=glyph2DStyle(c,at)"])assert.ok(h.includes(s),s);
  assert.ok(m.includes("if(row.style?.glyphPhysics)return glyph2DTexture(ctx,row)"));
 });
+
+test("capture fixed obstacle converts legacy coordinates and source scale",()=>{
+ const s=P.captureFragmentObstacle({origin:[10,20,30],scale:2},[30,80,50],[20,10,4]);
+ assert.deepEqual(s,{obstacleEnabled:1,obstacleX:10,obstacleY:-30,obstacleZ:10,obstacleHX:10,obstacleHY:5,obstacleHZ:2});
+ assert.deepEqual(P.fragmentObstacle(s,[5,2,0]),{center:[15,-28,10],halfExtents:[10,5,2]});assert.equal(P.fragmentObstacle({}),null);
+ assert.throws(()=>P.captureFragmentObstacle({origin:[0,0,0],scale:0},[1,1,1],[1,1,1]));
+});
+test("fragment rebounds against captured fixed box and misses outside bounds",()=>{
+ const o={center:[0,0,0],halfExtents:[5,30,30]},r=fragmentScene([frag(-30,60,5),frag(-30,60,5,80)],{obstacle:o});
+ assert.ok(P.sampleFragments(r,1,0)[0]<0);assert.ok(Math.abs(P.sampleFragments(r,1,1)[0]-60)<1e-7);
+ assert.deepEqual(r.data,fragmentScene([frag(-30,60,5),frag(-30,60,5,80)],{obstacle:o}).data);
+});
+test("planar glyphs collide with box slice without Z displacement",()=>{
+ const a=[frag(-30,60,5),frag(-30,60,5,80)],o={center:[0,0,0],halfExtents:[5,30,.1]},r=fragmentScene(a,{obstacle:o,planar:true});
+ assert.ok(P.sampleFragments(r,1,0)[0]<0);assert.equal(P.sampleFragments(r,1,0)[2],0);
+ const miss=fragmentScene(a,{obstacle:{...o,center:[0,0,2]},planar:true});assert.ok(Math.abs(P.sampleFragments(miss,1,0)[0]-60)<1e-7);
+});
+test("initial obstacle overlap does not jump; invalid box rejected",()=>{
+ const o={center:[0,0,0],halfExtents:[5,30,30]},r=fragmentScene([frag(0,20,5),frag(0,20,5,80)],{obstacle:o});
+ assert.deepEqual(P.sampleFragments(r,0,0),[0,0,0]);assert.ok(Math.abs(P.sampleFragments(r,1,0)[0]-20)<1e-7);
+ assert.throws(()=>fragmentScene([frag(0,0),frag(30,0)],{obstacle:{...o,halfExtents:[0,1,1]}}));
+});
+test("obstacle settings integrated with both rendering paths and inspector",()=>{
+ const h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8"),v=fs.readFileSync(path.join(__dirname,"../engine/visual-filters.js"),"utf8"),m=fs.readFileSync(path.join(__dirname,"../engine/tokie-model-preview.js"),"utf8"),e=fs.readFileSync(path.join(__dirname,"../engine/tokie-mobile-export.js"),"utf8");
+ assert.ok(h.includes("obstacleEnabled:0"));assert.ok(v.includes("obstacleEnabled:0"));assert.ok(h.includes("captureFragmentObstacle(source,dest.origin,dims)"));assert.ok(m.includes("obstacle:physics.fragmentObstacle(p)"));assert.ok(e.includes("planar:true,obstacle:physics.fragmentObstacle"));
+});

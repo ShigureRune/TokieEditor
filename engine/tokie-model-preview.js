@@ -640,7 +640,7 @@ function fragmentPhysicsCache(p,fragments){
   const pose=meshShatterPose({...p,gravity:0,floorBounce:-1},p.duration,f.direction,i);
   return {center:f.center.toArray(),radius:f.radius*(p.fragmentRadiusScale??.85),velocity:pose.translation.map(x=>x/duration)};
  });
- return physics.bakeFragments({duration,gravity:p.gravity,bounce:p.fragmentBounce,friction:p.fragmentFriction??.2,floorBounce:p.floorBounce??-1,floorDistance:p.floorDistance??300,bodies});
+ return physics.bakeFragments({duration,gravity:p.gravity,bounce:p.fragmentBounce,friction:p.fragmentFriction??.2,floorBounce:p.floorBounce??-1,floorDistance:p.floorDistance??300,bodies,obstacle:physics.fragmentObstacle(p)});
 }
 function fragmentPhysicsSample(cache,p,time,index){
  const physics=typeof module==="object"&&module.exports?require("./tokie-physics.js"):root.TokiePhysics;
@@ -899,7 +899,7 @@ function buildGlyphShatter(T,pivot,source,spec){
 function fragmentEffect(T,group,fragments,target,attempts){
  let physicsCache=null,physicsKey=null;
  return {group,fragments,requestedCount:target,attempts,update(p,time){let opacity=1;
- const key=p.fragmentBounce>=0?JSON.stringify([p.duration,p.hold,p.seed,p.spread,p.gravity,p.fragmentBounce,p.fragmentFriction,p.fragmentRadiusScale,p.floorBounce,p.floorDistance]):null;
+ const key=p.fragmentBounce>=0?JSON.stringify([p.duration,p.hold,p.seed,p.spread,p.gravity,p.fragmentBounce,p.fragmentFriction,p.fragmentRadiusScale,p.floorBounce,p.floorDistance,p.obstacleEnabled,p.obstacleX,p.obstacleY,p.obstacleZ,p.obstacleHX,p.obstacleHY,p.obstacleHZ]):null;
  if(key!==physicsKey){physicsCache=key?fragmentPhysicsCache(p,fragments):null;physicsKey=key;}
  for(let i=0;i<fragments.length;i++){
   const f=fragments[i],pose=meshShatterPose(p,time,f.direction,i);f.fragment.position.copy(f.center).add(new T.Vector3(...(physicsCache?fragmentPhysicsSample(physicsCache,p,time,i):pose.translation)));f.fragment.rotation.set(...pose.rotation);opacity=pose.opacity;

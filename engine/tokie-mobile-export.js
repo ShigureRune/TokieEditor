@@ -164,7 +164,7 @@ function glyph2DLayout(text,p,measure){
  }
  return units.length>=2?{width,height:lh,units}:null;
 }
-function glyph2DPlan(layout,p,physics,model){
+function glyph2DPlan(layout,p,physics,model,anchor=[50,50]){
  const duration=p.duration*(1-p.hold/100),{units,width}=layout;
  const bodies=units.map((u,i)=>{
   const direction=[(u.center-width/2)/Math.max(1,width),0,0],pose=model.meshShatterPose({...p,gravity:0,floorBounce:-1},p.duration,direction,i);
@@ -172,7 +172,7 @@ function glyph2DPlan(layout,p,physics,model){
  });
  // Disabled fragment contacts retain the old seeded translation; optional
  // floor bounce and independent spin still use the analytic shatter pose.
- const cache=p.fragmentBounce>=0?physics.bakeFragments({duration,gravity:p.gravity,bounce:p.fragmentBounce,friction:p.fragmentFriction??.2,floorBounce:p.floorBounce??-1,floorDistance:p.floorDistance??300,bodies}):null;
+ const cache=p.fragmentBounce>=0?physics.bakeFragments({duration,gravity:p.gravity,bounce:p.fragmentBounce,friction:p.fragmentFriction??.2,floorBounce:p.floorBounce??-1,floorDistance:p.floorDistance??300,bodies,planar:true,obstacle:physics.fragmentObstacle(p,[layout.width*anchor[0]/100,layout.height*(.5-anchor[1]/100),0])}):null;
  return {layout,p,bodies,cache};
 }
 function glyph2DFrame(plan,time,physics,model){
@@ -188,8 +188,8 @@ function glyph2DTexture(ctx,row,canvas=null){
  const font=(p.italic?"italic ":"normal ")+(p.bold?"700 ":"400 ")+p.fontSize+"px "+p.fontFamily;
  ctx.save();let layout;try{ctx.font=font;ctx.textAlign="left";ctx.textBaseline="middle";layout=glyph2DLayout(String(row.text),p,s=>ctx.measureText(s));}finally{ctx.restore();}
  if(!layout)throw Error("2D文字物理: フォントの文字境界を分離できません。");
- const key=JSON.stringify([font,layout,settings]);let plan=glyph2DCache.get(key);
- if(!plan)plan=glyph2DPlan(layout,settings,physics,model);
+ const key=JSON.stringify([font,layout,settings,p.anchor]);let plan=glyph2DCache.get(key);
+ if(!plan)plan=glyph2DPlan(layout,settings,physics,model,p.anchor);
  glyph2DCache.delete(key);glyph2DCache.set(key,plan);while(glyph2DCache.size>8)glyph2DCache.delete(glyph2DCache.keys().next().value);
  const frames=glyph2DFrame(plan,time,physics,model),pad=Math.max(2,(p.strokeWidth||0)+2);
  let left=-pad,top=-pad,right=layout.width+pad,bottom=layout.height+pad;
