@@ -2,7 +2,7 @@ name: Acquire planetary textures
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, codex/solar-system-planets]
     paths:
       - 'scripts/acquire_planet_textures.py'
       - 'data/planet-texture-sources.json'
@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   acquire:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/codex/solar-system-planets'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
