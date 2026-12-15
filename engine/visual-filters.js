@@ -9,7 +9,7 @@ const fields={
  outline:[["width","縁取り幅 px",0,20,1,2],["color","色",null,null,null,"#000000"]]
 };
 const names={blur:"ぼかし",color:"色調補正",shadow:"影",glow:"発光",outline:"簡易縁取り",meshShatter:"立体破砕"};
-const shatterDefaults=Object.freeze({count:64,duration:2,spread:470,gravity:300,spin:240,hold:15,seed:1}),shatterLimits={count:[8,125],duration:[.1,30],spread:[0,4000],gravity:[-2000,2000],spin:[0,1440],hold:[0,90],seed:[0,4294967295]};
+const shatterDefaults=Object.freeze({count:64,duration:2,spread:470,gravity:300,spin:240,hold:15,seed:1,floorBounce:-1,floorDistance:300}),shatterLimits={count:[8,125],duration:[.1,30],spread:[0,4000],gravity:[-2000,2000],spin:[0,1440],hold:[0,90],seed:[0,4294967295],floorBounce:[-1,1],floorDistance:[0,100000]};
 function defaults(key){if(key==="meshShatter")return {...shatterDefaults};if(!Object.hasOwn(fields,key))throw Error("未対応フィルター");const o=Object.fromEntries(fields[key].map(([k,l,min,max,step,v])=>[k,v]));return key==="blur"?o.value:o;}
 function validate(key,value){
  if(!Object.hasOwn(fields,key))throw Error("未対応フィルター");

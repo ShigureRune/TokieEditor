@@ -600,6 +600,7 @@ function meshShatterPose(p,time,center,index){
  const random=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;};
  const d=center.map(x=>x+(random()-.5)*.35),len=Math.hypot(...d)||1,impulse=p.spread*q*(.45+.55*random());
  const translation=d.map(x=>x/len*impulse);translation[1]-=.5*p.gravity*secs*secs;
+ if(p.floorBounce>=0&&p.gravity>=0){const physics=typeof module==="object"&&module.exports?require("./tokie-physics.js"):root.TokiePhysics;/* Recover the exact seeded initial velocity from the existing displacement. */const velocity=secs>0?-(translation[1]+.5*p.gravity*secs*secs)/secs:0;translation[1]=-physics.vertical(secs,velocity,p.gravity,p.floorDistance??300,p.floorBounce);}
  const rotation=d.map(()=> (random()*2-1)*p.spin*Math.PI/180*secs);
  const fade=Math.max(0,Math.min(1,(q-.7)/.3));
  return {active:q>0,translation,rotation,opacity:1-fade*fade*(3-2*fade)};
