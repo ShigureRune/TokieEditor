@@ -25,3 +25,29 @@ test("camera bloom samples independent emission, bounded radius and lamp intensi
  assert.equal(R.cameraBloomActive("ambient",rig),false);
  assert.equal(R.cameraBloomActive("fluorescent",C.defaultItem()),false);
 });
+
+test("camera bloom preserves short-tube energy and uses spare budget for high gains",()=>{
+ const rig={...C.defaultItem(),bloomStrength:100,bloomRadius:400,bloomThreshold:0};
+ const energy=(rows,radius)=>rows.filter(v=>v.radius===radius).reduce((sum,v)=>sum+v.opacity,0);
+ const point=L.create("point",{intensity:1000}).props;
+ const tube=L.create("fluorescent",{intensity:1000,tubeLength:20}).props;
+ const base=R.cameraBloomSamples("point",point,rig,1);
+ const wide=R.cameraBloomSamples("fluorescent",tube,rig,1);
+ assert.deepEqual(wide,base);
+ for(const [type,p] of [["point",point],["fluorescent",tube]]){
+  const sums=[100,200,300,400].map(bloomStrength=>{
+   const rows=R.cameraBloomSamples(type,p,{...rig,bloomStrength},1);
+   assert.ok(rows.length<=32&&rows.every(v=>Number.isFinite(v.offset)&&v.opacity>0&&v.opacity<=1));
+   return energy(rows,400);
+  });
+  assert.ok(sums.every((v,i)=>i===0||v>sums[i-1]));
+  const high=R.cameraBloomSamples(type,{...p,bloomContribution:200},{...rig,bloomStrength:400},1);
+  assert.ok(high.length<=32&&energy(high,400)>sums[3]);
+ }
+ const long=L.create("fluorescent",{intensity:1000,tubeLength:10000,bloomContribution:200}).props;
+ const longRows=R.cameraBloomSamples("fluorescent",long,{...rig,bloomStrength:400,bloomRadius:4},1);
+ assert.equal(longRows.length,32);
+ assert.equal(Math.min(...longRows.map(v=>v.offset)),-5000);
+ assert.equal(Math.max(...longRows.map(v=>v.offset)),5000);
+ assert.deepEqual(R.cameraBloomSamples("point",point,rig,0),[]);
+});

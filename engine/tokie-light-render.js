@@ -179,8 +179,10 @@ function fluorescentBloom(p,opacity){
  const spacing=p.tubeLength/(count-1),gain=Math.min(1,opacity)*clamp(p.tubeBloomStrength/100,0,1)*Math.min(1,spacing/radius);
  return Array.from({length:count},(_,i)=>({offset:(i/(count-1)-.5)*p.tubeLength,radius,opacity:gain*(i===0||i===count-1?.5:1)}));
 }
-// Phase 1 camera-controlled emission-only glow. Radius is measured in output pixels,
+// Camera-controlled emission-only glow. Radius is measured in output pixels,
 // converted to world units at the emitter center; two bounded radial lobes.
+// Preserve spatial sampling first, then spend spare sprite budget on additive
+// radiance. Short tubes must not lose all their energy as radius increases.
 function cameraBloomActive(type,rig){return ["point","spot","area","fluorescent"].includes(type)&&rig.bloomStrength>0;}
 function cameraBloomSamples(type,p,rig,scale){
  if(!cameraBloomActive(type,rig)||!p.enabled||!p.emitterVisible||!(p.intensity>0)||!(scale>0&&Number.isFinite(scale)))return [];
@@ -192,10 +194,20 @@ function cameraBloomSamples(type,p,rig,scale){
  if(!Number.isFinite(outer)||!(outer>0))return [];
  const samples=[];
  for(const [factor,weight] of [[.4,1],[1,.65]]){
-  const radius=outer*factor,count=length>0?Math.max(2,Math.min(16,Math.ceil(length/(radius*.55))+1)):1;
+  const radius=outer*factor;
+  const count=length>radius*.55?Math.max(2,Math.min(16,Math.ceil(length/(radius*.55))+1)):1;
   const spacing=count>1?length/(count-1):radius;
-  for(let i=0;i<count;i++)samples.push({offset:count===1?0:(i/(count-1)-.5)*length,radius,
-   opacity:Math.min(1,gain*weight*Math.min(1,spacing/radius)*(count>1&&(i===0||i===count-1)?.5:1))});
+  // Trapezoidal endpoints sum to count-1. Keep at least one point's
+  // worth of energy for a tube shorter than the halo radius.
+  const density=count===1?1:Math.min(1,Math.max(spacing/radius,1/(count-1)));
+  const peak=gain*weight*density;
+  const passes=Math.min(Math.floor(16/count),Math.max(1,Math.ceil(peak)));
+  for(let i=0;i<count;i++){
+   const offset=count===1?0:(i/(count-1)-.5)*length;
+   const energy=peak*(count>1&&(i===0||i===count-1)?.5:1);
+   const opacity=Math.min(1,energy/passes);
+   for(let pass=0;pass<passes;pass++)samples.push({offset,radius,opacity});
+  }
  }
  return samples;
 }

@@ -592,23 +592,25 @@ class LightBrowserTests(unittest.TestCase):
             def clip(i,kind,layer,start,length,**extra):
                 return dict(id=i,kind=kind,text=kind,name=kind,asset=None,start=start,length=length,
                     layer=layer,offset=0,fadeIn=0,fadeOut=0,props={"visible":True},animation={},effects={},**extra)
-            lamp=clip(1,"light",0,0,3,light={"lightType":"fluorescent","props":{
+            lamp=clip(1,"light",0,0,4,light={"lightType":"fluorescent","props":{
                 "x":0,"y":0,"z":0,"tubeLength":70,"emitterSize":6,"rotationZ":90,"intensity":1000,
                 "emitterStrength":45,"glassMaterial":False,"tubeBloomStrength":0},"keys":[]})
             camera=clip(2,"camera",1,1,1,cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,
-                "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":300,
+                "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":100,
                 "bloomRadius":40,"bloomThreshold":10})
+            strong=clip(3,"camera",1,2,1,cameraItem={**camera["cameraItem"],"bloomStrength":400})
             doc={"schema":"tokie-project/1","name":"Camera bloom","width":160,"height":90,"fps":1,
-                "initialProjection":"orthographic","layerCount":2,"position":0,"assets":[],"items":[lamp,camera]}
+                "initialProjection":"orthographic","layerCount":2,"position":0,"assets":[],"items":[lamp,camera,strong]}
             project=browser.audio_project(doc,root,root,1)
             path=browser.capture(doc,{},project,root)
             raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
             size=160*90*3
-            self.assertEqual(len(raw),3*size)
+            self.assertEqual(len(raw),4*size)
             def energy(frame):
                 return sum(raw[frame*size+(y*160+x)*3+2] for y in range(58,69) for x in range(55,106))
-            self.assertGreater(energy(1),energy(0)+500)
-            self.assertGreater(energy(1),energy(2)+500)
+            self.assertGreater(energy(1),energy(0)+100)
+            self.assertGreater(energy(2),energy(1)+100)
+            self.assertGreater(energy(2),energy(3)+500)
 
     def test_fluorescent_bloom_fixed_frames(self):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):
