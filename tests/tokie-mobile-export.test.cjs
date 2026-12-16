@@ -187,3 +187,33 @@ test("Fixed GLB export bakes glint once before visual filters without touching p
  for(const workspaceEffects of [{minecraftGlint:{}},{shake:{},blink:{}},{meshShatter:{},visualChain:[{type:"blur",value:2},{type:"meshShatter",value:{}}]}])assert.equal(m.unsupportedReason({kind:"model",workspaceEffects},{},true,true,true),null);
  assert.equal(m.unsupportedReason({kind:"model",workspaceEffects:{attached:{}}},{},true,true,true),"エフェクト: attached");
 });
+
+
+test("Fixed Sky export checks evaluated visible rows instead of rejecting unrelated clip settings",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ const light=require("../engine/tokie-light-render.js"),L=require("../engine/tokie-lights.js");
+ const source=html.slice(html.indexOf("function requirePlanetTextures("),html.indexOf("async function startFrameExport("));
+ let catalog=false,textures=false;
+ const api=new Function("TokieLightRender","TokieStarMap","TokieCelestial3D",source+"\nreturn {requireStarCatalog,requirePlanetTextures};")(light,{status:()=>({ready:catalog})},{planetTextureStatus:()=>({ready:textures})});
+ const stars=(mode="catalog",props={})=>({id:1,layer:1,item:L.createSky("stars",{intensity:100,starVisible:true,starOpacity:80,starMapMode:mode,...props})});
+ const system=(id,layer,props={})=>({id,layer,item:L.createSky("system",{systemOpacity:100,skyPlanetTextures:true,...props})});
+ for(const row of [stars("procedural"),stars("catalog",{enabled:false}),stars("catalog",{starVisible:false}),stars("catalog",{starOpacity:0})])api.requireStarCatalog([row]);
+ api.requireStarCatalog([stars("procedural"),stars("procedural"),stars()]);
+ assert.throws(()=>api.requireStarCatalog([stars()]),/恒星カタログ/);
+ const keyed=L.createSky("stars",{intensity:100,starVisible:false,starOpacity:80,starMapMode:"catalog"});
+ const switched=L.create(keyed.lightType,keyed.props,[{field:"starVisible",time:1,value:true,ease:"hold"}]);
+ api.requireStarCatalog([{id:1,layer:1,item:L.sample(switched,.5)}]);
+ assert.throws(()=>api.requireStarCatalog([{id:1,layer:1,item:L.sample(switched,1)}]),/恒星カタログ/);
+ catalog=true;api.requireStarCatalog([stars()]);
+ api.requirePlanetTextures([system(1,1,{enabled:false})]);
+ api.requirePlanetTextures([system(1,1,{systemOpacity:0})]);
+ api.requirePlanetTextures([system(1,1),system(2,2,{skyPlanetTextures:false})]);
+ assert.throws(()=>api.requirePlanetTextures([system(1,1)]),/惑星観測画像/);
+ const globe=system(1,1,{skyPlanetTextures:false});
+ const animated=L.create(globe.item.lightType,globe.item.props,[{field:"skyPlanetTextures",time:1,value:true,ease:"hold"}]);
+ api.requirePlanetTextures([{...globe,item:L.sample(animated,.5)}]);
+ assert.throws(()=>api.requirePlanetTextures([{...globe,item:L.sample(animated,1)}]),/惑星観測画像/);
+ textures=true;api.requirePlanetTextures([system(1,1)]);
+ assert.ok(html.includes("requireStarCatalog(objectLightRows);requirePlanetTextures(objectLightRows);"));
+ assert.ok(!html.includes("requireStarCatalog(start,end);"));
+});
