@@ -128,3 +128,12 @@ test("camera bloom JSON creates and edits actual scoped camera items",()=>{
  const keyed=planHarness({clips:[item]})(JSON.stringify([{match:{id:7},set:{cameraItem:{keys}}}])).plans[0][1];
  assert.equal(camera.sampleItem(keyed.cameraItem,1).bloomStrength,100);
 });
+
+test("JSON edits standalone celestial bloom contribution with validation",()=>{
+ const original={id:7,kind:"light",text:"sun",start:0,length:5,layer:2,props:{},workspaceAnimation:{},workspaceEffects:{},light:lights.createNew("directional",{directionalMode:"sun",intensity:300})};
+ const next=planHarness({clips:[original]})(JSON.stringify([{match:{id:7},set:{light:{props:{bloomContribution:50}}}}])).plans[0][1];
+ assert.equal(next.light.props.bloomContribution,50);
+ assert.equal(next.light.props.intensity,300);
+ assert.equal(original.light.props.bloomContribution,100);
+ assert.throws(()=>planHarness({clips:[original]})('[{"match":{"id":7},"set":{"light":{"props":{"bloomContribution":201}}}}]'));
+});

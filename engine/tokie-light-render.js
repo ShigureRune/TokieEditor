@@ -282,6 +282,14 @@ function celestialProjection(p,rig,width,height,viewPoint){
  if(![x,y,r].every(Number.isFinite)||!(r>0)||x+r*4<0||x-r*4>width||y+r*4<0||y-r*4>height)return null;
  return {x,y,r};
 }
+// Shared camera kernel: visual opacity and illuminated fraction only.
+function celestialBloomSamples(p,rig){
+ if(!p?.enabled||p.celestialVisible===false||!["sun","moon"].includes(p.directionalMode)||!(p.intensity>0)||!(p.celestialOpacity>0))return [];
+ const phase=p.directionalMode==="moon"?(1-Math.cos(clamp(p.moonPhase,0,100)*2*Math.PI/100))/2:1;
+ const visible=clamp(p.celestialOpacity/100,0,1)*phase;
+ if(!(visible>0))return [];
+ return cameraBloomSamples("point",{...p,emitterVisible:true},{...rig,bloomStrength:rig.bloomStrength*visible},1);
+}
 const moonTextures=new Map();
 function moonLight(x,y,phase){
  const z=Math.sqrt(Math.max(0,1-x*x-y*y)),angle=2*Math.PI*clamp(phase,0,100)/100;
@@ -728,8 +736,20 @@ function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint){
  // At most four visible disks, independent of the two-light volume budget.
  // Hidden or disabled disks must not consume the visible-disk budget.
  for(const row of rows.filter(r=>r.item.lightType==="directional"&&hasSkyVisual(r)).slice(0,4)){
-  const p=row.item.props,q=celestialProjection(p,cameraFor(row),width,height,viewPoint);if(!q)continue;
+  const p=row.item.props,rig=cameraFor(row),q=celestialProjection(p,rig,width,height,viewPoint);if(!q)continue;
   const x=q.x*scale,y=q.y*scale,r=q.r*scale,moon=p.directionalMode==="moon",opacity=clamp(p.celestialOpacity/100,0,1)*Math.min(1,p.intensity/100);
+  // Background glow is independent of the sky halo and illumination.
+  const bloom=celestialBloomSamples(p,rig);
+  if(bloom.length){
+   ctx.save();ctx.globalCompositeOperation="lighter";
+   const tint=moon?"#afcdff":row.twilightTint>0?"#ff8741":"#ffd179";
+   for(const sample of bloom){
+    const radius=sample.radius*scale,g=ctx.createRadialGradient(x,y,0,x,y,radius);
+    for(let i=0;i<=8;i++){const u=i/8;g.addColorStop(u,tint+Math.round(255*fluorescentBloomAlpha(u)).toString(16).padStart(2,"0"));}
+    ctx.fillStyle=g;ctx.globalAlpha=sample.opacity;ctx.fillRect(x-radius,y-radius,2*radius,2*radius);
+   }
+   ctx.restore();
+  }
   ctx.save();ctx.globalAlpha=opacity;ctx.globalCompositeOperation="source-over";
   const halo=clamp(p.celestialHalo/100,0,1),phaseLight=moon?(1-Math.cos(p.moonPhase/100*2*Math.PI))/2:1;
   if(halo>0&&phaseLight>0){
@@ -947,6 +967,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({cameraBloomActive,cameraBloomSamples,fluorescentVolume,fluorescentFogRows,fluorescentBloom,fluorescentBloomAlpha,fluorescentSamples,effectiveRange,fogEffectRow,skyFogRows,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,clockSceneLights,skyAmbientEstimate,twilightStrength,twilightState,solarTint,atmosphereSun,tintAtmosphereLights,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,materialResponse,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({cameraBloomActive,cameraBloomSamples,celestialBloomSamples,fluorescentVolume,fluorescentFogRows,fluorescentBloom,fluorescentBloomAlpha,fluorescentSamples,effectiveRange,fogEffectRow,skyFogRows,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,clockSceneLights,skyAmbientEstimate,twilightStrength,twilightState,solarTint,atmosphereSun,tintAtmosphereLights,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,materialResponse,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;

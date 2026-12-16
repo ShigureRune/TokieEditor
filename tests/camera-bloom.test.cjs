@@ -51,3 +51,24 @@ test("camera bloom preserves short-tube energy and uses spare budget for high ga
  assert.equal(Math.max(...longRows.map(v=>v.offset)),5000);
  assert.deepEqual(R.cameraBloomSamples("point",point,rig,0),[]);
 });
+
+test("celestial bloom follows opacity, moon phase and camera, not direct light",()=>{
+ const rig={...C.defaultItem(),bloomStrength:200,bloomRadius:80,bloomThreshold:0};
+ const sun=L.create("directional",{directionalMode:"sun",rotationX:90,intensity:1000}).props;
+ const moon={...sun,directionalMode:"moon",moonPhase:50};
+ const energy=rows=>rows.reduce((sum,v)=>sum+v.opacity,0);
+ const base=R.celestialBloomSamples(sun,rig);
+ assert.ok(base.length>0&&base.length<=32);
+ assert.deepEqual(base,R.celestialBloomSamples(moon,rig));
+ assert.equal(L.create("directional").props.bloomContribution,100);
+ for(const props of [{enabled:false},{intensity:0},{celestialVisible:false},{celestialOpacity:0},{bloomContribution:0},{directionalMode:"normal"}])assert.deepEqual(R.celestialBloomSamples({...sun,...props},rig),[]);
+ for(const phase of [0,100])assert.deepEqual(R.celestialBloomSamples({...moon,moonPhase:phase},rig),[]);
+ assert.ok(energy(R.celestialBloomSamples({...moon,moonPhase:25},rig))<energy(base));
+ assert.ok(energy(R.celestialBloomSamples({...sun,celestialOpacity:50},rig))<energy(base));
+ assert.deepEqual(R.celestialBloomSamples(sun,C.defaultItem()),[]);
+ assert.deepEqual(R.celestialBloomSamples(sun,{...rig,bloomThreshold:100}),[]);
+ assert.throws(()=>L.create("directional",{bloomContribution:201}));
+ const keyed=L.create("directional",{...sun,bloomContribution:0},[{time:2,field:"bloomContribution",value:200,ease:"linear"}]);
+ assert.equal(L.sample(keyed,1).props.bloomContribution,100);
+ assert.deepEqual(R.directionalVolume(sun,160,90),R.directionalVolume({...sun,bloomContribution:0},160,90));
+});
