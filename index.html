@@ -7037,6 +7037,7 @@ function setupRenderExport(){
  function mobileClips(start,end){
   if(hasProjectCamera())throw Error("ブラウザ内フレーム確定描画は旧プロジェクト全体カメラに未対応です。ローカルChromiumをご利用ください。");
   const list=clips.filter(c=>c.start<end&&c.start+c.length>start&&props(c).visible&&!readLayerSettings(c.layer).hidden);
+  const approximatePsd=new Set();
   for(const c of list){
    const p=props(c);
    const solid=mobileSolid(c);
@@ -7048,8 +7049,16 @@ function setupRenderExport(){
    if(c.asset!=null&&!assets.get(c.asset)?.url)throw Error("素材を再リンクしてください: "+(c.name||c.text));
    const a=assets.get(c.asset);
    if(c.kind==="model"&&!a?.file)throw Error("GLB元ファイルを再リンクしてください: "+c.name);
-   if(c.kind==="psd"&&(!a?.psd||a.psd.warnings?.length))throw Error("PSDの再リンクまたは未対応特殊合成の確認が必要です: "+c.name);
+   if(c.kind==="psd"){
+    if(!a?.psd?.layers?.length)throw Error("PSDを再リンクしてください: "+(c.name||c.id));
+    const warnings=a.psd.warnings||[];
+    // Match the already-decoded preview, not an invented Photoshop compositor.
+    // Missing pixels and unknown warnings must never silently enter export.
+    if(warnings.some(w=>w!=="マスク・効果・特殊合成等は簡易表示"))throw Error("PSDの画像データまたは未対応設定を確認してください: "+(c.name||c.id)+"（"+warnings.join("、")+"）");
+    if(warnings.length)approximatePsd.add(String(c.name||a.path||c.id));
+   }
   }
+  if(approximatePsd.size&&!confirm("PSDのマスク・効果・特殊合成は既存プレビューと同じ簡易表示になります。Photoshop等の元の合成とは異なる場合があります。\n対象: "+[...approximatePsd].slice(0,12).join("、")+(approximatePsd.size>12?" ほか"+(approximatePsd.size-12)+"件":"")+"\nこの表示でフレーム確定書き出しを続けますか？"))return null;
   return list;
  }
  function requirePlanetTextures(start,end){
@@ -7072,7 +7081,8 @@ function setupRenderExport(){
    requireStarCatalog(start,end);requirePlanetTextures(start,end);
    if(!webSupported()||!formatSupported())throw Error("選択した書き出し方式・音声に非対応です。");
    if(duration>TokieMobileExport.MAX_SECONDS||o.fps>TokieFrameExport.MAX_FPS)throw Error("フレーム確定描画は120秒・60FPSまでです。");
-   const list=mobileClips(start,end),[w,h]=TokieMobileExport.size(projectWidth,projectHeight);
+   const list=mobileClips(start,end);if(!list)return;
+   const [w,h]=TokieMobileExport.size(projectWidth,projectHeight);
    webController=controller;stopClock();controls();jobStatus.textContent="フレーム確定描画の準備中";progress.max=1;progress.value=0;
    document.addEventListener("visibilitychange",hidden);
    const items=list.filter(c=>["image","video"].includes(c.kind)).map(c=>({id:c.id,kind:c.kind,url:assets.get(c.asset).url,start:c.start,offset:c.offset||0}));
