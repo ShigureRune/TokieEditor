@@ -1187,7 +1187,7 @@ function lightControls(item){
   ["発光点",["emitterVisible","tubeLength","emitterSize","emitterStrength"]],
   ["点灯演出",["startupDuration","flickerAmount","flickerRate"]],
   ["蛍光管のにじみ",["tubeBloomStrength","tubeBloomRadius"]],
-  ["蛍光灯の局所霧散乱",["tubeFogStrength"]],
+  ["蛍光灯の霧散乱",["tubeFogStrength","tubeGlobalFogStrength"]],
   ["蛍光管材質",["glassMaterial","glassColor","glassOpacity","glassReflection","glassRoughness","glassHighlight"]],
   ["口金・接続ピン",["capVisible","capLengthRatio","capColor","insulatorColor","pinVisible","pinColor"]],
   ["取り付け器具（ガラス材質ON時）",["fixtureType","fixtureMount","fixtureColor","fixtureMetalness","fixtureRoughness","fixtureWidth","fixtureEndSize","fixtureReflectorAngle","fixtureHangLength","fixtureJunction"]],
@@ -2998,6 +2998,15 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
    const pose={x:0,y:0,z:0,rx:0,ry:0,rz:0,scale:1};
    const emitter={visible:false,color:p.color,size:1,opacity:0,beam:{range:volume.range,angle:1,opacity:0,volume:{...TokieLightRender.volumeMediumForRange(medium,volume.range),...volume,strength:TokieLightRender.volumeLightStrength(p.intensity,beamStrength),shadowStrength:TokieLightRender.shadowSpec(row)?.strength??0}}};
    volumeBudget--;rows.push({id:emitterKey(row,"volume"),lightId:row.id,kind:"emitter",pose,rig,emitter,opacity:1,order:1000});
+  }
+  // Fluorescent volume uses remaining native budget; never evict existing spot/sun beams.
+  if(volumeFog)for(const row of objectLightRows){
+   if(volumeBudget<=0)break;
+   const volume=TokieLightRender.fluorescentVolume(row,fogRows);if(!volume)continue;
+   const p=row.item.props,scoped=TokieCamera.itemFor(clips,row.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):projectDefaultCamera();
+   const pose=TokieCamera.legacyPoseToWorld({x:p.x,y:p.y,z:p.z,rx:p.rotationX||0,ry:p.rotationY||0,rz:p.rotationZ||0,scale:1});
+   const emitter={visible:false,color:p.color,size:1,opacity:0,beam:{range:volume.range,angle:1,opacity:0,volume}};
+   volumeBudget--;rows.push({id:emitterKey(row,"tubeVolume"),lightId:row.id,kind:"emitter",pose,rig,emitter,opacity:1,order:1000});
   }
  }
  for(const row of rows){if(row.kind==="emitter"||!row.rig.motionShutter)continue;const c=active.find(v=>v.id===row.id);if(!c)continue;const m=sampleMotionTrail(c,row.rig,TokieCamera.worldPoseToLegacy(row.pose));if(!m)continue;row.motionTrail=m.trail;if(!exportTimeline){const f=motionFilter(c.id,"screen",m.trail);if(f)row.glint=[row.glint==="none"?"":row.glint,f].filter(Boolean).join(" ");}}

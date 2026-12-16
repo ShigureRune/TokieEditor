@@ -67,6 +67,17 @@ function fluorescentFogRows(fogs,lights){
   return {...row,tubeIllumination:sources.slice(0,2)};
  });
 }
+// Global fog uses the existing native volume pass, not the local particle fog overlay.
+// Bounds are in tube-local units. A tube's visual geometry is independent of scattering.
+function fluorescentVolume(row,fogs){
+ const p=row.item.props;
+ if(row.item.lightType!=="fluorescent"||!p.enabled||!(p.intensity>0)||!(p.tubeGlobalFogStrength>0))return null;
+ const medium=volumetricFog(fogs.filter(f=>!f.volume&&affectsRow(row,f.id,f.layer)));
+ const radius=effectiveRange(p),half=p.tubeLength/2,range=2*(half+radius);
+ if(!medium||!(radius>0&&Number.isFinite(range)&&half>0))return null;
+ return {...volumeMediumForRange(medium,radius),range,tubeRadius:radius,tubeHalfLength:half,
+  tubeFalloff:clamp(p.falloff,.1,8),strength:volumeLightStrength(p.intensity,p.tubeGlobalFogStrength),shadowStrength:0};
+}
 function fogDensity(rows){return 1-rows.reduce((remain,row)=>row.item.lightType==="fog"&&row.item.props.enabled?remain*Math.exp(-Math.max(0,row.item.props.intensity)/450):remain,1);}
 // Volume mode is opt-in. Combine active media using optical-depth weights.
 function volumetricFog(rows){
@@ -904,6 +915,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({fluorescentFogRows,fluorescentBloom,fluorescentBloomAlpha,fluorescentSamples,effectiveRange,fogEffectRow,skyFogRows,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,clockSceneLights,skyAmbientEstimate,twilightStrength,twilightState,solarTint,atmosphereSun,tintAtmosphereLights,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,materialResponse,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({fluorescentVolume,fluorescentFogRows,fluorescentBloom,fluorescentBloomAlpha,fluorescentSamples,effectiveRange,fogEffectRow,skyFogRows,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,clockSceneLights,skyAmbientEstimate,twilightStrength,twilightState,solarTint,atmosphereSun,tintAtmosphereLights,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,materialResponse,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;

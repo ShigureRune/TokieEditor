@@ -24,6 +24,7 @@ const fields=Object.freeze({
  startupDuration:num("点灯立ち上がり（秒・0＝即時）",0,0,30,.05),
  flickerAmount:num("ゆるやかな明るさの揺れ %",0,0,30,1),
  flickerRate:num("明るさの揺れ（Hz）",1,.1,2,.1),
+ tubeGlobalFogStrength:num("全体3D霧への散乱強度 %",0,0,200,1),
  tubeFogStrength:num("局所3D霧への散乱強度 %",0,0,200,1),
  tubeBloomStrength:num("蛍光管のにじみ強度 %",0,0,100,1),
  tubeBloomRadius:num("にじみ半径（管直径 %）",250,75,600,5),

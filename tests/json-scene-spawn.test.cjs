@@ -76,3 +76,10 @@ test("JSON adds fluorescent local fog scattering with validated keys",()=>{
  assert.equal(L.sample(item,1).props.tubeFogStrength,60);
  assert.throws(()=>plan([{addLights:[{...tube,light:{...tube.light,props:{tubeFogStrength:201}}}]}]));
 });
+
+test("JSON creates global fluorescent scattering and evaluates its key",()=>{
+ const tube={start:0,length:5,layer:3,light:{lightType:"fluorescent",props:{tubeGlobalFogStrength:20},keys:[{field:"tubeGlobalFogStrength",time:2,value:100,ease:"linear"}]}};
+ const item=plan([{addLights:[tube]}]).additions[0].light;
+ assert.equal(L.sample(item,1).props.tubeGlobalFogStrength,60);
+ assert.throws(()=>plan([{addLights:[{...tube,light:{...tube.light,props:{tubeGlobalFogStrength:201}}}]}]));
+});

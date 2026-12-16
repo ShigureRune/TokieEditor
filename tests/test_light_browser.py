@@ -405,6 +405,36 @@ class LightBrowserTests(unittest.TestCase):
             self.assertGreater(min(raw[2*size+center:2*size+center+3]),150)
             self.assertGreater(min(raw[3*size+center:3*size+center+3]),150)
 
+    def test_fluorescent_global_fog_fixed_frames(self):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            def clip(i,layer,start,length,light):
+                return dict(id=i,kind="light",text="light",name="light",asset=None,start=start,length=length,layer=layer,
+                    offset=0,fadeIn=0,fadeOut=0,props={"visible":True},animation={},effects={},light=light)
+            fog=clip(1,0,1,2,{"lightType":"fog","props":{"fogMode":"volume","intensity":450,"color":"#000000","fogSurfaceStrength":0}})
+            lamp=clip(2,1,0,3,{"lightType":"fluorescent","props":{
+                "x":0,"y":0,"z":0,"tubeLength":70,"rotationZ":90,"range":25,"autoRange":False,
+                "intensity":200,"emitterVisible":False,"color":"#ff8844","tubeGlobalFogStrength":100},
+                "keys":[{"field":"intensity","time":1,"value":200,"ease":"hold"},{"field":"intensity","time":2,"value":0,"ease":"hold"}]})
+            doc={"schema":"tokie-project/1","name":"Tube global fog","width":160,"height":90,"fps":1,
+                "initialProjection":"orthographic","layerCount":2,"position":0,"assets":[],"items":[fog,lamp]}
+            project=browser.audio_project(doc,root,root,1)
+            path=browser.capture(doc,{},project,root)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            size=160*90*3
+            self.assertEqual(len(raw),3*size)
+            def energy(frame,xs,ys):
+                return sum(raw[frame*size+(y*160+x)*3] for y in ys for x in xs)
+            near=[energy(i,range(60,101),range(40,51)) for i in range(3)]
+            far=energy(1,range(60,101),range(1,5))
+            self.assertGreater(near[1],near[0]+500)
+            self.assertGreater(near[1],near[2]+500)
+            self.assertLess(far,400)
+
     def test_fluorescent_local_fog_fixed_frames(self):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":

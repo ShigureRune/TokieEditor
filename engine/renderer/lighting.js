@@ -159,6 +159,7 @@
       localToView:{value:new THREE.Matrix4()},
       beamShadowDepth:{value:null},beamShadowStrength:{value:0},beamShadowNear:{value:.001},
       beamShadowTexel:{value:1/512},localToLightClip:{value:new THREE.Matrix4()},parallelBeam:{value:false},
+      tubeVolume:{value:false},tubeHalfLength:{value:0},tubeFalloff:{value:1},tubeAspect:{value:1},
       beamGlassColor:{value:null},beamGlassDepth:{value:null},useBeamGlass:{value:false},
       volumeNoise:{value:null},useVolumeNoise:{value:false},volumeNoiseOffset:{value:new THREE.Vector2()},volumeOffscreen:{value:false},volumeHDR:{value:false}
     };
@@ -172,7 +173,8 @@
       fragmentShader:`varying vec3 localPosition;
         uniform vec3 beamColor,localEye,localForward;
         uniform float beamStrength,mediumDensity,anisotropy,coneAspect,multipleScattering;
-        uniform bool orthographicView,useSceneDepth,parallelBeam;
+        uniform bool orthographicView,useSceneDepth,parallelBeam,tubeVolume;
+        uniform float tubeHalfLength,tubeFalloff,tubeAspect;
         uniform sampler2D sceneDepth;
         uniform vec2 screenSize,clipPlanes;
         uniform mat4 localToView,localToLightClip;
@@ -248,7 +250,7 @@
             }
           }
           if(span<0.00001)discard;
-          vec3 metric=vec3(coneAspect,1.0,coneAspect);
+          vec3 metric=tubeVolume?vec3(1.0,tubeAspect,1.0):vec3(coneAspect,1.0,coneAspect);
           vec3 viewDirection=-normalize(ray*metric);
           float metricLength=length(ray*metric);
           // Geometric interval progression: normalized exponential distribution
@@ -274,6 +276,17 @@
             if(ds<=0.0)continue;
             float depth=-q.y;
             if(depth<=0.0||depth>=1.0)continue;
+            // Capsule around the entire tube, measured in units of the scattering radius.
+            // Keep the cone/parallel branches unchanged; tube phase is isotropic.
+            if(tubeVolume){
+              float y=(q.y+0.5)*tubeAspect;
+              float dist=length(vec3(q.x,y-clamp(y,-tubeHalfLength,tubeHalfLength),q.z));
+              if(dist>=1.0)continue;
+              float attenuation=exp(-mediumDensity*2.0*ds);
+              scatter+=vec3(remaining*(1.0-attenuation)*pow(max(0.0,1.0-dist),tubeFalloff));
+              remaining*=attenuation;
+              continue;
+            }
             float radial=parallelBeam?max(abs(q.x),abs(q.z)):length(q.xz)/max(depth,0.0001);
             if(radial>=1.0)continue;
             float edge=1.0-smoothstep(0.75,1.0,radial);
@@ -365,7 +378,8 @@
     };
     return {mesh,update(range,angle,color,strength,volume){
       const parallel=Array.isArray(volume?.direction)&&volume.direction.length===3&&volume.direction.every(Number.isFinite)&&Math.hypot(...volume.direction)>0;
-      const radius=parallel?volume.half:range*Math.tan(THREE.MathUtils.degToRad(angle/2));
+      const tube=Number.isFinite(volume?.tubeRadius)&&volume.tubeRadius>0&&Number.isFinite(volume?.tubeHalfLength)&&volume.tubeHalfLength>0;
+      const radius=tube?volume.tubeRadius:parallel?volume.half:range*Math.tan(THREE.MathUtils.degToRad(angle/2));
       mesh.visible=!!volume&&Number.isFinite(range)&&Number.isFinite(radius)&&range>0&&radius>0&&strength>0&&volume.density>0;
       shadowStrength=mesh.visible?Math.max(0,Math.min(1,volume.shadowStrength||0)):0;
       if(!mesh.visible)return;
@@ -379,7 +393,12 @@
         }catch(error){noiseTexture?.dispose();noiseTexture=null;uniforms.volumeNoise.value=null;uniforms.useVolumeNoise.value=false;}
       }
       uniforms.parallelBeam.value=parallel;
-      if(parallel){
+      uniforms.tubeVolume.value=tube;
+      uniforms.tubeHalfLength.value=tube?volume.tubeHalfLength/radius:0;
+      uniforms.tubeAspect.value=tube?range/radius:1;
+      uniforms.tubeFalloff.value=tube?volume.tubeFalloff:1;
+      if(tube){mesh.quaternion.identity();mesh.position.set(0,range/2,0);}
+      else if(parallel){
         parallelDirection.fromArray(volume.direction).normalize();
         mesh.quaternion.setFromUnitVectors(down,parallelDirection);
         mesh.position.copy(parallelDirection).multiplyScalar(-range/2);

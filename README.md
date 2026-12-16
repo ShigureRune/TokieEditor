@@ -2,7 +2,15 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.64.0 — Fluorescent tube glow & local fog / Phase 5A–B**
+**v0.64.0 — Fluorescent tube glow & fog / Phase 5A–C**
+
+全体3D霧への線状体積光を追加。`tubeGlobalFogStrength`（0–200%、初期0）は局所霧・ブルームとは独立。下位レイヤーの全体霧（fogMode=volume）かつ照射対象に合致する媒体だけを使う。既存WebGL体積光の24ステップ積分・深度バッファ・固定フレーム描画を再利用し、管に沿うカプセル領域の等方散乱・距離減衰を近似。既存スポット／平行光を優先し、残りの共通2体積光予算内で描画。管非表示でも照射可能。蛍光灯固有の光源遮蔽、異方性・多重散乱、WebGL非対応Canvasへの体積光代替は対象外。FFmpeg単独非対応。既存全体霧の距離減衰・色・不透明度は変更しない。
+
+```json
+[{"addLights":[{"start":0,"length":5,"layer":2,"light":{"lightType":"fluorescent","props":{"tubeGlobalFogStrength":100,"range":150,"autoRange":false}}},{"start":0,"length":5,"layer":1,"light":{"lightType":"fog","props":{"fogMode":"volume","intensity":450}}}]}]
+```
+
+既存光源は `match/set.light.props` とキーフレームで編集可能。
 
 局所3D霧（粒子霧エフェクトの3D密度場）への蛍光灯散乱を追加。`tubeFogStrength`（0–200%、初期0）。受光霧のレイヤー・対象IDに従い、範囲が重なる蛍光灯のうち強度上位2本までを既存の視線積分で評価。線分までの最短距離による減衰と、色・密度・透過率で重み付けした加算的な色の近似を使用。光源表示を隠しても照射可能。消灯・点灯演出・既存キーに連動し、霧の不透明度とブルーム、直接照射は独立。既存の4領域・描画解像度・積分ステップ上限を維持。全体霧・2D霧・粒子ミスト、物体遮蔽・物理的な散乱位相や光源の影は対象外。FFmpeg単独は光源非対応。
 
