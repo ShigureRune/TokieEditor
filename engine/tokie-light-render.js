@@ -139,7 +139,19 @@ function axis(p){
  const dx=x*Math.cos(a)-y*Math.sin(a),dy=x*Math.sin(a)+y*Math.cos(a);
  return Math.hypot(dx,dy)<1e-6?a+Math.PI/2:Math.atan2(dy,dx);
 }
+// Bounded line source approximation shared by CPU and native point-light paths.
+function fluorescentSamples(row){
+ if(row.item.lightType!=="fluorescent")return [row];
+ const p=row.item.props;
+ if(!p.enabled||!(p.intensity>0))return [];
+ const d=direction3(p),range=effectiveRange(p),count=5;
+ return Array.from({length:count},(_,i)=>{
+  const k=(i/(count-1)-.5)*p.tubeLength;
+  return {...row,item:{lightType:"point",props:{...p,x:p.x+k*d[0],y:p.y+k*d[1],z:p.z+k*d[2],intensity:p.intensity/count,range,autoRange:false,emitterVisible:false,shadows:false,giStrength:0}}};
+ });
+}
 function drawOne(ctx,item,t,w,h,scale=1,budget=512){
+ if(item.lightType==="fluorescent"){for(const row of fluorescentSamples({item,time:t}))drawOne(ctx,row.item,t,w,h,scale,budget);return 0;}
  const p=item.props,c=rgb(p.color),a=strength(p.intensity);if(!p.enabled||a===0)return 0;
  const x=w/2+(p.x||0)*scale,y=h/2+(p.y||0)*scale,r=Math.max(1,(effectiveRange(p)||1)*scale),dir=axis(p);
  ctx.save();try{
@@ -680,6 +692,7 @@ function affects(item,id){
  const p=item.props;return p.targetMode==="items"||p.targetMode==="selected"&&String(p.targetIds||"").split(",").includes(String(id));
 }
 function atPoint(row,point){
+ if(row.item.lightType==="fluorescent")return accumulateLight(fluorescentSamples(row),point);
  const p=row.item.props,type=row.item.lightType,c=rgb(p.color),a=strength(p.intensity);
  if(!p.enabled||a===0||type==="fog")return [0,0,0];
  if(type==="ambient"||type==="directional")return c.map(v=>v/255*a);
@@ -742,7 +755,7 @@ function materialResponse(material,rgb,disabled,spatial,appearance){
  return !spatial&&disabled?{...response,slope:response.slope.map((v,i)=>v*2*rgb[i])}:response;
 }
 function planeExposure(rows,id,layer){
- const selected=receiverRows(rows,id,layer);
+ const selected=receiverRows(rows,id,layer).flatMap(fluorescentSamples);
  return selected.map(row=>{
   const {item:{props:p,lightType}}=row;
   let direction=[0,0,0],shape=[0,0,0],mirrorColorMode=0;
@@ -772,7 +785,7 @@ function shadowSpec(row){
 }
 function modelLights(rows,id,point,targetLayer){
  const out=[],indirect=[];
- for(const row of rows){
+ for(const row of rows.flatMap(fluorescentSamples)){
   if(!affectsRow(row,id,targetLayer))continue;
   const p=row.item.props,type=row.item.lightType;
   const rgb=atPoint(row,point),gain=Math.max(...rgb);
@@ -830,7 +843,7 @@ function surfacePoint(p,u,v){
  return {x:p.x+x2*Math.cos(rz)-y1*Math.sin(rz),y:p.y+x2*Math.sin(rz)+y1*Math.cos(rz),z:p.z+z2};
 }
 function prepareExposure(rows,id,layer,disableStudio){
- const selected=receiverRows(rows,id,layer);
+ const selected=receiverRows(rows,id,layer).flatMap(fluorescentSamples);
  // Preserve the existing fallback when the caller has not specified studio suppression.
  const dark=disableStudio??selected.some(row=>["spot","mirrorBall"].includes(row.item.lightType)&&row.item.props.enabled&&row.item.props.intensity>0);
  return point=>accumulateLight(selected,point).map(v=>dark?2*v:1+v);
@@ -861,6 +874,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({effectiveRange,fogEffectRow,skyFogRows,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,clockSceneLights,skyAmbientEstimate,twilightStrength,twilightState,solarTint,atmosphereSun,tintAtmosphereLights,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,materialResponse,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({fluorescentSamples,effectiveRange,fogEffectRow,skyFogRows,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,clockSceneLights,skyAmbientEstimate,twilightStrength,twilightState,solarTint,atmosphereSun,tintAtmosphereLights,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,materialResponse,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;

@@ -17,7 +17,7 @@ const TokieCompression=(function createCompressionCore(){
  function checkFactor(f){if(!Number.isFinite(f)||f<1||f>MAX_TOTAL)throw new RangeError("invalid effective compression");}
  function lengths(value,f,fields){checkFactor(f);const result={...value};for(const key of fields)if(Object.hasOwn(result,key)&&typeof result[key]==="number"){if(!Number.isFinite(result[key]))throw new RangeError("non-finite spatial value");const v=result[key]/f;if(result[key]!==0&&v===0)throw new RangeError("compressed spatial value underflow");result[key]=v;}return result;}
  function pose(p,f){return lengths(p,f,["x","y","z","scale"]);}
- function light(p,f){return lengths(p,f,["x","y","z","range","emitterSize","dotSize","width","height","shadowSoftness","shadowDistance"]);}
+ function light(p,f){return lengths(p,f,["x","y","z","range","emitterSize","tubeLength","dotSize","width","height","shadowSoftness","shadowDistance"]);}
  function camera(p,f){const out=lengths(p,f,["x","y","z","near","far"]);if(p.projection==="orthographic"&&Object.hasOwn(p,"zoom")){out.zoom=p.zoom*f;if(!Number.isFinite(out.zoom))throw new RangeError("compressed orthographic zoom overflow");}return out;}
  function inversePose(p,f){checkFactor(f);const result={...p};for(const key of ["x","y","z","scale"])if(Object.hasOwn(result,key)&&typeof result[key]==="number"){const v=result[key]*f;if(!Number.isFinite(v))throw new RangeError("inverse pose overflow");result[key]=v;}return result;}
  return Object.freeze({MAX_RATE,MAX_TOTAL,normalize,sample,compile,pose,light,camera,lengths,inversePose});

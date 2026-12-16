@@ -25,3 +25,15 @@ test("model generation reuses shared geometry; existing synchronous undo stores 
  for(const token of ["exportModelFile","inspectAsset(file)","applyCodeText(source,false,prepared)","assets.set(asset","assetId=asset","snapshotCodeClip(clip)","signature!==JSON.stringify","URL.revokeObjectURL(a.url)"])assert.ok(html.includes(token),token);
  assert.ok(typeof M.exportModelFile==="function");
 });
+
+test("JSON creates fluorescent tubes with validated dimensions and light keyframes",()=>{
+ const tube={name:"蛍光灯",start:0,length:5,layer:3,light:{lightType:"fluorescent",props:{tubeLength:320,emitterSize:12},keys:[{field:"tubeLength",time:2,value:480,ease:"linear"}]}};
+ const p=plan([{addLights:[tube]}]),item=p.additions[0].light;
+ assert.equal(p.touched,1);
+ assert.equal(item.lightType,"fluorescent");
+ assert.equal(item.props.tubeLength,320);
+ assert.equal(item.props.emitterSize,12);
+ assert.equal(L.sample(item,1).props.tubeLength,400);
+ assert.equal(C.previewPlan({...p,plans:[],overlaps:0},x=>x).additions[0].light.lightType,"fluorescent");
+ for(const props of [{tubeLength:0},{emitterSize:0},{unknown:1}])assert.throws(()=>plan([{addLights:[{...tube,light:{...tube.light,props}}]}]));
+});

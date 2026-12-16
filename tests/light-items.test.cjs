@@ -1,6 +1,6 @@
 const test=require("node:test"),assert=require("node:assert/strict"),l=require("../engine/tokie-lights.js");
-test("all seven types expose valid common properties",()=>{
- assert.equal(Object.keys(l.types).length,7);
+test("all eight types expose valid common properties",()=>{
+ assert.equal(Object.keys(l.types).length,8);
  for(const type of Object.keys(l.types)){
   const item=l.create(type,{color:"#FF0088",intensity:250,enabled:false});
   assert.equal(item.props.color,"#ff0088");
@@ -46,7 +46,7 @@ function fakeCanvas(){
  for(const k of ["createRadialGradient","createLinearGradient"])ctx[k]=(...v)=>{calls.push([k,...v]);return {addColorStop:(...a)=>calls.push(["stop",...a])};};
  return ctx;
 }
-test("all six light types produce bounded drawing commands",()=>{
+test("all illuminating types produce bounded drawing commands",()=>{
  for(const type of Object.keys(l.types)){
   const ctx=fakeCanvas();render.draw(ctx,[{item:l.create(type),time:1}],960,540,1920);
   assert.equal(ctx.calls.some(x=>Array.isArray(x)&&x[0]==="fillRect"),type!=="fog",type);
@@ -293,3 +293,27 @@ test("all active lower-layer lights disable neutral base, not same or upper laye
 
 test("effective light reach follows sampled brightness without changing stored base range",()=>{for(const type of ["point","spot","area","mirrorBall"]){const low=l.create(type,{intensity:25,range:100}),high=l.create(type,{intensity:400,range:100});assert.equal(render.effectiveRange(low.props),50);assert.equal(render.effectiveRange(high.props),200);assert.equal(high.props.range,100);assert.equal(render.effectiveRange({...high.props,autoRange:false}),100);}const row={item:l.create("point",{x:0,y:0,z:0,range:100,intensity:400}),layer:2,time:0};assert.ok(render.atPoint(row,{x:150,y:0,z:0})[0]>0);assert.equal(render.modelLights([row],1,{x:150,y:0,z:0},0)[0].range,200);assert.deepEqual(render.atPoint({...row,item:l.create("point",{x:0,y:0,z:0,range:100,intensity:100})},{x:150,y:0,z:0}),[0,0,0]);});
 test("fog is not a light and does not suppress neutral illumination",()=>{const row={item:l.create("fog",{color:"#aabbcc",intensity:250}),layer:2,time:0};assert.equal(render.fogDensity([]),0);assert.ok(render.fogDensity([row])>0);assert.deepEqual(render.fogAppearance([row]).color,[170,187,204]);assert.equal(render.suppressesNeutralLight([row],0),false);assert.deepEqual(render.atPoint(row,{x:0,y:0,z:0}),[0,0,0]);assert.deepEqual(render.modelLights([row],1,{x:0,y:0,z:0},0),[]);});
+
+test("fluorescent tube shares bounded sampled illumination and keyframes",()=>{
+ const item=l.create("fluorescent",{x:0,y:0,z:0,tubeLength:200,range:80,autoRange:false,rotationZ:90,emitterSize:12});
+ assert.equal(l.editorTypes(item).fluorescent,"蛍光灯");
+ assert.throws(()=>l.create("fluorescent",{tubeLength:0}));
+ assert.equal(l.switchType(l.create("point"),"fluorescent").props.tubeLength,240);
+ const row={id:1,layer:1,time:0,item},points=render.fluorescentSamples(row);
+ assert.equal(points.length,5);
+ assert.ok(Math.abs(points[0].item.props.x-100)<1e-8);
+ assert.ok(Math.abs(points[4].item.props.x+100)<1e-8);
+ assert.equal(points[0].item.props.range,80);
+ assert.ok(render.atPoint(row,{x:90,y:5,z:0})[0]>.05);
+ assert.equal(render.atPoint(row,{x:0,y:100,z:0})[0],0);
+ assert.equal(render.planeExposure([row],2,0).length,5);
+ assert.equal(render.planeExposure([row],2,1).length,0);
+ const native=render.modelLights([row],2,{x:0,y:0,z:0},0);
+ assert.ok(native.length>0&&native.every(e=>e.type==="point"));
+ const off={...row,item:l.create("fluorescent",{enabled:false})};
+ assert.deepEqual(render.fluorescentSamples(off),[]);
+ const keyed=l.putKey(item,{field:"tubeLength",time:2,value:400,ease:"linear"});
+ assert.equal(l.sample(keyed,1).props.tubeLength,300);
+ const compress=require("../engine/tokie-compression.js");
+ assert.equal(compress.light(item.props,2).tubeLength,100);
+});
