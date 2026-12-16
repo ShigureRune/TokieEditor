@@ -2,7 +2,7 @@ const test=require("node:test"),assert=require("node:assert/strict"),fs=require(
 const root=path.join(__dirname,".."),html=fs.readFileSync(path.join(root,"index.html"),"utf8");
 const ep=vm.runInNewContext(fs.readFileSync(path.join(root,"engine/environment-particles.js"),"utf8")+"\nEnvironmentParticles");
 const code=html.slice(html.indexOf("function lowerBurnScopes("),html.indexOf("function setScopePlane("));
-const api=new Function("EnvironmentParticles",code+"\nreturn {lowerBurnScopes,lowerLayerClip,scopedBurnSettings};")(ep);
+const api=new Function("EnvironmentParticles","TokieRenderEffects",code+"\nreturn {lowerBurnScopes,lowerLayerClip,scopedBurnSettings};")(ep,require("../engine/renderer/effects.js"));
 test("lower layers only, full frame, overlay opt out",()=>{
  const c={id:2,kind:"particle",layer:1,start:0,offset:0,props:{opacity:100},particle:{type:"dissolveBurn"}};
  const scopes=t=>api.lowerBurnScopes([c],t,x=>ep.normalize(x.particle));

@@ -159,18 +159,302 @@ function timelinePose(p,width,height,rig={projection:"orthographic",x:0,y:0,z:20
 // Conservative batching: a DOM layer between models, a different camera or
 // lighting, or compositing opacity must never be swallowed by a shared pass.
 function hasGI(row){return !!row.giModel&&row.lights?.some(l=>["directional","point","spot"].includes(l.type)&&l.giStrength>0&&l.giId!=null);}
+// A native-light key is only supplied for rows whose actual light group can
+// safely be shared. Legacy callers without it retain conservative isolation.
+function sharedPassKey(row){
+ if(row.opacity!==1||row.shadowId!=null||hasGI(row)||row.postEffects||row.glint||row.motionTrail||row.dofBlur>0||row.pbr&&!row.sharedLightKey)return null;
+ return JSON.stringify([row.camera,row.lights||[],!!row.hasTimelineLights,!!row.disableStudio,row.distanceFog??null,!!row.pbr,row.sharedLightKey??null]);
+}
+// Native PBR planes and V6 meshes can share a light group only when the
+// actual light intensity/decay and studio-light policy match.
+function nativePBRLightKey(row,captionLighting){
+ const exposure=row.pbr?.receiveLight?row.exposure||[]:[];
+ const positional=exposure.slice(0,16).some(e=>e.gain>0&&(e.shape[0]===1||e.shape[0]===0&&e.range>0));
+ const studio=!!(row.kind==="caption3d"&&row.pbr?.receiveLight&&!row.hasTimelineLights&&!row.disableStudio);
+ return JSON.stringify(["pbr",studio,!!(captionLighting&&positional),exposure]);
+}
+function orderedDepthRanges(back,front){
+ return Array.isArray(back)&&Array.isArray(front)&&back.length===2&&front.length===2&&[...back,...front].every(Number.isFinite)&&back[0]<=back[1]&&front[0]<=front[1]&&back[0]>front[1]+1e-6;
+}
+function planeDepthRange(node,camera){
+ const T=node.loaded.T,mesh=node.loaded.model;
+ const direction=new T.Vector3(0,0,-1).applyEuler(new T.Euler(...camera.rotation,"ZYX")),origin=new T.Vector3(...camera.position);
+ mesh.updateWorldMatrix(true,false);
+ const distances=[];
+ for(const x of [-.5,.5])for(const y of [-.5,.5])distances.push(mesh.localToWorld(new T.Vector3(x,y,0)).sub(origin).dot(direction));
+ return distances.every(v=>Number.isFinite(v)&&v>=camera.near&&v<=camera.far)?[Math.min(...distances),Math.max(...distances)]:null;
+}
+// A clipped two-plane color pass is valid only for nondegenerate world
+// planes, with both surfaces entirely inside the camera depth range.
+// Nonrefractive native PBR texture and material alpha are eligible only
+// for a verified single physical plane with ordinary depth/blend state.
+function pbrAlphaPlaneSafe(model,T){
+ const m=model?.material;
+ return !!(model?.geometry?.type==="PlaneGeometry"&&model.children?.length===0&&m?.isMeshPhysicalMaterial&&
+  m.map&&m.transmission===0&&!m.displacementMap&&!m.clippingPlanes?.length&&!m.wireframe&&
+  depthReceiverSafe(model,T,true));
+}
+function alphaPlaneInfo(node,camera){
+ const T=node.loaded.T,mesh=node.loaded.model,m=mesh.material;
+ if(mesh.children.length||mesh.geometry?.type!=="PlaneGeometry"||m.clippingPlanes?.length||m.displacementMap||m.wireframe||m.alphaHash||m.alphaToCoverage)return null;
+ mesh.updateWorldMatrix(true,false);
+ const corners=[[-.5,-.5],[.5,-.5],[.5,.5],[-.5,.5]].map(([x,y])=>mesh.localToWorld(new T.Vector3(x,y,0)).toArray());
+ const toward=new T.Vector3(0,0,1).applyEuler(new T.Euler(...camera.rotation,"ZYX")).toArray();
+ return {corners,toward};
+}
+function alphaPlaneDistance(plane,p){return plane[0]*p[0]+plane[1]*p[1]+plane[2]*p[2]+plane[3];}
+function cameraFacingAlphaPlane(row){
+ const info=row?.alphaPlane,corners=info?.corners;
+ if(!Array.isArray(corners)||corners.length!==4||!corners.every(p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite)))return null;
+ const sub=(p,q)=>p.map((x,i)=>x-q[i]),dot=(p,q)=>p.reduce((s,x,i)=>s+x*q[i],0);
+ const cross=(p,q)=>[p[1]*q[2]-p[2]*q[1],p[2]*q[0]-p[0]*q[2],p[0]*q[1]-p[1]*q[0]];
+ const [p,q,r]=corners,n=cross(sub(q,p),sub(r,p)),length=Math.hypot(...n);
+ if(!Number.isFinite(length)||length<1e-8)return null;
+ let normal=n.map(x=>x/length),constant=-dot(normal,p);
+ const direction=row.camera?.projection==="perspective"?row.camera.position:info.toward;
+ if(!Array.isArray(direction)||direction.length!==3||!direction.every(Number.isFinite))return null;
+ const facing=dot(normal,direction)+(row.camera.projection==="perspective"?constant:0);
+ if(!Number.isFinite(facing)||Math.abs(facing)<1e-6)return null;
+ if(facing<0){normal=normal.map(x=>-x);constant=-constant;}
+ const plane=[...normal,constant].map(x=>x===0?0:x);
+ return corners.every(p=>Math.abs(alphaPlaneDistance(plane,p))<1e-5)?plane:null;
+}
+function alphaSplitPlane(a,b){
+ const first=cameraFacingAlphaPlane(a),second=cameraFacingAlphaPlane(b);
+ if(!first||!second)return null;
+ const distances=a.alphaPlane.corners.map(p=>alphaPlaneDistance(second,p));
+ return Math.min(...distances)<-1e-6&&Math.max(...distances)>1e-6?second:null;
+}
+// A bounded BSP traversal. The last plane partitions the other fragments
+// into far/near half-spaces. Each recursive branch inherits its clip planes.
+// The camera-facing normals work for both orthographic and perspective rays.
+// Clip polygons on CPU only to omit empty draws; GPU clips original materials.
+function alphaGroupDraws(rows){
+ if(rows.length<3||rows.length>4)return null;
+ const planes=rows.map(cameraFacingAlphaPlane);
+ if(planes.some(p=>!p))return null;
+ let crossing=false;
+ for(let i=0;i<rows.length;i++)for(let j=0;j<i;j++){
+  const a=rows[i].alphaPlane.corners.map(p=>alphaPlaneDistance(planes[j],p));
+  const b=rows[j].alphaPlane.corners.map(p=>alphaPlaneDistance(planes[i],p));
+  if(a.every(x=>Math.abs(x)<1e-6)||b.every(x=>Math.abs(x)<1e-6))return null;
+  if(Math.min(...a)<-1e-6&&Math.max(...a)>1e-6||Math.min(...b)<-1e-6&&Math.max(...b)>1e-6)crossing=true;
+ }
+ if(!crossing)return null;
+ const draws=[];
+ function clip(poly,plane){
+  const out=[];
+  for(let i=0;i<poly.length;i++){
+   const a=poly[i],b=poly[(i+1)%poly.length],da=alphaPlaneDistance(plane,a),db=alphaPlaneDistance(plane,b);
+   if(da>=0)out.push(a);
+   if((da<0)!==(db<0)){const t=da/(da-db);out.push(a.map((x,j)=>x+(b[j]-x)*t));}
+  }
+  return out;
+ }
+ function walk(items,clips){
+  if(!items.length)return;
+  const pivot=items.at(-1),others=items.slice(0,-1),near=planes[pivot.index],far=near.map(x=>-x);
+  const side=plane=>others.map(item=>({...item,poly:clip(item.poly,plane)})).filter(item=>item.poly.length>=3);
+  walk(side(far),[...clips,far]);
+  draws.push({index:pivot.index,clips});
+  walk(side(near),[...clips,near]);
+ }
+ walk(rows.map((row,index)=>({index,poly:row.alphaPlane.corners})),[]);
+ return draws.length<=15?draws:null;
+}
+// Preserve the existing two-plane fast path and its API. Group a complete
+// contiguous run of 3–4 independent alpha passes only with identical fog,
+// camera and opaque occluder inputs. Never take a subset of a larger run.
+function planAlphaPairs(passes,occluders){
+ const result=[],pairs=new Map(),depth=new Map(occluders);
+ const alpha=row=>!!row&&!row.opaque&&!row.emitter;
+ const eligible=row=>!row.pbr||row.pbrAlphaSafe===true;
+ const compatible=(a,b)=>adjacentDepthPass(a,b)&&JSON.stringify(a.distanceFog??null)===JSON.stringify(b.distanceFog??null);
+ for(let i=0;i<passes.length;i++){
+  const a=passes[i],first=a[0],before=passes[i-1]?.at(-1);
+  if(a.length===1&&safeSoftPass(a)&&eligible(first)&&!(alpha(before)&&adjacentDepthPass(before,first))){
+   const run=[a];let j=i+1;
+   while(j<passes.length&&alpha(passes[j][0])&&adjacentDepthPass(run.at(-1).at(-1),passes[j][0]))run.push(passes[j++]);
+   const x=occluders.get(a)||[];
+   if(run.length>=2&&run.length<=4&&run.every((p,k)=>{
+    const y=occluders.get(p)||[];
+    return p.length===1&&safeSoftPass(p)&&eligible(p[0])&&(k===0||compatible(run[k-1][0],p[0]))&&x.length===y.length&&x.every((r,n)=>r===y[n]);
+   })){
+    const rows=run.flat(),draws=rows.length===2?null:alphaGroupDraws(rows);
+    const plan=rows.length===2?alphaSplitPlane(...rows):draws?{draws}:null;
+    if(plan){result.push(rows);pairs.set(rows,plan);for(const p of run)depth.delete(p);if(x.length)depth.set(rows,x);i=j-1;continue;}
+   }
+  }
+  result.push(a);
+ }
+ return {passes:result,pairs,occluders:depth};
+}
+// Native Three transmission samples the opaque color buffer, not the
+// separate composited canvas. Admit only a fully transmissive physical
+// mesh with ordinary depth and no additional visible decoration.
+function nativeRefractionSafe(model,T){
+ let count=0,safe=true;
+ model.traverseVisible(node=>{
+  if(node.isLight||node.isLine||node.isSprite||node.isPoints){safe=false;return;}
+  if(!node.isMesh)return;
+  if(node.userData?.captionDecoration||node.isSkinnedMesh||node.isInstancedMesh||node.isBatchedMesh){safe=false;return;}
+  const materials=Array.isArray(node.material)?node.material:[node.material];
+  if(!materials.length)safe=false;
+  for(const m of materials){
+   count++;
+   if(!m?.isMeshPhysicalMaterial||m.visible===false||!Number.isFinite(m.transmission)||m.transmission<=0||m.transmission>1||
+    m.transparent||m.opacity!==1||m.depthTest!==true||m.depthWrite!==true||m.colorWrite!==true||m.depthFunc!==T.LessEqualDepth||
+    m.blending!==T.NormalBlending||m.alphaTest>0||m.alphaMap||m.transmissionMap||m.clippingPlanes?.length||m.wireframe||
+    m.stencilWrite||m.polygonOffset||m.alphaHash||m.alphaToCoverage)safe=false;
+  }
+ });
+ return safe&&count>0;
+}
+// Optional image glass requires a decoded opaque texture and complete
+// same-scope opaque background. Unsupported candidates remain in CSS.
+function nativePlaneRefractionSettings(p){
+ return !!(p&&Number.isFinite(p.transmission)&&p.transmission>0&&p.transmission<=100&&
+  (p.opacity??100)===100&&!p.reflectionStrength&&!p.dispersion&&!p.clearcoat&&!p.iridescence&&!p.anisotropy);
+}
+function nativePlaneRefractionSafe(node,row){
+ return row.kind==="image"&&row.nativePlaneRefraction===true&&node.loaded?.alphaMode==="opaque"&&nativePlaneRefractionSettings(row.pbr);
+}
+function retainNativePlanePasses(passes){
+ return passes.filter(pass=>!pass.some(row=>row.nativePlaneRefraction)||(
+  pass.length>1&&pass.at(-1).nativePlaneRefraction===true&&pass.at(-1).nativeRefractionSafe===true&&
+  pass[0].order===1&&pass.slice(0,-1).every(row=>row.opaque&&row.pbr&&row.depthSafe)));
+}
 function sharedModelPasses(rows){
  const result=[];
  for(const row of [...rows].sort((a,b)=>a.order-b.order)){
-  const eligible=row.opaque===true&&row.opacity===1&&!row.pbr&&row.shadowId==null&&!hasGI(row);
-  const signature=eligible?JSON.stringify([row.camera,row.lights||[],!!row.hasTimelineLights,!!row.disableStudio]):null;
+  const key=sharedPassKey(row),signature=row.opaque===true?key:null;
   const last=result.at(-1),previous=last?.rows.at(-1);
-  const refractiveBackground=row.shadowId==null&&!!row.transmissive&&row.opacity===1&&!row.pbr&&!!last?.rows.length&&previous.order+1===row.order&&last.rows.every(bg=>!hasGI(bg)&&bg.shadowId==null&&bg.opaque===true&&bg.opacity===1&&!bg.pbr&&JSON.stringify(bg.camera)===JSON.stringify(row.camera)&&!!bg.disableStudio===!!row.disableStudio);
-  if(signature!==null&&last?.signature===signature&&previous.order+1===row.order)last.rows.push(row);
-  else if(refractiveBackground){last.rows.push(row);last.signature=null;}
-  else result.push({signature,rows:[row]});
+  const adjacent=!!previous&&previous.order+1===row.order;
+  const matching=adjacent&&key!==null&&last.signature===key;
+  const legacyRefraction=!row.pbr&&!!row.transmissive&&matching&&last.rows.every(bg=>bg.opaque===true&&!bg.pbr);
+  // One native refractive caption may see an adjacent opaque PBR run
+  // with precisely the same camera and native light scope. Do not absorb
+  // a partial run when another adjacent color pass precedes it.
+  const earlier=result.at(-2)?.rows.at(-1);
+  const nativeRefraction=!!row.pbr&&row.nativeRefractionSafe===true&&row.transmissive&&!row.distanceFog&&matching&&
+   last.rows.every(bg=>bg.pbr&&bg.depthSafe===true&&!bg.transmissive)&&safeOpaquePass(last.rows)&&
+   !(earlier&&adjacentDepthPass(earlier,last.rows[0]))&&(!row.nativePlaneRefraction||last.rows[0].order===1);
+  const refractiveBackground=legacyRefraction||nativeRefraction;
+  // Further soft-alpha planes may join only in strictly separated,
+  // back-to-front camera depth order. Intersections remain independent.
+  const softBackground=!!row.depthBlend&&matching&&last.rows.every(bg=>bg.opaque===true);
+  const orderedSoft=!!row.depthBlend&&adjacent&&key!==null&&last.blendKey===key&&previous.depthBlend&&orderedDepthRanges(previous.depthRange,row.depthRange);
+  if(signature!==null&&matching)last.rows.push(row);
+  else if(refractiveBackground||softBackground||orderedSoft){last.rows.push(row);last.signature=null;last.blendKey=softBackground||orderedSoft?key:null;}
+  else result.push({signature,rows:[row],blendKey:row.depthBlend?key:null});
  }
  return result.map(p=>p.rows);
+}
+// Share opaque depth without mixing separately scoped lights. DOM gaps and
+// non-opaque passes remain hard boundaries.
+function safeOpaquePass(pass){
+ return pass.length>0&&pass.every((r,i)=>r.depthSafe===true&&r.opaque===true&&!r.transmissive&&sharedPassKey(r)!==null&&(i===0||r.order===pass[i-1].order+1)&&JSON.stringify(r.camera)===JSON.stringify(pass[0].camera));
+}
+function safeSoftPass(pass){
+ return pass.length>0&&pass.every((r,i)=>r.depthReceiverSafe===true&&r.depthBlend===true&&!r.opaque&&!r.transmissive&&sharedPassKey(r)!==null&&JSON.stringify(r.camera)===JSON.stringify(pass[0].camera)&&(i===0||r.order===pass[i-1].order+1&&orderedDepthRanges(pass[i-1].depthRange,r.depthRange)));
+}
+function adjacentDepthPass(back,front){
+ return !!back&&!!front&&back.order+1===front.order&&JSON.stringify(back.camera)===JSON.stringify(front.camera);
+}
+// A mixed opaque/alpha pass may hide a valid opaque group from the planner.
+// Split only a safe mixed tail directly following a compatible opaque run.
+// The existing single-pass fast path and ambiguous transparency stay intact.
+function splitDepthMixedPasses(passes){
+ const result=[];
+ for(const pass of passes){
+  const boundary=pass.findIndex(r=>!r.opaque),prev=result.at(-1);
+  if(boundary>0&&prev&&safeOpaquePass(prev)&&adjacentDepthPass(prev.at(-1),pass[0])){
+   const prefix=pass.slice(0,boundary),suffix=pass.slice(boundary);
+   if(safeOpaquePass(prefix)&&safeSoftPass(suffix)&&adjacentDepthPass(prefix.at(-1),suffix[0])){
+    result.push(prefix,suffix);continue;
+   }
+  }
+  result.push(pass);
+ }
+ return result;
+}
+function opaqueDepthGroups(passes){
+ const result=new Map();let group=[];
+ function finish(){
+  if(group.length>1){const rows=group.flat();for(const pass of group)result.set(pass,rows);}
+  group=[];
+ }
+ for(const pass of passes){
+  const valid=safeOpaquePass(pass);
+  if(!valid){finish();continue;}
+  const previous=group.at(-1)?.at(-1);
+  if(previous&&(previous.order+1!==pass[0].order||JSON.stringify(previous.camera)!==JSON.stringify(pass[0].camera)))finish();
+  group.push(pass);
+ }
+ finish();return result;
+}
+// Independently lit soft-alpha receivers may read the preceding opaque
+// run's depth, but must never contribute depth to another color pass.
+// Preserve layer compositing order and DOM barriers. Independent alpha
+// passes may read opaque depth even when their ranges overlap; they still
+// do not share color or write depth (this is not order-independent transparency).
+function depthPrepassOccluders(passes,groups=opaqueDepthGroups(passes)){
+ const result=new Map();let opaque=[],previous=null,alphaTail=false;
+ for(const pass of passes){
+  if(!pass.length){opaque=[];previous=null;alphaTail=false;continue;}
+  const first=pass[0],last=pass.at(-1);
+  const adjacent=adjacentDepthPass(previous,first);
+  if(!adjacent){opaque=[];alphaTail=false;}
+  if(safeOpaquePass(pass)){
+   if(alphaTail)opaque=[];
+   alphaTail=false;
+   opaque.push(...pass);
+   const peers=(groups.get(pass)||[]).filter(r=>!pass.includes(r));
+   if(peers.length)result.set(pass,peers);
+  }else{
+   const soft=safeSoftPass(pass);
+   if(opaque.length&&soft&&adjacent){
+    result.set(pass,opaque.slice());
+    alphaTail=true;
+   }else{
+    // A mixed pass has already tested its alpha suffix against its own
+    // opaque prefix. Keep that prefix available for a later independently
+    // lit alpha pass, without repeating or splitting the mixed color pass.
+    // Never borrow opaque geometry from an earlier ambiguous run.
+    const boundary=pass.findIndex(r=>!r.opaque);
+    const prefix=boundary>0?pass.slice(0,boundary):[];
+    const suffix=boundary>0?pass.slice(boundary):[];
+    if(safeOpaquePass(prefix)&&safeSoftPass(suffix)&&adjacentDepthPass(prefix.at(-1),suffix[0])){
+     opaque=prefix;
+     alphaTail=true;
+    }else{opaque=[];alphaTail=false;}
+   }
+  }
+  previous=last;
+ }
+ return result;
+}
+function depthReceiverSafe(model,T,allowPBRMaterialOpacity=false){
+ if(!singleDepthBlendPlane(model,T,allowPBRMaterialOpacity))return false;
+ const m=model.material;
+ return m.depthFunc===T.LessEqualDepth&&m.colorWrite===true&&!m.stencilWrite&&!m.polygonOffset&&!m.alphaHash&&!m.alphaToCoverage&&!m.isShaderMaterial&&!m.isRawShaderMaterial;
+}
+function depthOccluderSafe(model,T){
+ let safe=true,count=0;
+ model.traverse(o=>{
+  if(o.isLight||o.isSprite||o.isLine||o.isPoints)safe=false;
+  if(!o.isMesh)return;
+  count++;
+  for(const m of Array.isArray(o.material)?o.material:[o.material]){
+   if(!m||!m.depthTest||!m.depthWrite||m.colorWrite!==true||m.depthFunc!==T.LessEqualDepth||m.transparent||m.opacity!==1||m.transmission>0||m.stencilWrite||m.polygonOffset||m.alphaToCoverage||m.alphaHash||m.isShaderMaterial||m.isRawShaderMaterial)safe=false;
+  }
+ });
+ return safe&&count>0;
+}
+function singleDepthBlendPlane(model,T,allowPBRMaterialOpacity=false){
+ const m=model?.material;
+ const opacityOK=m?.opacity===1||allowPBRMaterialOpacity&&m?.isMeshPhysicalMaterial&&Number.isFinite(m.opacity)&&m.opacity>=0&&m.opacity<=1;
+ return !!(model?.isMesh&&!Array.isArray(m)&&m?.transparent&&opacityOK&&!(m.transmission>0)&&m.depthTest===true&&m.depthWrite===false&&m.blending===T.NormalBlending);
 }
 function hasTransmission(model){let found=false;model.traverse(o=>{if(o.isMesh)for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m?.transmission>0)found=true;});return found;}
 function shareableModel(model,T){
@@ -1133,7 +1417,7 @@ function timelineRenderer({host,onChange,onError}){
      n.baseMaterial??=mesh.material;
      if(row.pbr){
       n.pbrMaterial??=root.TokieRendererLighting.planePBR(n.loaded.T,n.baseMaterial);
-      root.TokieRendererLighting.updatePlanePBR(n.pbrMaterial,row.pbr,row.exposure||[],row.disableStudio);
+      root.TokieRendererLighting.updatePlanePBR(n.pbrMaterial,row.pbr,row.exposure||[],row.disableStudio,nativePlaneRefractionSafe(n,row));
       mesh.material=n.pbrMaterial;
      }else{
       mesh.material=n.baseMaterial;
@@ -1187,16 +1471,34 @@ function timelineRenderer({host,onChange,onError}){
     }
     const shatterOpacity=updateMeshShatter(n,row);n.canvas.style.opacity=String(row.opacity*shatterOpacity);
     if(row.shatter&&n.shatterCache&&!n.shatterCache.effect&&!n.shatterCache.warned){n.shatterCache.warned=true;onError(n.id,Error(row.shatter.glyphMode===1?"この字幕は文字境界を安全に分離できません。V6・単一行の対応文字を使用してください。元の字幕を表示します。":"このメッシュは立体破砕の試験版では未対応です。元の形状を表示します。"));}
-    ready.push({id:row.id,kind:row.kind,giModel:(!row.kind||row.kind==="model")&&!row.shatter&&!row.motionTrail&&!row.glint&&n.opaque&&!n.transmissive,order:row.order,opacity:row.opacity*shatterOpacity,opaque:n.opaque&&!row.pbr&&!row.glint&&!row.shatter&&!row.motionTrail&&!row.postEffects&&!row.isolate,transmissive:n.transmissive&&!row.glint&&!row.shatter&&!row.motionTrail&&!row.postEffects&&!row.isolate,postEffects:row.postEffects,glint:row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,volumeBeam:!!row.emitter?.beam?.volume,distanceFog:row.distanceFog,shadowId:shadowIds[0],shadowIds,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
+    const independent=!!(row.isolate||row.glint&&row.glint!=="none"||row.shatter||row.motionTrail||row.postEffects||row.dofBlur>0);
+    const flatOpacity=row.pbr?.opacity??100;
+    const flatPBR=!!row.pbr&&!!n.imagePlane&&!captionLighting&&Number.isFinite(flatOpacity)&&flatOpacity>=0&&flatOpacity<=100&&!row.pbr.transmission;
+    const solidPBR=!!row.pbr&&row.kind==="caption3d"&&captionLighting&&caption3DVersion()==="v6"&&(row.pbr.opacity??100)===100&&!row.pbr.transmission;
+    const planeRefraction=!!row.nativePlaneRefraction&&nativePlaneRefractionSafe(n,row);
+    const actualTransmission=!!(n.imagePlane?hasTransmission(n.loaded.model):n.transmissive);
+    const refractivePBR=!independent&&!!row.pbr&&(planeRefraction||row.kind==="caption3d"&&captionLighting&&caption3DVersion()==="v6")&&
+     flatOpacity===100&&row.pbr.transmission>0&&!row.distanceFog&&actualTransmission&&nativeRefractionSafe(n.loaded.model,n.loaded.T);
+    const compatiblePBR=flatPBR||solidPBR||refractivePBR;
+    const shareLights=!n.loaded.emitter&&(!row.pbr||compatiblePBR)&&!shadowIds.length;
+    const sharedLightKey=shareLights?(row.pbr?nativePBRLightKey(row,captionLighting):JSON.stringify(["legacy",lights])):null;
+    const opaque=!independent&&(!row.pbr||compatiblePBR)&&(n.imagePlane||solidPBR?shareableModel(n.loaded.model,n.loaded.T):n.opaque);
+    const depthBlend=!independent&&!!n.imagePlane&&(!row.pbr?singleDepthBlendPlane(n.loaded.model,n.loaded.T):flatPBR&&pbrAlphaPlaneSafe(n.loaded.model,n.loaded.T));
+    const depthRange=depthBlend?planeDepthRange(n,v.camera):null;
+    const depthSafe=opaque&&depthOccluderSafe(n.loaded.model,n.loaded.T);
+    const receiverSafe=depthBlend&&depthReceiverSafe(n.loaded.model,n.loaded.T,flatPBR);
+    const pbrAlphaSafe=flatPBR&&receiverSafe&&pbrAlphaPlaneSafe(n.loaded.model,n.loaded.T);
+    const alphaPlane=receiverSafe&&depthRange&&(!row.pbr||pbrAlphaSafe)?alphaPlaneInfo(n,v.camera):null;
+    ready.push({id:row.id,lightId:row.lightId,kind:row.kind,sharedLightKey,depthBlend,depthRange,alphaPlane,pbrAlphaSafe,nativePlaneRefraction:!!row.nativePlaneRefraction,nativeRefractionSafe:refractivePBR,depthSafe,depthReceiverSafe:receiverSafe,giModel:(!row.kind||row.kind==="model")&&!row.shatter&&!row.motionTrail&&!row.glint&&n.opaque&&!n.transmissive,order:row.order,opacity:row.opacity*shatterOpacity,opaque,transmissive:actualTransmission&&!independent,postEffects:row.postEffects,glint:row.glint==="none"?"":row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,volumeBeam:!!row.emitter?.beam?.volume,distanceFog:row.distanceFog,shadowId:shadowIds[0],shadowIds,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
    }catch(e){n.error=true;n.canvas.width=n.canvas.height=1;onError(n.id,e);}
   }
   if(!renderer){pickRows=[];pickPasses=[];return rendered;}
   pickWidth=width;pickHeight=height;
   renderer.canvas.hidden=true;
   if(!renderer.available())return rendered;
-  const passes=sharedModelPasses(ready.filter(row=>!row.emitter));
-  const opaquePass=passes.length===1&&passes[0].every(row=>row.opaque&&row.opacity===1)?passes[0]:null;
-  const transmissionPasses=passes.filter(pass=>pass.some(row=>row.transmissive)),transmissionPass=transmissionPasses.length===1?transmissionPasses[0]:null;
+  let passes=retainNativePlanePasses(splitDepthMixedPasses(sharedModelPasses(ready.filter(row=>!row.emitter))));
+  const opaquePass=passes.length===1&&passes[0].every(row=>row.opaque&&row.opacity===1&&!row.pbr)?passes[0]:null;
+  const transmissionPasses=passes.filter(pass=>pass.some(row=>row.transmissive)&&!pass.some(row=>row.nativePlaneRefraction)),transmissionPass=transmissionPasses.length===1?transmissionPasses[0]:null;
   const emitterPasses=new Map();
   for(const row of ready.filter(row=>row.emitter)){
    const camera=JSON.stringify(row.camera);
@@ -1208,6 +1510,8 @@ function timelineRenderer({host,onChange,onError}){
    }
   }
   passes.push(...emitterPasses.values());
+  const depthGroups=opaqueDepthGroups(passes),alphaPlan=planAlphaPairs(passes,depthPrepassOccluders(passes,depthGroups));
+  passes=alphaPlan.passes;const depthOccluders=alphaPlan.occluders;
   const direct=passes.length===1;
   const dynamicEnabled=direct&&motion&&temporal==="dynamic"&&Number.isFinite(timelineTime)&&ready.length===rows.length&&ready.every(r=>r.kind!=="video");
   if(!dynamicEnabled)renderer.resetDynamicVolumeHistory?.();
@@ -1215,11 +1519,12 @@ function timelineRenderer({host,onChange,onError}){
   for(const pass of passes){
    const first=pass[0],n=first.node,canvas=n.canvas,v=first.v;
    const volume=pass.some(r=>r.volumeBeam);
+   const occluders=depthOccluders.get(pass)||[],alphaPair=alphaPlan.pairs.get(pass)||null;
    const depthRows=volume?ready.filter(r=>!r.emitter&&r.opacity===1&&JSON.stringify(r.camera)===JSON.stringify(first.camera)):[];
    const historyMode=volume&&!motion&&(temporal==="fixed"||temporal==="progressive"&&![...pass,...depthRows].some(r=>r.kind==="video"))?temporal:"off";
    const historyActive=historyMode!=="off";
    const giState=hasGI(first)?ready.filter(r=>r.giModel&&r.opacity===1&&JSON.stringify(r.camera)===JSON.stringify(first.camera)).map(r=>[r.id,r.node.serial,r.key]):null;
-   const signature=JSON.stringify([renderScale,pass.map(r=>[r.id,r.node.serial,r.key]),first.shadowId==null?null:ready.filter(r=>r.shadowCaster&&first.shadowIds.some(id=>r.shadowScope.includes(id))).map(r=>[r.id,r.node.serial,r.key]),volume?depthRows.map(r=>[r.id,r.node.serial,r.key]):null,giState,historyActive]);
+   const signature=JSON.stringify([renderScale,pass.map(r=>[r.id,r.node.serial,r.key]),first.shadowId==null?null:ready.filter(r=>r.shadowCaster&&first.shadowIds.some(id=>r.shadowScope.includes(id))).map(r=>[r.id,r.node.serial,r.key]),volume?depthRows.map(r=>[r.id,r.node.serial,r.key]):null,giState,historyActive,occluders.map(r=>[r.id,r.node.serial,r.key]),alphaPair]);
    // Strip only camera pose from the already comprehensive immutable state key.
    const dynamic=dynamicEnabled&&volume&&depthRows.length?{key:JSON.stringify([renderScale,pass.map(volumeCameraIndependentKey),depthRows.map(volumeCameraIndependentKey)]),time:timelineTime,frame}:null;
    if(!dynamic)renderer.resetDynamicVolumeHistory?.();
@@ -1243,14 +1548,14 @@ function timelineRenderer({host,onChange,onError}){
     }else if(direct){
      if(dynamic){
       if(!scene.render(renderer,pass,ready,renderScale,frame%4,1,dynamic))continue;
-     }else if(directKey!==signature&&!scene.render(renderer,pass,ready,renderScale))continue;
+     }else if(directKey!==signature&&!scene.render(renderer,pass,ready,renderScale,0,1,null,occluders,alphaPair))continue;
      directKey=signature;
      renderer.canvas.style.zIndex=String(first.order);
      renderer.canvas.style.opacity=String(first.opacity);renderer.canvas.style.filter=first.glint||"";renderer.canvas.dataset.dofBlur=String(first.dofBlur||0);renderer.canvas.dataset.motionTrail=first.motionTrail?JSON.stringify(first.motionTrail):"";
      renderer.canvas.hidden=false;
     }else{
      if(n.key!==signature){
-      if(!scene.render(renderer,pass,ready,renderScale))continue;
+      if(!scene.render(renderer,pass,ready,renderScale,0,1,null,occluders,alphaPair))continue;
       canvas.width=renderer.canvas.width;canvas.height=renderer.canvas.height;
       const ctx=canvas.getContext("2d");if(!ctx)throw Error("モデル描画面を作成できません。");
       ctx.drawImage(renderer.canvas,0,0);
@@ -1279,29 +1584,30 @@ function timelineRenderer({host,onChange,onError}){
   }
   pickRows=ready.filter(row=>(row.kind==="model"||row.kind==="caption3d")&&row.opacity>0&&rendered.has(row.id));
   const pickIds=new Set(pickRows.map(row=>row.id));
-  pickPasses=sharedModelPasses(ready.filter(row=>!row.emitter)).map(pass=>pass.filter(row=>pickIds.has(row.id))).filter(pass=>pass.length);
+  const seenDepthGroups=new Set();pickPasses=[];
+  for(const pass of passes){const group=depthGroups.get(pass)||pass;if(seenDepthGroups.has(group))continue;seenDepthGroups.add(group);const selected=group.filter(row=>pickIds.has(row.id));if(selected.length)pickPasses.push(selected);}
   return rendered;
  }
  function pickWorldAt(clientX,clientY,rect){
   if(!renderer?.available()||!pickRows.length||!rect||![clientX,clientY,rect.left,rect.top,rect.width,rect.height,pickWidth,pickHeight].every(Number.isFinite)||rect.width<=0||rect.height<=0)return null;
-  const row=pickRows.find(r=>r.node?.loaded?.T&&r.node?.pivot);
-  if(!row)return null;
-  const T=row.node.loaded.T,rig=row.camera,aspect=pickWidth/pickHeight;
-  const camera=rig.projection==="orthographic"
-   ?new T.OrthographicCamera(rig.left,rig.right,rig.top,rig.bottom,rig.near,rig.far)
-   :new T.PerspectiveCamera(rig.fov,rig.aspect||aspect,rig.near,rig.far);
-  camera.zoom=rig.zoom;camera.position.set(...rig.position);camera.rotation.set(...rig.rotation,"ZYX");camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
   const x=(clientX-rect.left)/rect.width,y=(clientY-rect.top)/rect.height;
   if(x<0||x>1||y<0||y>1)return null;
-  const raycaster=new T.Raycaster();raycaster.setFromCamera(new T.Vector2(x*2-1,1-y*2),camera);
   let selected=null;
   for(const pass of [...pickPasses].reverse()){
+   const row=pass.find(r=>r.node?.loaded?.T&&r.node?.pivot);
+   if(!row)continue;
+   const T=row.node.loaded.T,rig=row.camera,aspect=pickWidth/pickHeight;
+   const camera=rig.projection==="orthographic"
+    ?new T.OrthographicCamera(rig.left,rig.right,rig.top,rig.bottom,rig.near,rig.far)
+    :new T.PerspectiveCamera(rig.fov,rig.aspect||aspect,rig.near,rig.far);
+   camera.zoom=rig.zoom;camera.position.set(...rig.position);camera.rotation.set(...rig.rotation,"ZYX");camera.updateProjectionMatrix();camera.updateMatrixWorld(true);
+   const raycaster=new T.Raycaster();raycaster.setFromCamera(new T.Vector2(x*2-1,1-y*2),camera);
    const intersections=[];
    for(const target of pass){
     const pivot=target.node?.pivot;if(!pivot||!pivot.visible)continue;
     pivot.updateMatrixWorld(true);
     for(const hit of raycaster.intersectObject(pivot,true)){
-     if(hit.object.userData?.captionDecoration)continue;
+     if(hit.object.userData?.captionDecoration||hit.distance<0)continue;
      let visible=true;for(let object=hit.object;object;object=object.parent)if(!object.visible){visible=false;break;}
      if(!visible)continue;
      const materials=Array.isArray(hit.object.material)?hit.object.material:[hit.object.material];
@@ -1320,7 +1626,7 @@ function timelineRenderer({host,onChange,onError}){
   while(loading.size)await Promise.all(loading);
  }
  function captionBevelReport(id){const n=nodes.get(id);if(!n||n.inactive||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource,outlineIoU:data.outlineIoU,outlineAttempts:data.outlineAttempts?.length||0}))||null;}
- return {draw,clear,settle,captionBevelReport,pickWorldAt};
+ return {draw,clear,settle,hasPending:()=>loading.size>0,captionBevelReport,pickWorldAt};
 }
-const api={volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentPhysicsCache,fragmentPhysicsSample,glyphInkBounds,assignGlyphRegions,glyphRegionIndices,buildGlyphShatter,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,alphaSplitPlane,alphaGroupDraws,planAlphaPairs,pbrAlphaPlaneSafe,nativeRefractionSafe,nativePlaneRefractionSettings,nativePlaneRefractionSafe,retainNativePlanePasses,splitDepthMixedPasses,opaqueDepthGroups,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,nativePBRLightKey,orderedDepthRanges,singleDepthBlendPlane,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentPhysicsCache,fragmentPhysicsSample,glyphInkBounds,assignGlyphRegions,glyphRegionIndices,buildGlyphShatter,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);

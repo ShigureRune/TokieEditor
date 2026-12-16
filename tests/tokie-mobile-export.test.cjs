@@ -12,7 +12,19 @@ test("V6 surfaces retain pass order and opacity and exclude hidden buffers",()=>
 });
 test("mobile editor uses a dedicated V6 timeline and rejects failed meshes",()=>{
  const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
- assert.match(html,/if\(exportTimeline\)return exportTimeline\.draw\(rows/);
+ // Execute the actual fixed draw branch: ordinary PBR/GLB/V6 stay required.
+ const branch=html.match(/if\(exportTimeline\)\{for\(const row of rows\)[^\n]*return exportTimeline\.draw\(rows[^\n]*\}/)?.[0];
+ assert.ok(branch);
+ const rows=[{id:1,kind:"model"},{id:2,kind:"caption3d"},{id:3,kind:"image",pbr:{}},{id:4,kind:"image",nativePlaneRefraction:true}];
+ const required=new Set(),calls=[],timeline={draw(...args){calls.push(args);return new Set([1,2,3]);}};
+ const result=new Function("exportTimeline","rows","exportRequired","projectWidth","projectHeight","TokieMobileExport",branch)(timeline,rows,required,1920,1080,{paintSolidEffects(){}});
+ assert.deepEqual([...required],[1,2,3]);
+ assert.deepEqual([...result],[1,2,3]);
+ assert.equal(calls.length,1);assert.equal(calls[0][0],rows);
+ assert.equal(calls[0][3].motion,false);assert.equal(calls[0][3].temporal,"fixed");
+ assert.match(html,/for\(let attempt=0;\(missing\(\)\.length\|\|solidTimeline\?\.hasPending\(\)\)&&attempt<=expected\.size\+64;attempt\+\+\)/);
+ assert.match(html,/if\(solidTimeline\?\.hasPending\(\)\)throw Error\("WebGL描画面の準備が完了しませんでした。"\)/);
+ assert.match(html,/if\(missing\(\)\.length\)throw Error\("GLB・V6・PBR・光源/);
  assert.match(html,/await solidTimeline\.settle\(\)/);
  assert.match(html,/TokieMobileExport\.solidRows\(solidHost\)/);
  assert.match(html,/solidTimeline\?\.clear\(\)/);
@@ -30,7 +42,7 @@ test("mobile light sampling is shared with preview and feeds the V6 renderer",()
  assert.match(html,/const lights=sampleLightRows\(active\),fog=/);
  assert.match(html,/objectLightRows=lights\.filter/);
  assert.match(html,/paintLightEmitters\(lightCanvas,sources,fog\)/);
- assert.match(html,/row\.light=\{map,width:32,height:32\}/);
+ assert.match(html,/row\.light=\{local:\{pose,size,sample:/);
 });
 
 test("camera projection preserves orthographic position and perspective depth",()=>{
@@ -74,4 +86,54 @@ test("mobile export checks renderer errors rather than silently exporting intact
  assert.match(html,/onError:\(id,e\)=>\{solidErrors\.set\(id,e\)/);
  assert.match(html,/shatter:chainShatter\?meshShatterSettings\(chainShatter\.value\):c\.workspaceEffects\?\.meshShatter/);
  assert.equal((html.match(/assertSolidShatter\(solids\);/g)||[]).length,2);
+});
+
+test("Phase 4A: fixed WebGL PBR planes use the preview builder and required IDs",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ assert.ok(html.includes("drawModels(active,order,solidTimeline,entries,required,assetPlanes)"));
+ assert.ok(html.includes("exportRequired?.add(row.id)"));
+ assert.ok(html.includes("const missing=()=>[...expected].filter(id=>!result.rendered.has(id))"));
+ assert.ok(html.includes("mobileSolid(c)||result?.rendered.has(c.id)"));
+ assert.ok(html.includes('c.light?.lightType==="fog"||c.kind==="particle"'));
+ assert.ok(html.includes("volumeExportCanvas.width=volumeExportCanvas.height=1"));
+});
+test("Phase 4A: fallback material response preserves preview gain and emission",()=>{
+ const l=require("../engine/tokie-light-render.js"),rgb=[.1,.3,.5],appearance=(material,light)=>({slope:light.map(v=>1+v),intercept:[.2,0,0],opacity:.5});
+ assert.deepEqual(l.materialResponse(null,rgb,false,false,appearance),{slope:[1.1,1.3,1.5],intercept:[.2,0,0],opacity:.5});
+ assert.deepEqual(l.materialResponse(null,rgb,true,false,appearance),{slope:[.2,.6,1],intercept:[.2,0,0],opacity:.5});
+ assert.deepEqual(l.materialResponse(null,rgb,true,true,appearance).slope,[1,1,1]);
+});
+test("Phase 4A: plain GLB passes may share depth; effect-bearing rows remain isolated",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ assert.ok(html.includes("isolate:!!exportTimeline&&(!useThreePlanes(active)||Object.keys(c.workspaceEffects||{}).length>0)"));
+ assert.ok(html.includes("postEffects,isolate:!!exportTimeline&&(!useThreePlanes(active)||Object.keys(c.workspaceEffects||{}).length>0),caption:spec"));
+});
+
+test("Phase 4B: fixed portraits share the same PBR builder and one prepared surface per frame",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ assert.ok(html.includes("exportTimeline?exportAssetPlanes?.get(c.id)"));
+ assert.ok(html.includes("planeRevision:++assetPlaneRevision"));
+ assert.ok(html.includes("Object.assign(row,assetPlanes.get(c.id))"));
+ assert.equal((html.match(/sampleAssetPlane\(c,active,at,comp\)/g)||[]).length,2);
+});
+test("Phase 4B: emitter WebGL pass excludes duplicate Canvas glow and keeps fixed quality",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ assert.ok(html.includes('String(id).startsWith("emitter:"+row.id+":source:")'));
+ assert.ok(html.includes("if(surface.order===1000){emitterSurfaces.push(surface);continue;}"));
+ assert.ok(html.includes("rows.push(...emitterSurfaces)"));
+ assert.ok(html.includes('motion:false,temporal:"fixed"'));
+ assert.ok(html.includes("for(const id of expected)result.required.add(id)"));
+});
+
+test("Phase 4C: spatial light map follows source dimensions and anchor",()=>{
+ const pose={x:12,y:24,z:30,scale:.5,rx:10,ry:20,rz:30};
+ assert.deepEqual(m.localExposurePose({width:320,height:180,ax:0,ay:1},pose),{...pose,width:320,height:180,ax:0,ay:1});
+});
+test("Phase 4C: fixed frame retains required IDs and drains bounded loading queue",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ assert.ok(html.includes("attempt<=expected.size"));
+ assert.ok(html.includes("if(missing().length>=before&&!solidTimeline.hasPending())break"));
+ assert.ok(html.includes("emitterKey(row,\"source\")"));
+ assert.ok(html.includes("emitterKey(row,\"volume\")"));
+ assert.ok(html.includes('motion:false,temporal:"fixed"'));
 });

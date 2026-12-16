@@ -38,6 +38,6 @@ test("canvas accumulation uses scratch, clears before lighter blend, restores st
 });
 test("cache, redraw budget, phase propagation and fixed export are connected",()=>{
  const m=read("engine/tokie-model-preview.js"),s=read("engine/renderer/scene.js"),h=read("index.html");
- for(const k of ["n.key===signature","row.geometryKey,row.opacity","refineBudget=3","refineBudget--","cancelVolumeRefine()","scene.render(renderer,pass,ready,renderScale,phase)","volumeHistoryCount=phase+1","historyActive])"])assert.ok(m.includes(k),k);
+ for(const k of ["n.key===signature","row.geometryKey,row.opacity","refineBudget=3","refineBudget--","cancelVolumeRefine()","scene.render(renderer,pass,ready,renderScale,phase)","volumeHistoryCount=phase+1","historyActive,occluders.map(r=>[r.id,r.node.serial,r.key]),alphaPair])"])assert.ok(m.includes(k),k);
  assert.ok(s.includes("tokieVolumePhase?.(volumePhase)"));assert.ok(h.includes('temporal:"fixed"'));
 });

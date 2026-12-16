@@ -97,12 +97,19 @@ function raster(volumes,width,height,projectWidth,projectHeight){
 }
 function paint(canvas,rows,rigFor,projectWidth,projectHeight){
  const all=rows.filter(r=>r.volume),chosen=all.slice(-MAX_VOLUMES);
- if(!chosen.length){cache.delete(canvas);return false;}
+ if(!chosen.length){
+  // The export target is reused across frames, unlike a removed DOM veil.
+  // Clear old pixels even when callers retain the canvas.
+  cache.delete(canvas);
+  const ctx=canvas.getContext("2d");
+  if(ctx){ctx.save();try{ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,canvas.width,canvas.height);}finally{ctx.restore();}}
+  return false;
+ }
  const pairs=chosen.map(row=>[row,rigFor(row)]);
  const signature=JSON.stringify([projectWidth,projectHeight,pairs]);
- if(cache.get(canvas)===signature)return true;
  const q=Math.max(...chosen.map(r=>r.volume.fogQuality)),edge=qualities[q]?.[0]||160,ratio=Math.min(1,edge/Math.max(projectWidth,projectHeight)/Math.sqrt(chosen.length));
  const w=Math.max(1,Math.round(projectWidth*ratio)),h=Math.max(1,Math.round(projectHeight*ratio));
+ if(cache.get(canvas)===signature&&canvas.width===w&&canvas.height===h)return true;
  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
  const ctx=canvas.getContext("2d");if(!ctx)throw Error("3D霧のCanvasを初期化できません。");
  const pixels=ctx.createImageData(w,h);pixels.data.set(raster(pairs.map(([row,rig])=>prepare(row,rig)),w,h,projectWidth,projectHeight));ctx.putImageData(pixels,0,0);

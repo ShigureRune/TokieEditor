@@ -31,3 +31,16 @@ test("fog path does not disable normal Three planes; preview and canvas export u
  assert.ok(h.includes("TokieVolumeFog.paint(volumeExportCanvas,fog"));
  assert.ok(h.includes('c.kind==="particle"&&c.particle?.type!=="fog"||c.workspaceEffects?.burn'));
 });
+
+test("reused fog target clears on empty frames and invalidates cache after resize",()=>{
+ let writes=0,clears=0,depth=0;
+ const ctx={createImageData(w,h){return {data:new Uint8ClampedArray(w*h*4)}},putImageData(){writes++},save(){depth++},restore(){depth--},setTransform(...args){assert.deepEqual(args,[1,0,0,1,0,0]);},clearRect(x,y,w,h){clears++;assert.deepEqual([x,y,w,h],[0,0,canvas.width,canvas.height]);}};
+ const canvas={width:0,height:0,getContext:()=>ctx},rig=()=>C.defaultItem(),rows=[row({fogNoise:0,fogEdge:0})];
+ const paint=items=>V.paint(canvas,items,rig,32,18);
+ assert.equal(paint(rows),true);assert.equal(writes,1);
+ assert.equal(paint(rows),true);assert.equal(writes,1);
+ canvas.width=1;
+ assert.equal(paint(rows),true);assert.equal(writes,2);assert.equal(canvas.width,32);
+ assert.equal(paint([]),false);assert.equal(clears,1);assert.equal(depth,0);
+ assert.equal(paint(rows),true);assert.equal(writes,3);
+});
