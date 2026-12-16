@@ -202,3 +202,60 @@ class WebExportBrowserTest(unittest.TestCase):
                 self.assertGreater(result["inverse"][3],0)
             finally:
                 browser.close()
+
+    def test_local_exposure_follows_texture_pixels(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                self.fail("Playwright required")
+            self.skipTest("optional Chromium pixel test")
+        root = Path(__file__).resolve().parent.parent
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True)
+            try:
+                page = browser.new_page()
+                for path in ("engine/visual-filters.js","engine/renderer/effects.js","engine/tokie-mobile-export.js"):
+                    page.add_script_tag(path=str(root/path))
+                result = page.evaluate("""() => {
+                    const canvas=document.createElement("canvas"),source=document.createElement("canvas");
+                    canvas.width=canvas.height=128;source.width=64;source.height=32;
+                    const ctx=canvas.getContext("2d"),src=source.getContext("2d");
+                    src.fillStyle="rgb(160,100,60)";src.fillRect(0,0,64,32);
+                    src.clearRect(8,12,8,8);
+                    const pose={x:0,y:0,z:0,scale:1,rx:0,ry:0,rz:0};
+                    let sampled;
+                    const sample=(p,n)=>{
+                        sampled={...p};
+                        const data=new Uint8ClampedArray(n*n*4);
+                        for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+                            const i=(y*n+x)*4,g=x<n/2?64:128;
+                            data.set([g,g,g,255],i);
+                        }
+                        return data;
+                    };
+                    const row={source,sourceWidth:64,sourceHeight:32,x:0,y:0,scale:100,rotation:0,opacity:100,
+                        light:{local:{pose,size:32,sample}}};
+                    const pixel=(x,y)=>Array.from(ctx.getImageData(x,y,1,1).data);
+                    const paint=(rotation,x=0)=>TokieMobileExport.paint(ctx,128,128,[{...row,rotation,x,
+                        light:{local:{pose:{...pose,x,rz:rotation},size:32,sample}}}]);
+                    paint(0);
+                    const left=pixel(52,64),right=pixel(84,64),hole=pixel(44,64),outside=pixel(10,10);
+                    paint(90,8);
+                    const top=pixel(72,52),bottom=pixel(72,84),rotatedHole=pixel(72,44),actualPose=sampled;
+                    const pixels=ctx.getImageData(0,0,128,128).data;
+                    paint(90,8);
+                    const repeated=ctx.getImageData(0,0,128,128).data;
+                    const deterministic=pixels.every((v,i)=>v===repeated[i]);
+                    return {left,right,hole,outside,top,bottom,rotatedHole,actualPose,deterministic};
+                }""")
+                for name, expected in (("left", [80,50,30,255]),("right",[161,100,60,255])):
+                    self.assertTrue(all(abs(a-b)<=1 for a,b in zip(result[name],expected)),result)
+                for name in ("hole","outside","rotatedHole"):
+                    self.assertEqual(result[name],[0,0,0,255],result)
+                self.assertEqual(result["top"],result["left"],result)
+                self.assertEqual(result["bottom"],result["right"],result)
+                self.assertEqual(result["actualPose"],{"x":8,"y":0,"z":0,"scale":1,"rx":0,"ry":0,"rz":90,"width":64,"height":32,"ax":.5,"ay":.5})
+                self.assertTrue(result["deterministic"])
+            finally:
+                browser.close()
