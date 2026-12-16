@@ -34,7 +34,12 @@ test("preview and export reuse attached pass painter and preserve solid filter m
  assert.ok(h.includes("TokieRenderEffects.drawAttached"));
  assert.ok(m.includes("renderEffects.drawAttached"));
  assert.ok(h.includes("surface.effects=c.workspaceEffects"));
- assert.ok(h.includes("surface.mask=TokieRenderEffects.lowerMask"));
+ const mask=h.match(/surface\.mask=mobileCaption3D\(c\)\?null:TokieRenderEffects\.lowerMask\(particleFrame\.scopes,c\.layer,EnvironmentParticles\);/)?.[0];
+ assert.ok(mask);
+ const sample=new Function("surface","c","mobileCaption3D","TokieRenderEffects","particleFrame","EnvironmentParticles",mask+"return surface.mask;");
+ const expected=[{x:1}],effects={lowerMask:()=>expected};
+ assert.equal(sample({}, {kind:"text"},c=>c.kind==="text",effects,{scopes:[]},{}),null);
+ assert.equal(sample({}, {kind:"model"},c=>c.kind==="text",effects,{scopes:[]},{}),expected);
 });
 test("remaining phase 2 effects pass the supported visual type gate",()=>{
  for(const kind of ["image","video","text","particle"])assert.equal(mobile.unsupportedReason({kind,workspaceEffects:{minecraftGlint:{strength:55}}},{},false,true,false),null);
