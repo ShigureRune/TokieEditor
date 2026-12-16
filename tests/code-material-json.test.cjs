@@ -1,5 +1,5 @@
 const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs"),path=require("node:path");
-const materials=require("../engine/tokie-materials.js"),html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+const lights=require("../engine/tokie-lights.js"),materials=require("../engine/tokie-materials.js"),html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
 
 function stringSet(name){
  const match=html.match(new RegExp("const "+name+"=new Set\\((\\[[^;]+\\])\\);"));
@@ -23,13 +23,13 @@ function planHarness({clips=[],ymDocument=null}={}){
  };
  const frame=value=>Math.round(value*60)/60;
  const plan=new Function(
-  "TokieMaterials","codeSetKeys","codePropKeys","codeMatchKeys","ymDocument","TokieCamera","frame","fps","maxTime","layerCount","clips","defaults","validateCodeNumber","validateCodeProps","resolveCodeTextStyle","codeMaterial","countSubtitleOverlaps","number","props","pruneSpecialAnimation","spatialField","minecraftParticleAllowed","validateWorkspaceAnimation","validateWorkspaceEffects","psdValidateSettings","EnvironmentParticles","mergeWorkspaceSettings","assets","audioItem","supportedSpatial","workspace3D","hasCodeTextAnimation","nativeObject","nativeString","minecraftFeatureEnabled","particleSettings","lightSettings","cameraItemSettings","effectCopy",
+  "TokieLights","presetEdit","TokieMaterials","codeSetKeys","codePropKeys","codeMatchKeys","ymDocument","TokieCamera","frame","fps","maxTime","layerCount","clips","defaults","validateCodeNumber","validateCodeProps","resolveCodeTextStyle","codeMaterial","countSubtitleOverlaps","number","props","pruneSpecialAnimation","spatialField","minecraftParticleAllowed","validateWorkspaceAnimation","validateWorkspaceEffects","psdValidateSettings","EnvironmentParticles","mergeWorkspaceSettings","assets","audioItem","supportedSpatial","workspace3D","hasCodeTextAnimation","nativeObject","nativeString","minecraftFeatureEnabled","particleSettings","lightSettings","cameraItemSettings","effectCopy",
   "const parseSrt=()=>[{text:'SRT caption',start:0,length:1}];"+html.slice(start,end)+"return planCodeEdits;"
  )(
-  materials,stringSet("codeSetKeys"),stringSet("codePropKeys"),stringSet("codeMatchKeys"),ymDocument,{},frame,60,3600,4,clips,
+  lights,false,materials,stringSet("codeSetKeys"),stringSet("codePropKeys"),stringSet("codeMatchKeys"),ymDocument,{},frame,60,3600,4,clips,
   ()=>({fontSize:48,color:"#ffffff"}),validateCodeNumber,validateCodeProps,(_style,overrides)=>({...overrides}),codeMaterial,
   ()=>0,number,c=>c.props||{},()=>{},()=>false,()=>true,()=>{},()=>{},()=>{},{},()=>{},new Map(),()=>false,()=>false,()=>false,()=>false,
-  ()=>{},value=>String(value),()=>false,()=>({}),()=>({}),()=>({}),value=>value
+  (v,keys)=>{if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).some(k=>!keys.includes(k)))throw Error("invalid object");},value=>String(value),()=>false,()=>({}),c=>lights.create(c.light.lightType,c.light.props,c.light.keys||[]),()=>({}),value=>structuredClone(value)
  );
  return plan;
 }
@@ -61,4 +61,25 @@ test("text material commands reject invalid targets and unsupported YMMP project
  const image={id:2,kind:"image",text:"",start:0,length:3,layer:1,props:{},workspaceAnimation:{},workspaceEffects:{}};
  assert.throws(()=>planHarness({clips:[image]})('[{"match":{"id":2},"set":{"material":{"preset":"gold"}}}]'),/テキストアイテム/);
  assert.throws(()=>planHarness({ymDocument:{}})('[{"add":[{"text":"Gold","start":0,"length":2,"layer":1,"material":{"preset":"gold"}}]}]'),/YMMP/);
+});
+
+test("existing light JSON fixture edits preserve other props, validate atomically and evaluate keys",()=>{
+ const original={id:7,kind:"light",text:"tube",start:0,length:5,layer:2,props:{},workspaceAnimation:{},workspaceEffects:{},light:lights.createNew("fluorescent",{intensity:0,tubeLength:300})};
+ const json=JSON.stringify([{match:{id:7,kind:"light"},set:{light:{props:{fixtureType:"trough",fixtureMount:"ceiling"},keys:[{field:"fixtureWidth",time:2,value:200,ease:"linear"}]}}}]);
+ const next=planHarness({clips:[original]})(json).plans[0][1];
+ assert.equal(next.light.props.fixtureType,"trough");assert.equal(next.light.props.tubeLength,300);
+ assert.equal(lights.sample(next.light,1).props.fixtureWidth,150);
+ assert.equal(original.light.props.fixtureType,"none");assert.equal(original.light.keys,undefined);
+ assert.throws(()=>planHarness({clips:[original]})('[{"match":{"id":7},"set":{"light":{"props":{"fixtureType":"invalid"}}}}]'));
+ assert.throws(()=>planHarness({clips:[original]})('[{"match":{"id":7},"set":{"light":{"props":{"fixtureWidth":999}}}}]'));
+});
+
+test("existing fluorescent JSON can edit startup and flicker without mutating source",()=>{
+ const original={id:7,kind:"light",text:"tube",start:0,length:5,layer:2,props:{},workspaceAnimation:{},workspaceEffects:{},light:lights.createNew("fluorescent",{intensity:300})};
+ const next=planHarness({clips:[original]})(JSON.stringify([{match:{id:7},set:{light:{props:{startupDuration:2,flickerRate:1,flickerAmount:20},keys:[{field:"flickerAmount",time:2,value:0,ease:"linear"}]}}}])).plans[0][1];
+ assert.equal(next.light.props.intensity,300);
+ assert.equal(next.light.props.startupDuration,2);
+ assert.equal(lights.sample(next.light,1).props.flickerAmount,10);
+ assert.equal(original.light.props.startupDuration,0);
+ assert.throws(()=>planHarness({clips:[original]})('[{"match":{"id":7},"set":{"light":{"props":{"flickerRate":3}}}}]'));
 });

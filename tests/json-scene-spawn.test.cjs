@@ -44,3 +44,20 @@ test("JSON glass tube supports switched-off appearance and validated cap setting
  assert.equal(item.props.intensity,0);assert.equal(item.props.glassMaterial,true);assert.equal(item.props.glassRoughness,15);assert.equal(item.props.pinVisible,false);
  assert.throws(()=>plan([{addLights:[{...tube,light:{...tube.light,props:{glassRoughness:101}}}]}]));
 });
+
+test("JSON fixture generation uses the actual addLights schema and evaluated settings",()=>{
+ const tube={start:0,length:5,layer:3,light:{lightType:"fluorescent",props:{fixtureType:"waterproofTunnel",fixtureGuard:true,fixtureMount:"wall"},keys:[{field:"fixtureWidth",time:2,value:200,ease:"linear"}]}};
+ const item=plan([{addLights:[tube]}]).additions[0].light;
+ assert.equal(item.props.fixtureType,"waterproofTunnel");assert.equal(L.sample(item,1).props.fixtureWidth,150);
+ assert.ok(L.fixtureParts(item.props).some(p=>p.shape==="cover"));
+ assert.throws(()=>plan([{addLights:[{...tube,light:{...tube.light,props:{fixtureMount:"invalid"}}}]}]));
+});
+
+test("JSON adds fluorescent startup and flicker settings with validated keys",()=>{
+ const light={lightType:"fluorescent",props:{startupDuration:1.5,flickerAmount:20,flickerRate:1},keys:[{field:"flickerAmount",time:2,value:0,ease:"linear"}]};
+ const tube={start:0,length:5,layer:3,light};
+ const item=plan([{addLights:[tube]}]).additions[0].light;
+ assert.equal(item.props.startupDuration,1.5);
+ assert.equal(L.sample(item,1).props.flickerAmount,10);
+ assert.throws(()=>plan([{addLights:[{...tube,light:{...light,props:{flickerAmount:31}}}]}]));
+});

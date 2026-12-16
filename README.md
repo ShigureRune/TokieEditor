@@ -2,6 +2,26 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
+**v0.63.0 — Fluorescent fixtures / Phase 3–4 (development)**
+
+点灯演出：`startupDuration`（0–30秒、0＝即時）、`flickerAmount`（0–30%、0＝無効）、`flickerRate`（0.1–2 Hz）を追加。クリップのソース時刻から滑らかな立ち上がりと緩やかな明るさ変動を決定的に評価。光源の基準値・保存データを変更せず、発光管・周囲の照射に共通の強度を使う。光量は設定値を超えない。初期値で従来動作を維持。クリップ途中の有効キーによる再点灯のリセットや電気的な点灯回路の再現は対象外。
+
+```json
+[{"addLights":[{"name":"点灯する蛍光灯","start":0,"length":5,"layer":3,"light":{"lightType":"fluorescent","props":{"startupDuration":1.5,"flickerAmount":10,"flickerRate":1}}}]}]
+```
+
+既存光源の `match/set.light.props` と光源キーにも対応。FFmpeg単独の光源非対応は変更なし。実CIとブラウザ内動画出力の検証状況はPR参照。
+
+ガラス材質の蛍光灯に、ソケット・トラフ・逆富士・反射笠・円筒防水・地下鉄トンネル型の取り付け器具を追加。初期値は器具なしで既存プロジェクトの外観を維持。局所Y軸を管の軸として、長さ・直径・口金・ピンから共通の形状記述を生成。取り付け方式（なし・天井・壁・チェーン）、金網、接続ボックス、透明カバーを組み合わせられる。幅・ソケット長・反射板角度・吊り具長、器具色・金属度・粗さ・カバー色・不透明度・粗さを調整可能。防水型は自動カバー、明示的になしにも設定可能。すべてガラス材質ON時の外観設定で、消灯しても器具は残る。
+
+WebGLは既存のPBR/照明経路と共有ジオメトリ、Canvasは同じ部品記述の画面投影シルエットによる近似（材質反射・遮蔽の厳密一致なし）。カバーは薄い透明な円筒の近似で屈折なし。器具に起因する実照射の反射/遮光、霧、複数灯、経年汚れ、ちらつきは後続。FFmpeg単独の光源非対応は変更なし。実機・確定フレームの検証状況はPRを参照。
+
+```json
+[{"addLights":[{"name":"地下鉄トンネル照明","start":0,"length":5,"layer":3,"light":{"lightType":"fluorescent","props":{"glassMaterial":true,"fixtureType":"waterproofTunnel","fixtureMount":"wall","fixtureCover":"auto","fixtureGuard":true,"fixtureColor":"#aeb5bb","fixtureCoverOpacity":18}}}]}]
+```
+
+`fixtureType`: none / socket / trough / invertedV / reflector / waterproof / waterproofTunnel。 `fixtureMount`: none / ceiling / wall / chain。 `fixtureCover`: auto / none / clear。既存光源は `match/set.light.props` で変更でき、キーフレームは既存の光源キー経路で指定する。
+
 **v0.62.0 — Fluorescent tube glass & end caps (Phase 2)**
 
 蛍光管の表示と照射を分離し、乳白ガラスの色・不透明度・反射・粗さ・ハイライト、口金・絶縁部・2本ずつのピンを追加。新規の蛍光灯はガラス材質を有効化、旧プロジェクトは従来表示を維持する。管長は発光部の長さ、口金長は直径に対する比率。WebGLは物理材質と既存の照明、Canvasは投影線分と簡易筋反射で近似。真の環境映り込み・屈折・発光ブルーム・器具・霧との新規連携は対象外。FFmpeg単独は光源非対応。実機・実動画出力の検証はPRを参照。
