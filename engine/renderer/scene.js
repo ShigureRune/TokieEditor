@@ -270,7 +270,7 @@
       perspective: new THREE.PerspectiveCamera()
     };
 
-    function render(surface, pass, casters = [], renderScale = 1, volumePhase = 0, volumeSamples = 1, dynamicVolume = null, opaqueOccluders = []) {
+    function render(surface, pass, casters = [], renderScale = 1, volumePhase = 0, volumeSamples = 1, dynamicVolume = null, opaqueOccluders = [], alphaPair = null) {
       const first = pass[0];
       const {camera: rig, v} = first;
       const camera = cameras[rig.projection];
@@ -420,10 +420,10 @@
           }
         }
         for(const material of receivers)lighting?.setTransmission(THREE,material,transmission);
-        if(opaqueOccluders.length){
+        if(opaqueOccluders.length||alphaPair){
           // Depth-only scene has no foreign lights; color retains its scope.
           const depthScene=new THREE.Scene();
-          try{for(const row of opaqueOccluders)depthScene.add(row.node.pivot);return surface.renderWithOpaqueDepth(scene,depthScene,camera,w,h);}
+          try{for(const row of opaqueOccluders)depthScene.add(row.node.pivot);return surface.renderWithOpaqueDepth(scene,depthScene,camera,w,h,alphaPair?{first:pass[0].node.loaded.model,second:pass[1].node.loaded.model,plane:alphaPair}:null);}
           finally{depthScene.clear();}
         }
         const split=lowMeshes.length&&canSplitVolume(pass,depthRequired,volumeDepth,THREE.AdditiveBlending);
