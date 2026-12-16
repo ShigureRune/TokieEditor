@@ -38,3 +38,18 @@ test("inspector freezes range during pointer movement and commits on release",()
  assert.match(html,/range\.addEventListener\("lostpointercapture",/);
  assert.match(html,/range\.addEventListener\("change",commitValue\)/);
 });
+
+test("inspector cancels native touch defaults without disabling keyboard range events",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ const start=html.indexOf("   const suppressNativeTouch=event=>"),end=html.indexOf('   range.addEventListener("input"',start);
+ assert.ok(start>=0&&end>start);
+ const handlers=new Map(),range={addEventListener:(type,fn,opts)=>handlers.set(type,{fn,opts})};
+ new Function("range",html.slice(start,end))(range);
+ assert.deepEqual([...handlers.keys()],["touchstart","touchmove","touchend"]);
+ for(const {fn,opts} of handlers.values()){
+  assert.equal(opts.passive,false);
+  let n=0;fn({cancelable:true,preventDefault:()=>n++});assert.equal(n,1);
+  fn({cancelable:false,preventDefault:()=>n++});assert.equal(n,1);
+ }
+ assert.match(html,/range\.addEventListener\("input",\(\)=>\{if\(!item\.drag\)previewValue\(range\.valueAsNumber\);\}\);/);
+});
