@@ -32,3 +32,48 @@ test("editor exposes only confirmed-frame export, without real-time fallback",()
  assert.ok(section.includes('backend:"browser"'));
  assert.doesNotMatch(section,/captureStream|TokieWebExport\.(open|record)|startWeb|<select id="renderBackend"/);
 });
+
+test("fixed export permits audio effects only on audio and video and forwards clip settings",()=>{
+ const m=require("../engine/tokie-mobile-export.js"),audio=require("../engine/audio-engine.js");
+ const effects={audioEQ:{...audio.effectDefaults("audioEQ"),mid:6},audioCompressor:audio.effectDefaults("audioCompressor")};
+ for(const kind of ["audio","video"])assert.equal(m.unsupportedReason({kind,workspaceEffects:effects},{},false,true,false),null);
+ for(const kind of ["image","text","particle","model"])assert.match(m.unsupportedReason({kind,workspaceEffects:effects},{},kind==="model",true,false),/audioEQ/);
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ assert.match(html,/const audioItems=audio\?list[^\n]*effects:c\.workspaceEffects/);
+});
+test("fixed mix shares EQ/compressor routing, preserves bypass and rejects unsupported active effects",async()=>{
+ const audio=require("../engine/audio-engine.js");
+ const param=()=>({value:0,events:[],setValueAtTime(v,t){this.events.push([v,t]);}});
+ const node=type=>({type,edges:[],connect(n){this.edges.push(n);},disconnect(){this.edges=[];}});
+ let ctx;
+ class Offline{
+  constructor(){ctx=this;this.destination=node("out");this.sampleRate=48000;this.sources=[];this.gains=[];this.filters=[];}
+  createGain(){const n={...node("gain"),gain:param()};this.gains.push(n);return n;}
+  createStereoPanner(){return this.pan={...node("pan"),pan:param()};}
+  createBiquadFilter(){const n={...node("filter"),frequency:param(),gain:param(),Q:param()};this.filters.push(n);return n;}
+  createDynamicsCompressor(){return this.comp={...node("comp"),threshold:param(),ratio:param(),knee:param(),attack:param(),release:param()};}
+  createBufferSource(){const n={...node("source"),start(...args){this.args=args;}};this.sources.push(n);return n;}
+  async startRendering(){return this;}
+ }
+ const track={canDecode:async()=>true},buffer={duration:.5,length:24000,numberOfChannels:1};
+ const lib={Input:class{async getPrimaryAudioTrack(){return track;}async getFirstTimestamp(){return 0;}dispose(){}},BlobSource:class{},AudioBufferSink:class{async *buffers(){yield {buffer,timestamp:0};yield {buffer,timestamp:.5};}}};
+ const effects={audioEQ:{...audio.effectDefaults("audioEQ"),mid:6},audioCompressor:audio.effectDefaults("audioCompressor")};
+ const item={id:1,kind:"audio",start:0,end:.75,offset:0,file:{},effects};
+ const mix=(item,AC=Offline)=>f.mixAudio(lib,[item],0,1,()=>({gain:.5,pan:.25}),null,{OfflineAudioContext:AC});
+ await mix(item);
+ assert.deepEqual(ctx.filters.map(n=>n.gain.value),[0,6,0]);
+ assert.equal(ctx.comp.attack.value,.01);
+ assert.equal(ctx.comp.release.value,.25);
+ assert.equal(ctx.sources.length,2);
+ assert.equal(ctx.sources[0].edges[0],ctx.sources[1].edges[0]);
+ assert.equal(ctx.sources[0].edges[0],ctx.gains[1]);
+ assert.equal(ctx.pan.edges[0],ctx.gains[0]);
+ assert.equal(ctx.gains[0].edges[0],ctx.destination);
+ assert.deepEqual(ctx.gains[0].gain.events.at(-1),[0,.75]);
+ assert.deepEqual(ctx.sources[1].args,[.5,0,.25]);
+ await mix({...item,effects:{audioEQ:audio.effectDefaults("audioEQ"),audioCompressor:{...audio.effectDefaults("audioCompressor"),ratio:1}}});
+ assert.equal(ctx.filters.length,0);assert.equal(ctx.sources[0].edges[0],ctx.pan);
+ class Unsupported extends Offline{constructor(){super();this.createBiquadFilter=undefined;}}
+ await assert.rejects(mix(item,Unsupported),/音声エフェクトに非対応/);
+ await assert.rejects(mix({...item,effects:{audioEQ:{low:99,mid:0,high:0}}}),/値が不正/);
+});
