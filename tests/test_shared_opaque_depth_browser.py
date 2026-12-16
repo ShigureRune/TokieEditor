@@ -88,7 +88,19 @@ class SharedOpaqueDepthTests(unittest.TestCase):
                             surface.renderWithOpaqueDepth(scene,occluders.length?depth:new T.Scene(),camera,64,64);
                             capture();samples.push({blocked:pixel(16,32),hole:pixel(48,32),ids:occluders.map(r=>r.id)});
                         }
-                        return {ok,blocked,hole,restored,next,softBlocked,softHole,softFront,samples};
+                        // Exact bounded two-plane color ordering. Red tilts
+                        // toward the camera on the left, blue is flat.
+                        const blueMaterial=new T.MeshBasicMaterial({color:0x0000ff,transparent:true,opacity:.5,depthWrite:false,side:T.DoubleSide});
+                        const blue=new T.Mesh(geometry,blueMaterial);
+                        scene.clear();scene.add(back,blue);back.rotation.y=.6;back.position.z=0;
+                        const noDepth=new T.Scene();
+                        try{
+                            const pairOK=surface.renderWithOpaqueDepth(scene,noDepth,camera,64,64,{first:back,second:blue,plane:[0,0,1,0]});
+                            capture();const left=pixel(16,32),right=pixel(48,32);
+                            const pairRestored=back.visible&&blue.visible&&!backMaterial.clippingPlanes;
+                            surface.render(scene,camera,64,64);capture();const normal=pixel(16,32);
+                            return {ok,blocked,hole,restored,next,softBlocked,softHole,softFront,samples,pairOK,left,right,pairRestored,normal};
+                        }finally{blueMaterial.dispose();}
                     }finally{
                         surface.dispose();geometry.dispose();backMaterial.dispose();frontMaterial.dispose();tex.dispose();
                     }
@@ -108,5 +120,13 @@ class SharedOpaqueDepthTests(unittest.TestCase):
                     self.assertEqual(sample["blocked"], [0, 0, 0, 0], result)
                     self.assertGreaterEqual(sample["hole"][0], 250, result)
                     self.assertTrue(126 <= sample["hole"][3] <= 129, result)
+                self.assertTrue(result["pairOK"], result)
+                self.assertTrue(result["pairRestored"], result)
+                self.assertGreater(result["left"][0], result["left"][2], result)
+                self.assertGreater(result["right"][2], result["right"][0], result)
+                for name in ("left", "right"):
+                    self.assertTrue(189 <= result[name][3] <= 193, result)
+                    self.assertEqual(result[name][1], 0, result)
+                self.assertTrue(189 <= result["normal"][3] <= 193, result)
             finally:
                 chromium.close()
