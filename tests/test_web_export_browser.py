@@ -259,3 +259,76 @@ class WebExportBrowserTest(unittest.TestCase):
                 self.assertTrue(result["deterministic"])
             finally:
                 browser.close()
+
+
+    def test_fixed_psd_and_atlas_portrait_sampling_pixels(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                self.fail("Playwright required")
+            self.skipTest("optional Chromium integration test")
+        root=Path(__file__).resolve().parent.parent
+        html=(root/"index.html").read_text(encoding="utf-8")
+        def section(start,end):
+            a=html.index(start)
+            return html[a:html.index(end,a)]
+        source="\n".join([
+            section("const psdDefaults=", "const psdLimits="),
+            section("function psdLayerPose(", "function psdFlatten("),
+            section("function paintPsdPixels(", "function drawPsd("),
+            section("function paintPortraitPixels(", "function drawPortraits("),
+            section("function sampleAssetPlane(", "async function frame(at)")
+        ])
+        with sync_playwright() as pw:
+            chromium=pw.chromium.launch(headless=True)
+            try:
+                page=chromium.new_page()
+                for path in ("engine/portraits.js","engine/visual-filters.js","engine/renderer/effects.js","engine/tokie-mobile-export.js"):
+                    page.add_script_tag(path=str(root/path))
+                result=page.evaluate("""async source=>{
+                    const canvas=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c;};
+                    const layer=(id,color,x=0,y=0,w=8,h=8,visible=true)=>{
+                        const c=canvas(w,h);const ctx=c.getContext('2d');ctx.fillStyle=color;ctx.fillRect(0,0,w,h);
+                        return {id,visible,alpha:1,left:x,top:y,canvas:c};
+                    };
+                    const atlas=canvas(48,16),a=atlas.getContext('2d');
+                    for(const [i,color] of [[0,'#ff0000'],[1,'#0000ff']]){
+                        a.fillStyle=color;a.fillRect(0,i*8,8,8);
+                        a.fillStyle='#00ff00';a.fillRect(3*8+2,i*8+2,2,2);
+                        a.fillStyle='#ffff00';a.fillRect(5*8+5,i*8+2,2,2);
+                    }
+                    const img=new Image();img.src=atlas.toDataURL();await img.decode();
+                    const assets=new Map([[1,{psd:{meta:{width:8,height:8},layers:[layer('e','#ffff00',5,2,2,2,false),layer('m','#00ff00',2,2,2,2,false),layer('body','#0000ff')]}}]]);
+                    const entries=new Map([[17,{el:img}]]),assetSurfaces=new Map();
+                    const controls={blink:true,blinkInterval:1,mouth:'auto'};
+                    const voices=[{start:0,length:1,duration:1,offset:0,volume:100,envelope:[0,100]}];
+                    const portraitPose=(c,active)=>TokiePortrait.pose(active.at,c.id,voices,c.portrait.controls);
+                    const api=new Function('assets','entries','assetSurfaces','portraitPose',
+                        'let position=12,compressionFrame="original",assetPlaneRevision=0;const projectWidth=8,projectHeight=8;'+source+
+                        ';return {sample:sampleAssetPlane,state:()=>[position,compressionFrame]};')(assets,entries,assetSurfaces,portraitPose);
+                    const image={id:17,kind:'image',asset:2,start:0,portrait:{mode:'atlas',width:8,height:8,expressions:['normal','other'],expression:0,cues:[{time:.5,expression:1}],controls}};
+                    const psd={id:34,kind:'psd',asset:1,start:0,portrait:{mode:'psd',eyesClosed:'e',mouthOpen:'m',controls},psdLayers:{}};
+                    const output=canvas(8,8),ctx=output.getContext('2d');
+                    const read=(c,x,y)=>Array.from(c.getContext('2d').getImageData(x,y,1,1).data);
+                    const sample=(clip,at)=>{
+                        const row=api.sample(clip,{at},at,'fixed');
+                        TokieMobileExport.paint(ctx,8,8,[{...row,x:0,y:0,scale:100,rotation:0,opacity:100}]);
+                        return {body:read(output,0,0),mouth:read(output,2,2),eyes:read(output,5,2),revision:row.planeRevision};
+                    };
+                    const early=sample(image,.1),late=sample(image,.9),again=sample(image,.9);
+                    const psdEarly=sample(psd,.1),psdLate=sample(psd,.9);
+                    return {early,late,again,psdEarly,psdLate,state:api.state(),surfaces:assetSurfaces.size};
+                }""",source)
+                self.assertEqual(result["early"]["body"],[255,0,0,255],result)
+                for key in ("late","again","psdLate"):
+                    self.assertEqual(result[key]["body"],[0,0,255,255],result)
+                    self.assertEqual(result[key]["mouth"],[0,255,0,255],result)
+                    self.assertEqual(result[key]["eyes"],[255,255,0,255],result)
+                self.assertEqual(result["psdEarly"]["mouth"],[0,0,255,255],result)
+                self.assertEqual(result["psdEarly"]["eyes"],[0,0,255,255],result)
+                self.assertGreater(result["again"]["revision"],result["late"]["revision"])
+                self.assertEqual(result["state"],[12,"original"],result)
+                self.assertEqual(result["surfaces"],2,result)
+            finally:
+                chromium.close()
