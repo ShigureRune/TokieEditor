@@ -2840,7 +2840,7 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
   const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:renderSpatialZ(c),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
   const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):projectDefaultCamera(),exposure=p.receiveLight?planeExposure(c):[];
   const fade=Math.min(c.fadeIn?bounded((position-c.start)/c.fadeIn,0,1):1,c.fadeOut?bounded((c.start+c.length-position)/c.fadeOut,0,1):1),extra=workspaceVisual(c.workspaceEffects,Math.max(0,position-c.start));
-  const chainShatter=chainMeshShatter(c),attached=frameAttachment(c,position),glint=frameGlint(c,position),mask=exportTimeline?null:TokieRenderEffects.lowerMask(lowerBurnScopes(active,position,particleRenderSettings),c.layer,EnvironmentParticles);
+  const chainShatter=chainMeshShatter(c),attached=frameAttachment(c,position),glint=frameGlint(c,position),mask=TokieRenderEffects.lowerMask(lowerBurnScopes(active,position,particleRenderSettings),c.layer,EnvironmentParticles);
   const postEffects=attached||glint||mask!==null?{attached,glint,mask}:null;
   rows.push({id:c.id,kind:"caption3d",postEffects,isolate:!!exportTimeline&&(!useThreePlanes(active)||Object.keys(c.workspaceEffects||{}).length>0),caption:spec,captionKey:JSON.stringify(spec),geometry,geometryKey:JSON.stringify(geometry),captionTime:Math.max(0,position-c.start),shatter:chainShatter?meshShatterSettings(chainShatter.value):c.workspaceEffects?.meshShatter?meshShatterSettings(c.workspaceEffects.meshShatter):null,shatterTime:Math.max(0,position-c.start),pose,rig,glint:TokieVisualFilters.css(c.workspaceEffects,projectWidth),opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights:[],exposure,pbr:p,hasTimelineLights:exposure.length>0,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),order:order.get(c.id)});
  }
@@ -7267,7 +7267,8 @@ function setupRenderExport(){
       if(!c)throw Error("立体字幕の合成順を確定できません。");
       surface.effects=c.workspaceEffects;
       // GLB/V6 glint is already baked into its isolated render surface.
-      surface.mask=TokieRenderEffects.lowerMask(particleFrame.scopes,c.layer,EnvironmentParticles);
+      // V6 already applied the scope mask to its isolated surface, before filters.
+      surface.mask=mobileCaption3D(c)?null:TokieRenderEffects.lowerMask(particleFrame.scopes,c.layer,EnvironmentParticles);
       rows.push(surface);
      }
     }
