@@ -158,7 +158,30 @@ class SharedOpaqueDepthTests(unittest.TestCase):
                                     capture();const pbrLeft=pixel(16,32),pbrRight=pixel(48,32);
                                     renderer.render(surface,[red],[],1);capture();const pbrSolo=pixel(16,32);
                                     renderer.render(surface,pass,[],1,0,1,null,[],spec);capture();const pbrRepeat=pixel(16,32);
-                                    return {ok,blocked,hole,restored,next,softBlocked,softHole,softFront,samples,pairOK,left,right,pairRestored,normal,scopedOK,scopedLeft,scopedRight,scopeRestored,soloBlue,repeat,groupSamples,pbrOK,pbrLeft,pbrRight,pbrSolo,pbrRepeat,pbrSafe:red.pbrAlphaSafe};
+                                    const opacitySamples=[];
+                                    for(const opacity of [50,0,100]){
+                                        TokieRendererLighting.updatePlanePBR(physical,{...settings,opacity},[],false);
+                                        red.pbrAlphaSafe=TokieModelPreview.pbrAlphaPlaneSafe(red.node.loaded.model,T);
+                                        const raw=TokieModelPreview.sharedModelPasses([red,blue]),plan=TokieModelPreview.planAlphaPairs(raw,new Map()),pass=plan.passes[0],spec=plan.pairs.get(pass);
+                                        const success=!!spec&&renderer.render(surface,pass,[],1,0,1,null,[],spec);
+                                        capture();const combined=pixel(16,32);
+                                        renderer.render(surface,[red],[],1);capture();const solo=pixel(16,32);
+                                        opacitySamples.push({opacity,success,combined,solo,depthWrite:physical.depthWrite});
+                                    }
+                                    const binaryTex=new T.DataTexture(new Uint8Array([255,255,255,255,255,255,255,0]),2,1);
+                                    binaryTex.needsUpdate=true;
+                                    const binaryBase=new T.MeshBasicMaterial({map:binaryTex,alphaTest:.5,depthWrite:true,side:T.DoubleSide});
+                                    const binary=TokieRendererLighting.planePBR(T,binaryBase);
+                                    try{
+                                        const cut=makeRow(1,0xff0000,binary,0);cut.pbr=true;cut.node.extraLights.clear();cut.hasTimelineLights=false;
+                                        const cutoutSamples=[];
+                                        for(const opacity of [25,100]){
+                                            TokieRendererLighting.updatePlanePBR(binary,{...settings,opacity},[],false);
+                                            renderer.render(surface,[cut],[],1);capture();
+                                            cutoutSamples.push({opacity,left:pixel(16,32),right:pixel(48,32),depthWrite:binary.depthWrite,transparent:binary.transparent});
+                                        }
+                                        return {ok,blocked,hole,restored,next,softBlocked,softHole,softFront,samples,pairOK,left,right,pairRestored,normal,scopedOK,scopedLeft,scopedRight,scopeRestored,soloBlue,repeat,groupSamples,pbrOK,pbrLeft,pbrRight,pbrSolo,pbrRepeat,pbrSafe:red.pbrAlphaSafe,opacitySamples,cutoutSamples};
+                                    }finally{binary.dispose();binaryBase.dispose();binaryTex.dispose();}
                                 }finally{physical.dispose();legacy.dispose();base.dispose();alphaTex.dispose();}
                             }finally{materials.forEach(m=>m.dispose());}
                         }finally{blueMaterial.dispose();}
@@ -221,5 +244,16 @@ class SharedOpaqueDepthTests(unittest.TestCase):
                 self.assertEqual(result["pbrSolo"][1:3], [0, 0], result)
                 self.assertLessEqual(abs(result["pbrSolo"][3] - 128), 2, result)
                 self.assertEqual(result["pbrRepeat"], result["pbrLeft"], result)
+                for sample in result["opacitySamples"]:
+                    self.assertTrue(sample["success"], result)
+                    self.assertFalse(sample["depthWrite"], result)
+                    alpha = 128 * sample["opacity"] / 100
+                    self.assertLessEqual(abs(sample["solo"][3] - alpha), 2, result)
+                    self.assertLessEqual(abs(sample["combined"][3] - (128 + alpha * (1 - 128 / 255))), 3, result)
+                for sample in result["cutoutSamples"]:
+                    self.assertLessEqual(abs(sample["left"][3] - 255 * sample["opacity"] / 100), 2, result)
+                    self.assertEqual(sample["right"], [0, 0, 0, 0], result)
+                    self.assertEqual(sample["depthWrite"], sample["opacity"] == 100, result)
+                    self.assertEqual(sample["transparent"], sample["opacity"] < 100, result)
             finally:
                 chromium.close()
