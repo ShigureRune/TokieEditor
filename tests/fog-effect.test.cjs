@@ -13,9 +13,11 @@ test("independent fog preserves the legacy fog math, without direct illumination
  assert.equal(L.fogEffectRow(c,{...p,fogDensity:0},2),null);
  let clears=0;P.draw({clearRect(){clears++;}},p,0,100,100);assert.equal(clears,1);
 });
-test("mobile canvas admits only the independent fog particle kind",()=>{
+test("mobile canvas admits both independent fog and ordinary particles, with separate draw routes",()=>{
  assert.equal(M.unsupportedReason({kind:"particle",particle:{type:"fog"}},{},false,true,false),null);
- assert.equal(M.unsupportedReason({kind:"particle",particle:{type:"mist"}},{},false,true,false),"素材種別 particle");
+ assert.equal(M.unsupportedReason({kind:"particle",particle:{type:"mist"}},{},false,true,false),null);
+ const E=require("../engine/renderer/effects.js"),clips=[{id:1,kind:"particle",particle:{type:"fog"}},{id:2,kind:"particle",particle:{type:"mist"}}];
+ assert.deepEqual(E.particlePlan(clips,c=>P.normalize(c.particle),()=>true,P).map(r=>r.c.id),[2]);
 });
 test("editor collects independent fog for preview and export, excluding normal particle passes",()=>{
  const h=fs.readFileSync("index.html","utf8");
@@ -23,7 +25,9 @@ test("editor collects independent fog for preview and export, excluding normal p
  assert.ok(h.includes("fogRows=sampleFogRows(active,lights)"));
  assert.ok(h.includes("fog=sampleFogRows(active,lights)"));
  assert.ok(h.includes("TokieLightRender.legacyFogAppearance(fogRows)"));
- assert.ok(h.includes('particleSettings(c).type!=="fog"'));
+ assert.ok(h.includes('TokieRenderEffects.particlePlan(active,'));
+ assert.ok(h.includes('c.particle?.type==="fog"'));
+ assert.ok(h.includes('TokieLightRender.fogEffectRow(c,particleRenderSettings(c),position)'));
 });
 
 test("new light fog uses volume but legacy project decoding remains unchanged",()=>{const newFog={item:Lights.createNew("fog")},old={item:Lights.create("fog")},explicit={item:Lights.createNew("fog",{fogMode:"legacy"})};assert.equal(newFog.item.props.fogMode,"volume");assert.equal(old.item.props.fogMode,"legacy");assert.equal(explicit.item.props.fogMode,"legacy");assert.equal(Lights.switchType(Lights.create("point"),"fog").props.fogMode,"volume");assert.equal(Lights.switchType(old.item,"fog").props.fogMode,"legacy");assert.equal(L.legacyFogAppearance([newFog]).alpha,0);assert.equal(L.legacyFogAppearance([rowForTest()]).alpha,0);assert.equal(L.legacyFogAppearance([old,newFog]).alpha,L.fogAppearance([old]).alpha);assert.ok(L.volumetricFog([newFog]));assert.ok(L.depthFog([newFog]));});

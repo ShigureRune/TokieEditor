@@ -64,7 +64,7 @@ test("geometry collection uses transformed vertices, material color and rejects 
 test("cache, batching, geometry extraction and UI are integrated",()=>{
  const s=read("engine/renderer/scene.js"),m=read("engine/tokie-model-preview.js"),h=read("index.html");
  for(const k of ["GI_TRIANGLE_LIMIT=2048","GI_CANDIDATE_LIMIT=32","GI_LIGHT_LIMIT=8","mesh.isSkinnedMesh","mesh.isInstancedMesh","matrixWorld.determinant()<0","g.drawRange.start","new THREE.DirectionalLight","objects.add(light,light.target)","objects.clear()"])assert.ok(s.includes(k),k);
- for(const k of ["!hasGI(row)","!hasGI(bg)","const giState=hasGI(first)","giState,historyActive","giModel:(!row.kind"])assert.ok(m.includes(k),k);
+ for(const k of ["row.shadowId!=null||hasGI(row)","sharedPassKey(r)!==null","const giState=hasGI(first)","giState,historyActive","giModel:(!row.kind"])assert.ok(m.includes(k),k);
  assert.ok(h.includes('["間接照明（試験版）",["giStrength"]]'));
 });
 
@@ -175,3 +175,5 @@ test("dense area samples still reject blocked and out-of-scope paths",()=>{
  assert.ok(run(ts,center,point,point).length>0);
  assert.ok(run(ts,center,spot,spot).length>0);
 });
+
+test("GI receivers stay isolated from shared opaque depth and transmission",()=>{const P=require("../engine/tokie-model-preview.js");const a={id:1,order:1,opacity:1,opaque:true,depthSafe:true,lights:[{type:"directional",giStrength:1,giId:7}],giModel:true,camera:{projection:"orthographic"}},b={...a,id:2,order:2,giModel:false};const passes=P.sharedModelPasses([a,b]);assert.equal(passes.length,2);assert.equal(P.opaqueDepthGroups(passes).size,0);});

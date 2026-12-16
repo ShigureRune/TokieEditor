@@ -22,5 +22,5 @@ test("orthographic light depth maps are linear and distinct from spot maps",()=>
 test("directional volume shares spotlight budget and existing scope",()=>{
  const h=read("index.html"),s=read("engine/renderer/scene.js");
  for(const m of ["let volumeBudget=2","if(volumeBudget<=0)break","row.item.lightType!==\"directional\"","volumeBudget--;rows.push","visible:false,color:p.color,size:1","TokieLightRender.directionalVolume(p,projectWidth,projectHeight)"])assert.ok(h.includes(m),m);
- assert.ok(s.includes("r.shadowCaster&&r.shadowScope?.includes(row.id)"));
+ assert.ok(s.includes("r.shadowCaster&&r.shadowScope?.includes(row.lightId??row.id)"));
 });
