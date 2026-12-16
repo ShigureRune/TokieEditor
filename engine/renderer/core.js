@@ -131,7 +131,8 @@
         renderer.clear(true,true,true);renderer.render(depthScene,camera);
         for(const [material,write] of materials)material.colorWrite=write;
         renderer.shadowMap.enabled=previousShadow;
-        if(alphaPair)renderAlphaPairColors(scene,camera,alphaPair);
+        if(alphaPair?.draws)renderAlphaGroupColors(scene,camera,alphaPair);
+        else if(alphaPair)renderAlphaPairColors(scene,camera,alphaPair);
         else renderer.render(scene,camera);
         return available();
       }finally{
@@ -154,6 +155,29 @@
         first.visible=visibleA;second.visible=false;m.clippingPlanes=[near];selectScope?.(0);renderer.render(scene,camera);
       }finally{
         first.visible=visibleA;second.visible=visibleB;m.clippingPlanes=oldClips;renderer.localClippingEnabled=oldEnabled;selectScope?.(null);
+      }
+    }
+
+    // Reuse the original surface, depth buffer and per-plane light scope.
+    // No additional render targets or reduced-resolution color buffers.
+    function renderAlphaGroupColors(scene,camera,{models,draws,selectScope}){
+      const saved=models.map(mesh=>({mesh,visible:mesh.visible,clips:mesh.material.clippingPlanes,intersection:mesh.material.clipIntersection}));
+      const oldEnabled=renderer.localClippingEnabled;
+      try{
+        renderer.localClippingEnabled=true;
+        for(const draw of draws){
+          for(const [index,state] of saved.entries()){
+            state.mesh.visible=index===draw.index&&state.visible;
+            state.mesh.material.clippingPlanes=state.clips;
+          }
+          const material=models[draw.index].material;
+          material.clipIntersection=false;
+          material.clippingPlanes=draw.clips.map(p=>new THREE.Plane(new THREE.Vector3(...p.slice(0,3)),p[3]));
+          selectScope?.(draw.index);renderer.render(scene,camera);
+        }
+      }finally{
+        for(const state of saved){state.mesh.visible=state.visible;state.mesh.material.clippingPlanes=state.clips;state.mesh.material.clipIntersection=state.intersection;}
+        renderer.localClippingEnabled=oldEnabled;selectScope?.(null);
       }
     }
 
