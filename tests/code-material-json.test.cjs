@@ -158,3 +158,15 @@ test("existing image material JSON edits feed camera bloom without new schema",(
  assert.ok(R.imageBloomPlan(next.material,rig));assert.equal(image.material,undefined);
  assert.throws(()=>planHarness({clips:[image]})('[{"match":{"id":2},"set":{"material":{"emission":101}}}]'));
 });
+
+test("video and flat-caption material JSON edits reuse validated camera bloom settings",()=>{
+ const R=require("../engine/tokie-light-render.js"),C=require("../engine/tokie-camera.js");
+ const rig={...C.defaultItem(),bloomStrength:200,bloomThreshold:10};
+ for(const [kind,plane] of [["video","video"],["text","caption"]]){
+  const item={id:2,kind,text:"I",start:0,length:3,layer:1,props:{},workspaceAnimation:{},workspaceEffects:{}};
+  const edit=planHarness({clips:[item]})('[{"match":{"id":2},"set":{"material":{"emission":80,"emissionColor":"#55aaff"}}}]');
+  assert.ok(R.nativePlaneBloomPlan(plane,edit.plans[0][1].material,rig,[],{shadowScope:[]}));
+  assert.equal(item.material,undefined);
+  assert.throws(()=>planHarness({clips:[item]})('[{"match":{"id":2},"set":{"material":{"emission":101}}}]'));
+ }
+});

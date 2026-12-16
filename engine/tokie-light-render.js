@@ -226,10 +226,17 @@ function captionBloomPlan(p,rig){
     (p.faceMaterialMode!=="common"&&(p.sidePbrOverride||p.bevelPbrOverride)))return null;
  return materialBloomPlan(p,rig);
 }
-// Only existing native static image planes; keep the legacy CSS path intact.
+// Uniform planar material emission, independent of the media texture.
 function imageBloomPlan(p,rig){
  if(!p||p.text3D||p.reflectionStrength>0)return null;
  return materialBloomPlan(p,rig);
+}
+// Called only after existing native-plane eligibility and readiness checks.
+// Keep shadow/refraction passes and unsupported plane kinds unchanged.
+function nativePlaneBloomPlan(kind,p,rig,exposure,shadows,nativeRefraction=false){
+ if(!["image","video","caption"].includes(kind)||nativeRefraction||
+    !Array.isArray(exposure)||exposure.some(e=>e.shadow)||shadows?.shadowScope?.length)return null;
+ return imageBloomPlan(p,rig);
 }
 function fluorescentBloomAlpha(r){return r>=1?0:.42*Math.exp(-r*r*5.5)*(1-Math.pow(r,8));}
 // Bounded line source approximation shared by CPU and native point-light paths.
@@ -987,6 +994,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({cameraBloomActive,cameraBloomSamples,celestialBloomSamples,captionBloomPlan,imageBloomPlan,fluorescentVolume,fluorescentFogRows,fluorescentBloom,fluorescentBloomAlpha,fluorescentSamples,effectiveRange,fogEffectRow,skyFogRows,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,clockSceneLights,skyAmbientEstimate,twilightStrength,twilightState,solarTint,atmosphereSun,tintAtmosphereLights,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,materialResponse,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({cameraBloomActive,cameraBloomSamples,celestialBloomSamples,captionBloomPlan,imageBloomPlan,nativePlaneBloomPlan,fluorescentVolume,fluorescentFogRows,fluorescentBloom,fluorescentBloomAlpha,fluorescentSamples,effectiveRange,fogEffectRow,skyFogRows,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,clockSceneLights,skyAmbientEstimate,twilightStrength,twilightState,solarTint,atmosphereSun,tintAtmosphereLights,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,materialResponse,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;

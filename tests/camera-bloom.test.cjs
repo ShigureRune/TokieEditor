@@ -106,3 +106,18 @@ test("native static image bloom shares caption gain without accepting incompatib
  assert.equal(R.imageBloomPlan(p,{...rig,bloomThreshold:80}),null);
  assert.equal(R.imageBloomPlan(null,rig),null);
 });
+
+test("native video and flat caption share image bloom while shadow/refraction and other planes remain excluded",()=>{
+ const M=require("../engine/tokie-materials.js");
+ const p=M.normalize({emission:80,emissionColor:"#55aaff"});
+ const rig={...C.defaultItem(),bloomStrength:200,bloomRadius:80,bloomThreshold:20},shadows={shadowScope:[]};
+ for(const kind of ["image","video","caption"]){
+  assert.deepEqual(R.nativePlaneBloomPlan(kind,p,rig,[],shadows),R.imageBloomPlan(p,rig));
+  assert.equal(R.nativePlaneBloomPlan(kind,p,C.defaultItem(),[],shadows),null);
+  assert.equal(R.nativePlaneBloomPlan(kind,p,rig,[{shadow:{id:1}}],shadows),null);
+  assert.equal(R.nativePlaneBloomPlan(kind,p,rig,[],{shadowScope:[1]}),null);
+  assert.equal(R.nativePlaneBloomPlan(kind,p,rig,[],shadows,true),null);
+ }
+ for(const kind of ["canvas","caption3d","model","emitter"])assert.equal(R.nativePlaneBloomPlan(kind,p,rig,[],shadows),null);
+ assert.equal(R.nativePlaneBloomPlan("video",p,rig,null,shadows),null);
+});

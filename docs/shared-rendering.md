@@ -169,3 +169,7 @@ CI #49711207050 はNode 896/897。旧必須ID文字列テストを実際の固�
 ## Camera-controlled material bloom Phase 2D1
 
 Phase 2Cの材質強度計算と paintSolidEffects のシルエット合成を既存ネイティブPBR静止画像に再利用。材質opacity100、transmission0、reflectionなし、影スコープ・影露出なしに限定。画像alphaを保持して光源マスクとする。既存のuseThreePlanes、対象件数、描画準備・必須面、時間評価、JSON、固定フレーム経路を変更しない。対象外は元描画。動画/PSD/立ち絵/2D字幕/CSS、完全遮蔽、HDR、FFmpeg単独は対象外。既存の独立パスによる深度制限と作業面256px上限。Node/JSON/PC固定動画回帰を追加、正式CI未確認。
+
+## Camera-controlled material bloom Phase 2D2
+
+ネイティブ画像/動画/平面字幕の共通ガード nativePlaneBloomPlan を使用し、既存の動画準備済みフレーム・単行字幕描画面をPhase 2Cの alpha二層合成へ接続。動画の画素輝度抽出ではなく材質全体の均一発光。動画フレームのキー・シーク、平面字幕のフォント条件、描画数、影/透過/鏡像の既存制限を変更しない。共有プレビュー/ブラウザ内固定/PC固定を使用。既存JSON・材質キーのみ。PSD/立ち絵/CSS、複雑字幕、コーデック依存alpha、完全遮蔽、HDR、FFmpeg単独は対象外。Node/JSONとPC固定動画の2素材回帰を追加、正式CI未確認。

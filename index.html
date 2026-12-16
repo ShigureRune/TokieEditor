@@ -360,7 +360,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-lights.js?rev=0.65.0-bloom2b"></script>
 <script src="engine/tokie-celestial3d.js?rev=telescope-camera-v1"></script>
 <script src="engine/tokie-starmap.js?rev=hyg-brightness-v2"></script>
-<script src="engine/tokie-light-render.js?rev=0.65.0-bloom2d1"></script>
+<script src="engine/tokie-light-render.js?rev=0.65.0-bloom2d2"></script>
 <script src="engine/tokie-volume-fog.js?rev=0.65.0"></script>
 <script src="engine/tokie-web-export.js?rev=0.65.0"></script>
 <script src="engine/tokie-mobile-export.js?rev=0.65.0-bloom2c"></script>
@@ -2982,9 +2982,9 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
    const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):projectDefaultCamera();
    const shadows=shadowParticipation(c);
    const row={id:c.id,kind:c.kind,file:a.file,url:a.url,pose,rig,opacity:1,lights:[],exposure,pbr,nativePlaneRefraction,disableStudio:suppressNeutralLight(c),...shadows,order:order.get(c.id)};
-   // Preserve shared-depth shadow/refraction paths; only opt-in isolated
-   // image passes use the already shared silhouette postprocessor.
-   const bloom=c.kind==="image"&&!nativePlaneRefraction&&!shadows.shadowScope.length&&!exposure.some(e=>e.shadow)?TokieLightRender.imageBloomPlan(pbr,rig):null;
+   // Preserve shared-depth shadow/refraction paths. The same silhouette
+   // postprocessor is used for an eligible image or confirmed video frame.
+   const bloom=TokieLightRender.nativePlaneBloomPlan(c.kind,pbr,rig,exposure,shadows,nativePlaneRefraction);
    if(bloom)row.postEffects={bloom};
    if(c.kind==="video"){
     const el=exportEntries?exportEntries.get(c.id)?.el:activeClip===c&&activeAsset===a?pvideo:extraMediaNodes.get(c.id)?.el;
@@ -3004,7 +3004,8 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
    const size=evaluated(c,"fontSize"),spec={text,size,lineHeight:q.lineHeight/100,stroke:q.strokeWidth,strokeColor:q.strokeColor,color:q.color,font:(q.italic?"italic ":"normal ")+(q.bold?"700 ":"400 ")+size+"px "+fontFamily(q)};
    const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:renderSpatialZ(c),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
    const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):projectDefaultCamera();
-   rows.push({id:c.id,kind:"caption",caption:spec,captionKey:JSON.stringify(spec),pose,rig,opacity:1,lights:[],exposure,pbr,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),order:order.get(c.id)});
+   const shadows=shadowParticipation(c),bloom=TokieLightRender.nativePlaneBloomPlan("caption",pbr,rig,exposure,shadows);
+   rows.push({id:c.id,kind:"caption",caption:spec,captionKey:JSON.stringify(spec),pose,rig,opacity:1,lights:[],exposure,pbr,disableStudio:suppressNeutralLight(c),...shadows,order:order.get(c.id),...(bloom?{postEffects:{bloom}}:{})});
   }
   // Both paths borrow their own already composited PSD/portrait buffers.
   const portraits=active.filter(c=>(c.kind==="psd"||c.kind==="image"&&c.portrait)&&!readLayerSettings(c.layer).hidden&&!Object.keys(c.workspaceEffects||{}).length&&order.has(c.id)).slice(-4);
