@@ -595,7 +595,9 @@ class LightBrowserTests(unittest.TestCase):
             caption=clip(1,"text",0,0,3,material={"text3D":True,"emission":100,"emissionColor":"#55aaff",
                 "faceMaterialMode":"common","color":"#55aaff"})
             caption["text"]="I"
-            caption["props"]["fontSize"]=48
+            # Native text defaults to y=400, which is outside this 90px project.
+            # Center the actual V6 mesh so OFF frames provide a valid baseline.
+            caption["props"].update(x=0,y=0,fontSize=48)
             camera=clip(2,"camera",1,1,1,cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,
                 "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":400,
                 "bloomRadius":40,"bloomThreshold":0})
@@ -611,6 +613,11 @@ class LightBrowserTests(unittest.TestCase):
             self.assertGreater(energy(0),1000)
             self.assertGreater(energy(1),energy(0)+500)
             self.assertGreater(energy(1),energy(2)+500)
+            # The added energy must reach pixels outside the unlit silhouette,
+            # not merely brighten the material itself.
+            halo=sum(raw[size+i+2] for i in range(0,size,3)
+                if max(raw[i:i+3])<=2 and max(raw[2*size+i:2*size+i+3])<=2)
+            self.assertGreater(halo,500)
 
     def test_celestial_camera_bloom_fixed_frames(self):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):
