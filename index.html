@@ -2806,6 +2806,13 @@ function shadowParticipation(c){
  return {shadowCaster:p?.castShadow!==false,shadowScope:objectLightRows.filter(row=>TokieLightRender.shadowSpec(row)&&TokieLightRender.affectsRow(row,c.id,c.layer)).map(row=>row.id)};
 }
 function caption3DV2Enabled(){return TokieModelPreview.caption3DVersion()!=="v1";}
+// Preview CSS applies glint before visual filters. Fixed export instead
+// bakes it into the isolated model surface once, before Canvas filters.
+function modelFrameEffects(c,fixed){
+ const filter=TokieVisualFilters.css(c.workspaceEffects,projectWidth);
+ const glint=fixed?frameGlint(c,position):null;
+ return {glint:[fixed?"":minecraftGlintCSS(c),filter==="none"?"":filter].filter(Boolean).join(" "),postEffects:glint?{glint}:null};
+}
 function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRequired=null,exportAssetPlanes=null){
  const list=active.filter(c=>c.kind==="model"&&!readLayerSettings(c.layer).hidden&&assets.get(c.asset)?.file&&assets.get(c.asset)?.url);
  // Bound memory/CPU during the experimental renderer. Highest layers take priority.
@@ -2820,8 +2827,8 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
   const hasTimelineLights=lightTarget&&objectLightRows.some(row=>TokieLightRender.affectsRow(row,c.id,c.layer));
   const lights=lightTarget?TokieLightRender.modelLights(objectLightRows,c.id,{x:g.x,y:g.y,z:pose.z},c.layer).filter(l=>l.type!=="mirrorBall"):[];
   const exposure=lightTarget?planeExposure(c).filter(e=>e.shape[0]===4):[];
-  const chainShatter=chainMeshShatter(c),filter=TokieVisualFilters.css(c.workspaceEffects,projectWidth),glint=[minecraftGlintCSS(c),filter==="none"?"":filter].filter(Boolean).join(" ");
-  return {id:c.id,file:a.modelPreviewFile.file,pose,rig,glint,isolate:!!exportTimeline&&(!useThreePlanes(active)||Object.keys(c.workspaceEffects||{}).length>0),opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights,exposure,hasTimelineLights,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),shatter:chainShatter?meshShatterSettings(chainShatter.value):c.workspaceEffects?.meshShatter?meshShatterSettings(c.workspaceEffects.meshShatter):null,shatterTime:Math.max(0,position-c.start),order:order.get(c.id)||1};
+  const chainShatter=chainMeshShatter(c),effects=modelFrameEffects(c,!!exportTimeline);
+  return {id:c.id,file:a.modelPreviewFile.file,pose,rig,...effects,isolate:!!exportTimeline&&(!useThreePlanes(active)||Object.keys(c.workspaceEffects||{}).length>0),opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights,exposure,hasTimelineLights,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),shatter:chainShatter?meshShatterSettings(chainShatter.value):c.workspaceEffects?.meshShatter?meshShatterSettings(c.workspaceEffects.meshShatter):null,shatterTime:Math.max(0,position-c.start),order:order.get(c.id)||1};
  });
  const text3D=active.filter(c=>c.kind==="text"&&c.ymType!=="VoiceItem"&&!readLayerSettings(c.layer).hidden&&materialRenderSettings(c)?.text3D&&Object.keys(c.workspaceEffects||{}).every(k=>["meshShatter","blink","visualChain","blur","color","shadow","glow","outline","attached","burn","minecraftGlint"].includes(k))&&order.has(c.id)).slice(-4);
  for(const c of text3D){
@@ -7258,7 +7265,7 @@ function setupRenderExport(){
       const c=visuals.find(c=>result.rendered.has(c.id)&&order?.get(c.id)===surface.order);
       if(!c)throw Error("立体字幕の合成順を確定できません。");
       surface.effects=c.workspaceEffects;
-      if(c.kind==="model")surface.glintEffect=frameGlint(c,at);
+      // GLB/V6 glint is already baked into its isolated render surface.
       surface.mask=TokieRenderEffects.lowerMask(particleFrame.scopes,c.layer,EnvironmentParticles);
       rows.push(surface);
      }
