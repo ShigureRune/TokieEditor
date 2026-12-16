@@ -325,3 +325,22 @@ test("new fluorescent glass defaults and old saved project compatibility",()=>{
  assert.equal(l.sample(l.putKey(fresh,{field:"glassReflection",time:2,value:80,ease:"linear"}),1).props.glassReflection,60);
  for(const bad of [{glassReflection:101},{glassColor:"white"},{pinVisible:1},{capLengthRatio:0}])assert.throws(()=>l.create("fluorescent",bad));
 });
+
+test("fixture types are bounded local geometry and preserve bare legacy tubes",()=>{
+ const names=["socket","trough","invertedV","reflector","waterproof","waterproofTunnel"];
+ assert.deepEqual(l.fixtureParts(l.create("fluorescent").props),[]);
+ assert.deepEqual(l.fixtureParts(l.createNew("fluorescent").props),[]);
+ for(const fixtureType of names){
+  const item=l.createNew("fluorescent",{fixtureType,fixtureMount:"chain",fixtureGuard:true,fixtureJunction:true});
+  const parts=l.fixtureParts(item.props);assert.ok(parts.length>2&&parts.length<50,fixtureType);
+  assert.ok(parts.every(p=>p.size.every(n=>Number.isFinite(n)&&n>0)&&p.position.every(Number.isFinite)));
+  assert.ok(parts.some(p=>p.shape==="link"));assert.ok(parts.some(p=>p.shape==="ring"));
+  assert.equal(parts.some(p=>p.shape==="cover"),fixtureType.startsWith("waterproof"));
+  assert.deepEqual(parts,l.fixtureParts(item.props));
+ }
+ const wall=l.fixtureParts(l.createNew("fluorescent",{fixtureType:"trough",fixtureMount:"wall"}).props);
+ const ceiling=l.fixtureParts(l.createNew("fluorescent",{fixtureType:"trough",fixtureMount:"ceiling"}).props);
+ assert.notDeepEqual(wall,ceiling);
+ assert.throws(()=>l.createNew("fluorescent",{fixtureType:"bogus"}));
+ assert.throws(()=>l.createNew("fluorescent",{fixtureCoverOpacity:100}));
+});

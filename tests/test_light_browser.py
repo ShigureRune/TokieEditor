@@ -350,6 +350,36 @@ class LightBrowserTests(unittest.TestCase):
             self.assertLess(max(pixel(80,15)),20,pixel(80,15))
             self.assertTrue(any(pixel(x,y)[0]>pixel(x,y)[2]+8 for x in range(120,128) for y in range(40,50)))
 
+    def test_fluorescent_fixture_types_fixed_frames(self):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            types=["none","socket","trough","invertedV","reflector","waterproof","waterproofTunnel"]
+            light=dict(id=1,kind="light",text="fixture",name="fixture",asset=None,start=0,length=len(types),
+                layer=0,offset=0,fadeIn=0,fadeOut=0,props={"visible":True},animation={},effects={},
+                light={"lightType":"fluorescent","props":{
+                    "x":0,"y":0,"z":0,"tubeLength":70,"emitterSize":12,"rotationZ":90,"intensity":0,
+                    "glassMaterial":True,"fixtureType":"none","fixtureWidth":170,"fixtureColor":"#3bab65",
+                    "fixtureCoverOpacity":30
+                },"keys":[{"field":"fixtureType","time":i,"value":t,"ease":"hold"} for i,t in enumerate(types)]})
+            doc={"schema":"tokie-project/1","name":"Tube fixture types","width":160,"height":90,"fps":1,
+                "initialProjection":"orthographic","layerCount":1,"position":0,"assets":[],"items":[light]}
+            project=browser.audio_project(doc,root,root,1)
+            path=browser.capture(doc,{},project,root)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            size=160*90*3
+            self.assertEqual(len(raw),len(types)*size)
+            bare=raw[:size]
+            for i,t in enumerate(types[1:],1):
+                frame=raw[i*size:(i+1)*size]
+                delta=sum(abs(a-b)>12 for a,b in zip(frame,bare))
+                self.assertGreater(delta,40,t)
+                center=(45*160+80)*3
+                self.assertGreater(max(frame[center:center+3]),20,t)
+
     def test_point_light_has_camera_starburst_highlights(self):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":

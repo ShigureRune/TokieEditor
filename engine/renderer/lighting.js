@@ -456,11 +456,45 @@
     const ball = mirrorBall(THREE);
     model.add(beam.mesh, flare, halo, core, ball.mesh);
     // Preserve the old emissive-only tube. New tubes use independent glass and fittings.
-    let tube=null,glass=null,parts=null,geometry=null,metal=null,insulator=null,pinMaterial=null;
+    let tube=null,glass=null,parts=null,geometry=null,metal=null,insulator=null,pinMaterial=null,fixture=null,fixtureGeometries=null,fixtureMaterials=null;
+    function updateFixture(e){
+      if(fixture)fixture.visible=false;
+      const rows=e?.fixtureParts||[];
+      if(!rows.length)return;
+      if(!fixture){
+        fixture=new THREE.Group();model.add(fixture);
+        fixtureGeometries={
+          box:new THREE.BoxGeometry(1,1,1),
+          cylinder:new THREE.CylinderGeometry(.5,.5,1,24),
+          cover:new THREE.CylinderGeometry(.5,.5,1,32,1,true),
+          ring:new THREE.TorusGeometry(.5,.045,6,24).rotateX(Math.PI/2),
+          link:new THREE.TorusGeometry(.5,.075,6,16)
+        };
+        fixtureMaterials={
+          housing:new THREE.MeshStandardMaterial(),
+          reflector:new THREE.MeshStandardMaterial(),
+          guard:new THREE.MeshStandardMaterial({metalness:.4,roughness:.38}),
+          cover:new THREE.MeshPhysicalMaterial({transparent:true,depthWrite:false,roughness:.18,metalness:0,clearcoat:1})
+        };
+      }
+      fixture.visible=true;
+      const mats=fixtureMaterials;
+      mats.housing.color.set(e.fixtureColor);mats.housing.metalness=e.fixtureMetalness/100;mats.housing.roughness=Math.max(.04,e.fixtureRoughness/100);
+      mats.reflector.color.set(e.fixtureColor);mats.reflector.metalness=Math.max(.45,e.fixtureMetalness/100);mats.reflector.roughness=Math.max(.04,e.fixtureRoughness/100*.65);
+      mats.guard.color.set(e.fixtureColor);mats.cover.color.set(e.fixtureCoverColor);mats.cover.opacity=e.fixtureCoverOpacity/100;mats.cover.roughness=Math.max(.04,e.fixtureCoverRoughness/100);
+      for(let i=0;i<rows.length;i++){
+        const part=rows[i];let mesh=fixture.children[i];
+        if(!mesh){mesh=new THREE.Mesh(fixtureGeometries[part.shape],mats[part.role]);fixture.add(mesh);}
+        mesh.geometry=fixtureGeometries[part.shape];mesh.material=mats[part.role];mesh.visible=true;
+        mesh.position.set(...part.position);mesh.rotation.set(0,part.angle,0);mesh.scale.set(...part.size);
+      }
+      for(let i=rows.length;i<fixture.children.length;i++)fixture.children[i].visible=false;
+    }
     function updateTube(e){
       if(tube)tube.visible=false;
       if(glass)glass.visible=false;
       if(parts)parts.visible=false;
+      updateFixture(e?.visible&&e.glassMaterial?e:null);
       if(!e||!e.visible)return;
       if(!e.glassMaterial){
         if(!tube){
@@ -510,6 +544,7 @@
     return {T: THREE, model, halo, core, flare, beam, ball, updateTube, emitter: true, dispose() {
       if(tube){tube.geometry.dispose();tube.material.dispose();}
       if(glass){geometry.dispose();glass.material.dispose();metal.dispose();insulator.dispose();pinMaterial.dispose();}
+      if(fixture){for(const g of Object.values(fixtureGeometries))g.dispose();for(const m of Object.values(fixtureMaterials))m.dispose();}
       haloMaterial.dispose(); coreMaterial.dispose(); flareMaterial.dispose();
       haloTexture.dispose(); coreTexture.dispose(); flareMap.dispose(); beam.dispose(); ball.dispose();
     }};
