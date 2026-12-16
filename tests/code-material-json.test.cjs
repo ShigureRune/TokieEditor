@@ -23,13 +23,13 @@ function planHarness({clips=[],ymDocument=null}={}){
  };
  const frame=value=>Math.round(value*60)/60;
  const plan=new Function(
-  "TokieLights","presetEdit","TokieMaterials","codeSetKeys","codePropKeys","codeMatchKeys","ymDocument","TokieCamera","frame","fps","maxTime","layerCount","clips","defaults","validateCodeNumber","validateCodeProps","resolveCodeTextStyle","codeMaterial","countSubtitleOverlaps","number","props","pruneSpecialAnimation","spatialField","minecraftParticleAllowed","validateWorkspaceAnimation","validateWorkspaceEffects","psdValidateSettings","EnvironmentParticles","mergeWorkspaceSettings","assets","audioItem","supportedSpatial","workspace3D","hasCodeTextAnimation","nativeObject","nativeString","minecraftFeatureEnabled","particleSettings","lightSettings","cameraItemSettings","effectCopy",
+  "hasProjectCamera","initialOrthographic","TokieLights","presetEdit","TokieMaterials","codeSetKeys","codePropKeys","codeMatchKeys","ymDocument","TokieCamera","frame","fps","maxTime","layerCount","clips","defaults","validateCodeNumber","validateCodeProps","resolveCodeTextStyle","codeMaterial","countSubtitleOverlaps","number","props","pruneSpecialAnimation","spatialField","minecraftParticleAllowed","validateWorkspaceAnimation","validateWorkspaceEffects","psdValidateSettings","EnvironmentParticles","mergeWorkspaceSettings","assets","audioItem","supportedSpatial","workspace3D","hasCodeTextAnimation","nativeObject","nativeString","minecraftFeatureEnabled","particleSettings","lightSettings","cameraItemSettings","effectCopy",
   "const parseSrt=()=>[{text:'SRT caption',start:0,length:1}];"+html.slice(start,end)+"return planCodeEdits;"
  )(
-  lights,false,materials,stringSet("codeSetKeys"),stringSet("codePropKeys"),stringSet("codeMatchKeys"),ymDocument,{},frame,60,3600,4,clips,
+  ()=>false,true,lights,false,materials,stringSet("codeSetKeys"),stringSet("codePropKeys"),stringSet("codeMatchKeys"),ymDocument,require("../engine/tokie-camera.js"),frame,60,3600,4,clips,
   ()=>({fontSize:48,color:"#ffffff"}),validateCodeNumber,validateCodeProps,(_style,overrides)=>({...overrides}),codeMaterial,
   ()=>0,number,c=>c.props||{},()=>{},()=>false,()=>true,()=>{},()=>{},()=>{},{},()=>{},new Map(),()=>false,()=>false,()=>false,()=>false,
-  (v,keys)=>{if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).some(k=>!keys.includes(k)))throw Error("invalid object");},value=>String(value),()=>false,()=>({}),c=>lights.create(c.light.lightType,c.light.props,c.light.keys||[]),()=>({}),value=>structuredClone(value)
+  (v,keys)=>{if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).some(k=>!keys.includes(k)))throw Error("invalid object");},value=>String(value),()=>false,()=>({}),c=>lights.create(c.light.lightType,c.light.props,c.light.keys||[]),c=>require("../engine/tokie-camera.js").cameraItem(c.cameraItem),value=>structuredClone(value)
  );
  return plan;
 }
@@ -114,4 +114,17 @@ test("existing fluorescent JSON edits shadow and GI independently",()=>{
  assert.equal(next.light.props.tubeFogStrength,50);assert.equal(next.light.props.shadows,true);assert.equal(next.light.props.giStrength,80);
  assert.equal(original.light.props.giStrength,0);assert.equal(original.light.props.shadows,false);
  assert.throws(()=>planHarness({clips:[original]})('[{"match":{"id":7},"set":{"light":{"props":{"shadowSoftness":101}}}}]'));
+});
+
+test("camera bloom JSON creates and edits actual scoped camera items",()=>{
+ const camera=require("../engine/tokie-camera.js"),base=camera.defaultItem();
+ const result=planHarness()(JSON.stringify([{addCameras:[{start:0,length:5,layer:3,cameraItem:{bloomStrength:200,bloomRadius:120,bloomThreshold:20}}]}]));
+ assert.equal(result.additions[0].kind,"camera");assert.equal(result.additions[0].cameraItem.bloomStrength,200);
+ const item={id:7,kind:"camera",text:"camera",start:0,length:5,layer:3,props:{},workspaceAnimation:{},workspaceEffects:{},cameraItem:base};
+ const updated=planHarness({clips:[item]})(JSON.stringify([{match:{id:7},set:{cameraItem:{bloomStrength:300}}}])).plans[0][1];
+ assert.equal(updated.cameraItem.bloomStrength,300);assert.equal(item.cameraItem.bloomStrength,0);
+ assert.throws(()=>planHarness({clips:[item]})('[{"match":{"id":7},"set":{"cameraItem":{"bloomRadius":401}}}]'));
+ const keys=[{time:0,frame:base,ease:"linear"},{time:2,frame:{...base,bloomStrength:200},ease:"linear"}];
+ const keyed=planHarness({clips:[item]})(JSON.stringify([{match:{id:7},set:{cameraItem:{keys}}}])).plans[0][1];
+ assert.equal(camera.sampleItem(keyed.cameraItem,1).bloomStrength,100);
 });

@@ -1395,13 +1395,14 @@ function timelineRenderer({host,onChange,onError}){
     if(n.loaded.emitter){
      const e=row.emitter,sourceOpacity=e.opacity||0;
      const beam=e.beam||{},sourceVisible=!!e.visible&&!e.mirrorBall&&!e.tubeLength&&beam.cameraFacing!==false;
+     n.loaded.updateTubeBloom(e);
      n.loaded.updateTube(e.tubeLength?e:null);
      n.loaded.ball.update(e.mirrorBall?e:null);
      const haloSize=(e.haloSize??65)/100,haloStrength=(e.haloStrength??70)/100,flareLength=(e.flareLength??75)/100,flareStrength=(e.flareStrength??35)/100;
      n.loaded.halo.scale.setScalar(e.size*6*haloSize);
      n.loaded.core.scale.setScalar(e.size*1.35);
      n.loaded.flare.scale.setScalar(e.size*6.5*flareLength);
-     n.loaded.halo.visible=sourceVisible&&haloSize>0&&haloStrength>0;
+     n.loaded.halo.visible=sourceVisible&&e.cameraBloomRows===undefined&&haloSize>0&&haloStrength>0;
      n.loaded.core.visible=sourceVisible;
      n.loaded.flare.visible=sourceVisible&&flareLength>0&&flareStrength>0;
      n.loaded.halo.material.color.set(e.color);

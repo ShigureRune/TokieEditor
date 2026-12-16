@@ -512,7 +512,7 @@
     let bloomGroup=null,bloomTexture=null;
     function updateTubeBloom(e){
       if(bloomGroup)bloomGroup.visible=false;
-      const rows=e?.visible?TokieLightRender.fluorescentBloom(e,e.opacity):[];
+      const rows=e?.visible?(e.cameraBloomRows??(e.tubeLength?TokieLightRender.fluorescentBloom(e,e.opacity):[])):[];
       if(!rows.length)return;
       if(!bloomGroup){bloomGroup=new THREE.Group();model.add(bloomGroup);bloomTexture=emitterTexture(THREE,false,true);}
       bloomGroup.visible=true;
@@ -525,7 +525,6 @@
       for(let i=rows.length;i<bloomGroup.children.length;i++)bloomGroup.children[i].visible=false;
     }
     function updateTube(e){
-      updateTubeBloom(e);
       if(tube)tube.visible=false;
       if(glass)glass.visible=false;
       if(parts)parts.visible=false;
@@ -576,7 +575,7 @@
         }
       }
     }
-    return {T: THREE, model, halo, core, flare, beam, ball, updateTube, emitter: true, dispose() {
+    return {T: THREE, model, halo, core, flare, beam, ball, updateTube, updateTubeBloom, emitter: true, dispose() {
       if(tube){tube.geometry.dispose();tube.material.dispose();}
       if(glass){geometry.dispose();glass.material.dispose();metal.dispose();insulator.dispose();pinMaterial.dispose();}
       if(fixture){for(const g of Object.values(fixtureGeometries))g.dispose();for(const m of Object.values(fixtureMaterials))m.dispose();}

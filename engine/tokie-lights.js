@@ -11,7 +11,8 @@ const range={range:num("基準照射範囲（明るさ100%）",600,1,10000000000
 const emitter={
  emitterVisible:Object.freeze({label:"発光点を表示",value:true,kind:"boolean"}),
  emitterSize:num("発光サイズ",24,1,1000),
- emitterStrength:num("発光強度 %",100,0,100)
+ emitterStrength:num("発光強度 %",100,0,100),
+ bloomContribution:num("カメラブルーム寄与 %",100,0,200,1)
 };
 const flare={flareStrength:num("光条の強度 %",35,0,100),flareLength:num("光条の長さ %",75,0,300),haloSize:num("ハローの大きさ %",65,0,300),haloStrength:num("ハローの強度 %",70,0,100)};
 const giStrength=num("間接照明（GI）の強度 %",0,0,100,1);
