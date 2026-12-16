@@ -169,3 +169,21 @@ test("Fixed frame export permits preview-equivalent PSD approximation only after
  assert.equal(notices.length,2);
  assert.ok(html.includes("const list=mobileClips(start,end);if(!list)return;"));
 });
+
+
+test("Fixed GLB export bakes glint once before visual filters without touching preview SVG",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ const source=html.slice(html.indexOf("function modelFrameEffects("),html.indexOf("function drawModels("));
+ let cssCalls=0,frameCalls=0;
+ const c={kind:"model",workspaceEffects:{minecraftGlint:{strength:100},color:{brightness:0}}};
+ const glint={value:c.workspaceEffects.minecraftGlint,time:1.25};
+ const build=new Function("TokieVisualFilters","projectWidth","position","frameGlint","minecraftGlintCSS",source+"\nreturn modelFrameEffects;")({css:effects=>effects.color?"brightness(0)":"none"},1920,1.25,(clip,time)=>{frameCalls++;assert.equal(time,1.25);return clip.workspaceEffects.minecraftGlint?glint:null;},()=>{cssCalls++;return "url(#glint)";});
+ assert.deepEqual(build(c,false),{glint:"url(#glint) brightness(0)",postEffects:null});
+ assert.deepEqual(build(c,true),{glint:"brightness(0)",postEffects:{glint}});
+ assert.deepEqual(build({...c,workspaceEffects:{}},true),{glint:"",postEffects:null});
+ assert.equal(cssCalls,1);assert.equal(frameCalls,2);
+ assert.ok(html.includes("pose,rig,...effects,isolate:"));
+ assert.ok(!html.includes('if(c.kind==="model")surface.glintEffect=frameGlint'));
+ for(const workspaceEffects of [{minecraftGlint:{}},{shake:{},blink:{}},{meshShatter:{},visualChain:[{type:"blur",value:2},{type:"meshShatter",value:{}}]}])assert.equal(m.unsupportedReason({kind:"model",workspaceEffects},{},true,true,true),null);
+ assert.equal(m.unsupportedReason({kind:"model",workspaceEffects:{attached:{}}},{},true,true,true),"エフェクト: attached");
+});
