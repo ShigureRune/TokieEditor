@@ -820,6 +820,48 @@ class LightBrowserTests(unittest.TestCase):
             finally:instance.close()
 
 
+    def test_shared_linear_emission_accumulator_browser(self):
+        if not find_spec("playwright"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Playwright is required for shared emission regression")
+            self.skipTest("optional Chromium emission regression")
+        from playwright.sync_api import sync_playwright
+        prefix="http://tokie.test/TokieEditor/"
+        def route_static(route):
+            if not route.request.url.startswith(prefix):route.abort();return
+            path=browser.local_static(route.request.url[len(prefix):].split("?",1)[0])
+            if path is None:route.abort();return
+            route.fulfill(path=str(path))
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path);executable=shutil.which("chromium") if not bundled.is_file() else None
+            instance=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            try:
+                page=instance.new_page(viewport={"width":640,"height":480},service_workers="block")
+                page.route("**/*",route_static);page.goto(prefix,wait_until="load")
+                result=page.evaluate("""()=>{
+                    const w=17,h=9,i=4*w+8,k=i*4;
+                    const canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;
+                    const ctx=canvas.getContext("2d");ctx.fillStyle="#0000ff";ctx.fillRect(8,4,1,1);
+                    const ldr=ctx.getImageData(0,0,w,h).data,hdr=new Float32Array(w*h*4);
+                    hdr.set([8,0,0,.5],k);
+                    const a={data:hdr,linearInput:true},b={data:ldr,exposure:4};
+                    const api=TokieMobileExport,channels=api.accumulateBloomSources([a,b],w,h);
+                    const pixels=api.bloomEmissionPixels([a,b],w,h,8,1);
+                    const reverse=api.bloomEmissionPixels([b,a],w,h,8,1);
+                    const single=api.glbBloomPixels(hdr,w,h,8,1,0,true);
+                    const mixed=Array.from(pixels.slice(k+8,k+12));
+                    const one=Array.from(single.slice(k+8,k+12));
+                    return {energy:channels.map(c=>c[i]),mixed,one,same:pixels.every((v,i)=>v===reverse[i]),off:api.bloomEmissionPixels([a,b],w,h,8,0).every((v,i)=>i%4!==3||v===0)};
+                }""")
+                self.assertEqual(result["energy"],[4,0,4])
+                self.assertEqual(result["mixed"][:3],[255,0,255])
+                self.assertEqual(result["one"][:3],[255,0,0])
+                self.assertGreater(result["mixed"][3],0)
+                self.assertEqual(result["mixed"][3],result["one"][3])
+                self.assertTrue(result["same"])
+                self.assertTrue(result["off"])
+            finally:instance.close()
+
     def test_luminous_particle_camera_bloom_fixed_frames(self,exposure=100):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":

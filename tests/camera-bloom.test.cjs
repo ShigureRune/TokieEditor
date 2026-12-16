@@ -267,3 +267,37 @@ test("HDR analytical lamp bloom retains excess energy within the original radius
  assert.deepEqual(rows(1600),high);
  assert.deepEqual(R.cameraBloomSamples("fluorescent",tube,{...rig,bloomStrength:0,bloomExposure:1600},1),[]);
 });
+
+test("shared emission accumulator adds float HDR and decoded LDR before blur and display mapping",()=>{
+ const {accumulateBloomSources,bloomEmissionPixels,glbBloomPixels}=require("../engine/tokie-mobile-export.js");
+ const w=17,h=9,i=4*w+8,k=i*4;
+ const hdr=new Float32Array(w*h*4),ldr=new Uint8ClampedArray(w*h*4);
+ hdr.set([8,0,0,.5],k);ldr.set([0,0,255,255],k);
+ const a={data:hdr,linearInput:true,threshold:0},b={data:ldr,threshold:0,exposure:4};
+ const combined=accumulateBloomSources([a,b],w,h);
+ assert.deepEqual(combined.map(c=>c[i]),[4,0,4]);
+ assert.deepEqual(accumulateBloomSources([b,a],w,h),combined);
+ assert.equal(combined[0][0],0);
+ const frame=bloomEmissionPixels([a,b],w,h,8,1),single=bloomEmissionPixels([a],w,h,8,1);
+ const at=(arr,x)=>[...arr.slice(k+x*4,k+x*4+4)];
+ for(const x of [0,2,4]){
+  const [r,g,blue,alpha]=at(frame,x);
+  assert.equal(r,255);assert.equal(g,0);assert.equal(blue,255);assert.ok(alpha>0);
+  assert.equal(alpha,at(single,x)[3]);
+ }
+ assert.deepEqual(single,glbBloomPixels(hdr,w,h,8,1,0,true));
+ assert.deepEqual(frame,bloomEmissionPixels([b,a],w,h,8,1));
+ const double=accumulateBloomSources([a,a],w,h);
+ assert.equal(double[0][i],8);
+ assert.ok(at(bloomEmissionPixels([a,a],w,h,8,1),2)[3]>at(single,2)[3]);
+ assert.deepEqual(accumulateBloomSources([{...a,weight:.25},b],w,h).map(c=>c[i]),[1,0,4]);
+ assert.ok(bloomEmissionPixels([{...a,threshold:1}],w,h,8,1).every(v=>v===0));
+ assert.ok(bloomEmissionPixels([],w,h,8,1).every(v=>v===0));
+ assert.throws(()=>accumulateBloomSources([a],w+1,h));
+ assert.throws(()=>accumulateBloomSources([],257,1));
+ assert.throws(()=>accumulateBloomSources(Array(33).fill(a),w,h));
+ assert.throws(()=>accumulateBloomSources([{...a,weight:-1}],w,h));
+ const invalid=hdr.slice();invalid.set([NaN,Infinity,-1,1],k);
+ assert.ok(accumulateBloomSources([{data:invalid,linearInput:true}],w,h).every(c=>c.every(v=>v===0)));
+ assert.equal(hdr[k],8);assert.equal(ldr[k+2],255);
+});

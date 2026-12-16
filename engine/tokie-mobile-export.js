@@ -362,31 +362,55 @@ function paintCaptionBloom(ctx,w,h,plan){
  mask.putImageData(img,0,0);
  ctx.save();try{ctx.globalCompositeOperation="destination-over";ctx.drawImage(solidBloomMask,0,0,sw,sh);}finally{ctx.restore();}
 }
-// Decode the emissive-only sRGB mask; blur each linear RGB channel independently.
-function glbBloomPixels(data,w,h,radius,gain,threshold,linearInput=false,exposure=1){
+// Linear, premultiplied RGB emission accumulation. Sources must already
+// have the same frame-space dimensions and compatible camera/layer scope.
+// Threshold each source before summing, then blur and display-map only once.
+const bloomLinear=Array.from({length:256},(_,i)=>{const x=i/255;return x<=.04045?x/12.92:Math.pow((x+.055)/1.055,2.4);});
+const bloomSRGB=x=>x<=.0031308?12.92*x:1.055*Math.pow(x,1/2.4)-.055;
+function bloomChannel(src,w,h,radius){
+ const blur=r=>{r=Math.max(1,Math.round(r));return bloomBlur(bloomBlur(src,w,h,r),w,h,r);};
+ const inner=blur(radius*.2),outer=blur(radius*.5);
+ for(let i=0;i<inner.length;i++)inner[i]+=outer[i]*.65;
+ return inner;
+}
+function accumulateBloomSources(sources,w,h){
+ if(!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||w>256||h>256||
+    !Array.isArray(sources)||sources.length>32)throw Error("Invalid bloom mask dimensions or source count");
  const count=w*h,channels=[new Float32Array(count),new Float32Array(count),new Float32Array(count)];
- const linear=Array.from({length:256},(_,i)=>{const x=i/255;return x<=.04045?x/12.92:Math.pow((x+.055)/1.055,2.4);});
- const srgb=x=>x<=.0031308?12.92*x:1.055*Math.pow(x,1/2.4)-.055;
- const multiplier=Number.isFinite(exposure)?Math.max(1,Math.min(16,exposure)):1;
- for(let i=0;i<count;i++){
-  const k=i*4,a=linearInput?Math.max(0,Math.min(1,data[k+3])):data[k+3]/255;
-  // Preserve energy above 1.0 until the final display mapping. The high
-  // finite cap prevents extreme authored intensities overflowing the blur.
-  const value=c=>Math.max(0,Math.min(65504,(linearInput?data[k+c]:linear[data[k+c]])*multiplier));
-  const peak=Math.max(value(0),value(1),value(2));
-  const weight=peak>threshold&&threshold<1?(peak-threshold)/(1-threshold)/peak*a:0;
-  for(let c=0;c<3;c++)channels[c][i]=value(c)*weight;
+ for(const source of sources){
+  const {data,threshold=0,linearInput=false,exposure=1,weight:sourceWeight=1}=source;
+  if(!data||data.length!==count*4||!Number.isFinite(threshold)||threshold<0||threshold>1||
+     !Number.isFinite(sourceWeight)||sourceWeight<0||sourceWeight>4)throw Error("Invalid bloom source");
+  if(threshold===1||sourceWeight===0)continue;
+  const multiplier=Number.isFinite(exposure)?Math.max(1,Math.min(16,exposure)):1;
+  for(let i=0;i<count;i++){
+   const k=i*4,alpha=linearInput?data[k+3]:data[k+3]/255;
+   if(!Number.isFinite(alpha)||alpha<=0)continue;
+   const a=Math.min(1,alpha);
+   // Cap finite energy per source before summing to avoid overflow.
+   const value=c=>{const v=(linearInput?data[k+c]:bloomLinear[data[k+c]])*multiplier;return Number.isFinite(v)?Math.max(0,Math.min(65504,v)):0;};
+   const peak=Math.max(value(0),value(1),value(2));
+   const weight=peak>threshold?(peak-threshold)/(1-threshold)/peak*a*sourceWeight:0;
+   for(let c=0;c<3;c++)channels[c][i]+=value(c)*weight;
+  }
  }
- const blur=(src,r)=>{r=Math.max(1,Math.round(r));return bloomBlur(bloomBlur(src,w,h,r),w,h,r);};
- const sums=channels.map(src=>{const inner=blur(src,radius*.2),outer=blur(src,radius*.5);for(let i=0;i<count;i++)inner[i]+=outer[i]*.65;return inner;});
- const out=new Uint8ClampedArray(data.length);
- for(let i=0;i<count;i++){
+ return channels;
+}
+function bloomEmissionPixels(sources,w,h,radius,gain){
+ const sums=accumulateBloomSources(sources,w,h).map(src=>bloomChannel(src,w,h,radius));
+ const out=new Uint8ClampedArray(w*h*4);
+ for(let i=0;i<w*h;i++){
   const k=i*4,peak=Math.max(sums[0][i],sums[1][i],sums[2][i]);
   if(!(peak>0))continue;
-  for(let c=0;c<3;c++)out[k+c]=Math.round(255*srgb(sums[c][i]/peak));
+  for(let c=0;c<3;c++)out[k+c]=Math.round(255*bloomSRGB(sums[c][i]/peak));
   out[k+3]=Math.round(255*(1-Math.exp(-gain*peak)));
  }
  return out;
+}
+// Existing GLB and particle paths use the same accumulator with one source.
+// Do not combine independent layer/depth passes until their scope is resolved.
+function glbBloomPixels(data,w,h,radius,gain,threshold,linearInput=false,exposure=1){
+ return bloomEmissionPixels([{data,threshold,linearInput,exposure}],w,h,radius,gain);
 }
 function paintLinearEmissionBloom(ctx,w,h,plan,source){
  const sw=ctx.canvas.width,sh=ctx.canvas.height,doc=ctx.canvas.ownerDocument||document,mw=source.width,mh=source.height;
@@ -535,6 +559,6 @@ function sync(entries,at,levels,onError){
   if(!e.playing){e.playing=true;try{e.pending=Promise.resolve(e.el.play()).catch(error=>onError(Error("素材再生失敗: "+(error.message||error))));}catch(error){onError(error);}}
  }
 }
-return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,alphaBounds,bloomBlur,glbBloomPixels,paintParticleBloom,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
+return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,alphaBounds,bloomBlur,accumulateBloomSources,bloomEmissionPixels,glbBloomPixels,paintParticleBloom,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMobileExport;
