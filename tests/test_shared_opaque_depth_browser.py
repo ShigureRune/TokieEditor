@@ -99,7 +99,26 @@ class SharedOpaqueDepthTests(unittest.TestCase):
                             capture();const left=pixel(16,32),right=pixel(48,32);
                             const pairRestored=back.visible&&blue.visible&&!backMaterial.clippingPlanes;
                             surface.render(scene,camera,64,64);capture();const normal=pixel(16,32);
-                            return {ok,blocked,hole,restored,next,softBlocked,softHole,softFront,samples,pairOK,left,right,pairRestored,normal};
+                            // Real scene integration with separate native lights:
+                            // white Lambert planes lit only red or blue.
+                            const materials=[0xff0000,0x0000ff].map(()=>new T.MeshLambertMaterial({color:0xffffff,transparent:true,opacity:.5,depthWrite:false,side:T.DoubleSide}));
+                            const rig={projection:"orthographic",left:-1,right:1,top:1,bottom:-1,near:.1,far:10,zoom:1,position:[0,0,3],rotation:[0,0,0]};
+                            const makeRow=(id,color,material,rotation)=>{
+                                const model=new T.Mesh(geometry,material);model.rotation.y=rotation;
+                                const pivot=new T.Group(),extraLights=new T.Group();
+                                pivot.add(model);extraLights.add(new T.AmbientLight(color,1));
+                                return {id,order:id,opacity:1,depthBlend:true,depthReceiverSafe:true,sharedLightKey:String(color),camera:rig,v:{width:64,height:64},hasTimelineLights:true,lights:[],node:{pivot,extraLights,loaded:{model,T}}};
+                            };
+                            const rows=[makeRow(1,0xff0000,materials[0],.6),makeRow(2,0x0000ff,materials[1],0)];
+                            try{
+                                const renderer=TokieRendererScene.create(T);
+                                const scopedOK=renderer.render(surface,rows,[],1,0,1,null,[],[0,0,1,0]);
+                                capture();const scopedLeft=pixel(16,32),scopedRight=pixel(48,32);
+                                const scopeRestored=rows.every(r=>r.node.extraLights.visible&&r.node.loaded.model.visible&&!r.node.loaded.model.material.clippingPlanes);
+                                renderer.render(surface,[rows[1]],[],1);capture();const soloBlue=pixel(16,32);
+                                renderer.render(surface,rows,[],1,0,1,null,[],[0,0,1,0]);capture();const repeat=pixel(16,32);
+                                return {ok,blocked,hole,restored,next,softBlocked,softHole,softFront,samples,pairOK,left,right,pairRestored,normal,scopedOK,scopedLeft,scopedRight,scopeRestored,soloBlue,repeat};
+                            }finally{materials.forEach(m=>m.dispose());}
                         }finally{blueMaterial.dispose();}
                     }finally{
                         surface.dispose();geometry.dispose();backMaterial.dispose();frontMaterial.dispose();tex.dispose();
@@ -128,5 +147,15 @@ class SharedOpaqueDepthTests(unittest.TestCase):
                     self.assertTrue(189 <= result[name][3] <= 193, result)
                     self.assertEqual(result[name][1], 0, result)
                 self.assertTrue(189 <= result["normal"][3] <= 193, result)
+                self.assertTrue(result["scopedOK"], result)
+                self.assertTrue(result["scopeRestored"], result)
+                self.assertGreater(result["scopedLeft"][0], result["scopedLeft"][2], result)
+                self.assertGreater(result["scopedRight"][2], result["scopedRight"][0], result)
+                for name in ("scopedLeft", "scopedRight"):
+                    self.assertEqual(result[name][1], 0, result)
+                    self.assertTrue(189 <= result[name][3] <= 193, result)
+                self.assertEqual(result["soloBlue"][:2], [0, 0], result)
+                self.assertGreater(result["soloBlue"][2], 0, result)
+                self.assertEqual(result["repeat"], result["scopedLeft"], result)
             finally:
                 chromium.close()
