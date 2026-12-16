@@ -1,5 +1,5 @@
 const test=require("node:test"),assert=require("node:assert/strict");
-const {sharedModelPasses,singleDepthBlendPlane,nativePBRLightKey,orderedDepthRanges,opaqueDepthGroups,splitDepthMixedPasses,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,alphaSplitPlane,alphaGroupDraws,planAlphaPairs}=require("../engine/tokie-model-preview.js");
+const {sharedModelPasses,singleDepthBlendPlane,nativePBRLightKey,orderedDepthRanges,opaqueDepthGroups,splitDepthMixedPasses,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,alphaSplitPlane,alphaGroupDraws,planAlphaPairs,pbrAlphaPlaneSafe}=require("../engine/tokie-model-preview.js");
 const base={opacity:1,opaque:true,camera:{projection:"orthographic"},lights:[]};
 const row=(id,extra={})=>({...base,id,order:id,...extra});
 const ids=rows=>sharedModelPasses(rows).map(p=>p.map(r=>r.id));
@@ -264,4 +264,29 @@ test("Phase 4E9: group uses one opaque scope and rejects partial runs",()=>{
  const plan=planAlphaPairs(raw,depth);
  assert.equal(plan.passes.length,2);assert.deepEqual(plan.occluders.get(plan.passes[1]),[a]);
  depth.delete(raw[2]);assert.equal(planAlphaPairs(raw,depth).pairs.size,0);
+});
+
+
+test("Phase 4E10: texture-alpha native PBR requires a verified single physical plane",()=>{
+ const T={NormalBlending:1,LessEqualDepth:3},material={isMeshPhysicalMaterial:true,map:{},transparent:true,opacity:1,depthTest:true,depthWrite:false,blending:1,depthFunc:3,colorWrite:true,transmission:0};
+ const mesh={isMesh:true,geometry:{type:"PlaneGeometry"},children:[],material};
+ assert.equal(pbrAlphaPlaneSafe(mesh,T),true);
+ for(const change of [{transmission:.1},{opacity:.5},{map:null},{depthWrite:true},{displacementMap:{}},{clippingPlanes:[{}]},{wireframe:true},{isMeshPhysicalMaterial:false},{alphaHash:true},{stencilWrite:true}]){
+  assert.equal(pbrAlphaPlaneSafe({...mesh,material:{...material,...change}},T),false);
+ }
+ assert.equal(pbrAlphaPlaneSafe({...mesh,children:[{}]},T),false);
+ assert.equal(pbrAlphaPlaneSafe({...mesh,geometry:{type:"BoxGeometry"}},T),false);
+});
+test("Phase 4E10: verified PBR and ordinary texture-alpha planes can share only the bounded color plan",()=>{
+ const camera={projection:"orthographic",position:[0,0,3]},soft={opaque:false,depthBlend:true,depthReceiverSafe:true,camera,depthRange:[1,5]};
+ const make=(id,slope,pbr=false)=>row(id,{...soft,pbr,pbrAlphaSafe:pbr,sharedLightKey:String(id),alphaPlane:{corners:[[-1,-1,-slope],[1,-1,slope],[1,1,slope],[-1,1,-slope]],toward:[0,0,1]}});
+ const rows=[make(1,-.6,true),make(2,0),make(3,.6,true)];
+ for(const n of [2,3]){
+  const raw=sharedModelPasses(rows.slice(0,n)),plan=planAlphaPairs(raw,new Map());
+  assert.equal(plan.passes.length,1);assert.equal(plan.pairs.size,1);
+ }
+ for(const change of [{pbrAlphaSafe:false},{transmissive:true},{sharedLightKey:null},{shadowId:9},{depthReceiverSafe:false}]){
+  const raw=sharedModelPasses([{...rows[0],...change},rows[1],rows[2]]);
+  assert.equal(planAlphaPairs(raw,new Map()).pairs.size,0);
+ }
 });
