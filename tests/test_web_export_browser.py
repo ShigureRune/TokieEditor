@@ -185,6 +185,16 @@ class WebExportBrowserTest(unittest.TestCase):
                     const glint={value:{color:"#ff00ff",strength:100,speed:1,spacing:28,angle:35},time:.2};
                     TokieMobileExport.paintSolidEffects(out,source,160,90,{glint});
                     const glinted=rgba(out,80,45),outside=rgba(out,5,5),original=rgba(source,80,45);
+                    const final=document.createElement("canvas");final.width=160;final.height=90;
+                    const finalCtx=final.getContext("2d"),effects={color:{...TokieVisualFilters.defaults("color"),brightness:0}};
+                    const fixedRow={surface:out,opacity:100,scale:100,effects};
+                    TokieMobileExport.paint(finalCtx,160,90,[fixedRow]);
+                    const glintBeforeFilter=rgba(final,80,45);
+                    TokieMobileExport.paint(finalCtx,160,90,[fixedRow]);
+                    const repeated=rgba(final,80,45);
+                    // The legacy order added a visible purple glint AFTER blackening.
+                    TokieMobileExport.paint(finalCtx,160,90,[{...fixedRow,surface:source,glintEffect:glint}]);
+                    const oldOrder=rgba(final,80,45);
                     const api=EnvironmentParticles,burn={duration:1,seed:3,stagger:72};
                     const sample=(inverse)=>{
                         const burnConfig=api.normalizeClip("dissolveBurn",{mode:"all",inverse});
@@ -192,12 +202,15 @@ class WebExportBrowserTest(unittest.TestCase):
                         TokieMobileExport.paintSolidEffects(out,source,160,90,{attached:{api,burn,burnConfig,entries,time:2,wind:{}}});
                         return rgba(out,80,45);
                     };
-                    return {glinted,outside,original,normal:sample(false),inverse:sample(true)};
+                    return {glinted,outside,original,glintBeforeFilter,repeated,oldOrder,normal:sample(false),inverse:sample(true)};
                 }""")
                 self.assertEqual(result["outside"],[0,0,0,0])
                 self.assertEqual(result["original"][:3],[0,0,0])
                 self.assertEqual(result["glinted"][3],result["original"][3])
                 self.assertGreater(result["glinted"][0],0)
+                self.assertEqual(result["glintBeforeFilter"],[0,0,0,255],result)
+                self.assertEqual(result["repeated"],result["glintBeforeFilter"],result)
+                self.assertGreater(result["oldOrder"][0],0,result)
                 self.assertEqual(result["normal"],[0,0,0,0])
                 self.assertGreater(result["inverse"][3],0)
             finally:
