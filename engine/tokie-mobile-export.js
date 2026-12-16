@@ -27,6 +27,7 @@ function unsupportedReason(c,p,solid,spatial,has3D){
   const unsupported=chain.filter(stage=>stage?.type!=="meshShatter"&&(!filters.includes(stage?.type)||stage.type==="visualChain")).map(stage=>stage?.type||"不明");
   if(unsupported.length)return "エフェクト: visualChain ("+unsupported.join(", ")+")";
  }
+ if(["audio","video"].includes(c.kind))allowed.push("audioEQ","audioCompressor");
  const effects=Object.keys(c.workspaceEffects||{}).filter(k=>c.workspaceEffects[k]!=null&&!allowed.includes(k));
  return effects.length?"エフェクト: "+effects.join(", "):null;
 }
