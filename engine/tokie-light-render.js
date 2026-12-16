@@ -641,7 +641,8 @@ function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint){
  }
  if(physical&&typeof TokieCelestial3D!=="undefined"){const rig=aim?cameraFor(physical):baseRig;return TokieCelestial3D.paint(canvas,ctx,aim?{...physical,telescopeGround:true}:physical,rig,skyBasis(rig,viewPoint),width,height,w,h,atmosphereOpacity)||painted;}
  // At most four visible disks, independent of the two-light volume budget.
- for(const row of rows.filter(r=>r.item.lightType==="directional"&&r.item.props.directionalMode!=="normal").slice(0,4)){
+ // Hidden or disabled disks must not consume the visible-disk budget.
+ for(const row of rows.filter(r=>r.item.lightType==="directional"&&hasSkyVisual(r)).slice(0,4)){
   const p=row.item.props,q=celestialProjection(p,cameraFor(row),width,height,viewPoint);if(!q)continue;
   const x=q.x*scale,y=q.y*scale,r=q.r*scale,moon=p.directionalMode==="moon",opacity=clamp(p.celestialOpacity/100,0,1)*Math.min(1,p.intensity/100);
   ctx.save();ctx.globalAlpha=opacity;ctx.globalCompositeOperation="source-over";

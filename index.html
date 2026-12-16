@@ -2588,10 +2588,9 @@ function drawEmitterStarburst(ctx,x,y,r,color,opacity){
  ctx.restore();
 }
 function drawCelestials(rows){
- const sources=rows.filter(TokieLightRender.hasSkyVisual);
- if(ymDocument||!sources.length){celestialCanvas?.remove();celestialCanvas=null;return;}
+ if(ymDocument||!rows.some(TokieLightRender.hasSkyVisual)){celestialCanvas?.remove();celestialCanvas=null;return;}
  if(!celestialCanvas){celestialCanvas=document.createElement("canvas");celestialCanvas.id="tokieCelestials";celestialCanvas.setAttribute("aria-hidden","true");celestialCanvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0";overlay.prepend(celestialCanvas);}
- TokieLightRender.paintCelestials(celestialCanvas,sources,fogCamera,projectWidth,projectHeight,TokieCamera.itemViewPoint);
+ TokieLightRender.paintCelestials(celestialCanvas,rows,fogCamera,projectWidth,projectHeight,TokieCamera.itemViewPoint);
 }
 function hasDrawnEmitter(drawn,row){return drawn.has(row.id)||[...drawn].some(id=>String(id).startsWith("emitter:"+row.id+":source:"));}
 function drawLightEmitters(rows,drawn){
