@@ -1394,7 +1394,8 @@ function timelineRenderer({host,onChange,onError}){
     pivot.position.set(...v.position);pivot.rotation.set(...v.rotation,"ZYX");pivot.scale.setScalar(v.scale);
     if(n.loaded.emitter){
      const e=row.emitter,sourceOpacity=e.opacity||0;
-     const beam=e.beam||{},sourceVisible=!!e.visible&&!e.mirrorBall&&beam.cameraFacing!==false;
+     const beam=e.beam||{},sourceVisible=!!e.visible&&!e.mirrorBall&&!e.tubeLength&&beam.cameraFacing!==false;
+     n.loaded.updateTube(e.tubeLength?e:null);
      n.loaded.ball.update(e.mirrorBall?e:null);
      const haloSize=(e.haloSize??65)/100,haloStrength=(e.haloStrength??70)/100,flareLength=(e.flareLength??75)/100,flareStrength=(e.flareStrength??35)/100;
      n.loaded.halo.scale.setScalar(e.size*6*haloSize);

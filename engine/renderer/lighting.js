@@ -455,7 +455,21 @@
     const beam = switchableBeam(THREE);
     const ball = mirrorBall(THREE);
     model.add(beam.mesh, flare, halo, core, ball.mesh);
-    return {T: THREE, model, halo, core, flare, beam, ball, emitter: true, dispose() {
+    // A real local-Y cylinder; allocated only for fluorescent emitters.
+    let tube=null;
+    function updateTube(e){
+      if(!e){if(tube)tube.visible=false;return;}
+      if(!tube){
+        tube=new THREE.Mesh(new THREE.CylinderGeometry(.5,.5,1,16),new THREE.MeshBasicMaterial({color:0xffffff,toneMapped:false,transparent:true,depthWrite:false}));
+        model.add(tube);
+      }
+      tube.visible=!!e.visible&&e.opacity>0;
+      tube.scale.set(e.size,e.tubeLength,e.size);
+      tube.material.color.set(e.color).lerp(new THREE.Color(0xffffff),.35);
+      tube.material.opacity=Math.min(1,e.opacity*2.2);
+    }
+    return {T: THREE, model, halo, core, flare, beam, ball, updateTube, emitter: true, dispose() {
+      if(tube){tube.geometry.dispose();tube.material.dispose();}
       haloMaterial.dispose(); coreMaterial.dispose(); flareMaterial.dispose();
       haloTexture.dispose(); coreTexture.dispose(); flareMap.dispose(); beam.dispose(); ball.dispose();
     }};
