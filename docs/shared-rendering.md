@@ -193,3 +193,7 @@ GLB内蔵のemissive/emissiveIntensity/emissiveMapのみを同一WebGLコンテ�
 ## Camera bloom Phase 3A — GLB linear HDR emission
 
 Phase 3AはGLB発光専用マスクを線形RGBA32F WebGLターゲット（最大256px、深度あり）で描画し、Float32Arrayで読み出して上下反転。既存RGB二層ぼかしへ1.0超の値を保持したまま渡し、最後の画面用合成で圧縮。EXT_color_buffer_float/フレームバッファ/読み出し非対応時は従来LDRを維持（HDR成功扱いしない）。ターゲット破棄と描画状態復元をfinallyで実行。既存カメラJSON/キー、GLB材質・適格条件、プレビュー/固定共通経路、版0.65.0を維持。追加設定なし。線形発光専用HDRであり、beauty面・シーン全体のHDR合成、深度横断、他の発光種類のHDR化、HDR動画ファイルは未対応。Nodeの超白/色比・HDR/LDRコールバック回帰、実Chromiumのfloat値・上下・復元、実GLB固定動画の1倍/8倍発光差を追加。正式CI・実機/ブラウザ内実コンテナ未確認。
+
+## Camera bloom Phase 3B — authored emission exposure
+
+カメラの bloomExposure（100〜1600%、既定100%）を追加。旧プロジェクト/旧キーは100%で補完し従来結果を維持。共通カメラUI/JSON/キー/保存/履歴経路を使用。100%超では均一発光材質（V6・適格な画像/動画/2D字幕/PSD/立ち絵）の線形発光エネルギーをalphaへ乗算しfloat二層ぼかし。GLBの線形RGBA32Fマスクと発光粒子のsRGB→線形変換後のRGBにも閾値前に倍率を適用。光源/太陽/月は既存解析的サンプルのエネルギーへ倍率を適用、最大32サンプルを維持。照射/美観面/乱数/材質の設定は変更しない。強度0・閾値100・非適格素材は従来通り。JSON例: [{"addCameras":[{"start":0,"length":3,"layer":2,"cameraItem":{"bloomStrength":100,"bloomExposure":800}}]}]。粒子元Canvas/非対応GPUのGLBマスクはLDR由来で重なり飽和を復元できない。光源の解析的表示は真のfloatシーン合成ではなく長管等の飽和制限あり。シーン全体のHDR/深度横断/トーンマッピング・HDR動画出力は後工程。Node/JSON/PC固定画素比較（静止画像・発光粒子/非発光紙吹雪）追加。正式CI・実機・ブラウザ内実コンテナ未確認。

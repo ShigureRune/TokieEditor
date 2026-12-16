@@ -820,11 +820,12 @@ class LightBrowserTests(unittest.TestCase):
             finally:instance.close()
 
 
-    def test_luminous_particle_camera_bloom_fixed_frames(self):
+    def test_luminous_particle_camera_bloom_fixed_frames(self,exposure=100):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
                 self.fail("Chromium smoke test dependencies are required")
             self.skipTest("optional Playwright/FFmpeg integration test")
+        halos={}
         for kind in ("sparkle","confetti"):
             with self.subTest(kind=kind), tempfile.TemporaryDirectory() as tmp:
                 root=Path(tmp)
@@ -835,7 +836,7 @@ class LightBrowserTests(unittest.TestCase):
                     "color":"#55aaff","spread":180,"lifetime":1,"loop":1,"sourceX":50,"sourceY":50,"seed":1})
                 camera=clip(2,"camera",1,1,1,cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,
                     "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":400,
-                    "bloomRadius":24,"bloomThreshold":0})
+                    "bloomRadius":24,"bloomThreshold":0,"bloomExposure":exposure})
                 doc={"schema":"tokie-project/1","name":"Particle bloom "+kind,"width":160,"height":90,"fps":1,
                     "initialProjection":"orthographic","layerCount":2,"position":0,"assets":[],"items":[source,camera]}
                 project=browser.audio_project(doc,root,root,1)
@@ -853,8 +854,16 @@ class LightBrowserTests(unittest.TestCase):
                 else:
                     self.assertLess(abs(energy(1)-energy(0)),1000)
                     self.assertLess(halo,500)
+                halos[kind]=halo
+        return halos
 
-    def test_static_image_material_camera_bloom_fixed_frames(self):
+    def test_hdr_particle_exposure_fixed_frames(self):
+        low=self.test_luminous_particle_camera_bloom_fixed_frames(100)
+        high=self.test_luminous_particle_camera_bloom_fixed_frames(800)
+        self.assertGreater(high["sparkle"],low["sparkle"]+500)
+        self.assertLess(abs(high["confetti"]-low["confetti"]),500)
+
+    def test_static_image_material_camera_bloom_fixed_frames(self,exposure=100):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
                 self.fail("Chromium smoke test dependencies are required")
@@ -872,7 +881,7 @@ class LightBrowserTests(unittest.TestCase):
                 "color":"#ffffff","receiveLight":False,"castShadow":False})
             camera=clip(2,"camera",1,1,1,cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,
                 "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":400,
-                "bloomRadius":40,"bloomThreshold":0})
+                "bloomRadius":40,"bloomThreshold":0,"bloomExposure":exposure})
             doc={"schema":"tokie-project/1","name":"Static image material bloom","width":160,"height":90,"fps":1,
                 "initialProjection":"orthographic","layerCount":2,"position":0,
                 "assets":[{"id":101,"kind":"image","name":"emitter.png","duration":3}],"items":[image,camera]}
@@ -890,6 +899,12 @@ class LightBrowserTests(unittest.TestCase):
             halo=sum(raw[size+i+2] for i in range(0,size,3)
                 if max(raw[i:i+3])<=2 and max(raw[2*size+i:2*size+i+3])<=2)
             self.assertGreater(halo,500)
+            return halo
+
+    def test_hdr_uniform_material_exposure_fixed_frames(self):
+        low=self.test_static_image_material_camera_bloom_fixed_frames(100)
+        high=self.test_static_image_material_camera_bloom_fixed_frames(800)
+        self.assertGreater(high,low+500)
 
     def test_v6_material_camera_bloom_fixed_frames(self):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):

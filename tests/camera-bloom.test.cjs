@@ -189,3 +189,53 @@ test("HDR emission blur keeps super-white intensity and linear color ratios unti
  assert.ok(glbBloomPixels(mask(8),w,h,8,1,1,true).every(v=>v===0));
  assert.ok(glbBloomPixels(mask(1e30),w,h,8,1,0,true).every(Number.isFinite));
 });
+
+test("HDR bloom exposure defaults to legacy and is bounded and keyframed",()=>{
+ const {bloomExposure,...old}=C.defaultItem();
+ assert.equal(C.cameraItem(old).bloomExposure,100);
+ for(const value of [99,1601,NaN,Infinity,"800"])assert.throws(()=>C.cameraItem({...old,bloomExposure:value}));
+ const keyed=C.cameraItem({...old,keys:[{time:0,frame:old,ease:"linear"},{time:2,frame:{...old,bloomExposure:900},ease:"linear"}]});
+ assert.equal(C.sampleItem(keyed,1).bloomExposure,500);
+ assert.equal(C.compressedRenderItem(C.sampleItem(keyed,1),2).bloomExposure,500);
+ assert.equal(C.cameraItem(JSON.parse(JSON.stringify(keyed))).keys[1].frame.bloomExposure,900);
+});
+test("HDR exposure lifts authored emission without changing material or direct light settings",()=>{
+ const M=require("../engine/tokie-materials.js"),P=require("../engine/tokie-model-preview.js");
+ const base={...C.defaultItem(),bloomStrength:100,bloomRadius:80,bloomThreshold:20},hdr={...base,bloomExposure:800};
+ const mat=M.normalize({emission:80,emissionColor:"#55aaff"}),shadows={shadowScope:[]};
+ for(const kind of ["image","video","caption","canvas"]){
+  const plan=R.nativePlaneBloomPlan(kind,mat,hdr,[],shadows);
+  assert.ok(plan.radiance>1);assert.equal(plan.gain,1);
+  assert.equal(R.nativePlaneBloomPlan(kind,mat,{...hdr,bloomStrength:0},[],shadows),null);
+  assert.equal(R.nativePlaneBloomPlan(kind,{...mat,emission:0},hdr,[],shadows),null);
+  assert.equal(R.nativePlaneBloomPlan(kind,mat,hdr,[],{shadowScope:[1]}),null);
+ }
+ assert.deepEqual(R.captionBloomPlan({...mat,text3D:true},hdr),R.imageBloomPlan(mat,hdr));
+ assert.equal(R.imageBloomPlan(mat,{...hdr,bloomThreshold:100}),null);
+ assert.equal(R.particleBloomPlan({type:"sparkle",opacity:90},hdr).exposure,8);
+ assert.equal(R.particleBloomPlan({type:"snow",opacity:90},hdr),null);
+ const mesh={isMesh:true,material:{isMeshStandardMaterial:true,emissive:{r:1,g:0,b:0},emissiveIntensity:1,opacity:1,depthWrite:true,depthTest:true,depthFunc:3,colorWrite:true,blending:1}};
+ const model={traverseVisible(fn){fn(mesh);}};
+ assert.equal(P.glbBloomPlan(model,{LessEqualDepth:3,NormalBlending:1},hdr,{opacity:1}).exposure,8);
+ const energy=rows=>rows.reduce((sum,row)=>sum+row.opacity,0);
+ for(const type of ["point","spot","area","fluorescent"]){
+  const p=L.create(type,{intensity:100,...(type==="fluorescent"?{tubeLength:20}:{})}).props,before=JSON.stringify(p);
+  assert.ok(energy(R.cameraBloomSamples(type,p,hdr,1))>energy(R.cameraBloomSamples(type,p,base,1)));
+  assert.ok(R.cameraBloomSamples(type,p,hdr,1).length<=32);assert.equal(JSON.stringify(p),before);
+ }
+ const sun=L.create("directional",{directionalMode:"sun",intensity:100}).props;
+ assert.ok(energy(R.celestialBloomSamples(sun,hdr))>energy(R.celestialBloomSamples(sun,base)));
+ assert.deepEqual(R.celestialBloomSamples({...sun,directionalMode:"moon",moonPhase:0},hdr),[]);
+ assert.equal(mat.emission,80);
+});
+test("HDR exposure precedes RGB threshold in float and legacy masks",()=>{
+ const {glbBloomPixels}=require("../engine/tokie-mobile-export.js"),w=17,h=9;
+ const low=new Uint8ClampedArray(w*h*4),lin=new Float32Array(w*h*4),i=(4*w+8)*4;
+ low.set([0,0,85,255],i);lin.set([0,0,Math.pow((85/255+.055)/1.055,2.4),1],i);
+ for(const [data,isLinear] of [[low,false],[lin,true]]){
+  const off=glbBloomPixels(data,w,h,8,1,.2,isLinear,1),on=glbBloomPixels(data,w,h,8,1,.2,isLinear,8);
+  assert.ok(off.every(v=>v===0));assert.ok(on[i+3]>0);assert.ok(on[i+4*2+3]>0);
+  assert.equal(on[i+2],255);assert.equal(on[i],0);
+  assert.ok(glbBloomPixels(data,w,h,8,1,1,isLinear,8).every(v=>v===0));
+ }
+});

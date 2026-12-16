@@ -183,11 +183,13 @@ function fluorescentBloom(p,opacity){
 // converted to world units at the emitter center; two bounded radial lobes.
 // Preserve spatial sampling first, then spend spare sprite budget on additive
 // radiance. Short tubes must not lose all their energy as radius increases.
+// Camera-only emission multiplier; direct illumination is unchanged.
+function bloomExposure(rig){return Number.isFinite(rig?.bloomExposure)?clamp(rig.bloomExposure/100,1,16):1;}
 function cameraBloomActive(type,rig){return ["point","spot","area","fluorescent"].includes(type)&&rig.bloomStrength>0;}
 function cameraBloomSamples(type,p,rig,scale){
  if(!cameraBloomActive(type,rig)||!p.enabled||!p.emitterVisible||!(p.intensity>0)||!(scale>0&&Number.isFinite(scale)))return [];
- const luminance=strength(p.intensity),threshold=clamp(rig.bloomThreshold/100,0,1);
- const excess=threshold>=1?0:clamp((luminance-threshold)/(1-threshold),0,1);
+ const luminance=strength(p.intensity)*bloomExposure(rig),threshold=clamp(rig.bloomThreshold/100,0,1);
+ const excess=threshold>=1?0:Math.max(0,(luminance-threshold)/(1-threshold));
  const gain=excess*clamp(rig.bloomStrength/100,0,4)*clamp((p.bloomContribution??100)/100,0,2);
  if(!(gain>0))return [];
  const length=type==="fluorescent"?p.tubeLength:0,outer=clamp(rig.bloomRadius,4,400)/scale;
@@ -220,17 +222,19 @@ function particleBloomPlan(p,rig){
  const controlled=["fireflies","dissolveLight","dissolveDigital","dissolveRebuild"].includes(p.type);
  const contribution=luminous?1:controlled&&Number.isFinite(p.glow)?clamp(p.glow/100,0,1):0;
  if(!(contribution>0))return null;
- return {radius:clamp(rig.bloomRadius,4,400),gain:clamp(rig.bloomStrength/100,0,4)*contribution,threshold:clamp(rig.bloomThreshold/100,0,1)};
+ const exposure=bloomExposure(rig);
+ return {radius:clamp(rig.bloomRadius,4,400),gain:clamp(rig.bloomStrength/100,0,4)*contribution,threshold:clamp(rig.bloomThreshold/100,0,1),...(exposure!==1?{exposure}:{})};
 }
 // First material path: a uniformly emissive, opaque V6 silhouette.
 // Do not mistake mixed emissive faces or existing decorative pixels for emission.
 function materialBloomPlan(p,rig){
  if(!p||!(p.emission>0)||p.opacity!==100||p.transmission>0||
     !/^#[0-9a-f]{6}$/i.test(p.emissionColor)||!Number.isFinite(rig?.bloomRadius)||!(rig.bloomStrength>0))return null;
- const threshold=clamp(rig.bloomThreshold/100,0,1),emission=clamp(p.emission/100,0,1);
- const gain=threshold<1?clamp((emission-threshold)/(1-threshold),0,1)*clamp(rig.bloomStrength/100,0,4):0;
- if(!(gain>0))return null;
- return {color:p.emissionColor,radius:clamp(rig.bloomRadius,4,400),gain};
+ const exposure=bloomExposure(rig),threshold=clamp(rig.bloomThreshold/100,0,1),emission=clamp(p.emission/100,0,1)*exposure;
+ const radiance=threshold<1?Math.max(0,(emission-threshold)/(1-threshold)):0,gain=clamp(rig.bloomStrength/100,0,4);
+ if(!(gain*radiance>0))return null;
+ // Uniform emission is a scalar linear radiance times silhouette alpha.
+ return {color:p.emissionColor,radius:clamp(rig.bloomRadius,4,400),gain:exposure===1?gain*radiance:gain,...(exposure!==1?{radiance}:{})};
 }
 function captionBloomPlan(p,rig){
  if(!p?.text3D||p.outerGlowStrength>0||p.shadowStrength>0||p.highlightStrength>0||

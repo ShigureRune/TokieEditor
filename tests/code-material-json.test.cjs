@@ -203,3 +203,21 @@ test("existing addParticles and camera JSON control particle bloom with validati
  assert.throws(()=>planHarness({particleAPI})('[{"addParticles":[{"name":"bad","start":0,"length":3,"layer":0,"particle":{"type":"sparkle","count":401}}]}]'));
  assert.throws(()=>planHarness({particleAPI})('[{"addCameras":[{"start":0,"length":3,"layer":2,"cameraItem":{"bloomStrength":401}}]}]'));
 });
+
+test("HDR exposure uses existing camera JSON add/edit/key validation",()=>{
+ const C=require("../engine/tokie-camera.js"),base=C.defaultItem();
+ const add=planHarness()('[{"addCameras":[{"start":0,"length":4,"layer":2,"cameraItem":{"bloomStrength":200,"bloomExposure":800}}]}]').additions[0];
+ assert.equal(add.cameraItem.bloomExposure,800);
+ const item={...add,id:7,workspaceAnimation:{},workspaceEffects:{}};
+ const updated=planHarness({clips:[item]})('[{"match":{"id":7},"set":{"cameraItem":{"bloomExposure":1600}}}]').plans[0][1];
+ assert.equal(updated.cameraItem.bloomExposure,1600);assert.equal(item.cameraItem.bloomExposure,800);
+ for(const value of [99,1601,"800"]){
+  assert.throws(()=>planHarness({clips:[item]})(JSON.stringify([{match:{id:7},set:{cameraItem:{bloomExposure:value}}}])));
+  assert.throws(()=>planHarness()(JSON.stringify([{addCameras:[{start:0,length:4,layer:2,cameraItem:{bloomExposure:value}}]}])));
+ }
+ const {bloomExposure,...legacy}=base;
+ const keys=[{time:0,frame:legacy,ease:"linear"},{time:2,frame:{...legacy,bloomExposure:900},ease:"linear"}];
+ const keyed=planHarness({clips:[item]})(JSON.stringify([{match:{id:7},set:{cameraItem:{keys}}}])).plans[0][1];
+ assert.equal(C.sampleItem(keyed.cameraItem,1).bloomExposure,500);
+ assert.equal(item.cameraItem.keys,undefined);
+});

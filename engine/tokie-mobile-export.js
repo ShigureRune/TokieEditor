@@ -351,7 +351,7 @@ function paintCaptionBloom(ctx,w,h,plan){
  solidBloomMask??=doc.createElement("canvas");
  const mask=scratch(solidBloomMask,mw,mh);mask.drawImage(source,0,0,mw,mh);
  const img=mask.getImageData(0,0,mw,mh),alpha=new Float32Array(mw*mh);
- for(let i=0;i<alpha.length;i++)alpha[i]=img.data[i*4+3]/255;
+ for(let i=0;i<alpha.length;i++)alpha[i]=img.data[i*4+3]/255*(plan.radiance??1);
  const radius=Math.max(1,plan.radius*Math.min(mw/w,mh/h));
  const blur=r=>{r=Math.max(1,Math.round(r));return bloomBlur(bloomBlur(alpha,mw,mh,r),mw,mh,r);};
  const inner=blur(radius*.2),outer=blur(radius*.5),color=[1,3,5].map(i=>parseInt(plan.color.slice(i,i+2),16));
@@ -363,15 +363,16 @@ function paintCaptionBloom(ctx,w,h,plan){
  ctx.save();try{ctx.globalCompositeOperation="destination-over";ctx.drawImage(solidBloomMask,0,0,sw,sh);}finally{ctx.restore();}
 }
 // Decode the emissive-only sRGB mask; blur each linear RGB channel independently.
-function glbBloomPixels(data,w,h,radius,gain,threshold,linearInput=false){
+function glbBloomPixels(data,w,h,radius,gain,threshold,linearInput=false,exposure=1){
  const count=w*h,channels=[new Float32Array(count),new Float32Array(count),new Float32Array(count)];
  const linear=Array.from({length:256},(_,i)=>{const x=i/255;return x<=.04045?x/12.92:Math.pow((x+.055)/1.055,2.4);});
  const srgb=x=>x<=.0031308?12.92*x:1.055*Math.pow(x,1/2.4)-.055;
+ const multiplier=Number.isFinite(exposure)?Math.max(1,Math.min(16,exposure)):1;
  for(let i=0;i<count;i++){
   const k=i*4,a=linearInput?Math.max(0,Math.min(1,data[k+3])):data[k+3]/255;
   // Preserve energy above 1.0 until the final display mapping. The high
   // finite cap prevents extreme authored intensities overflowing the blur.
-  const value=c=>linearInput?Math.max(0,Math.min(65504,data[k+c])):linear[data[k+c]];
+  const value=c=>Math.max(0,Math.min(65504,(linearInput?data[k+c]:linear[data[k+c]])*multiplier));
   const peak=Math.max(value(0),value(1),value(2));
   const weight=peak>threshold&&threshold<1?(peak-threshold)/(1-threshold)/peak*a:0;
   for(let c=0;c<3;c++)channels[c][i]=value(c)*weight;
@@ -391,7 +392,7 @@ function paintLinearEmissionBloom(ctx,w,h,plan,source){
  const sw=ctx.canvas.width,sh=ctx.canvas.height,doc=ctx.canvas.ownerDocument||document,mw=source.width,mh=source.height;
  solidBloomMask??=doc.createElement("canvas");
  const mask=scratch(solidBloomMask,mw,mh),img=mask.getImageData(0,0,mw,mh);
- img.data.set(glbBloomPixels(source.data,mw,mh,Math.max(1,plan.radius*Math.min(mw/w,mh/h)),plan.gain,plan.threshold,true));
+ img.data.set(glbBloomPixels(source.data,mw,mh,Math.max(1,plan.radius*Math.min(mw/w,mh/h)),plan.gain,plan.threshold,true,plan.exposure));
  mask.putImageData(img,0,0);
  ctx.save();try{ctx.globalCompositeOperation="screen";ctx.drawImage(solidBloomMask,0,0,sw,sh);}finally{ctx.restore();}
 }
@@ -401,7 +402,7 @@ function paintGlbBloom(ctx,w,h,plan,emissionSource){
  solidBloomMask??=doc.createElement("canvas");
  const mask=scratch(solidBloomMask,mw,mh);mask.drawImage(emissionSource,0,0,mw,mh);
  const img=mask.getImageData(0,0,mw,mh);
- img.data.set(glbBloomPixels(img.data,mw,mh,Math.max(1,plan.radius*Math.min(mw/w,mh/h)),plan.gain,plan.threshold));
+ img.data.set(glbBloomPixels(img.data,mw,mh,Math.max(1,plan.radius*Math.min(mw/w,mh/h)),plan.gain,plan.threshold,false,plan.exposure));
  mask.putImageData(img,0,0);
  ctx.save();try{ctx.globalCompositeOperation="screen";ctx.drawImage(solidBloomMask,0,0,sw,sh);}finally{ctx.restore();}
 }

@@ -487,7 +487,8 @@ function glbBloomPlan(model,T,rig,row={}){
    if(Number.isFinite(m.emissiveIntensity)&&m.emissiveIntensity>0&&Math.max(m.emissive.r,m.emissive.g,m.emissive.b)>0)emitting=true;
   }
  });
- return safe&&emitting?{radius:Math.max(4,Math.min(400,rig.bloomRadius)),gain:Math.min(4,rig.bloomStrength/100),threshold:Math.max(0,rig.bloomThreshold/100)}:null;
+ const exposure=Number.isFinite(rig.bloomExposure)?Math.max(1,Math.min(16,rig.bloomExposure/100)):1;
+ return safe&&emitting?{radius:Math.max(4,Math.min(400,rig.bloomRadius)),gain:Math.min(4,rig.bloomStrength/100),threshold:Math.max(0,rig.bloomThreshold/100),...(exposure!==1?{exposure}:{})}:null;
 }
 function withGlbEmissionMaterials(model,T,draw){
  const original=[],replacements=new Map();
