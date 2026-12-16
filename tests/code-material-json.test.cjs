@@ -184,3 +184,12 @@ test("PSD and portrait material JSON edits feed composed-plane bloom without cha
   assert.throws(()=>planHarness({clips:[item]})('[{"match":{"id":2},"set":{"material":{"emission":101}}}]'));
  }
 });
+
+test("existing scoped camera JSON directly controls GLB emission bloom",()=>{
+ const C=require("../engine/tokie-camera.js"),{glbBloomPlan}=require("../engine/tokie-model-preview.js");
+ const item=planHarness()('[{"addCameras":[{"start":0,"length":3,"layer":2,"cameraItem":{"bloomStrength":300,"bloomRadius":40,"bloomThreshold":20}}]}]').additions[0];
+ const T={NormalBlending:1,LessEqualDepth:3},m={isMeshStandardMaterial:true,emissive:{r:0,g:0,b:1},emissiveIntensity:1,opacity:1,depthWrite:true,depthTest:true,depthFunc:3,colorWrite:true,blending:1};
+ const model={traverseVisible(fn){fn({isMesh:true,material:m});}};
+ assert.deepEqual(glbBloomPlan(model,T,C.sampleItem(item.cameraItem,1),{opacity:1}),{radius:40,gain:3,threshold:.2});
+ assert.throws(()=>planHarness()('[{"addCameras":[{"start":0,"length":3,"layer":2,"cameraItem":{"bloomStrength":401}}]}]'));
+});

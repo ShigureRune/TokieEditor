@@ -362,6 +362,36 @@ function paintCaptionBloom(ctx,w,h,plan){
  mask.putImageData(img,0,0);
  ctx.save();try{ctx.globalCompositeOperation="destination-over";ctx.drawImage(solidBloomMask,0,0,sw,sh);}finally{ctx.restore();}
 }
+// Decode the emissive-only sRGB mask; blur each linear RGB channel independently.
+function glbBloomPixels(data,w,h,radius,gain,threshold){
+ const count=w*h,channels=[new Float32Array(count),new Float32Array(count),new Float32Array(count)];
+ const linear=Array.from({length:256},(_,i)=>{const x=i/255;return x<=.04045?x/12.92:Math.pow((x+.055)/1.055,2.4);});
+ const srgb=x=>x<=.0031308?12.92*x:1.055*Math.pow(x,1/2.4)-.055;
+ for(let i=0;i<count;i++){
+  const k=i*4,a=data[k+3]/255,peak=Math.max(linear[data[k]],linear[data[k+1]],linear[data[k+2]]);
+  const weight=peak>threshold&&threshold<1?(peak-threshold)/(1-threshold)/peak*a:0;
+  for(let c=0;c<3;c++)channels[c][i]=linear[data[k+c]]*weight;
+ }
+ const blur=(src,r)=>{r=Math.max(1,Math.round(r));return bloomBlur(bloomBlur(src,w,h,r),w,h,r);};
+ const sums=channels.map(src=>{const inner=blur(src,radius*.2),outer=blur(src,radius*.5);for(let i=0;i<count;i++)inner[i]+=outer[i]*.65;return inner;});
+ const out=new Uint8ClampedArray(data.length);
+ for(let i=0;i<count;i++){
+  const k=i*4,peak=Math.max(sums[0][i],sums[1][i],sums[2][i]);
+  if(!(peak>0))continue;
+  for(let c=0;c<3;c++)out[k+c]=Math.round(255*srgb(sums[c][i]/peak));
+  out[k+3]=Math.round(255*(1-Math.exp(-gain*peak)));
+ }
+ return out;
+}
+function paintGlbBloom(ctx,w,h,plan,emissionSource){
+ const sw=ctx.canvas.width,sh=ctx.canvas.height,doc=ctx.canvas.ownerDocument||document,mw=emissionSource.width,mh=emissionSource.height;
+ solidBloomMask??=doc.createElement("canvas");
+ const mask=scratch(solidBloomMask,mw,mh);mask.drawImage(emissionSource,0,0);
+ const img=mask.getImageData(0,0,mw,mh);
+ img.data.set(glbBloomPixels(img.data,mw,mh,Math.max(1,plan.radius*Math.min(mw/w,mh/h)),plan.gain,plan.threshold));
+ mask.putImageData(img,0,0);
+ ctx.save();try{ctx.globalCompositeOperation="screen";ctx.drawImage(solidBloomMask,0,0,sw,sh);}finally{ctx.restore();}
+}
 function paintSolidEffects(target,source,w,h,post){
  const sw=source.width,sh=source.height,ctx=scratch(target,sw,sh);
  ctx.drawImage(source,0,0);
@@ -385,6 +415,7 @@ function paintSolidEffects(target,source,w,h,post){
   }finally{ctx.restore();}
  }
  if(post.bloom)paintCaptionBloom(ctx,w,h,post.bloom);
+ if(post.modelBloom&&post.emissionSource)paintGlbBloom(ctx,w,h,post.modelBloom,post.emissionSource);
 }
 let solidMask;
 let projectedPlane;
@@ -483,6 +514,6 @@ function sync(entries,at,levels,onError){
   if(!e.playing){e.playing=true;try{e.pending=Promise.resolve(e.el.play()).catch(error=>onError(Error("素材再生失敗: "+(error.message||error))));}catch(error){onError(error);}}
  }
 }
-return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,alphaBounds,bloomBlur,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
+return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,alphaBounds,bloomBlur,glbBloomPixels,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMobileExport;

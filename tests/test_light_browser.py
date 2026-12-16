@@ -710,6 +710,63 @@ class LightBrowserTests(unittest.TestCase):
                 for frame in range(3):
                     self.assertLess(sum(raw[frame*size+(y*160+x)*3+2] for y in range(4,16) for x in range(4,16)),200)
 
+
+    def test_glb_emissive_material_camera_bloom_fixed_frames(self):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        import hashlib
+        import json
+        import struct
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            positions=[-2,-.5,0,-1,-.5,0,-1,.5,0,-2,.5,0,1,-.5,0,2,-.5,0,2,.5,0,1,.5,0]
+            binary=struct.pack("<24f",*positions)+struct.pack("<6H",0,1,2,0,2,3)
+            gltf={"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+                "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":2,"material":0},
+                                         {"attributes":{"POSITION":1},"indices":2,"material":1}]}],
+                "materials":[{"pbrMetallicRoughness":{"baseColorFactor":[0,0,0,1],"metallicFactor":0,"roughnessFactor":1},
+                              "emissiveFactor":[0,0,1]},
+                             {"pbrMetallicRoughness":{"baseColorFactor":[1,1,1,1],"metallicFactor":0,"roughnessFactor":1}}],
+                "buffers":[{"byteLength":len(binary)}],
+                "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48,"target":34962},
+                               {"buffer":0,"byteOffset":48,"byteLength":48,"target":34962},
+                               {"buffer":0,"byteOffset":96,"byteLength":12,"target":34963}],
+                "accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-2,-.5,0],"max":[-1,.5,0]},
+                             {"bufferView":1,"componentType":5126,"count":4,"type":"VEC3","min":[1,-.5,0],"max":[2,.5,0]},
+                             {"bufferView":2,"componentType":5123,"count":6,"type":"SCALAR"}]}
+            raw_json=json.dumps(gltf,separators=(",",":")).encode()
+            raw_json+=b" "*((-len(raw_json))%4)
+            glb=struct.pack("<4sII",b"glTF",2,12+8+len(raw_json)+8+len(binary))+struct.pack("<I4s",len(raw_json),b"JSON")+raw_json+struct.pack("<I4s",len(binary),b"BIN\0")+binary
+            (root/"mixed.glb").write_bytes(glb)
+            asset={"id":101,"kind":"model","name":"mixed.glb","duration":3,
+                   "modelMeta":{"min":[-2,-.5,0],"max":[2,.5,0],"dimensions":[4,1,0],"size":len(glb),"hash":hashlib.sha256(glb).hexdigest()}}
+            def clip(i,kind,layer,start,length,asset=None,**extra):
+                return dict(id=i,kind=kind,text=kind,name=kind,asset=asset,start=start,length=length,
+                    layer=layer,offset=0,fadeIn=0,fadeOut=0,props={"visible":True,"x":0,"y":0},animation={},effects={},**extra)
+            source=clip(1,"model",0,0,3,101)
+            source["props"]["scale"]=35
+            camera=clip(2,"camera",1,1,1,cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,
+                "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":400,
+                "bloomRadius":24,"bloomThreshold":10})
+            doc={"schema":"tokie-project/1","name":"Mixed GLB emission bloom","width":160,"height":90,"fps":1,
+                "initialProjection":"orthographic","layerCount":2,"position":0,"assets":[asset],"items":[source,camera]}
+            project=browser.audio_project(doc,root,root,1)
+            path=browser.capture(doc,browser.media_paths(doc,root),project,root)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            size=160*90*3
+            self.assertEqual(len(raw),size*3)
+            def pixel(frame,x,y): return raw[frame*size+(y*160+x)*3:frame*size+(y*160+x)*3+3]
+            self.assertGreater(sum(pixel(0,x,y)[2] for x in range(36,58) for y in range(38,52)),1000)
+            self.assertGreater(sum(sum(pixel(0,x,y)) for x in range(104,125) for y in range(38,52)),1000)
+            def halo(frame,xs):
+                return sum(pixel(frame,x,y)[2] for x in xs for y in range(20,70)
+                           if max(pixel(0,x,y))<=2 and max(pixel(2,x,y))<=2)
+            self.assertGreater(halo(1,range(12,80)),500)
+            self.assertLess(halo(1,range(94,150)),100)
+            self.assertLess(sum(abs(a-b) for a,b in zip(raw[:size],raw[2*size:])),500)
+
     def test_static_image_material_camera_bloom_fixed_frames(self):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":

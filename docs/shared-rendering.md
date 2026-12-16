@@ -181,3 +181,7 @@ Phase 2Cの材質強度計算と paintSolidEffects のシルエット合成を�
 ## Camera-controlled material bloom Phase 2D3
 
 既存のネイティブPSD/立ち絵の合成Canvas（通常PSD、画像立ち絵、PSD差分立ち絵）を nativePlaneBloomPlan("canvas", ...) に接続。元のアトラスや非表示レイヤーではなく、時刻・表情・口パク・レイヤー表示が確定したシルエットに二層ブルームを適用。プレビュー・PC確定描画は既存の合成面、ブラウザ内固定描画は既存の出力専用合成面を再利用。材質・カメラのJSON/キー、元のCanvas更新番号・件数制限・影/鏡像/透過の排他・OFF時の旧経路を維持。256px作業面と独立描画による共有深度制約は前工程と同じ。旧CSS/特殊PSD合成、画素輝度抽出/HDR、GLB、粒子、FFmpeg単独は対象外。Node/JSON/共有行回帰と実PSD・アトラスのPC固定動画画素回帰を追加。正式CI・ブラウザ内実コンテナ・実機は未確認。
+
+## Camera-controlled material bloom Phase 2E
+
+GLB内蔵のemissive/emissiveIntensity/emissiveMapのみを同一WebGLコンテキストで最大256pxの別マスクへ描画。非発光不透明部品は黒で深度を保持、beauty面を退避、材質はfinallyで復元・一時材質のみ破棄。RGB線形化・最大成分閾値・二層ぼかし・screen合成。既存カメラ設定/JSON/キー、共通timelineRenderer/paintSolidEffectsを利用。通常静的な不透明PBR（最大256メッシュ/128材質）に限定。透過/カットアウト/スキン/モーフ/インスタンス/特殊材質・影/GI/霧/既存後処理・内蔵光源編集は対象外。独立描画の共有深度制約と8bit飽和、追加描画負荷あり。HDR/FFmpeg単独非対応。Node/JSON/実GLB固定動画回帰を追加、正式CI・実機・ブラウザ内実コンテナ未確認。

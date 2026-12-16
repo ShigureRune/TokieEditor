@@ -130,3 +130,15 @@ test("composed canvas bloom rejects legacy, transparent and incompatible materia
   assert.equal(R.nativePlaneBloomPlan("canvas",material,rig,[],shadows),null);
  assert.equal(R.nativePlaneBloomPlan("canvas",p,{...rig,bloomThreshold:80},[],shadows),null);
 });
+
+test("GLB RGB emission blur preserves colors, threshold and non-emitting regions",()=>{
+ const {glbBloomPixels}=require("../engine/tokie-mobile-export.js"),w=41,h=11,data=new Uint8ClampedArray(w*h*4);
+ const put=(x,y,rgba)=>data.set(rgba,(y*w+x)*4);
+ put(5,5,[255,0,0,255]);put(35,5,[0,0,255,255]);put(20,5,[255,255,255,0]);put(20,4,[0,0,0,255]);
+ const result=glbBloomPixels(data,w,h,4,4,.2),at=(x,y)=>[...result.slice((y*w+x)*4,(y*w+x)*4+4)];
+ assert.ok(at(6,5)[3]>0);assert.equal(at(6,5)[0],255);assert.equal(at(6,5)[2],0);
+ assert.ok(at(34,5)[3]>0);assert.equal(at(34,5)[2],255);assert.equal(at(34,5)[0],0);
+ assert.equal(at(20,5)[3],0);assert.equal(at(20,4)[3],0);
+ assert.ok(glbBloomPixels(data,w,h,4,4,1).every(v=>v===0));
+ assert.ok(glbBloomPixels(data,w,h,4,0,0).every((v,i)=>i%4!==3||v===0));
+});

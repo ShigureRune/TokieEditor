@@ -317,3 +317,27 @@ test("V6 is the default 3D caption engine; legacy selection is explicit",()=>{
  assert.equal(caption3DVersion("?caption3dv6=0"),"v5");
  assert.equal(caption3DVersion("?caption3dv2=0"),"v1");
 });
+
+test("GLB bloom admits authored opaque emission and restores original materials even on failure",()=>{
+ const {glbBloomPlan,withGlbEmissionMaterials}=require("../engine/tokie-model-preview.js"),C=require("../engine/tokie-camera.js");
+ class Color {constructor(){this.r=this.g=this.b=0;}copy(c){Object.assign(this,c);return this;}multiplyScalar(x){this.r*=x;this.g*=x;this.b*=x;return this;}}
+ const disposed=[],T={LessEqualDepth:3,NormalBlending:1,Color,MeshBasicMaterial:class{constructor(p){Object.assign(this,p);}dispose(){disposed.push(this);}}};
+ const base={isMeshStandardMaterial:true,emissive:{r:0,g:0,b:0},emissiveIntensity:1,opacity:1,depthTest:true,depthWrite:true,depthFunc:3,colorWrite:true,blending:1};
+ const map={dispose(){throw Error("borrowed texture");}},lit={...base,emissive:{r:0,g:.5,b:1},emissiveIntensity:2,emissiveMap:map},dark={...base};
+ const mesh={isMesh:true,material:[lit,dark]},model={traverseVisible(fn){fn(mesh);}};
+ const rig={...C.defaultItem(),bloomStrength:200,bloomRadius:40,bloomThreshold:20},row={opacity:1};
+ assert.deepEqual(glbBloomPlan(model,T,rig,row),{radius:40,gain:2,threshold:.2});
+ assert.equal(glbBloomPlan(model,T,C.defaultItem(),row),null);
+ assert.equal(glbBloomPlan(model,T,{...rig,bloomThreshold:100},row),null);
+ for(const bad of [{opacity:.5},{shadowScope:[1]},{shadowIds:[1]},{postEffects:{}},{distanceFog:{}},{shatter:{}},{glint:"blur(1px)"},{motionTrail:{}},{dofBlur:2},{exposure:[{}]},{lights:[{giStrength:1}]}])
+  assert.equal(glbBloomPlan(model,T,rig,{...row,...bad}),null);
+ for(const bad of [{transparent:true},{alphaTest:.5},{transmission:1},{depthWrite:false},{isMeshStandardMaterial:false}]){
+  mesh.material=[lit,{...dark,...bad}];assert.equal(glbBloomPlan(model,T,rig,row),null);
+ }
+ mesh.material=[dark];assert.equal(glbBloomPlan(model,T,rig,row),null);
+ mesh.material=[lit,dark];const saved=mesh.material;
+ assert.equal(withGlbEmissionMaterials(model,T,()=>{assert.equal(mesh.material[0].map,map);assert.equal(mesh.material[0].color.b,2);assert.equal(mesh.material[1].color.b,0);return 42;}),42);
+ assert.equal(mesh.material,saved);assert.equal(disposed.length,2);
+ assert.throws(()=>withGlbEmissionMaterials(model,T,()=>{throw Error("draw failed");}),/draw failed/);
+ assert.equal(mesh.material,saved);assert.equal(disposed.length,4);
+});
