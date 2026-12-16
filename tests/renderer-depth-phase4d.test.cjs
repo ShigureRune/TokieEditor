@@ -88,7 +88,7 @@ test("Phase 4D4: separate soft-alpha lighting reads preceding opaque depth witho
  assert.deepEqual(map.get(passes[1]).map(r=>r.id),[1]);
  assert.deepEqual(map.get(passes[2]).map(r=>r.id),[1,2]);
  assert.deepEqual(map.get(passes[3]).map(r=>r.id),[1,2]);
- for(const change of [{order:5},{depthReceiverSafe:false},{postEffects:{}},{opacity:.5},{transmissive:true},{shadowId:2},{camera:{projection:"perspective"}},{depthRange:[35,45]}]){
+ for(const change of [{order:5},{depthReceiverSafe:false},{postEffects:{}},{opacity:.5},{transmissive:true},{shadowId:2},{camera:{projection:"perspective"}}]){
   const p=sharedModelPasses([a,b,c,{...d,...change}]);assert.equal(depthPrepassOccluders(p).has(p.at(-1)),false);
  }
  const after=row(5,{depthSafe:true,sharedLightKey:"e"}),p=sharedModelPasses([a,b,c,d,after]);
@@ -136,7 +136,7 @@ test("Phase 4E5: mixed pass exposes only its opaque prefix to later independentl
  assert.equal(map.has(passes[0]),false);
  assert.deepEqual(map.get(passes[1]).map(r=>r.id),[1]);
  assert.deepEqual(map.get(passes[2]).map(r=>r.id),[1]);
- for(const change of [{depthRange:[35,45]},{order:4},{depthReceiverSafe:false},{camera:{projection:"perspective"}},{shadowId:7}]){
+ for(const change of [{order:4},{depthReceiverSafe:false},{camera:{projection:"perspective"}},{shadowId:7}]){
   const q=splitDepthMixedPasses(sharedModelPasses([a,b,{...c,...change}]));
   assert.equal(depthPrepassOccluders(q).has(q.at(-1)),false);
  }
@@ -155,4 +155,29 @@ test("Phase 4E5: an ambiguous earlier run is not inherited by a later mixed pass
  const passes=splitDepthMixedPasses(sharedModelPasses([a,b,c,d,e]));
  assert.deepEqual(passes.map(p=>p.map(r=>r.id)),[[1],[2],[3,4],[5]]);
  assert.deepEqual(depthPrepassOccluders(passes).get(passes.at(-1)).map(r=>r.id),[3]);
+});
+
+
+test("Phase 4E6: intersecting independent alpha passes read opaque depth without sharing alpha color",()=>{
+ const a=row(1,{depthSafe:true,sharedLightKey:"a"}),b=row(2,{depthSafe:true,sharedLightKey:"b"});
+ const soft={opaque:false,depthBlend:true,depthReceiverSafe:true,sharedLightKey:"c"};
+ const c=row(3,{...soft,depthRange:[20,40]}),d=row(4,{...soft,depthRange:[25,45]}),e=row(5,{...soft,depthRange:[50,60]});
+ const passes=splitDepthMixedPasses(sharedModelPasses([a,b,c,d,e]));
+ assert.deepEqual(passes.map(p=>p.map(r=>r.id)),[[1],[2],[3],[4],[5]]);
+ const map=depthPrepassOccluders(passes);
+ for(const pass of passes.slice(2))assert.deepEqual(map.get(pass).map(r=>r.id),[1,2]);
+ for(const change of [{order:5},{depthReceiverSafe:false},{camera:{projection:"perspective"}},{postEffects:{}},{shadowId:9}]){
+  const q=splitDepthMixedPasses(sharedModelPasses([a,b,c,{...d,...change}]));
+  assert.equal(depthPrepassOccluders(q).has(q.at(-1)),false);
+ }
+});
+test("Phase 4E6: overlapping alpha after a mixed pass reads only the local opaque prefix",()=>{
+ const a=row(1,{depthSafe:true,sharedLightKey:"a"}),soft={opaque:false,depthBlend:true,depthReceiverSafe:true};
+ const b=row(2,{...soft,sharedLightKey:"a",depthRange:[20,40]}),c=row(3,{...soft,sharedLightKey:"c",depthRange:[25,45]});
+ const p=splitDepthMixedPasses(sharedModelPasses([a,b,c]));
+ assert.deepEqual(p.map(q=>q.map(r=>r.id)),[[1,2],[3]]);
+ assert.deepEqual(depthPrepassOccluders(p).get(p[1]).map(r=>r.id),[1]);
+ const after=row(4,{depthSafe:true,sharedLightKey:"d"}),tail=row(5,{...soft,sharedLightKey:"e",depthRange:[20,30]});
+ const q=splitDepthMixedPasses(sharedModelPasses([a,b,c,after,tail]));
+ assert.deepEqual(depthPrepassOccluders(q).get(q.at(-1)).map(r=>r.id),[4]);
 });
