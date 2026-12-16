@@ -247,7 +247,9 @@ function opaqueDepthGroups(passes){
 }
 // Independently lit soft-alpha receivers may read the preceding opaque
 // run's depth, but must never contribute depth to another color pass.
-// Keep compositing order, DOM barriers, and ambiguous alpha intersections.
+// Preserve layer compositing order and DOM barriers. Independent alpha
+// passes may read opaque depth even when their ranges overlap; they still
+// do not share color or write depth (this is not order-independent transparency).
 function depthPrepassOccluders(passes,groups=opaqueDepthGroups(passes)){
  const result=new Map();let opaque=[],previous=null,alphaTail=false;
  for(const pass of passes){
@@ -263,7 +265,7 @@ function depthPrepassOccluders(passes,groups=opaqueDepthGroups(passes)){
    if(peers.length)result.set(pass,peers);
   }else{
    const soft=safeSoftPass(pass);
-   if(opaque.length&&soft&&adjacent&&(!alphaTail||orderedDepthRanges(previous.depthRange,first.depthRange))){
+   if(opaque.length&&soft&&adjacent){
     result.set(pass,opaque.slice());
     alphaTail=true;
    }else{
