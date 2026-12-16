@@ -582,6 +582,43 @@ class LightBrowserTests(unittest.TestCase):
             self.assertLess(abs(near[2]-near[0]),400)
             self.assertLess(abs(far[1]-far[0]),400)
 
+    def test_static_image_material_camera_bloom_fixed_frames(self):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        from PIL import Image,ImageDraw
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            img=Image.new("RGBA",(160,90),(0,0,0,0))
+            ImageDraw.Draw(img).rectangle((72,37,87,52),fill=(85,170,255,255))
+            img.save(root/"emitter.png")
+            def clip(i,kind,layer,start,length,asset=None,**extra):
+                return dict(id=i,kind=kind,text=kind,name=kind,asset=asset,start=start,length=length,
+                    layer=layer,offset=0,fadeIn=0,fadeOut=0,props={"visible":True,"x":0,"y":0},animation={},effects={},**extra)
+            image=clip(1,"image",0,0,3,101,material={"emission":100,"emissionColor":"#55aaff",
+                "color":"#ffffff","receiveLight":False,"castShadow":False})
+            camera=clip(2,"camera",1,1,1,cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,
+                "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":400,
+                "bloomRadius":40,"bloomThreshold":0})
+            doc={"schema":"tokie-project/1","name":"Static image material bloom","width":160,"height":90,"fps":1,
+                "initialProjection":"orthographic","layerCount":2,"position":0,
+                "assets":[{"id":101,"kind":"image","name":"emitter.png","duration":3}],"items":[image,camera]}
+            project=browser.audio_project(doc,root,root,1)
+            path=browser.capture(doc,browser.media_paths(doc,root),project,root)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            size=160*90*3
+            self.assertEqual(len(raw),3*size)
+            def energy(frame):
+                return sum(raw[frame*size+2:(frame+1)*size:3])
+            self.assertGreater(energy(0),1000)
+            self.assertGreater(energy(2),1000)
+            self.assertGreater(energy(1),energy(0)+500)
+            self.assertGreater(energy(1),energy(2)+500)
+            halo=sum(raw[size+i+2] for i in range(0,size,3)
+                if max(raw[i:i+3])<=2 and max(raw[2*size+i:2*size+i+3])<=2)
+            self.assertGreater(halo,500)
+
     def test_v6_material_camera_bloom_fixed_frames(self):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":

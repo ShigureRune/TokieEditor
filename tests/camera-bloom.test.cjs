@@ -93,3 +93,16 @@ test("caption blur conserves centered impulse energy and does not wrap at image 
  const result=bloomBlur(edge,7,7,1);assert.equal(result[6],0);assert.equal(result[42],0);
  assert.equal(input[24],1);assert.equal(input[23],0);
 });
+
+test("native static image bloom shares caption gain without accepting incompatible material",()=>{
+ const M=require("../engine/tokie-materials.js");
+ const p=M.normalize({emission:80,emissionColor:"#55aaff"});
+ const rig={...C.defaultItem(),bloomStrength:200,bloomRadius:80,bloomThreshold:20};
+ const plan=R.imageBloomPlan(p,rig);
+ assert.ok(plan);assert.deepEqual(plan,R.captionBloomPlan({...p,text3D:true},rig));
+ assert.equal(plan.radius,80);
+ for(const props of [{text3D:true},{emission:0},{opacity:50},{transmission:10},{reflectionStrength:20}])assert.equal(R.imageBloomPlan({...p,...props},rig),null);
+ assert.equal(R.imageBloomPlan(p,C.defaultItem()),null);
+ assert.equal(R.imageBloomPlan(p,{...rig,bloomThreshold:80}),null);
+ assert.equal(R.imageBloomPlan(null,rig),null);
+});

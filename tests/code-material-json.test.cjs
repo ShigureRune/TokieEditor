@@ -148,3 +148,13 @@ test("existing JSON material commands feed V6 camera bloom and validate emission
  assert.equal(R.captionBloomPlan(update.plans[0][1].material,rig),null);
  assert.throws(()=>planHarness({clips:[original]})('[{"match":{"id":8},"set":{"material":{"text3D":true,"emission":101}}}]'));
 });
+
+test("existing image material JSON edits feed camera bloom without new schema",()=>{
+ const R=require("../engine/tokie-light-render.js"),C=require("../engine/tokie-camera.js");
+ const rig={...C.defaultItem(),bloomStrength:200,bloomThreshold:10};
+ const image={id:2,kind:"image",text:"",start:0,length:3,layer:1,props:{},workspaceAnimation:{},workspaceEffects:{}};
+ const update=planHarness({clips:[image]})('[{"match":{"id":2},"set":{"material":{"emission":80,"emissionColor":"#55aaff"}}}]');
+ const next=update.plans[0][1];
+ assert.ok(R.imageBloomPlan(next.material,rig));assert.equal(image.material,undefined);
+ assert.throws(()=>planHarness({clips:[image]})('[{"match":{"id":2},"set":{"material":{"emission":101}}}]'));
+});

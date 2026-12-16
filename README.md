@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.65.0 — Camera-controlled emitter bloom / Phase 1–2C**
+**v0.65.0 — Camera-controlled emitter bloom / Phase 1–2D1**
 
 カメラアイテムに `bloomStrength`（0–400%、既定0）、`bloomRadius`（4–400出力px、既定96）、`bloomThreshold`（0–100%、既定25）を追加。下位レイヤーの蛍光灯・点・スポット（光源正面）・エリア光源の発光周辺を、管または中心点に沿う最大32サンプルの2層近似で描画。光源の `bloomContribution`（0–200%、既定100）で個別に調整し、発光表示・点灯強度に連動するが、発光表示強度や直接照射とは独立。カメラブルームが有効なら対象光源の旧にじみ・ハローは置換（光条は維持）、0なら従来動作。既存のカメラ範囲・キー・保存・Undo/Redoを使用。Canvas/WebGLの共通サンプルと既存の固定フレーム経路を使用する。
 
@@ -19,6 +19,8 @@ Phase 2Bでは通常Sky太陽・月のディスクに同じ2層カメラブル�
 既存カメラを編集する場合は `[{"match":{"kind":"camera"},"set":{"cameraItem":{"bloomStrength":250}}}]`。既存キーがある場合は `cameraItem.keys` の完全なフレームを指定する。光源側は従来の `match/set.light.props` で寄与率を指定する。
 
 Phase 2CではV6立体字幕の均一・不透明な発光材質を対象に、既存の発光強度/色とカメラの強度・閾値・半径から、実描画シルエットを最大256pxの二層ぼかしで背面合成する。既存UI・JSON・材質アニメーションをそのまま利用（例：`{"text3D":true,"emission":80,"emissionColor":"#55aaff"}`）。HDRや画素輝度抽出ではない。対象は透過なし・個別面PBR上書きなし・既存外側発光/影/ハイライトや付着粒子/光沢/燃焼マスクなしのV6。対象外は従来描画を維持。ブルーム有効中は独立描画パスとなるため、他素材との共有深度が変わり得る。GLB・2D材質・粒子、完全遮蔽、FFmpeg単独は未対応。
+
+Phase 2D1では既存ネイティブPBR静止画像（透過率0・材質不透明度100・鏡像なし・影共有なし）にも同じシルエットブルームを適用。画像自体のalphaを利用するので透明PNGの背景は発光源にしない。既存の画像材質JSON（例：`[{"match":{"id":2},"set":{"material":{"emission":80,"emissionColor":"#55aaff"}}}]`）とカメラ設定・時間評価を使用。既存ネイティブ平面の対象条件と上限を維持し、ブルーム有効時のみ独立描画する。動画、PSD、立ち絵、2D字幕、旧CSS経路、透過/鏡像/影との組合せは未対応。共有深度の制限・256px近似はPhase 2Cと同じ。
 
 **v0.64.1 — Inspector touch slider correction**
 

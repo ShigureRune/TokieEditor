@@ -165,3 +165,7 @@ CI #49711207050 はNode 896/897。旧必須ID文字列テストを実際の固�
 ## Camera-controlled material bloom Phase 2C
 
 均一な不透明V6発光材質を、評価済み既存 emission/emissionColor とカメラ設定で判定し、既存の独立 WebGL パスの描画面を最大256pxに縮小してalphaを二層ぼかし、色をつけて背面合成する。プレビュー/PC固定/ブラウザ内固定で共通 paintSolidEffects を使用。元描画面は変更しない。設定追加なし（既存JSON/キーを利用）。材質の混合発光、透過、装飾、付着/光沢/燃焼との組合せは対象外。独立描画による共有深度の制限と低解像度近似がある。HDR、GLB/2D/粒子、FFmpeg単独は対象外。Nodeと既存JSONプランナー、PC固定動画回帰を追加。正式CI未確認。
+
+## Camera-controlled material bloom Phase 2D1
+
+Phase 2Cの材質強度計算と paintSolidEffects のシルエット合成を既存ネイティブPBR静止画像に再利用。材質opacity100、transmission0、reflectionなし、影スコープ・影露出なしに限定。画像alphaを保持して光源マスクとする。既存のuseThreePlanes、対象件数、描画準備・必須面、時間評価、JSON、固定フレーム経路を変更しない。対象外は元描画。動画/PSD/立ち絵/2D字幕/CSS、完全遮蔽、HDR、FFmpeg単独は対象外。既存の独立パスによる深度制限と作業面256px上限。Node/JSON/PC固定動画回帰を追加、正式CI未確認。
