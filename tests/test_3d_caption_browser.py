@@ -234,7 +234,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                         let opaque=0,bright=0;for(let i=0;i<data.length;i+=4)if(data[i+3]>127){opaque++;if(Math.max(data[i],data[i+1],data[i+2])>5)bright++;}
                         return {opaque,bright};
                     }
-                    let timelineDark,timelineLit,timelineDrawn;
+                    let timelineDark,timelineLit,timelineDrawn,glassExport;
                     try{
                         timeline.draw([timelineRow],128,128);await timeline.settle();
                         timelineDrawn=timeline.draw([timelineRow],128,128).has(1);
@@ -242,6 +242,25 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                         const lamp={x:0,y:0,z:0,range:0,color:'#ffffff',gain:1,falloff:1,direction:[0,0,0],shape:[0,0,0]};
                         timeline.draw([{...timelineRow,hasTimelineLights:true,exposure:[lamp]}],128,128);
                         timelineLit=timelinePixels();
+                        // Fixed export consumes the same native mesh surfaces and alpha.
+                        const output=document.createElement('canvas');output.width=output.height=128;
+                        const ctx=output.getContext('2d');
+                        const glass={...timelineRow,pbr:TokieMaterials.preset('glass3d'),disableStudio:false,hasTimelineLights:false,exposure:[]};
+                        const capture=row=>{
+                            const ids=timeline.draw([row],128,128,{motion:false,temporal:"fixed"});
+                            const surfaces=TokieMobileExport.solidRows(timelineHost);
+                            const bg=document.createElement('canvas');bg.width=bg.height=128;
+                            const b=bg.getContext('2d');b.fillStyle='#204060';b.fillRect(0,0,128,128);
+                            TokieMobileExport.paint(ctx,128,128,[{surface:bg,order:0,opacity:100,scale:100},...surfaces]);
+                            return {drawn:ids.has(1),count:surfaces.length,pixels:ctx.getImageData(0,0,128,128).data};
+                        };
+                        const first=capture(glass),again=capture(glass),opaque=capture({...glass,pbr:{...glass.pbr,transmission:0}});
+                        let visible=0,changed=0;
+                        for(let i=0;i<first.pixels.length;i+=4){
+                            if(first.pixels[i]!==32||first.pixels[i+1]!==64||first.pixels[i+2]!==96)visible++;
+                            if(first.pixels[i]!==opaque.pixels[i]||first.pixels[i+1]!==opaque.pixels[i+1]||first.pixels[i+2]!==opaque.pixels[i+2])changed++;
+                        }
+                        glassExport={drawn:first.drawn&&again.drawn&&opaque.drawn,count:first.count,visible,changed,repeat:first.pixels.every((v,i)=>v===again.pixels[i])};
                     }finally{timeline.clear();timelineHost.remove();}
                     const host=document.createElement('div');host.style.cssText='display:block;width:500px;height:400px';document.body.append(host);
                     const mod=await import('./engine/tokie-caption3d-debug-preview.mjs'),view=mod.mount(host,()=>{});
@@ -270,7 +289,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                         const checked=checkbox?.checked;checkbox?.click();
                         const centers=[...host.shadowRoot.querySelectorAll('#legend label')].find(l=>l.textContent==='領域中心')?.querySelector('input');
                         const centerChecked=centers?.checked;centers?.click();
-                        return {selected,collisionDefault,same,lit,studioLeak,studioDisabled,studioRestored,timelineDark,timelineLit,timelineDrawn,timelineErrors,individual,common,restored,iceMaps,reused,gradient,cleared,info,save,bevelInfo,actual,kanji,splitInfo,checked,toggled:checkbox?.checked===false,centerChecked,centerToggled:centers?.checked===false};
+                        return {selected,collisionDefault,same,lit,studioLeak,studioDisabled,studioRestored,timelineDark,timelineLit,timelineDrawn,timelineErrors,glassExport,individual,common,restored,iceMaps,reused,gradient,cleared,info,save,bevelInfo,actual,kanji,splitInfo,checked,toggled:checkbox?.checked===false,centerChecked,centerToggled:centers?.checked===false};
                     }finally{view.dispose();host.remove();}
                 }""", os.environ.get("TOKIE_REQUIRE_V6_KANJI_TEST")=="1")
                 self.assertEqual(result["selected"],"v6",result)
@@ -287,6 +306,11 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 self.assertGreater(result["timelineDark"]["opaque"],100,result)
                 self.assertEqual(result["timelineDark"]["bright"],0,result)
                 self.assertGreater(result["timelineLit"]["bright"],100,result)
+                glass=result["glassExport"]
+                self.assertTrue(glass["drawn"] and glass["repeat"],result)
+                self.assertEqual(glass["count"],1,result)
+                self.assertGreater(glass["visible"],20,result)
+                self.assertGreater(glass["changed"],20,result)
                 self.assertIn("V6 |",result["info"])
                 self.assertIn("四角形",result["info"])
                 self.assertTrue(result["save"],result)

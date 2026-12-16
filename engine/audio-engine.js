@@ -69,6 +69,16 @@ function configureEffects(graph,effects){
  if(comp){graph.comp.threshold.value=comp.threshold;graph.comp.ratio.value=comp.ratio;graph.comp.knee.value=comp.knee;graph.comp.attack.value=comp.attack/1000;graph.comp.release.value=comp.release/1000;}
  graph.dry.gain.value=activeComp?0:1;graph.wet.gain.value=activeComp?1:0;graph.last=signature;
 }
+// Fixed export must not silently bypass a requested effect on an unsupported browser.
+function offlineEffectInput(ctx,output,effects){
+ const eq=effects?.audioEQ??null,comp=effects?.audioCompressor??null;
+ validateEffect("audioEQ",eq);validateEffect("audioCompressor",comp);
+ if(!(eq&&[eq.low,eq.mid,eq.high].some(v=>v!==0))&&!(comp&&comp.ratio!==1))return output;
+ const graph=effectGraph(ctx,output);
+ if(!graph)throw Error("このブラウザは書き出し用の音声エフェクトに非対応です。");
+ configureEffects(graph,effects);
+ return graph.input;
+}
 function router(Audio){
  let ctx=null,failed=false,wanted=false;const nodes=new Map(),blocked=new WeakSet();
  function resume(){
@@ -98,6 +108,6 @@ function router(Audio){
  function release(el){const n=nodes.get(el);if(!n)return;for(const node of [n.source,n.panner,n.g,...(n.fx?.nodes||[])])try{node.disconnect();}catch{}nodes.delete(el);blocked.add(el);}
  return {resume,suspend,apply,release,effectsStatus:el=>nodes.has(el)?(nodes.get(el).fx?"ready":"unsupported"):(failed||!Audio?"unsupported":"pending"),status:()=>failed||!Audio?"unsupported":ctx?.state==="running"?"ready":"pending"};
 }
-return Object.freeze({gain,peaks,windowPeaks,router,effectFields,effectNames,isAudioEffect,effectDefaults,validateEffect});
+return Object.freeze({gain,peaks,windowPeaks,router,effectFields,effectNames,isAudioEffect,effectDefaults,validateEffect,offlineEffectInput});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieAudio;

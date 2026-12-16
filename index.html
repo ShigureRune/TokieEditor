@@ -323,7 +323,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-slider.js?rev=0.59.4-sky-time"></script>
 <script src="engine/timeline-keyframes.js?rev=0.59.4"></script>
 <script src="engine/visual-filters.js?rev=0.59.4-chain3d"></script>
-<script src="engine/audio-engine.js?rev=0.59.4"></script>
+<script src="engine/audio-engine.js?rev=0.59.4-fixed-audio"></script>
 <script src="engine/speech-engine.js?rev=0.59.4"></script>
 <script src="engine/commentary.js?rev=0.59.4"></script>
 <script src="engine/workflow.js?rev=0.59.4"></script>
@@ -363,8 +363,8 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-light-render.js?rev=hyg-catalog-v1"></script>
 <script src="engine/tokie-volume-fog.js?rev=0.59.4"></script>
 <script src="engine/tokie-web-export.js?rev=0.59.4"></script>
-<script src="engine/tokie-mobile-export.js?rev=0.59.4"></script>
-<script src="engine/tokie-frame-export.js?rev=0.59.4"></script>
+<script src="engine/tokie-mobile-export.js?rev=0.59.4-fixed-audio"></script>
+<script src="engine/tokie-frame-export.js?rev=0.59.4-fixed-audio-sync"></script>
 <script src="engine/tokie-materials.js?rev=0.59.4-face-material-depth-fix"></script>
 <script src="engine/environment-particles.js?rev=0.59.4-sky-environment"></script>
 <script src="engine/subtitle-effects.js?rev=0.59.4"></script>
@@ -2806,6 +2806,13 @@ function shadowParticipation(c){
  return {shadowCaster:p?.castShadow!==false,shadowScope:objectLightRows.filter(row=>TokieLightRender.shadowSpec(row)&&TokieLightRender.affectsRow(row,c.id,c.layer)).map(row=>row.id)};
 }
 function caption3DV2Enabled(){return TokieModelPreview.caption3DVersion()!=="v1";}
+// Preview CSS applies glint before visual filters. Fixed export instead
+// bakes it into the isolated model surface once, before Canvas filters.
+function modelFrameEffects(c,fixed){
+ const filter=TokieVisualFilters.css(c.workspaceEffects,projectWidth);
+ const glint=fixed?frameGlint(c,position):null;
+ return {glint:[fixed?"":minecraftGlintCSS(c),filter==="none"?"":filter].filter(Boolean).join(" "),postEffects:glint?{glint}:null};
+}
 function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRequired=null,exportAssetPlanes=null){
  const list=active.filter(c=>c.kind==="model"&&!readLayerSettings(c.layer).hidden&&assets.get(c.asset)?.file&&assets.get(c.asset)?.url);
  // Bound memory/CPU during the experimental renderer. Highest layers take priority.
@@ -2820,8 +2827,8 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
   const hasTimelineLights=lightTarget&&objectLightRows.some(row=>TokieLightRender.affectsRow(row,c.id,c.layer));
   const lights=lightTarget?TokieLightRender.modelLights(objectLightRows,c.id,{x:g.x,y:g.y,z:pose.z},c.layer).filter(l=>l.type!=="mirrorBall"):[];
   const exposure=lightTarget?planeExposure(c).filter(e=>e.shape[0]===4):[];
-  const chainShatter=chainMeshShatter(c),filter=TokieVisualFilters.css(c.workspaceEffects,projectWidth),glint=[minecraftGlintCSS(c),filter==="none"?"":filter].filter(Boolean).join(" ");
-  return {id:c.id,file:a.modelPreviewFile.file,pose,rig,glint,isolate:!!exportTimeline&&(!useThreePlanes(active)||Object.keys(c.workspaceEffects||{}).length>0),opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights,exposure,hasTimelineLights,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),shatter:chainShatter?meshShatterSettings(chainShatter.value):c.workspaceEffects?.meshShatter?meshShatterSettings(c.workspaceEffects.meshShatter):null,shatterTime:Math.max(0,position-c.start),order:order.get(c.id)||1};
+  const chainShatter=chainMeshShatter(c),effects=modelFrameEffects(c,!!exportTimeline);
+  return {id:c.id,file:a.modelPreviewFile.file,pose,rig,...effects,isolate:!!exportTimeline&&(!useThreePlanes(active)||Object.keys(c.workspaceEffects||{}).length>0),opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights,exposure,hasTimelineLights,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),shatter:chainShatter?meshShatterSettings(chainShatter.value):c.workspaceEffects?.meshShatter?meshShatterSettings(c.workspaceEffects.meshShatter):null,shatterTime:Math.max(0,position-c.start),order:order.get(c.id)||1};
  });
  const text3D=active.filter(c=>c.kind==="text"&&c.ymType!=="VoiceItem"&&!readLayerSettings(c.layer).hidden&&materialRenderSettings(c)?.text3D&&Object.keys(c.workspaceEffects||{}).every(k=>["meshShatter","blink","visualChain","blur","color","shadow","glow","outline","attached","burn","minecraftGlint"].includes(k))&&order.has(c.id)).slice(-4);
  for(const c of text3D){
@@ -2833,7 +2840,7 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
   const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:renderSpatialZ(c),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
   const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):projectDefaultCamera(),exposure=p.receiveLight?planeExposure(c):[];
   const fade=Math.min(c.fadeIn?bounded((position-c.start)/c.fadeIn,0,1):1,c.fadeOut?bounded((c.start+c.length-position)/c.fadeOut,0,1):1),extra=workspaceVisual(c.workspaceEffects,Math.max(0,position-c.start));
-  const chainShatter=chainMeshShatter(c),attached=frameAttachment(c,position),glint=frameGlint(c,position),mask=exportTimeline?null:TokieRenderEffects.lowerMask(lowerBurnScopes(active,position,particleRenderSettings),c.layer,EnvironmentParticles);
+  const chainShatter=chainMeshShatter(c),attached=frameAttachment(c,position),glint=frameGlint(c,position),mask=TokieRenderEffects.lowerMask(lowerBurnScopes(active,position,particleRenderSettings),c.layer,EnvironmentParticles);
   const postEffects=attached||glint||mask!==null?{attached,glint,mask}:null;
   rows.push({id:c.id,kind:"caption3d",postEffects,isolate:!!exportTimeline&&(!useThreePlanes(active)||Object.keys(c.workspaceEffects||{}).length>0),caption:spec,captionKey:JSON.stringify(spec),geometry,geometryKey:JSON.stringify(geometry),captionTime:Math.max(0,position-c.start),shatter:chainShatter?meshShatterSettings(chainShatter.value):c.workspaceEffects?.meshShatter?meshShatterSettings(c.workspaceEffects.meshShatter):null,shatterTime:Math.max(0,position-c.start),pose,rig,glint:TokieVisualFilters.css(c.workspaceEffects,projectWidth),opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights:[],exposure,pbr:p,hasTimelineLights:exposure.length>0,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),order:order.get(c.id)});
  }
@@ -6784,7 +6791,7 @@ function refreshAudioFx(c){
   const l=document.createElement("label"),i=document.createElement("input");l.className="ipField";l.textContent=label;i.type="number";i.min=String(min);i.max=String(max);i.step=String(step);i.value=String(values[k]);i.dataset.audioFx=k;i.disabled=!valid;l.append(i);root.append(l);
  }
  by("audioFxApply").disabled=!valid;by("audioFxClear").disabled=!valid||!raw;
- by("audioFxStatus").textContent=ymDocument?"時描プロジェクト専用":(raw?"適用中":"未適用")+" / "+(audioRouter.status()==="unsupported"?"Web Audio非対応：再生に反映されません。":"Web Audio対応環境のプレビュー用。EQの増幅は音割れに注意。");
+ by("audioFxStatus").textContent=ymDocument?"時描プロジェクト専用":(raw?"適用中":"未適用")+" / "+(audioRouter.status()==="unsupported"?"Web Audio非対応：再生に反映されません。":"Web Audio対応環境のプレビュー・ブラウザ内フレーム確定書き出し用。EQの増幅は音割れに注意。");
 }
 function editAudioFx(clear){
  const c=find(),key=by("audioFxType").value;if(!audioItem(c)||ymDocument||layerClipLocked(c)||groupSelection.size!==1)return;
@@ -7037,6 +7044,7 @@ function setupRenderExport(){
  function mobileClips(start,end){
   if(hasProjectCamera())throw Error("ブラウザ内フレーム確定描画は旧プロジェクト全体カメラに未対応です。ローカルChromiumをご利用ください。");
   const list=clips.filter(c=>c.start<end&&c.start+c.length>start&&props(c).visible&&!readLayerSettings(c.layer).hidden);
+  const approximatePsd=new Set();
   for(const c of list){
    const p=props(c);
    const solid=mobileSolid(c);
@@ -7044,22 +7052,31 @@ function setupRenderExport(){
    if(!minecraftGlintAllowed(c.workspaceEffects?.minecraftGlint))throw Error("Minecraft光沢のプラグイン機能を有効にしてください。");
    const why=TokieMobileExport.unsupportedReason(c,p,solid,supportedSpatial(c),workspace3D(c));
    if(why)throw Error("スマホCanvas未対応の素材・効果: "+(c.name||c.text||c.kind)+"（"+why+"）。ローカルChromiumのフレーム確定描画をご利用ください。");
-   if(mobileCaption3D(c)&&(p.wrap||p.underline||p.strike||(p.letterSpacing||0)!==0||TokieModelPreview.caption3DVersion()!=="v6"||!String(c.text).trim()||String(c.text).length>600||/[\r\n\t]/.test(c.text)||c.material.transmission))throw Error("スマホV6立体字幕未対応: "+(c.name||c.text)+"（単行600文字以内・折り返し/下線/取消線/文字間隔変更/透過材質なし・V6）");
+   if(mobileCaption3D(c)&&(p.wrap||p.underline||p.strike||(p.letterSpacing||0)!==0||TokieModelPreview.caption3DVersion()!=="v6"||!String(c.text).trim()||String(c.text).length>600||/[\r\n\t]/.test(c.text)))throw Error("スマホV6立体字幕未対応: "+(c.name||c.text)+"（単行600文字以内・折り返し/下線/取消線/文字間隔変更なし・V6）");
    if(c.asset!=null&&!assets.get(c.asset)?.url)throw Error("素材を再リンクしてください: "+(c.name||c.text));
    const a=assets.get(c.asset);
    if(c.kind==="model"&&!a?.file)throw Error("GLB元ファイルを再リンクしてください: "+c.name);
-   if(c.kind==="psd"&&(!a?.psd||a.psd.warnings?.length))throw Error("PSDの再リンクまたは未対応特殊合成の確認が必要です: "+c.name);
+   if(c.kind==="psd"){
+    if(!a?.psd?.layers?.length)throw Error("PSDを再リンクしてください: "+(c.name||c.id));
+    const warnings=a.psd.warnings||[];
+    // Match the already-decoded preview, not an invented Photoshop compositor.
+    // Missing pixels and unknown warnings must never silently enter export.
+    if(warnings.some(w=>w!=="マスク・効果・特殊合成等は簡易表示"))throw Error("PSDの画像データまたは未対応設定を確認してください: "+(c.name||c.id)+"（"+warnings.join("、")+"）");
+    if(warnings.length)approximatePsd.add(String(c.name||a.path||c.id));
+   }
   }
+  if(approximatePsd.size&&!confirm("PSDのマスク・効果・特殊合成は既存プレビューと同じ簡易表示になります。Photoshop等の元の合成とは異なる場合があります。\n対象: "+[...approximatePsd].slice(0,12).join("、")+(approximatePsd.size>12?" ほか"+(approximatePsd.size-12)+"件":"")+"\nこの表示でフレーム確定書き出しを続けますか？"))return null;
   return list;
  }
- function requirePlanetTextures(start,end){
-  const requested=clips.some(c=>c.kind==="light"&&c.start<end&&c.start+c.length>start&&!readLayerSettings(c.layer).hidden&&c.light?.props?.enabled!==false&&["time","system"].includes(TokieLights.skyType(c.light))&&(c.light?.props?.skyPlanetTextures===true||(c.light?.keys||[]).some(k=>k.field==="skyPlanetTextures"&&k.value===true)));
-  if(requested&&!TokieCelestial3D.planetTextureStatus().ready)throw Error("惑星観測画像が未読込です。天空の設定から8惑星＋月の画像を取得してください。");
+ // Check actual evaluated Sky rows, not the original clip flags.
+ // Respect the same visible-layer selection and limits as paintCelestials.
+ function requirePlanetTextures(rows){
+  const physical=rows.filter(TokieLightRender.hasCelestialSystem).sort((a,b)=>b.layer-a.layer||b.id-a.id)[0];
+  if(physical?.item.props.skyPlanetTextures===true&&!TokieCelestial3D.planetTextureStatus().ready)throw Error("惑星観測画像が未読込です。天空の設定から8惑星＋月の画像を取得してください。");
  }
- function requireStarCatalog(start,end){
-  if(TokieStarMap.status().ready)return;
-  const requested=clips.some(c=>c.kind==="light"&&c.start<end&&c.start+c.length>start&&!readLayerSettings(c.layer).hidden&&c.light?.props?.enabled!==false&&["stars","time"].includes(TokieLights.skyType(c.light))&&c.light?.props?.starMapMode!=="procedural");
-  if(requested)throw Error("恒星カタログが未読込です。天空の設定からHYG恒星データを取得してください。");
+ function requireStarCatalog(rows){
+  const stars=rows.filter(row=>row.item.lightType==="ambient"&&row.item.props.ambientMode==="stars"&&TokieLightRender.hasSkyVisual(row)).slice(0,2);
+  if(stars.some(row=>["catalog","hdr"].includes(row.item.props.starMapMode))&&!TokieStarMap.status().ready)throw Error("恒星カタログが未読込です。天空の設定からHYG恒星データを取得してください。");
  }
  async function startFrameExport(){
   if(webController||webUrl||job||uploading)return;
@@ -7069,10 +7086,10 @@ function setupRenderExport(){
   try{
    if(ymDocument||presetEdit||nativeBusy||mediaLoading||presetBusy||document.hidden)throw Error("現在は書き出せません。");
    const o=renderOptions(),start=o.start??0,end=o.end??total(),duration=end-start,format=by("renderFormat").value,audio=by("renderWebAudio").checked;
-   requireStarCatalog(start,end);requirePlanetTextures(start,end);
    if(!webSupported()||!formatSupported())throw Error("選択した書き出し方式・音声に非対応です。");
    if(duration>TokieMobileExport.MAX_SECONDS||o.fps>TokieFrameExport.MAX_FPS)throw Error("フレーム確定描画は120秒・60FPSまでです。");
-   const list=mobileClips(start,end),[w,h]=TokieMobileExport.size(projectWidth,projectHeight);
+   const list=mobileClips(start,end);if(!list)return;
+   const [w,h]=TokieMobileExport.size(projectWidth,projectHeight);
    webController=controller;stopClock();controls();jobStatus.textContent="フレーム確定描画の準備中";progress.max=1;progress.value=0;
    document.addEventListener("visibilitychange",hidden);
    const items=list.filter(c=>["image","video"].includes(c.kind)).map(c=>({id:c.id,kind:c.kind,url:assets.get(c.asset).url,start:c.start,offset:c.offset||0}));
@@ -7104,6 +7121,7 @@ function setupRenderExport(){
      position=at;compressionFrame=comp;
      const lights=sampleLightRows(active),fog=sampleFogRows(active,lights);fogRows=fog;
      objectLightRows=lights.filter(v=>v.item.lightType!=="fog");
+     requireStarCatalog(objectLightRows);requirePlanetTextures(objectLightRows);
      const scopedCameraActive=active.some(c=>c.kind==="camera"),cameras=new Map(),materials=new Map(),points=new Map();
      for(const c of visuals){const g=spatialGroupLook(c);points.set(c.id,{x:g.x,y:g.y,z:renderSpatialZ(c)});}
      for(const c of visuals)if(c.material&&!mobileSolid(c))materials.set(c.id,materialRenderSettings(c));
@@ -7248,8 +7266,9 @@ function setupRenderExport(){
       const c=visuals.find(c=>result.rendered.has(c.id)&&order?.get(c.id)===surface.order);
       if(!c)throw Error("立体字幕の合成順を確定できません。");
       surface.effects=c.workspaceEffects;
-      if(c.kind==="model")surface.glintEffect=frameGlint(c,at);
-      surface.mask=TokieRenderEffects.lowerMask(particleFrame.scopes,c.layer,EnvironmentParticles);
+      // GLB/V6 glint is already baked into its isolated render surface.
+      // V6 already applied the scope mask to its isolated surface, before filters.
+      surface.mask=mobileCaption3D(c)?null:TokieRenderEffects.lowerMask(particleFrame.scopes,c.layer,EnvironmentParticles);
       rows.push(surface);
      }
     }
@@ -7266,7 +7285,7 @@ function setupRenderExport(){
    webExportCapturing=true;
    {
     jobStatus.textContent="エンコーダー準備中";
-    const audioItems=audio?list.filter(c=>["audio","video"].includes(c.kind)&&!props(c).muted).map(c=>({id:c.id,kind:c.kind,start:c.start,end:c.start+c.length,offset:c.offset||0,file:assets.get(c.asset).file,url:assets.get(c.asset).url})):null;
+    const audioItems=audio?list.filter(c=>["audio","video"].includes(c.kind)&&!props(c).muted).map(c=>({id:c.id,kind:c.kind,start:c.start,end:c.start+c.length,offset:c.offset||0,file:assets.get(c.asset).file,url:assets.get(c.asset).url,effects:c.workspaceEffects})):null;
     const levelAt=(id,at)=>{
      const c=list.find(v=>v.id===id);
      if(!c||at<c.start||at>=c.start+c.length||props(c).muted)return {gain:0,pan:0};

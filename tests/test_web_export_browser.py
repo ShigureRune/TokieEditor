@@ -185,6 +185,26 @@ class WebExportBrowserTest(unittest.TestCase):
                     const glint={value:{color:"#ff00ff",strength:100,speed:1,spacing:28,angle:35},time:.2};
                     TokieMobileExport.paintSolidEffects(out,source,160,90,{glint});
                     const glinted=rgba(out,80,45),outside=rgba(out,5,5),original=rgba(source,80,45);
+                    const final=document.createElement("canvas");final.width=160;final.height=90;
+                    const finalCtx=final.getContext("2d"),effects={color:{...TokieVisualFilters.defaults("color"),brightness:0}};
+                    const fixedRow={surface:out,opacity:100,scale:100,effects};
+                    TokieMobileExport.paint(finalCtx,160,90,[fixedRow]);
+                    const glintBeforeFilter=rgba(final,80,45);
+                    TokieMobileExport.paint(finalCtx,160,90,[fixedRow]);
+                    const repeated=rgba(final,80,45);
+                    // The legacy order added a visible purple glint AFTER blackening.
+                    TokieMobileExport.paint(finalCtx,160,90,[{...fixedRow,surface:source,glintEffect:glint}]);
+                    const oldOrder=rgba(final,80,45);
+                    const mask=[[0,0],[.5,0],[.5,1],[0,1]];
+                    const shadow={shadow:{x:12,y:0,radius:0,color:"#ff0000"}};
+                    TokieMobileExport.paintSolidEffects(out,source,160,90,{mask});
+                    TokieMobileExport.paint(finalCtx,160,90,[{surface:out,opacity:100,scale:100,effects:shadow}]);
+                    const maskBeforeShadow=rgba(final,86,45),maskedRaw=rgba(out,86,45);
+                    TokieMobileExport.paint(finalCtx,160,90,[{surface:source,opacity:100,scale:100,effects:shadow,mask}]);
+                    const shadowBeforeMask=rgba(final,86,45);
+                    TokieMobileExport.paintSolidEffects(out,source,160,90,{mask:[]});
+                    TokieMobileExport.paint(finalCtx,160,90,[{surface:out,opacity:100,scale:100,effects:shadow}]);
+                    const emptyMask=rgba(final,80,45);
                     const api=EnvironmentParticles,burn={duration:1,seed:3,stagger:72};
                     const sample=(inverse)=>{
                         const burnConfig=api.normalizeClip("dissolveBurn",{mode:"all",inverse});
@@ -192,12 +212,19 @@ class WebExportBrowserTest(unittest.TestCase):
                         TokieMobileExport.paintSolidEffects(out,source,160,90,{attached:{api,burn,burnConfig,entries,time:2,wind:{}}});
                         return rgba(out,80,45);
                     };
-                    return {glinted,outside,original,normal:sample(false),inverse:sample(true)};
+                    return {glinted,outside,original,glintBeforeFilter,repeated,oldOrder,maskBeforeShadow,maskedRaw,shadowBeforeMask,emptyMask,normal:sample(false),inverse:sample(true)};
                 }""")
                 self.assertEqual(result["outside"],[0,0,0,0])
                 self.assertEqual(result["original"][:3],[0,0,0])
                 self.assertEqual(result["glinted"][3],result["original"][3])
                 self.assertGreater(result["glinted"][0],0)
+                self.assertEqual(result["glintBeforeFilter"],[0,0,0,255],result)
+                self.assertEqual(result["repeated"],result["glintBeforeFilter"],result)
+                self.assertGreater(result["oldOrder"][0],0,result)
+                self.assertEqual(result["maskedRaw"],[0,0,0,0],result)
+                self.assertGreater(result["maskBeforeShadow"][0],30,result)
+                self.assertEqual(result["shadowBeforeMask"],[0,0,0,255],result)
+                self.assertEqual(result["emptyMask"],[0,0,0,255],result)
                 self.assertEqual(result["normal"],[0,0,0,0])
                 self.assertGreater(result["inverse"][3],0)
             finally:
@@ -257,5 +284,160 @@ class WebExportBrowserTest(unittest.TestCase):
                 self.assertEqual(result["bottom"],result["right"],result)
                 self.assertEqual(result["actualPose"],{"x":8,"y":0,"z":0,"scale":1,"rx":0,"ry":0,"rz":90,"width":64,"height":32,"ax":.5,"ay":.5})
                 self.assertTrue(result["deterministic"])
+            finally:
+                browser.close()
+
+
+    def test_fixed_psd_and_atlas_portrait_sampling_pixels(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                self.fail("Playwright required")
+            self.skipTest("optional Chromium integration test")
+        root=Path(__file__).resolve().parent.parent
+        html=(root/"index.html").read_text(encoding="utf-8")
+        def section(start,end):
+            a=html.index(start)
+            return html[a:html.index(end,a)]
+        source="\n".join([
+            section("const psdDefaults=", "const psdLimits="),
+            section("function psdLayerPose(", "function psdFlatten("),
+            section("function paintPsdPixels(", "function drawPsd("),
+            section("function paintPortraitPixels(", "function drawPortraits("),
+            section("function sampleAssetPlane(", "async function frame(at)")
+        ])
+        with sync_playwright() as pw:
+            chromium=pw.chromium.launch(headless=True)
+            try:
+                page=chromium.new_page()
+                for path in ("engine/portraits.js","engine/visual-filters.js","engine/renderer/effects.js","engine/tokie-mobile-export.js"):
+                    page.add_script_tag(path=str(root/path))
+                result=page.evaluate("""async source=>{
+                    const canvas=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c;};
+                    const layer=(id,color,x=0,y=0,w=8,h=8,visible=true)=>{
+                        const c=canvas(w,h);const ctx=c.getContext('2d');ctx.fillStyle=color;ctx.fillRect(0,0,w,h);
+                        return {id,visible,alpha:1,left:x,top:y,canvas:c};
+                    };
+                    const atlas=canvas(48,16),a=atlas.getContext('2d');
+                    for(const [i,color] of [[0,'#ff0000'],[1,'#0000ff']]){
+                        a.fillStyle=color;a.fillRect(0,i*8,8,8);
+                        a.fillStyle='#00ff00';a.fillRect(3*8+2,i*8+2,2,2);
+                        a.fillStyle='#ffff00';a.fillRect(5*8+5,i*8+2,2,2);
+                    }
+                    const img=new Image();img.src=atlas.toDataURL();await img.decode();
+                    const assets=new Map([[1,{psd:{meta:{width:8,height:8},layers:[layer('e','#ffff00',5,2,2,2,false),layer('m','#00ff00',2,2,2,2,false),layer('body','#0000ff')]}}]]);
+                    const entries=new Map([[17,{el:img}]]),assetSurfaces=new Map();
+                    const controls={blink:true,blinkInterval:1,mouth:'auto'};
+                    const voices=[{start:0,length:1,duration:1,offset:0,volume:100,envelope:[0,100]}];
+                    const portraitPose=(c,active)=>TokiePortrait.pose(active.at,c.id,voices,c.portrait.controls);
+                    const api=new Function('assets','entries','assetSurfaces','portraitPose',
+                        'let position=12,compressionFrame="original",assetPlaneRevision=0;const projectWidth=8,projectHeight=8;'+source+
+                        ';return {sample:sampleAssetPlane,state:()=>[position,compressionFrame]};')(assets,entries,assetSurfaces,portraitPose);
+                    const image={id:17,kind:'image',asset:2,start:0,portrait:{mode:'atlas',width:8,height:8,expressions:['normal','other'],expression:0,cues:[{time:.5,expression:1}],controls}};
+                    const psd={id:34,kind:'psd',asset:1,start:0,portrait:{mode:'psd',eyesClosed:'e',mouthOpen:'m',controls},psdLayers:{}};
+                    const output=canvas(8,8),ctx=output.getContext('2d');
+                    const read=(c,x,y)=>Array.from(c.getContext('2d').getImageData(x,y,1,1).data);
+                    const sample=(clip,at)=>{
+                        const row=api.sample(clip,{at},at,'fixed');
+                        TokieMobileExport.paint(ctx,8,8,[{...row,x:0,y:0,scale:100,rotation:0,opacity:100}]);
+                        return {body:read(output,0,0),mouth:read(output,2,2),eyes:read(output,5,2),revision:row.planeRevision};
+                    };
+                    const early=sample(image,.1),late=sample(image,.9),again=sample(image,.9);
+                    const psdEarly=sample(psd,.1),psdLate=sample(psd,.9);
+                    return {early,late,again,psdEarly,psdLate,state:api.state(),surfaces:assetSurfaces.size};
+                }""",source)
+                self.assertEqual(result["early"]["body"],[255,0,0,255],result)
+                for key in ("late","again","psdLate"):
+                    self.assertEqual(result[key]["body"],[0,0,255,255],result)
+                    self.assertEqual(result[key]["mouth"],[0,255,0,255],result)
+                    self.assertEqual(result[key]["eyes"],[255,255,0,255],result)
+                self.assertEqual(result["psdEarly"]["mouth"],[0,0,255,255],result)
+                self.assertEqual(result["psdEarly"]["eyes"],[0,0,255,255],result)
+                self.assertGreater(result["again"]["revision"],result["late"]["revision"])
+                self.assertEqual(result["state"],[12,"original"],result)
+                self.assertEqual(result["surfaces"],2,result)
+            finally:
+                chromium.close()
+
+    def test_fixed_audio_effects_render_pcm(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                self.fail("Playwright required")
+            self.skipTest("optional Chromium integration test")
+        root = Path(__file__).resolve().parent.parent
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True)
+            try:
+                page = browser.new_page()
+                for path in ("engine/renderer/frame.js", "engine/audio-engine.js", "engine/tokie-frame-export.js"):
+                    page.add_script_tag(path=str(root/path))
+                result = page.evaluate("""async()=>{
+                    const ac=new OfflineAudioContext(1,48000,48000);
+                    const buffer=ac.createBuffer(1,48000,48000),samples=buffer.getChannelData(0);
+                    for(let i=0;i<samples.length;i++)samples[i]=.25*Math.sin(2*Math.PI*1000*i/48000);
+                    const track={canDecode:async()=>true};
+                    const lib={Input:class{async getPrimaryAudioTrack(){return track;}async getFirstTimestamp(){return 0;}dispose(){}},BlobSource:class{},AudioBufferSink:class{async *buffers(){yield {buffer,timestamp:0};}}};
+                    const eq={low:0,mid:12,high:0},comp={threshold:-32,ratio:12,knee:0,attack:1,release:100};
+                    const item={id:1,kind:"audio",start:0,end:.8,offset:0,file:{}};
+                    async function render(effects,pan=0,gain=1){
+                        const b=await TokieFrameExport.mixAudio(lib,[{...item,effects}],0,1,()=>({gain,pan}),null);
+                        const rms=(c,from,to)=>Math.sqrt(b.getChannelData(c).slice(from,to).reduce((s,v)=>s+v*v,0)/(to-from));
+                        return {left:rms(0,12000,30000),right:rms(1,12000,30000),tail:rms(0,40000,47000)};
+                    }
+                    return {dry:await render(null),neutral:await render({audioEQ:{low:0,mid:0,high:0}}),eq:await render({audioEQ:eq}),compressed:await render({audioEQ:eq,audioCompressor:comp}),again:await render({audioEQ:eq,audioCompressor:comp}),pan:await render({audioEQ:eq},1,.5)};
+                }""")
+                self.assertGreater(result["eq"]["left"], result["dry"]["left"] * 2, result)
+                self.assertLess(result["compressed"]["left"], result["eq"]["left"] * .8, result)
+                self.assertAlmostEqual(result["dry"]["left"], result["neutral"]["left"], places=6)
+                self.assertAlmostEqual(result["compressed"]["left"], result["again"]["left"], places=6)
+                self.assertLess(result["compressed"]["tail"], 1e-6, result)
+                self.assertLess(result["pan"]["left"], 1e-6, result)
+                self.assertGreater(result["pan"]["right"], 0, result)
+            finally:
+                browser.close()
+
+
+    def test_fixed_audio_latency_and_range_history(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                self.fail("Playwright required")
+            self.skipTest("optional Chromium integration test")
+        root = Path(__file__).resolve().parent.parent
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True)
+            try:
+                page = browser.new_page()
+                for path in ("engine/renderer/frame.js", "engine/audio-engine.js", "engine/tokie-frame-export.js"):
+                    page.add_script_tag(path=str(root/path))
+                result = page.evaluate("""async()=>{
+                    const rate=48000,ac=new OfflineAudioContext(1,rate,rate);
+                    const impulse=ac.createBuffer(1,rate,rate),wave=ac.createBuffer(1,rate,rate);
+                    impulse.getChannelData(0)[4800]=.5;
+                    impulse.getChannelData(0)[38300]=.5;
+                    const samples=wave.getChannelData(0);
+                    for(let i=0;i<rate;i++)samples[i]=(i<22000?.8:.07)*Math.sin(2*Math.PI*500*i/rate);
+                    const track={canDecode:async()=>true};
+                    const lib={Input:class{constructor(o){this.buffer=o.source.buffer;}async getPrimaryAudioTrack(){return {...track,buffer:this.buffer};}async getFirstTimestamp(){return 0;}dispose(){}},BlobSource:class{constructor(buffer){this.buffer=buffer;}},AudioBufferSink:class{constructor(track){this.buffer=track.buffer;}async *buffers(){yield {buffer:this.buffer,timestamp:0};}}};
+                    const comp={threshold:-32,ratio:12,knee:0,attack:1,release:500};
+                    const item={id:1,kind:"audio",start:0,end:.8,offset:0};
+                    const mix=(file,effects,start=0,duration=1)=>TokieFrameExport.mixAudio(lib,[{...item,file,effects}],start,duration,()=>({gain:1,pan:0}),null);
+                    const dry=await mix(impulse,null),wet=await mix(impulse,{audioCompressor:comp});
+                    const peaks=b=>{const a=b.getChannelData(0);return [a.findIndex(v=>Math.abs(v)>1e-5),a.findIndex((v,i)=>i>20000&&Math.abs(v)>1e-5)];};
+                    const effects={audioEQ:{low:5,mid:6,high:0},audioCompressor:comp};
+                    const full=await mix(wave,effects),cut=await mix(wave,effects,.512,.256);
+                    const a=full.getChannelData(0),b=cut.getChannelData(0);
+                    let error=0,energy=0;
+                    for(let i=0;i<b.length;i++){error+=(a[24576+i]-b[i])**2;energy+=a[24576+i]**2;}
+                    return {dry:peaks(dry),wet:peaks(wet),length:cut.length,relativeError:Math.sqrt(error/Math.max(energy,1e-20))};
+                }""")
+                self.assertEqual(result["dry"],[4800,38300],result)
+                self.assertTrue(all(abs(a-b)<=2 for a,b in zip(result["dry"],result["wet"])),result)
+                self.assertEqual(result["length"],12288,result)
+                self.assertLess(result["relativeError"],.03,result)
             finally:
                 browser.close()
