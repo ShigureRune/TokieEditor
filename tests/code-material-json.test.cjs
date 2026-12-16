@@ -91,3 +91,11 @@ test("existing tube bloom JSON edits preserve the original lamp",()=>{
  assert.equal(original.light.props.tubeBloomStrength,0);
  assert.throws(()=>planHarness({clips:[original]})('[{"match":{"id":7},"set":{"light":{"props":{"tubeBloomStrength":101}}}}]'));
 });
+
+test("existing fluorescent JSON edits local fog scattering independently",()=>{
+ const original={id:7,kind:"light",text:"tube",start:0,length:5,layer:2,props:{},workspaceAnimation:{},workspaceEffects:{},light:lights.createNew("fluorescent",{intensity:300})};
+ const next=planHarness({clips:[original]})(JSON.stringify([{match:{id:7},set:{light:{props:{tubeFogStrength:80}}}}])).plans[0][1];
+ assert.equal(next.light.props.intensity,300);assert.equal(next.light.props.tubeFogStrength,80);
+ assert.equal(original.light.props.tubeFogStrength,0);
+ assert.throws(()=>planHarness({clips:[original]})('[{"match":{"id":7},"set":{"light":{"props":{"tubeFogStrength":201}}}}]'));
+});

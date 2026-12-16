@@ -1187,6 +1187,7 @@ function lightControls(item){
   ["発光点",["emitterVisible","tubeLength","emitterSize","emitterStrength"]],
   ["点灯演出",["startupDuration","flickerAmount","flickerRate"]],
   ["蛍光管のにじみ",["tubeBloomStrength","tubeBloomRadius"]],
+  ["蛍光灯の局所霧散乱",["tubeFogStrength"]],
   ["蛍光管材質",["glassMaterial","glassColor","glassOpacity","glassReflection","glassRoughness","glassHighlight"]],
   ["口金・接続ピン",["capVisible","capLengthRatio","capColor","insulatorColor","pinVisible","pinColor"]],
   ["取り付け器具（ガラス材質ON時）",["fixtureType","fixtureMount","fixtureColor","fixtureMetalness","fixtureRoughness","fixtureWidth","fixtureEndSize","fixtureReflectorAngle","fixtureHangLength","fixtureJunction"]],
@@ -2554,7 +2555,7 @@ function sampleLightRows(active){
 }
 function sampleFogRows(active,lights){
  const fogs=[...lights.filter(v=>v.item.lightType==="fog"),...active.filter(c=>c.kind==="particle"&&c.particle?.type==="fog"&&!readLayerSettings(c.layer).hidden).map(c=>TokieLightRender.fogEffectRow(c,particleRenderSettings(c),position)).filter(Boolean)].sort((a,b)=>a.layer-b.layer||a.id-b.id);
- return TokieLightRender.skyFogRows(fogs,lights);
+ return TokieLightRender.fluorescentFogRows(TokieLightRender.skyFogRows(fogs,lights),lights);
 }
 function drawLights(active){
  const lights=sampleLightRows(active);
