@@ -1,5 +1,5 @@
 const test=require("node:test"),assert=require("node:assert/strict");
-const {sharedModelPasses,singleDepthBlendPlane,nativePBRLightKey,orderedDepthRanges,opaqueDepthGroups,splitDepthMixedPasses,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,alphaSplitPlane,alphaGroupDraws,planAlphaPairs,pbrAlphaPlaneSafe,nativeRefractionSafe}=require("../engine/tokie-model-preview.js");
+const {sharedModelPasses,singleDepthBlendPlane,nativePBRLightKey,orderedDepthRanges,opaqueDepthGroups,splitDepthMixedPasses,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,alphaSplitPlane,alphaGroupDraws,planAlphaPairs,pbrAlphaPlaneSafe,nativeRefractionSafe,nativePlaneRefractionSettings,nativePlaneRefractionSafe,retainNativePlanePasses}=require("../engine/tokie-model-preview.js");
 const base={opacity:1,opaque:true,camera:{projection:"orthographic"},lights:[]};
 const row=(id,extra={})=>({...base,id,order:id,...extra});
 const ids=rows=>sharedModelPasses(rows).map(p=>p.map(r=>r.id));
@@ -338,4 +338,22 @@ test("Phase 4E12: same-scope opaque PBR background joins a single native refract
  assert.deepEqual(ids([{...a,sharedLightKey:"other"},b,glass]),[[1],[2],[3]]);
  assert.deepEqual(ids([{...a,depthSafe:false},b,glass]),[[1,2],[3]]);
  assert.deepEqual(ids([a,{...b,opaque:false,depthBlend:true},glass]),[[1,2],[3]]);
+});
+
+
+test("Phase 4E13: optional native image glass requires complete opaque background",()=>{
+ const settings={transmission:65,opacity:100,ior:1.5,thickness:1};
+ assert.equal(nativePlaneRefractionSettings(settings),true);
+ for(const change of [{transmission:0},{transmission:101},{opacity:50},{reflectionStrength:1},{dispersion:10},{clearcoat:1},{anisotropy:1},{iridescence:1}])assert.equal(nativePlaneRefractionSettings({...settings,...change}),false);
+ const candidate={kind:"image",nativePlaneRefraction:true,pbr:settings};
+ assert.equal(nativePlaneRefractionSafe({loaded:{alphaMode:"opaque"}},candidate),true);
+ for(const alphaMode of ["cutout","blend",undefined])assert.equal(nativePlaneRefractionSafe({loaded:{alphaMode}},candidate),false);
+ const bg=row(1,{pbr:true,sharedLightKey:"a",depthSafe:true});
+ const glass=row(2,{pbr:true,sharedLightKey:"a",opaque:false,transmissive:true,nativePlaneRefraction:true,nativeRefractionSafe:true});
+ assert.deepEqual(retainNativePlanePasses(sharedModelPasses([bg,glass])),[[bg,glass]]);
+ assert.deepEqual(retainNativePlanePasses(sharedModelPasses([glass])),[]);
+ assert.deepEqual(retainNativePlanePasses(sharedModelPasses([bg,{...glass,sharedLightKey:"b"}])),[[bg]]);
+ assert.deepEqual(retainNativePlanePasses(sharedModelPasses([bg,{...glass,nativeRefractionSafe:false}])),[[bg]]);
+ const later={...bg,id:2,order:2},glass3={...glass,id:3,order:3};
+ assert.deepEqual(retainNativePlanePasses(sharedModelPasses([later,glass3])),[[later]]);
 });
