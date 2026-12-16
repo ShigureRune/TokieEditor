@@ -455,21 +455,61 @@
     const beam = switchableBeam(THREE);
     const ball = mirrorBall(THREE);
     model.add(beam.mesh, flare, halo, core, ball.mesh);
-    // A real local-Y cylinder; allocated only for fluorescent emitters.
-    let tube=null;
+    // Preserve the old emissive-only tube. New tubes use independent glass and fittings.
+    let tube=null,glass=null,parts=null,geometry=null,metal=null,insulator=null,pinMaterial=null;
     function updateTube(e){
-      if(!e){if(tube)tube.visible=false;return;}
-      if(!tube){
-        tube=new THREE.Mesh(new THREE.CylinderGeometry(.5,.5,1,16),new THREE.MeshBasicMaterial({color:0xffffff,toneMapped:false,transparent:true,depthWrite:false}));
-        model.add(tube);
+      if(tube)tube.visible=false;
+      if(glass)glass.visible=false;
+      if(parts)parts.visible=false;
+      if(!e||!e.visible)return;
+      if(!e.glassMaterial){
+        if(!tube){
+          tube=new THREE.Mesh(new THREE.CylinderGeometry(.5,.5,1,16),new THREE.MeshBasicMaterial({color:0xffffff,toneMapped:false,transparent:true,depthWrite:false}));
+          model.add(tube);
+        }
+        tube.visible=e.opacity>0; tube.scale.set(e.size,e.tubeLength,e.size);
+        tube.material.color.set(e.color).lerp(new THREE.Color(0xffffff),.35);
+        tube.material.opacity=Math.min(1,e.opacity*2.2);
+        return;
       }
-      tube.visible=!!e.visible&&e.opacity>0;
-      tube.scale.set(e.size,e.tubeLength,e.size);
-      tube.material.color.set(e.color).lerp(new THREE.Color(0xffffff),.35);
-      tube.material.opacity=Math.min(1,e.opacity*2.2);
+      if(!glass){
+        geometry=new THREE.CylinderGeometry(.5,.5,1,24);
+        glass=new THREE.Mesh(geometry,new THREE.MeshPhysicalMaterial({color:0xffffff,emissive:0xffffff,roughness:.3,metalness:0,clearcoat:.6,toneMapped:false}));
+        model.add(glass);
+        parts=new THREE.Group();model.add(parts);
+        metal=new THREE.MeshStandardMaterial({color:0xc0c0c0,metalness:.4,roughness:.32});
+        insulator=new THREE.MeshStandardMaterial({color:0x282828,roughness:.65});
+        pinMaterial=new THREE.MeshStandardMaterial({color:0xc8a55a,metalness:.4,roughness:.28});
+        for(let i=0;i<2;i++)for(const material of [metal,insulator,pinMaterial,pinMaterial])parts.add(new THREE.Mesh(geometry,material));
+      }
+      const g=glass.material, glow=Math.min(1,e.opacity*2.2);
+      glass.visible=true;glass.scale.set(e.size,e.tubeLength,e.size);
+      g.color.set(e.glassColor);g.emissive.set(e.color);g.emissiveIntensity=glow;
+      g.roughness=Math.max(.04,e.glassRoughness/100);
+      g.specularIntensity=e.glassReflection/100;
+      g.clearcoat=e.glassHighlight/100*e.glassReflection/100;
+      g.clearcoatRoughness=g.roughness;
+      g.opacity=Math.max(e.glassOpacity/100,glow);
+      const translucent=g.opacity<.999;
+      if(g.transparent!==translucent){g.transparent=translucent;g.depthWrite=!translucent;g.needsUpdate=true;}
+      parts.visible=e.capVisible||e.pinVisible;
+      metal.color.set(e.capColor);insulator.color.set(e.insulatorColor);pinMaterial.color.set(e.pinColor);
+      const d=e.size,l=d*e.capLengthRatio/100,disc=d*.075,pinLen=d*.22;
+      for(let i=0;i<2;i++){
+        const sign=i?1:-1,edge=sign*e.tubeLength/2;
+        const [cap,face,p1,p2]=parts.children.slice(i*4,i*4+4);
+        cap.visible=face.visible=e.capVisible;
+        cap.scale.set(d*1.02,l,d*1.02);cap.position.set(0,edge+sign*l/2,0);
+        face.scale.set(d*.94,disc,d*.94);face.position.set(0,edge+sign*(l+disc/2),0);
+        for(const [j,pin] of [p1,p2].entries()){
+          pin.visible=e.pinVisible;pin.scale.set(d*.076,pinLen,d*.076);
+          pin.position.set((j?1:-1)*d*.195,edge+sign*((e.capVisible?l+disc:0)+pinLen/2),0);
+        }
+      }
     }
     return {T: THREE, model, halo, core, flare, beam, ball, updateTube, emitter: true, dispose() {
       if(tube){tube.geometry.dispose();tube.material.dispose();}
+      if(glass){geometry.dispose();glass.material.dispose();metal.dispose();insulator.dispose();pinMaterial.dispose();}
       haloMaterial.dispose(); coreMaterial.dispose(); flareMaterial.dispose();
       haloTexture.dispose(); coreTexture.dispose(); flareMap.dispose(); beam.dispose(); ball.dispose();
     }};

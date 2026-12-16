@@ -730,7 +730,7 @@ function scopedRows(rows,targetLayer){
  return rows.filter(row=>appliesToLayer(row.layer,targetLayer));
 }
 function affectsRow(row,id,targetLayer){
- if(row.skyPreviewOnly||hasCelestialSystem(row)||row.item.lightType==="fog")return false;
+ if(row.skyPreviewOnly||hasCelestialSystem(row)||row.item.lightType==="fog"||row.item.lightType==="fluorescent"&&(!row.item.props.enabled||!(row.item.props.intensity>0)))return false;
  if(targetLayer!==undefined&&!appliesToLayer(row.layer,targetLayer))return false;
  return row.item.props.targetMode==="scene"?targetLayer!==undefined:affects(row.item,id);
 }

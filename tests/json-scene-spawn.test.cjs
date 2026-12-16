@@ -37,3 +37,10 @@ test("JSON creates fluorescent tubes with validated dimensions and light keyfram
  assert.equal(C.previewPlan({...p,plans:[],overlaps:0},x=>x).additions[0].light.lightType,"fluorescent");
  for(const props of [{tubeLength:0},{emitterSize:0},{unknown:1}])assert.throws(()=>plan([{addLights:[{...tube,light:{...tube.light,props}}]}]));
 });
+
+test("JSON glass tube supports switched-off appearance and validated cap settings",()=>{
+ const tube={start:0,length:5,layer:3,light:{lightType:"fluorescent",props:{glassMaterial:true,intensity:0,glassRoughness:15,capLengthRatio:34,pinVisible:false}}};
+ const item=plan([{addLights:[tube]}]).additions[0].light;
+ assert.equal(item.props.intensity,0);assert.equal(item.props.glassMaterial,true);assert.equal(item.props.glassRoughness,15);assert.equal(item.props.pinVisible,false);
+ assert.throws(()=>plan([{addLights:[{...tube,light:{...tube.light,props:{glassRoughness:101}}}]}]));
+});

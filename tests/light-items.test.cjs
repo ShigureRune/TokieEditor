@@ -317,3 +317,11 @@ test("fluorescent tube shares bounded sampled illumination and keyframes",()=>{
  const compress=require("../engine/tokie-compression.js");
  assert.equal(compress.light(item.props,2).tubeLength,100);
 });
+
+test("new fluorescent glass defaults and old saved project compatibility",()=>{
+ const old=l.create("fluorescent");assert.equal(old.props.glassMaterial,false);
+ const fresh=l.createNew("fluorescent",{intensity:0});assert.equal(fresh.props.glassMaterial,true);
+ assert.equal(fresh.props.capVisible,true);assert.equal(fresh.props.capLengthRatio,34);
+ assert.equal(l.sample(l.putKey(fresh,{field:"glassReflection",time:2,value:80,ease:"linear"}),1).props.glassReflection,60);
+ for(const bad of [{glassReflection:101},{glassColor:"white"},{pinVisible:1},{capLengthRatio:0}])assert.throws(()=>l.create("fluorescent",bad));
+});
