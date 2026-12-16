@@ -12,7 +12,19 @@ test("V6 surfaces retain pass order and opacity and exclude hidden buffers",()=>
 });
 test("mobile editor uses a dedicated V6 timeline and rejects failed meshes",()=>{
  const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
- assert.match(html,/if\(exportTimeline\)\{[^\n]*for\(const row of rows\)exportRequired\?\.add\(row\.id\);return exportTimeline\.draw\(rows/);
+ // Execute the actual fixed draw branch: ordinary PBR/GLB/V6 stay required.
+ const branch=html.match(/if\(exportTimeline\)\{for\(const row of rows\)[^\n]*return exportTimeline\.draw\(rows[^\n]*\}/)?.[0];
+ assert.ok(branch);
+ const rows=[{id:1,kind:"model"},{id:2,kind:"caption3d"},{id:3,kind:"image",pbr:{}},{id:4,kind:"image",nativePlaneRefraction:true}];
+ const required=new Set(),calls=[],timeline={draw(...args){calls.push(args);return new Set([1,2,3]);}};
+ const result=new Function("exportTimeline","rows","exportRequired","projectWidth","projectHeight","TokieMobileExport",branch)(timeline,rows,required,1920,1080,{paintSolidEffects(){}});
+ assert.deepEqual([...required],[1,2,3]);
+ assert.deepEqual([...result],[1,2,3]);
+ assert.equal(calls.length,1);assert.equal(calls[0][0],rows);
+ assert.equal(calls[0][3].motion,false);assert.equal(calls[0][3].temporal,"fixed");
+ assert.match(html,/for\(let attempt=0;\(missing\(\)\.length\|\|solidTimeline\?\.hasPending\(\)\)&&attempt<=expected\.size\+64;attempt\+\+\)/);
+ assert.match(html,/if\(solidTimeline\?\.hasPending\(\)\)throw Error\("WebGL描画面の準備が完了しませんでした。"\)/);
+ assert.match(html,/if\(missing\(\)\.length\)throw Error\("GLB・V6・PBR・光源/);
  assert.match(html,/await solidTimeline\.settle\(\)/);
  assert.match(html,/TokieMobileExport\.solidRows\(solidHost\)/);
  assert.match(html,/solidTimeline\?\.clear\(\)/);
