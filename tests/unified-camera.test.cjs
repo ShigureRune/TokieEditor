@@ -215,7 +215,7 @@ test("camera inspector auto-applies without storing draft values in snapshots",(
  assert.ok(html.includes('scoped?cameraRenderSettings(scoped):projectDefaultCamera()'));
  assert.ok(html.includes('const scoped=TokieCamera.itemFor(clips,row.layer,position'));
  const start=html.indexOf("  const t=Math.max(0,position-c.start)+(c.offset||0),billboard=",html.indexOf("function drawParticles("));
- const end=html.indexOf("  if(node.key!==key)",start);
+ const end=html.indexOf("  const sharedScope=",start);
  assert.ok(start>=0&&end>start);
  const C=require("../engine/tokie-camera.js"),R=require("../engine/tokie-light-render.js"),defaults=C.defaultItem();
  const run=new Function("c","p","n","position","clips","EnvironmentParticles","TokieCamera","TokieLightRender","readLayerSettings","cameraRenderSettings","projectDefaultCamera","spatialGroupLook","renderSpatialZ","cameraView",html.slice(start,end)+"return {rig,bloom,key,origin};");

@@ -356,3 +356,28 @@ test("shared GLB float emission preserves self-mask and occludes lower emission 
  assert.equal(data[2],2);
  assert.throws(()=>uniformBloomSources([red,{...model,emission:{...model.emission,width:3}}],4,1));
 });
+
+test("projected luminous billboard grouping is conservative and keeps adjacent order",()=>{
+ const {particleSharedScope,sharedParticleGroups}=require("../engine/tokie-mobile-export.js");
+ const p={type:"minecraftBillboard",motion:"spark"},rig={bloomExposure:800};
+ assert.equal(particleSharedScope(p,rig,3,100,false),3);
+ for(const [type,camera,scope,opacity,blocked] of [[{...p,motion:"smoke"},rig,3,100,false],[{type:"sparkle"},rig,3,100,false],[p,{bloomExposure:100},3,100,false],[p,rig,null,100,false],[p,rig,3,99,false],[p,rig,3,100,true],[p,{...rig,dofBlur:1},3,100,false],[p,{...rig,motionShutter:1},3,100,false]])
+  assert.equal(particleSharedScope(type,camera,scope,opacity,blocked),null);
+ const a={id:1,order:1,scope:3,source:{width:160,height:90},plan:{radius:40,gain:4,threshold:.1,exposure:8}},b={...a,id:2,order:2};
+ const ids=entries=>sharedParticleGroups(entries).map(g=>g.map(e=>e.id));
+ assert.deepEqual(ids([b,a]),[[1,2]]);
+ assert.deepEqual(ids([a,{...b,order:3}]),[]);
+ assert.deepEqual(ids([a,{...b,scope:4}]),[]);
+ assert.deepEqual(ids([a,{...b,plan:{...b.plan,gain:2}}]),[]);
+ assert.deepEqual(ids([a,{...b,source:{width:80,height:45}}]),[]);
+ assert.deepEqual(ids(Array.from({length:6},(_,i)=>({...a,id:i+1,order:i+1}))),[[1,2,3,4],[5,6]]);
+});
+test("shared LDR billboard masks retain per-source exposure and attenuate lower emission once",()=>{
+ const {uniformBloomSources,accumulateBloomSources}=require("../engine/tokie-mobile-export.js");
+ const red={alpha:new Float32Array([1,1,0]),plan:{threshold:0,exposure:8},ldr:new Uint8ClampedArray([255,0,0,255,255,0,0,255,0,0,0,0])};
+ const blue={alpha:new Float32Array([0,.5,1]),plan:{threshold:0,exposure:4},ldr:new Uint8ClampedArray([0,0,0,0,0,0,255,128,0,0,255,255])};
+ const masks=uniformBloomSources([red,blue],3,1);
+ assert.deepEqual(accumulateBloomSources(masks,3,1).map(c=>Array.from(c)),[[8,4,0],[0,0,0],[0,2,4]]);
+ assert.deepEqual(Array.from(blue.ldr),[0,0,0,0,0,0,255,128,0,0,255,255]);
+ assert.throws(()=>uniformBloomSources([red,{...blue,ldr:new Uint8ClampedArray(4)}],3,1));
+});

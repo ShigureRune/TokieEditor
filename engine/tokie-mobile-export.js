@@ -418,13 +418,15 @@ function uniformBloomSources(entries,w,h){
  if(!Array.isArray(entries)||entries.length<2||entries.length>4)throw Error("Invalid shared bloom group");
  const count=w*h,remaining=new Float32Array(count).fill(1),sources=[];
  for(let j=entries.length-1;j>=0;j--){
-  const {alpha,plan,emission}=entries[j];
+  const {alpha,plan,emission,ldr}=entries[j];
   if(alpha.length!==count)throw Error("Invalid shared emission coverage");
   if(emission){
    if(emission.width!==w||emission.height!==h||!(emission.data instanceof Float32Array)||emission.data.length!==count*4||
       !Number.isFinite(plan.threshold)||plan.threshold<0||plan.threshold>1||!(plan.exposure>1))throw Error("Invalid shared GLB emission mask");
+  }else if(ldr){
+   if(!(ldr instanceof Uint8ClampedArray)||ldr.length!==count*4||!Number.isFinite(plan.threshold)||plan.threshold<0||plan.threshold>1||!(plan.exposure>1))throw Error("Invalid shared particle mask");
   }else if(!Number.isFinite(plan.radiance)||plan.radiance<=0||!/^#[0-9a-f]{6}$/i.test(plan.color))throw Error("Invalid uniform emission mask");
-  const rgb=emission?null:[1,3,5].map(i=>bloomLinear[parseInt(plan.color.slice(i,i+2),16)]*plan.radiance);
+  const rgb=emission||ldr?null:[1,3,5].map(i=>bloomLinear[parseInt(plan.color.slice(i,i+2),16)]*plan.radiance);
   const data=new Float32Array(count*4);
   for(let i=0;i<count;i++){
    const a=Number.isFinite(alpha[i])?Math.max(0,Math.min(1,alpha[i])):0,k=i*4;
@@ -434,13 +436,16 @@ function uniformBloomSources(entries,w,h){
     for(let c=0;c<3;c++)data[k+c]=emission.data[k+c];
     const ma=emission.data[k+3];
     data[k+3]=(Number.isFinite(ma)?Math.max(0,Math.min(1,ma)):0)*remaining[i];
+   }else if(ldr){
+    for(let c=0;c<3;c++)data[k+c]=bloomLinear[ldr[k+c]];
+    data[k+3]=a*remaining[i];
    }else{
     data[k]=rgb[0];data[k+1]=rgb[1];data[k+2]=rgb[2];data[k+3]=a*remaining[i];
    }
    // Even black, non-emissive geometry occludes lower-layer emission.
    remaining[i]*=1-a;
   }
-  sources.push({data,linearInput:true,...(emission?{threshold:plan.threshold,exposure:plan.exposure}:{})});
+  sources.push({data,linearInput:true,...(emission||ldr?{threshold:plan.threshold,exposure:plan.exposure}:{})});
  }
  return sources.reverse();
 }
@@ -457,7 +462,7 @@ function paintSharedUniformBloom(target,entries,w,h){
   const mask=scratch(solidBloomMask,mw,mh);mask.drawImage(e.source,0,0,mw,mh);
   const pixels=mask.getImageData(0,0,mw,mh).data,alpha=new Float32Array(mw*mh);
   for(let i=0;i<alpha.length;i++)alpha[i]=pixels[i*4+3]/255;
-  return {alpha,plan:e.plan,emission:e.emission};
+  return {alpha,plan:e.plan,emission:e.emission,...(e.particle?{ldr:pixels}:{})};
  });
  const pixels=bloomEmissionPixels(uniformBloomSources(masks,mw,mh),mw,mh,Math.max(1,plan.radius*Math.min(mw/w,mh/h)),plan.gain);
  const mask=scratch(solidBloomMask,mw,mh),img=mask.createImageData(mw,mh);
@@ -469,6 +474,42 @@ function paintSharedUniformBloom(target,entries,w,h){
   for(const e of entries)ctx.drawImage(e.source,0,0);
  }finally{ctx.restore();}
  return true;
+}
+// Only already projected billboard canvases with an explicit camera are
+// eligible. Local 2D particle textures still use the original path.
+function particleSharedScope(p,rig,scope,opacity,blocked){
+ return !blocked&&scope!=null&&opacity===100&&p?.type==="minecraftBillboard"&&
+  ["flame","spark","portal"].includes(p.motion)&&rig?.bloomExposure>100&&
+  !rig.motionShutter&&!rig.dofBlur?scope:null;
+}
+function sharedParticleGroups(entries){
+ const groups=[];let run=[],key=null;
+ const flush=()=>{if(run.length>1)groups.push(run);run=[];key=null;};
+ for(const e of [...entries].sort((a,b)=>a.order-b.order)){
+  const p=e.plan,s=e.source;
+  if(e.scope==null||!Number.isInteger(e.order)||e.order<1||!(p?.exposure>1)||!(p.gain>0)||!s||s.width<2||s.height<2){flush();continue;}
+  const next=JSON.stringify([e.scope,p.radius,p.gain,s.width,s.height]);
+  if(run.length&&(key!==next||e.order!==run.at(-1).order+1||run.length===4))flush();
+  key=next;run.push(e);
+ }
+ flush();return groups;
+}
+// Inputs are unbloomed, full-frame particle canvases owned by this frame.
+// Compose into a distinct scratch canvas before committing the first plane.
+function paintSharedParticleGroups(entries,w,h){
+ const hidden=new Set(),merged=new Set();
+ for(const group of sharedParticleGroups(entries)){
+  const first=group[0],target=first.source.ownerDocument.createElement("canvas");
+  try{
+   if(!paintSharedUniformBloom(target,group.map(e=>({...e,particle:true})),w,h))continue;
+   const ctx=scratch(first.source,target.width,target.height);
+   ctx.drawImage(target,0,0);
+   first.source.dataset.sharedParticleBloom=group.map(e=>e.id).join(",");
+   for(const e of group){merged.add(e.id);if(e!==first)hidden.add(e.id);}
+  }finally{target.width=target.height=1;}
+ }
+ for(const e of entries)if(!merged.has(e.id))paintParticleBloom(e.source.getContext("2d"),w,h,e.plan);
+ return hidden;
 }
 function paintLinearEmissionBloom(ctx,w,h,plan,source){
  const sw=ctx.canvas.width,sh=ctx.canvas.height,doc=ctx.canvas.ownerDocument||document,mw=source.width,mh=source.height;
@@ -617,6 +658,6 @@ function sync(entries,at,levels,onError){
   if(!e.playing){e.playing=true;try{e.pending=Promise.resolve(e.el.play()).catch(error=>onError(Error("素材再生失敗: "+(error.message||error))));}catch(error){onError(error);}}
  }
 }
-return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,alphaBounds,bloomBlur,accumulateBloomSources,bloomEmissionPixels,uniformBloomSources,paintSharedUniformBloom,glbBloomPixels,paintParticleBloom,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
+return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,alphaBounds,bloomBlur,accumulateBloomSources,bloomEmissionPixels,uniformBloomSources,paintSharedUniformBloom,particleSharedScope,sharedParticleGroups,paintSharedParticleGroups,glbBloomPixels,paintParticleBloom,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMobileExport;

@@ -899,6 +899,52 @@ class LightBrowserTests(unittest.TestCase):
                 halos[kind]=halo
         return halos
 
+    def test_shared_luminous_billboards_actual_fixed_scene(self):
+        if not find_spec("playwright"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Playwright is required for shared particle bloom")
+            self.skipTest("optional Chromium shared particle bloom")
+        import io
+        from PIL import Image
+        from playwright.sync_api import sync_playwright
+        def clip(i,kind,layer,start,length,**extra):
+            return dict(id=i,kind=kind,text=kind,name=kind,asset=None,start=start,length=length,layer=layer,
+                offset=0,fadeIn=0,fadeOut=0,props={"visible":True,"x":0,"y":0},animation={},effects={},**extra)
+        p={"type":"minecraftBillboard","motion":"spark","count":1,"size":24,"opacity":100,
+            "spread":0,"depth":0,"speed":0,"gravity":0,"wind":0,"lifetime":1,"loop":1,"seed":1,"sprite":"1x1:ffffffff"}
+        a=clip(1,"particle",0,0,3,particle={**p,"color":"#ff0000"})
+        b=clip(2,"particle",1,0,3,particle={**p,"color":"#0000ff"})
+        a["props"]["x"]=-12
+        b["props"]["x"]=12
+        camera=clip(3,"camera",2,1,1,cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,
+            "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":400,
+            "bloomRadius":40,"bloomThreshold":0,"bloomExposure":800})
+        doc={"schema":"tokie-project/1","name":"Shared billboard bloom","width":160,"height":90,"fps":1,
+            "initialProjection":"orthographic","layerCount":3,"position":0,"assets":[],"items":[a,b,camera]}
+        def route_static(route):
+            if not route.request.url.startswith(browser.ORIGIN+"/"):route.abort();return
+            path=browser.local_static(route.request.url[len(browser.ORIGIN):].split("?",1)[0])
+            if path is None:route.abort();return
+            route.fulfill(path=str(path))
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path);executable=shutil.which("chromium") if not bundled.is_file() else None
+            instance=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            try:
+                page=instance.new_page(viewport={"width":160,"height":90},device_scale_factor=1,service_workers="block")
+                page.route("**/*",route_static);page.goto(browser.render_url("v6"),wait_until="load")
+                page.evaluate("doc=>TokieOfflineFrames.init(doc,160,90)",doc)
+                frames=[]
+                for t in (0,1,2,1):
+                    page.evaluate("t=>TokieOfflineFrames.frameAt(t)",t)
+                    groups=page.evaluate("()=>[...document.querySelectorAll('canvas[data-shared-particle-bloom]')].map(c=>c.dataset.sharedParticleBloom)")
+                    self.assertEqual(groups,["1,2"] if t==1 else [])
+                    frames.append(Image.open(io.BytesIO(page.locator("#tlPreview").screenshot(type="png",animations="allow"))).convert("RGB").tobytes())
+                self.assertEqual(frames[1],frames[3])
+                self.assertEqual(frames[0],frames[2])
+                self.assertGreater(sum(1 for i in range(0,len(frames[1]),3)
+                    if max(frames[0][i:i+3])<=2 and frames[1][i]>8 and frames[1][i+2]>8),10)
+            finally:instance.close()
+
     def test_hdr_particle_exposure_fixed_frames(self):
         low=self.test_luminous_particle_camera_bloom_fixed_frames(100)
         high=self.test_luminous_particle_camera_bloom_fixed_frames(800)
