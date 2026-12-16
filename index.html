@@ -7044,7 +7044,7 @@ function setupRenderExport(){
    if(!minecraftGlintAllowed(c.workspaceEffects?.minecraftGlint))throw Error("Minecraft光沢のプラグイン機能を有効にしてください。");
    const why=TokieMobileExport.unsupportedReason(c,p,solid,supportedSpatial(c),workspace3D(c));
    if(why)throw Error("スマホCanvas未対応の素材・効果: "+(c.name||c.text||c.kind)+"（"+why+"）。ローカルChromiumのフレーム確定描画をご利用ください。");
-   if(mobileCaption3D(c)&&(p.wrap||p.underline||p.strike||(p.letterSpacing||0)!==0||TokieModelPreview.caption3DVersion()!=="v6"||!String(c.text).trim()||String(c.text).length>600||/[\r\n\t]/.test(c.text)||c.material.transmission))throw Error("スマホV6立体字幕未対応: "+(c.name||c.text)+"（単行600文字以内・折り返し/下線/取消線/文字間隔変更/透過材質なし・V6）");
+   if(mobileCaption3D(c)&&(p.wrap||p.underline||p.strike||(p.letterSpacing||0)!==0||TokieModelPreview.caption3DVersion()!=="v6"||!String(c.text).trim()||String(c.text).length>600||/[\r\n\t]/.test(c.text)))throw Error("スマホV6立体字幕未対応: "+(c.name||c.text)+"（単行600文字以内・折り返し/下線/取消線/文字間隔変更なし・V6）");
    if(c.asset!=null&&!assets.get(c.asset)?.url)throw Error("素材を再リンクしてください: "+(c.name||c.text));
    const a=assets.get(c.asset);
    if(c.kind==="model"&&!a?.file)throw Error("GLB元ファイルを再リンクしてください: "+c.name);
