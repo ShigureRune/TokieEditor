@@ -63,18 +63,28 @@ test("V6 postprocessing preserves cached raw WebGL surface and uses shared callb
   const copies=[];return {width:w,height:h,style:{zIndex:"2",opacity:"1",filter:""},dataset:{},hidden:false,copies,
    getContext:()=>({drawImage(source){copies.push(source);}})};
  }
- for(const isGlb of [false,true]){
-  const raw=canvasSurface(),canvas=canvasSurface(),renderer={canvas:raw},n={loaded:{model:{},T:{}}};
+ for(const mode of ["v6","ldr","hdr","fallback"]){
+  const isGlb=mode!=="v6",raw=canvasSurface(),canvas=canvasSurface(),renderer={canvas:raw},n={loaded:{model:{},T:{}}};
+  const linear={width:64,height:36,data:new Float32Array(64*36*4)},hdrCalls=[];
+  if(mode==="hdr"||mode==="fallback")renderer.captureEmission=(world,camera,w,h)=>{hdrCalls.push([world,camera,w,h]);return mode==="hdr"?linear:null;};
   const original=isGlb?{modelBloom:{radius:24,gain:2,threshold:.1}}:{bloom:{radius:24,gain:2,color:"#55aaff"}};
   const first={postEffects:original},calls=[],maskRenders=[];
-  const scene={render(surface,rows,casters,scale){maskRenders.push([rows,casters,scale]);surface.canvas.width=64;surface.canvas.height=36;return true;}};
+  const scene={render(surface,rows,casters,scale){
+   maskRenders.push([rows,casters,scale]);
+   if(surface.render)return surface.render("world","camera",64,36);
+   surface.canvas.width=64;surface.canvas.height=36;return true;
+  }};
   const key=run(first,[first],n,canvas,renderer,true,false,{width:160,height:90},1,scene,
    (model,T,draw)=>draw(),{createElement:()=>canvasSurface()}, {append(){}}, "plane",160,90,(...args)=>calls.push(args));
   assert.equal(calls.length,1);assert.equal(calls[0][0],n.postCanvas);assert.equal(n.postCanvas.hidden,false);
   assert.equal(calls[0][2],160);assert.equal(calls[0][3],90);
   if(isGlb){
-   assert.equal(maskRenders.length,1);assert.equal(calls[0][1],canvas);assert.deepEqual(canvas.copies,[raw]);assert.equal(canvas.hidden,true);
-   assert.equal(calls[0][4].modelBloom,original.modelBloom);assert.deepEqual(calls[0][4].emissionSource.copies,[raw]);assert.equal(raw.hidden,true);assert.equal(key,null);
+   assert.equal(maskRenders.length,mode==="fallback"?2:1);assert.equal(calls[0][1],canvas);assert.deepEqual(canvas.copies,[raw]);assert.equal(canvas.hidden,true);
+   assert.equal(calls[0][4].modelBloom,original.modelBloom);
+   if(mode==="hdr"){assert.equal(calls[0][4].linearEmission,linear);assert.equal(calls[0][4].emissionSource,undefined);}
+   else assert.deepEqual(calls[0][4].emissionSource.copies,[raw]);
+   assert.equal(hdrCalls.length,mode==="ldr"?0:1);
+   assert.equal(raw.hidden,true);assert.equal(key,null);
   }else{
    assert.equal(maskRenders.length,0);assert.equal(calls[0][1],raw);assert.equal(calls[0][4],original);assert.equal(raw.hidden,true);assert.equal(key,"cached");
   }

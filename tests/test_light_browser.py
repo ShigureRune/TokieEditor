@@ -711,7 +711,7 @@ class LightBrowserTests(unittest.TestCase):
                     self.assertLess(sum(raw[frame*size+(y*160+x)*3+2] for y in range(4,16) for x in range(4,16)),200)
 
 
-    def test_glb_emissive_material_camera_bloom_fixed_frames(self):
+    def test_glb_emissive_material_camera_bloom_fixed_frames(self,emissive_strength=1):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
                 self.fail("Chromium smoke test dependencies are required")
@@ -736,6 +736,9 @@ class LightBrowserTests(unittest.TestCase):
                 "accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-2,-.5,0],"max":[-1,.5,0]},
                              {"bufferView":1,"componentType":5126,"count":4,"type":"VEC3","min":[1,-.5,0],"max":[2,.5,0]},
                              {"bufferView":2,"componentType":5123,"count":6,"type":"SCALAR"}]}
+            if emissive_strength>1:
+                gltf["extensionsUsed"]=["KHR_materials_emissive_strength"]
+                gltf["materials"][0]["extensions"]={"KHR_materials_emissive_strength":{"emissiveStrength":emissive_strength}}
             raw_json=json.dumps(gltf,separators=(",",":")).encode()
             raw_json+=b" "*((-len(raw_json))%4)
             glb=struct.pack("<4sII",b"glTF",2,12+8+len(raw_json)+8+len(binary))+struct.pack("<I4s",len(raw_json),b"JSON")+raw_json+struct.pack("<I4s",len(binary),b"BIN\0")+binary
@@ -766,6 +769,55 @@ class LightBrowserTests(unittest.TestCase):
             self.assertGreater(halo(1,range(12,80)),500)
             self.assertLess(halo(1,range(94,150)),100)
             self.assertLess(sum(abs(a-b) for a,b in zip(raw[:size],raw[2*size:])),500)
+            return halo(1,range(12,80))
+
+    def test_glb_hdr_emission_intensity_survives_fixed_export(self):
+        low=self.test_glb_emissive_material_camera_bloom_fixed_frames(1)
+        high=self.test_glb_emissive_material_camera_bloom_fixed_frames(8)
+        self.assertGreater(high,low+500)
+
+    def test_glb_hdr_float_capture_preserves_radiance_and_orientation(self):
+        if not find_spec("playwright"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Playwright is required for HDR emission regression")
+            self.skipTest("optional Chromium HDR regression")
+        from playwright.sync_api import sync_playwright
+        prefix="http://tokie.test/TokieEditor/"
+        def route_static(route):
+            if not route.request.url.startswith(prefix):route.abort();return
+            path=browser.local_static(route.request.url[len(prefix):].split("?",1)[0])
+            if path is None:route.abort();return
+            route.fulfill(path=str(path))
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path);executable=shutil.which("chromium") if not bundled.is_file() else None
+            instance=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            try:
+                page=instance.new_page(viewport={"width":640,"height":480},service_workers="block")
+                page.route("**/*",route_static);page.goto(prefix,wait_until="load")
+                result=page.evaluate("""async()=>{
+                    const T=await import('three'),core=TokieRendererCore.create(T,()=>{});
+                    const scene=new T.Scene(),camera=new T.OrthographicCamera(-4,4,4,-4,.1,100);
+                    camera.position.z=10;camera.updateMatrixWorld();
+                    const material=new T.MeshBasicMaterial({color:new T.Color().setRGB(2,0,8),toneMapped:false});
+                    const mesh=new T.Mesh(new T.PlaneGeometry(2,2),material);mesh.position.y=2;scene.add(mesh);
+                    try{
+                        core.render(scene,camera,80,80);
+                        const hdr=core.captureEmission(scene,camera,32,32);
+                        if(!hdr)return {available:false};
+                        const at=(x,y)=>Array.from(hdr.data.slice((y*32+x)*4,(y*32+x)*4+4));
+                        const dimensions=[core.canvas.width,core.canvas.height];
+                        const rendered=core.render(scene,camera,80,80);
+                        return {available:true,top:at(16,8),bottom:at(16,24),dimensions,rendered};
+                    }finally{material.dispose();mesh.geometry.dispose();core.dispose();}
+                }""")
+                self.assertTrue(result["available"],result)
+                self.assertAlmostEqual(result["top"][0],2,places=2)
+                self.assertAlmostEqual(result["top"][2],8,places=2)
+                self.assertAlmostEqual(result["top"][3],1,places=2)
+                self.assertEqual(result["bottom"],[0,0,0,0])
+                self.assertEqual(result["dimensions"],[80,80])
+                self.assertTrue(result["rendered"])
+            finally:instance.close()
 
 
     def test_luminous_particle_camera_bloom_fixed_frames(self):

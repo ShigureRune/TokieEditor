@@ -189,3 +189,7 @@ GLB内蔵のemissive/emissiveIntensity/emissiveMapのみを同一WebGLコンテ�
 ## Camera-controlled particle bloom Phase 2F
 
 発光意図のある単独粒子（爆発・炎・電撃・キラキラ・星・オーラ・魔法陣・光柱、glow>0の蛍・光/デジタル/再集合粒子、Minecraftビルボードのflame/spark/portal）を既存粒子Canvasから最大256pxのRGBマスクへ縮小し、Phase 2E共通の線形RGB・閾値・二層ぼかし・screen合成を適用。粒子数/シード/時刻/風/投影/レイヤー・フェードの既存評価を維持。プレビューのキャッシュキーに評価済みブルームを含め、ブラウザ内固定のsampleParticlesにも同じ関数を接続。既存カメラJSON/キーのみ、追加設定なし。旧グローは維持（追加ブルーム）。非発光粒子、霧、燃焼/破砕混在、連鎖・素材付着、一般ビルボードは対象外。色付き粒子面のLDR近似でありHDR/真の深度遮蔽ではない。ローカル粒子面は変形前に合成されるため拡大/遠近で半径も変化。FFmpeg単独非対応。Node/JSON/PC固定画素テストを追加、正式CI/実機/ブラウザ内実コンテナ未確認。
+
+## Camera bloom Phase 3A — GLB linear HDR emission
+
+Phase 3AはGLB発光専用マスクを線形RGBA32F WebGLターゲット（最大256px、深度あり）で描画し、Float32Arrayで読み出して上下反転。既存RGB二層ぼかしへ1.0超の値を保持したまま渡し、最後の画面用合成で圧縮。EXT_color_buffer_float/フレームバッファ/読み出し非対応時は従来LDRを維持（HDR成功扱いしない）。ターゲット破棄と描画状態復元をfinallyで実行。既存カメラJSON/キー、GLB材質・適格条件、プレビュー/固定共通経路、版0.65.0を維持。追加設定なし。線形発光専用HDRであり、beauty面・シーン全体のHDR合成、深度横断、他の発光種類のHDR化、HDR動画ファイルは未対応。Nodeの超白/色比・HDR/LDRコールバック回帰、実Chromiumのfloat値・上下・復元、実GLB固定動画の1倍/8倍発光差を追加。正式CI・実機/ブラウザ内実コンテナ未確認。

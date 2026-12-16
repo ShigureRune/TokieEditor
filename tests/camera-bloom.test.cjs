@@ -174,3 +174,18 @@ test("particle bloom reuses RGB mask on the same canvas at bounded resolution wi
  assert.ok(calls[1][1].some((v,i)=>i%4===3&&v>0));assert.equal(calls[2][1],"screen");assert.equal(ctx.globalCompositeOperation,"source-over");
  assert.deepEqual([canvas.width,canvas.height],[960,540]);
 });
+
+test("HDR emission blur keeps super-white intensity and linear color ratios until display mapping",()=>{
+ const {glbBloomPixels}=require("../engine/tokie-mobile-export.js"),w=21,h=9;
+ const mask=(level,alpha=1)=>{const a=new Float32Array(w*h*4);a.set([level*.25,0,level,alpha],(4*w+10)*4);return a;};
+ const at=(data,x,y)=>[...data.slice((y*w+x)*4,(y*w+x)*4+4)];
+ const low=glbBloomPixels(mask(1),w,h,8,1,.1,true),high=glbBloomPixels(mask(8),w,h,8,1,.1,true);
+ assert.ok(at(high,13,4)[3]>at(low,13,4)[3]);
+ assert.ok(at(high,10,4)[3]>at(low,10,4)[3]);
+ assert.ok(at(high,13,4)[0]>0);assert.equal(at(high,13,4)[1],0);assert.equal(at(high,13,4)[2],255);
+ assert.equal(at(high,13,4)[0],at(low,13,4)[0]);
+ assert.ok(glbBloomPixels(mask(8,0),w,h,8,1,0,true).every(v=>v===0));
+ assert.ok(glbBloomPixels(mask(.05),w,h,8,1,.1,true).every(v=>v===0));
+ assert.ok(glbBloomPixels(mask(8),w,h,8,1,1,true).every(v=>v===0));
+ assert.ok(glbBloomPixels(mask(1e30),w,h,8,1,0,true).every(Number.isFinite));
+});

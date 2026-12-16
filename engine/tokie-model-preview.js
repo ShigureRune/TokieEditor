@@ -1616,12 +1616,25 @@ function timelineRenderer({host,onChange,onError}){
       directKey=null;renderer.canvas.hidden=true;
       const maskScale=Math.min(renderScale,256/Math.max(v.width,v.height));
       const maskRow={...first,lights:[],giModel:false,shadowId:undefined,shadowIds:[],hasTimelineLights:true,distanceFog:null};
-      const ok=withGlbEmissionMaterials(n.loaded.model,n.loaded.T,()=>scene.render(renderer,[maskRow],[],maskScale));
+      // Try an actual linear float target first. Unsupported devices retain
+      // the previous LDR mask, never silently omit the requested glow.
+      let linearEmission=null;
+      const ok=withGlbEmissionMaterials(n.loaded.model,n.loaded.T,()=>{
+       if(renderer.captureEmission){
+        const hdrSurface={...renderer,render:(world,camera,w,h)=>!!(linearEmission=renderer.captureEmission(world,camera,w,h))};
+        if(scene.render(hdrSurface,[maskRow],[],maskScale)&&linearEmission)return true;
+        linearEmission=null;
+       }
+       return scene.render(renderer,[maskRow],[],maskScale);
+      });
       if(!ok)throw Error("GLB発光面を確定できません。");
-      emissionScratch??=document.createElement("canvas");
-      emissionScratch.width=renderer.canvas.width;emissionScratch.height=renderer.canvas.height;
-      emissionScratch.getContext("2d").drawImage(renderer.canvas,0,0);
-      post={...post,emissionSource:emissionScratch};
+      if(linearEmission)post={...post,linearEmission};
+      else{
+       emissionScratch??=document.createElement("canvas");
+       emissionScratch.width=renderer.canvas.width;emissionScratch.height=renderer.canvas.height;
+       emissionScratch.getContext("2d").drawImage(renderer.canvas,0,0);
+       post={...post,emissionSource:emissionScratch};
+      }
      }
      if(!n.postCanvas){n.postCanvas=document.createElement("canvas");n.postCanvas.className="tokieModelPostPlane";host.append(n.postCanvas);}
      const out=n.postCanvas;out.style.cssText=planeStyle;out.style.zIndex=raw.style.zIndex;out.style.opacity=raw.style.opacity;out.style.filter=raw.style.filter;out.dataset.dofBlur=raw.dataset.dofBlur||"";out.dataset.motionTrail=raw.dataset.motionTrail||"";
