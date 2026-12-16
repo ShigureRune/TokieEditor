@@ -213,7 +213,8 @@ function alphaSplitPlane(a,b){
  return distances.every(Number.isFinite)&&Math.min(...distances)<-1e-6&&Math.max(...distances)>1e-6?second:null;
 }
 // Keep the existing fast paths. Pair only two adjacent, ordinary alpha
-// planes with identical color scope and identical opaque prepass inputs.
+// planes with identical fog and opaque prepass inputs. Color lighting
+// remains scoped to each plane, even when the lighting differs.
 // A third contiguous alpha row remains in the legacy composition.
 function planAlphaPairs(passes,occluders){
  const result=[],pairs=new Map(),depth=new Map(occluders);
@@ -223,7 +224,7 @@ function planAlphaPairs(passes,occluders){
   const before=passes[i-1]?.at(-1),after=passes[i+2]?.[0];
   const x=occluders.get(a)||[],y=occluders.get(b)||[];
   if(a.length===1&&b?.length===1&&safeSoftPass(a)&&safeSoftPass(b)&&!first.pbr&&!second.pbr&&
-    adjacentDepthPass(first,second)&&sharedPassKey(first)===sharedPassKey(second)&&
+    adjacentDepthPass(first,second)&&JSON.stringify(first.distanceFog??null)===JSON.stringify(second.distanceFog??null)&&
     !(alpha(before)&&adjacentDepthPass(before,first))&&!(alpha(after)&&adjacentDepthPass(second,after))&&
     x.length===y.length&&x.every((r,j)=>r===y[j])){
    const plane=alphaSplitPlane(first,second);
