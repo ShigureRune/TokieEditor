@@ -17,7 +17,7 @@ test("viewport culls off-screen and below-horizon stars",()=>{
 test("catalogue replaces HDR and preserves explicit procedural mode",()=>{
  assert.equal(L.createSky("stars").props.starMapMode,"catalog");assert.equal(L.createSky("time",{starMapMode:"hdr",starMapExposure:8}).props.starMapMode,"catalog");assert.equal(L.createSky("stars",{starMapMode:"procedural"}).props.starMapMode,"procedural");
  const h=fs.readFileSync("index.html","utf8"),r=fs.readFileSync("engine/tokie-light-render.js","utf8");
- for(const marker of ["requireStarCatalog(start,end)","TokieStarMap.load(file)","skyStarJd:frame.jd"])assert.ok(h.includes(marker));
+ for(const marker of ["requireStarCatalog(objectLightRows)","TokieStarMap.load(file)","skyStarJd:frame.jd"])assert.ok(h.includes(marker));
  assert.ok(!h.includes("NASA公式4K EXR"));assert.ok(r.includes("TokieStarMap.paint(canvas,ctx,row,rig"));
 });
 test("catalogue fetch and status",async()=>{
