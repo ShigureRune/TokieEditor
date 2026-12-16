@@ -135,7 +135,31 @@ class SharedOpaqueDepthTests(unittest.TestCase):
                                     groupSamples.push({count,groupOK,draws:spec?.draws?.length||0,left:pixel(16,32),right:pixel(48,32),
                                         restored:subset.every(r=>r.node.extraLights.visible&&r.node.loaded.model.visible&&!r.node.loaded.model.material.clippingPlanes)});
                                 }
-                                return {ok,blocked,hole,restored,next,softBlocked,softHole,softFront,samples,pairOK,left,right,pairRestored,normal,scopedOK,scopedLeft,scopedRight,scopeRestored,soloBlue,repeat,groupSamples};
+                                // Use the production PBR plane shader and texture alpha,
+                                // not a stand-in shader or a material-opacity override.
+                                const alphaTex=new T.DataTexture(new Uint8Array([255,255,255,128]),1,1);
+                                alphaTex.needsUpdate=true;
+                                const base=new T.MeshBasicMaterial({map:alphaTex,transparent:true,depthWrite:false,side:T.DoubleSide});
+                                const physical=TokieRendererLighting.planePBR(T,base);
+                                const settings={color:"#ff0000",roughness:70,metallic:0,reflectivity:0,emissionColor:"#000000",emission:0,receiveLight:false};
+                                TokieRendererLighting.updatePlanePBR(physical,settings,[],false);
+                                const legacy=new T.MeshBasicMaterial({map:alphaTex,color:0x0000ff,transparent:true,depthWrite:false,side:T.DoubleSide,toneMapped:false});
+                                try{
+                                    const red=makeRow(1,0xff0000,physical,.6),blue=makeRow(2,0x0000ff,legacy,0);
+                                    for(const row of [red,blue]){
+                                        row.node.extraLights.clear();row.hasTimelineLights=false;
+                                        const mesh=row.node.loaded.model;mesh.updateWorldMatrix(true,false);
+                                        row.alphaPlane={corners:[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>mesh.localToWorld(new T.Vector3(x,y,0)).toArray()),toward:[0,0,1]};
+                                        row.depthRange=[1,5];
+                                    }
+                                    red.pbr=true;red.receiveLight=false;red.pbrAlphaSafe=TokieModelPreview.pbrAlphaPlaneSafe(red.node.loaded.model,T);
+                                    const raw=TokieModelPreview.sharedModelPasses([red,blue]),plan=TokieModelPreview.planAlphaPairs(raw,new Map()),pass=plan.passes[0],spec=plan.pairs.get(pass);
+                                    const pbrOK=!!spec&&renderer.render(surface,pass,[],1,0,1,null,[],spec);
+                                    capture();const pbrLeft=pixel(16,32),pbrRight=pixel(48,32);
+                                    renderer.render(surface,[red],[],1);capture();const pbrSolo=pixel(16,32);
+                                    renderer.render(surface,pass,[],1,0,1,null,[],spec);capture();const pbrRepeat=pixel(16,32);
+                                    return {ok,blocked,hole,restored,next,softBlocked,softHole,softFront,samples,pairOK,left,right,pairRestored,normal,scopedOK,scopedLeft,scopedRight,scopeRestored,soloBlue,repeat,groupSamples,pbrOK,pbrLeft,pbrRight,pbrSolo,pbrRepeat,pbrSafe:red.pbrAlphaSafe};
+                                }finally{physical.dispose();legacy.dispose();base.dispose();alphaTex.dispose();}
                             }finally{materials.forEach(m=>m.dispose());}
                         }finally{blueMaterial.dispose();}
                     }finally{
@@ -187,5 +211,15 @@ class SharedOpaqueDepthTests(unittest.TestCase):
                     expected_alpha = 255 * (1 - .5 ** sample["count"])
                     self.assertLessEqual(abs(left[3] - expected_alpha), 3, result)
                     self.assertLessEqual(abs(right[3] - expected_alpha), 3, result)
+                self.assertTrue(result["pbrSafe"], result)
+                self.assertTrue(result["pbrOK"], result)
+                self.assertGreater(result["pbrLeft"][0], result["pbrLeft"][2], result)
+                self.assertGreater(result["pbrRight"][2], result["pbrRight"][0], result)
+                self.assertLessEqual(abs(result["pbrLeft"][3] - 192), 3, result)
+                self.assertLessEqual(abs(result["pbrRight"][3] - 192), 3, result)
+                self.assertGreaterEqual(result["pbrSolo"][0], 250, result)
+                self.assertEqual(result["pbrSolo"][1:3], [0, 0], result)
+                self.assertLessEqual(abs(result["pbrSolo"][3] - 128), 2, result)
+                self.assertEqual(result["pbrRepeat"], result["pbrLeft"], result)
             finally:
                 chromium.close()
