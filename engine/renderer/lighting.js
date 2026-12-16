@@ -590,7 +590,7 @@
     return material;
   }
 
-  function updatePlanePBR(material, settings, exposure = [], disableStudio) {
+  function updatePlanePBR(material, settings, exposure = [], disableStudio, nativeRefraction = false) {
     material.userData.tokieNeutralBase.value = (disableStudio ?? (settings.receiveLight && exposure.slice(0,16).some(row => (row.shape[0] === 1 || row.shape[0] === 4) && row.gain > 0))) ? 0 : 1;
     material.color.set(settings.color);
     material.roughness = Math.max(0.04, settings.roughness / 100);
@@ -598,6 +598,13 @@
     material.specularIntensity = settings.reflectivity / 100;
     material.emissive.set(settings.emissionColor);
     material.emissiveIntensity = settings.emission / 100;
+    // Only enable native transmission on the verified static opaque plane path.
+    const transmission=nativeRefraction&&Number.isFinite(settings.transmission)?Math.max(0,Math.min(1,settings.transmission/100)):0;
+    if((material.transmission>0)!==(transmission>0))material.needsUpdate=true;
+    material.transmission=transmission;
+    material.ior=transmission&&Number.isFinite(settings.ior)?Math.max(1,Math.min(2.333,settings.ior)):1.5;
+    material.thickness=transmission&&Number.isFinite(settings.thickness)?Math.max(0,Math.min(256,settings.thickness)):0;
+    material.userData.tokieNeutralBase.value*=1-transmission;
     // Apply opacity once, retaining the source texture's cutout coverage.
     const coverage=material.userData.tokieBaseCoverage;
     if(coverage){
