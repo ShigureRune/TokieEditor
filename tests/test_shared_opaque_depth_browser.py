@@ -101,7 +101,7 @@ class SharedOpaqueDepthTests(unittest.TestCase):
                             surface.render(scene,camera,64,64);capture();const normal=pixel(16,32);
                             // Real scene integration with separate native lights:
                             // white Lambert planes lit only red or blue.
-                            const materials=[0xff0000,0x0000ff].map(()=>new T.MeshLambertMaterial({color:0xffffff,transparent:true,opacity:.5,depthWrite:false,side:T.DoubleSide}));
+                            const materials=[0xff0000,0x0000ff,0x00ff00,0xffffff].map(()=>new T.MeshLambertMaterial({color:0xffffff,transparent:true,opacity:.5,depthWrite:false,side:T.DoubleSide}));
                             const rig={projection:"orthographic",left:-1,right:1,top:1,bottom:-1,near:.1,far:10,zoom:1,position:[0,0,3],rotation:[0,0,0]};
                             const makeRow=(id,color,material,rotation)=>{
                                 const model=new T.Mesh(geometry,material);model.rotation.y=rotation;
@@ -117,7 +117,25 @@ class SharedOpaqueDepthTests(unittest.TestCase):
                                 const scopeRestored=rows.every(r=>r.node.extraLights.visible&&r.node.loaded.model.visible&&!r.node.loaded.model.material.clippingPlanes);
                                 renderer.render(surface,[rows[1]],[],1);capture();const soloBlue=pixel(16,32);
                                 renderer.render(surface,rows,[],1,0,1,null,[],[0,0,1,0]);capture();const repeat=pixel(16,32);
-                                return {ok,blocked,hole,restored,next,softBlocked,softHole,softFront,samples,pairOK,left,right,pairRestored,normal,scopedOK,scopedLeft,scopedRight,scopeRestored,soloBlue,repeat};
+                                const green=makeRow(3,0x00ff00,materials[2],-.6),white=makeRow(4,0xffffff,materials[3],0);
+                                white.node.loaded.model.position.z=-.8;
+                                const groupRows=[...rows,green,white];
+                                for(const row of groupRows){
+                                    const mesh=row.node.loaded.model;mesh.updateWorldMatrix(true,false);
+                                    row.alphaPlane={corners:[[-1,-1],[1,-1],[1,1],[-1,1]].map(([x,y])=>mesh.localToWorld(new T.Vector3(x,y,0)).toArray()),toward:[0,0,1]};
+                                    row.depthRange=[1,5];
+                                }
+                                const groupSamples=[];
+                                for(const count of [3,4]){
+                                    const subset=groupRows.slice(0,count),passes=TokieModelPreview.sharedModelPasses(subset);
+                                    const plan=TokieModelPreview.planAlphaPairs(passes,new Map());
+                                    const group=plan.passes[0],spec=plan.pairs.get(group);
+                                    const groupOK=!!spec?.draws&&renderer.render(surface,group,[],1,0,1,null,[],spec);
+                                    capture();
+                                    groupSamples.push({count,groupOK,draws:spec?.draws?.length||0,left:pixel(16,32),right:pixel(48,32),
+                                        restored:subset.every(r=>r.node.extraLights.visible&&r.node.loaded.model.visible&&!r.node.loaded.model.material.clippingPlanes)});
+                                }
+                                return {ok,blocked,hole,restored,next,softBlocked,softHole,softFront,samples,pairOK,left,right,pairRestored,normal,scopedOK,scopedLeft,scopedRight,scopeRestored,soloBlue,repeat,groupSamples};
                             }finally{materials.forEach(m=>m.dispose());}
                         }finally{blueMaterial.dispose();}
                     }finally{
@@ -157,5 +175,17 @@ class SharedOpaqueDepthTests(unittest.TestCase):
                 self.assertEqual(result["soloBlue"][:2], [0, 0], result)
                 self.assertGreater(result["soloBlue"][2], 0, result)
                 self.assertEqual(result["repeat"], result["scopedLeft"], result)
+                for sample in result["groupSamples"]:
+                    self.assertTrue(sample["groupOK"], result)
+                    self.assertTrue(sample["restored"], result)
+                    self.assertLessEqual(sample["draws"], 2 ** sample["count"] - 1, result)
+                    left, right = sample["left"], sample["right"]
+                    self.assertGreater(left[0], left[2], result)
+                    self.assertGreater(left[2], left[1], result)
+                    self.assertGreater(right[1], right[2], result)
+                    self.assertGreater(right[2], right[0], result)
+                    expected_alpha = 255 * (1 - .5 ** sample["count"])
+                    self.assertLessEqual(abs(left[3] - expected_alpha), 3, result)
+                    self.assertLessEqual(abs(right[3] - expected_alpha), 3, result)
             finally:
                 chromium.close()
