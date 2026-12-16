@@ -141,7 +141,7 @@ test("Phase 4C: fixed frame retains required IDs and drains bounded loading queu
 
 test("Fixed frame export accepts existing V6 transmission materials but retains geometry and asset guards",()=>{
  const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
- const source=html.slice(html.indexOf("function mobileClips(start,end)"),html.indexOf("function requirePlanetTextures(start,end)"));
+ const source=html.slice(html.indexOf("function mobileClips(start,end)"),html.indexOf("function requirePlanetTextures("));
  const c={id:1,kind:"text",text:"Glass",start:0,length:1,layer:0,props:{visible:true,letterSpacing:0},material:{text3D:true,transmission:94},workspaceEffects:{}};
  const preflight=(clips,version="v6")=>new Function("clips","props","readLayerSettings","hasProjectCamera","mobileSolid","mobileCaption3D","minecraftParticleAllowed","minecraftGlintAllowed","TokieMobileExport","supportedSpatial","workspace3D","TokieModelPreview","assets",source+"\nreturn mobileClips(0,1);")(clips,c=>c.props,()=>({hidden:false}),()=>false,c=>c.kind==="model"||c.material?.text3D===true,c=>c.kind==="text"&&c.material?.text3D===true,()=>true,()=>true,m,()=>true,()=>false,{caption3DVersion:()=>version},new Map());
  for(const transmission of [0,35,94,100])assert.deepEqual(preflight([{...c,material:{...c.material,transmission}}]).map(x=>x.id),[1]);
@@ -154,7 +154,7 @@ test("Fixed frame export accepts existing V6 transmission materials but retains 
 
 test("Fixed frame export permits preview-equivalent PSD approximation only after consent, never missing layers",()=>{
  const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
- const source=html.slice(html.indexOf("function mobileClips(start,end)"),html.indexOf("function requirePlanetTextures(start,end)"));
+ const source=html.slice(html.indexOf("function mobileClips(start,end)"),html.indexOf("function requirePlanetTextures("));
  const clip={id:1,kind:"psd",name:"portrait",asset:2,start:0,length:1,layer:0,props:{visible:true},portrait:{mode:"psd"}};
  const notices=[];
  const preflight=(warnings,accept=true,layers=[{}],items=[clip])=>new Function("clips","props","readLayerSettings","hasProjectCamera","mobileSolid","mobileCaption3D","minecraftParticleAllowed","minecraftGlintAllowed","TokieMobileExport","supportedSpatial","workspace3D","TokieModelPreview","assets","confirm",source+"\nreturn mobileClips(0,1);")(items,c=>c.props,()=>({hidden:false}),()=>false,()=>false,()=>false,()=>true,()=>true,m,()=>true,()=>false,{},new Map([[2,{url:"blob:psd",psd:{warnings,layers}}]]),message=>{notices.push(message);return accept;});
@@ -216,4 +216,20 @@ test("Fixed Sky export checks evaluated visible rows instead of rejecting unrela
  textures=true;api.requirePlanetTextures([system(1,1)]);
  assert.ok(html.includes("requireStarCatalog(objectLightRows);requirePlanetTextures(objectLightRows);"));
  assert.ok(!html.includes("requireStarCatalog(start,end);"));
+});
+
+
+test("Fixed V6 burn scope is applied before visual filters, not twice",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ const build=html.slice(html.indexOf("const chainShatter=chainMeshShatter(c),attached=frameAttachment"),html.indexOf("  rows.push({id:c.id,kind:\"caption3d\""));
+ const mask=[[0,0],[.5,0],[.5,1],[0,1]],c={id:1,kind:"text",layer:1};
+ const sample=new Function("c","position","active","particleRenderSettings","chainMeshShatter","frameAttachment","frameGlint","TokieRenderEffects","lowerBurnScopes","EnvironmentParticles","exportTimeline",build+"\nreturn postEffects;")(c,0,[],()=>{},()=>null,()=>null,()=>null,{lowerMask:()=>mask},()=>[],{}, {});
+ assert.deepEqual(sample,{attached:null,glint:null,mask});
+ const line=html.match(/surface\.mask=mobileCaption3D\(c\)\?null:[^;]+;/)?.[0];
+ assert.ok(line);
+ const apply=new Function("surface","c","mobileCaption3D","TokieRenderEffects","particleFrame","EnvironmentParticles",line+"\nreturn surface.mask;");
+ let calls=0;const api={lowerMask:()=>{calls++;return mask}};
+ assert.equal(apply({},c,()=>true,api,{scopes:[]},{}),null);
+ assert.deepEqual(apply({},{...c,kind:"model"},()=>false,api,{scopes:[]},{}),mask);
+ assert.equal(calls,1);
 });
