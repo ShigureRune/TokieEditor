@@ -1185,6 +1185,7 @@ function lightControls(item){
    ["Skyモード",["ambientMode"]],["時刻制御",["skyTimeStart","skyTimeRate"]],["天空照明",["skyAutoLighting","skyDirectStrength","skyMoonStrength","skyAmbientStrength","skyAutoShadows"]],["暦・観測地点",["skyOrbitMode","skyDate","skyLatitude","skyLongitude","skyUtcOffset","skyAxialTilt","skyPlanetsVisible"]],["実物大3D天体",["systemView","systemPhase","systemDay","systemSunLight","systemOpacity","systemEclipses"]],["大気（外観）",["skyVisible","skyZenith","skyHorizon","skyGround","skyOpacity","skyHaze","skySunGlow","skyTwilight","skyDawnColor","skyDuskColor","skyAntisolarColor"]],["惑星テクスチャ",["skyPlanetTextures","skyVenusRadar"]],["恒星カタログ",["starMapMode","starMapExposure","starSize","starOpacity"]],["星空（外観）",["starVisible","starDensity","starTwinkle","starRotation","starColorMode","horizonFade"]],
   ["照射範囲",["range","autoRange","falloff","angle","softness","width","height"]],
   ["発光点",["emitterVisible","tubeLength","emitterSize","emitterStrength"]],
+  ["点灯演出",["startupDuration","flickerAmount","flickerRate"]],
   ["蛍光管材質",["glassMaterial","glassColor","glassOpacity","glassReflection","glassRoughness","glassHighlight"]],
   ["口金・接続ピン",["capVisible","capLengthRatio","capColor","insulatorColor","pinVisible","pinColor"]],
   ["取り付け器具（ガラス材質ON時）",["fixtureType","fixtureMount","fixtureColor","fixtureMetalness","fixtureRoughness","fixtureWidth","fixtureEndSize","fixtureReflectorAngle","fixtureHangLength","fixtureJunction"]],
@@ -2497,6 +2498,8 @@ function sampleLightRows(active){
   const time=Math.max(0,position-c.start)+(c.offset||0),local=position-c.start,sampled=TokieLights.sample(!offlinePreview&&!webExportCapturing&&lightPreview?.clip===c?lightPreview.value:lightSettings(c),time),item={...sampled,props:TokieCompression.light(sampleSpecialAnimation(c,"light",sampled.props),renderCompressionFactor(c))};
   const fade=Math.min(1,c.fadeIn>0?local/c.fadeIn:1,c.fadeOut>0?(c.length-local)/c.fadeOut:1);
   item.props.intensity*=Math.max(0,fade);
+  // Shared by preview, offline Chromium and browser fixed-frame export.
+  if(item.lightType==="fluorescent")item.props.intensity*=TokieLights.fluorescentOutput(item.props,time);
   if(item.lightType==="ambient"&&item.props.ambientMode==="stars")item.props.starOpacity*=Math.max(0,fade);
   if(item.lightType==="ambient"&&item.props.ambientMode==="atmosphere")item.props.skyOpacity*=Math.max(0,fade);
   if(TokieLights.skyType(item)==="system"){item.props.intensity=0;item.props.systemOpacity*=Math.max(0,fade);return {id:c.id,item,layer:c.layer,time:0,systemSeconds:clock?.totalSeconds??time};}

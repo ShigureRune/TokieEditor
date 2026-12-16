@@ -52,3 +52,12 @@ test("JSON fixture generation uses the actual addLights schema and evaluated set
  assert.ok(L.fixtureParts(item.props).some(p=>p.shape==="cover"));
  assert.throws(()=>plan([{addLights:[{...tube,light:{...tube.light,props:{fixtureMount:"invalid"}}}]}]));
 });
+
+test("JSON adds fluorescent startup and flicker settings with validated keys",()=>{
+ const light={lightType:"fluorescent",props:{startupDuration:1.5,flickerAmount:20,flickerRate:1},keys:[{field:"flickerAmount",time:2,value:0,ease:"linear"}]};
+ const tube={start:0,length:5,layer:3,light};
+ const item=plan([{addLights:[tube]}]).additions[0].light;
+ assert.equal(item.props.startupDuration,1.5);
+ assert.equal(L.sample(item,1).props.flickerAmount,10);
+ assert.throws(()=>plan([{addLights:[{...tube,light:{...light,props:{flickerAmount:31}}}]}]));
+});

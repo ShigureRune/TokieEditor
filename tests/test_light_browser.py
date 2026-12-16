@@ -380,6 +380,31 @@ class LightBrowserTests(unittest.TestCase):
                 center=(45*160+80)*3
                 self.assertGreater(max(frame[center:center+3]),20,t)
 
+    def test_fluorescent_startup_fixed_frames(self):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            light=dict(id=1,kind="light",text="startup",name="startup",asset=None,start=0,length=2,
+                layer=0,offset=0,fadeIn=0,fadeOut=0,props={"visible":True},animation={},effects={},
+                light={"lightType":"fluorescent","props":{
+                    "x":0,"y":0,"z":0,"tubeLength":100,"emitterSize":10,"rotationZ":90,
+                    "range":80,"intensity":1000,"glassMaterial":False,"startupDuration":1
+                }})
+            doc={"schema":"tokie-project/1","name":"Tube startup","width":160,"height":90,"fps":2,
+                "initialProjection":"orthographic","layerCount":1,"position":0,"assets":[],"items":[light]}
+            project=browser.audio_project(doc,root,root,2)
+            path=browser.capture(doc,{},project,root)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            size=160*90*3
+            self.assertEqual(len(raw),4*size)
+            center=(45*160+80)*3
+            self.assertLess(max(raw[center:center+3]),20)
+            self.assertGreater(min(raw[2*size+center:2*size+center+3]),150)
+            self.assertGreater(min(raw[3*size+center:3*size+center+3]),150)
+
     def test_point_light_has_camera_starburst_highlights(self):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":

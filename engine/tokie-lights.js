@@ -21,6 +21,9 @@ const fields=Object.freeze({
  spot:Object.freeze({...pos,z:num("Z",0,-1000000000000,1000000000000),...rot,...range,...emitter,...flare,angle:num("照射角度",45,1,179),softness:num("境界のぼかし",20,0,100),giStrength,volumeStrength}),
  directional:Object.freeze({...rot,giStrength,volumeStrength,directionalMode:choice("光源モード","normal",["normal","sun","moon"]),celestialVisible:Object.freeze({label:"天体を表示",value:true,kind:"boolean"}),celestialSize:num("天体の視直径（度）",3,.1,30,.1),celestialOpacity:num("天体の表示強度 %",100,0,100),celestialHalo:num("天体の光暈 %",50,0,100),moonPhase:num("月の位相 %（0/100＝新月、50＝満月）",50,0,100,1),moonPhaseRotation:num("月の欠け方の回転（度）",0,-360,360,1)}),
  fluorescent:Object.freeze({...pos,...rot,...range,...emitter,z:num("Z",0,-1000000000000,1000000000000),rotationZ:num("Z回転",90,-1000000000000,1000000000000),color:Object.freeze({label:"色",value:"#e0f5ff",kind:"color"}),tubeLength:num("管の長さ",240,2,10000),glassMaterial:Object.freeze({label:"ガラス管材質",value:false,kind:"boolean"}),glassColor:Object.freeze({label:"消灯時のガラス色",value:"#dedfe1",kind:"color"}),glassOpacity:num("ガラス不透明度 %",100,1,100),glassReflection:num("表面反射 %",40,0,100),glassRoughness:num("表面粗さ %",30,0,100),glassHighlight:num("ハイライト強度 %",65,0,100),capVisible:Object.freeze({label:"口金を表示",value:true,kind:"boolean"}),capLengthRatio:num("口金長さ（直径 %）",34,5,100),capColor:Object.freeze({label:"口金色",value:"#c0c0c0",kind:"color"}),insulatorColor:Object.freeze({label:"絶縁部色",value:"#282828",kind:"color"}),pinVisible:Object.freeze({label:"接続ピンを表示",value:true,kind:"boolean"}),pinColor:Object.freeze({label:"ピン色",value:"#c8a55a",kind:"color"}),
+ startupDuration:num("点灯立ち上がり（秒・0＝即時）",0,0,30,.05),
+ flickerAmount:num("ゆるやかな明るさの揺れ %",0,0,30,1),
+ flickerRate:num("明るさの揺れ（Hz）",1,.1,2,.1),
  fixtureType:choice("器具タイプ","none",["none","socket","trough","invertedV","reflector","waterproof","waterproofTunnel"]),
  fixtureMount:choice("取り付け方式","none",["none","ceiling","wall","chain"]),
  fixtureCover:choice("保護カバー","auto",["auto","none","clear"]),
@@ -234,6 +237,19 @@ function sample(item,time){
  }
  return {lightType:type,props:p};
 }
+// Render-only gain at clip source time (seconds). No mutable clock or random state.
+// Defaults are neutral; editor/keyframe values remain the original base intensity.
+function fluorescentOutput(p,time){
+ const t=Number.isFinite(time)?Math.max(0,time):0;
+ const duration=p.startupDuration||0;
+ const u=duration>0?Math.min(1,t/duration):1;
+ const startup=u*u*(3-2*u);
+ const depth=Math.max(0,Math.min(.3,(p.flickerAmount||0)/100));
+ if(depth===0)return startup;
+ const hz=Math.max(.1,Math.min(2,p.flickerRate??1));
+ const wave=(1-Math.cos(2*Math.PI*((t*hz)%1)))/2;
+ return startup*(1-depth*wave);
+}
 // Local-Y tube fixtures. All dimensions derive from the evaluated tube; no stored meshes.
  // Local X/Z are radial, Y follows the tube; angle is a local Y rotation in radians.
 function fixtureParts(p){
@@ -300,6 +316,6 @@ function remapTargets(item,idMap,keepExternal=false){
  next.props.targetIds=normalize(next.lightType,{targetIds:ids.join(",")}).targetIds;
  return next;
 }
-return Object.freeze({fixtureParts,types,skyTypes,skyType,windForLayer,editorTypes,editorLabel,createSky,reset,withClockAtmosphere,withClockSun,withClockNight,skyClock,coarseSkyLocation,localSkyTime,clockAtSun,formatSkyTime,applySkyClock,switchEditorType,schema,defaults,normalize,create,createNew,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
+return Object.freeze({fluorescentOutput,fixtureParts,types,skyTypes,skyType,windForLayer,editorTypes,editorLabel,createSky,reset,withClockAtmosphere,withClockSun,withClockNight,skyClock,coarseSkyLocation,localSkyTime,clockAtSun,formatSkyTime,applySkyClock,switchEditorType,schema,defaults,normalize,create,createNew,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLights;

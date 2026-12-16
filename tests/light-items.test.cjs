@@ -344,3 +344,24 @@ test("fixture types are bounded local geometry and preserve bare legacy tubes",(
  assert.throws(()=>l.createNew("fluorescent",{fixtureType:"bogus"}));
  assert.throws(()=>l.createNew("fluorescent",{fixtureCoverOpacity:100}));
 });
+
+test("fluorescent startup and gentle flicker are deterministic render-only gain",()=>{
+ const old=l.create("fluorescent");
+ assert.equal(l.fluorescentOutput(old.props,0),1);
+ const item=l.createNew("fluorescent",{intensity:400,startupDuration:2,flickerAmount:20,flickerRate:1});
+ assert.equal(l.fluorescentOutput(item.props,0),0);
+ assert.ok(Math.abs(l.fluorescentOutput(item.props,1)-.5)<1e-10);
+ assert.ok(Math.abs(l.fluorescentOutput(item.props,2.5)-.8)<1e-10);
+ assert.equal(l.fluorescentOutput(item.props,3),1);
+ const a=l.fluorescentOutput(item.props,2.375);
+ l.fluorescentOutput(item.props,12);
+ assert.equal(l.fluorescentOutput(item.props,2.375),a);
+ assert.equal(l.sample(item,1).props.intensity,400);
+ const keyed=l.putKey(item,{field:"flickerAmount",time:2,value:0,ease:"linear"});
+ assert.equal(l.sample(keyed,1).props.flickerAmount,10);
+ for(const bad of [{startupDuration:-1},{flickerAmount:31},{flickerRate:0},{flickerRate:3}])assert.throws(()=>l.create("fluorescent",bad));
+ const html=require("node:fs").readFileSync("index.html","utf8");
+ const from=html.indexOf("function sampleLightRows(active)");
+ const to=html.indexOf("function ",from+10);
+ assert.ok(html.slice(from,to).includes("TokieLights.fluorescentOutput(item.props,time)"));
+});
