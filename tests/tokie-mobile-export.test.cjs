@@ -137,3 +137,16 @@ test("Phase 4C: fixed frame retains required IDs and drains bounded loading queu
  assert.ok(html.includes("emitterKey(row,\"volume\")"));
  assert.ok(html.includes('motion:false,temporal:"fixed"'));
 });
+
+
+test("Fixed frame export accepts existing V6 transmission materials but retains geometry and asset guards",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ const source=html.slice(html.indexOf("function mobileClips(start,end)"),html.indexOf("function requirePlanetTextures(start,end)"));
+ const c={id:1,kind:"text",text:"Glass",start:0,length:1,layer:0,props:{visible:true,letterSpacing:0},material:{text3D:true,transmission:94},workspaceEffects:{}};
+ const preflight=(clips,version="v6")=>new Function("clips","props","readLayerSettings","hasProjectCamera","mobileSolid","mobileCaption3D","minecraftParticleAllowed","minecraftGlintAllowed","TokieMobileExport","supportedSpatial","workspace3D","TokieModelPreview","assets",source+"\nreturn mobileClips(0,1);")(clips,c=>c.props,()=>({hidden:false}),()=>false,c=>c.kind==="model"||c.material?.text3D===true,c=>c.kind==="text"&&c.material?.text3D===true,()=>true,()=>true,m,()=>true,()=>false,{caption3DVersion:()=>version},new Map());
+ for(const transmission of [0,35,94,100])assert.deepEqual(preflight([{...c,material:{...c.material,transmission}}]).map(x=>x.id),[1]);
+ assert.throws(()=>preflight([{...c,text:"A\nB"}]),/V6立体字幕未対応/);
+ assert.throws(()=>preflight([{...c,props:{...c.props,wrap:true}}]),/V6立体字幕未対応/);
+ assert.throws(()=>preflight([c],"v5"),/V6立体字幕未対応/);
+ assert.throws(()=>preflight([{...c,kind:"model",asset:99}]),/再リンク/);
+});
