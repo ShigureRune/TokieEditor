@@ -3,6 +3,7 @@
 const TokieFrameExport=(()=>{
 "use strict";
 const framePipeline=typeof module!=="undefined"&&module.exports?require("./renderer/frame.js"):TokieRenderFrame;
+const audioEngine=typeof module!=="undefined"&&module.exports?require("./audio-engine.js"):TokieAudio;
 const MAX_FPS=60,MAX_BYTES=128*1024*1024,MAX_AUDIO_BYTES=128*1024*1024,RATE=48000;
 const MODULE_URL="https://cdn.jsdelivr.net/npm/mediabunny@1.65.2/dist/bundles/mediabunny.min.mjs";
 let modulePromise;
@@ -41,7 +42,9 @@ async function mixAudio(lib,items,start,duration,levelAt,signal,env=globalThis){
    if(!await track.canDecode())throw Error("音声素材をデコードできません: "+item.id);
    const origin=await input.getFirstTimestamp(),sourceStart=origin+item.offset+a-item.start,sourceEnd=sourceStart+b-a;
    const gain=context.createGain(),pan=context.createStereoPanner?.();
-   gain.connect(pan||context.destination);pan?.connect(context.destination);
+   // Match preview order: source -> EQ -> compressor -> pan -> clip gain.
+   if(pan)pan.connect(gain);gain.connect(context.destination);
+   const effectOutput=pan||gain,sourceInput=audioEngine.offlineEffectInput(context,effectOutput,item.effects);
    // Sample automation at fixed 120 Hz, independent of rendering speed.
    const steps=Math.max(1,Math.ceil((b-a)*120));
    for(let j=0;j<=steps;j++){
@@ -51,6 +54,8 @@ async function mixAudio(lib,items,start,duration,levelAt,signal,env=globalThis){
     if(pan)pan.pan.setValueAtTime(Math.max(-1,Math.min(1,v.pan)),at);
     else if(Math.abs(v.pan)>1e-6)throw Error("このブラウザはステレオパンに非対応です。");
    }
+   // Prevent a filter or compressor tail from leaking past the clip boundary.
+   if(sourceInput!==effectOutput)gain.gain.setValueAtTime(0,b-start);
    const sink=new lib.AudioBufferSink(track);
    for await(const {buffer,timestamp} of sink.buffers(sourceStart,sourceEnd)){
     check(signal);
@@ -58,7 +63,7 @@ async function mixAudio(lib,items,start,duration,levelAt,signal,env=globalThis){
     if(hi<=lo)continue;
     bytes+=buffer.length*buffer.numberOfChannels*4;
     if(bytes>MAX_AUDIO_BYTES)throw Error("音声素材のデコード上限128MiBを超えました。区間を短くしてください。");
-    const node=context.createBufferSource();node.buffer=buffer;node.connect(gain);node.start(a-start+lo-sourceStart,lo-timestamp,hi-lo);
+    const node=context.createBufferSource();node.buffer=buffer;node.connect(sourceInput);node.start(a-start+lo-sourceStart,lo-timestamp,hi-lo);
    }
   }finally{input.dispose();}
  }
