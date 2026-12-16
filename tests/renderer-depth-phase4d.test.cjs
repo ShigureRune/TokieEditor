@@ -195,7 +195,7 @@ test("Phase 4E7: intersecting ordinary planes get a camera-facing split with ide
  assert.deepEqual(plan.pairs.get(plan.passes[1]),[0,0,1,0]);
  assert.deepEqual(plan.occluders.get(plan.passes[1]).map(r=>r.id),[1]);
  assert.equal(raw.length,3);
- for(const other of [{...c,sharedLightKey:"b"},{...c,order:4},{...c,pbr:true},{...c,depthReceiverSafe:false},{...c,alphaPlane:null},{...c,camera:{projection:"perspective",position:[0,0,3]}}]){
+ for(const other of [{...c,distanceFog:{density:.01}},{...c,order:4},{...c,pbr:true},{...c,depthReceiverSafe:false},{...c,alphaPlane:null},{...c,camera:{projection:"perspective",position:[0,0,3]}}]){
   const q=[[a],[b],[other]];assert.equal(planAlphaPairs(q,depthPrepassOccluders(q)).pairs.size,0);
  }
  const third=[[a],[b],[c],[{...b,id:4,order:4}]];
@@ -208,4 +208,23 @@ test("Phase 4E7: split plane orientation follows camera and rejects coplanar or 
  const p=alphaSplitPlane(a,b);assert.equal(p[2],-1);assert.equal(p[3]===0,true);
  assert.equal(alphaSplitPlane(b,b),null);
  assert.equal(alphaSplitPlane(a,{...b,camera:{projection:"perspective",position:[0,0,0]}}),null);
+});
+
+
+test("Phase 4E8: different light scopes preserve plane pairing without mixing fog or opaque depth",()=>{
+ const camera={projection:"orthographic",position:[0,0,3]};
+ const soft={opaque:false,depthBlend:true,depthReceiverSafe:true,camera,depthRange:[2,4]};
+ const a=row(1,{...soft,sharedLightKey:"red",hasTimelineLights:true,lights:[{type:"ambient",color:[1,0,0]}],alphaPlane:{corners:[[-1,-1,1],[1,-1,-1],[1,1,-1],[-1,1,1]],toward:[0,0,1]}});
+ const b=row(2,{...soft,sharedLightKey:"blue",hasTimelineLights:true,lights:[{type:"ambient",color:[0,0,1]}],alphaPlane:{corners:[[-1,-1,0],[1,-1,0],[1,1,0],[-1,1,0]],toward:[0,0,1]}});
+ const p=sharedModelPasses([a,b]),plan=planAlphaPairs(p,depthPrepassOccluders(p));
+ assert.equal(p.length,2);assert.deepEqual(plan.passes,[[a,b]]);
+ assert.deepEqual(plan.pairs.get(plan.passes[0]),[0,0,1,0]);
+ assert.deepEqual(a.lights,[{type:"ambient",color:[1,0,0]}]);assert.deepEqual(b.lights,[{type:"ambient",color:[0,0,1]}]);
+ const studio=sharedModelPasses([a,{...b,hasTimelineLights:false,lights:[]}]);
+ assert.equal(planAlphaPairs(studio,new Map()).pairs.size,1);
+ for(const change of [{distanceFog:{density:.01}},{shadowId:7},{pbr:true},{opacity:.5},{postEffects:{}},{dofBlur:2}]){
+  const q=sharedModelPasses([a,{...b,...change}]);assert.equal(planAlphaPairs(q,depthPrepassOccluders(q)).pairs.size,0);
+ }
+ const fog={density:.01,color:"#ffffff"},q=sharedModelPasses([{...a,distanceFog:fog},{...b,distanceFog:{...fog}}]);
+ assert.equal(planAlphaPairs(q,new Map()).pairs.size,1);
 });
