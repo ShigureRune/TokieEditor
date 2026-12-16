@@ -398,3 +398,46 @@ class WebExportBrowserTest(unittest.TestCase):
                 self.assertGreater(result["pan"]["right"], 0, result)
             finally:
                 browser.close()
+
+
+    def test_fixed_audio_latency_and_range_history(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                self.fail("Playwright required")
+            self.skipTest("optional Chromium integration test")
+        root = Path(__file__).resolve().parent.parent
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True)
+            try:
+                page = browser.new_page()
+                for path in ("engine/renderer/frame.js", "engine/audio-engine.js", "engine/tokie-frame-export.js"):
+                    page.add_script_tag(path=str(root/path))
+                result = page.evaluate("""async()=>{
+                    const rate=48000,ac=new OfflineAudioContext(1,rate,rate);
+                    const impulse=ac.createBuffer(1,rate,rate),wave=ac.createBuffer(1,rate,rate);
+                    impulse.getChannelData(0)[4800]=.5;
+                    impulse.getChannelData(0)[38300]=.5;
+                    const samples=wave.getChannelData(0);
+                    for(let i=0;i<rate;i++)samples[i]=(i<22000?.8:.07)*Math.sin(2*Math.PI*500*i/rate);
+                    const track={canDecode:async()=>true};
+                    const lib={Input:class{constructor(o){this.buffer=o.source.buffer;}async getPrimaryAudioTrack(){return {...track,buffer:this.buffer};}async getFirstTimestamp(){return 0;}dispose(){}},BlobSource:class{constructor(buffer){this.buffer=buffer;}},AudioBufferSink:class{constructor(track){this.buffer=track.buffer;}async *buffers(){yield {buffer:this.buffer,timestamp:0};}}};
+                    const comp={threshold:-32,ratio:12,knee:0,attack:1,release:500};
+                    const item={id:1,kind:"audio",start:0,end:.8,offset:0};
+                    const mix=(file,effects,start=0,duration=1)=>TokieFrameExport.mixAudio(lib,[{...item,file,effects}],start,duration,()=>({gain:1,pan:0}),null);
+                    const dry=await mix(impulse,null),wet=await mix(impulse,{audioCompressor:comp});
+                    const peaks=b=>{const a=b.getChannelData(0);return [a.findIndex(v=>Math.abs(v)>1e-5),a.findIndex((v,i)=>i>20000&&Math.abs(v)>1e-5)];};
+                    const effects={audioEQ:{low:5,mid:6,high:0},audioCompressor:comp};
+                    const full=await mix(wave,effects),cut=await mix(wave,effects,.512,.256);
+                    const a=full.getChannelData(0),b=cut.getChannelData(0);
+                    let error=0,energy=0;
+                    for(let i=0;i<b.length;i++){error+=(a[24576+i]-b[i])**2;energy+=a[24576+i]**2;}
+                    return {dry:peaks(dry),wet:peaks(wet),length:cut.length,relativeError:Math.sqrt(error/Math.max(energy,1e-20))};
+                }""")
+                self.assertEqual(result["dry"],[4800,38300],result)
+                self.assertTrue(all(abs(a-b)<=2 for a,b in zip(result["dry"],result["wet"])),result)
+                self.assertEqual(result["length"],12288,result)
+                self.assertLess(result["relativeError"],.03,result)
+            finally:
+                browser.close()
