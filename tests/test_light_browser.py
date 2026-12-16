@@ -971,7 +971,7 @@ class LightBrowserTests(unittest.TestCase):
             self.assertGreater(energy(1),energy(0)+500)
             self.assertGreater(energy(1),energy(2)+500)
 
-    def test_camera_bloom_fixed_frames(self):
+    def test_camera_bloom_fixed_frames(self, hdr=False):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
                 self.fail("Chromium smoke test dependencies are required")
@@ -988,6 +988,9 @@ class LightBrowserTests(unittest.TestCase):
                 "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":100,
                 "bloomRadius":40,"bloomThreshold":10})
             strong=clip(3,"camera",1,2,1,cameraItem={**camera["cameraItem"],"bloomStrength":400})
+            if hdr:
+                camera["cameraItem"].update(bloomStrength=400,bloomExposure=800,bloomThreshold=0)
+                strong["cameraItem"].update(bloomExposure=1600,bloomThreshold=0)
             doc={"schema":"tokie-project/1","name":"Camera bloom","width":160,"height":90,"fps":1,
                 "initialProjection":"orthographic","layerCount":2,"position":0,"assets":[],"items":[lamp,camera,strong]}
             project=browser.audio_project(doc,root,root,1)
@@ -996,10 +999,14 @@ class LightBrowserTests(unittest.TestCase):
             size=160*90*3
             self.assertEqual(len(raw),4*size)
             def energy(frame):
-                return sum(raw[frame*size+(y*160+x)*3+2] for y in range(58,69) for x in range(55,106))
+                yr=range(72,82) if hdr else range(58,69)
+                return sum(raw[frame*size+(y*160+x)*3+2] for y in yr for x in range(55,106))
             self.assertGreater(energy(1),energy(0)+100)
             self.assertGreater(energy(2),energy(1)+100)
-            self.assertGreater(energy(2),energy(3)+500)
+            self.assertGreater(energy(2),energy(3)+(100 if hdr else 500))
+
+    def test_hdr_analytical_lamp_bloom_fixed_frames(self):
+        self.test_camera_bloom_fixed_frames(hdr=True)
 
     def test_fluorescent_bloom_fixed_frames(self):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):

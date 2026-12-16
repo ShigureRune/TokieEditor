@@ -208,7 +208,10 @@ function cameraBloomSamples(type,p,rig,scale){
    const offset=count===1?0:(i/(count-1)-.5)*length;
    const energy=peak*(count>1&&(i===0||i===count-1)?.5:1);
    const opacity=Math.min(1,energy/passes);
-   for(let pass=0;pass<passes;pass++)samples.push({offset,radius,opacity});
+   // Keep the legacy profile at 100% exposure. Above that, preserve excess
+   // energy as a bounded soft-knee radial profile instead of extra sprites.
+   const profile=bloomExposure(rig)>1&&energy>passes?clamp(Math.floor(4*Math.log2(energy/passes)),0,28):0;
+   for(let pass=0;pass<passes;pass++)samples.push({offset,radius,opacity,...(profile?{profile}:{})});
   }
  }
  return samples;
@@ -254,6 +257,12 @@ function nativePlaneBloomPlan(kind,p,rig,exposure,shadows,nativeRefraction=false
  return imageBloomPlan(p,rig);
 }
 function fluorescentBloomAlpha(r){return r>=1?0:.42*Math.exp(-r*r*5.5)*(1-Math.pow(r,8));}
+// Quarter-octave profiles share one kernel between Canvas and native sprites.
+// Fixed radius/support and a soft knee; 0 is exactly the legacy profile.
+function cameraBloomAlpha(r,profile=0){
+ const alpha=fluorescentBloomAlpha(r);
+ return profile>0?-Math.expm1(Math.pow(2,clamp(profile,0,28)/4)*Math.log1p(-alpha)):alpha;
+}
 // Bounded line source approximation shared by CPU and native point-light paths.
 function fluorescentSamples(row){
  if(row.item.lightType!=="fluorescent")return [row];
@@ -787,7 +796,8 @@ function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint){
    const tint=moon?"#afcdff":row.twilightTint>0?"#ff8741":"#ffd179";
    for(const sample of bloom){
     const radius=sample.radius*scale,g=ctx.createRadialGradient(x,y,0,x,y,radius);
-    for(let i=0;i<=8;i++){const u=i/8;g.addColorStop(u,tint+Math.round(255*fluorescentBloomAlpha(u)).toString(16).padStart(2,"0"));}
+    const stops=sample.profile?16:8;
+    for(let i=0;i<=stops;i++){const u=i/stops;g.addColorStop(u,tint+Math.round(255*cameraBloomAlpha(u,sample.profile)).toString(16).padStart(2,"0"));}
     ctx.fillStyle=g;ctx.globalAlpha=sample.opacity;ctx.fillRect(x-radius,y-radius,2*radius,2*radius);
    }
    ctx.restore();
@@ -1009,6 +1019,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({cameraBloomActive,cameraBloomSamples,celestialBloomSamples,particleBloomPlan,captionBloomPlan,imageBloomPlan,nativePlaneBloomPlan,fluorescentVolume,fluorescentFogRows,fluorescentBloom,fluorescentBloomAlpha,fluorescentSamples,effectiveRange,fogEffectRow,skyFogRows,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,clockSceneLights,skyAmbientEstimate,twilightStrength,twilightState,solarTint,atmosphereSun,tintAtmosphereLights,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,materialResponse,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({cameraBloomActive,cameraBloomSamples,cameraBloomAlpha,celestialBloomSamples,particleBloomPlan,captionBloomPlan,imageBloomPlan,nativePlaneBloomPlan,fluorescentVolume,fluorescentFogRows,fluorescentBloom,fluorescentBloomAlpha,fluorescentSamples,effectiveRange,fogEffectRow,skyFogRows,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,clockSceneLights,skyAmbientEstimate,twilightStrength,twilightState,solarTint,atmosphereSun,tintAtmosphereLights,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,materialResponse,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;

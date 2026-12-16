@@ -239,3 +239,31 @@ test("HDR exposure precedes RGB threshold in float and legacy masks",()=>{
   assert.ok(glbBloomPixels(data,w,h,8,1,1,isLinear,8).every(v=>v===0));
  }
 });
+
+test("HDR analytical lamp bloom retains excess energy within the original radius and sprite budget",()=>{
+ const rig={...C.defaultItem(),bloomStrength:400,bloomRadius:40,bloomThreshold:0};
+ const tube=L.create("fluorescent",{intensity:1000,tubeLength:70}).props;
+ const legacy=R.cameraBloomSamples("fluorescent",tube,rig,1);
+ assert.ok(legacy.every(s=>s.profile===undefined));
+ const rows=exposure=>R.cameraBloomSamples("fluorescent",tube,{...rig,bloomExposure:exposure},1);
+ const low=rows(800),high=rows(1600);
+ for(const samples of [low,high]){
+  assert.ok(samples.length<=32);
+  assert.ok(samples.some(s=>s.profile>0));
+  assert.ok(samples.every(s=>[16,40].includes(s.radius)&&s.opacity>0&&s.opacity<=1&&(s.profile??0)<=28));
+  assert.equal(Math.min(...samples.map(s=>s.offset)),-35);
+  assert.equal(Math.max(...samples.map(s=>s.offset)),35);
+ }
+ const halo=samples=>samples.filter(s=>s.radius===40).reduce((v,s)=>v+s.opacity*R.cameraBloomAlpha(.8,s.profile),0);
+ assert.ok(halo(high)>halo(low));
+ for(let i=0;i<=100;i++){
+  const u=i/100;
+  assert.equal(R.cameraBloomAlpha(u),R.fluorescentBloomAlpha(u));
+  assert.ok(R.cameraBloomAlpha(u,28)>=R.cameraBloomAlpha(u,4));
+  assert.ok(R.cameraBloomAlpha(u,28)<=1);
+ }
+ assert.equal(R.cameraBloomAlpha(1,28),0);
+ assert.equal(R.cameraBloomAlpha(1.1,28),0);
+ assert.deepEqual(rows(1600),high);
+ assert.deepEqual(R.cameraBloomSamples("fluorescent",tube,{...rig,bloomStrength:0,bloomExposure:1600},1),[]);
+});

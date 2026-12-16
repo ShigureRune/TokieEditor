@@ -197,3 +197,7 @@ Phase 3AはGLB発光専用マスクを線形RGBA32F WebGLターゲット（最�
 ## Camera bloom Phase 3B — authored emission exposure
 
 カメラの bloomExposure（100〜1600%、既定100%）を追加。旧プロジェクト/旧キーは100%で補完し従来結果を維持。共通カメラUI/JSON/キー/保存/履歴経路を使用。100%超では均一発光材質（V6・適格な画像/動画/2D字幕/PSD/立ち絵）の線形発光エネルギーをalphaへ乗算しfloat二層ぼかし。GLBの線形RGBA32Fマスクと発光粒子のsRGB→線形変換後のRGBにも閾値前に倍率を適用。光源/太陽/月は既存解析的サンプルのエネルギーへ倍率を適用、最大32サンプルを維持。照射/美観面/乱数/材質の設定は変更しない。強度0・閾値100・非適格素材は従来通り。JSON例: [{"addCameras":[{"start":0,"length":3,"layer":2,"cameraItem":{"bloomStrength":100,"bloomExposure":800}}]}]。粒子元Canvas/非対応GPUのGLBマスクはLDR由来で重なり飽和を復元できない。光源の解析的表示は真のfloatシーン合成ではなく長管等の飽和制限あり。シーン全体のHDR/深度横断/トーンマッピング・HDR動画出力は後工程。Node/JSON/PC固定画素比較（静止画像・発光粒子/非発光紙吹雪）追加。正式CI・実機・ブラウザ内実コンテナ未確認。
+
+## Camera bloom Phase 3C — analytical HDR halo roll-off
+
+既存 bloomExposure が100%を超え、光源のサンプル数上限で不透明度1を超えるエネルギーが失われる場合のみ、共通のソフトニー径方向プロファイルへ変換する。1/4オクターブ、0〜28段、最大32スプライト、元の半径・位置・色・照射・旧発光を維持。Canvas光源/天体とWebGL光源スプライトで同じカーネルを使用し、WebGLは必要な64×64テクスチャを光源ごと最大29枚キャッシュして破棄時に解放。既存カメラJSON・キー（bloomExposure、bloomStrength、bloomRadius、bloomThreshold）を使用、新規設定なし。100%時は従来プロファイルを厳密に維持。段階化による小さな変化、LDR加算合成/深度共有・全画面HDR・FFmpeg単独は引き続き制約。実機性能と固定フレーム画素結果は検証対象であり未確認時は完了扱いしない。

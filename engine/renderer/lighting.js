@@ -2,7 +2,7 @@
 (function (root) {
   "use strict";
 
-  function emitterTexture(THREE, core, tubeGlow=false) {
+  function emitterTexture(THREE, core, tubeGlow=false, profile=0) {
     const size = 64;
     const data = new Uint8Array(size * size * 4);
     for (let y = 0; y < size; y++) {
@@ -12,7 +12,7 @@
         data.fill(255, i, i + 3);
         const alpha = core
           ? Math.exp(-radius * radius * 110)
-          : tubeGlow ? TokieLightRender.fluorescentBloomAlpha(radius) : 0.42 * Math.exp(-radius * radius * 5.5);
+          : tubeGlow ? TokieLightRender.cameraBloomAlpha(radius,profile) : 0.42 * Math.exp(-radius * radius * 5.5);
         data[i + 3] = Math.round(255 * alpha);
       }
     }
@@ -509,16 +509,19 @@
       }
       for(let i=rows.length;i<fixture.children.length;i++)fixture.children[i].visible=false;
     }
-    let bloomGroup=null,bloomTexture=null;
+    let bloomGroup=null;const bloomTextures=new Map();
     function updateTubeBloom(e){
       if(bloomGroup)bloomGroup.visible=false;
       const rows=e?.visible?(e.cameraBloomRows??(e.tubeLength?TokieLightRender.fluorescentBloom(e,e.opacity):[])):[];
       if(!rows.length)return;
-      if(!bloomGroup){bloomGroup=new THREE.Group();model.add(bloomGroup);bloomTexture=emitterTexture(THREE,false,true);}
+      if(!bloomGroup){bloomGroup=new THREE.Group();model.add(bloomGroup);}
       bloomGroup.visible=true;
       for(let i=0;i<rows.length;i++){
-        const p=rows[i];let sprite=bloomGroup.children[i];
-        if(!sprite){sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:bloomTexture,transparent:true,depthWrite:false,depthTest:true,blending:THREE.AdditiveBlending,toneMapped:false}));bloomGroup.add(sprite);}
+        const p=rows[i],profile=p.profile??0;let sprite=bloomGroup.children[i];
+        if(!bloomTextures.has(profile))bloomTextures.set(profile,emitterTexture(THREE,false,true,profile));
+        const texture=bloomTextures.get(profile);
+        if(!sprite){sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,transparent:true,depthWrite:false,depthTest:true,blending:THREE.AdditiveBlending,toneMapped:false}));bloomGroup.add(sprite);}
+        sprite.material.map=texture;
         sprite.visible=true;sprite.position.set(0,p.offset,0);sprite.scale.setScalar(p.radius*2);
         sprite.material.color.set(e.color);sprite.material.opacity=p.opacity;
       }
@@ -579,7 +582,7 @@
       if(tube){tube.geometry.dispose();tube.material.dispose();}
       if(glass){geometry.dispose();glass.material.dispose();metal.dispose();insulator.dispose();pinMaterial.dispose();}
       if(fixture){for(const g of Object.values(fixtureGeometries))g.dispose();for(const m of Object.values(fixtureMaterials))m.dispose();}
-      if(bloomGroup){for(const s of bloomGroup.children)s.material.dispose();bloomTexture.dispose();}
+      if(bloomGroup){for(const s of bloomGroup.children)s.material.dispose();for(const texture of bloomTextures.values())texture.dispose();bloomTextures.clear();}
       haloMaterial.dispose(); coreMaterial.dispose(); flareMaterial.dispose();
       haloTexture.dispose(); coreTexture.dispose(); flareMap.dispose(); beam.dispose(); ball.dispose();
     }};
