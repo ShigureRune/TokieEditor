@@ -207,6 +207,29 @@ function sharedModelPasses(rows){
 function safeOpaquePass(pass){
  return pass.length>0&&pass.every((r,i)=>r.depthSafe===true&&r.opaque===true&&!r.transmissive&&sharedPassKey(r)!==null&&(i===0||r.order===pass[i-1].order+1)&&JSON.stringify(r.camera)===JSON.stringify(pass[0].camera));
 }
+function safeSoftPass(pass){
+ return pass.length>0&&pass.every((r,i)=>r.depthReceiverSafe===true&&r.depthBlend===true&&!r.opaque&&!r.transmissive&&sharedPassKey(r)!==null&&JSON.stringify(r.camera)===JSON.stringify(pass[0].camera)&&(i===0||r.order===pass[i-1].order+1&&orderedDepthRanges(pass[i-1].depthRange,r.depthRange)));
+}
+function adjacentDepthPass(back,front){
+ return !!back&&!!front&&back.order+1===front.order&&JSON.stringify(back.camera)===JSON.stringify(front.camera);
+}
+// A mixed opaque/alpha pass may hide a valid opaque group from the planner.
+// Split only a safe mixed tail directly following a compatible opaque run.
+// The existing single-pass fast path and ambiguous transparency stay intact.
+function splitDepthMixedPasses(passes){
+ const result=[];
+ for(const pass of passes){
+  const boundary=pass.findIndex(r=>!r.opaque),prev=result.at(-1);
+  if(boundary>0&&prev&&safeOpaquePass(prev)&&adjacentDepthPass(prev.at(-1),pass[0])){
+   const prefix=pass.slice(0,boundary),suffix=pass.slice(boundary);
+   if(safeOpaquePass(prefix)&&safeSoftPass(suffix)&&adjacentDepthPass(prefix.at(-1),suffix[0])){
+    result.push(prefix,suffix);continue;
+   }
+  }
+  result.push(pass);
+ }
+ return result;
+}
 function opaqueDepthGroups(passes){
  const result=new Map();let group=[];
  function finish(){
@@ -230,7 +253,7 @@ function depthPrepassOccluders(passes,groups=opaqueDepthGroups(passes)){
  for(const pass of passes){
   if(!pass.length){opaque=[];previous=null;alphaTail=false;continue;}
   const first=pass[0],last=pass.at(-1);
-  const adjacent=previous&&previous.order+1===first.order&&JSON.stringify(previous.camera)===JSON.stringify(first.camera);
+  const adjacent=adjacentDepthPass(previous,first);
   if(!adjacent){opaque=[];alphaTail=false;}
   if(safeOpaquePass(pass)){
    if(alphaTail)opaque=[];
@@ -239,7 +262,7 @@ function depthPrepassOccluders(passes,groups=opaqueDepthGroups(passes)){
    const peers=(groups.get(pass)||[]).filter(r=>!pass.includes(r));
    if(peers.length)result.set(pass,peers);
   }else{
-   const soft=pass.every((r,i)=>r.depthReceiverSafe===true&&r.depthBlend===true&&!r.opaque&&!r.transmissive&&sharedPassKey(r)!==null&&JSON.stringify(r.camera)===JSON.stringify(first.camera)&&(i===0||r.order===pass[i-1].order+1&&orderedDepthRanges(pass[i-1].depthRange,r.depthRange)));
+   const soft=safeSoftPass(pass);
    if(opaque.length&&soft&&adjacent&&(!alphaTail||orderedDepthRanges(previous.depthRange,first.depthRange))){
     result.set(pass,opaque.slice());
     alphaTail=true;
@@ -1303,7 +1326,7 @@ function timelineRenderer({host,onChange,onError}){
   pickWidth=width;pickHeight=height;
   renderer.canvas.hidden=true;
   if(!renderer.available())return rendered;
-  const passes=sharedModelPasses(ready.filter(row=>!row.emitter));
+  const passes=splitDepthMixedPasses(sharedModelPasses(ready.filter(row=>!row.emitter)));
   const opaquePass=passes.length===1&&passes[0].every(row=>row.opaque&&row.opacity===1&&!row.pbr)?passes[0]:null;
   const transmissionPasses=passes.filter(pass=>pass.some(row=>row.transmissive)),transmissionPass=transmissionPasses.length===1?transmissionPasses[0]:null;
   const emitterPasses=new Map();
@@ -1434,5 +1457,5 @@ function timelineRenderer({host,onChange,onError}){
  function captionBevelReport(id){const n=nodes.get(id);if(!n||n.inactive||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource,outlineIoU:data.outlineIoU,outlineAttempts:data.outlineAttempts?.length||0}))||null;}
  return {draw,clear,settle,hasPending:()=>loading.size>0,captionBevelReport,pickWorldAt};
 }
-const api={volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,opaqueDepthGroups,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,nativePBRLightKey,orderedDepthRanges,singleDepthBlendPlane,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentPhysicsCache,fragmentPhysicsSample,glyphInkBounds,assignGlyphRegions,glyphRegionIndices,buildGlyphShatter,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,splitDepthMixedPasses,opaqueDepthGroups,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,nativePBRLightKey,orderedDepthRanges,singleDepthBlendPlane,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentPhysicsCache,fragmentPhysicsSample,glyphInkBounds,assignGlyphRegions,glyphRegionIndices,buildGlyphShatter,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);

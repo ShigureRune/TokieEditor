@@ -1,5 +1,5 @@
 const test=require("node:test"),assert=require("node:assert/strict");
-const {sharedModelPasses,singleDepthBlendPlane,nativePBRLightKey,orderedDepthRanges,opaqueDepthGroups,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe}=require("../engine/tokie-model-preview.js");
+const {sharedModelPasses,singleDepthBlendPlane,nativePBRLightKey,orderedDepthRanges,opaqueDepthGroups,splitDepthMixedPasses,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe}=require("../engine/tokie-model-preview.js");
 const base={opacity:1,opaque:true,camera:{projection:"orthographic"},lights:[]};
 const row=(id,extra={})=>({...base,id,order:id,...extra});
 const ids=rows=>sharedModelPasses(rows).map(p=>p.map(r=>r.id));
@@ -99,4 +99,27 @@ test("Phase 4D4: soft depth receiver rejects nonstandard coverage",()=>{
  const mesh={isMesh:true,material};
  assert.equal(depthReceiverSafe(mesh,T),true);
  for(const change of [{depthWrite:true},{depthFunc:1},{colorWrite:false},{stencilWrite:true},{polygonOffset:true},{alphaHash:true},{alphaToCoverage:true},{transmission:.5},{isShaderMaterial:true}])assert.equal(depthReceiverSafe({...mesh,material:{...material,...change}},T),false);
+});
+
+test("Phase 4D5: mixed pass keeps its opaque prefix in independent light depth group",()=>{
+ const a=row(1,{depthSafe:true,sharedLightKey:"a"});
+ const b=row(2,{depthSafe:true,sharedLightKey:"b"});
+ const c=row(3,{opaque:false,depthBlend:true,depthReceiverSafe:true,sharedLightKey:"b",depthRange:[20,30]});
+ const original=sharedModelPasses([a,b,c]);
+ assert.deepEqual(original.map(p=>p.map(r=>r.id)),[[1],[2,3]]);
+ const passes=splitDepthMixedPasses(original),map=depthPrepassOccluders(passes);
+ assert.deepEqual(passes.map(p=>p.map(r=>r.id)),[[1],[2],[3]]);
+ assert.deepEqual(map.get(passes[0]).map(r=>r.id),[2]);
+ assert.deepEqual(map.get(passes[1]).map(r=>r.id),[1]);
+ assert.deepEqual(map.get(passes[2]).map(r=>r.id),[1,2]);
+ assert.deepEqual(original.map(p=>p.map(r=>r.id)),[[1],[2,3]]);
+});
+test("Phase 4D5: no split across gaps, unsafe material, camera or single pass",()=>{
+ const a=row(1,{depthSafe:true,sharedLightKey:"a"}),b=row(2,{depthSafe:true,sharedLightKey:"b"});
+ const c=row(3,{opaque:false,depthBlend:true,depthReceiverSafe:true,sharedLightKey:"b"});
+ const plain=[[b,c]];
+ assert.equal(splitDepthMixedPasses(plain)[0],plain[0]);
+ for(const p of [[[a],[b,{...c,depthReceiverSafe:false}]],[[{...a,depthSafe:false}],[b,c]],[[{...a,order:0}],[b,c]],[[{...a,camera:{projection:"perspective"}}],[b,c]],[[a],[{...b,depthSafe:false},c]]]){
+  assert.equal(splitDepthMixedPasses(p).length,2);
+ }
 });
