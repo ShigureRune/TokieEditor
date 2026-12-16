@@ -150,3 +150,22 @@ test("Fixed frame export accepts existing V6 transmission materials but retains 
  assert.throws(()=>preflight([c],"v5"),/V6立体字幕未対応/);
  assert.throws(()=>preflight([{...c,kind:"model",asset:99}]),/再リンク/);
 });
+
+
+test("Fixed frame export permits preview-equivalent PSD approximation only after consent, never missing layers",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ const source=html.slice(html.indexOf("function mobileClips(start,end)"),html.indexOf("function requirePlanetTextures(start,end)"));
+ const clip={id:1,kind:"psd",name:"portrait",asset:2,start:0,length:1,layer:0,props:{visible:true},portrait:{mode:"psd"}};
+ const notices=[];
+ const preflight=(warnings,accept=true,layers=[{}],items=[clip])=>new Function("clips","props","readLayerSettings","hasProjectCamera","mobileSolid","mobileCaption3D","minecraftParticleAllowed","minecraftGlintAllowed","TokieMobileExport","supportedSpatial","workspace3D","TokieModelPreview","assets","confirm",source+"\nreturn mobileClips(0,1);")(items,c=>c.props,()=>({hidden:false}),()=>false,()=>false,()=>false,()=>true,()=>true,m,()=>true,()=>false,{},new Map([[2,{url:"blob:psd",psd:{warnings,layers}}]]),message=>{notices.push(message);return accept;});
+ assert.deepEqual(preflight([]),[clip]);assert.equal(notices.length,0);
+ const simplified=["マスク・効果・特殊合成等は簡易表示"];
+ assert.deepEqual(preflight(simplified,true,[{}],[clip,{...clip,id:3}]).map(c=>c.id),[1,3]);
+ assert.equal(notices.length,1);assert.match(notices[0],/既存プレビューと同じ簡易表示/);
+ assert.equal(preflight(simplified,false),null);
+ assert.throws(()=>preflight([...simplified,"画像データのないレイヤーは省略"]),/画像データ/);
+ assert.throws(()=>preflight(["unknown"]),/未対応設定/);
+ assert.throws(()=>preflight([],true,[]),/再リンク/);
+ assert.equal(notices.length,2);
+ assert.ok(html.includes("const list=mobileClips(start,end);if(!list)return;"));
+});
