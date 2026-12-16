@@ -1,5 +1,5 @@
 const test=require("node:test"),assert=require("node:assert/strict");
-const {sharedModelPasses,singleDepthBlendPlane,nativePBRLightKey,orderedDepthRanges,opaqueDepthGroups,splitDepthMixedPasses,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe}=require("../engine/tokie-model-preview.js");
+const {sharedModelPasses,singleDepthBlendPlane,nativePBRLightKey,orderedDepthRanges,opaqueDepthGroups,splitDepthMixedPasses,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,alphaSplitPlane,planAlphaPairs}=require("../engine/tokie-model-preview.js");
 const base={opacity:1,opaque:true,camera:{projection:"orthographic"},lights:[]};
 const row=(id,extra={})=>({...base,id,order:id,...extra});
 const ids=rows=>sharedModelPasses(rows).map(p=>p.map(r=>r.id));
@@ -180,4 +180,32 @@ test("Phase 4E6: overlapping alpha after a mixed pass reads only the local opaqu
  const after=row(4,{depthSafe:true,sharedLightKey:"d"}),tail=row(5,{...soft,sharedLightKey:"e",depthRange:[20,30]});
  const q=splitDepthMixedPasses(sharedModelPasses([a,b,c,after,tail]));
  assert.deepEqual(depthPrepassOccluders(q).get(q.at(-1)).map(r=>r.id),[4]);
+});
+
+
+test("Phase 4E7: intersecting ordinary planes get a camera-facing split with identical depth scopes",()=>{
+ const camera={projection:"orthographic",position:[0,0,3]};
+ const soft={opaque:false,depthBlend:true,depthReceiverSafe:true,sharedLightKey:"a",camera,depthRange:[2,4]};
+ const a=row(1,{depthSafe:true,camera,sharedLightKey:"opaque"});
+ const b=row(2,{...soft,alphaPlane:{corners:[[-1,-1,1],[1,-1,-1],[1,1,-1],[-1,1,1]],toward:[0,0,1]}});
+ const c=row(3,{...soft,alphaPlane:{corners:[[-1,-1,0],[1,-1,0],[1,1,0],[-1,1,0]],toward:[0,0,1]}});
+ assert.deepEqual(alphaSplitPlane(b,c),[0,0,1,0]);
+ const raw=[[a],[b],[c]],plan=planAlphaPairs(raw,depthPrepassOccluders(raw));
+ assert.deepEqual(plan.passes.map(p=>p.map(r=>r.id)),[[1],[2,3]]);
+ assert.deepEqual(plan.pairs.get(plan.passes[1]),[0,0,1,0]);
+ assert.deepEqual(plan.occluders.get(plan.passes[1]).map(r=>r.id),[1]);
+ assert.equal(raw.length,3);
+ for(const other of [{...c,sharedLightKey:"b"},{...c,order:4},{...c,pbr:true},{...c,depthReceiverSafe:false},{...c,alphaPlane:null},{...c,camera:{projection:"perspective",position:[0,0,3]}}]){
+  const q=[[a],[b],[other]];assert.equal(planAlphaPairs(q,depthPrepassOccluders(q)).pairs.size,0);
+ }
+ const third=[[a],[b],[c],[{...b,id:4,order:4}]];
+ assert.equal(planAlphaPairs(third,depthPrepassOccluders(third)).pairs.size,0);
+ assert.equal(planAlphaPairs(raw,new Map([[raw[1],[a]]])).pairs.size,0);
+});
+test("Phase 4E7: split plane orientation follows camera and rejects coplanar or edge-on cases",()=>{
+ const a={camera:{projection:"perspective",position:[0,0,-3]},alphaPlane:{corners:[[-1,-1,1],[1,-1,-1],[1,1,-1],[-1,1,1]],toward:[0,0,-1]}};
+ const b={...a,alphaPlane:{...a.alphaPlane,corners:[[-1,-1,0],[1,-1,0],[1,1,0],[-1,1,0]]}};
+ const p=alphaSplitPlane(a,b);assert.equal(p[2],-1);assert.equal(p[3]===0,true);
+ assert.equal(alphaSplitPlane(b,b),null);
+ assert.equal(alphaSplitPlane(a,{...b,camera:{projection:"perspective",position:[0,0,0]}}),null);
 });
