@@ -626,6 +626,90 @@ class LightBrowserTests(unittest.TestCase):
                     if max(raw[i:i+3])<=2 and max(raw[2*size+i:2*size+i+3])<=2)
                 self.assertGreater(halo,500)
 
+
+    def test_composed_psd_and_atlas_camera_bloom_fixed_frames(self):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        import hashlib
+        import struct
+        import urllib.request
+        from PIL import Image,ImageDraw
+        for kind in ("atlas","psd"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp)
+                ag_psd=None
+                def clip(i,kind,layer,start,length,asset=None,**extra):
+                    return dict(id=i,kind=kind,text=kind,name=kind,asset=asset,start=start,length=length,
+                        layer=layer,offset=0,fadeIn=0,fadeOut=0,props={"visible":True,"x":0,"y":0},animation={},effects={},**extra)
+                material={"emission":100,"emissionColor":"#55aaff","color":"#ffffff","receiveLight":False,"castShadow":False}
+                if kind=="atlas":
+                    # A six-column atlas: only the selected body/closed mouth/eyes are composed.
+                    img=Image.new("RGBA",(160*6,90),(0,0,0,0))
+                    draw=ImageDraw.Draw(img)
+                    draw.rectangle((72,37,87,52),fill=(85,170,255,255))
+                    draw.rectangle((160+76,43,160+82,45),fill=(85,170,255,255))
+                    draw.rectangle((160*4+75,39,160*4+84,41),fill=(85,170,255,255))
+                    # Unselected open mouth must not become an emission source.
+                    draw.rectangle((160*3+4,4,160*3+15,15),fill=(255,255,255,255))
+                    img.save(root/"portrait.png")
+                    asset={"id":101,"kind":"image","name":"portrait.png","duration":3}
+                    source=clip(1,"image",0,0,3,101,material=material,characterId="char-"+"0"*32,
+                        portrait={"mode":"atlas","width":160,"height":90,"expressions":["normal"],"expression":0,
+                                  "controls":{"blink":False,"mouth":"closed"}})
+                else:
+                    # Minimal real 8-bit RGB PSD with one small, opaque RGBA layer on a transparent document.
+                    # Use the same pinned decoder as the production application, not a mocked layer painter.
+                    ag_psd=root/"bundle.js"
+                    try:
+                        with urllib.request.urlopen(browser.PSD_URL,timeout=20) as response:
+                            bundle=response.read(8*1024*1024+1)
+                        if len(bundle)>8*1024*1024: raise ValueError("PSD bundle size")
+                        ag_psd.write_bytes(bundle)
+                    except (OSError,ValueError) as error:
+                        if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                            self.fail("Pinned PSD decoder unavailable: "+str(error))
+                        self.skipTest("Pinned PSD decoder unavailable: "+str(error))
+                    def u32(n): return struct.pack(">I",n)
+                    channels=[(0,85),(1,170),(2,255),(-1,255)]
+                    pixels=[b"\x00\x00"+bytes([value])*256 for _,value in channels]
+                    extra=u32(0)+u32(0)+b"\x07Emitter"
+                    record=struct.pack(">iiiiH",37,72,53,88,len(channels))
+                    record+=b"".join(struct.pack(">hI",channel,len(data)) for (channel,_),data in zip(channels,pixels))
+                    record+=b"8BIMnorm"+bytes([255,0,0,0])+u32(len(extra))+extra
+                    layer_info=struct.pack(">h",1)+record+b"".join(pixels)
+                    if len(layer_info)%2: layer_info+=b"\x00"
+                    layer_mask=u32(len(layer_info))+layer_info+u32(0)
+                    header=b"8BPS"+struct.pack(">H6xHIIHH",1,3,90,160,8,3)
+                    psd=header+u32(0)+u32(0)+u32(len(layer_mask))+layer_mask+b"\x00\x00"+bytes(160*90*3)
+                    (root/"source.psd").write_bytes(psd)
+                    asset={"id":101,"kind":"psd","name":"source.psd","duration":3,
+                        "psdMeta":{"hash":hashlib.sha256(psd).hexdigest(),"width":160,"height":90,
+                                   "layers":[{"id":"0","name":"Emitter","visible":True}]}}
+                    source=clip(1,"psd",0,0,3,101,material=material,psdLayers={})
+                camera=clip(2,"camera",1,1,1,cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,
+                    "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":400,
+                    "bloomRadius":40,"bloomThreshold":0})
+                doc={"schema":"tokie-project/1","name":"Composed material bloom "+kind,"width":160,"height":90,"fps":1,
+                    "initialProjection":"orthographic","layerCount":2,"position":0,"assets":[asset],"items":[source,camera]}
+                project=browser.audio_project(doc,root,root,1)
+                path=browser.capture(doc,browser.media_paths(doc,root),project,root,ag_psd=ag_psd)
+                raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+                size=160*90*3
+                self.assertEqual(len(raw),3*size)
+                def energy(frame): return sum(raw[frame*size+2:(frame+1)*size:3])
+                self.assertGreater(energy(0),1000)
+                self.assertGreater(energy(2),1000)
+                self.assertGreater(energy(1),energy(0)+500)
+                self.assertGreater(energy(1),energy(2)+500)
+                halo=sum(raw[size+i+2] for i in range(0,size,3)
+                    if max(raw[i:i+3])<=2 and max(raw[2*size+i:2*size+i+3])<=2)
+                self.assertGreater(halo,500)
+                # A distant corner (including the unselected atlas mouth) stays dark.
+                for frame in range(3):
+                    self.assertLess(sum(raw[frame*size+(y*160+x)*3+2] for y in range(4,16) for x in range(4,16)),200)
+
     def test_static_image_material_camera_bloom_fixed_frames(self):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":

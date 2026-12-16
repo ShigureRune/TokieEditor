@@ -170,3 +170,17 @@ test("video and flat-caption material JSON edits reuse validated camera bloom se
   assert.throws(()=>planHarness({clips:[item]})('[{"match":{"id":2},"set":{"material":{"emission":101}}}]'));
  }
 });
+
+test("PSD and portrait material JSON edits feed composed-plane bloom without changing layers or pose",()=>{
+ const R=require("../engine/tokie-light-render.js"),C=require("../engine/tokie-camera.js");
+ const rig={...C.defaultItem(),bloomStrength:200,bloomThreshold:10};
+ for(const [kind,extra] of [["psd",{psdLayers:{"0":{visible:"false"}}}],["image",{portrait:{mode:"atlas",width:20,height:30,expressions:["normal"],expression:0}}],["psd",{psdLayers:{},portrait:{mode:"psd"}}]]){
+  const item={id:2,kind,text:"",start:0,length:3,layer:1,props:{},workspaceAnimation:{},workspaceEffects:{},...extra};
+  const edit=planHarness({clips:[item]})('[{"match":{"id":2},"set":{"material":{"emission":80,"emissionColor":"#55aaff"}}}]');
+  const next=edit.plans[0][1];
+  assert.ok(R.nativePlaneBloomPlan("canvas",next.material,rig,[],{shadowScope:[]}));
+  assert.equal(item.material,undefined);
+  for(const key of Object.keys(extra))assert.deepEqual(next[key],item[key]);
+  assert.throws(()=>planHarness({clips:[item]})('[{"match":{"id":2},"set":{"material":{"emission":101}}}]'));
+ }
+});

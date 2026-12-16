@@ -177,3 +177,7 @@ Phase 2Cの材質強度計算と paintSolidEffects のシルエット合成を�
 ### Phase 2D2 CI動画準備修正
 
 #837/#838 の固定動画試験は loadeddata タイムアウト。通常プレビューの metadata preload は維持し、PC確定描画に限り主/副動画の preload を auto にする。先に metadata と目標時刻の seeked を確定し、最後に loadeddata を待つ。既に同時刻でシーク中なら重複シークしない。タイムアウトを延長せずエラーを維持し、実時間録画への退避なし。回帰ハーネス追加。正式CI再検証待ち。
+
+## Camera-controlled material bloom Phase 2D3
+
+既存のネイティブPSD/立ち絵の合成Canvas（通常PSD、画像立ち絵、PSD差分立ち絵）を nativePlaneBloomPlan("canvas", ...) に接続。元のアトラスや非表示レイヤーではなく、時刻・表情・口パク・レイヤー表示が確定したシルエットに二層ブルームを適用。プレビュー・PC確定描画は既存の合成面、ブラウザ内固定描画は既存の出力専用合成面を再利用。材質・カメラのJSON/キー、元のCanvas更新番号・件数制限・影/鏡像/透過の排他・OFF時の旧経路を維持。256px作業面と独立描画による共有深度制約は前工程と同じ。旧CSS/特殊PSD合成、画素輝度抽出/HDR、GLB、粒子、FFmpeg単独は対象外。Node/JSON/共有行回帰と実PSD・アトラスのPC固定動画画素回帰を追加。正式CI・ブラウザ内実コンテナ・実機は未確認。

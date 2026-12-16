@@ -360,7 +360,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-lights.js?rev=0.65.0-bloom2b"></script>
 <script src="engine/tokie-celestial3d.js?rev=telescope-camera-v1"></script>
 <script src="engine/tokie-starmap.js?rev=hyg-brightness-v2"></script>
-<script src="engine/tokie-light-render.js?rev=0.65.0-bloom2d2"></script>
+<script src="engine/tokie-light-render.js?rev=0.65.0-bloom2d3"></script>
 <script src="engine/tokie-volume-fog.js?rev=0.65.0"></script>
 <script src="engine/tokie-web-export.js?rev=0.65.0"></script>
 <script src="engine/tokie-mobile-export.js?rev=0.65.0-bloom2c"></script>
@@ -3016,7 +3016,9 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
    if(!exposure||c.material&&!pbr||exportTimeline&&!pbr&&!list.length&&!text3D.length)continue;
    const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:renderSpatialZ(c),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
    const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):projectDefaultCamera();
-   rows.push({id:c.id,kind:"canvas",source:node.canvas,sourceSize:node.planeSize,sourceKey:JSON.stringify([node.planeSize,node.canvas.width,node.canvas.height]),sourceRevision:node.planeRevision,pose,rig,opacity:1,lights:[],exposure,pbr,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),order:order.get(c.id)});
+   // Bloom the actual composed PSD/portrait silhouette, not the atlas or hidden layers.
+   const shadows=shadowParticipation(c),bloom=TokieLightRender.nativePlaneBloomPlan("canvas",pbr,rig,exposure,shadows);
+   rows.push({id:c.id,kind:"canvas",source:node.canvas,sourceSize:node.planeSize,sourceKey:JSON.stringify([node.planeSize,node.canvas.width,node.canvas.height]),sourceRevision:node.planeRevision,pose,rig,opacity:1,lights:[],exposure,pbr,disableStudio:suppressNeutralLight(c),...shadows,order:order.get(c.id),...(bloom?{postEffects:{bloom}}:{})});
   }
   const volumeFog=TokieLightRender.volumetricFog(fogRows);
   let volumeBudget=2;

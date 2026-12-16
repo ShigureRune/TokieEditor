@@ -27,3 +27,26 @@ test("preview and export use shared asset painters and explicitly validate missi
  assert.ok(html.includes("!lastRenderedPlaneIds.has(c.id)"));
  assert.ok(html.includes("drawModels(active,order,solidTimeline,entries,required,assetPlanes)"));
 });
+
+test("PSD and portrait draw rows share the same prepared canvas and optional bloom in preview and export",()=>{
+ const start=html.indexOf("  // Both paths borrow their own already composited PSD/portrait buffers."),end=html.indexOf("  const volumeFog=",start);
+ assert.ok(start>=0&&end>start);
+ const R=require("../engine/tokie-light-render.js"),C=require("../engine/tokie-camera.js"),M=require("../engine/tokie-materials.js");
+ const canvas={width:20,height:30},node={canvas,planeSize:[20,30],planeRevision:7};
+ const pbr=M.normalize({emission:100}),rig={...C.defaultItem(),bloomStrength:200},emptyRig=C.defaultItem();
+ const make=new Function("active","order","exportTimeline","exportAssetPlanes","psdNodes","portraitNodes","rigValue","pbr","TokieLightRender","TokieCamera",`
+  const rows=[],clips=[],position=0,list=[],text3D=[],readLayerSettings=()=>({hidden:false}),
+   spatialGroupLook=()=>({x:0,y:0,rotation:0,scale:100,opacity:100}),TokieModelPreview={canvasPlaneReady:(source,size,revision)=>!!source&&revision>0},
+   planeExposure=()=>[],planePBRSettings=()=>pbr,renderSpatialZ=()=>0,evaluated=()=>0,
+   cameraRenderSettings=()=>rigValue,projectDefaultCamera=()=>rigValue,suppressNeutralLight=()=>false,
+   shadowParticipation=()=>({shadowCaster:false,shadowScope:[]});
+  `+html.slice(start,end)+"return rows;");
+ const items=[{id:1,kind:"psd",layer:0},{id:2,kind:"image",portrait:{mode:"atlas"},layer:1},{id:3,kind:"psd",portrait:{mode:"psd"},layer:2}];
+ const order=new Map(items.map(c=>[c.id,c.id])),all=new Map(items.map(c=>[c.id,node])),none=new Map();
+ for(const fixed of [false,true])for(const camera of [rig,emptyRig]){
+  const rows=make(items,order,fixed,fixed?all:none,fixed?none:all,fixed?none:all,camera,pbr,R,C);
+  assert.equal(rows.length,3);
+  for(const row of rows){assert.equal(row.source,canvas);assert.equal(row.sourceRevision,7);assert.equal(!!row.postEffects,camera===rig);}
+ }
+ assert.equal(make(items,order,true,none,all,all,rig,pbr,R,C).length,0);
+});

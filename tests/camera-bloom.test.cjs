@@ -107,17 +107,26 @@ test("native static image bloom shares caption gain without accepting incompatib
  assert.equal(R.imageBloomPlan(null,rig),null);
 });
 
-test("native video and flat caption share image bloom while shadow/refraction and other planes remain excluded",()=>{
+test("native video, flat caption and composed canvas share image bloom while shadow/refraction and other planes remain excluded",()=>{
  const M=require("../engine/tokie-materials.js");
  const p=M.normalize({emission:80,emissionColor:"#55aaff"});
  const rig={...C.defaultItem(),bloomStrength:200,bloomRadius:80,bloomThreshold:20},shadows={shadowScope:[]};
- for(const kind of ["image","video","caption"]){
+ for(const kind of ["image","video","caption","canvas"]){
   assert.deepEqual(R.nativePlaneBloomPlan(kind,p,rig,[],shadows),R.imageBloomPlan(p,rig));
   assert.equal(R.nativePlaneBloomPlan(kind,p,C.defaultItem(),[],shadows),null);
   assert.equal(R.nativePlaneBloomPlan(kind,p,rig,[{shadow:{id:1}}],shadows),null);
   assert.equal(R.nativePlaneBloomPlan(kind,p,rig,[],{shadowScope:[1]}),null);
   assert.equal(R.nativePlaneBloomPlan(kind,p,rig,[],shadows,true),null);
  }
- for(const kind of ["canvas","caption3d","model","emitter"])assert.equal(R.nativePlaneBloomPlan(kind,p,rig,[],shadows),null);
+ for(const kind of ["caption3d","model","emitter","unknown"])assert.equal(R.nativePlaneBloomPlan(kind,p,rig,[],shadows),null);
  assert.equal(R.nativePlaneBloomPlan("video",p,rig,null,shadows),null);
+});
+
+test("composed canvas bloom rejects legacy, transparent and incompatible materials",()=>{
+ const M=require("../engine/tokie-materials.js"),p=M.normalize({emission:80,emissionColor:"#55aaff"});
+ const rig={...C.defaultItem(),bloomStrength:200,bloomRadius:80,bloomThreshold:20},shadows={shadowScope:[]};
+ assert.ok(R.nativePlaneBloomPlan("canvas",p,rig,[],shadows));
+ for(const material of [null,{...p,emission:0},{...p,opacity:50},{...p,transmission:20},{...p,reflectionStrength:20}])
+  assert.equal(R.nativePlaneBloomPlan("canvas",material,rig,[],shadows),null);
+ assert.equal(R.nativePlaneBloomPlan("canvas",p,{...rig,bloomThreshold:80},[],shadows),null);
 });

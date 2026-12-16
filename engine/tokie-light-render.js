@@ -234,7 +234,7 @@ function imageBloomPlan(p,rig){
 // Called only after existing native-plane eligibility and readiness checks.
 // Keep shadow/refraction passes and unsupported plane kinds unchanged.
 function nativePlaneBloomPlan(kind,p,rig,exposure,shadows,nativeRefraction=false){
- if(!["image","video","caption"].includes(kind)||nativeRefraction||
+ if(!["image","video","caption","canvas"].includes(kind)||nativeRefraction||
     !Array.isArray(exposure)||exposure.some(e=>e.shadow)||shadows?.shadowScope?.length)return null;
  return imageBloomPlan(p,rig);
 }
