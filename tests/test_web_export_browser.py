@@ -359,3 +359,42 @@ class WebExportBrowserTest(unittest.TestCase):
                 self.assertEqual(result["surfaces"],2,result)
             finally:
                 chromium.close()
+
+    def test_fixed_audio_effects_render_pcm(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                self.fail("Playwright required")
+            self.skipTest("optional Chromium integration test")
+        root = Path(__file__).resolve().parent.parent
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True)
+            try:
+                page = browser.new_page()
+                for path in ("engine/renderer/frame.js", "engine/audio-engine.js", "engine/tokie-frame-export.js"):
+                    page.add_script_tag(path=str(root/path))
+                result = page.evaluate("""async()=>{
+                    const ac=new OfflineAudioContext(1,48000,48000);
+                    const buffer=ac.createBuffer(1,48000,48000),samples=buffer.getChannelData(0);
+                    for(let i=0;i<samples.length;i++)samples[i]=.25*Math.sin(2*Math.PI*1000*i/48000);
+                    const track={canDecode:async()=>true};
+                    const lib={Input:class{async getPrimaryAudioTrack(){return track;}async getFirstTimestamp(){return 0;}dispose(){}},BlobSource:class{},AudioBufferSink:class{async *buffers(){yield {buffer,timestamp:0};}}};
+                    const eq={low:0,mid:12,high:0},comp={threshold:-32,ratio:12,knee:0,attack:1,release:100};
+                    const item={id:1,kind:"audio",start:0,end:.8,offset:0,file:{}};
+                    async function render(effects,pan=0,gain=1){
+                        const b=await TokieFrameExport.mixAudio(lib,[{...item,effects}],0,1,()=>({gain,pan}),null);
+                        const rms=(c,from,to)=>Math.sqrt(b.getChannelData(c).slice(from,to).reduce((s,v)=>s+v*v,0)/(to-from));
+                        return {left:rms(0,12000,30000),right:rms(1,12000,30000),tail:rms(0,40000,47000)};
+                    }
+                    return {dry:await render(null),neutral:await render({audioEQ:{low:0,mid:0,high:0}}),eq:await render({audioEQ:eq}),compressed:await render({audioEQ:eq,audioCompressor:comp}),again:await render({audioEQ:eq,audioCompressor:comp}),pan:await render({audioEQ:eq},1,.5)};
+                }""")
+                self.assertGreater(result["eq"]["left"], result["dry"]["left"] * 2, result)
+                self.assertLess(result["compressed"]["left"], result["eq"]["left"] * .8, result)
+                self.assertAlmostEqual(result["dry"]["left"], result["neutral"]["left"], places=6)
+                self.assertAlmostEqual(result["compressed"]["left"], result["again"]["left"], places=6)
+                self.assertLess(result["compressed"]["tail"], 1e-6, result)
+                self.assertLess(result["pan"]["left"], 1e-6, result)
+                self.assertGreater(result["pan"]["right"], 0, result)
+            finally:
+                browser.close()
