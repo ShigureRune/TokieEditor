@@ -71,7 +71,24 @@ class SharedOpaqueDepthTests(unittest.TestCase):
                         back.position.z=2;
                         surface.renderWithOpaqueDepth(scene,depth,camera,64,64);capture();
                         const softFront=pixel(16,32);
-                        return {ok,blocked,hole,restored,next,softBlocked,softHole,softFront};
+                        // Intersecting alpha planes stay separate color passes; both
+                        // must still test against the original opaque cutout.
+                        const other=new T.Mesh(geometry,backMaterial);
+                        back.position.z=0;back.rotation.y=.3;other.rotation.y=-.3;
+                        const planRows=[
+                            {id:1,order:1,opacity:1,opaque:true,depthSafe:true,camera:{projection:"orthographic"},sharedLightKey:"a"},
+                            ...[2,3].map(id=>({id,order:id,opacity:1,opaque:false,depthBlend:true,depthReceiverSafe:true,camera:{projection:"orthographic"},sharedLightKey:"b",depthRange:[2.5,3.5]}))
+                        ];
+                        const passes=TokieModelPreview.sharedModelPasses(planRows);
+                        const plan=TokieModelPreview.depthPrepassOccluders(passes);
+                        const samples=[];
+                        for(const [i,mesh] of [back,other].entries()){
+                            scene.clear();scene.add(mesh);
+                            const occluders=plan.get(passes[i+1])||[];
+                            surface.renderWithOpaqueDepth(scene,occluders.length?depth:new T.Scene(),camera,64,64);
+                            capture();samples.push({blocked:pixel(16,32),hole:pixel(48,32),ids:occluders.map(r=>r.id)});
+                        }
+                        return {ok,blocked,hole,restored,next,softBlocked,softHole,softFront,samples};
                     }finally{
                         surface.dispose();geometry.dispose();backMaterial.dispose();frontMaterial.dispose();tex.dispose();
                     }
@@ -86,5 +103,10 @@ class SharedOpaqueDepthTests(unittest.TestCase):
                     self.assertGreaterEqual(result[name][0], 250, result)
                     self.assertEqual(result[name][1:3], [0, 0], result)
                     self.assertTrue(126 <= result[name][3] <= 129, result)
+                for sample in result["samples"]:
+                    self.assertEqual(sample["ids"], [1], result)
+                    self.assertEqual(sample["blocked"], [0, 0, 0, 0], result)
+                    self.assertGreaterEqual(sample["hole"][0], 250, result)
+                    self.assertTrue(126 <= sample["hole"][3] <= 129, result)
             finally:
                 chromium.close()
