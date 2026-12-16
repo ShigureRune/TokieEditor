@@ -1,5 +1,5 @@
 const test=require("node:test"),assert=require("node:assert/strict");
-const {sharedModelPasses,singleDepthBlendPlane,nativePBRLightKey,orderedDepthRanges}=require("../engine/tokie-model-preview.js");
+const {sharedModelPasses,singleDepthBlendPlane,nativePBRLightKey,orderedDepthRanges,opaqueDepthGroups,depthOccluderSafe}=require("../engine/tokie-model-preview.js");
 const base={opacity:1,opaque:true,camera:{projection:"orthographic"},lights:[]};
 const row=(id,extra={})=>({...base,id,order:id,...extra});
 const ids=rows=>sharedModelPasses(rows).map(p=>p.map(r=>r.id));
@@ -61,4 +61,20 @@ test("Phase 4D2: separated alpha planes share depth only in back-to-front order"
  assert.deepEqual(ids([row(1),row(2,{...soft,depthRange:[30,40]}),row(3,{...soft,depthRange:[35,45]})]),[[1,2],[3]]);
  assert.deepEqual(ids([row(1,{...soft,depthRange:[30,40]}),row(2,{...soft,depthRange:[10,20]}),row(3)]),[[1,2],[3]]);
  assert.deepEqual(ids([row(1,{...soft,depthRange:[30,40]}),row(3,{...soft,depthRange:[10,20]})]),[[1],[3]]);
+});
+
+test("Phase 4D3: independent opaque light groups share depth, not color",()=>{
+ const a=row(1,{depthSafe:true,sharedLightKey:"a"}),b=row(2,{depthSafe:true,pbr:true,sharedLightKey:"b"}),c=row(3,{depthSafe:true,sharedLightKey:"c"});
+ const passes=sharedModelPasses([a,b,c]),groups=opaqueDepthGroups(passes);
+ assert.equal(passes.length,3);
+ assert.deepEqual(groups.get(passes[0]).map(r=>r.id),[1,2,3]);
+ assert.equal(groups.get(passes[0]),groups.get(passes[2]));
+ for(const bad of [{order:4},{depthSafe:false},{opaque:false},{shadowId:1},{camera:{projection:"perspective"}},{postEffects:{}},{transmissive:true},{opacity:.5}]){
+  const p=sharedModelPasses([a,{...b,...bad}]);assert.equal(opaqueDepthGroups(p).size,0);
+ }
+});
+test("Phase 4D3: opaque depth prepass rejects nonstandard material coverage",()=>{
+ const T={LessEqualDepth:3},m={depthTest:true,depthWrite:true,colorWrite:true,depthFunc:3,opacity:1},model=material=>({traverse:fn=>fn({isMesh:true,material})});
+ assert.equal(depthOccluderSafe(model({...m,alphaTest:.5}),T),true);
+ for(const change of [{colorWrite:false},{depthFunc:1},{transparent:true},{alphaToCoverage:true},{alphaHash:true},{transmission:1},{stencilWrite:true},{polygonOffset:true},{isShaderMaterial:true}])assert.equal(depthOccluderSafe(model({...m,...change}),T),false);
 });

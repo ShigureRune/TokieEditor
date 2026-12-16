@@ -112,6 +112,33 @@
       return available();
     }
 
+    // Preserve original material alpha tests, skinning and displacement in
+    // a depth-only prepass, then render color with the original light scope.
+    function renderWithOpaqueDepth(scene,depthScene,camera,w,h){
+      lastVolumeSamples=1;dynamicHistory=null;
+      if(!available())return false;
+      if(width!==w||height!==h){renderer.setSize(w,h,false);width=w;height=h;}
+      const previousAuto=renderer.autoClear,previousShadow=renderer.shadowMap.enabled;
+      const materials=new Map();
+      try{
+        depthScene.traverseVisible(node=>{
+          if(!node.isMesh)return;
+          for(const material of Array.isArray(node.material)?node.material:[node.material]){
+            if(!materials.has(material)){materials.set(material,material.colorWrite);material.colorWrite=false;}
+          }
+        });
+        renderer.setRenderTarget(null);renderer.autoClear=false;renderer.shadowMap.enabled=false;
+        renderer.clear(true,true,true);renderer.render(depthScene,camera);
+        for(const [material,write] of materials)material.colorWrite=write;
+        renderer.shadowMap.enabled=previousShadow;
+        renderer.render(scene,camera);
+        return available();
+      }finally{
+        for(const [material,write] of materials)material.colorWrite=write;
+        renderer.autoClear=previousAuto;renderer.shadowMap.enabled=previousShadow;
+      }
+    }
+
     // Split only additive volume contributions. Preserve the full-size base pass.
     function releaseVolumeHistory(){
       dynamicHistory=null;dynamicDepth?.dispose();dynamicDepth=null;
@@ -651,7 +678,7 @@
       canvas.remove();
     }
 
-    return {canvas, available, render, renderSSGI, captureSSGIBuffers, releaseSSGIBuffers, renderTransmission, renderVolumeDepth, volumeSampleCount:()=>lastVolumeSamples, resetDynamicVolumeHistory:()=>{dynamicHistory=null;}, dispose};
+    return {canvas, available, render, renderWithOpaqueDepth, renderSSGI, captureSSGIBuffers, releaseSSGIBuffers, renderTransmission, renderVolumeDepth, volumeSampleCount:()=>lastVolumeSamples, resetDynamicVolumeHistory:()=>{dynamicHistory=null;}, dispose};
   }
 
   root.TokieRendererCore = {create,lowVolumeSize,volumeHistorySchedule,canReprojectVolume,ssgiBufferSize,ssgiCaptureMeshes,SSGI_TRACE_SHADER,SSGI_COMPOSITE_SHADER};
