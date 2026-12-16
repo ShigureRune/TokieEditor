@@ -1,5 +1,5 @@
 const test=require("node:test"),assert=require("node:assert/strict");
-const {sharedModelPasses,singleDepthBlendPlane,nativePBRLightKey,orderedDepthRanges,opaqueDepthGroups,depthOccluderSafe}=require("../engine/tokie-model-preview.js");
+const {sharedModelPasses,singleDepthBlendPlane,nativePBRLightKey,orderedDepthRanges,opaqueDepthGroups,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe}=require("../engine/tokie-model-preview.js");
 const base={opacity:1,opaque:true,camera:{projection:"orthographic"},lights:[]};
 const row=(id,extra={})=>({...base,id,order:id,...extra});
 const ids=rows=>sharedModelPasses(rows).map(p=>p.map(r=>r.id));
@@ -77,4 +77,26 @@ test("Phase 4D3: opaque depth prepass rejects nonstandard material coverage",()=
  const T={LessEqualDepth:3},m={depthTest:true,depthWrite:true,colorWrite:true,depthFunc:3,opacity:1},model=material=>({traverse:fn=>fn({isMesh:true,material})});
  assert.equal(depthOccluderSafe(model({...m,alphaTest:.5}),T),true);
  for(const change of [{colorWrite:false},{depthFunc:1},{transparent:true},{alphaToCoverage:true},{alphaHash:true},{transmission:1},{stencilWrite:true},{polygonOffset:true},{isShaderMaterial:true}])assert.equal(depthOccluderSafe(model({...m,...change}),T),false);
+});
+
+test("Phase 4D4: separate soft-alpha lighting reads preceding opaque depth without writing it",()=>{
+ const a=row(1,{depthSafe:true,sharedLightKey:"a"}),b=row(2,{depthSafe:true,sharedLightKey:"b"});
+ const soft={opaque:false,depthBlend:true,depthReceiverSafe:true};
+ const c=row(3,{...soft,sharedLightKey:"c",depthRange:[30,40]}),d=row(4,{...soft,sharedLightKey:"d",depthRange:[10,20]});
+ const passes=sharedModelPasses([a,b,c,d]),map=depthPrepassOccluders(passes);
+ assert.deepEqual(map.get(passes[0]).map(r=>r.id),[2]);
+ assert.deepEqual(map.get(passes[1]).map(r=>r.id),[1]);
+ assert.deepEqual(map.get(passes[2]).map(r=>r.id),[1,2]);
+ assert.deepEqual(map.get(passes[3]).map(r=>r.id),[1,2]);
+ for(const change of [{order:5},{depthReceiverSafe:false},{postEffects:{}},{opacity:.5},{transmissive:true},{shadowId:2},{camera:{projection:"perspective"}},{depthRange:[35,45]}]){
+  const p=sharedModelPasses([a,b,c,{...d,...change}]);assert.equal(depthPrepassOccluders(p).has(p.at(-1)),false);
+ }
+ const after=row(5,{depthSafe:true,sharedLightKey:"e"}),p=sharedModelPasses([a,b,c,d,after]);
+ assert.equal(depthPrepassOccluders(p).has(p.at(-1)),false);
+});
+test("Phase 4D4: soft depth receiver rejects nonstandard coverage",()=>{
+ const T={NormalBlending:1,LessEqualDepth:3},material={transparent:true,opacity:1,depthTest:true,depthWrite:false,blending:1,depthFunc:3,colorWrite:true};
+ const mesh={isMesh:true,material};
+ assert.equal(depthReceiverSafe(mesh,T),true);
+ for(const change of [{depthWrite:true},{depthFunc:1},{colorWrite:false},{stencilWrite:true},{polygonOffset:true},{alphaHash:true},{alphaToCoverage:true},{transmission:.5},{isShaderMaterial:true}])assert.equal(depthReceiverSafe({...mesh,material:{...material,...change}},T),false);
 });

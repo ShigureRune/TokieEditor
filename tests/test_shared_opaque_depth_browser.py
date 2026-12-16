@@ -62,7 +62,16 @@ class SharedOpaqueDepthTests(unittest.TestCase):
                         const ok=surface.renderWithOpaqueDepth(scene,depth,camera,64,64);
                         capture();const blocked=pixel(16,32),hole=pixel(48,32),restored=frontMaterial.colorWrite;
                         surface.render(scene,camera,64,64);capture();const next=pixel(16,32);
-                        return {ok,blocked,hole,restored,next};
+                        // The alpha receiver must respect opaque holes behind
+                        // the front plane, and blend when moved in front.
+                        backMaterial.transparent=true;backMaterial.opacity=.5;backMaterial.depthWrite=false;
+                        backMaterial.needsUpdate=true;
+                        surface.renderWithOpaqueDepth(scene,depth,camera,64,64);capture();
+                        const softBlocked=pixel(16,32),softHole=pixel(48,32);
+                        back.position.z=2;
+                        surface.renderWithOpaqueDepth(scene,depth,camera,64,64);capture();
+                        const softFront=pixel(16,32);
+                        return {ok,blocked,hole,restored,next,softBlocked,softHole,softFront};
                     }finally{
                         surface.dispose();geometry.dispose();backMaterial.dispose();frontMaterial.dispose();tex.dispose();
                     }
@@ -72,5 +81,10 @@ class SharedOpaqueDepthTests(unittest.TestCase):
                 self.assertEqual(result["hole"], [255, 0, 0, 255], result)
                 self.assertTrue(result["restored"], result)
                 self.assertEqual(result["next"], [255, 0, 0, 255], result)
+                self.assertEqual(result["softBlocked"], [0, 0, 0, 0], result)
+                for name in ("softHole", "softFront"):
+                    self.assertGreaterEqual(result[name][0], 250, result)
+                    self.assertEqual(result[name][1:3], [0, 0], result)
+                    self.assertTrue(126 <= result[name][3] <= 129, result)
             finally:
                 chromium.close()
