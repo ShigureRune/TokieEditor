@@ -186,13 +186,13 @@ function planeDepthRange(node,camera){
 }
 // A clipped two-plane color pass is valid only for nondegenerate world
 // planes, with both surfaces entirely inside the camera depth range.
-// The existing flat PBR path supports texture alpha, not material
-// opacity or refraction. Verify the actual native material as well.
+// Nonrefractive native PBR texture and material alpha are eligible only
+// for a verified single physical plane with ordinary depth/blend state.
 function pbrAlphaPlaneSafe(model,T){
  const m=model?.material;
  return !!(model?.geometry?.type==="PlaneGeometry"&&model.children?.length===0&&m?.isMeshPhysicalMaterial&&
   m.map&&m.transmission===0&&!m.displacementMap&&!m.clippingPlanes?.length&&!m.wireframe&&
-  depthReceiverSafe(model,T));
+  depthReceiverSafe(model,T,true));
 }
 function alphaPlaneInfo(node,camera){
  const T=node.loaded.T,mesh=node.loaded.model,m=mesh.material;
@@ -391,8 +391,8 @@ function depthPrepassOccluders(passes,groups=opaqueDepthGroups(passes)){
  }
  return result;
 }
-function depthReceiverSafe(model,T){
- if(!singleDepthBlendPlane(model,T))return false;
+function depthReceiverSafe(model,T,allowPBRMaterialOpacity=false){
+ if(!singleDepthBlendPlane(model,T,allowPBRMaterialOpacity))return false;
  const m=model.material;
  return m.depthFunc===T.LessEqualDepth&&m.colorWrite===true&&!m.stencilWrite&&!m.polygonOffset&&!m.alphaHash&&!m.alphaToCoverage&&!m.isShaderMaterial&&!m.isRawShaderMaterial;
 }
@@ -408,9 +408,10 @@ function depthOccluderSafe(model,T){
  });
  return safe&&count>0;
 }
-function singleDepthBlendPlane(model,T){
+function singleDepthBlendPlane(model,T,allowPBRMaterialOpacity=false){
  const m=model?.material;
- return !!(model?.isMesh&&!Array.isArray(m)&&m?.transparent&&m.opacity===1&&!(m.transmission>0)&&m.depthTest===true&&m.depthWrite===false&&m.blending===T.NormalBlending);
+ const opacityOK=m?.opacity===1||allowPBRMaterialOpacity&&m?.isMeshPhysicalMaterial&&Number.isFinite(m.opacity)&&m.opacity>=0&&m.opacity<=1;
+ return !!(model?.isMesh&&!Array.isArray(m)&&m?.transparent&&opacityOK&&!(m.transmission>0)&&m.depthTest===true&&m.depthWrite===false&&m.blending===T.NormalBlending);
 }
 function hasTransmission(model){let found=false;model.traverse(o=>{if(o.isMesh)for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m?.transmission>0)found=true;});return found;}
 function shareableModel(model,T){
@@ -1428,16 +1429,17 @@ function timelineRenderer({host,onChange,onError}){
     const shatterOpacity=updateMeshShatter(n,row);n.canvas.style.opacity=String(row.opacity*shatterOpacity);
     if(row.shatter&&n.shatterCache&&!n.shatterCache.effect&&!n.shatterCache.warned){n.shatterCache.warned=true;onError(n.id,Error(row.shatter.glyphMode===1?"この字幕は文字境界を安全に分離できません。V6・単一行の対応文字を使用してください。元の字幕を表示します。":"このメッシュは立体破砕の試験版では未対応です。元の形状を表示します。"));}
     const independent=!!(row.isolate||row.glint&&row.glint!=="none"||row.shatter||row.motionTrail||row.postEffects||row.dofBlur>0);
-    const flatPBR=!!row.pbr&&!!n.imagePlane&&!captionLighting&&(row.pbr.opacity??100)===100&&!row.pbr.transmission;
+    const flatOpacity=row.pbr?.opacity??100;
+    const flatPBR=!!row.pbr&&!!n.imagePlane&&!captionLighting&&Number.isFinite(flatOpacity)&&flatOpacity>=0&&flatOpacity<=100&&!row.pbr.transmission;
     const solidPBR=!!row.pbr&&row.kind==="caption3d"&&captionLighting&&caption3DVersion()==="v6"&&(row.pbr.opacity??100)===100&&!row.pbr.transmission;
     const compatiblePBR=flatPBR||solidPBR;
     const shareLights=!n.loaded.emitter&&(!row.pbr||compatiblePBR)&&!shadowIds.length;
     const sharedLightKey=shareLights?(row.pbr?nativePBRLightKey(row,captionLighting):JSON.stringify(["legacy",lights])):null;
     const opaque=!independent&&(!row.pbr||compatiblePBR)&&(n.imagePlane||solidPBR?shareableModel(n.loaded.model,n.loaded.T):n.opaque);
-    const depthBlend=!independent&&!!n.imagePlane&&(!row.pbr||flatPBR)&&singleDepthBlendPlane(n.loaded.model,n.loaded.T);
+    const depthBlend=!independent&&!!n.imagePlane&&(!row.pbr?singleDepthBlendPlane(n.loaded.model,n.loaded.T):flatPBR&&pbrAlphaPlaneSafe(n.loaded.model,n.loaded.T));
     const depthRange=depthBlend?planeDepthRange(n,v.camera):null;
     const depthSafe=opaque&&depthOccluderSafe(n.loaded.model,n.loaded.T);
-    const receiverSafe=depthBlend&&depthReceiverSafe(n.loaded.model,n.loaded.T);
+    const receiverSafe=depthBlend&&depthReceiverSafe(n.loaded.model,n.loaded.T,flatPBR);
     const pbrAlphaSafe=flatPBR&&receiverSafe&&pbrAlphaPlaneSafe(n.loaded.model,n.loaded.T);
     const alphaPlane=receiverSafe&&depthRange&&(!row.pbr||pbrAlphaSafe)?alphaPlaneInfo(n,v.camera):null;
     ready.push({id:row.id,lightId:row.lightId,kind:row.kind,sharedLightKey,depthBlend,depthRange,alphaPlane,pbrAlphaSafe,depthSafe,depthReceiverSafe:receiverSafe,giModel:(!row.kind||row.kind==="model")&&!row.shatter&&!row.motionTrail&&!row.glint&&n.opaque&&!n.transmissive,order:row.order,opacity:row.opacity*shatterOpacity,opaque,transmissive:n.transmissive&&!independent,postEffects:row.postEffects,glint:row.glint==="none"?"":row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,volumeBeam:!!row.emitter?.beam?.volume,distanceFog:row.distanceFog,shadowId:shadowIds[0],shadowIds,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
