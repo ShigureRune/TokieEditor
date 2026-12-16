@@ -143,17 +143,17 @@
     // Draw the part of A behind B, all of B, then the part of A in
     // front. A and B use original shaders and read the same opaque depth;
     // neither writes depth. This is a bounded two-plane intersection path.
-    function renderAlphaPairColors(scene,camera,{first,second,plane}){
+    function renderAlphaPairColors(scene,camera,{first,second,plane,selectScope}){
       const m=first.material,oldClips=m.clippingPlanes,oldEnabled=renderer.localClippingEnabled;
       const visibleA=first.visible,visibleB=second.visible;
       const near=new THREE.Plane(new THREE.Vector3(...plane.slice(0,3)),plane[3]),far=near.clone().negate();
       try{
         renderer.localClippingEnabled=true;
-        second.visible=false;m.clippingPlanes=[far];renderer.render(scene,camera);
-        first.visible=false;second.visible=visibleB;m.clippingPlanes=oldClips;renderer.render(scene,camera);
-        first.visible=visibleA;second.visible=false;m.clippingPlanes=[near];renderer.render(scene,camera);
+        second.visible=false;m.clippingPlanes=[far];selectScope?.(0);renderer.render(scene,camera);
+        first.visible=false;second.visible=visibleB;m.clippingPlanes=oldClips;selectScope?.(1);renderer.render(scene,camera);
+        first.visible=visibleA;second.visible=false;m.clippingPlanes=[near];selectScope?.(0);renderer.render(scene,camera);
       }finally{
-        first.visible=visibleA;second.visible=visibleB;m.clippingPlanes=oldClips;renderer.localClippingEnabled=oldEnabled;
+        first.visible=visibleA;second.visible=visibleB;m.clippingPlanes=oldClips;renderer.localClippingEnabled=oldEnabled;selectScope?.(null);
       }
     }
 
