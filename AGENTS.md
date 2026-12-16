@@ -8,6 +8,14 @@
 - Run the existing version consistency and regression tests; preserve project format compatibility unless explicitly requested otherwise.
 - App version increments do not require a public Release or tag each time; retain the existing batched desktop Release policy unless the owner directs otherwise.
 
+## Mandatory fixed-frame export support / 確定フレーム書き出し対応必須
+
+- 新機能は、確定フレーム書き出しへの対応を必須の完了条件とする。「考慮する」「後で対応する」だけでは完了としない。
+- 映像・音声に影響するすべての新機能（アイテム、光源、材質、エフェクト、粒子、物理、キーフレーム、音声処理等）について、プレビューとブラウザ内・PC Chromiumの確定フレーム書き出しに必要な実装を同じ開発PR内で行う。書き出し専用の評価・準備・描画経路も更新する。FFmpeg単独経路は対応範囲を明記し、非対応機能を黙って省略しない。
+- 時間評価、乱数、キーフレーム、レイヤー順、映像・音声同期を共通化し、同一条件での再現性を検証する。機能別回帰テストと実ブラウザの固定描画・出力テストを追加し、対象SHAのCIで確認する。
+- 書き出しに影響しないUI・管理機能等も、既存の確定フレーム書き出しを壊さないことを回帰テストで確認し、影響なしの理由をPRに記録する。
+- 未実装・未検証の書き出し経路が残る場合は完了扱いせず、原則mainへマージしない。技術上の制約・環境由来のコーデック非対応・例外が必要な場合は具体的な理由と検証結果を記録し、未対応のまま進めるにはユーザーの明示承認を得る。実時間録画への退避で対応済みとしない。
+
 ## 開発開始時の共通ルール / Start here
 
 - すべての開発作業の開始時に、このファイルと対象ディレクトリの指示を確認する。main の最新版、対象PRの base/head SHA、CIの実結果、Issue を確認してから着手する。別スレッドからの再開でも同じ。
@@ -23,7 +31,7 @@
 1. 関連する既存実装、UI、保存・読込、Undo/Redo、時間評価、アニメーション、対象機種の制限を調査する。
 2. 共通データ・計算を既存モジュールにまとめ、プレビューと書き出しが同じ設定・時間評価を参照するよう設計する。不要な重複エンジンは作らない。
 3. 新機能の初期値・無効時は既存動作を保つ。旧プロジェクトの欠落プロパティを扱い、シリアライズとキーフレームの回帰を確認する。
-4. PC/モバイルのUI、負荷、書き出し対応を最初から確認する。未対応経路は明示的に扱う。
+4. PC/モバイルのUI・負荷を確認し、Mandatory fixed-frame export supportに従って確定フレーム書き出し対応を同じPR内で実装・検証する。未対応のまま完了扱いしない。
 5. 小さな完了条件ごとにテストを追加し、CIで検証する。目的外の改良はIssueへ分離する。
 
 ## Skill: tokie-fixed-frame-export
@@ -53,7 +61,7 @@
 1. mainと各PRのbase/head、merge-base、ahead/behind、変更ファイル、既存依存関係を調べる。積み重ねたPRでは最新の子孫に親PRの成果が含まれているか確認し、重複適用を避ける。
 2. 大型統合は最新mainを基準に専用ブランチとPRを作る。元のコミット履歴を保持し、競合時は両側の機能・テストを維持する。無断のforce-push、ブランチ削除、他のPRの取り込みは行わない。
 3. Mandatory version bumpを適用し、最新mainから重複しない版番号を選ぶ。現行表記・アセットrev・書き出しメタデータを同期し、READMEの履歴は保持する。 `tests/app-version.test.cjs` を確認する。
-4. 統合候補の実CIを確認し、スキップ・実機未検証を記録する。明示されたマージ指示がある場合にのみmainに統合し、直前にhead/baseを再確認する。意図しないコード変更は取り込まない。
+4. 統合候補の実CIとMandatory fixed-frame export supportの完了条件を確認し、スキップ・実機未検証を記録する。明示されたマージ指示がある場合にのみmainに統合し、直前にhead/baseを再確認する。意図しないコード変更は取り込まない。
 5. マージ後にmainのSHA・バージョン・CIを確認する。Pages公開やReleaseはそれぞれ実際の状態を確認し、既存のリリース方針に従う。
 
 ## Skill: tokie-development-notes
