@@ -1,5 +1,5 @@
 const test=require("node:test"),assert=require("node:assert/strict");
-const {sharedModelPasses,singleDepthBlendPlane,nativePBRLightKey,orderedDepthRanges,opaqueDepthGroups,splitDepthMixedPasses,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,alphaSplitPlane,planAlphaPairs}=require("../engine/tokie-model-preview.js");
+const {sharedModelPasses,singleDepthBlendPlane,nativePBRLightKey,orderedDepthRanges,opaqueDepthGroups,splitDepthMixedPasses,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,alphaSplitPlane,alphaGroupDraws,planAlphaPairs}=require("../engine/tokie-model-preview.js");
 const base={opacity:1,opaque:true,camera:{projection:"orthographic"},lights:[]};
 const row=(id,extra={})=>({...base,id,order:id,...extra});
 const ids=rows=>sharedModelPasses(rows).map(p=>p.map(r=>r.id));
@@ -227,4 +227,41 @@ test("Phase 4E8: different light scopes preserve plane pairing without mixing fo
  }
  const fog={density:.01,color:"#ffffff"},q=sharedModelPasses([{...a,distanceFog:fog},{...b,distanceFog:{...fog}}]);
  assert.equal(planAlphaPairs(q,new Map()).pairs.size,1);
+});
+
+
+test("Phase 4E9: bounded BSP draws three or four planes in per-ray depth order",()=>{
+ const camera={projection:"orthographic",position:[0,0,3]},soft={opaque:false,depthBlend:true,depthReceiverSafe:true,camera,depthRange:[1,5]};
+ const make=(id,slope,offset)=>row(id,{...soft,sharedLightKey:String(id),alphaPlane:{corners:[[-1,-1,offset-slope],[1,-1,offset+slope],[1,1,offset+slope],[-1,1,offset-slope]],toward:[0,0,1]}});
+ const rows=[make(1,-.6,0),make(2,0,0),make(3,.6,0),make(4,0,-.8)];
+ const distance=(p,v)=>p[0]*v[0]+p[1]*v[1]+p[2]*v[2]+p[3];
+ for(const n of [3,4]){
+  const subset=rows.slice(0,n),draws=alphaGroupDraws(subset);
+  assert.ok(draws.length<=2**n-1);
+  for(const x of [-.75,-.4,.2,.7]){
+   const fragments=subset.map((r,index)=>({index,p:[x,0,r.alphaPlane.corners[0][2]*(1-x)/2+r.alphaPlane.corners[1][2]*(1+x)/2]}));
+   const actual=draws.filter(d=>d.clips.every(p=>distance(p,fragments[d.index].p)>=0)).map(d=>d.index);
+   const expected=[...fragments].sort((a,b)=>a.p[2]-b.p[2]).map(f=>f.index);
+   assert.deepEqual(actual,expected);
+  }
+  const raw=sharedModelPasses(subset),plan=planAlphaPairs(raw,new Map());
+  assert.equal(raw.length,n);assert.equal(plan.passes.length,1);
+  assert.deepEqual(plan.pairs.get(plan.passes[0]).draws,draws);
+ }
+ const five=[...rows,make(5,.1,.4)],raw=sharedModelPasses(five);
+ assert.equal(planAlphaPairs(raw,new Map()).pairs.size,0);
+ assert.equal(alphaGroupDraws([rows[0],rows[1],{...rows[0],id:3}]),null);
+ for(const change of [{pbr:true},{distanceFog:{density:.01}},{shadowId:4},{depthReceiverSafe:false}]){
+  const q=sharedModelPasses([rows[0],rows[1],{...rows[2],...change},rows[3]]);
+  assert.equal(planAlphaPairs(q,new Map()).pairs.size,0);
+ }
+});
+test("Phase 4E9: group uses one opaque scope and rejects partial runs",()=>{
+ const camera={projection:"orthographic",position:[0,0,3]},soft={opaque:false,depthBlend:true,depthReceiverSafe:true,camera,depthRange:[1,5]};
+ const a=row(1,{depthSafe:true,camera,sharedLightKey:"opaque"});
+ const make=(id,slope)=>row(id,{...soft,sharedLightKey:String(id),alphaPlane:{corners:[[-1,-1,-slope],[1,-1,slope],[1,1,slope],[-1,1,-slope]],toward:[0,0,1]}});
+ const raw=[[a],[make(2,-1)],[make(3,0)],[make(4,1)]],depth=depthPrepassOccluders(raw);
+ const plan=planAlphaPairs(raw,depth);
+ assert.equal(plan.passes.length,2);assert.deepEqual(plan.occluders.get(plan.passes[1]),[a]);
+ depth.delete(raw[2]);assert.equal(planAlphaPairs(raw,depth).pairs.size,0);
 });
