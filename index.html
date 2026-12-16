@@ -323,7 +323,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-slider.js?rev=0.59.4-sky-time"></script>
 <script src="engine/timeline-keyframes.js?rev=0.59.4"></script>
 <script src="engine/visual-filters.js?rev=0.59.4-chain3d"></script>
-<script src="engine/audio-engine.js?rev=0.59.4"></script>
+<script src="engine/audio-engine.js?rev=0.59.4-fixed-audio"></script>
 <script src="engine/speech-engine.js?rev=0.59.4"></script>
 <script src="engine/commentary.js?rev=0.59.4"></script>
 <script src="engine/workflow.js?rev=0.59.4"></script>
@@ -363,8 +363,8 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-light-render.js?rev=hyg-catalog-v1"></script>
 <script src="engine/tokie-volume-fog.js?rev=0.59.4"></script>
 <script src="engine/tokie-web-export.js?rev=0.59.4"></script>
-<script src="engine/tokie-mobile-export.js?rev=0.59.4"></script>
-<script src="engine/tokie-frame-export.js?rev=0.59.4"></script>
+<script src="engine/tokie-mobile-export.js?rev=0.59.4-fixed-audio"></script>
+<script src="engine/tokie-frame-export.js?rev=0.59.4-fixed-audio"></script>
 <script src="engine/tokie-materials.js?rev=0.59.4-face-material-depth-fix"></script>
 <script src="engine/environment-particles.js?rev=0.59.4-sky-environment"></script>
 <script src="engine/subtitle-effects.js?rev=0.59.4"></script>
@@ -6791,7 +6791,7 @@ function refreshAudioFx(c){
   const l=document.createElement("label"),i=document.createElement("input");l.className="ipField";l.textContent=label;i.type="number";i.min=String(min);i.max=String(max);i.step=String(step);i.value=String(values[k]);i.dataset.audioFx=k;i.disabled=!valid;l.append(i);root.append(l);
  }
  by("audioFxApply").disabled=!valid;by("audioFxClear").disabled=!valid||!raw;
- by("audioFxStatus").textContent=ymDocument?"時描プロジェクト専用":(raw?"適用中":"未適用")+" / "+(audioRouter.status()==="unsupported"?"Web Audio非対応：再生に反映されません。":"Web Audio対応環境のプレビュー用。EQの増幅は音割れに注意。");
+ by("audioFxStatus").textContent=ymDocument?"時描プロジェクト専用":(raw?"適用中":"未適用")+" / "+(audioRouter.status()==="unsupported"?"Web Audio非対応：再生に反映されません。":"Web Audio対応環境のプレビュー・ブラウザ内フレーム確定書き出し用。EQの増幅は音割れに注意。");
 }
 function editAudioFx(clear){
  const c=find(),key=by("audioFxType").value;if(!audioItem(c)||ymDocument||layerClipLocked(c)||groupSelection.size!==1)return;
@@ -7285,7 +7285,7 @@ function setupRenderExport(){
    webExportCapturing=true;
    {
     jobStatus.textContent="エンコーダー準備中";
-    const audioItems=audio?list.filter(c=>["audio","video"].includes(c.kind)&&!props(c).muted).map(c=>({id:c.id,kind:c.kind,start:c.start,end:c.start+c.length,offset:c.offset||0,file:assets.get(c.asset).file,url:assets.get(c.asset).url})):null;
+    const audioItems=audio?list.filter(c=>["audio","video"].includes(c.kind)&&!props(c).muted).map(c=>({id:c.id,kind:c.kind,start:c.start,end:c.start+c.length,offset:c.offset||0,file:assets.get(c.asset).file,url:assets.get(c.asset).url,effects:c.workspaceEffects})):null;
     const levelAt=(id,at)=>{
      const c=list.find(v=>v.id===id);
      if(!c||at<c.start||at>=c.start+c.length||props(c).muted)return {gain:0,pan:0};
