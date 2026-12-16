@@ -7,3 +7,59 @@
 - Keep `index.html` (title, About, visible version, export metadata and relevant asset revision strings), `README.md`, `manifest.webmanifest`, and `scripts/build_info.py` synchronized. Update any other current application version references when necessary; do not alter historical version references or independent plugin versions.
 - Run the existing version consistency and regression tests; preserve project format compatibility unless explicitly requested otherwise.
 - App version increments do not require a public Release or tag each time; retain the existing batched desktop Release policy unless the owner directs otherwise.
+
+## 開発開始時の共通ルール / Start here
+
+- すべての開発作業の開始時に、このファイルと対象ディレクトリの指示を確認する。main の最新版、対象PRの base/head SHA、CIの実結果、Issue を確認してから着手する。別スレッドからの再開でも同じ。
+- ユーザーの目的と今回の完了条件を明確にし、関係のない新機能・研究に脱線しない。新規構想は原則として Issues にメモし、実装は別途判断する。
+- 既存機能、プロジェクト互換性、品質設定・安全なフォールバックを無断で削除・変更しない。未対応機能を黙って省略したり、旧経路への退避を成功として扱ったりしない。
+- 実装済み、簡易検証済み、実CI成功、実機未検証を区別する。結果・件数・スキップ理由・対象SHAを確認し、未実施のテストを成功と報告しない。
+- 以下のスキルは時描固有の再利用可能な作業手順。該当する作業だけに適用し、コード・テスト・CIの現状を優先する。
+
+## Skill: tokie-feature-development
+
+**発動条件:** 新しいアイテム、エフェクト、パラメータ、操作を追加・変更する。
+
+1. 関連する既存実装、UI、保存・読込、Undo/Redo、時間評価、アニメーション、対象機種の制限を調査する。
+2. 共通データ・計算を既存モジュールにまとめ、プレビューと書き出しが同じ設定・時間評価を参照するよう設計する。不要な重複エンジンは作らない。
+3. 新機能の初期値・無効時は既存動作を保つ。旧プロジェクトの欠落プロパティを扱い、シリアライズとキーフレームの回帰を確認する。
+4. PC/モバイルのUI、負荷、書き出し対応を最初から確認する。未対応経路は明示的に扱う。
+5. 小さな完了条件ごとにテストを追加し、CIで検証する。目的外の改良はIssueへ分離する。
+
+## Skill: tokie-fixed-frame-export
+
+**発動条件:** 描画・素材・光源・粒子・音声・動画書き出しを変更する。
+
+- `docs/shared-rendering.md`、`engine/renderer/`、`engine/tokie-frame-export.js`、`engine/tokie-mobile-export.js`、`scripts/render_browser.py` と関連テストを確認する。
+- プレビュー、ブラウザ内固定フレーム、PC Chromium固定フレーム、FFmpeg単独経路の対応範囲を区別する。確定したフレーム時刻に依存し、実時間録画に暗黙に戻さない。
+- 素材準備・描画完了・フレーム受け渡しを待つ。決定的な乱数や履歴を使い、同じ時刻・設定の再描画を検証する。レイヤー順、深度、マスクの一重適用、色・アルファ、音声範囲と同期を確認する。
+- 高品質固定描画と既存の上限を維持し、非対応の材質やコーデックは明示する。完全一致未確認の経路を完全対応と呼ばない。
+- WebM/MP4の実出力は `tests/test_fixed_container_browser.py` を参照する。WebCodecsは安全なオリジンで検証し、ffprobe/ffmpegでコンテナ・映像・音声・長さ・同期を確認する。環境由来のコーデック非対応と実装不良を区別し、理由を記録する。
+
+## Skill: tokie-regression-and-ci
+
+**発動条件:** 実装・修正・統合の検証、CI失敗の調査。
+
+1. 最新の `.github/workflows/` と関連テストを確認し、Node.js 22、Python 3.12を基準にする。
+2. `node --test tests/*.test.cjs` と `python -m unittest discover -s tests -p 'test_*.py'` を実行する。実ブラウザ検証はCIと同様にPlaywright、Chromium、FFmpeg/ffprobe等を用意し、`TOKIE_REQUIRE_BROWSER_TEST=1` で `test_*_browser.py` を実行する。日本語V6追加試験はCIのフォント・環境設定に従う。
+3. 失敗ログから原因を特定する。古い文字列アサーションは実動作の検証へ改善できるが、失敗を隠す目的でテスト・品質・対応範囲を弱めない。
+4. GitHub Actionsで対象SHAのverify結果、各ステップの成功/失敗、テスト数・スキップ理由を確認する。簡易ハーネスの成功と実CIを混同しない。実行中なら未確定と報告する。
+5. 実機、OS固有コーデック、配布ビルド、Pagesの公開状態は別々に確認する。未確認なら未確認と記載する。
+
+## Skill: tokie-pr-integration
+
+**発動条件:** 複数PRの統合、mainとの競合解消、マージ、バージョン更新。
+
+1. mainと各PRのbase/head、merge-base、ahead/behind、変更ファイル、既存依存関係を調べる。積み重ねたPRでは最新の子孫に親PRの成果が含まれているか確認し、重複適用を避ける。
+2. 大型統合は最新mainを基準に専用ブランチとPRを作る。元のコミット履歴を保持し、競合時は両側の機能・テストを維持する。無断のforce-push、ブランチ削除、他のPRの取り込みは行わない。
+3. Mandatory version bumpを適用し、最新mainから重複しない版番号を選ぶ。現行表記・アセットrev・書き出しメタデータを同期し、READMEの履歴は保持する。 `tests/app-version.test.cjs` を確認する。
+4. 統合候補の実CIを確認し、スキップ・実機未検証を記録する。明示されたマージ指示がある場合にのみmainに統合し、直前にhead/baseを再確認する。意図しないコード変更は取り込まない。
+5. マージ後にmainのSHA・バージョン・CIを確認する。Pages公開やReleaseはそれぞれ実際の状態を確認し、既存のリリース方針に従う。
+
+## Skill: tokie-development-notes
+
+**発動条件:** 新機能の構想、脱線しそうな研究、引き継ぎ、未完了事項の整理。
+
+- Issuesに目的、仕様案、非対象、既存実装との関係、描画・書き出し・保存互換性、性能、検証条件を残す。構想と確定仕様を区別する。
+- PRには変更点、基準SHA、CIリンク・結果、残課題、対応外を記録する。会話の要約だけに依存せず、別スレッドから復元できる状態にする。
+- 例: #252（蛍光灯・発光）、#253（数式生成文様）は独立した構想。v0.60.0統合の #254 は過去の統合手順の参照例であり、新規開発のベースは常に最新mainである。
