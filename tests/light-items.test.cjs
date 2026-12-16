@@ -365,3 +365,58 @@ test("fluorescent startup and gentle flicker are deterministic render-only gain"
  const to=html.indexOf("function ",from+10);
  assert.ok(html.slice(from,to).includes("TokieLights.fluorescentOutput(item.props,time)"));
 });
+
+test("fluorescent bloom is bounded visual-only and off by default",()=>{
+ const p=l.createNew("fluorescent",{tubeLength:100,emitterSize:10,tubeBloomStrength:100,tubeBloomRadius:300}).props;
+ assert.deepEqual(render.fluorescentBloom(l.create("fluorescent").props,1),[]);
+ const rows=render.fluorescentBloom(p,1);
+ assert.ok(rows.length>=2&&rows.length<=24);
+ assert.equal(rows[0].offset,-50);assert.equal(rows.at(-1).offset,50);
+ assert.ok(rows.every(v=>v.radius===30&&v.opacity>0&&v.opacity<=1));
+ assert.deepEqual(render.fluorescentBloom(p,0),[]);
+ assert.deepEqual(render.fluorescentBloom({...p,enabled:false},1),[]);
+ assert.deepEqual(render.fluorescentBloom({...p,emitterVisible:false},1),[]);
+ assert.equal(render.fluorescentBloom({...p,tubeLength:10000},1).length,24);
+ assert.ok(render.fluorescentBloomAlpha(0)>render.fluorescentBloomAlpha(.5));
+ assert.equal(render.fluorescentBloomAlpha(1),0);
+ const row={item:l.createNew("fluorescent",p),time:0};
+ assert.deepEqual(render.fluorescentSamples(row).map(v=>v.item.props.intensity),render.fluorescentSamples({...row,item:l.createNew("fluorescent",{...p,tubeBloomStrength:0})}).map(v=>v.item.props.intensity));
+ for(const props of [{tubeBloomStrength:101},{tubeBloomRadius:74},{tubeBloomRadius:601}])assert.throws(()=>l.create("fluorescent",props));
+});
+
+test("fluorescent shadows use only the center sample and preserve direct light",()=>{
+ const props={x:0,y:0,z:40,tubeLength:100,range:200,autoRange:false,intensity:100,color:"#ffffff"};
+ const row={id:7,layer:2,time:0,item:l.create("fluorescent",{...props,shadows:true,shadowStrength:80,shadowSoftness:40,giStrength:50})};
+ const off={...row,item:l.create("fluorescent",props)},point={x:0,y:0,z:0};
+ const samples=render.fluorescentSamples(row);
+ assert.equal(samples.length,5);assert.equal(samples.filter(v=>v.item.props.shadows).length,1);
+ assert.equal(samples[2].item.props.x,0);assert.equal(samples[2].item.props.z,40);
+ assert.equal(render.shadowSpec(row).type,"point");
+ const planes=render.planeExposure([row],1,0),native=render.modelLights([row],1,point,0);
+ assert.equal(planes.filter(v=>v.shadow).length,1);assert.equal(native.filter(v=>v.shadow).length,1);
+ assert.equal(native.find(v=>v.shadow).shadow.id,7);assert.equal(native.find(v=>v.shadow).shadow.softness,40);
+ assert.ok(native.every(v=>v.giId===7&&v.giStrength===.5));
+ assert.deepEqual(render.atPoint(row,point),render.atPoint(off,point));
+ assert.equal(render.shadowSpec(off),null);assert.equal(render.shadowFor([off],1,point,0),null);
+ assert.ok(render.shadowFor([row],1,point,0));assert.equal(render.shadowFor([row],1,point,2),null);
+ assert.equal(render.modelLights([row],1,point,2).length,0);
+ assert.equal(render.fluorescentSamples({...row,item:l.create("fluorescent",{...props,enabled:false})}).length,0);
+ assert.equal(l.defaults("fluorescent").giStrength,0);assert.equal(l.defaults("fluorescent").shadows,false);
+ assert.throws(()=>l.create("fluorescent",{giStrength:101}));assert.throws(()=>l.create("fluorescent",{shadowSoftness:101}));
+});
+
+test("fluorescent placement presets are ordinary validated independent tubes",()=>{
+ for(const [key,p] of Object.entries(l.fluorescentPresets)){
+  const cmd=l.fluorescentPresetCommand(key,{start:0,length:5,layer:3,x:10,y:20,z:30});
+  const rows=cmd[0].addLights;
+  assert.equal(rows.length,p.count);
+  assert.deepEqual(rows.map(v=>v.layer),Array.from({length:p.count},(_,i)=>i+3));
+  assert.ok(rows.every(v=>v.light.props.glassMaterial&&v.light.props.fixtureType===p.fixtureType));
+  assert.ok(Math.abs(rows.reduce((sum,v)=>sum+v.light.props.intensity,0)-100)<1e-9);
+  assert.ok(Math.abs(rows.reduce((sum,v)=>sum+v.light.props.y,0)/p.count-20)<1e-9);
+  assert.deepEqual(l.fluorescentPresetCommand(key,{start:0,length:5,layer:3,x:10,y:20,z:30}),cmd);
+ }
+ assert.throws(()=>l.fluorescentPresetCommand("unknown",{start:0,length:5,layer:1}));
+ assert.throws(()=>l.fluorescentPresetCommand("corridor",{start:0,length:5,layer:510}));
+ assert.throws(()=>l.fluorescentPresetCommand("classroom",{start:0,length:5,layer:1,spacing:0}));
+});

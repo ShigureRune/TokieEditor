@@ -177,3 +177,16 @@ test("dense area samples still reject blocked and out-of-scope paths",()=>{
 });
 
 test("GI receivers stay isolated from shared opaque depth and transmission",()=>{const P=require("../engine/tokie-model-preview.js");const a={id:1,order:1,opacity:1,opaque:true,depthSafe:true,lights:[{type:"directional",giStrength:1,giId:7}],giModel:true,camera:{projection:"orthographic"}},b={...a,id:2,order:2,giModel:false};const passes=P.sharedModelPasses([a,b]);assert.equal(passes.length,2);assert.equal(P.opaqueDepthGroups(passes).size,0);});
+
+test("fluorescent GI uses all five existing samples for scoped diffuse bounce",()=>{
+ const row={id:17,layer:3,item:lights.create("fluorescent",{x:0,y:0,z:10,tubeLength:8,range:100,autoRange:false,intensity:100,color:"#ffffff",giStrength:50})};
+ const sources=render.modelLights([row],1,{x:0,y:0,z:0},0);
+ const receiver=render.modelLights([row],2,{x:0,y:0,z:3},1);
+ assert.equal(sources.length,5);assert.equal(receiver.length,5);
+ assert.ok(sources.every(s=>s.giId===17&&s.giStrength===.5));
+ const b=estimateGIBounces([patch(0)],2,[0,0,3],receiver,new Map([[1,sources]]));
+ assert.ok(b.length>0);assert.ok(b.every(v=>v.color[0]>0&&v.color[1]===0&&v.color[2]===0));
+ assert.ok(b.reduce((sum,v)=>sum+v.gain,0)<=1.5000001);
+ assert.equal(estimateGIBounces([patch(0)],2,[0,0,3],render.modelLights([row],2,{x:0,y:0,z:3},3),new Map([[1,sources]])).length,0);
+ assert.deepEqual(estimateGIBounces([patch(0)],2,[0,0,3],receiver,new Map([[1,sources]])),b);
+});

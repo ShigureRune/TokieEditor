@@ -24,7 +24,7 @@ function prepare(row,rig){
  const rotate=(a,b,c)=>{const b1=b*cx-c*sx,c1=b*sx+c*cx,a2=a*cy+c1*sy,c2=-a*sy+c1*cy;return [a2*cz-b1*sz,a2*sz+b1*cz,c2];};
  return {p,center,half,min:center.map((v,i)=>v-half[i]),max:center.map((v,i)=>v+half[i]),wind:[p.fogWindX*t,p.fogWindY*t,p.fogWindZ*t],seed:p.fogSeed>>>0,
   strength:row.item.props.intensity/450/2000, color:[1,3,5].map(i=>parseInt(row.item.props.color.slice(i,i+2),16)),
-  illumination:row.skyIllumination||null,origin,rotate,forward:rotate(0,0,-1),rig,steps:qualities[p.fogQuality]?.[1]||24};
+  illumination:row.skyIllumination||null,tubes:row.tubeIllumination||[],origin,rotate,forward:rotate(0,0,-1),rig,steps:qualities[p.fogQuality]?.[1]||24};
 }
 function ray(v,u,w,projectWidth,projectHeight){
  const r=v.rig,zoom=r.zoom/100;
@@ -57,13 +57,29 @@ function density(v,x,y,z){
  const field=smooth(clamp((n-.15)/.7,0,1))*2;
  return fade*lerp(1,field,p.fogNoise/100);
 }
-function integrate(v,r,steps=v.steps){
+// Bounded line-segment distance approximation; independent of the emitter visibility.
+function tubeGain(l,x,y,z){
+ const dx=x-l.origin[0],dy=y-l.origin[1],dz=z-l.origin[2];
+ const u=clamp(dx*l.axis[0]+dy*l.axis[1]+dz*l.axis[2],-l.halfLength,l.halfLength);
+ const dist=Math.hypot(dx-u*l.axis[0],dy-u*l.axis[1],dz-u*l.axis[2]);
+ return dist>=l.range?0:l.gain*Math.pow(1-dist/l.range,l.falloff);
+}
+function integrate(v,r,steps=v.steps,scatter=null){
  const bounds=intersect(r.origin,r.direction,v.min,v.max,r.near,r.far);
  if(!bounds||v.strength<=0)return 0;
  const [a,b]=bounds,step=(b-a)/steps;let optical=0;
  for(let i=0;i<steps;i++){
   const t=a+(i+.5)*step;
-  optical+=density(v,r.origin[0]+r.direction[0]*t,r.origin[1]+r.direction[1]*t,r.origin[2]+r.direction[2]*t)*step*v.strength;
+  const x=r.origin[0]+r.direction[0]*t,y=r.origin[1]+r.direction[1]*t,z=r.origin[2]+r.direction[2]*t;
+  const delta=density(v,x,y,z)*step*v.strength;
+  if(scatter&&delta>0){
+   const weight=Math.exp(-optical)*(-Math.expm1(-delta));
+   for(const l of v.tubes){
+    const g=tubeGain(l,x,y,z)*weight;
+    for(let k=0;k<3;k++)scatter[k]+=g*l.color[k];
+   }
+  }
+  optical+=delta;
   if(optical>=16)return 1;
  }
  return -Math.expm1(-optical);
@@ -86,9 +102,11 @@ function raster(volumes,width,height,projectWidth,projectHeight){
  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
   let alpha=0,r=0,g=0,b=0;
   for(const v of volumes){
-   const view=ray(v,(x+.5)/width,(y+.5)/height,projectWidth,projectHeight),a=integrate(v,view),k=1-a;
+   const view=ray(v,(x+.5)/width,(y+.5)/height,projectWidth,projectHeight),scatter=v.tubes?.length?[0,0,0]:null,a=integrate(v,view,v.steps,scatter),k=1-a;
    if(a<=0)continue;
-   const color=scatterColor(v,view.direction);
+   let color=scatterColor(v,view.direction);
+   // Visual radiance approximation: bounded screen blend, preserving optical alpha.
+   if(scatter)color=color.map((c,i)=>c+(255-c)*(-Math.expm1(-Math.max(0,scatter[i]/a))));
    r=r*k+color[0]*a;g=g*k+color[1]*a;b=b*k+color[2]*a;alpha=alpha*k+a;
   }
   const i=(y*width+x)*4;if(alpha>0){out[i]=r/alpha;out[i+1]=g/alpha;out[i+2]=b/alpha;out[i+3]=alpha*255;}
@@ -115,5 +133,5 @@ function paint(canvas,rows,rigFor,projectWidth,projectHeight){
  const pixels=ctx.createImageData(w,h);pixels.data.set(raster(pairs.map(([row,rig])=>prepare(row,rig)),w,h,projectWidth,projectHeight));ctx.putImageData(pixels,0,0);
  cache.set(canvas,signature);return true;
 }
-const api={hash,noise,prepare,ray,intersect,density,integrate,scatterColor,raster,paint,MAX_VOLUMES};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieVolumeFog=api;
+const api={tubeGain,hash,noise,prepare,ray,intersect,density,integrate,scatterColor,raster,paint,MAX_VOLUMES};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieVolumeFog=api;
 })(globalThis);

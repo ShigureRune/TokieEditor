@@ -61,3 +61,43 @@ test("JSON adds fluorescent startup and flicker settings with validated keys",()
  assert.equal(L.sample(item,1).props.flickerAmount,10);
  assert.throws(()=>plan([{addLights:[{...tube,light:{...light,props:{flickerAmount:31}}}]}]));
 });
+
+test("JSON adds tube bloom with validated keyframes",()=>{
+ const tube={start:0,length:5,layer:3,light:{lightType:"fluorescent",props:{tubeBloomStrength:20,tubeBloomRadius:300},keys:[{field:"tubeBloomStrength",time:2,value:100,ease:"linear"}]}};
+ const item=plan([{addLights:[tube]}]).additions[0].light;
+ assert.equal(item.props.tubeBloomRadius,300);
+ assert.equal(L.sample(item,1).props.tubeBloomStrength,60);
+ assert.throws(()=>plan([{addLights:[{...tube,light:{...tube.light,props:{tubeBloomRadius:601}}}]}]));
+});
+
+test("JSON adds fluorescent local fog scattering with validated keys",()=>{
+ const tube={start:0,length:5,layer:3,light:{lightType:"fluorescent",props:{tubeFogStrength:20},keys:[{field:"tubeFogStrength",time:2,value:100,ease:"linear"}]}};
+ const item=plan([{addLights:[tube]}]).additions[0].light;
+ assert.equal(L.sample(item,1).props.tubeFogStrength,60);
+ assert.throws(()=>plan([{addLights:[{...tube,light:{...tube.light,props:{tubeFogStrength:201}}}]}]));
+});
+
+test("JSON creates global fluorescent scattering and evaluates its key",()=>{
+ const tube={start:0,length:5,layer:3,light:{lightType:"fluorescent",props:{tubeGlobalFogStrength:20},keys:[{field:"tubeGlobalFogStrength",time:2,value:100,ease:"linear"}]}};
+ const item=plan([{addLights:[tube]}]).additions[0].light;
+ assert.equal(L.sample(item,1).props.tubeGlobalFogStrength,60);
+ assert.throws(()=>plan([{addLights:[{...tube,light:{...tube.light,props:{tubeGlobalFogStrength:201}}}]}]));
+});
+
+test("JSON creates fluorescent shadow and GI settings",()=>{
+ const tube={start:0,length:5,layer:3,light:{lightType:"fluorescent",props:{shadows:true,shadowSoftness:40,giStrength:20},keys:[{field:"giStrength",time:2,value:100,ease:"linear"}]}};
+ const item=plan([{addLights:[tube]}]).additions[0].light;
+ assert.equal(item.props.shadows,true);assert.equal(L.sample(item,1).props.giStrength,60);
+ assert.throws(()=>plan([{addLights:[{...tube,light:{...tube.light,props:{giStrength:101}}}]}]));
+});
+
+test("fluorescent placement presets pass actual atomic addLights planner",()=>{
+ for(const [key,preset] of Object.entries(L.fluorescentPresets)){
+  const command=L.fluorescentPresetCommand(key,{start:1,length:5,layer:3});
+  const result=plan(command);
+  assert.equal(result.touched,preset.count);
+  assert.equal(result.additions.length,preset.count);
+  assert.ok(result.additions.every(v=>v.light.lightType==="fluorescent"&&v.start===1&&v.length===5));
+  assert.ok(result.additions.every(v=>v.light.props.emitterStrength===45));
+ }
+});

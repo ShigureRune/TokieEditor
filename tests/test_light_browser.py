@@ -405,6 +405,210 @@ class LightBrowserTests(unittest.TestCase):
             self.assertGreater(min(raw[2*size+center:2*size+center+3]),150)
             self.assertGreater(min(raw[3*size+center:3*size+center+3]),150)
 
+    def test_fluorescent_parallel_tubes_fixed_frames(self):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            def lamp(i,y):
+                return dict(id=i,kind="light",text="tube",name="tube",asset=None,start=0,length=2,layer=i-1,
+                    offset=0,fadeIn=0,fadeOut=0,props={"visible":True},animation={},effects={},
+                    light={"lightType":"fluorescent","props":{"x":0,"y":y,"z":0,"tubeLength":70,"emitterSize":8,
+                        "rotationZ":90,"intensity":1000,"glassMaterial":False,"emitterStrength":45},
+                        "keys":[{"field":"intensity","time":1,"value":0,"ease":"hold"}] if i==2 else []})
+            doc={"schema":"tokie-project/1","name":"Parallel tubes","width":160,"height":90,"fps":1,
+                "initialProjection":"orthographic","layerCount":2,"position":0,"assets":[],"items":[lamp(1,-20),lamp(2,20)]}
+            project=browser.audio_project(doc,root,root,1)
+            path=browser.capture(doc,{},project,root)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            size=160*90*3
+            self.assertEqual(len(raw),2*size)
+            def peak(frame,y):
+                i=frame*size+(y*160+80)*3
+                return max(raw[i:i+3])
+            self.assertGreater(peak(0,25),80)
+            self.assertGreater(peak(0,65),80)
+            self.assertGreater(peak(1,25),80)
+            self.assertLess(peak(1,65),30)
+
+    def test_fluorescent_shadow_fixed_video(self):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        from PIL import Image,ImageDraw
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            Image.new("RGBA",(160,90),(190,190,190,255)).save(root/"receiver.png")
+            caster=Image.new("RGBA",(160,90),(0,0,0,0))
+            ImageDraw.Draw(caster).rectangle((72,37,87,52),fill=(70,20,20,255))
+            caster.save(root/"caster.png")
+            def clip(i,kind,layer,asset,props,**extra):
+                return dict(id=i,kind=kind,text=kind,name=kind,asset=asset,start=0,length=3,layer=layer,
+                    offset=0,fadeIn=0,fadeOut=0,props={"visible":True,**props},animation={},effects={},**extra)
+            lamp=clip(3,"light",2,None,{},light={"lightType":"fluorescent","props":{
+                "x":-40,"y":0,"z":80,"tubeLength":60,"rotationZ":90,"range":250,"autoRange":False,
+                "intensity":60,"color":"#ffffff","emitterVisible":False,"shadowStrength":100,"shadowSoftness":0},
+                "keys":[{"field":"shadows","time":1,"value":True,"ease":"hold"},{"field":"shadows","time":2,"value":False,"ease":"hold"}]})
+            doc={"schema":"tokie-project/1","name":"Tube shadows","width":160,"height":90,"fps":1,
+                "initialProjection":"orthographic","layerCount":3,"position":0,
+                "assets":[{"id":101,"kind":"image","name":"receiver.png","duration":3},{"id":102,"kind":"image","name":"caster.png","duration":3}],
+                "items":[clip(1,"image",0,101,{"z":0},material={"roughness":100,"castShadow":False}),
+                         clip(2,"image",1,102,{"z":30},material={"roughness":100,"castShadow":True}),lamp]}
+            project=browser.audio_project(doc,root,root,1)
+            path=browser.capture(doc,browser.media_paths(doc,root),project,root)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            size=160*90*3
+            self.assertEqual(len(raw),3*size)
+            def energy(frame):
+                return sum(raw[frame*size+(y*160+x)*3] for y in range(35,55) for x in range(94,118))
+            a,b,c=[energy(i) for i in range(3)]
+            self.assertGreater(a,b+100,(a,b,c))
+            self.assertGreater(c,b+100,(a,b,c))
+
+    def test_fluorescent_shadow_and_gi_native(self):
+        if not find_spec("playwright"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Playwright required")
+            self.skipTest("optional Chromium lighting integration")
+        from playwright.sync_api import sync_playwright
+        prefix="http://tokie.test/TokieEditor/"
+        def route_static(route):
+            if not route.request.url.startswith(prefix):route.abort();return
+            path=browser.local_static(route.request.url[len(prefix):].split("?",1)[0])
+            if path is None:route.abort();return
+            route.fulfill(path=str(path))
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path)
+            executable=shutil.which("chromium") if not bundled.is_file() else None
+            instance=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            try:
+                page=instance.new_page(service_workers="block")
+                page.route("**/*",route_static)
+                page.goto(prefix)
+                values=page.evaluate("""async()=>{
+                    const T=await import("three"),R=TokieLightRender,L=TokieRendererLighting,S=TokieRendererScene;
+                    const tube={id:7,layer:3,item:TokieLights.create("fluorescent",{x:0,y:0,z:60,tubeLength:60,range:180,autoRange:false,color:"#ffffff",intensity:50,shadows:true,shadowStrength:100,shadowSoftness:20,giStrength:50})};
+                    const source=R.planeExposure([tube],1,0),shadow=L.selectShadows(source,[{shadowScope:[7]}]),lights=new T.Group();
+                    L.addPlanePBRLights(T,lights,source,shadow,128);
+                    const count=lights.children.filter(l=>l.isPointLight).length,shadowCount=lights.children.filter(l=>l.castShadow).length;
+                    const surface=TokieRendererCore.create(T,()=>{}),scene=S.create(T);
+                    const geo=new T.PlaneGeometry(100,100),mat=new T.MeshStandardMaterial({color:0xffffff,side:T.DoubleSide});
+                    const receiverMesh=new T.Mesh(geo,mat),receiverPivot=new T.Group();receiverPivot.add(receiverMesh);
+                    const cg=new T.PlaneGeometry(20,20),cm=new T.MeshBasicMaterial({color:0xff0000,side:T.DoubleSide}),casterPivot=new T.Group();
+                    const casterMesh=new T.Mesh(cg,cm);casterPivot.add(casterMesh);casterPivot.position.z=20;
+                    const camera={projection:"orthographic",left:-64,right:64,top:64,bottom:-64,near:1,far:1000,zoom:1,position:[0,0,200],rotation:[0,0,0]};
+                    const receiver={id:1,node:{pivot:receiverPivot,extraLights:lights},camera,v:{width:128,height:128},pbr:true,shadowId:7,shadowCaster:false,shadowScope:[7]};
+                    const caster={id:2,node:{pivot:casterPivot,extraLights:new T.Group()},shadowCaster:true,shadowScope:[7]};
+                    const pixel=()=>{const gl=surface.canvas.getContext("webgl2"),p=new Uint8Array(4);gl.readPixels(64,64,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p);return p[0];};
+                    scene.render(surface,[receiver],[caster]);const shaded=pixel();
+                    caster.shadowScope=[];scene.render(surface,[receiver],[caster]);const clear=pixel();
+                    const patch=S.giTriangle([-2,-2,0],[2,-2,0],[0,4,0],1,[1,0,0]),incident=R.modelLights([tube],1,{x:0,y:0,z:0},0),receive=R.modelLights([tube],2,{x:0,y:0,z:3},1);
+                    const bounce=S.estimateGIBounces([patch],2,[0,0,3],receive,new Map([[1,incident]]));
+                    surface.dispose();L.clearLights(lights);geo.dispose();mat.dispose();cg.dispose();cm.dispose();
+                    return {count,shadowCount,shaded,clear,bounce:bounce.length,red:bounce.every(v=>v.color[0]>0&&v.color[1]===0&&v.color[2]===0)};
+                }""")
+                self.assertEqual(values["count"],5,values)
+                self.assertEqual(values["shadowCount"],1,values)
+                self.assertGreater(values["clear"],values["shaded"],values)
+                self.assertGreater(values["bounce"],0,values)
+                self.assertTrue(values["red"],values)
+            finally:
+                instance.close()
+
+    def test_fluorescent_global_fog_fixed_frames(self):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            def clip(i,layer,start,length,light):
+                return dict(id=i,kind="light",text="light",name="light",asset=None,start=start,length=length,layer=layer,
+                    offset=0,fadeIn=0,fadeOut=0,props={"visible":True},animation={},effects={},light=light)
+            fog=clip(1,0,1,2,{"lightType":"fog","props":{"fogMode":"volume","intensity":450,"color":"#000000","fogSurfaceStrength":0}})
+            lamp=clip(2,1,0,3,{"lightType":"fluorescent","props":{
+                "x":0,"y":0,"z":0,"tubeLength":70,"rotationZ":90,"range":25,"autoRange":False,
+                "intensity":200,"emitterVisible":False,"color":"#ff8844","tubeGlobalFogStrength":100},
+                "keys":[{"field":"intensity","time":1,"value":200,"ease":"hold"},{"field":"intensity","time":2,"value":0,"ease":"hold"}]})
+            doc={"schema":"tokie-project/1","name":"Tube global fog","width":160,"height":90,"fps":1,
+                "initialProjection":"orthographic","layerCount":2,"position":0,"assets":[],"items":[fog,lamp]}
+            project=browser.audio_project(doc,root,root,1)
+            path=browser.capture(doc,{},project,root)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            size=160*90*3
+            self.assertEqual(len(raw),3*size)
+            def energy(frame,xs,ys):
+                return sum(raw[frame*size+(y*160+x)*3] for y in ys for x in xs)
+            near=[energy(i,range(60,101),range(40,51)) for i in range(3)]
+            far=energy(1,range(60,101),range(1,5))
+            self.assertGreater(near[1],near[0]+500)
+            self.assertGreater(near[1],near[2]+500)
+            self.assertLess(far,400)
+
+    def test_fluorescent_local_fog_fixed_frames(self):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            def clip(i,kind,layer,**extra):
+                return dict(id=i,kind=kind,text=kind,name=kind,asset=None,start=0,length=3,layer=layer,
+                    offset=0,fadeIn=0,fadeOut=0,props={"visible":True},animation={},effects={},**extra)
+            fog=clip(1,"particle",0,particle={"type":"fog","fogVolume":1,"fogDensity":1800,"color":"#303030",
+                "fogX":0,"fogY":0,"fogZ":0,"fogWidth":160,"fogHeight":90,"fogDepth":100,
+                "fogNoise":0,"fogEdge":0,"fogQuality":2})
+            lamp=clip(2,"light",1,light={"lightType":"fluorescent","props":{
+                "x":0,"y":0,"z":0,"tubeLength":70,"emitterSize":10,"rotationZ":90,
+                "range":32,"autoRange":False,"intensity":400,"emitterVisible":False,"color":"#ff5522"},
+                "keys":[{"field":"tubeFogStrength","time":1,"value":100,"ease":"hold"},
+                        {"field":"intensity","time":1,"value":400,"ease":"hold"},
+                        {"field":"intensity","time":2,"value":0,"ease":"hold"}]})
+            doc={"schema":"tokie-project/1","name":"Tube local fog","width":160,"height":90,"fps":1,
+                "initialProjection":"orthographic","layerCount":2,"position":0,"assets":[],"items":[fog,lamp]}
+            project=browser.audio_project(doc,root,root,1)
+            path=browser.capture(doc,{},project,root)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            size=160*90*3
+            self.assertEqual(len(raw),3*size)
+            def energy(frame,xs,ys):
+                return sum(raw[frame*size+(y*160+x)*3] for y in ys for x in xs)
+            near=[energy(i,range(60,101),range(40,51)) for i in range(3)]
+            far=[energy(i,range(60,101),range(1,5)) for i in range(3)]
+            self.assertGreater(near[1],near[0]+400)
+            self.assertLess(abs(near[2]-near[0]),400)
+            self.assertLess(abs(far[1]-far[0]),400)
+
+    def test_fluorescent_bloom_fixed_frames(self):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            light=dict(id=1,kind="light",text="bloom",name="bloom",asset=None,start=0,length=3,
+                layer=0,offset=0,fadeIn=0,fadeOut=0,props={"visible":True},animation={},effects={},
+                light={"lightType":"fluorescent","props":{
+                    "x":0,"y":0,"z":0,"tubeLength":100,"emitterSize":10,"rotationZ":90,
+                    "range":80,"intensity":1000,"glassMaterial":False,"tubeBloomRadius":400
+                },"keys":[{"field":"tubeBloomStrength","time":1,"value":100,"ease":"hold"},
+                          {"field":"intensity","time":1,"value":1000,"ease":"hold"},
+                          {"field":"intensity","time":2,"value":0,"ease":"hold"}]})
+            doc={"schema":"tokie-project/1","name":"Tube bloom","width":160,"height":90,"fps":1,
+                "initialProjection":"orthographic","layerCount":1,"position":0,"assets":[],"items":[light]}
+            project=browser.audio_project(doc,root,root,1)
+            path=browser.capture(doc,{},project,root)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            size=160*90*3
+            self.assertEqual(len(raw),3*size)
+            def energy(frame):
+                return sum(raw[frame*size+(y*160+x)*3+2] for y in range(54,66) for x in range(50,111))
+            self.assertGreater(energy(1),energy(0)+500)
+            self.assertLess(energy(2),energy(1))
+
     def test_point_light_has_camera_starburst_highlights(self):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":

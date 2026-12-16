@@ -20,10 +20,14 @@ const fields=Object.freeze({
  point:Object.freeze({...pos,...range,...emitter,...flare,giStrength}),
  spot:Object.freeze({...pos,z:num("Z",0,-1000000000000,1000000000000),...rot,...range,...emitter,...flare,angle:num("照射角度",45,1,179),softness:num("境界のぼかし",20,0,100),giStrength,volumeStrength}),
  directional:Object.freeze({...rot,giStrength,volumeStrength,directionalMode:choice("光源モード","normal",["normal","sun","moon"]),celestialVisible:Object.freeze({label:"天体を表示",value:true,kind:"boolean"}),celestialSize:num("天体の視直径（度）",3,.1,30,.1),celestialOpacity:num("天体の表示強度 %",100,0,100),celestialHalo:num("天体の光暈 %",50,0,100),moonPhase:num("月の位相 %（0/100＝新月、50＝満月）",50,0,100,1),moonPhaseRotation:num("月の欠け方の回転（度）",0,-360,360,1)}),
- fluorescent:Object.freeze({...pos,...rot,...range,...emitter,z:num("Z",0,-1000000000000,1000000000000),rotationZ:num("Z回転",90,-1000000000000,1000000000000),color:Object.freeze({label:"色",value:"#e0f5ff",kind:"color"}),tubeLength:num("管の長さ",240,2,10000),glassMaterial:Object.freeze({label:"ガラス管材質",value:false,kind:"boolean"}),glassColor:Object.freeze({label:"消灯時のガラス色",value:"#dedfe1",kind:"color"}),glassOpacity:num("ガラス不透明度 %",100,1,100),glassReflection:num("表面反射 %",40,0,100),glassRoughness:num("表面粗さ %",30,0,100),glassHighlight:num("ハイライト強度 %",65,0,100),capVisible:Object.freeze({label:"口金を表示",value:true,kind:"boolean"}),capLengthRatio:num("口金長さ（直径 %）",34,5,100),capColor:Object.freeze({label:"口金色",value:"#c0c0c0",kind:"color"}),insulatorColor:Object.freeze({label:"絶縁部色",value:"#282828",kind:"color"}),pinVisible:Object.freeze({label:"接続ピンを表示",value:true,kind:"boolean"}),pinColor:Object.freeze({label:"ピン色",value:"#c8a55a",kind:"color"}),
+ fluorescent:Object.freeze({...pos,...rot,...range,...emitter,giStrength,z:num("Z",0,-1000000000000,1000000000000),rotationZ:num("Z回転",90,-1000000000000,1000000000000),color:Object.freeze({label:"色",value:"#e0f5ff",kind:"color"}),tubeLength:num("管の長さ",240,2,10000),glassMaterial:Object.freeze({label:"ガラス管材質",value:false,kind:"boolean"}),glassColor:Object.freeze({label:"消灯時のガラス色",value:"#dedfe1",kind:"color"}),glassOpacity:num("ガラス不透明度 %",100,1,100),glassReflection:num("表面反射 %",40,0,100),glassRoughness:num("表面粗さ %",30,0,100),glassHighlight:num("ハイライト強度 %",65,0,100),capVisible:Object.freeze({label:"口金を表示",value:true,kind:"boolean"}),capLengthRatio:num("口金長さ（直径 %）",34,5,100),capColor:Object.freeze({label:"口金色",value:"#c0c0c0",kind:"color"}),insulatorColor:Object.freeze({label:"絶縁部色",value:"#282828",kind:"color"}),pinVisible:Object.freeze({label:"接続ピンを表示",value:true,kind:"boolean"}),pinColor:Object.freeze({label:"ピン色",value:"#c8a55a",kind:"color"}),
  startupDuration:num("点灯立ち上がり（秒・0＝即時）",0,0,30,.05),
  flickerAmount:num("ゆるやかな明るさの揺れ %",0,0,30,1),
  flickerRate:num("明るさの揺れ（Hz）",1,.1,2,.1),
+ tubeGlobalFogStrength:num("全体3D霧への散乱強度 %",0,0,200,1),
+ tubeFogStrength:num("局所3D霧への散乱強度 %",0,0,200,1),
+ tubeBloomStrength:num("蛍光管のにじみ強度 %",0,0,100,1),
+ tubeBloomRadius:num("にじみ半径（管直径 %）",250,75,600,5),
  fixtureType:choice("器具タイプ","none",["none","socket","trough","invertedV","reflector","waterproof","waterproofTunnel"]),
  fixtureMount:choice("取り付け方式","none",["none","ceiling","wall","chain"]),
  fixtureCover:choice("保護カバー","auto",["auto","none","clear"]),
@@ -49,7 +53,7 @@ const shadowFields=Object.freeze({shadows:Object.freeze({label:"落ち影を有�
 const skyWindFields=Object.freeze({skyWindEnabled:Object.freeze({label:"環境風を有効化",value:false,kind:"boolean"}),skyWindX:num("風 X（1080p px/s）",0,-2000,2000,5),skyWindY:num("風 Y（下＋）",0,-2000,2000,5),skyWindZ:num("風 Z（奥行き）",0,-2000,2000,5)});
 function schema(type){
  if(!Object.hasOwn(types,type))throw Error("光源タイプが不正です。");
- return {...common,...(type==="fog"?{intensity:num("霧の濃度",100,0,1000000000000),color:Object.freeze({label:"霧の色",value:"#aab5c5",kind:"color"})}:{}),...fields[type],...(["ambient","directional","fog"].includes(type)?skyWindFields:{}),...(["point","spot","directional","area"].includes(type)?shadowFields:{})};
+ return {...common,...(type==="fog"?{intensity:num("霧の濃度",100,0,1000000000000),color:Object.freeze({label:"霧の色",value:"#aab5c5",kind:"color"})}:{}),...fields[type],...(["ambient","directional","fog"].includes(type)?skyWindFields:{}),...(["point","spot","directional","area","fluorescent"].includes(type)?shadowFields:{})};
 }
 function defaults(type){return Object.fromEntries(Object.entries(schema(type)).map(([k,v])=>[k,v.value]));}
 function normalize(type,props={}){
@@ -303,6 +307,29 @@ function fixtureParts(p){
  }
  return out;
 }
+// Placement templates generate ordinary addLights commands, with no new render path.
+const fluorescentPresets=Object.freeze({
+ bare:Object.freeze({label:"直管1灯",count:1,fixtureType:"none",fixtureMount:"none",color:"#e0f5ff"}),
+ classroom:Object.freeze({label:"教室・2灯トラフ",count:2,fixtureType:"trough",fixtureMount:"ceiling",color:"#edf5ff"}),
+ station:Object.freeze({label:"駅・3灯反射笠",count:3,fixtureType:"reflector",fixtureMount:"ceiling",color:"#e4f2ff"}),
+ corridor:Object.freeze({label:"地下通路・4灯",count:4,fixtureType:"waterproofTunnel",fixtureMount:"wall",color:"#e0f5ff"})
+});
+function fluorescentPresetCommand(name,{start,length,layer,x=0,y=0,z=0,rotationX=0,rotationY=0,rotationZ=90,spacing=80,intensity=100}={}){
+ if(!Object.hasOwn(fluorescentPresets,name))throw Error("蛍光灯プリセットが不正です。");
+ const p=fluorescentPresets[name];
+ if(![start,length,x,y,z,rotationX,rotationY,rotationZ,spacing,intensity].every(Number.isFinite)||start<0||length<=0||start+length>14400||spacing<48||spacing>10000||intensity<0||!Number.isInteger(layer)||layer<0||layer+p.count>512)throw Error("蛍光灯配置の値が範囲外です。");
+ // Local X is perpendicular to the tube's local Y, using the legacy ZYX rotation.
+ const rz=(rotationZ%360)*Math.PI/180,ry=(rotationY%360)*Math.PI/180;
+ const axis=[Math.cos(ry)*Math.cos(rz),Math.cos(ry)*Math.sin(rz),-Math.sin(ry)];
+ const addLights=Array.from({length:p.count},(_,i)=>{
+  const d=(i-(p.count-1)/2)*spacing;
+  const props=createNew("fluorescent",{x:x+d*axis[0],y:y+d*axis[1],z:z+d*axis[2],rotationX,rotationY,rotationZ,
+   tubeLength:240,emitterSize:16,color:p.color,glassMaterial:true,fixtureType:p.fixtureType,fixtureMount:p.fixtureMount,
+   fixtureGuard:name==="corridor",intensity:intensity/p.count,emitterStrength:45,tubeBloomStrength:12,tubeBloomRadius:200}).props;
+  return {name:p.label+" "+(i+1),start,length,layer:layer+i,light:{lightType:"fluorescent",props}};
+ });
+ return [{addLights}];
+}
 function commandValue(type,field,raw){
  const rule=schema(type)[field];if(!Object.hasOwn(schema(type),field))throw Error("未対応の光源設定です。");
  let value=raw;if(rule.kind==="number"){if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw))throw Error("数値を指定してください。");value=Number(raw);}
@@ -316,6 +343,6 @@ function remapTargets(item,idMap,keepExternal=false){
  next.props.targetIds=normalize(next.lightType,{targetIds:ids.join(",")}).targetIds;
  return next;
 }
-return Object.freeze({fluorescentOutput,fixtureParts,types,skyTypes,skyType,windForLayer,editorTypes,editorLabel,createSky,reset,withClockAtmosphere,withClockSun,withClockNight,skyClock,coarseSkyLocation,localSkyTime,clockAtSun,formatSkyTime,applySkyClock,switchEditorType,schema,defaults,normalize,create,createNew,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
+return Object.freeze({fluorescentPresets,fluorescentPresetCommand,fluorescentOutput,fixtureParts,types,skyTypes,skyType,windForLayer,editorTypes,editorLabel,createSky,reset,withClockAtmosphere,withClockSun,withClockNight,skyClock,coarseSkyLocation,localSkyTime,clockAtSun,formatSkyTime,applySkyClock,switchEditorType,schema,defaults,normalize,create,createNew,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLights;

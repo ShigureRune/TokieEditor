@@ -2,6 +2,44 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
+**v0.64.0 — Fluorescent glow, fog, shadow, GI & placement presets / Phase 5–7A**
+
+蛍光灯の配置プリセットをインスペクターに追加（直管1灯、教室2灯トラフ、駅3灯反射笠、地下通路4灯防水）。選択中の光源の位置・回転・開始時刻・長さを基準に、別の独立光源を新規レイヤーへ追加する。既存光源は変更しない。生成した標準 `addLights` JSON を表示・編集でき、既存の一括編集とUndo/Redo経路を使用。プリセット光量100を灯数で配分、発光強度45%、にじみ12%。各灯の器具は独立し、共通筐体の複数管モデルではない。4灯は合計20点の照射候補となるため既存GPU16点上限で一部省略される。霧・影・GIの既存予算も維持。壁面吸着は別開発。既存の蛍光灯設定や書き出し経路は変更しない。
+
+```json
+[{"addLights":[{"name":"教室 1","start":0,"length":5,"layer":3,"light":{"lightType":"fluorescent","props":{"y":-40,"glassMaterial":true,"fixtureType":"trough","fixtureMount":"ceiling","intensity":50,"emitterStrength":45}}},{"name":"教室 2","start":0,"length":5,"layer":4,"light":{"lightType":"fluorescent","props":{"y":40,"glassMaterial":true,"fixtureType":"trough","fixtureMount":"ceiling","intensity":50,"emitterStrength":45}}}]}]
+```
+
+
+蛍光灯の既存5点照射に `shadows`（初期false）、`shadowStrength`（0–100%）、`shadowSoftness`（0–100）、`shadowDistance`（2D近似）、`giStrength`（0–100%、初期0）を接続。中央の点だけ既存のキューブシャドウを担当し、他4点の直接照射は維持。既存のシャドウ予算・レイヤー・対象指定を継承。GIは5点を既存の1回拡散反射推定へ供給し、元光源IDで対象範囲を維持。従来の幾何/候補/反射光数上限を変更しない。UIは既存の影・間接照明グループ、JSON生成・編集・キーに対応。面光源の正確な半影、器具による自己遮光、PBR平面等へのGI・多重反射は未対応。既存モデルGIの対応条件に限定。FFmpeg単独は光源非対応。
+
+```json
+[{"addLights":[{"start":0,"length":5,"layer":3,"light":{"lightType":"fluorescent","props":{"shadows":true,"shadowStrength":80,"shadowSoftness":40,"giStrength":35}}}]}]
+```
+
+
+全体3D霧への線状体積光を追加。`tubeGlobalFogStrength`（0–200%、初期0）は局所霧・ブルームとは独立。下位レイヤーの全体霧（fogMode=volume）かつ照射対象に合致する媒体だけを使う。既存WebGL体積光の24ステップ積分・深度バッファ・固定フレーム描画を再利用し、管に沿うカプセル領域の等方散乱・距離減衰を近似。既存スポット／平行光を優先し、残りの共通2体積光予算内で描画。管非表示でも照射可能。蛍光灯固有の光源遮蔽、異方性・多重散乱、WebGL非対応Canvasへの体積光代替は対象外。FFmpeg単独非対応。既存全体霧の距離減衰・色・不透明度は変更しない。
+
+```json
+[{"addLights":[{"start":0,"length":5,"layer":2,"light":{"lightType":"fluorescent","props":{"tubeGlobalFogStrength":100,"range":150,"autoRange":false}}},{"start":0,"length":5,"layer":1,"light":{"lightType":"fog","props":{"fogMode":"volume","intensity":450}}}]}]
+```
+
+既存光源は `match/set.light.props` とキーフレームで編集可能。
+
+局所3D霧（粒子霧エフェクトの3D密度場）への蛍光灯散乱を追加。`tubeFogStrength`（0–200%、初期0）。受光霧のレイヤー・対象IDに従い、範囲が重なる蛍光灯のうち強度上位2本までを既存の視線積分で評価。線分までの最短距離による減衰と、色・密度・透過率で重み付けした加算的な色の近似を使用。光源表示を隠しても照射可能。消灯・点灯演出・既存キーに連動し、霧の不透明度とブルーム、直接照射は独立。既存の4領域・描画解像度・積分ステップ上限を維持。全体霧・2D霧・粒子ミスト、物体遮蔽・物理的な散乱位相や光源の影は対象外。FFmpeg単独は光源非対応。
+
+```json
+[{"addLights":[{"name":"局所霧を照らす蛍光灯","start":0,"length":5,"layer":3,"light":{"lightType":"fluorescent","props":{"tubeFogStrength":100,"range":200,"autoRange":false}}}]}]
+```
+
+下位レイヤーに局所3D霧を配置する。既存光源の `match/set.light.props` とキーフレームでも設定可能。
+
+蛍光管に沿う視覚的なブルーム近似を追加。 `tubeBloomStrength`（0–100%、初期0＝無効）、`tubeBloomRadius`（管直径の75–600%、初期250%）。発光強度・点灯演出・消灯・発光管表示に連動し、キーフレームとJSON生成／既存編集に対応。最大24サンプルの共通ガウス状プロファイルをWebGLの深度テスト付き加算スプライトとCanvasの加算グラデーションで使用。従来の5点照射、既存プロジェクト、書き出し上限は維持。HDRポスト処理のブルームそのものではなく、長い細管ではサンプル間のムラ、軸方向から見た場合の重なり、Canvasの深度差が残る。霧・体積光・器具の物理遮光は別途。FFmpeg単独は従来通り光源非対応。
+
+```json
+[{"addLights":[{"name":"にじむ蛍光灯","start":0,"length":5,"layer":3,"light":{"lightType":"fluorescent","props":{"tubeBloomStrength":70,"tubeBloomRadius":300}}}]}]
+```
+
 **v0.63.0 — Fluorescent fixtures / Phase 3–4 (development)**
 
 点灯演出：`startupDuration`（0–30秒、0＝即時）、`flickerAmount`（0–30%、0＝無効）、`flickerRate`（0.1–2 Hz）を追加。クリップのソース時刻から滑らかな立ち上がりと緩やかな明るさ変動を決定的に評価。光源の基準値・保存データを変更せず、発光管・周囲の照射に共通の強度を使う。光量は設定値を超えない。初期値で従来動作を維持。クリップ途中の有効キーによる再点灯のリセットや電気的な点灯回路の再現は対象外。
