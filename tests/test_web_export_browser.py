@@ -195,6 +195,16 @@ class WebExportBrowserTest(unittest.TestCase):
                     // The legacy order added a visible purple glint AFTER blackening.
                     TokieMobileExport.paint(finalCtx,160,90,[{...fixedRow,surface:source,glintEffect:glint}]);
                     const oldOrder=rgba(final,80,45);
+                    const mask=[[0,0],[.5,0],[.5,1],[0,1]];
+                    const shadow={shadow:{x:12,y:0,radius:0,color:"#ff0000"}};
+                    TokieMobileExport.paintSolidEffects(out,source,160,90,{mask});
+                    TokieMobileExport.paint(finalCtx,160,90,[{surface:out,opacity:100,scale:100,effects:shadow}]);
+                    const maskBeforeShadow=rgba(final,86,45),maskedRaw=rgba(out,86,45);
+                    TokieMobileExport.paint(finalCtx,160,90,[{surface:source,opacity:100,scale:100,effects:shadow,mask}]);
+                    const shadowBeforeMask=rgba(final,86,45);
+                    TokieMobileExport.paintSolidEffects(out,source,160,90,{mask:[]});
+                    TokieMobileExport.paint(finalCtx,160,90,[{surface:out,opacity:100,scale:100,effects:shadow}]);
+                    const emptyMask=rgba(final,80,45);
                     const api=EnvironmentParticles,burn={duration:1,seed:3,stagger:72};
                     const sample=(inverse)=>{
                         const burnConfig=api.normalizeClip("dissolveBurn",{mode:"all",inverse});
@@ -202,7 +212,7 @@ class WebExportBrowserTest(unittest.TestCase):
                         TokieMobileExport.paintSolidEffects(out,source,160,90,{attached:{api,burn,burnConfig,entries,time:2,wind:{}}});
                         return rgba(out,80,45);
                     };
-                    return {glinted,outside,original,glintBeforeFilter,repeated,oldOrder,normal:sample(false),inverse:sample(true)};
+                    return {glinted,outside,original,glintBeforeFilter,repeated,oldOrder,maskBeforeShadow,maskedRaw,shadowBeforeMask,emptyMask,normal:sample(false),inverse:sample(true)};
                 }""")
                 self.assertEqual(result["outside"],[0,0,0,0])
                 self.assertEqual(result["original"][:3],[0,0,0])
@@ -211,6 +221,10 @@ class WebExportBrowserTest(unittest.TestCase):
                 self.assertEqual(result["glintBeforeFilter"],[0,0,0,255],result)
                 self.assertEqual(result["repeated"],result["glintBeforeFilter"],result)
                 self.assertGreater(result["oldOrder"][0],0,result)
+                self.assertEqual(result["maskedRaw"],[0,0,0,0],result)
+                self.assertGreater(result["maskBeforeShadow"][0],30,result)
+                self.assertEqual(result["shadowBeforeMask"],[0,0,0,255],result)
+                self.assertEqual(result["emptyMask"],[0,0,0,255],result)
                 self.assertEqual(result["normal"],[0,0,0,0])
                 self.assertGreater(result["inverse"][3],0)
             finally:
