@@ -7068,14 +7068,15 @@ function setupRenderExport(){
   if(approximatePsd.size&&!confirm("PSDのマスク・効果・特殊合成は既存プレビューと同じ簡易表示になります。Photoshop等の元の合成とは異なる場合があります。\n対象: "+[...approximatePsd].slice(0,12).join("、")+(approximatePsd.size>12?" ほか"+(approximatePsd.size-12)+"件":"")+"\nこの表示でフレーム確定書き出しを続けますか？"))return null;
   return list;
  }
- function requirePlanetTextures(start,end){
-  const requested=clips.some(c=>c.kind==="light"&&c.start<end&&c.start+c.length>start&&!readLayerSettings(c.layer).hidden&&c.light?.props?.enabled!==false&&["time","system"].includes(TokieLights.skyType(c.light))&&(c.light?.props?.skyPlanetTextures===true||(c.light?.keys||[]).some(k=>k.field==="skyPlanetTextures"&&k.value===true)));
-  if(requested&&!TokieCelestial3D.planetTextureStatus().ready)throw Error("惑星観測画像が未読込です。天空の設定から8惑星＋月の画像を取得してください。");
+ // Check actual evaluated Sky rows, not the original clip flags.
+ // Respect the same visible-layer selection and limits as paintCelestials.
+ function requirePlanetTextures(rows){
+  const physical=rows.filter(TokieLightRender.hasCelestialSystem).sort((a,b)=>b.layer-a.layer||b.id-a.id)[0];
+  if(physical?.item.props.skyPlanetTextures===true&&!TokieCelestial3D.planetTextureStatus().ready)throw Error("惑星観測画像が未読込です。天空の設定から8惑星＋月の画像を取得してください。");
  }
- function requireStarCatalog(start,end){
-  if(TokieStarMap.status().ready)return;
-  const requested=clips.some(c=>c.kind==="light"&&c.start<end&&c.start+c.length>start&&!readLayerSettings(c.layer).hidden&&c.light?.props?.enabled!==false&&["stars","time"].includes(TokieLights.skyType(c.light))&&c.light?.props?.starMapMode!=="procedural");
-  if(requested)throw Error("恒星カタログが未読込です。天空の設定からHYG恒星データを取得してください。");
+ function requireStarCatalog(rows){
+  const stars=rows.filter(row=>row.item.lightType==="ambient"&&row.item.props.ambientMode==="stars"&&TokieLightRender.hasSkyVisual(row)).slice(0,2);
+  if(stars.some(row=>["catalog","hdr"].includes(row.item.props.starMapMode))&&!TokieStarMap.status().ready)throw Error("恒星カタログが未読込です。天空の設定からHYG恒星データを取得してください。");
  }
  async function startFrameExport(){
   if(webController||webUrl||job||uploading)return;
@@ -7085,7 +7086,6 @@ function setupRenderExport(){
   try{
    if(ymDocument||presetEdit||nativeBusy||mediaLoading||presetBusy||document.hidden)throw Error("現在は書き出せません。");
    const o=renderOptions(),start=o.start??0,end=o.end??total(),duration=end-start,format=by("renderFormat").value,audio=by("renderWebAudio").checked;
-   requireStarCatalog(start,end);requirePlanetTextures(start,end);
    if(!webSupported()||!formatSupported())throw Error("選択した書き出し方式・音声に非対応です。");
    if(duration>TokieMobileExport.MAX_SECONDS||o.fps>TokieFrameExport.MAX_FPS)throw Error("フレーム確定描画は120秒・60FPSまでです。");
    const list=mobileClips(start,end);if(!list)return;
@@ -7121,6 +7121,7 @@ function setupRenderExport(){
      position=at;compressionFrame=comp;
      const lights=sampleLightRows(active),fog=sampleFogRows(active,lights);fogRows=fog;
      objectLightRows=lights.filter(v=>v.item.lightType!=="fog");
+     requireStarCatalog(objectLightRows);requirePlanetTextures(objectLightRows);
      const scopedCameraActive=active.some(c=>c.kind==="camera"),cameras=new Map(),materials=new Map(),points=new Map();
      for(const c of visuals){const g=spatialGroupLook(c);points.set(c.id,{x:g.x,y:g.y,z:renderSpatialZ(c)});}
      for(const c of visuals)if(c.material&&!mobileSolid(c))materials.set(c.id,materialRenderSettings(c));
