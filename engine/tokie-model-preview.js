@@ -310,6 +310,20 @@ function nativeRefractionSafe(model,T){
  });
  return safe&&count>0;
 }
+// Optional image glass requires a decoded opaque texture and complete
+// same-scope opaque background. Unsupported candidates remain in CSS.
+function nativePlaneRefractionSettings(p){
+ return !!(p&&Number.isFinite(p.transmission)&&p.transmission>0&&p.transmission<=100&&
+  (p.opacity??100)===100&&!p.reflectionStrength&&!p.dispersion&&!p.clearcoat&&!p.iridescence&&!p.anisotropy);
+}
+function nativePlaneRefractionSafe(node,row){
+ return row.kind==="image"&&row.nativePlaneRefraction===true&&node.loaded?.alphaMode==="opaque"&&nativePlaneRefractionSettings(row.pbr);
+}
+function retainNativePlanePasses(passes){
+ return passes.filter(pass=>!pass.some(row=>row.nativePlaneRefraction)||(
+  pass.length>1&&pass.at(-1).nativePlaneRefraction===true&&pass.at(-1).nativeRefractionSafe===true&&
+  pass[0].order===1&&pass.slice(0,-1).every(row=>row.opaque&&row.pbr&&row.depthSafe)));
+}
 function sharedModelPasses(rows){
  const result=[];
  for(const row of [...rows].sort((a,b)=>a.order-b.order)){
@@ -324,7 +338,7 @@ function sharedModelPasses(rows){
   const earlier=result.at(-2)?.rows.at(-1);
   const nativeRefraction=!!row.pbr&&row.nativeRefractionSafe===true&&row.transmissive&&!row.distanceFog&&matching&&
    last.rows.every(bg=>bg.pbr&&bg.depthSafe===true&&!bg.transmissive)&&safeOpaquePass(last.rows)&&
-   !(earlier&&adjacentDepthPass(earlier,last.rows[0]));
+   !(earlier&&adjacentDepthPass(earlier,last.rows[0]))&&(!row.nativePlaneRefraction||last.rows[0].order===1);
   const refractiveBackground=legacyRefraction||nativeRefraction;
   // Further soft-alpha planes may join only in strictly separated,
   // back-to-front camera depth order. Intersections remain independent.
@@ -1403,7 +1417,7 @@ function timelineRenderer({host,onChange,onError}){
      n.baseMaterial??=mesh.material;
      if(row.pbr){
       n.pbrMaterial??=root.TokieRendererLighting.planePBR(n.loaded.T,n.baseMaterial);
-      root.TokieRendererLighting.updatePlanePBR(n.pbrMaterial,row.pbr,row.exposure||[],row.disableStudio);
+      root.TokieRendererLighting.updatePlanePBR(n.pbrMaterial,row.pbr,row.exposure||[],row.disableStudio,nativePlaneRefractionSafe(n,row));
       mesh.material=n.pbrMaterial;
      }else{
       mesh.material=n.baseMaterial;
@@ -1461,8 +1475,10 @@ function timelineRenderer({host,onChange,onError}){
     const flatOpacity=row.pbr?.opacity??100;
     const flatPBR=!!row.pbr&&!!n.imagePlane&&!captionLighting&&Number.isFinite(flatOpacity)&&flatOpacity>=0&&flatOpacity<=100&&!row.pbr.transmission;
     const solidPBR=!!row.pbr&&row.kind==="caption3d"&&captionLighting&&caption3DVersion()==="v6"&&(row.pbr.opacity??100)===100&&!row.pbr.transmission;
-    const refractivePBR=!independent&&!!row.pbr&&row.kind==="caption3d"&&captionLighting&&caption3DVersion()==="v6"&&
-     flatOpacity===100&&row.pbr.transmission>0&&!row.distanceFog&&n.transmissive&&nativeRefractionSafe(n.loaded.model,n.loaded.T);
+    const planeRefraction=!!row.nativePlaneRefraction&&nativePlaneRefractionSafe(n,row);
+    const actualTransmission=!!(n.imagePlane?hasTransmission(n.loaded.model):n.transmissive);
+    const refractivePBR=!independent&&!!row.pbr&&(planeRefraction||row.kind==="caption3d"&&captionLighting&&caption3DVersion()==="v6")&&
+     flatOpacity===100&&row.pbr.transmission>0&&!row.distanceFog&&actualTransmission&&nativeRefractionSafe(n.loaded.model,n.loaded.T);
     const compatiblePBR=flatPBR||solidPBR||refractivePBR;
     const shareLights=!n.loaded.emitter&&(!row.pbr||compatiblePBR)&&!shadowIds.length;
     const sharedLightKey=shareLights?(row.pbr?nativePBRLightKey(row,captionLighting):JSON.stringify(["legacy",lights])):null;
@@ -1473,16 +1489,16 @@ function timelineRenderer({host,onChange,onError}){
     const receiverSafe=depthBlend&&depthReceiverSafe(n.loaded.model,n.loaded.T,flatPBR);
     const pbrAlphaSafe=flatPBR&&receiverSafe&&pbrAlphaPlaneSafe(n.loaded.model,n.loaded.T);
     const alphaPlane=receiverSafe&&depthRange&&(!row.pbr||pbrAlphaSafe)?alphaPlaneInfo(n,v.camera):null;
-    ready.push({id:row.id,lightId:row.lightId,kind:row.kind,sharedLightKey,depthBlend,depthRange,alphaPlane,pbrAlphaSafe,nativeRefractionSafe:refractivePBR,depthSafe,depthReceiverSafe:receiverSafe,giModel:(!row.kind||row.kind==="model")&&!row.shatter&&!row.motionTrail&&!row.glint&&n.opaque&&!n.transmissive,order:row.order,opacity:row.opacity*shatterOpacity,opaque,transmissive:n.transmissive&&!independent,postEffects:row.postEffects,glint:row.glint==="none"?"":row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,volumeBeam:!!row.emitter?.beam?.volume,distanceFog:row.distanceFog,shadowId:shadowIds[0],shadowIds,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
+    ready.push({id:row.id,lightId:row.lightId,kind:row.kind,sharedLightKey,depthBlend,depthRange,alphaPlane,pbrAlphaSafe,nativePlaneRefraction:!!row.nativePlaneRefraction,nativeRefractionSafe:refractivePBR,depthSafe,depthReceiverSafe:receiverSafe,giModel:(!row.kind||row.kind==="model")&&!row.shatter&&!row.motionTrail&&!row.glint&&n.opaque&&!n.transmissive,order:row.order,opacity:row.opacity*shatterOpacity,opaque,transmissive:actualTransmission&&!independent,postEffects:row.postEffects,glint:row.glint==="none"?"":row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,volumeBeam:!!row.emitter?.beam?.volume,distanceFog:row.distanceFog,shadowId:shadowIds[0],shadowIds,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
    }catch(e){n.error=true;n.canvas.width=n.canvas.height=1;onError(n.id,e);}
   }
   if(!renderer){pickRows=[];pickPasses=[];return rendered;}
   pickWidth=width;pickHeight=height;
   renderer.canvas.hidden=true;
   if(!renderer.available())return rendered;
-  let passes=splitDepthMixedPasses(sharedModelPasses(ready.filter(row=>!row.emitter)));
+  let passes=retainNativePlanePasses(splitDepthMixedPasses(sharedModelPasses(ready.filter(row=>!row.emitter))));
   const opaquePass=passes.length===1&&passes[0].every(row=>row.opaque&&row.opacity===1&&!row.pbr)?passes[0]:null;
-  const transmissionPasses=passes.filter(pass=>pass.some(row=>row.transmissive)),transmissionPass=transmissionPasses.length===1?transmissionPasses[0]:null;
+  const transmissionPasses=passes.filter(pass=>pass.some(row=>row.transmissive)&&!pass.some(row=>row.nativePlaneRefraction)),transmissionPass=transmissionPasses.length===1?transmissionPasses[0]:null;
   const emitterPasses=new Map();
   for(const row of ready.filter(row=>row.emitter)){
    const camera=JSON.stringify(row.camera);
@@ -1612,5 +1628,5 @@ function timelineRenderer({host,onChange,onError}){
  function captionBevelReport(id){const n=nodes.get(id);if(!n||n.inactive||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource,outlineIoU:data.outlineIoU,outlineAttempts:data.outlineAttempts?.length||0}))||null;}
  return {draw,clear,settle,hasPending:()=>loading.size>0,captionBevelReport,pickWorldAt};
 }
-const api={volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,alphaSplitPlane,alphaGroupDraws,planAlphaPairs,pbrAlphaPlaneSafe,nativeRefractionSafe,splitDepthMixedPasses,opaqueDepthGroups,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,nativePBRLightKey,orderedDepthRanges,singleDepthBlendPlane,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentPhysicsCache,fragmentPhysicsSample,glyphInkBounds,assignGlyphRegions,glyphRegionIndices,buildGlyphShatter,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,alphaSplitPlane,alphaGroupDraws,planAlphaPairs,pbrAlphaPlaneSafe,nativeRefractionSafe,nativePlaneRefractionSettings,nativePlaneRefractionSafe,retainNativePlanePasses,splitDepthMixedPasses,opaqueDepthGroups,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,nativePBRLightKey,orderedDepthRanges,singleDepthBlendPlane,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentPhysicsCache,fragmentPhysicsSample,glyphInkBounds,assignGlyphRegions,glyphRegionIndices,buildGlyphShatter,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);
