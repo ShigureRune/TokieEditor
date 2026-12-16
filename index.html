@@ -352,7 +352,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/vendor/poly2tri-v6.js?rev=1.5.0"></script>
 <script src="engine/tokie-caption3d-v6.js?rev=12-topology-band"></script>
 <script src="engine/tokie-physics.js?rev=0.65.0"></script>
-<script src="engine/tokie-model-preview.js?rev=0.65.0-bloom3d3"></script>
+<script src="engine/tokie-model-preview.js?rev=0.65.0-bloom3d4a2"></script>
 <script src="engine/tokie-modeling.js?rev=0.65.0"></script>
 <script src="engine/tokie-camera.js?rev=0.65.0-bloom3b"></script>
 <script src="engine/tokie-compression.js?rev=0.65.0"></script>
@@ -2777,8 +2777,7 @@ function drawParticles(active,order){
   canvas.style.width="100%";canvas.style.height="100%";canvas.style.zIndex=String(order.get(c.id)||1);applyLook(canvas,c);
   if(billboard||p.type==="dissolveBurn"&&p.applyBelow===1){canvas.style.left="50%";canvas.style.top="50%";canvas.style.transform="translate(-50%,-50%)";canvas.style.transformOrigin="center";canvas.style.filter="none";if(billboard){const elapsed=position-c.start,remaining=c.start+c.length-position,fade=Math.min(c.fadeIn?bounded(elapsed/c.fadeIn,0,1):1,c.fadeOut?bounded(remaining/c.fadeOut,0,1):1);canvas.style.opacity=String(bounded(g.opacity,0,100)/100*fade);}}
  }
- const hidden=TokieMobileExport.paintSharedParticleGroups(pendingBloom,projectWidth,projectHeight);
- for(const e of pendingBloom)if(hidden.has(e.id))e.source.style.visibility="hidden";
+ return pendingBloom;
 }
 const textNodes=new Map();
 
@@ -2945,7 +2944,7 @@ function modelFrameEffects(c,fixed){
  const glint=fixed?frameGlint(c,position):null;
  return {glint:[fixed?"":minecraftGlintCSS(c),filter==="none"?"":filter].filter(Boolean).join(" "),postEffects:glint?{glint}:null};
 }
-function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRequired=null,exportAssetPlanes=null){
+function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRequired=null,exportAssetPlanes=null,particleBloomEntries=[],mixedParticleIds=null){
  const list=active.filter(c=>c.kind==="model"&&!readLayerSettings(c.layer).hidden&&assets.get(c.asset)?.file&&assets.get(c.asset)?.url);
  // Bound memory/CPU during the experimental renderer. Highest layers take priority.
  const rows=list.slice(-4).map(c=>{
@@ -3078,7 +3077,7 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
  for(const row of rows)if(row.kind!=="emitter")row.distanceFog=distanceFog;
  // First shared-material scope: explicit high exposure, no particle/burn
  // masks, no clip effects. Preserve independent paths for everything else.
- if(!distanceFog&&!active.some(c=>c.kind==="particle"||c.workspaceEffects?.burn||c.workspaceEffects?.attached)){
+ if(!distanceFog&&!active.some(c=>c.workspaceEffects?.burn||c.workspaceEffects?.attached||c.kind==="particle"&&c.particle?.type==="dissolveBurn")){
   for(const row of rows){
    if(!(row.rig.bloomExposure>100)||!(row.postEffects?.bloom?.radiance||!row.kind||row.kind==="model"))continue;
    const c=active.find(v=>v.id===row.id);
@@ -3087,14 +3086,14 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
    if(scoped)row.bloomGroupScope=scoped.id;
   }
  }
- if(exportTimeline){for(const row of rows)if(!row.nativePlaneRefraction)exportRequired?.add(row.id);return exportTimeline.draw(rows,projectWidth,projectHeight,{motion:false,temporal:"fixed",postprocess:TokieMobileExport.paintSolidEffects,sharedBloom:TokieMobileExport.paintSharedUniformBloom});}
+ if(exportTimeline){for(const row of rows)if(!row.nativePlaneRefraction)exportRequired?.add(row.id);return exportTimeline.draw(rows,projectWidth,projectHeight,{motion:false,temporal:"fixed",postprocess:TokieMobileExport.paintSolidEffects,sharedBloom:TokieMobileExport.paintSharedUniformBloom,particleBloomEntries,mixedParticleIds});}
  lastRequiredEmitterIds=new Set(rows.filter(row=>row.kind==="emitter").map(row=>row.id));
  refreshCaptionDebug(rows,active);
  // Keep recently hidden captions across empty timeline gaps.
  if(!rows.length)return modelTimeline?.draw([],projectWidth,projectHeight)||new Set();
  if(!modelTimeline)modelTimeline=TokieModelPreview.timelineRenderer({host:overlay,onChange:()=>{if(projectMode&&!playing)show();},onError:(id,e)=>{note("3D描画失敗（"+id+"）: "+e.message);}});
  const motion=!offlinePreview&&(playing||scrub||dragging||performance.now()<captionPreviewSeekUntil);
- return modelTimeline.draw(rows,projectWidth,projectHeight,{motion,temporal:offlinePreview?"fixed":playing&&!scrub&&!dragging?"dynamic":motion?"off":"progressive",timelineTime:position,postprocess:TokieMobileExport.paintSolidEffects,sharedBloom:TokieMobileExport.paintSharedUniformBloom});
+ return modelTimeline.draw(rows,projectWidth,projectHeight,{motion,temporal:offlinePreview?"fixed":playing&&!scrub&&!dragging?"dynamic":motion?"off":"progressive",timelineTime:position,postprocess:TokieMobileExport.paintSolidEffects,sharedBloom:TokieMobileExport.paintSharedUniformBloom,particleBloomEntries,mixedParticleIds});
 }
 function showFrame(){
  let scene;
@@ -3112,10 +3111,13 @@ function showFrame(){
  const visible=active.filter(c=>c.kind==="text"||c.kind==="psd"||c.kind==="particle"&&c.particle?.type!=="fog"||c.kind==="model"||c.portrait||media.includes(c));
  const depthOrder=stackMode?new Map(TokieSpatial.depthRows(visible,depthMode&&!scopedCameraActive&&!active.some(c=>c.kind==="particle"&&c.particle?.type!=="fog"),cameraDepth,!cameraView.enabled).map((c,i)=>[c.id,i+1])):null;
  caption.style.display=stackMode?"contents":"";pvideo.style.zIndex=stackMode&&visual?String(depthOrder.get(visual.id)||0):"";pimage.style.zIndex=pvideo.style.zIndex;
- drawText(active,depthOrder);drawPortraits(active,depthOrder||new Map());drawPsd(active,depthOrder||new Map());drawParticles(active,depthOrder||new Map());drawExtraMedia(media,visual,depthOrder||new Map());
+ drawText(active,depthOrder);drawPortraits(active,depthOrder||new Map());drawPsd(active,depthOrder||new Map());const pendingParticleBloom=drawParticles(active,depthOrder||new Map());drawExtraMedia(media,visual,depthOrder||new Map());
  // Render after the existing video source/seek/play operations, never before.
  function finishPlanes(){
-  const planeIds=drawModels(active,depthOrder||new Map());lastRenderedPlaneIds=planeIds;
+  const mixedParticleIds=new Set();
+  const planeIds=drawModels(active,depthOrder||new Map(),null,null,null,null,pendingParticleBloom,mixedParticleIds);lastRenderedPlaneIds=planeIds;
+  const hiddenParticles=TokieMobileExport.paintSharedParticleGroups(pendingParticleBloom.filter(e=>!mixedParticleIds.has(e.id)),projectWidth,projectHeight);
+  for(const e of pendingParticleBloom)if(hiddenParticles.has(e.id)||mixedParticleIds.has(e.id))e.source.style.visibility="hidden";
   for(const c of active)if(c.kind==="text"){
    const el=textNodes.get(c.id);if(!el)continue;
    if(!materialRenderSettings(c)?.text3D){delete el.dataset.caption3dState;continue;}
@@ -7316,7 +7318,7 @@ function setupRenderExport(){
    // Reuse the actual V6 geometry/material/pose builder without touching the
    // editor's preview timeline or playing its audio. Global sampling state is
    // restored synchronously, before awaiting any mesh preparation.
-   function sampleSolid(active,visuals,at,comp,particleOrder=null,assetPlanes=null){
+   function sampleSolid(active,visuals,at,comp,particleOrder=null,assetPlanes=null,particleRows=[]){
     const saved=[position,compressionFrame,objectLightRows,fogRows];
     try{
      position=at;compressionFrame=comp;
@@ -7337,10 +7339,11 @@ function setupRenderExport(){
      const order=particleOrder||new Map(TokieSpatial.depthRows(visuals,depthMode&&!scopedCameraActive,cameraDepth,!cameraView.enabled).map((c,i)=>[c.id,i+1]));
      const celestials=!!(celestialExportCanvas&&!ymDocument&&TokieLightRender.paintCelestials(celestialExportCanvas,objectLightRows,fogCamera,projectWidth,projectHeight,TokieCamera.itemViewPoint));
      const volume=volumeExportCanvas&&TokieVolumeFog.paint(volumeExportCanvas,fog,fogCamera,projectWidth,projectHeight);
-     const required=new Set(),rendered=solidTimeline?drawModels(active,order,solidTimeline,entries,required,assetPlanes):new Set();
+     const particleBloomEntries=particleRows.filter(row=>row.pendingBloom).map(row=>({...row.pendingBloom,order:order.get(row.clipId)}));
+     const mixedParticleIds=new Set(),required=new Set(),rendered=solidTimeline?drawModels(active,order,solidTimeline,entries,required,assetPlanes,particleBloomEntries,mixedParticleIds):new Set();
      const sources=objectLightRows.filter(row=>(lightHasEmitter(row)||row.item.lightType==="spot")&&!hasDrawnEmitter(rendered,row));
      if(lightCanvas&&initialOrthographic&&sources.length)paintLightEmitters(lightCanvas,sources,fog);
-     return {volume,celestials,order,cameras,materials,points,required,scopedCameraActive,rendered,lights:objectLightRows,fog:TokieLightRender.legacyFogAppearance(fog),emitters:!!(lightCanvas&&initialOrthographic&&sources.length)};
+     return {volume,celestials,order,cameras,materials,points,required,scopedCameraActive,rendered,mixedParticleIds,lights:objectLightRows,fog:TokieLightRender.legacyFogAppearance(fog),emitters:!!(lightCanvas&&initialOrthographic&&sources.length)};
     }finally{[position,compressionFrame,objectLightRows,fogRows]=saved;}
    }
    // Evaluate the same particle settings, wind, budget and burn scopes as preview.
@@ -7414,7 +7417,7 @@ function setupRenderExport(){
     const solids=visuals.filter(mobileSolid),particleIds=new Set([...visuals.map(c=>c.id),...particleFrame.rows.map(row=>row.clipId)]),particleOrder=particleFrame.rows.length?new Map(active.filter(c=>particleIds.has(c.id)).map((c,i)=>[c.id,i+1])):null;let order=particleOrder,result=null;
     if(solidTimeline||lightCanvas||cameraItems||spatialPlanes||visuals.some(c=>c.material)){
      if(solids.filter(mobileCaption3D).length>4||solids.filter(c=>c.kind==="model").length>4)throw Error("同時描画はV6立体字幕4個・GLB4個までです。");
-     result=sampleSolid(active,visuals,at,comp,particleOrder,assetPlanes);
+     result=sampleSolid(active,visuals,at,comp,particleOrder,assetPlanes,particleFrame.rows);
      assertSolidShatter(solids);
      const expected=new Set([...solids.map(c=>c.id),...result.required]);
      const missing=()=>[...expected].filter(id=>!result.rendered.has(id));
@@ -7423,7 +7426,7 @@ function setupRenderExport(){
      for(let attempt=0;(missing().length||solidTimeline?.hasPending())&&attempt<=expected.size+64;attempt++){
       const before=missing().length;
       await solidTimeline.settle();if(signal.aborted)throw signal.reason;
-      result=sampleSolid(active,visuals,at,comp,particleOrder,assetPlanes);
+      result=sampleSolid(active,visuals,at,comp,particleOrder,assetPlanes,particleFrame.rows);
       for(const id of result.required)expected.add(id);
       for(const id of expected)result.required.add(id);
       assertSolidShatter(solids);
@@ -7478,9 +7481,10 @@ function setupRenderExport(){
       rows.push(surface);
      }
     }
-    const pendingBloom=particleFrame.rows.filter(row=>row.pendingBloom).map(row=>({...row.pendingBloom,order:order?.get(row.clipId)}));
+    const mixedParticleIds=result?.mixedParticleIds||new Set();
+    const pendingBloom=particleFrame.rows.filter(row=>row.pendingBloom&&!mixedParticleIds.has(row.clipId)).map(row=>({...row.pendingBloom,order:order?.get(row.clipId)}));
     const hiddenParticles=TokieMobileExport.paintSharedParticleGroups(pendingBloom,projectWidth,projectHeight);
-    for(const row of particleFrame.rows){row.order=order?.get(row.clipId);if(!hiddenParticles.has(row.clipId))rows.push(row);}
+    for(const row of particleFrame.rows){row.order=order?.get(row.clipId);if(!hiddenParticles.has(row.clipId)&&!mixedParticleIds.has(row.clipId))rows.push(row);}
     if(order)rows.sort((a,b)=>a.order-b.order);
     if(result?.celestials)rows.unshift({surface:celestialExportCanvas,scale:100,opacity:100});
     if(result?.fog.alpha>0)rows.push({fill:"rgba("+result.fog.color.join(",")+","+result.fog.alpha+")",scale:100,opacity:100});

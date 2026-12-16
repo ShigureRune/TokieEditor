@@ -1340,23 +1340,47 @@ function accumulateVolumeFrame(canvas,scratch,source,count){
 }
 // Group only adjacent, isolated full-frame uniform material passes. Scope
 // identity, not just matching camera settings, is required.
+function sharedMaterialBloomPlan(pass){
+ const r=pass[0],p=r.postEffects?.bloom??r.postEffects?.modelBloom;
+ const uniform=["image","video","caption","caption3d","canvas"].includes(r.kind)&&r.postEffects?.bloom?.radiance>0;
+ const glb=(!r.kind||r.kind==="model")&&r.postEffects?.modelBloom?.exposure>1;
+ return pass.length===1&&r.bloomGroupScope!=null&&Number.isInteger(r.order)&&r.order>0&&r.order<1000&&r.opacity===1&&
+  (uniform||glb)&&p.gain>0&&!r.glint&&!r.motionTrail&&!r.dofBlur&&!r.distanceFog&&!r.shadowIds?.length&&!r.shadowScope?.length&&
+  !r.postEffects.attached&&!r.postEffects.glint&&r.postEffects.mask==null?p:null;
+}
 function sharedUniformBloomGroups(passes){
  const groups=[];let run=[],key=null;
  const flush=()=>{if(run.length>1)groups.push(run);run=[];key=null;};
  for(const pass of [...passes].sort((a,b)=>a[0].order-b[0].order)){
-  const r=pass[0],p=r.postEffects?.bloom??r.postEffects?.modelBloom;
-  const uniform=["image","video","caption","caption3d","canvas"].includes(r.kind)&&r.postEffects?.bloom?.radiance>0;
-  const glb=(!r.kind||r.kind==="model")&&r.postEffects?.modelBloom?.exposure>1;
-  const eligible=pass.length===1&&r.bloomGroupScope!=null&&Number.isInteger(r.order)&&r.order>0&&r.order<1000&&r.opacity===1&&
-   (uniform||glb)&&p.gain>0&&
-   !r.glint&&!r.motionTrail&&!r.dofBlur&&!r.distanceFog&&!r.shadowIds?.length&&!r.shadowScope?.length&&
-   !r.postEffects.attached&&!r.postEffects.glint&&r.postEffects.mask==null;
-  if(!eligible){flush();continue;}
+  const r=pass[0],p=sharedMaterialBloomPlan(pass);
+  if(!p){flush();continue;}
   const next=JSON.stringify([r.bloomGroupScope,r.camera,r.v.width,r.v.height,p.radius,p.gain]);
   if(run.length&&(next!==key||r.order!==run.at(-1).order+1||run.length===4))flush();
   key=next;run.push(r);
  }
  flush();return groups;
+}
+// Keep the original material-only groups intact. A first mixed group is
+// one independent material followed immediately by up to three billboards.
+function sharedMixedBloomGroups(passes,particles,reserved=new Set()){
+ const byOrder=new Map(),occupied=new Set(passes.flatMap(pass=>pass.map(r=>r.order))),groups=[];
+ for(const p of particles){
+  if(byOrder.has(p.order))byOrder.set(p.order,null);
+  else byOrder.set(p.order,p);
+ }
+ for(const pass of passes){
+  const r=pass[0],plan=sharedMaterialBloomPlan(pass);
+  if(!plan||reserved.has(r.id)||byOrder.has(r.order))continue;
+  const items=[];
+  for(let n=1;n<=3;n++){
+   const order=r.order+n,p=byOrder.get(order);
+   if(occupied.has(order)||!p||p.scope!==r.bloomGroupScope||!(p.plan?.exposure>1)||
+      p.plan.radius!==plan.radius||p.plan.gain!==plan.gain||p.source?.width!==r.v.width||p.source?.height!==r.v.height)break;
+   items.push(p);
+  }
+  if(items.length)groups.push({row:r,plan,particles:items});
+ }
+ return groups;
 }
 function timelineRenderer({host,onChange,onError}){
  const nodes=new Map(),loading=new Set();
@@ -1412,7 +1436,7 @@ function timelineRenderer({host,onChange,onError}){
   loading.add(task);
   task.then(()=>loading.delete(task),()=>loading.delete(task));
  }
- function draw(rows,width,height,{motion=false,temporal="off",timelineTime=null,postprocess=null,sharedBloom=null}={}){
+ function draw(rows,width,height,{motion=false,temporal="off",timelineTime=null,postprocess=null,sharedBloom=null,particleBloomEntries=[],mixedParticleIds=null}={}){
   for(const n of nodes.values())if(n.postCanvas){n.postCanvas.hidden=true;delete n.postCanvas.dataset.sharedBloom;if(!rows.some(r=>r.id===n.id&&(r.postEffects||((!r.kind||r.kind==="model")&&r.rig?.bloomStrength>0)))){n.postCanvas.width=n.postCanvas.height=1;n.postCanvas.remove();n.postCanvas=null;}}
   if(temporal!=="progressive"||motion||!rows.length)cancelVolumeRefine();
   else if(!refining)refineBudget=3;
@@ -1582,7 +1606,11 @@ function timelineRenderer({host,onChange,onError}){
   if(!dynamicEnabled)renderer.resetDynamicVolumeHistory?.();
   if(!direct)directKey=null;
   // Frame-local capture references; never reuse an earlier frame or LDR scratch.
-  const groupEmissions=new Map();
+  const groupEmissions=new Map(),groupBeauty=new Map();
+  const uniformGroups=sharedBloom?sharedUniformBloomGroups(passes):[];
+  const reserved=new Set(uniformGroups.flatMap(g=>g.map(r=>r.id)));
+  const mixedGroups=sharedBloom&&mixedParticleIds?sharedMixedBloomGroups(passes,particleBloomEntries,reserved):[];
+  const mixedMaterialIds=new Set(mixedGroups.map(g=>g.row.id));
   for(const pass of passes){
    const first=pass[0],n=first.node,canvas=n.canvas,v=first.v;
    const volume=pass.some(r=>r.volumeBeam);
@@ -1662,6 +1690,7 @@ function timelineRenderer({host,onChange,onError}){
      if(!n.postCanvas){n.postCanvas=document.createElement("canvas");n.postCanvas.className="tokieModelPostPlane";host.append(n.postCanvas);}
      const out=n.postCanvas;out.style.cssText=planeStyle;out.style.zIndex=raw.style.zIndex;out.style.opacity=raw.style.opacity;out.style.filter=raw.style.filter;out.dataset.dofBlur=raw.dataset.dofBlur||"";out.dataset.motionTrail=raw.dataset.motionTrail||"";
      postprocess(out,raw,width,height,post);
+     if(mixedMaterialIds.has(first.id))groupBeauty.set(first.id,raw);
      out.hidden=false;raw.hidden=true;
     }
     for(const r of pass)rendered.add(r.id);
@@ -1671,7 +1700,7 @@ function timelineRenderer({host,onChange,onError}){
   }
   // Individual passes remain valid while media loads. Once every group
   // member is rendered, replace only its contiguous stack with a common halo.
-  if(sharedBloom)for(const group of sharedUniformBloomGroups(passes)){
+  if(sharedBloom)for(const group of uniformGroups){
    if(!group.every(r=>rendered.has(r.id)&&r.node.postCanvas&&!r.node.postCanvas.hidden))continue;
    // A failed float capture retains every member's individual output.
    if(group.some(r=>r.postEffects.modelBloom&&!groupEmissions.has(r.id)))continue;
@@ -1684,6 +1713,23 @@ function timelineRenderer({host,onChange,onError}){
    }catch(e){
     for(const r of group){rendered.delete(r.id);r.node.error=true;r.node.key=null;onError(r.id,e);}
    }
+  }
+  for(const {row:r,plan,particles} of mixedGroups){
+   const raw=groupBeauty.get(r.id),out=r.node.postCanvas;
+   if(!rendered.has(r.id)||!raw||!out||out.hidden||r.postEffects.modelBloom&&!groupEmissions.has(r.id))continue;
+   const entries=[{source:raw,plan,...(r.postEffects.modelBloom?{emission:groupEmissions.get(r.id)}:{})},
+    ...particles.map(p=>({source:p.source,plan:p.plan,particle:true}))];
+   // The material is the bottom plane. Stage the result before replacing
+   // its independent output, leaving every particle source untouched.
+   const target=out.ownerDocument.createElement("canvas");
+   try{
+    if(!sharedBloom(target,entries,width,height))continue;
+    const ctx=out.getContext("2d");if(!ctx)throw Error("Shared bloom output unavailable");
+    out.width=target.width;out.height=target.height;ctx.drawImage(target,0,0);
+    out.dataset.sharedBloom=[r.id,...particles.map(p=>p.id)].join(",");
+    for(const p of particles)mixedParticleIds.add(p.id);
+   }catch(e){rendered.delete(r.id);r.node.error=true;r.node.key=null;onError(r.id,e);}
+   finally{target.width=target.height=1;}
   }
   if(needsRefine&&refineBudget>0&&refineRequest===null&&temporal==="progressive"&&typeof requestAnimationFrame==="function"){
    refineRequest=requestAnimationFrame(()=>{
@@ -1737,5 +1783,5 @@ function timelineRenderer({host,onChange,onError}){
  function captionBevelReport(id){const n=nodes.get(id);if(!n||n.inactive||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource,outlineIoU:data.outlineIoU,outlineAttempts:data.outlineAttempts?.length||0}))||null;}
  return {draw,clear,settle,hasPending:()=>loading.size>0,captionBevelReport,pickWorldAt};
 }
-const api={volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,alphaSplitPlane,alphaGroupDraws,planAlphaPairs,pbrAlphaPlaneSafe,nativeRefractionSafe,nativePlaneRefractionSettings,nativePlaneRefractionSafe,retainNativePlanePasses,splitDepthMixedPasses,opaqueDepthGroups,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,nativePBRLightKey,orderedDepthRanges,singleDepthBlendPlane,hasTransmission,shareableModel,glbBloomPlan,withGlbEmissionMaterials,sharedUniformBloomGroups,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentPhysicsCache,fragmentPhysicsSample,glyphInkBounds,assignGlyphRegions,glyphRegionIndices,buildGlyphShatter,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,alphaSplitPlane,alphaGroupDraws,planAlphaPairs,pbrAlphaPlaneSafe,nativeRefractionSafe,nativePlaneRefractionSettings,nativePlaneRefractionSafe,retainNativePlanePasses,splitDepthMixedPasses,opaqueDepthGroups,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,nativePBRLightKey,orderedDepthRanges,singleDepthBlendPlane,hasTransmission,shareableModel,glbBloomPlan,withGlbEmissionMaterials,sharedUniformBloomGroups,sharedMixedBloomGroups,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentPhysicsCache,fragmentPhysicsSample,glyphInkBounds,assignGlyphRegions,glyphRegionIndices,buildGlyphShatter,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);

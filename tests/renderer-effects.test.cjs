@@ -57,14 +57,14 @@ test("V6 postprocessing preserves cached raw WebGL surface and uses shared callb
  assert.equal((h.match(/postprocess:TokieMobileExport\.paintSolidEffects/g)||[]).length,2);
  const start=model.indexOf("    if(first.postEffects&&postprocess){"),end=model.indexOf("    for(const r of pass)rendered.add(r.id);",start);
  assert.ok(start>=0&&end>start);
- const run=new Function("first","pass","n","canvas","renderer","direct","historyActive","v","renderScale","scene","withGlbEmissionMaterials","document","host","planeStyle","width","height","postprocess","sharedBloom","groupEmissions",
+ const run=new Function("first","pass","n","canvas","renderer","direct","historyActive","v","renderScale","scene","withGlbEmissionMaterials","document","host","planeStyle","width","height","postprocess","sharedBloom","groupEmissions","mixedMaterialIds","groupBeauty",
   "let directKey='cached',emissionScratch=null;"+model.slice(start,end)+"return directKey;");
  function canvasSurface(w=160,h=90){
   const copies=[];return {width:w,height:h,style:{zIndex:"2",opacity:"1",filter:""},dataset:{},hidden:false,copies,
    getContext:()=>({drawImage(source){copies.push(source);}})};
  }
  for(const mode of ["v6","ldr","hdr","fallback","hdr-unscoped","hdr-disabled"]){
-  const hdr=mode.startsWith("hdr"),sharedBloom=mode!=="hdr-disabled",groupEmissions=new Map();
+  const hdr=mode.startsWith("hdr"),sharedBloom=mode!=="hdr-disabled",groupEmissions=new Map(),groupBeauty=new Map();
   const isGlb=mode!=="v6",raw=canvasSurface(),canvas=canvasSurface(),renderer={canvas:raw},n={loaded:{model:{},T:{}}};
   const linear={width:64,height:36,data:new Float32Array(64*36*4)},hdrCalls=[];
   if(hdr||mode==="fallback")renderer.captureEmission=(world,camera,w,h)=>{hdrCalls.push([world,camera,w,h]);return hdr?linear:null;};
@@ -76,7 +76,8 @@ test("V6 postprocessing preserves cached raw WebGL surface and uses shared callb
    surface.canvas.width=64;surface.canvas.height=36;return true;
   }};
   const key=run(first,[first],n,canvas,renderer,true,false,{width:160,height:90},1,scene,
-   (model,T,draw)=>draw(),{createElement:()=>canvasSurface()}, {append(){}}, "plane",160,90,(...args)=>calls.push(args),sharedBloom,groupEmissions);
+   (model,T,draw)=>draw(),{createElement:()=>canvasSurface()}, {append(){}}, "plane",160,90,(...args)=>calls.push(args),sharedBloom,groupEmissions,new Set([first.id]),groupBeauty);
+  assert.equal(groupBeauty.get(first.id),isGlb?canvas:raw);
   assert.equal(calls.length,1);assert.equal(calls[0][0],n.postCanvas);assert.equal(n.postCanvas.hidden,false);
   assert.equal(calls[0][2],160);assert.equal(calls[0][3],90);
   if(isGlb){

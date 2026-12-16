@@ -221,3 +221,7 @@ CI #864 (55d5f51) は Node 965件中964成功、V6/GLB postprocess 抽出ハー�
 ## Camera bloom Phase 3D4A1 — adjacent projected luminous billboards
 
 同一の明示カメラID、露出100%超、同じ画面寸法・半径・強度・連続描画順の発光Minecraft 3Dビルボード（flame/spark/portal）2〜4件を共通合成。既存描画で確定済みの画面座標の未ブルームRGBA8を線形RGBに変換し、素材別閾値/露出、前景alphaによる減衰を適用し、Float32合成後に共通ハローを背面へ描画。別スクラッチで確定してから先頭の既存粒子面にコピー、残りは非表示/出力行から除外。プレビューとPC固定はdrawParticles、ブラウザ内固定はsampleParticlesで個別ブルームを遅延し共通paintSharedParticleGroupsへ接続。非適格/単独では従来個別ブルーム、露出100%は従来通り。対象は不透明なクリップ（粒子alphaは保持）、フェード・材質・エフェクト・燃焼/付着・DOF/残像なし。素材間統合は粒子同士のみ、GLB/V6/画像グループと混ぜない。ローカル2D粒子、光源/天体、真の共有Z、粒子内部のHDR飽和回復、全シーンHDR/FFmpeg単独は未対応。再描画が必要でCPU負荷は未計測。既存JSON/キーを使用、新設定なし。v0.65.0維持。
+
+## Camera bloom Phase 3D4A2 — first mixed material/billboard group
+
+同一明示カメラ・同一出力寸法・半径/強度・露出100%超の適格な独立均一材質/V6/GLBの直上に連続する発光Minecraftビルボード1〜3件を追加。既存材質同士グループを優先し、下位粒子・交互配置・解像度不一致（通常960px超の固定出力）・GLB float失敗等は混合対象外。既存postCanvasをグループの最下位の位置で使用し、フレームローカル未ブルームbeautyとHDR/粒子RGBA8マスクを同一Float32計算へ渡す。別スクラッチで合成成功したときのみ粒子を非表示/出力行から除外。粒子の元面は変更せず、固定素材準備の再試行でも未合成を保つ。プレビュー/PC固定drawModels、ブラウザ内sampleSolidの双方から同じdrawを使用。非混合粒子は従来の単独/粒子同士ブルーム。新規JSONなし、既存露出・粒子コマンドを使用。真の共有Z・2D粒子・光源/天体・全シーンHDR・FFmpeg単独は未対応。実機性能・ブラウザ内実コンテナ未検証。v0.65.0維持。

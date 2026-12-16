@@ -899,7 +899,7 @@ class LightBrowserTests(unittest.TestCase):
                 halos[kind]=halo
         return halos
 
-    def test_shared_luminous_billboards_actual_fixed_scene(self):
+    def test_shared_luminous_billboards_actual_fixed_scene(self,with_material=False):
         if not find_spec("playwright"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
                 self.fail("Playwright is required for shared particle bloom")
@@ -914,6 +914,11 @@ class LightBrowserTests(unittest.TestCase):
             "spread":0,"depth":0,"speed":0,"gravity":0,"wind":0,"lifetime":1,"loop":1,"seed":1,"sprite":"1x1:ffffffff"}
         a=clip(1,"particle",0,0,3,particle={**p,"color":"#ff0000"})
         b=clip(2,"particle",1,0,3,particle={**p,"color":"#0000ff"})
+        if with_material:
+            a=clip(1,"text",0,0,3,material={"text3D":True,"emission":100,"emissionColor":"#ff0000",
+                "faceMaterialMode":"common","color":"#ff0000","receiveLight":False,"castShadow":False})
+            a["text"]="I"
+            a["props"]["fontSize"]=32
         a["props"]["x"]=-12
         b["props"]["x"]=12
         camera=clip(3,"camera",2,1,1,cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,
@@ -936,7 +941,7 @@ class LightBrowserTests(unittest.TestCase):
                 frames=[]
                 for t in (0,1,2,1):
                     page.evaluate("t=>TokieOfflineFrames.frameAt(t)",t)
-                    groups=page.evaluate("()=>[...document.querySelectorAll('canvas[data-shared-particle-bloom]')].map(c=>c.dataset.sharedParticleBloom)")
+                    groups=page.evaluate("()=>[...document.querySelectorAll('canvas[data-shared-particle-bloom],canvas[data-shared-bloom]')].filter(c=>!c.hidden).map(c=>c.dataset.sharedParticleBloom||c.dataset.sharedBloom)")
                     self.assertEqual(groups,["1,2"] if t==1 else [])
                     frames.append(Image.open(io.BytesIO(page.locator("#tlPreview").screenshot(type="png",animations="allow"))).convert("RGB").tobytes())
                 self.assertEqual(frames[1],frames[3])
@@ -944,6 +949,9 @@ class LightBrowserTests(unittest.TestCase):
                 self.assertGreater(sum(1 for i in range(0,len(frames[1]),3)
                     if max(frames[0][i:i+3])<=2 and frames[1][i]>8 and frames[1][i+2]>8),10)
             finally:instance.close()
+
+    def test_shared_v6_and_billboard_actual_fixed_scene(self):
+        self.test_shared_luminous_billboards_actual_fixed_scene(with_material=True)
 
     def test_hdr_particle_exposure_fixed_frames(self):
         low=self.test_luminous_particle_camera_bloom_fixed_frames(100)

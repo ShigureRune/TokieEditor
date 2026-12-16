@@ -381,3 +381,23 @@ test("shared LDR billboard masks retain per-source exposure and attenuate lower 
  assert.deepEqual(Array.from(blue.ldr),[0,0,0,0,0,0,255,128,0,0,255,255]);
  assert.throws(()=>uniformBloomSources([red,{...blue,ldr:new Uint8ClampedArray(4)}],3,1));
 });
+
+test("mixed material and particle bloom uses only contiguous foreground billboards and reserves existing groups",()=>{
+ const {sharedMixedBloomGroups}=require("../engine/tokie-model-preview.js");
+ const a={id:1,order:1,kind:"image",opacity:1,bloomGroupScope:7,camera:{zoom:1},v:{width:160,height:90},
+   postEffects:{bloom:{radius:40,gain:4,radiance:8,color:"#ff0000"}}};
+ const b={id:2,order:2,scope:7,source:{width:160,height:90},plan:{radius:40,gain:4,threshold:0,exposure:8}};
+ const plan=(passes,particles,reserved)=>sharedMixedBloomGroups(passes,particles,reserved).map(g=>[g.row.id,...g.particles.map(p=>p.id)]);
+ assert.deepEqual(plan([[a]],[b]),[[1,2]]);
+ assert.deepEqual(plan([[{...a,kind:"caption3d"}]],[b]),[[1,2]]);
+ assert.deepEqual(plan([[{...a,kind:"model",postEffects:{modelBloom:{radius:40,gain:4,threshold:.1,exposure:8}}}]],[b]),[[1,2]]);
+ assert.deepEqual(plan([[a]],[b],new Set([1])),[]);
+ assert.deepEqual(plan([[a]],[{...b,order:0}]),[]);
+ assert.deepEqual(plan([[a]],[{...b,order:3}]),[]);
+ assert.deepEqual(plan([[a]],[{...b,scope:8}]),[]);
+ assert.deepEqual(plan([[a]],[{...b,source:{width:80,height:45}}]),[]);
+ assert.deepEqual(plan([[a]],[{...b,plan:{...b.plan,gain:2}}]),[]);
+ assert.deepEqual(plan([[a],[{...a,id:9,order:2}]],[b]),[]);
+ assert.deepEqual(plan([[a]],[b,{...b,id:9}]),[]);
+ assert.deepEqual(plan([[a]],Array.from({length:4},(_,n)=>({...b,id:n+2,order:n+2}))),[[1,2,3,4]]);
+});
