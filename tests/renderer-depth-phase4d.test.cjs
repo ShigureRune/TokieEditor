@@ -1,5 +1,5 @@
 const test=require("node:test"),assert=require("node:assert/strict");
-const {sharedModelPasses,singleDepthBlendPlane,nativePBRLightKey,orderedDepthRanges,opaqueDepthGroups,splitDepthMixedPasses,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,alphaSplitPlane,alphaGroupDraws,planAlphaPairs,pbrAlphaPlaneSafe}=require("../engine/tokie-model-preview.js");
+const {sharedModelPasses,singleDepthBlendPlane,nativePBRLightKey,orderedDepthRanges,opaqueDepthGroups,splitDepthMixedPasses,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,alphaSplitPlane,alphaGroupDraws,planAlphaPairs,pbrAlphaPlaneSafe,nativeRefractionSafe}=require("../engine/tokie-model-preview.js");
 const base={opacity:1,opaque:true,camera:{projection:"orthographic"},lights:[]};
 const row=(id,extra={})=>({...base,id,order:id,...extra});
 const ids=rows=>sharedModelPasses(rows).map(p=>p.map(r=>r.id));
@@ -315,4 +315,27 @@ test("Phase 4E11: native opacity transitions preserve source coverage and shader
   api.updatePlanePBR(m,settings,[],false);
   assert.equal(m.opacity,1);
  }
+});
+
+
+test("Phase 4E12: native refraction admits one fully transmissive physical mesh only",()=>{
+ const T={NormalBlending:1,LessEqualDepth:3},material={isMeshPhysicalMaterial:true,transmission:1,transparent:false,opacity:1,depthTest:true,depthWrite:true,colorWrite:true,depthFunc:3,blending:1};
+ const mesh=(m=material,extra={})=>({isMesh:true,material:m,...extra});
+ const model=(...nodes)=>({traverseVisible:fn=>nodes.forEach(fn)});
+ assert.equal(nativeRefractionSafe(model(mesh()),T),true);
+ assert.equal(nativeRefractionSafe(model(mesh([material,{...material,transmission:.5}])),T),true);
+ for(const change of [{transmission:0},{transmission:NaN},{opacity:.5},{transparent:true},{depthWrite:false},{alphaTest:.5},{transmissionMap:{}},{polygonOffset:true},{clippingPlanes:[{}]}])assert.equal(nativeRefractionSafe(model(mesh({...material,...change})),T),false);
+ assert.equal(nativeRefractionSafe(model(mesh(),mesh(material,{userData:{captionDecoration:true}})),T),false);
+ assert.equal(nativeRefractionSafe(model(),T),false);
+});
+test("Phase 4E12: same-scope opaque PBR background joins a single native refractive receiver",()=>{
+ const a=row(1,{pbr:true,sharedLightKey:"a",depthSafe:true});
+ const b=row(2,{...a,id:2,order:2});
+ const glass=row(3,{pbr:true,sharedLightKey:"a",nativeRefractionSafe:true,opaque:false,transmissive:true});
+ assert.deepEqual(ids([a,b,glass]),[[1,2,3]]);
+ assert.deepEqual(ids([a,b,glass,{...glass,id:4,order:4}]),[[1,2,3],[4]]);
+ for(const change of [{nativeRefractionSafe:false},{sharedLightKey:"b"},{shadowId:3},{distanceFog:{density:1}},{opacity:.5},{order:4},{postEffects:{}}])assert.deepEqual(ids([a,b,{...glass,...change}]),[[1,2],[3]]);
+ assert.deepEqual(ids([{...a,sharedLightKey:"other"},b,glass]),[[1],[2],[3]]);
+ assert.deepEqual(ids([{...a,depthSafe:false},b,glass]),[[1,2],[3]]);
+ assert.deepEqual(ids([a,{...b,opaque:false,depthBlend:true},glass]),[[1,2],[3]]);
 });
