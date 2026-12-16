@@ -244,3 +244,23 @@ test("Fixed V6 burn scope is applied before visual filters, not twice",()=>{
  assert.deepEqual(apply({},{...c,kind:"model"},()=>false,api,{scopes:[]},{}),mask);
  assert.equal(calls,1);
 });
+
+test("offline video confirms metadata and seeks before waiting for decoded pixels",async()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ const start=html.indexOf(" async function confirmVideo("),end=html.indexOf(" async function init(doc,w,h)",start);
+ assert.ok(start>=0&&end>start);
+ assert.ok(html.includes('pvideo.preload="auto";\n   nativeInstall(state)'));
+ assert.ok(html.includes('el.preload=offlinePreview?"auto":"metadata"'));
+ async function run(initial,time){
+  const events=[],el={duration:3,error:null,muted:false,paused:false,readyState:initial.readyState,seeking:initial.seeking||false,t:initial.time||0,
+   pause(){this.paused=true;},get currentTime(){return this.t;},set currentTime(v){events.push(["seek",v]);this.t=v;this.seeking=true;this.readyState=1;}};
+  const wait=async(node,event)=>{events.push(event);await Promise.resolve();if(event==="loadedmetadata")node.readyState=1;else if(event==="seeked")node.seeking=false;else if(event==="loadeddata")node.readyState=2;};
+  const confirm=new Function("wait","bounded",html.slice(start,end)+"\nreturn confirmVideo;")(wait,(v,a,b)=>Math.max(a,Math.min(b,v)));
+  await confirm(el,time);assert.equal(el.readyState,2);assert.equal(el.seeking,false);assert.equal(el.muted,true);assert.equal(el.paused,true);
+  return events;
+ }
+ assert.deepEqual(await run({readyState:0},1),["loadedmetadata","seeked",["seek",1],"loadeddata"]);
+ assert.deepEqual(await run({readyState:1},0),["loadeddata"]);
+ assert.deepEqual(await run({readyState:1,time:1,seeking:true},1),["seeked","loadeddata"]);
+ assert.deepEqual(await run({readyState:2,time:1},1),[]);
+});

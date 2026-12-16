@@ -2351,7 +2351,7 @@ function drawExtraMedia(media,primary,order){
  }
  for(const c of extra){
   const asset=assets.get(c.asset);let node=extraMediaNodes.get(c.id);
-  if(!node){const el=document.createElement(asset.kind==="video"?"video":"img");if(asset.kind==="video"){el.playsInline=true;el.preload="metadata";el.muted=true;
+  if(!node){const el=document.createElement(asset.kind==="video"?"video":"img");if(asset.kind==="video"){el.playsInline=true;el.preload=offlinePreview?"auto":"metadata";el.muted=true;
    el.addEventListener("loadedmetadata",()=>{if(extraMediaNodes.get(c.id)!==node||!projectMode)return;if(offlinePreview){if(Number.isFinite(el.duration))el.currentTime=Math.max(0,Math.min(el.duration,node.time||0));if(playing)el.play().catch(()=>{});}else show();});
    el.addEventListener("seeked",()=>{if(!offlinePreview&&!playing&&projectMode&&extraMediaNodes.get(c.id)===node)show();});
    el.addEventListener("loadeddata",()=>{if(!offlinePreview&&!playing&&projectMode&&extraMediaNodes.get(c.id)===node)show();});
@@ -7052,11 +7052,27 @@ function setupOfflineFrames(){
  if(location.origin!=="http://127.0.0.1:8765"||new URLSearchParams(location.search).get("offlineRender")!=="1")return;
  let ready=false,busy=false;
  const wait=(el,event,timeout=15000)=>new Promise((resolve,reject)=>{
+  if(el.error){reject(new Error("media decode failed: "+event));return;}
   const timer=setTimeout(()=>finish(new Error("media timeout: "+event)),timeout);
   const done=()=>finish(),bad=()=>finish(new Error("media decode failed"));
   function finish(err){clearTimeout(timer);el.removeEventListener(event,done);el.removeEventListener("error",bad);err?reject(err):resolve();}
   el.addEventListener(event,done,{once:true});el.addEventListener("error",bad,{once:true});
  });
+ async function confirmVideo(el,time){
+  el.pause();el.muted=true;
+  // A seek can itself trigger decoding; never wait for a decoded frame
+  // before moving from metadata to the requested timestamp.
+  if(el.readyState<1)await wait(el,"loadedmetadata");
+  if(!Number.isFinite(el.duration)||el.duration<=0)throw Error("invalid video duration");
+  const target=bounded(time,0,Math.max(0,el.duration-.000001));
+  if(el.seeking||Math.abs(el.currentTime-target)>.000001){
+   const seeking=wait(el,"seeked");
+   if(Math.abs(el.currentTime-target)>.000001)el.currentTime=target;
+   await seeking;
+  }
+  if(el.readyState<2)await wait(el,"loadeddata");
+  if(el.error||el.readyState<2||el.seeking)throw Error("video frame unavailable");
+ }
  async function init(doc,w,h){
   if(busy||ready)throw Error("renderer already initialized");
   busy=true;
@@ -7081,6 +7097,9 @@ function setupOfflineFrames(){
      const duration=await metadata(a);if(Math.abs(duration-a.duration)>.1)throw Error("media duration mismatch: "+a.path);
     }
    }
+   // The offline renderer must decode a frame even at time zero, where
+   // a metadata-only preload and a no-op seek may never request pixels.
+   pvideo.preload="auto";
    nativeInstall(state);stopClock();
    document.body.append(previewFrame);
    previewFrame.style.cssText="position:fixed!important;inset:0 auto auto 0!important;width:"+w+"px!important;height:"+h+"px!important;max-width:none!important;max-height:none!important;overflow:hidden!important;display:grid!important;visibility:visible!important;container-type:inline-size!important;z-index:2147483647!important;transform:none!important;border:none!important;border-radius:0!important;background:#000!important;";
@@ -7101,13 +7120,7 @@ function setupOfflineFrames(){
     const el=c===primary?(c.kind==="video"?pvideo:pimage):extraMediaNodes.get(c.id)?.el;
     if(!el)throw Error("preview media node unavailable");
     if(c.kind==="image"){await el.decode();return;}
-    el.pause();el.muted=true;
-    if(el.readyState<2)await wait(el,"loadeddata");
-    const target=bounded(c.offset+at-c.start,0,Math.max(0,el.duration-.000001));
-    if(el.seeking||Math.abs(el.currentTime-target)>.000001){
-     const seeking=wait(el,"seeked");el.currentTime=target;await seeking;
-    }
-    if(el.readyState<2)await wait(el,"loadeddata");
+    await confirmVideo(el,c.offset+at-c.start);
    }));
    show();
    },

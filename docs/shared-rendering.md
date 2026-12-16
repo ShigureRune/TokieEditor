@@ -173,3 +173,7 @@ Phase 2Cの材質強度計算と paintSolidEffects のシルエット合成を�
 ## Camera-controlled material bloom Phase 2D2
 
 ネイティブ画像/動画/平面字幕の共通ガード nativePlaneBloomPlan を使用し、既存の動画準備済みフレーム・単行字幕描画面をPhase 2Cの alpha二層合成へ接続。動画の画素輝度抽出ではなく材質全体の均一発光。動画フレームのキー・シーク、平面字幕のフォント条件、描画数、影/透過/鏡像の既存制限を変更しない。共有プレビュー/ブラウザ内固定/PC固定を使用。既存JSON・材質キーのみ。PSD/立ち絵/CSS、複雑字幕、コーデック依存alpha、完全遮蔽、HDR、FFmpeg単独は対象外。Node/JSONとPC固定動画の2素材回帰を追加、正式CI未確認。
+
+### Phase 2D2 CI動画準備修正
+
+#837/#838 の固定動画試験は loadeddata タイムアウト。通常プレビューの metadata preload は維持し、PC確定描画に限り主/副動画の preload を auto にする。先に metadata と目標時刻の seeked を確定し、最後に loadeddata を待つ。既に同時刻でシーク中なら重複シークしない。タイムアウトを延長せずエラーを維持し、実時間録画への退避なし。回帰ハーネス追加。正式CI再検証待ち。
