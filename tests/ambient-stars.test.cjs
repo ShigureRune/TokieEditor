@@ -35,7 +35,9 @@ test("twinkle is deterministic in timeline time, optional and horizon weighted",
  assert.equal(R.starAlpha({...s,y:0},{...p,horizonFade:100},0),0);
  assert.equal(R.starAlpha(s,{...p,starOpacity:0},0),0);
  const h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
- assert.ok(h.includes("rows.filter(TokieLightRender.hasSkyVisual)"));
+ assert.ok(h.includes("rows.some(TokieLightRender.hasSkyVisual)"));
+ assert.ok(h.includes("paintCelestials(celestialCanvas,rows,fogCamera"));
+ assert.ok(h.includes("paintCelestials(celestialExportCanvas,objectLightRows,fogCamera"));
  assert.ok(h.includes("rows.unshift({surface:celestialExportCanvas"));
  assert.ok(h.includes('["directional","ambient"].includes(c.light?.lightType)'));
 });

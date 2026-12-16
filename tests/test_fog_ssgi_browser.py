@@ -32,11 +32,18 @@ class FogSSGIBrowserTests(unittest.TestCase):
                     TokieVolumeFog.paint(canvas,[row],()=>TokieCamera.defaultItem(),1920,1080);
                     const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
                     const alpha=Array.from(pixels).filter((_,i)=>i%4===3);
+                    const snapshot=()=>canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+                    const paint=rows=>TokieVolumeFog.paint(canvas,rows,()=>TokieCamera.defaultItem(),1920,1080);
+                    canvas.width=1;paint([row]);const resized=snapshot();
+                    const noFog=paint([]),cleared=snapshot().every(v=>v===0);
+                    paint([row]);const repeated=snapshot();
+                    const same=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
                     const old={item:TokieLights.create('fog')},modern={item:TokieLights.createNew('fog')};
                     return {outside:alpha[0],max:Math.max(...alpha),unique:new Set(alpha).size,
                             legacy:TokieLightRender.legacyFogAppearance([old]).alpha,
                             modern:TokieLightRender.legacyFogAppearance([modern,row]).alpha,
-                            mode:modern.item.props.fogMode};
+                            mode:modern.item.props.fogMode,
+                            resizedEqual:same(pixels,resized),repeatedEqual:same(pixels,repeated),noFog,cleared};
                 }""")
                 self.assertEqual(values["outside"],0,values)
                 self.assertGreater(values["max"],20,values)
@@ -44,6 +51,10 @@ class FogSSGIBrowserTests(unittest.TestCase):
                 self.assertGreater(values["legacy"],0,values)
                 self.assertEqual(values["modern"],0,values)
                 self.assertEqual(values["mode"],"volume")
+                self.assertTrue(values["resizedEqual"],values)
+                self.assertTrue(values["repeatedEqual"],values)
+                self.assertFalse(values["noFog"],values)
+                self.assertTrue(values["cleared"],values)
             finally:
                 instance.close()
 
