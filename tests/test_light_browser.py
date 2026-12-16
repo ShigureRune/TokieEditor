@@ -405,6 +405,33 @@ class LightBrowserTests(unittest.TestCase):
             self.assertGreater(min(raw[2*size+center:2*size+center+3]),150)
             self.assertGreater(min(raw[3*size+center:3*size+center+3]),150)
 
+    def test_fluorescent_bloom_fixed_frames(self):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            light=dict(id=1,kind="light",text="bloom",name="bloom",asset=None,start=0,length=3,
+                layer=0,offset=0,fadeIn=0,fadeOut=0,props={"visible":True},animation={},effects={},
+                light={"lightType":"fluorescent","props":{
+                    "x":0,"y":0,"z":0,"tubeLength":100,"emitterSize":10,"rotationZ":90,
+                    "range":80,"intensity":1000,"glassMaterial":False,"tubeBloomRadius":400
+                },"keys":[{"field":"tubeBloomStrength","time":1,"value":100,"ease":"hold"},
+                          {"field":"intensity","time":1,"value":1000,"ease":"hold"},
+                          {"field":"intensity","time":2,"value":0,"ease":"hold"}]})
+            doc={"schema":"tokie-project/1","name":"Tube bloom","width":160,"height":90,"fps":1,
+                "initialProjection":"orthographic","layerCount":1,"position":0,"assets":[],"items":[light]}
+            project=browser.audio_project(doc,root,root,1)
+            path=browser.capture(doc,{},project,root)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            size=160*90*3
+            self.assertEqual(len(raw),3*size)
+            def energy(frame):
+                return sum(raw[frame*size+(y*160+x)*3+2] for y in range(54,66) for x in range(50,111))
+            self.assertGreater(energy(1),energy(0)+500)
+            self.assertLess(energy(2),energy(1))
+
     def test_point_light_has_camera_starburst_highlights(self):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":

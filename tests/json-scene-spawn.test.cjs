@@ -61,3 +61,11 @@ test("JSON adds fluorescent startup and flicker settings with validated keys",()
  assert.equal(L.sample(item,1).props.flickerAmount,10);
  assert.throws(()=>plan([{addLights:[{...tube,light:{...light,props:{flickerAmount:31}}}]}]));
 });
+
+test("JSON adds tube bloom with validated keyframes",()=>{
+ const tube={start:0,length:5,layer:3,light:{lightType:"fluorescent",props:{tubeBloomStrength:20,tubeBloomRadius:300},keys:[{field:"tubeBloomStrength",time:2,value:100,ease:"linear"}]}};
+ const item=plan([{addLights:[tube]}]).additions[0].light;
+ assert.equal(item.props.tubeBloomRadius,300);
+ assert.equal(L.sample(item,1).props.tubeBloomStrength,60);
+ assert.throws(()=>plan([{addLights:[{...tube,light:{...tube.light,props:{tubeBloomRadius:601}}}]}]));
+});

@@ -2,6 +2,14 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
+**v0.64.0 — Fluorescent tube glow / Phase 5A**
+
+蛍光管に沿う視覚的なブルーム近似を追加。 `tubeBloomStrength`（0–100%、初期0＝無効）、`tubeBloomRadius`（管直径の75–600%、初期250%）。発光強度・点灯演出・消灯・発光管表示に連動し、キーフレームとJSON生成／既存編集に対応。最大24サンプルの共通ガウス状プロファイルをWebGLの深度テスト付き加算スプライトとCanvasの加算グラデーションで使用。従来の5点照射、既存プロジェクト、書き出し上限は維持。HDRポスト処理のブルームそのものではなく、長い細管ではサンプル間のムラ、軸方向から見た場合の重なり、Canvasの深度差が残る。霧・体積光・器具の物理遮光は別途。FFmpeg単独は従来通り光源非対応。
+
+```json
+[{"addLights":[{"name":"にじむ蛍光灯","start":0,"length":5,"layer":3,"light":{"lightType":"fluorescent","props":{"tubeBloomStrength":70,"tubeBloomRadius":300}}}]}]
+```
+
 **v0.63.0 — Fluorescent fixtures / Phase 3–4 (development)**
 
 点灯演出：`startupDuration`（0–30秒、0＝即時）、`flickerAmount`（0–30%、0＝無効）、`flickerRate`（0.1–2 Hz）を追加。クリップのソース時刻から滑らかな立ち上がりと緩やかな明るさ変動を決定的に評価。光源の基準値・保存データを変更せず、発光管・周囲の照射に共通の強度を使う。光量は設定値を超えない。初期値で従来動作を維持。クリップ途中の有効キーによる再点灯のリセットや電気的な点灯回路の再現は対象外。

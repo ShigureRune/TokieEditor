@@ -24,6 +24,8 @@ const fields=Object.freeze({
  startupDuration:num("点灯立ち上がり（秒・0＝即時）",0,0,30,.05),
  flickerAmount:num("ゆるやかな明るさの揺れ %",0,0,30,1),
  flickerRate:num("明るさの揺れ（Hz）",1,.1,2,.1),
+ tubeBloomStrength:num("蛍光管のにじみ強度 %",0,0,100,1),
+ tubeBloomRadius:num("にじみ半径（管直径 %）",250,75,600,5),
  fixtureType:choice("器具タイプ","none",["none","socket","trough","invertedV","reflector","waterproof","waterproofTunnel"]),
  fixtureMount:choice("取り付け方式","none",["none","ceiling","wall","chain"]),
  fixtureCover:choice("保護カバー","auto",["auto","none","clear"]),

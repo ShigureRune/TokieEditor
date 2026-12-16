@@ -2,7 +2,7 @@
 (function (root) {
   "use strict";
 
-  function emitterTexture(THREE, core) {
+  function emitterTexture(THREE, core, tubeGlow=false) {
     const size = 64;
     const data = new Uint8Array(size * size * 4);
     for (let y = 0; y < size; y++) {
@@ -12,7 +12,7 @@
         data.fill(255, i, i + 3);
         const alpha = core
           ? Math.exp(-radius * radius * 110)
-          : 0.42 * Math.exp(-radius * radius * 5.5);
+          : tubeGlow ? TokieLightRender.fluorescentBloomAlpha(radius) : 0.42 * Math.exp(-radius * radius * 5.5);
         data[i + 3] = Math.round(255 * alpha);
       }
     }
@@ -490,7 +490,23 @@
       }
       for(let i=rows.length;i<fixture.children.length;i++)fixture.children[i].visible=false;
     }
+    let bloomGroup=null,bloomTexture=null;
+    function updateTubeBloom(e){
+      if(bloomGroup)bloomGroup.visible=false;
+      const rows=e?.visible?TokieLightRender.fluorescentBloom(e,e.opacity):[];
+      if(!rows.length)return;
+      if(!bloomGroup){bloomGroup=new THREE.Group();model.add(bloomGroup);bloomTexture=emitterTexture(THREE,false,true);}
+      bloomGroup.visible=true;
+      for(let i=0;i<rows.length;i++){
+        const p=rows[i];let sprite=bloomGroup.children[i];
+        if(!sprite){sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:bloomTexture,transparent:true,depthWrite:false,depthTest:true,blending:THREE.AdditiveBlending,toneMapped:false}));bloomGroup.add(sprite);}
+        sprite.visible=true;sprite.position.set(0,p.offset,0);sprite.scale.setScalar(p.radius*2);
+        sprite.material.color.set(e.color);sprite.material.opacity=p.opacity;
+      }
+      for(let i=rows.length;i<bloomGroup.children.length;i++)bloomGroup.children[i].visible=false;
+    }
     function updateTube(e){
+      updateTubeBloom(e);
       if(tube)tube.visible=false;
       if(glass)glass.visible=false;
       if(parts)parts.visible=false;
@@ -545,6 +561,7 @@
       if(tube){tube.geometry.dispose();tube.material.dispose();}
       if(glass){geometry.dispose();glass.material.dispose();metal.dispose();insulator.dispose();pinMaterial.dispose();}
       if(fixture){for(const g of Object.values(fixtureGeometries))g.dispose();for(const m of Object.values(fixtureMaterials))m.dispose();}
+      if(bloomGroup){for(const s of bloomGroup.children)s.material.dispose();bloomTexture.dispose();}
       haloMaterial.dispose(); coreMaterial.dispose(); flareMaterial.dispose();
       haloTexture.dispose(); coreTexture.dispose(); flareMap.dispose(); beam.dispose(); ball.dispose();
     }};

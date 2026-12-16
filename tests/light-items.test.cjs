@@ -365,3 +365,21 @@ test("fluorescent startup and gentle flicker are deterministic render-only gain"
  const to=html.indexOf("function ",from+10);
  assert.ok(html.slice(from,to).includes("TokieLights.fluorescentOutput(item.props,time)"));
 });
+
+test("fluorescent bloom is bounded visual-only and off by default",()=>{
+ const p=l.createNew("fluorescent",{tubeLength:100,emitterSize:10,tubeBloomStrength:100,tubeBloomRadius:300}).props;
+ assert.deepEqual(render.fluorescentBloom(l.create("fluorescent").props,1),[]);
+ const rows=render.fluorescentBloom(p,1);
+ assert.ok(rows.length>=2&&rows.length<=24);
+ assert.equal(rows[0].offset,-50);assert.equal(rows.at(-1).offset,50);
+ assert.ok(rows.every(v=>v.radius===30&&v.opacity>0&&v.opacity<=1));
+ assert.deepEqual(render.fluorescentBloom(p,0),[]);
+ assert.deepEqual(render.fluorescentBloom({...p,enabled:false},1),[]);
+ assert.deepEqual(render.fluorescentBloom({...p,emitterVisible:false},1),[]);
+ assert.equal(render.fluorescentBloom({...p,tubeLength:10000},1).length,24);
+ assert.ok(render.fluorescentBloomAlpha(0)>render.fluorescentBloomAlpha(.5));
+ assert.equal(render.fluorescentBloomAlpha(1),0);
+ const row={item:l.createNew("fluorescent",p),time:0};
+ assert.deepEqual(render.fluorescentSamples(row).map(v=>v.item.props.intensity),render.fluorescentSamples({...row,item:l.createNew("fluorescent",{...p,tubeBloomStrength:0})}).map(v=>v.item.props.intensity));
+ for(const props of [{tubeBloomStrength:101},{tubeBloomRadius:74},{tubeBloomRadius:601}])assert.throws(()=>l.create("fluorescent",props));
+});

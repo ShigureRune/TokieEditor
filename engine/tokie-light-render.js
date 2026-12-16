@@ -139,6 +139,16 @@ function axis(p){
  const dx=x*Math.cos(a)-y*Math.sin(a),dy=x*Math.sin(a)+y*Math.cos(a);
  return Math.hypot(dx,dy)<1e-6?a+Math.PI/2:Math.atan2(dy,dx);
 }
+// Shared visual-only glow along the tube. Bounded independently of the five illumination samples.
+// Endpoint samples have half weight. Do not modify the illumination range or stored intensity.
+function fluorescentBloom(p,opacity){
+ if(!p.enabled||!p.emitterVisible||!(opacity>0)||!(p.tubeBloomStrength>0)||!(p.tubeLength>0)||!(p.emitterSize>0))return [];
+ const radius=p.emitterSize*clamp(p.tubeBloomRadius??250,75,600)/100;
+ const count=Math.max(2,Math.min(24,Math.ceil(p.tubeLength/(radius*.65))+1));
+ const spacing=p.tubeLength/(count-1),gain=Math.min(1,opacity)*clamp(p.tubeBloomStrength/100,0,1)*Math.min(1,spacing/radius);
+ return Array.from({length:count},(_,i)=>({offset:(i/(count-1)-.5)*p.tubeLength,radius,opacity:gain*(i===0||i===count-1?.5:1)}));
+}
+function fluorescentBloomAlpha(r){return r>=1?0:.42*Math.exp(-r*r*5.5)*(1-Math.pow(r,8));}
 // Bounded line source approximation shared by CPU and native point-light paths.
 function fluorescentSamples(row){
  if(row.item.lightType!=="fluorescent")return [row];
@@ -874,6 +884,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({fluorescentSamples,effectiveRange,fogEffectRow,skyFogRows,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,clockSceneLights,skyAmbientEstimate,twilightStrength,twilightState,solarTint,atmosphereSun,tintAtmosphereLights,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,materialResponse,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({fluorescentBloom,fluorescentBloomAlpha,fluorescentSamples,effectiveRange,fogEffectRow,skyFogRows,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,clockSceneLights,skyAmbientEstimate,twilightStrength,twilightState,solarTint,atmosphereSun,tintAtmosphereLights,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,materialResponse,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;

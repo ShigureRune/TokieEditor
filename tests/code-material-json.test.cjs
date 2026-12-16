@@ -83,3 +83,11 @@ test("existing fluorescent JSON can edit startup and flicker without mutating so
  assert.equal(original.light.props.startupDuration,0);
  assert.throws(()=>planHarness({clips:[original]})('[{"match":{"id":7},"set":{"light":{"props":{"flickerRate":3}}}}]'));
 });
+
+test("existing tube bloom JSON edits preserve the original lamp",()=>{
+ const original={id:7,kind:"light",text:"tube",start:0,length:5,layer:2,props:{},workspaceAnimation:{},workspaceEffects:{},light:lights.createNew("fluorescent",{intensity:300})};
+ const next=planHarness({clips:[original]})(JSON.stringify([{match:{id:7},set:{light:{props:{tubeBloomStrength:80,tubeBloomRadius:300}}}}])).plans[0][1];
+ assert.equal(next.light.props.intensity,300);assert.equal(next.light.props.tubeBloomStrength,80);
+ assert.equal(original.light.props.tubeBloomStrength,0);
+ assert.throws(()=>planHarness({clips:[original]})('[{"match":{"id":7},"set":{"light":{"props":{"tubeBloomStrength":101}}}}]'));
+});
