@@ -25,6 +25,8 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 raise AssertionError("Playwright required")
             raise unittest.SkipTest("optional Chromium integration test")
         if not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                raise AssertionError("ffmpeg/ffprobe required for container validation")
             raise unittest.SkipTest("ffmpeg/ffprobe required for container validation")
         # Use the exact production module. External CDN unavailability is reported
         # as a skip rather than silently substituting a different encoder.
@@ -32,6 +34,8 @@ class FixedContainerBrowserTest(unittest.TestCase):
             with urllib.request.urlopen(MODULE_URL, timeout=20) as response:
                 cls.bundle = response.read(8 * 1024 * 1024 + 1).decode("utf-8")
         except (OSError, UnicodeError) as error:
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                raise AssertionError("Pinned encoder unavailable: " + str(error)) from error
             raise unittest.SkipTest("Pinned encoder unavailable: " + str(error))
         if len(cls.bundle) > 8 * 1024 * 1024:
             raise AssertionError("Unexpected encoder module size")
@@ -42,6 +46,10 @@ class FixedContainerBrowserTest(unittest.TestCase):
             browser = pw.chromium.launch(headless=True)
             try:
                 page = browser.new_page()
+                # WebCodecs requires a secure context; about:blank is not a reliable origin.
+                page.route("https://tokie.test/", lambda route: route.fulfill(status=200, content_type="text/html", body="<!doctype html><title>Fixed export test</title>"))
+                page.goto("https://tokie.test/")
+                self.assertTrue(page.evaluate("isSecureContext && typeof VideoEncoder === 'function' && typeof VideoFrame === 'function'"))
                 for path in ("engine/renderer/frame.js", "engine/audio-engine.js", "engine/tokie-frame-export.js"):
                     page.add_script_tag(path=str(ROOT / path))
                 result = page.evaluate("""async ({bundle,fmt,audio})=>{
@@ -73,6 +81,9 @@ class FixedContainerBrowserTest(unittest.TestCase):
             finally:
                 browser.close()
         if "skip" in result:
+            print("Fixed container: " + fmt + " / audio=" + str(audio) + ": " + result["skip"], flush=True)
+            if fmt == "webm" and os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                self.fail(result["skip"])
             self.skipTest(result["skip"])
         self.assertEqual(result["type"], "video/" + fmt)
         self.assertEqual(len(result["times"]), 12)
