@@ -55,7 +55,29 @@ test("alpha bounds use visible pixels and reject an empty render surface",()=>{
 test("V6 postprocessing preserves cached raw WebGL surface and uses shared callback",()=>{
  const h=fs.readFileSync(path.join(root,"index.html"),"utf8"),model=fs.readFileSync(path.join(root,"engine/tokie-model-preview.js"),"utf8");
  assert.equal((h.match(/postprocess:TokieMobileExport\.paintSolidEffects/g)||[]).length,2);
- assert.ok(model.includes("postprocess(out,raw,width,height,first.postEffects)"));
- assert.ok(model.includes("out.hidden=false;raw.hidden=true"));
+ const start=model.indexOf("    if(first.postEffects&&postprocess){"),end=model.indexOf("    for(const r of pass)rendered.add(r.id);",start);
+ assert.ok(start>=0&&end>start);
+ const run=new Function("first","pass","n","canvas","renderer","direct","historyActive","v","renderScale","scene","withGlbEmissionMaterials","document","host","planeStyle","width","height","postprocess",
+  "let directKey='cached',emissionScratch=null;"+model.slice(start,end)+"return directKey;");
+ function canvasSurface(w=160,h=90){
+  const copies=[];return {width:w,height:h,style:{zIndex:"2",opacity:"1",filter:""},dataset:{},hidden:false,copies,
+   getContext:()=>({drawImage(source){copies.push(source);}})};
+ }
+ for(const isGlb of [false,true]){
+  const raw=canvasSurface(),canvas=canvasSurface(),renderer={canvas:raw},n={loaded:{model:{},T:{}}};
+  const original=isGlb?{modelBloom:{radius:24,gain:2,threshold:.1}}:{bloom:{radius:24,gain:2,color:"#55aaff"}};
+  const first={postEffects:original},calls=[],maskRenders=[];
+  const scene={render(surface,rows,casters,scale){maskRenders.push([rows,casters,scale]);surface.canvas.width=64;surface.canvas.height=36;return true;}};
+  const key=run(first,[first],n,canvas,renderer,true,false,{width:160,height:90},1,scene,
+   (model,T,draw)=>draw(),{createElement:()=>canvasSurface()}, {append(){}}, "plane",160,90,(...args)=>calls.push(args));
+  assert.equal(calls.length,1);assert.equal(calls[0][0],n.postCanvas);assert.equal(n.postCanvas.hidden,false);
+  assert.equal(calls[0][2],160);assert.equal(calls[0][3],90);
+  if(isGlb){
+   assert.equal(maskRenders.length,1);assert.equal(calls[0][1],canvas);assert.deepEqual(canvas.copies,[raw]);assert.equal(canvas.hidden,true);
+   assert.equal(calls[0][4].modelBloom,original.modelBloom);assert.deepEqual(calls[0][4].emissionSource.copies,[raw]);assert.equal(raw.hidden,true);assert.equal(key,null);
+  }else{
+   assert.equal(maskRenders.length,0);assert.equal(calls[0][1],raw);assert.equal(calls[0][4],original);assert.equal(raw.hidden,true);assert.equal(key,"cached");
+  }
+ }
  assert.ok(h.includes("row.glintEffect=frameGlint(c,at)"));
 });
