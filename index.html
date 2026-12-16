@@ -360,10 +360,10 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-lights.js?rev=0.65.0-bloom2b"></script>
 <script src="engine/tokie-celestial3d.js?rev=telescope-camera-v1"></script>
 <script src="engine/tokie-starmap.js?rev=hyg-brightness-v2"></script>
-<script src="engine/tokie-light-render.js?rev=0.65.0-bloom2b"></script>
+<script src="engine/tokie-light-render.js?rev=0.65.0-bloom2c"></script>
 <script src="engine/tokie-volume-fog.js?rev=0.65.0"></script>
 <script src="engine/tokie-web-export.js?rev=0.65.0"></script>
-<script src="engine/tokie-mobile-export.js?rev=0.65.0-fixed-audio"></script>
+<script src="engine/tokie-mobile-export.js?rev=0.65.0-bloom2c"></script>
 <script src="engine/tokie-frame-export.js?rev=0.65.0-fixed-audio-sync"></script>
 <script src="engine/tokie-materials.js?rev=0.65.0-face-material-depth-fix"></script>
 <script src="engine/environment-particles.js?rev=0.65.0-sky-environment"></script>
@@ -2961,7 +2961,8 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
   const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):projectDefaultCamera(),exposure=p.receiveLight?planeExposure(c):[];
   const fade=Math.min(c.fadeIn?bounded((position-c.start)/c.fadeIn,0,1):1,c.fadeOut?bounded((c.start+c.length-position)/c.fadeOut,0,1):1),extra=workspaceVisual(c.workspaceEffects,Math.max(0,position-c.start));
   const chainShatter=chainMeshShatter(c),attached=frameAttachment(c,position),glint=frameGlint(c,position),mask=TokieRenderEffects.lowerMask(lowerBurnScopes(active,position,particleRenderSettings),c.layer,EnvironmentParticles);
-  const postEffects=attached||glint||mask!==null?{attached,glint,mask}:null;
+  const bloom=TokieModelPreview.caption3DVersion()==="v6"&&!attached&&!glint&&mask===null?TokieLightRender.captionBloomPlan(p,rig):null;
+  const postEffects=attached||glint||mask!==null||bloom?{attached,glint,mask,bloom}:null;
   rows.push({id:c.id,kind:"caption3d",postEffects,isolate:!!exportTimeline&&(!useThreePlanes(active)||Object.keys(c.workspaceEffects||{}).length>0),caption:spec,captionKey:JSON.stringify(spec),geometry,geometryKey:JSON.stringify(geometry),captionTime:Math.max(0,position-c.start),shatter:chainShatter?meshShatterSettings(chainShatter.value):c.workspaceEffects?.meshShatter?meshShatterSettings(c.workspaceEffects.meshShatter):null,shatterTime:Math.max(0,position-c.start),pose,rig,glint:TokieVisualFilters.css(c.workspaceEffects,projectWidth),opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights:[],exposure,pbr:p,hasTimelineLights:exposure.length>0,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),order:order.get(c.id)});
  }
  // Keep the original CSS path for noneligible media, including lighting,

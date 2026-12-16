@@ -582,6 +582,36 @@ class LightBrowserTests(unittest.TestCase):
             self.assertLess(abs(near[2]-near[0]),400)
             self.assertLess(abs(far[1]-far[0]),400)
 
+    def test_v6_material_camera_bloom_fixed_frames(self):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            def clip(i,kind,layer,start,length,**extra):
+                return dict(id=i,kind=kind,text=kind,name=kind,asset=None,start=start,length=length,
+                    layer=layer,offset=0,fadeIn=0,fadeOut=0,props={"visible":True},animation={},effects={},**extra)
+            caption=clip(1,"text",0,0,3,material={"text3D":True,"emission":100,"emissionColor":"#55aaff",
+                "faceMaterialMode":"common","color":"#55aaff"})
+            caption["text"]="I"
+            caption["props"]["fontSize"]=48
+            camera=clip(2,"camera",1,1,1,cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,
+                "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":400,
+                "bloomRadius":40,"bloomThreshold":0})
+            doc={"schema":"tokie-project/1","name":"V6 material bloom","width":160,"height":90,"fps":1,
+                "initialProjection":"orthographic","layerCount":2,"position":0,"assets":[],"items":[caption,camera]}
+            project=browser.audio_project(doc,root,root,1)
+            path=browser.capture(doc,{},project,root)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            size=160*90*3
+            self.assertEqual(len(raw),3*size)
+            def energy(frame):
+                return sum(raw[frame*size+2:(frame+1)*size:3])
+            self.assertGreater(energy(0),1000)
+            self.assertGreater(energy(1),energy(0)+500)
+            self.assertGreater(energy(1),energy(2)+500)
+
     def test_celestial_camera_bloom_fixed_frames(self):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":

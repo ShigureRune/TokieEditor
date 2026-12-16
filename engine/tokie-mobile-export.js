@@ -330,7 +330,38 @@ function alphaBounds(ctx){
 }
 // Called on each isolated V6 pass by both preview and fixed-frame renderer.
 // The cached WebGL source remains untouched; a separate output canvas is used.
-let solidCrop;
+let solidCrop,solidBloomMask;
+// Constant-time sliding box per pixel, with zero outside the image.
+// Two separable passes give a soft, bounded approximation, not HDR extraction.
+function bloomBlur(input,w,h,r){
+ const a=new Float32Array(w*h),b=new Float32Array(w*h),div=2*r+1;
+ for(let y=0;y<h;y++){
+  let sum=0;for(let x=0;x<=Math.min(r,w-1);x++)sum+=input[y*w+x];
+  for(let x=0;x<w;x++){a[y*w+x]=sum/div;if(x-r>=0)sum-=input[y*w+x-r];if(x+r+1<w)sum+=input[y*w+x+r+1];}
+ }
+ for(let x=0;x<w;x++){
+  let sum=0;for(let y=0;y<=Math.min(r,h-1);y++)sum+=a[y*w+x];
+  for(let y=0;y<h;y++){b[y*w+x]=sum/div;if(y-r>=0)sum-=a[(y-r)*w+x];if(y+r+1<h)sum+=a[(y+r+1)*w+x];}
+ }
+ return b;
+}
+function paintCaptionBloom(ctx,w,h,plan){
+ const source=ctx.canvas,sw=source.width,sh=source.height,doc=source.ownerDocument||document;
+ const scale=Math.min(1,256/Math.max(sw,sh)),mw=Math.max(1,Math.round(sw*scale)),mh=Math.max(1,Math.round(sh*scale));
+ solidBloomMask??=doc.createElement("canvas");
+ const mask=scratch(solidBloomMask,mw,mh);mask.drawImage(source,0,0,mw,mh);
+ const img=mask.getImageData(0,0,mw,mh),alpha=new Float32Array(mw*mh);
+ for(let i=0;i<alpha.length;i++)alpha[i]=img.data[i*4+3]/255;
+ const radius=Math.max(1,plan.radius*Math.min(mw/w,mh/h));
+ const blur=r=>{r=Math.max(1,Math.round(r));return bloomBlur(bloomBlur(alpha,mw,mh,r),mw,mh,r);};
+ const inner=blur(radius*.2),outer=blur(radius*.5),color=[1,3,5].map(i=>parseInt(plan.color.slice(i,i+2),16));
+ for(let i=0;i<alpha.length;i++){
+  const k=i*4;img.data[k]=color[0];img.data[k+1]=color[1];img.data[k+2]=color[2];
+  img.data[k+3]=Math.round(255*(1-Math.exp(-plan.gain*(inner[i]+outer[i]*.65))));
+ }
+ mask.putImageData(img,0,0);
+ ctx.save();try{ctx.globalCompositeOperation="destination-over";ctx.drawImage(solidBloomMask,0,0,sw,sh);}finally{ctx.restore();}
+}
 function paintSolidEffects(target,source,w,h,post){
  const sw=source.width,sh=source.height,ctx=scratch(target,sw,sh);
  ctx.drawImage(source,0,0);
@@ -353,6 +384,7 @@ function paintSolidEffects(target,source,w,h,post){
     const doc=target.ownerDocument||document;solidMask??=doc.createElement("canvas");const mc=scratch(solidMask,sw,sh);mc.fillStyle="#fff";mc.beginPath();post.mask.forEach(([x,y],i)=>i?mc.lineTo(x*sw,y*sh):mc.moveTo(x*sw,y*sh));mc.closePath();mc.fill();ctx.drawImage(solidMask,0,0);}
   }finally{ctx.restore();}
  }
+ if(post.bloom)paintCaptionBloom(ctx,w,h,post.bloom);
 }
 let solidMask;
 let projectedPlane;
@@ -451,6 +483,6 @@ function sync(entries,at,levels,onError){
   if(!e.playing){e.playing=true;try{e.pending=Promise.resolve(e.el.play()).catch(error=>onError(Error("素材再生失敗: "+(error.message||error))));}catch(error){onError(error);}}
  }
 }
-return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,alphaBounds,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
+return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,alphaBounds,bloomBlur,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMobileExport;

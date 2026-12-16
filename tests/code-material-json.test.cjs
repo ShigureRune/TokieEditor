@@ -137,3 +137,14 @@ test("JSON edits standalone celestial bloom contribution with validation",()=>{
  assert.equal(original.light.props.bloomContribution,100);
  assert.throws(()=>planHarness({clips:[original]})('[{"match":{"id":7},"set":{"light":{"props":{"bloomContribution":201}}}}]'));
 });
+
+test("existing JSON material commands feed V6 camera bloom and validate emission",()=>{
+ const R=require("../engine/tokie-light-render.js"),C=require("../engine/tokie-camera.js");
+ const rig={...C.defaultItem(),bloomStrength:200,bloomThreshold:10};
+ const result=planHarness()('[{"add":[{"text":"Bloom","start":0,"length":2,"layer":0,"material":{"text3D":true,"emission":80,"emissionColor":"#55aaff"}}]}]');
+ const item=result.additions[0];assert.ok(R.captionBloomPlan(item.material,rig));
+ const original={...item,id:8,kind:"text",workspaceAnimation:{},workspaceEffects:{}};
+ const update=planHarness({clips:[original]})('[{"match":{"id":8},"set":{"material":{"text3D":true,"emission":0}}}]');
+ assert.equal(R.captionBloomPlan(update.plans[0][1].material,rig),null);
+ assert.throws(()=>planHarness({clips:[original]})('[{"match":{"id":8},"set":{"material":{"text3D":true,"emission":101}}}]'));
+});

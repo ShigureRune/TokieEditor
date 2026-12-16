@@ -72,3 +72,24 @@ test("celestial bloom follows opacity, moon phase and camera, not direct light",
  assert.equal(L.sample(keyed,1).props.bloomContribution,100);
  assert.deepEqual(R.directionalVolume(sun,160,90),R.directionalVolume({...sun,bloomContribution:0},160,90));
 });
+
+test("V6 uniform opaque emission uses camera threshold and radius without changing material",()=>{
+ const M=require("../engine/tokie-materials.js");
+ const p=M.normalize({text3D:true,emission:80,emissionColor:"#55aaff"});
+ const rig={...C.defaultItem(),bloomStrength:200,bloomRadius:80,bloomThreshold:20};
+ assert.deepEqual(R.captionBloomPlan(p,rig),{color:"#55aaff",radius:80,gain:1.5000000000000002});
+ for(const props of [{text3D:false},{emission:0},{opacity:50},{transmission:10},{sidePbrOverride:true},{outerGlowStrength:20},{shadowStrength:20},{highlightStrength:20}])assert.equal(R.captionBloomPlan({...p,...props},rig),null);
+ assert.equal(R.captionBloomPlan(p,C.defaultItem()),null);
+ assert.equal(R.captionBloomPlan(p,{...rig,bloomThreshold:80}),null);
+ assert.equal(p.emission,80);
+});
+test("caption blur conserves centered impulse energy and does not wrap at image edges",()=>{
+ const {bloomBlur}=require("../engine/tokie-mobile-export.js");
+ const input=new Float32Array(49);input[24]=1;
+ const a=bloomBlur(input,7,7,1),b=bloomBlur(a,7,7,1);
+ assert.ok(Math.abs(b.reduce((s,v)=>s+v,0)-1)<1e-6);
+ assert.ok(b[22]>0&&b[24]>b[22]);assert.equal(b[0],0);
+ const edge=new Float32Array(49);edge[0]=1;
+ const result=bloomBlur(edge,7,7,1);assert.equal(result[6],0);assert.equal(result[42],0);
+ assert.equal(input[24],1);assert.equal(input[23],0);
+});
