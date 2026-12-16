@@ -180,7 +180,30 @@ class SharedOpaqueDepthTests(unittest.TestCase):
                                             renderer.render(surface,[cut],[],1);capture();
                                             cutoutSamples.push({opacity,left:pixel(16,32),right:pixel(48,32),depthWrite:binary.depthWrite,transparent:binary.transparent});
                                         }
-                                        return {ok,blocked,hole,restored,next,softBlocked,softHole,softFront,samples,pairOK,left,right,pairRestored,normal,scopedOK,scopedLeft,scopedRight,scopeRestored,soloBlue,repeat,groupSamples,pbrOK,pbrLeft,pbrRight,pbrSolo,pbrRepeat,pbrSafe:red.pbrAlphaSafe,opacitySamples,cutoutSamples};
+                                        // Native Three refraction needs opaque COLOR, not just depth.
+                                        const backdropMaterial=new T.MeshPhysicalMaterial({color:0x000000,emissive:0x00ff00,emissiveIntensity:1,roughness:1,toneMapped:false});
+                                        const glassMaterial=new T.MeshPhysicalMaterial({color:0xffffff,transmission:1,ior:1.01,thickness:0,roughness:0,metalness:0,toneMapped:false});
+                                        const glassGeometry=new T.PlaneGeometry(1.2,1.2);
+                                        try{
+                                            const backdrop=makeRow(1,0xffffff,backdropMaterial,0),glassRow=makeRow(2,0xffffff,glassMaterial,0);
+                                            glassRow.node.loaded.model.geometry=glassGeometry;
+                                            glassRow.node.loaded.model.position.z=.5;
+                                            for(const row of [backdrop,glassRow]){
+                                                row.pbr=true;row.sharedLightKey="native";row.hasTimelineLights=false;row.disableStudio=true;row.node.extraLights.clear();
+                                                row.depthBlend=false;row.depthReceiverSafe=false;
+                                                row.camera={projection:"perspective",fov:45,aspect:1,near:.1,far:10,zoom:1,position:[0,0,3],rotation:[0,0,0]};
+                                            }
+                                            backdrop.opaque=true;backdrop.depthSafe=TokieModelPreview.depthOccluderSafe(backdrop.node.loaded.model,T);
+                                            glassRow.opaque=false;glassRow.transmissive=true;
+                                            glassRow.nativeRefractionSafe=TokieModelPreview.nativeRefractionSafe(glassRow.node.loaded.model,T);
+                                            const refractivePasses=TokieModelPreview.sharedModelPasses([backdrop,glassRow]);
+                                            const refractiveOK=refractivePasses.length===1&&renderer.render(surface,refractivePasses[0],[],1);
+                                            capture();const refractedGreen=pixel(32,32);
+                                            backdropMaterial.emissive.setHex(0xff0000);
+                                            renderer.render(surface,refractivePasses[0],[],1);capture();const refractedRed=pixel(32,32);
+                                            renderer.render(surface,[glassRow],[],1);capture();const isolatedGlass=pixel(32,32);
+                                            return {ok,blocked,hole,restored,next,softBlocked,softHole,softFront,samples,pairOK,left,right,pairRestored,normal,scopedOK,scopedLeft,scopedRight,scopeRestored,soloBlue,repeat,groupSamples,pbrOK,pbrLeft,pbrRight,pbrSolo,pbrRepeat,pbrSafe:red.pbrAlphaSafe,opacitySamples,cutoutSamples,refractiveOK,refractedGreen,refractedRed,isolatedGlass};
+                                        }finally{backdropMaterial.dispose();glassMaterial.dispose();glassGeometry.dispose();}
                                     }finally{binary.dispose();binaryBase.dispose();binaryTex.dispose();}
                                 }finally{physical.dispose();legacy.dispose();base.dispose();alphaTex.dispose();}
                             }finally{materials.forEach(m=>m.dispose());}
@@ -255,5 +278,9 @@ class SharedOpaqueDepthTests(unittest.TestCase):
                     self.assertEqual(sample["right"], [0, 0, 0, 0], result)
                     self.assertEqual(sample["depthWrite"], sample["opacity"] == 100, result)
                     self.assertEqual(sample["transparent"], sample["opacity"] < 100, result)
+                self.assertTrue(result["refractiveOK"], result)
+                self.assertGreater(result["refractedGreen"][1], result["refractedGreen"][0] + 30, result)
+                self.assertGreater(result["refractedRed"][0], result["refractedRed"][1] + 30, result)
+                self.assertGreater(result["refractedGreen"][1], result["isolatedGlass"][1] + 30, result)
             finally:
                 chromium.close()
