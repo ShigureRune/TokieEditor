@@ -405,6 +405,34 @@ class LightBrowserTests(unittest.TestCase):
             self.assertGreater(min(raw[2*size+center:2*size+center+3]),150)
             self.assertGreater(min(raw[3*size+center:3*size+center+3]),150)
 
+    def test_fluorescent_parallel_tubes_fixed_frames(self):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            def lamp(i,y):
+                return dict(id=i,kind="light",text="tube",name="tube",asset=None,start=0,length=2,layer=i-1,
+                    offset=0,fadeIn=0,fadeOut=0,props={"visible":True},animation={},effects={},
+                    light={"lightType":"fluorescent","props":{"x":0,"y":y,"z":0,"tubeLength":70,"emitterSize":8,
+                        "rotationZ":90,"intensity":1000,"glassMaterial":False,"emitterStrength":45},
+                        "keys":[{"field":"intensity","time":1,"value":0,"ease":"hold"}] if i==2 else []})
+            doc={"schema":"tokie-project/1","name":"Parallel tubes","width":160,"height":90,"fps":1,
+                "initialProjection":"orthographic","layerCount":2,"position":0,"assets":[],"items":[lamp(1,-20),lamp(2,20)]}
+            project=browser.audio_project(doc,root,root,1)
+            path=browser.capture(doc,{},project,root)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            size=160*90*3
+            self.assertEqual(len(raw),2*size)
+            def peak(frame,y):
+                i=frame*size+(y*160+80)*3
+                return max(raw[i:i+3])
+            self.assertGreater(peak(0,25),80)
+            self.assertGreater(peak(0,65),80)
+            self.assertGreater(peak(1,25),80)
+            self.assertLess(peak(1,65),30)
+
     def test_fluorescent_shadow_fixed_video(self):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
@@ -426,9 +454,9 @@ class LightBrowserTests(unittest.TestCase):
                 "keys":[{"field":"shadows","time":1,"value":True,"ease":"hold"},{"field":"shadows","time":2,"value":False,"ease":"hold"}]})
             doc={"schema":"tokie-project/1","name":"Tube shadows","width":160,"height":90,"fps":1,
                 "initialProjection":"orthographic","layerCount":3,"position":0,
-                "assets":[{"id":1,"kind":"image","name":"receiver.png","duration":3},{"id":2,"kind":"image","name":"caster.png","duration":3}],
-                "items":[clip(1,"image",0,1,{"z":0},material={"roughness":100,"castShadow":False}),
-                         clip(2,"image",1,2,{"z":30},material={"roughness":100,"castShadow":True}),lamp]}
+                "assets":[{"id":101,"kind":"image","name":"receiver.png","duration":3},{"id":102,"kind":"image","name":"caster.png","duration":3}],
+                "items":[clip(1,"image",0,101,{"z":0},material={"roughness":100,"castShadow":False}),
+                         clip(2,"image",1,102,{"z":30},material={"roughness":100,"castShadow":True}),lamp]}
             project=browser.audio_project(doc,root,root,1)
             path=browser.capture(doc,browser.media_paths(doc,root),project,root)
             raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])

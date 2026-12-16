@@ -307,6 +307,29 @@ function fixtureParts(p){
  }
  return out;
 }
+// Placement templates generate ordinary addLights commands, with no new render path.
+const fluorescentPresets=Object.freeze({
+ bare:Object.freeze({label:"直管1灯",count:1,fixtureType:"none",fixtureMount:"none",color:"#e0f5ff"}),
+ classroom:Object.freeze({label:"教室・2灯トラフ",count:2,fixtureType:"trough",fixtureMount:"ceiling",color:"#edf5ff"}),
+ station:Object.freeze({label:"駅・3灯反射笠",count:3,fixtureType:"reflector",fixtureMount:"ceiling",color:"#e4f2ff"}),
+ corridor:Object.freeze({label:"地下通路・4灯",count:4,fixtureType:"waterproofTunnel",fixtureMount:"wall",color:"#e0f5ff"})
+});
+function fluorescentPresetCommand(name,{start,length,layer,x=0,y=0,z=0,rotationX=0,rotationY=0,rotationZ=90,spacing=80,intensity=100}={}){
+ if(!Object.hasOwn(fluorescentPresets,name))throw Error("蛍光灯プリセットが不正です。");
+ const p=fluorescentPresets[name];
+ if(![start,length,x,y,z,rotationX,rotationY,rotationZ,spacing,intensity].every(Number.isFinite)||start<0||length<=0||start+length>14400||spacing<48||spacing>10000||intensity<0||!Number.isInteger(layer)||layer<0||layer+p.count>512)throw Error("蛍光灯配置の値が範囲外です。");
+ // Local X is perpendicular to the tube's local Y, using the legacy ZYX rotation.
+ const rz=(rotationZ%360)*Math.PI/180,ry=(rotationY%360)*Math.PI/180;
+ const axis=[Math.cos(ry)*Math.cos(rz),Math.cos(ry)*Math.sin(rz),-Math.sin(ry)];
+ const addLights=Array.from({length:p.count},(_,i)=>{
+  const d=(i-(p.count-1)/2)*spacing;
+  const props=createNew("fluorescent",{x:x+d*axis[0],y:y+d*axis[1],z:z+d*axis[2],rotationX,rotationY,rotationZ,
+   tubeLength:240,emitterSize:16,color:p.color,glassMaterial:true,fixtureType:p.fixtureType,fixtureMount:p.fixtureMount,
+   fixtureGuard:name==="corridor",intensity:intensity/p.count,emitterStrength:45,tubeBloomStrength:12,tubeBloomRadius:200}).props;
+  return {name:p.label+" "+(i+1),start,length,layer:layer+i,light:{lightType:"fluorescent",props}};
+ });
+ return [{addLights}];
+}
 function commandValue(type,field,raw){
  const rule=schema(type)[field];if(!Object.hasOwn(schema(type),field))throw Error("未対応の光源設定です。");
  let value=raw;if(rule.kind==="number"){if(!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw))throw Error("数値を指定してください。");value=Number(raw);}
@@ -320,6 +343,6 @@ function remapTargets(item,idMap,keepExternal=false){
  next.props.targetIds=normalize(next.lightType,{targetIds:ids.join(",")}).targetIds;
  return next;
 }
-return Object.freeze({fluorescentOutput,fixtureParts,types,skyTypes,skyType,windForLayer,editorTypes,editorLabel,createSky,reset,withClockAtmosphere,withClockSun,withClockNight,skyClock,coarseSkyLocation,localSkyTime,clockAtSun,formatSkyTime,applySkyClock,switchEditorType,schema,defaults,normalize,create,createNew,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
+return Object.freeze({fluorescentPresets,fluorescentPresetCommand,fluorescentOutput,fixtureParts,types,skyTypes,skyType,windForLayer,editorTypes,editorLabel,createSky,reset,withClockAtmosphere,withClockSun,withClockNight,skyClock,coarseSkyLocation,localSkyTime,clockAtSun,formatSkyTime,applySkyClock,switchEditorType,schema,defaults,normalize,create,createNew,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLights;

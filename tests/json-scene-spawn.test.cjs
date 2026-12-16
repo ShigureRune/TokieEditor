@@ -90,3 +90,14 @@ test("JSON creates fluorescent shadow and GI settings",()=>{
  assert.equal(item.props.shadows,true);assert.equal(L.sample(item,1).props.giStrength,60);
  assert.throws(()=>plan([{addLights:[{...tube,light:{...tube.light,props:{giStrength:101}}}]}]));
 });
+
+test("fluorescent placement presets pass actual atomic addLights planner",()=>{
+ for(const [key,preset] of Object.entries(L.fluorescentPresets)){
+  const command=L.fluorescentPresetCommand(key,{start:1,length:5,layer:3});
+  const result=plan(command);
+  assert.equal(result.touched,preset.count);
+  assert.equal(result.additions.length,preset.count);
+  assert.ok(result.additions.every(v=>v.light.lightType==="fluorescent"&&v.start===1&&v.length===5));
+  assert.ok(result.additions.every(v=>v.light.props.emitterStrength===45));
+ }
+});

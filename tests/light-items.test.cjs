@@ -404,3 +404,19 @@ test("fluorescent shadows use only the center sample and preserve direct light",
  assert.equal(l.defaults("fluorescent").giStrength,0);assert.equal(l.defaults("fluorescent").shadows,false);
  assert.throws(()=>l.create("fluorescent",{giStrength:101}));assert.throws(()=>l.create("fluorescent",{shadowSoftness:101}));
 });
+
+test("fluorescent placement presets are ordinary validated independent tubes",()=>{
+ for(const [key,p] of Object.entries(l.fluorescentPresets)){
+  const cmd=l.fluorescentPresetCommand(key,{start:0,length:5,layer:3,x:10,y:20,z:30});
+  const rows=cmd[0].addLights;
+  assert.equal(rows.length,p.count);
+  assert.deepEqual(rows.map(v=>v.layer),Array.from({length:p.count},(_,i)=>i+3));
+  assert.ok(rows.every(v=>v.light.props.glassMaterial&&v.light.props.fixtureType===p.fixtureType));
+  assert.ok(Math.abs(rows.reduce((sum,v)=>sum+v.light.props.intensity,0)-100)<1e-9);
+  assert.ok(Math.abs(rows.reduce((sum,v)=>sum+v.light.props.y,0)/p.count-20)<1e-9);
+  assert.deepEqual(l.fluorescentPresetCommand(key,{start:0,length:5,layer:3,x:10,y:20,z:30}),cmd);
+ }
+ assert.throws(()=>l.fluorescentPresetCommand("unknown",{start:0,length:5,layer:1}));
+ assert.throws(()=>l.fluorescentPresetCommand("corridor",{start:0,length:5,layer:510}));
+ assert.throws(()=>l.fluorescentPresetCommand("classroom",{start:0,length:5,layer:1,spacing:0}));
+});

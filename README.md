@@ -2,7 +2,14 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.64.0 — Fluorescent glow, fog, shadow & GI / Phase 5–6A**
+**v0.64.0 — Fluorescent glow, fog, shadow, GI & placement presets / Phase 5–7A**
+
+蛍光灯の配置プリセットをインスペクターに追加（直管1灯、教室2灯トラフ、駅3灯反射笠、地下通路4灯防水）。選択中の光源の位置・回転・開始時刻・長さを基準に、別の独立光源を新規レイヤーへ追加する。既存光源は変更しない。生成した標準 `addLights` JSON を表示・編集でき、既存の一括編集とUndo/Redo経路を使用。プリセット光量100を灯数で配分、発光強度45%、にじみ12%。各灯の器具は独立し、共通筐体の複数管モデルではない。4灯は合計20点の照射候補となるため既存GPU16点上限で一部省略される。霧・影・GIの既存予算も維持。壁面吸着は別開発。既存の蛍光灯設定や書き出し経路は変更しない。
+
+```json
+[{"addLights":[{"name":"教室 1","start":0,"length":5,"layer":3,"light":{"lightType":"fluorescent","props":{"y":-40,"glassMaterial":true,"fixtureType":"trough","fixtureMount":"ceiling","intensity":50,"emitterStrength":45}}},{"name":"教室 2","start":0,"length":5,"layer":4,"light":{"lightType":"fluorescent","props":{"y":40,"glassMaterial":true,"fixtureType":"trough","fixtureMount":"ceiling","intensity":50,"emitterStrength":45}}}]}]
+```
+
 
 蛍光灯の既存5点照射に `shadows`（初期false）、`shadowStrength`（0–100%）、`shadowSoftness`（0–100）、`shadowDistance`（2D近似）、`giStrength`（0–100%、初期0）を接続。中央の点だけ既存のキューブシャドウを担当し、他4点の直接照射は維持。既存のシャドウ予算・レイヤー・対象指定を継承。GIは5点を既存の1回拡散反射推定へ供給し、元光源IDで対象範囲を維持。従来の幾何/候補/反射光数上限を変更しない。UIは既存の影・間接照明グループ、JSON生成・編集・キーに対応。面光源の正確な半影、器具による自己遮光、PBR平面等へのGI・多重反射は未対応。既存モデルGIの対応条件に限定。FFmpeg単独は光源非対応。
 
