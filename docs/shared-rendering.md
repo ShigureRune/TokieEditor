@@ -127,3 +127,8 @@ Canvasローカル照射について、非対称照射マップ・素材回転�
 ## Phase 4E10（非屈折PBRテクスチャ半透明平面）
 
 既存flatPBR条件（材質opacity 100、transmissionなし、非3D字幕）と実材質の単一MeshPhysicalMaterial/テクスチャ/通常alpha/depthWrite=falseを両方検証した場合のみ、2〜4平面の既存クリッピング/BSP計画へ参加可能。非PBR混在・独立照明に対応し、PBR平面では単独パスと同じスタジオ光なしの方針を保持する。元のneutral-baseシェーダー・材質パラメータ・テクスチャを維持。材質opacity自体の変更や屈折機能は今回追加しない。非対応材質、3Dメッシュ、5枚以上、異なるカメラ/霧、影GI、DOM境界は従来経路。実材質ガード・混在計画・製品PBRシェーダーのテクスチャalpha画素と再描画テストを追加。v0.59.4、固定高品質・既存上限を維持。変更後の実CI未確認。
+
+
+## Phase 4E11（非屈折PBR材質opacity）
+
+ネイティブ平面のPBR材質opacity設定をMeshPhysicalMaterialに反映し、テクスチャalphaとの積を一度だけ合成する。元のテクスチャcoverage（opaque/cutout/blend）を保存し、opacity<100では通常alpha・深度書き込みなし。カットアウト閾値をopacityに比例させて穴を維持、100へ戻すと元のcoverageを復元する。opacity 0も有限な通常alpha。既存の平面条件および実材質ガードを満たすPBRのみ2〜4平面の交差処理へ参加。非PBRの制限・レイヤーopacity/fadeの独立処理・屈折の既存経路は変更しない。追加レンダーターゲットなし、固定高品質・上限・v0.59.4維持。材質状態遷移、テクスチャalphaの積、カットアウトの画素検証を追加。実CI未確認。
