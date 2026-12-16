@@ -7194,7 +7194,9 @@ function setupRenderExport(){
      assertSolidShatter(solids);
      const expected=new Set([...solids.map(c=>c.id),...result.required]);
      const missing=()=>[...expected].filter(id=>!result.rendered.has(id));
-     for(let attempt=0;missing().length&&attempt<=expected.size;attempt++){
+     // Optional native image candidates may still be decoding after required rows finish.
+     // Drain them too so fixed export never switches solely because loading was late.
+     for(let attempt=0;(missing().length||solidTimeline?.hasPending())&&attempt<=expected.size+64;attempt++){
       const before=missing().length;
       await solidTimeline.settle();if(signal.aborted)throw signal.reason;
       result=sampleSolid(active,visuals,at,comp,particleOrder,assetPlanes);
@@ -7203,6 +7205,7 @@ function setupRenderExport(){
       assertSolidShatter(solids);
       if(missing().length>=before&&!solidTimeline.hasPending())break;
      }
+     if(solidTimeline?.hasPending())throw Error("WebGL描画面の準備が完了しませんでした。");
      if(missing().length)throw Error("GLB・V6・PBR・光源の描画面を確定できません: "+missing().join(", ")+"。平面への置き換えは行いません。");
      if(solids.length||result.rendered.size||result.scopedCameraActive||result.cameras.size)order=result.order;
     }
