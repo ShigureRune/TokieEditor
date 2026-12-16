@@ -437,7 +437,7 @@
               }
               for(const [group,visible] of saved)group.visible=group===scopes[index]&&visible;
               const row=pass[index],fallback=!(row.hasTimelineLights||row.disableStudio);
-              fill.visible=key.visible=fallback;
+              fill.visible=key.visible=row.pbr?!!(row.text3d&&row.receiveLight&&fallback):fallback;
             }
             pair=alphaPair.draws?{models:pass.map(row=>row.node.loaded.model),draws:alphaPair.draws,selectScope}:
               {first:pass[0].node.loaded.model,second:pass[1].node.loaded.model,plane:alphaPair,selectScope};
