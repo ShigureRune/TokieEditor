@@ -123,3 +123,36 @@ test("Phase 4D5: no split across gaps, unsafe material, camera or single pass",(
   assert.equal(splitDepthMixedPasses(p).length,2);
  }
 });
+
+test("Phase 4E5: mixed pass exposes only its opaque prefix to later independently lit alpha",()=>{
+ const a=row(1,{depthSafe:true,sharedLightKey:"a"});
+ const soft={opaque:false,depthBlend:true,depthReceiverSafe:true};
+ const b=row(2,{...soft,sharedLightKey:"a",depthRange:[40,50]});
+ const c=row(3,{...soft,sharedLightKey:"c",depthRange:[25,30]});
+ const d=row(4,{...soft,sharedLightKey:"d",depthRange:[10,20]});
+ const passes=splitDepthMixedPasses(sharedModelPasses([a,b,c,d]));
+ assert.deepEqual(passes.map(p=>p.map(r=>r.id)),[[1,2],[3],[4]]);
+ const map=depthPrepassOccluders(passes);
+ assert.equal(map.has(passes[0]),false);
+ assert.deepEqual(map.get(passes[1]).map(r=>r.id),[1]);
+ assert.deepEqual(map.get(passes[2]).map(r=>r.id),[1]);
+ for(const change of [{depthRange:[35,45]},{order:4},{depthReceiverSafe:false},{camera:{projection:"perspective"}},{shadowId:7}]){
+  const q=splitDepthMixedPasses(sharedModelPasses([a,b,{...c,...change}]));
+  assert.equal(depthPrepassOccluders(q).has(q.at(-1)),false);
+ }
+ for(const change of [{depthSafe:false},{shadowId:7},{postEffects:{}},{transmissive:true}]){
+  const q=splitDepthMixedPasses(sharedModelPasses([{...a,...change},b,c]));
+  assert.equal(depthPrepassOccluders(q).has(q.at(-1)),false);
+ }
+});
+test("Phase 4E5: an ambiguous earlier run is not inherited by a later mixed pass",()=>{
+ const a=row(1,{depthSafe:true,sharedLightKey:"a"});
+ const soft={opaque:false,depthBlend:true,depthReceiverSafe:true};
+ const b=row(2,{...soft,sharedLightKey:"b",depthRange:[60,70]});
+ const c=row(3,{depthSafe:true,sharedLightKey:"c"});
+ const d=row(4,{...soft,sharedLightKey:"c",depthRange:[40,50]});
+ const e=row(5,{...soft,sharedLightKey:"e",depthRange:[10,20]});
+ const passes=splitDepthMixedPasses(sharedModelPasses([a,b,c,d,e]));
+ assert.deepEqual(passes.map(p=>p.map(r=>r.id)),[[1],[2],[3,4],[5]]);
+ assert.deepEqual(depthPrepassOccluders(passes).get(passes.at(-1)).map(r=>r.id),[3]);
+});

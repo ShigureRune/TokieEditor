@@ -266,7 +266,19 @@ function depthPrepassOccluders(passes,groups=opaqueDepthGroups(passes)){
    if(opaque.length&&soft&&adjacent&&(!alphaTail||orderedDepthRanges(previous.depthRange,first.depthRange))){
     result.set(pass,opaque.slice());
     alphaTail=true;
-   }else{opaque=[];alphaTail=false;}
+   }else{
+    // A mixed pass has already tested its alpha suffix against its own
+    // opaque prefix. Keep that prefix available for a later independently
+    // lit alpha pass, without repeating or splitting the mixed color pass.
+    // Never borrow opaque geometry from an earlier ambiguous run.
+    const boundary=pass.findIndex(r=>!r.opaque);
+    const prefix=boundary>0?pass.slice(0,boundary):[];
+    const suffix=boundary>0?pass.slice(boundary):[];
+    if(safeOpaquePass(prefix)&&safeSoftPass(suffix)&&adjacentDepthPass(prefix.at(-1),suffix[0])){
+     opaque=prefix;
+     alphaTail=true;
+    }else{opaque=[];alphaTail=false;}
+   }
   }
   previous=last;
  }
