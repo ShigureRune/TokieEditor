@@ -2,6 +2,20 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
+**v0.62.0 — Fluorescent tube glass & end caps (Phase 2)**
+
+蛍光管の表示と照射を分離し、乳白ガラスの色・不透明度・反射・粗さ・ハイライト、口金・絶縁部・2本ずつのピンを追加。新規の蛍光灯はガラス材質を有効化、旧プロジェクトは従来表示を維持する。管長は発光部の長さ、口金長は直径に対する比率。WebGLは物理材質と既存の照明、Canvasは投影線分と簡易筋反射で近似。真の環境映り込み・屈折・発光ブルーム・器具・霧との新規連携は対象外。FFmpeg単独は光源非対応。実機・実動画出力の検証はPRを参照。
+
+```json
+[{"addLights":[{"name":"蛍光灯","start":0,"length":5,"layer":3,"light":{"lightType":"fluorescent","props":{"glassMaterial":true,"glassReflection":40,"glassRoughness":30,"capVisible":true,"pinVisible":true,"intensity":0},"keys":[{"field":"intensity","time":2,"value":100,"ease":"linear"}]}}]}]
+```
+
+既存光源のJSON編集（IDは対象に置換）。`set.light.props` は部分変更、`keys` は指定時のみ全置換。既存スキーマの検証・履歴・ロックに従う。
+
+```json
+[{"match":{"id":1,"kind":"light"},"set":{"light":{"props":{"glassMaterial":true,"glassColor":"#dedfe1","capLengthRatio":34}}}}]
+```
+
 **v0.61.0 — Fluorescent light / straight tube**
 
 光源タイプに蛍光灯（直管）を追加。管の長さ・直径・XYZ位置/回転・色・明るさ・表示・照射範囲を既存光源設定とキーフレームで調整。3D発光円柱と5点の分散ポイントライトによる線状照射の近似を、プレビューと確定フレーム描画で共有する。丸型・金具・点滅・ブルーム・蛍光灯固有の影/GIは対象外。既存の照射数予算・書き出し上限を維持。FFmpeg単独経路は従来通り光源非対応。実ブラウザ・実機検証の状況はPRを参照。

@@ -325,6 +325,31 @@ class LightBrowserTests(unittest.TestCase):
             self.assertLess(max(pixel(80,20)),20,pixel(80,20))
             self.assertLess(max(pixel(12,45)),20,pixel(12,45))
 
+    def test_fluorescent_unlit_glass_fixed_frame(self):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            light=dict(id=1,kind="light",text="tube",name="tube",asset=None,start=0,length=1,
+                layer=0,offset=0,fadeIn=0,fadeOut=0,props={"visible":True},animation={},effects={},
+                light={"lightType":"fluorescent","props":{
+                    "x":0,"y":0,"z":0,"tubeLength":80,"emitterSize":14,"rotationZ":90,
+                    "intensity":0,"glassMaterial":True,"glassColor":"#dddddd","capVisible":True,"capColor":"#cc6633","pinVisible":True
+                },"keys":[]})
+            doc={"schema":"tokie-project/1","name":"Unlit glass tube","width":160,"height":90,"fps":1,
+                "initialProjection":"orthographic","layerCount":1,"position":0,"assets":[],"items":[light]}
+            project=browser.audio_project(doc,root,root,1)
+            path=browser.capture(doc,{},project,root)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-frames:v","1","-f","rawvideo","-pix_fmt","rgb24","-"])
+            def pixel(x,y):
+                i=(y*160+x)*3
+                return tuple(raw[i:i+3])
+            self.assertGreater(max(pixel(80,45)),30,pixel(80,45))
+            self.assertLess(max(pixel(80,15)),20,pixel(80,15))
+            self.assertTrue(any(pixel(x,y)[0]>pixel(x,y)[2]+8 for x in range(120,128) for y in range(40,50)))
+
     def test_point_light_has_camera_starburst_highlights(self):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
