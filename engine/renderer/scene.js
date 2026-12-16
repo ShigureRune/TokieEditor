@@ -439,7 +439,8 @@
               const row=pass[index],fallback=!(row.hasTimelineLights||row.disableStudio);
               fill.visible=key.visible=fallback;
             }
-            pair={first:pass[0].node.loaded.model,second:pass[1].node.loaded.model,plane:alphaPair,selectScope};
+            pair=alphaPair.draws?{models:pass.map(row=>row.node.loaded.model),draws:alphaPair.draws,selectScope}:
+              {first:pass[0].node.loaded.model,second:pass[1].node.loaded.model,plane:alphaPair,selectScope};
           }
           try{for(const row of opaqueOccluders)depthScene.add(row.node.pivot);return surface.renderWithOpaqueDepth(scene,depthScene,camera,w,h,pair);}
           finally{pair?.selectScope(null);depthScene.clear();}
