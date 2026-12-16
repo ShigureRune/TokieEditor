@@ -271,7 +271,8 @@ test("Phase 4E10: texture-alpha native PBR requires a verified single physical p
  const T={NormalBlending:1,LessEqualDepth:3},material={isMeshPhysicalMaterial:true,map:{},transparent:true,opacity:1,depthTest:true,depthWrite:false,blending:1,depthFunc:3,colorWrite:true,transmission:0};
  const mesh={isMesh:true,geometry:{type:"PlaneGeometry"},children:[],material};
  assert.equal(pbrAlphaPlaneSafe(mesh,T),true);
- for(const change of [{transmission:.1},{opacity:.5},{map:null},{depthWrite:true},{displacementMap:{}},{clippingPlanes:[{}]},{wireframe:true},{isMeshPhysicalMaterial:false},{alphaHash:true},{stencilWrite:true}]){
+ for(const opacity of [0,.25,.5,.99])assert.equal(pbrAlphaPlaneSafe({...mesh,material:{...material,opacity}},T),true);
+ for(const change of [{transmission:.1},{opacity:-.5},{opacity:1.1},{opacity:NaN},{map:null},{depthWrite:true},{displacementMap:{}},{clippingPlanes:[{}]},{wireframe:true},{isMeshPhysicalMaterial:false},{alphaHash:true},{stencilWrite:true}]){
   assert.equal(pbrAlphaPlaneSafe({...mesh,material:{...material,...change}},T),false);
  }
  assert.equal(pbrAlphaPlaneSafe({...mesh,children:[{}]},T),false);
@@ -288,5 +289,30 @@ test("Phase 4E10: verified PBR and ordinary texture-alpha planes can share only 
  for(const change of [{pbrAlphaSafe:false},{transmissive:true},{sharedLightKey:null},{shadowId:9},{depthReceiverSafe:false}]){
   const raw=sharedModelPasses([{...rows[0],...change},rows[1],rows[2]]);
   assert.equal(planAlphaPairs(raw,new Map()).pairs.size,0);
+ }
+});
+
+
+test("Phase 4E11: native opacity transitions preserve source coverage and shader invalidation",()=>{
+ const fs=require("node:fs"),path=require("node:path"),vm=require("node:vm");
+ const ctx={};vm.runInNewContext(fs.readFileSync(path.join(__dirname,"../engine/renderer/lighting.js"),"utf8"),ctx);
+ class Physical{
+  constructor(options){Object.assign(this,options);this.userData={};this.color={set(){}};this.emissive={set(){}};this.opacity=1;this.needsUpdate=false;}
+ }
+ const T={MeshPhysicalMaterial:Physical},api=ctx.TokieRendererLighting;
+ for(const source of [{transparent:false,alphaTest:0,depthWrite:true},{transparent:false,alphaTest:.5,depthWrite:true},{transparent:true,alphaTest:0,depthWrite:false}]){
+  const m=api.planePBR(T,{...source,map:{},side:2});
+  const settings={color:"#ffffff",roughness:50,metallic:0,reflectivity:0,emissionColor:"#000000",emission:0};
+  for(const opacity of [50,0,25,100]){
+   const previous=m.transparent,previousTest=m.alphaTest>0;m.needsUpdate=false;
+   api.updatePlanePBR(m,{...settings,opacity},[],false);
+   assert.equal(m.opacity,opacity/100);
+   assert.equal(m.transparent,source.transparent||opacity<100);
+   assert.equal(m.depthWrite,opacity===100&&source.depthWrite);
+   assert.equal(m.alphaTest,source.alphaTest*opacity/100);
+   assert.equal(m.needsUpdate,previous!==m.transparent||previousTest!==(m.alphaTest>0));
+  }
+  api.updatePlanePBR(m,settings,[],false);
+  assert.equal(m.opacity,1);
  }
 });
