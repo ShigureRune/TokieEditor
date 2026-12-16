@@ -578,6 +578,7 @@
     });
     const neutralBase = {value: 1};
     material.userData.tokieNeutralBase = neutralBase;
+    material.userData.tokieBaseCoverage = {transparent:base.transparent,alphaTest:base.alphaTest,depthWrite:base.depthWrite};
     material.customProgramCacheKey = () => "tokie-neutral-pbr-shadow-r170";
     material.onBeforeCompile = shader => {
       shader.uniforms.tokieNeutralBase = neutralBase;
@@ -597,6 +598,16 @@
     material.specularIntensity = settings.reflectivity / 100;
     material.emissive.set(settings.emissionColor);
     material.emissiveIntensity = settings.emission / 100;
+    // Apply opacity once, retaining the source texture's cutout coverage.
+    const coverage=material.userData.tokieBaseCoverage;
+    if(coverage){
+      const opacity=Number.isFinite(settings.opacity)?Math.max(0,Math.min(100,settings.opacity))/100:1;
+      const transparent=coverage.transparent||opacity<1,alphaTest=coverage.alphaTest*opacity;
+      if(material.transparent!==transparent||(material.alphaTest>0)!==(alphaTest>0))material.needsUpdate=true;
+      material.opacity=opacity;material.transparent=transparent;
+      material.depthWrite=opacity===1&&coverage.depthWrite;
+      material.alphaTest=alphaTest;
+    }
   }
 
   // Native lights are isolated to one material pass. Artist range is retained
