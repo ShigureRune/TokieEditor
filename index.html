@@ -360,10 +360,10 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-lights.js?rev=0.65.0-bloom2b"></script>
 <script src="engine/tokie-celestial3d.js?rev=telescope-camera-v1"></script>
 <script src="engine/tokie-starmap.js?rev=hyg-brightness-v2"></script>
-<script src="engine/tokie-light-render.js?rev=0.65.0-bloom2d3"></script>
+<script src="engine/tokie-light-render.js?rev=0.65.0-bloom2f"></script>
 <script src="engine/tokie-volume-fog.js?rev=0.65.0"></script>
 <script src="engine/tokie-web-export.js?rev=0.65.0"></script>
-<script src="engine/tokie-mobile-export.js?rev=0.65.0-bloom2e"></script>
+<script src="engine/tokie-mobile-export.js?rev=0.65.0-bloom2f"></script>
 <script src="engine/tokie-frame-export.js?rev=0.65.0-fixed-audio-sync"></script>
 <script src="engine/tokie-materials.js?rev=0.65.0-face-material-depth-fix"></script>
 <script src="engine/environment-particles.js?rev=0.65.0-sky-environment"></script>
@@ -2762,8 +2762,9 @@ function drawParticles(active,order){
   let node=particleNodes.get(c.id);if(!node){const canvas=document.createElement("canvas");canvas.className="particlePlane";overlay.append(canvas);node={canvas};particleNodes.set(c.id,node);}
   const canvas=node.canvas,ratio=Math.min(1,960/Math.max(projectWidth,projectHeight)),w=Math.max(1,Math.round(projectWidth*ratio)),h=Math.max(1,Math.round(projectHeight*ratio));
   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;node.key=null;}
-  const t=Math.max(0,position-c.start)+(c.offset||0),billboard=p.type===EnvironmentParticles.billboardType,scoped=billboard?TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden):null,rig=billboard?(scoped?cameraRenderSettings(scoped):projectDefaultCamera()):null,g=billboard?spatialGroupLook(c):null,origin=billboard?{x:g.x,y:g.y,z:renderSpatialZ(c),scale:g.scale/100}:null,key=JSON.stringify([t,n,p,rig,origin,billboard&&!scoped?cameraView:null]);
-  if(node.key!==key){const ctx=canvas.getContext("2d");if(ctx){if(billboard){const project=point=>{if(!scoped&&cameraView.enabled){const v=TokieCamera.viewPoint(point,cameraView,projectWidth),f=projectWidth/(2*Math.tan(cameraView.fov*Math.PI/360));if(v.distance<=1)return null;const k=f/v.distance;return {x:w/2+v.x*k*ratio,y:h/2+v.y*k*ratio,scale:k*ratio,distance:v.distance};}const v=TokieCamera.itemViewPoint(point,rig),q=TokieLightRender.emitterProjection(v,rig,projectWidth,projectHeight);return q?{x:q.x*ratio,y:q.y*ratio,scale:q.scale*ratio,distance:v.distance}:null;};EnvironmentParticles.drawBillboards(ctx,p,t,w,h,n,project,origin);}else EnvironmentParticles.draw(ctx,p,t,w,h,n);}node.key=key;}
+  const t=Math.max(0,position-c.start)+(c.offset||0),billboard=p.type===EnvironmentParticles.billboardType,scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):billboard?projectDefaultCamera():null,g=billboard?spatialGroupLook(c):null,origin=billboard?{x:g.x,y:g.y,z:renderSpatialZ(c),scale:g.scale/100}:null;
+  const bloom=n>0?TokieLightRender.particleBloomPlan(p,rig):null,key=JSON.stringify([t,n,p,billboard?rig:null,origin,billboard&&!scoped?cameraView:null,bloom]);
+  if(node.key!==key){const ctx=canvas.getContext("2d");if(ctx){if(billboard){const project=point=>{if(!scoped&&cameraView.enabled){const v=TokieCamera.viewPoint(point,cameraView,projectWidth),f=projectWidth/(2*Math.tan(cameraView.fov*Math.PI/360));if(v.distance<=1)return null;const k=f/v.distance;return {x:w/2+v.x*k*ratio,y:h/2+v.y*k*ratio,scale:k*ratio,distance:v.distance};}const v=TokieCamera.itemViewPoint(point,rig),q=TokieLightRender.emitterProjection(v,rig,projectWidth,projectHeight);return q?{x:q.x*ratio,y:q.y*ratio,scale:q.scale*ratio,distance:v.distance}:null;};EnvironmentParticles.drawBillboards(ctx,p,t,w,h,n,project,origin);}else EnvironmentParticles.draw(ctx,p,t,w,h,n);if(bloom)TokieMobileExport.paintParticleBloom(ctx,projectWidth,projectHeight,bloom);}node.key=key;}
   canvas.style.width="100%";canvas.style.height="100%";canvas.style.zIndex=String(order.get(c.id)||1);applyLook(canvas,c);
   if(billboard||p.type==="dissolveBurn"&&p.applyBelow===1){canvas.style.left="50%";canvas.style.top="50%";canvas.style.transform="translate(-50%,-50%)";canvas.style.transformOrigin="center";canvas.style.filter="none";if(billboard){const elapsed=position-c.start,remaining=c.start+c.length-position,fade=Math.min(c.fadeIn?bounded(elapsed/c.fadeIn,0,1):1,c.fadeOut?bounded(remaining/c.fadeOut,0,1):1);canvas.style.opacity=String(bounded(g.opacity,0,100)/100*fade);}}
  }
@@ -7340,6 +7341,8 @@ function setupRenderExport(){
        const project=point=>{const v=TokieCamera.itemViewPoint(point,rig),q=TokieLightRender.emitterProjection(v,rig,projectWidth,projectHeight);return q?{x:q.x*ratio,y:q.y*ratio,scale:q.scale*ratio,distance:v.distance}:null;};
        EnvironmentParticles.drawBillboards(ctx,p,t,w,h,n,project,{x:g.x,y:g.y,z:renderSpatialZ(c),scale:g.scale/100});
       }else EnvironmentParticles.draw(ctx,p,t,w,h,n);
+      const bloom=n>0?TokieLightRender.particleBloomPlan(p,rig):null;
+      if(bloom)TokieMobileExport.paintParticleBloom(ctx,projectWidth,projectHeight,bloom);
       const row={...g,clipId:c.id,layer:c.layer,opacity:bounded(g.opacity,0,100)*fade*(billboard?1:workspaceVisual(c.workspaceEffects,Math.max(0,at-c.start)).opacity),scale:g.scale};
       if(full){row.surface=surface;row.scale=100;}else{
        row.source=surface;row.sourceWidth=projectWidth;row.sourceHeight=projectHeight;

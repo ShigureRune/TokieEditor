@@ -5,7 +5,7 @@ function stringSet(name){
  const match=html.match(new RegExp("const "+name+"=new Set\\((\\[[^;]+\\])\\);"));
  assert.ok(match,"missing "+name);return new Set(JSON.parse(match[1]));
 }
-function planHarness({clips=[],ymDocument=null}={}){
+function planHarness({clips=[],ymDocument=null,particleAPI={}}={}){
  const start=html.indexOf("function planCodeEdits(source){"),end=html.indexOf("function countSubtitleOverlaps(items){",start);
  assert.ok(start>=0&&end>start,"planCodeEdits source is present");
  const number=(value,fallback=0)=>Number.isFinite(value)?value:fallback;
@@ -28,7 +28,7 @@ function planHarness({clips=[],ymDocument=null}={}){
  )(
   ()=>false,true,lights,false,materials,stringSet("codeSetKeys"),stringSet("codePropKeys"),stringSet("codeMatchKeys"),ymDocument,require("../engine/tokie-camera.js"),frame,60,3600,4,clips,
   ()=>({fontSize:48,color:"#ffffff"}),validateCodeNumber,validateCodeProps,(_style,overrides)=>({...overrides}),codeMaterial,
-  ()=>0,number,c=>c.props||{},()=>{},()=>false,()=>true,()=>{},()=>{},()=>{},{},()=>{},new Map(),()=>false,()=>false,()=>false,()=>false,
+  ()=>0,number,c=>c.props||{},()=>{},()=>false,()=>true,()=>{},()=>{},()=>{},particleAPI,()=>{},new Map(),()=>false,()=>false,()=>false,()=>false,
   (v,keys)=>{if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).some(k=>!keys.includes(k)))throw Error("invalid object");},value=>String(value),()=>false,()=>({}),c=>lights.create(c.light.lightType,c.light.props,c.light.keys||[]),c=>require("../engine/tokie-camera.js").cameraItem(c.cameraItem),value=>structuredClone(value)
  );
  return plan;
@@ -192,4 +192,14 @@ test("existing scoped camera JSON directly controls GLB emission bloom",()=>{
  const model={traverseVisible(fn){fn({isMesh:true,material:m});}};
  assert.deepEqual(glbBloomPlan(model,T,C.sampleItem(item.cameraItem,1),{opacity:1}),{radius:40,gain:3,threshold:.2});
  assert.throws(()=>planHarness()('[{"addCameras":[{"start":0,"length":3,"layer":2,"cameraItem":{"bloomStrength":401}}]}]'));
+});
+
+test("existing addParticles and camera JSON control particle bloom with validation",()=>{
+ const C=require("../engine/tokie-camera.js"),R=require("../engine/tokie-light-render.js");
+ const particleAPI=new Function(fs.readFileSync(path.join(__dirname,"../engine/environment-particles.js"),"utf8")+"\nreturn EnvironmentParticles;")();
+ const plan=planHarness({particleAPI})(JSON.stringify([{addParticles:[{name:"Light",start:0,length:3,layer:0,particle:{type:"sparkle",color:"#55aaff",count:10}}]},{addCameras:[{start:0,length:3,layer:2,cameraItem:{bloomStrength:300,bloomRadius:40,bloomThreshold:10}}]}]));
+ assert.equal(plan.additions.length,2);assert.equal(plan.additions[0].kind,"particle");
+ assert.deepEqual(R.particleBloomPlan(plan.additions[0].particle,C.sampleItem(plan.additions[1].cameraItem,1)),{radius:40,gain:3,threshold:.1});
+ assert.throws(()=>planHarness({particleAPI})('[{"addParticles":[{"name":"bad","start":0,"length":3,"layer":0,"particle":{"type":"sparkle","count":401}}]}]'));
+ assert.throws(()=>planHarness({particleAPI})('[{"addCameras":[{"start":0,"length":3,"layer":2,"cameraItem":{"bloomStrength":401}}]}]'));
 });

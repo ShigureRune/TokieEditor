@@ -384,13 +384,20 @@ function glbBloomPixels(data,w,h,radius,gain,threshold){
  return out;
 }
 function paintGlbBloom(ctx,w,h,plan,emissionSource){
- const sw=ctx.canvas.width,sh=ctx.canvas.height,doc=ctx.canvas.ownerDocument||document,mw=emissionSource.width,mh=emissionSource.height;
+ const sw=ctx.canvas.width,sh=ctx.canvas.height,doc=ctx.canvas.ownerDocument||document;
+ const scale=Math.min(1,256/Math.max(emissionSource.width,emissionSource.height)),mw=Math.max(1,Math.round(emissionSource.width*scale)),mh=Math.max(1,Math.round(emissionSource.height*scale));
  solidBloomMask??=doc.createElement("canvas");
- const mask=scratch(solidBloomMask,mw,mh);mask.drawImage(emissionSource,0,0);
+ const mask=scratch(solidBloomMask,mw,mh);mask.drawImage(emissionSource,0,0,mw,mh);
  const img=mask.getImageData(0,0,mw,mh);
  img.data.set(glbBloomPixels(img.data,mw,mh,Math.max(1,plan.radius*Math.min(mw/w,mh/h)),plan.gain,plan.threshold));
  mask.putImageData(img,0,0);
  ctx.save();try{ctx.globalCompositeOperation="screen";ctx.drawImage(solidBloomMask,0,0,sw,sh);}finally{ctx.restore();}
+}
+// Same bounded RGB blur as GLB; the existing luminous particle canvas is
+// sampled once before compositing into itself. No new particles or RNG calls.
+function paintParticleBloom(ctx,w,h,plan){
+ if(!plan)return;
+ paintGlbBloom(ctx,w,h,plan,ctx.canvas);
 }
 function paintSolidEffects(target,source,w,h,post){
  const sw=source.width,sh=source.height,ctx=scratch(target,sw,sh);
@@ -514,6 +521,6 @@ function sync(entries,at,levels,onError){
   if(!e.playing){e.playing=true;try{e.pending=Promise.resolve(e.el.play()).catch(error=>onError(Error("素材再生失敗: "+(error.message||error))));}catch(error){onError(error);}}
  }
 }
-return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,alphaBounds,bloomBlur,glbBloomPixels,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
+return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,alphaBounds,bloomBlur,glbBloomPixels,paintParticleBloom,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMobileExport;

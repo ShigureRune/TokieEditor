@@ -185,3 +185,7 @@ Phase 2Cの材質強度計算と paintSolidEffects のシルエット合成を�
 ## Camera-controlled material bloom Phase 2E
 
 GLB内蔵のemissive/emissiveIntensity/emissiveMapのみを同一WebGLコンテキストで最大256pxの別マスクへ描画。非発光不透明部品は黒で深度を保持、beauty面を退避、材質はfinallyで復元・一時材質のみ破棄。RGB線形化・最大成分閾値・二層ぼかし・screen合成。既存カメラ設定/JSON/キー、共通timelineRenderer/paintSolidEffectsを利用。通常静的な不透明PBR（最大256メッシュ/128材質）に限定。透過/カットアウト/スキン/モーフ/インスタンス/特殊材質・影/GI/霧/既存後処理・内蔵光源編集は対象外。独立描画の共有深度制約と8bit飽和、追加描画負荷あり。HDR/FFmpeg単独非対応。Node/JSON/実GLB固定動画回帰を追加、正式CI・実機・ブラウザ内実コンテナ未確認。
+
+## Camera-controlled particle bloom Phase 2F
+
+発光意図のある単独粒子（爆発・炎・電撃・キラキラ・星・オーラ・魔法陣・光柱、glow>0の蛍・光/デジタル/再集合粒子、Minecraftビルボードのflame/spark/portal）を既存粒子Canvasから最大256pxのRGBマスクへ縮小し、Phase 2E共通の線形RGB・閾値・二層ぼかし・screen合成を適用。粒子数/シード/時刻/風/投影/レイヤー・フェードの既存評価を維持。プレビューのキャッシュキーに評価済みブルームを含め、ブラウザ内固定のsampleParticlesにも同じ関数を接続。既存カメラJSON/キーのみ、追加設定なし。旧グローは維持（追加ブルーム）。非発光粒子、霧、燃焼/破砕混在、連鎖・素材付着、一般ビルボードは対象外。色付き粒子面のLDR近似でありHDR/真の深度遮蔽ではない。ローカル粒子面は変形前に合成されるため拡大/遠近で半径も変化。FFmpeg単独非対応。Node/JSON/PC固定画素テストを追加、正式CI/実機/ブラウザ内実コンテナ未確認。

@@ -142,3 +142,35 @@ test("GLB RGB emission blur preserves colors, threshold and non-emitting regions
  assert.ok(glbBloomPixels(data,w,h,4,4,1).every(v=>v===0));
  assert.ok(glbBloomPixels(data,w,h,4,0,0).every((v,i)=>i%4!==3||v===0));
 });
+
+test("particle bloom selects luminous families, respects glow and camera keys",()=>{
+ const rig={...C.defaultItem(),bloomStrength:200,bloomRadius:48,bloomThreshold:20};
+ const p={opacity:90};
+ for(const type of ["explosion","flame","lightning","sparkle","stars","aura","magicCircle","lightPillar"])
+  assert.deepEqual(R.particleBloomPlan({...p,type},rig),{gain:2,radius:48,threshold:.2});
+ for(const type of ["fireflies","dissolveLight","dissolveDigital","dissolveRebuild"]){
+  assert.deepEqual(R.particleBloomPlan({...p,type,glow:50},rig),{gain:1,radius:48,threshold:.2});
+  assert.equal(R.particleBloomPlan({...p,type,glow:0},rig),null);
+ }
+ for(const type of ["none","fog","mist","snow","rain","dust","leaves","smoke","petals","confetti","noise","shatter3d","shatterLight","dissolveAsh","dissolveBurn","particleChain","blackHole"])
+  assert.equal(R.particleBloomPlan({...p,type,glow:100},rig),null);
+ for(const motion of ["flame","spark","portal"])assert.ok(R.particleBloomPlan({...p,type:"minecraftBillboard",motion},rig));
+ for(const motion of ["generic","smoke","leaf","heart","fall"])assert.equal(R.particleBloomPlan({...p,type:"minecraftBillboard",motion},rig),null);
+ assert.equal(R.particleBloomPlan({...p,type:"sparkle"},C.defaultItem()),null);
+ assert.equal(R.particleBloomPlan({...p,type:"sparkle"},{...rig,bloomThreshold:100}),null);
+ assert.equal(R.particleBloomPlan({type:"sparkle",opacity:0},rig),null);
+ assert.equal(R.particleBloomPlan({...p,type:"sparkle"},null),null);
+ const camera=C.cameraItem({...rig,keys:[{time:0,frame:{...rig,bloomStrength:0},ease:"linear"},{time:2,frame:rig,ease:"linear"}]});
+ assert.equal(R.particleBloomPlan({...p,type:"sparkle"},C.sampleItem(camera,1)).gain,1);
+});
+
+test("particle bloom reuses RGB mask on the same canvas at bounded resolution without changing draw state",()=>{
+ const mobile=require("../engine/tokie-mobile-export.js"),calls=[];
+ const canvas={width:960,height:540,ownerDocument:{createElement(){const mask={width:0,height:0};mask.getContext=()=>({setTransform(){},clearRect(){},drawImage(...args){calls.push(["sample",...args]);},getImageData(x,y,w,h){const data=new Uint8ClampedArray(w*h*4);data.set([255,0,0,255],(Math.floor(h/2)*w+Math.floor(w/2))*4);return {data};},putImageData(img){calls.push(["mask",img.data]);}});return mask;}}};
+ const ctx={canvas,globalCompositeOperation:"source-over",save(){this.saved=this.globalCompositeOperation;},restore(){this.globalCompositeOperation=this.saved;},drawImage(...args){calls.push(["draw",this.globalCompositeOperation,...args]);}};
+ mobile.paintParticleBloom(ctx,1920,1080,null);assert.equal(calls.length,0);
+ mobile.paintParticleBloom(ctx,1920,1080,{radius:96,gain:4,threshold:0});
+ assert.equal(calls.length,3);assert.deepEqual(calls[0],["sample",canvas,0,0,256,144]);
+ assert.ok(calls[1][1].some((v,i)=>i%4===3&&v>0));assert.equal(calls[2][1],"screen");assert.equal(ctx.globalCompositeOperation,"source-over");
+ assert.deepEqual([canvas.width,canvas.height],[960,540]);
+});

@@ -211,6 +211,17 @@ function cameraBloomSamples(type,p,rig,scale){
  }
  return samples;
 }
+// Only explicitly luminous effect families enter the camera particle bloom.
+// Bright snow, smoke, paper and generic sprite textures are not emission.
+function particleBloomPlan(p,rig){
+ if(!p||!(p.opacity>0)||!rig||![rig.bloomStrength,rig.bloomRadius,rig.bloomThreshold].every(Number.isFinite)||!(rig.bloomStrength>0)||rig.bloomThreshold>=100)return null;
+ const luminous=["explosion","flame","lightning","sparkle","stars","aura","magicCircle","lightPillar"].includes(p.type)||
+  p.type==="minecraftBillboard"&&["flame","spark","portal"].includes(p.motion);
+ const controlled=["fireflies","dissolveLight","dissolveDigital","dissolveRebuild"].includes(p.type);
+ const contribution=luminous?1:controlled&&Number.isFinite(p.glow)?clamp(p.glow/100,0,1):0;
+ if(!(contribution>0))return null;
+ return {radius:clamp(rig.bloomRadius,4,400),gain:clamp(rig.bloomStrength/100,0,4)*contribution,threshold:clamp(rig.bloomThreshold/100,0,1)};
+}
 // First material path: a uniformly emissive, opaque V6 silhouette.
 // Do not mistake mixed emissive faces or existing decorative pixels for emission.
 function materialBloomPlan(p,rig){
@@ -994,6 +1005,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({cameraBloomActive,cameraBloomSamples,celestialBloomSamples,captionBloomPlan,imageBloomPlan,nativePlaneBloomPlan,fluorescentVolume,fluorescentFogRows,fluorescentBloom,fluorescentBloomAlpha,fluorescentSamples,effectiveRange,fogEffectRow,skyFogRows,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,clockSceneLights,skyAmbientEstimate,twilightStrength,twilightState,solarTint,atmosphereSun,tintAtmosphereLights,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,materialResponse,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({cameraBloomActive,cameraBloomSamples,celestialBloomSamples,particleBloomPlan,captionBloomPlan,imageBloomPlan,nativePlaneBloomPlan,fluorescentVolume,fluorescentFogRows,fluorescentBloom,fluorescentBloomAlpha,fluorescentSamples,effectiveRange,fogEffectRow,skyFogRows,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,clockSceneLights,skyAmbientEstimate,twilightStrength,twilightState,solarTint,atmosphereSun,tintAtmosphereLights,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,materialResponse,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;
