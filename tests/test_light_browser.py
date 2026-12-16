@@ -405,6 +405,41 @@ class LightBrowserTests(unittest.TestCase):
             self.assertGreater(min(raw[2*size+center:2*size+center+3]),150)
             self.assertGreater(min(raw[3*size+center:3*size+center+3]),150)
 
+    def test_fluorescent_shadow_fixed_video(self):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        from PIL import Image,ImageDraw
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            Image.new("RGBA",(160,90),(190,190,190,255)).save(root/"receiver.png")
+            caster=Image.new("RGBA",(160,90),(0,0,0,0))
+            ImageDraw.Draw(caster).rectangle((72,37,87,52),fill=(70,20,20,255))
+            caster.save(root/"caster.png")
+            def clip(i,kind,layer,asset,props,**extra):
+                return dict(id=i,kind=kind,text=kind,name=kind,asset=asset,start=0,length=3,layer=layer,
+                    offset=0,fadeIn=0,fadeOut=0,props={"visible":True,**props},animation={},effects={},**extra)
+            lamp=clip(3,"light",2,None,{},light={"lightType":"fluorescent","props":{
+                "x":-40,"y":0,"z":80,"tubeLength":60,"rotationZ":90,"range":250,"autoRange":False,
+                "intensity":60,"color":"#ffffff","emitterVisible":False,"shadowStrength":100,"shadowSoftness":0},
+                "keys":[{"field":"shadows","time":1,"value":True,"ease":"hold"},{"field":"shadows","time":2,"value":False,"ease":"hold"}]})
+            doc={"schema":"tokie-project/1","name":"Tube shadows","width":160,"height":90,"fps":1,
+                "initialProjection":"orthographic","layerCount":3,"position":0,
+                "assets":[{"id":1,"kind":"image","name":"receiver.png","duration":3},{"id":2,"kind":"image","name":"caster.png","duration":3}],
+                "items":[clip(1,"image",0,1,{"z":0},material={"roughness":100,"castShadow":False}),
+                         clip(2,"image",1,2,{"z":30},material={"roughness":100,"castShadow":True}),lamp]}
+            project=browser.audio_project(doc,root,root,1)
+            path=browser.capture(doc,browser.media_paths(doc,root),project,root)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            size=160*90*3
+            self.assertEqual(len(raw),3*size)
+            def energy(frame):
+                return sum(raw[frame*size+(y*160+x)*3] for y in range(35,55) for x in range(94,118))
+            a,b,c=[energy(i) for i in range(3)]
+            self.assertGreater(a,b+100,(a,b,c))
+            self.assertGreater(c,b+100,(a,b,c))
+
     def test_fluorescent_shadow_and_gi_native(self):
         if not find_spec("playwright"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
