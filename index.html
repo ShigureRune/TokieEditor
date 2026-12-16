@@ -2845,11 +2845,14 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
   for(const c of [...images,...videos]){
    const a=assets.get(c.asset),g=spatialGroupLook(c);
    if(g.opacity!==100||c.fadeIn||c.fadeOut)continue;
-   const exposure=c.material?.receiveLight===false?[]:planeExposure(c),pbr=planePBRSettings(c,exposure);
+   const exposure=c.material?.receiveLight===false?[]:planeExposure(c);
+   const candidate=c.kind==="image"&&exposure&&!exposure.some(e=>e.shape[0]===3||e.shape[0]===4||e.shadow)?materialRenderSettings(c):null;
+   const nativePlaneRefraction=TokieModelPreview.nativePlaneRefractionSettings(candidate);
+   const pbr=nativePlaneRefraction?candidate:planePBRSettings(c,exposure);
    if(!exposure||c.material&&!pbr||exportTimeline&&!pbr&&!list.length&&!text3D.length)continue;
    const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:renderSpatialZ(c),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
    const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):projectDefaultCamera();
-   const row={id:c.id,kind:c.kind,file:a.file,url:a.url,pose,rig,opacity:1,lights:[],exposure,pbr,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),order:order.get(c.id)};
+   const row={id:c.id,kind:c.kind,file:a.file,url:a.url,pose,rig,opacity:1,lights:[],exposure,pbr,nativePlaneRefraction,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),order:order.get(c.id)};
    if(c.kind==="video"){
     const el=exportEntries?exportEntries.get(c.id)?.el:activeClip===c&&activeAsset===a?pvideo:extraMediaNodes.get(c.id)?.el;
     if(!TokieModelPreview.videoFrameReady(el,a.url,(c.offset||0)+position-c.start,exportTimeline?.035:playing?.22:.035))continue;
@@ -2911,7 +2914,7 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
  for(const row of rows){if(row.kind==="emitter"||!row.rig.dofBlur)continue;const d=TokieCamera.worldItemViewPoint(row.pose,row.rig).distance;row.dofBlur=TokieCamera.depthOfField(d,row.rig);const f=cameraDOFCSS(row.dofBlur);if(f)row.glint=[row.glint==="none"?"":row.glint,f].filter(Boolean).join(" ");}
  const distanceFog=TokieLightRender.depthFog(fogRows);
  for(const row of rows)if(row.kind!=="emitter")row.distanceFog=distanceFog;
- if(exportTimeline){for(const row of rows)exportRequired?.add(row.id);return exportTimeline.draw(rows,projectWidth,projectHeight,{motion:false,temporal:"fixed",postprocess:TokieMobileExport.paintSolidEffects});}
+ if(exportTimeline){for(const row of rows)if(!row.nativePlaneRefraction)exportRequired?.add(row.id);return exportTimeline.draw(rows,projectWidth,projectHeight,{motion:false,temporal:"fixed",postprocess:TokieMobileExport.paintSolidEffects});}
  lastRequiredEmitterIds=new Set(rows.filter(row=>row.kind==="emitter").map(row=>row.id));
  refreshCaptionDebug(rows,active);
  // Keep recently hidden captions across empty timeline gaps.
