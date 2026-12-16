@@ -578,6 +578,7 @@
     });
     const neutralBase = {value: 1};
     material.userData.tokieNeutralBase = neutralBase;
+    material.userData.tokieBaseCoverage = {transparent:base.transparent,alphaTest:base.alphaTest,depthWrite:base.depthWrite};
     material.customProgramCacheKey = () => "tokie-neutral-pbr-shadow-r170";
     material.onBeforeCompile = shader => {
       shader.uniforms.tokieNeutralBase = neutralBase;
@@ -589,7 +590,7 @@
     return material;
   }
 
-  function updatePlanePBR(material, settings, exposure = [], disableStudio) {
+  function updatePlanePBR(material, settings, exposure = [], disableStudio, nativeRefraction = false) {
     material.userData.tokieNeutralBase.value = (disableStudio ?? (settings.receiveLight && exposure.slice(0,16).some(row => (row.shape[0] === 1 || row.shape[0] === 4) && row.gain > 0))) ? 0 : 1;
     material.color.set(settings.color);
     material.roughness = Math.max(0.04, settings.roughness / 100);
@@ -597,6 +598,23 @@
     material.specularIntensity = settings.reflectivity / 100;
     material.emissive.set(settings.emissionColor);
     material.emissiveIntensity = settings.emission / 100;
+    // Only enable native transmission on the verified static opaque plane path.
+    const transmission=nativeRefraction&&Number.isFinite(settings.transmission)?Math.max(0,Math.min(1,settings.transmission/100)):0;
+    if((material.transmission>0)!==(transmission>0))material.needsUpdate=true;
+    material.transmission=transmission;
+    material.ior=transmission&&Number.isFinite(settings.ior)?Math.max(1,Math.min(2.333,settings.ior)):1.5;
+    material.thickness=transmission&&Number.isFinite(settings.thickness)?Math.max(0,Math.min(256,settings.thickness)):0;
+    material.userData.tokieNeutralBase.value*=1-transmission;
+    // Apply opacity once, retaining the source texture's cutout coverage.
+    const coverage=material.userData.tokieBaseCoverage;
+    if(coverage){
+      const opacity=Number.isFinite(settings.opacity)?Math.max(0,Math.min(100,settings.opacity))/100:1;
+      const transparent=coverage.transparent||opacity<1,alphaTest=coverage.alphaTest*opacity;
+      if(material.transparent!==transparent||(material.alphaTest>0)!==(alphaTest>0))material.needsUpdate=true;
+      material.opacity=opacity;material.transparent=transparent;
+      material.depthWrite=opacity===1&&coverage.depthWrite;
+      material.alphaTest=alphaTest;
+    }
   }
 
   // Native lights are isolated to one material pass. Artist range is retained

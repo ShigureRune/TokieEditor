@@ -641,7 +641,8 @@ function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint){
  }
  if(physical&&typeof TokieCelestial3D!=="undefined"){const rig=aim?cameraFor(physical):baseRig;return TokieCelestial3D.paint(canvas,ctx,aim?{...physical,telescopeGround:true}:physical,rig,skyBasis(rig,viewPoint),width,height,w,h,atmosphereOpacity)||painted;}
  // At most four visible disks, independent of the two-light volume budget.
- for(const row of rows.filter(r=>r.item.lightType==="directional"&&r.item.props.directionalMode!=="normal").slice(0,4)){
+ // Hidden or disabled disks must not consume the visible-disk budget.
+ for(const row of rows.filter(r=>r.item.lightType==="directional"&&hasSkyVisual(r)).slice(0,4)){
   const p=row.item.props,q=celestialProjection(p,cameraFor(row),width,height,viewPoint);if(!q)continue;
   const x=q.x*scale,y=q.y*scale,r=q.r*scale,moon=p.directionalMode==="moon",opacity=clamp(p.celestialOpacity/100,0,1)*Math.min(1,p.intensity/100);
   ctx.save();ctx.globalAlpha=opacity;ctx.globalCompositeOperation="source-over";
@@ -734,6 +735,11 @@ function accumulateLight(selected,point){
 }
 function objectLight(rows,id,point,targetLayer){
  return accumulateLight(receiverRows(rows,id,targetLayer),point);
+}
+// Same legacy material response for CSS preview and fixed Canvas fallback.
+function materialResponse(material,rgb,disabled,spatial,appearance){
+ const response=appearance(material,spatial||disabled?[0,0,0]:rgb);
+ return !spatial&&disabled?{...response,slope:response.slope.map((v,i)=>v*2*rgb[i])}:response;
 }
 function planeExposure(rows,id,layer){
  const selected=receiverRows(rows,id,layer);
@@ -855,6 +861,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({effectiveRange,fogEffectRow,skyFogRows,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,clockSceneLights,skyAmbientEstimate,twilightStrength,twilightState,solarTint,atmosphereSun,tintAtmosphereLights,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({effectiveRange,fogEffectRow,skyFogRows,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,clockSceneLights,skyAmbientEstimate,twilightStrength,twilightState,solarTint,atmosphereSun,tintAtmosphereLights,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,materialResponse,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;

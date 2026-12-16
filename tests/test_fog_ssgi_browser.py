@@ -32,11 +32,18 @@ class FogSSGIBrowserTests(unittest.TestCase):
                     TokieVolumeFog.paint(canvas,[row],()=>TokieCamera.defaultItem(),1920,1080);
                     const pixels=canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
                     const alpha=Array.from(pixels).filter((_,i)=>i%4===3);
+                    const snapshot=()=>canvas.getContext('2d').getImageData(0,0,canvas.width,canvas.height).data;
+                    const paint=rows=>TokieVolumeFog.paint(canvas,rows,()=>TokieCamera.defaultItem(),1920,1080);
+                    canvas.width=1;paint([row]);const resized=snapshot();
+                    const noFog=paint([]),cleared=snapshot().every(v=>v===0);
+                    paint([row]);const repeated=snapshot();
+                    const same=(a,b)=>a.length===b.length&&a.every((v,i)=>v===b[i]);
                     const old={item:TokieLights.create('fog')},modern={item:TokieLights.createNew('fog')};
                     return {outside:alpha[0],max:Math.max(...alpha),unique:new Set(alpha).size,
                             legacy:TokieLightRender.legacyFogAppearance([old]).alpha,
                             modern:TokieLightRender.legacyFogAppearance([modern,row]).alpha,
-                            mode:modern.item.props.fogMode};
+                            mode:modern.item.props.fogMode,
+                            resizedEqual:same(pixels,resized),repeatedEqual:same(pixels,repeated),noFog,cleared};
                 }""")
                 self.assertEqual(values["outside"],0,values)
                 self.assertGreater(values["max"],20,values)
@@ -44,6 +51,10 @@ class FogSSGIBrowserTests(unittest.TestCase):
                 self.assertGreater(values["legacy"],0,values)
                 self.assertEqual(values["modern"],0,values)
                 self.assertEqual(values["mode"],"volume")
+                self.assertTrue(values["resizedEqual"],values)
+                self.assertTrue(values["repeatedEqual"],values)
+                self.assertFalse(values["noFog"],values)
+                self.assertTrue(values["cleared"],values)
             finally:
                 instance.close()
 
@@ -245,10 +256,20 @@ class FogSSGIBrowserTests(unittest.TestCase):
                         const pixel=(x,y)=>Array.from(ctx.getImageData(x,y,1,1).data);
                         return {drawn,center:pixel(160,90),left:pixel(150,90),right:pixel(170,90),corner:pixel(0,0),halo:pixel(200,90)};
                     }
-                    return {normal:sample('normal'),sun:sample('sun'),full:sample('moon'),newMoon:sample('moon',0),half:sample('moon',25),behind:sample('sun',50,-90)};
+                    const values={normal:sample('normal'),sun:sample('sun'),full:sample('moon'),newMoon:sample('moon',0),half:sample('moon',25),behind:sample('sun',50,-90)};
+                    const row=(id,props)=>({id,layer:0,time:0,item:TokieLights.create('directional',{directionalMode:'sun',rotationX:90,celestialSize:12,celestialHalo:50,...props})});
+                    const hidden=[row(1,{celestialVisible:false}),row(2,{enabled:false}),row(3,{intensity:0}),row(4,{celestialOpacity:0})];
+                    const paint=rows=>{
+                        const drawn=TokieLightRender.paintCelestials(canvas,rows,()=>rig,320,180,TokieCamera.itemViewPoint);
+                        return {drawn,pixels:ctx.getImageData(0,0,320,180).data};
+                    };
+                    const a=paint([row(5,{})]),b=paint([...hidden,row(5,{})]),c=paint(hidden);
+                    values.budget={drawn:b.drawn,equal:a.pixels.every((v,i)=>v===b.pixels[i]),hiddenDrawn:c.drawn,hiddenClear:c.pixels.every(v=>v===0)};
+                    return values;
                 }""")
                 self.assertFalse(values["normal"]["drawn"],values)
                 self.assertFalse(values["behind"]["drawn"],values)
+                self.assertEqual(values["budget"],{"drawn":True,"equal":True,"hiddenDrawn":False,"hiddenClear":True},values)
                 self.assertGreater(values["sun"]["center"][0],240,values)
                 self.assertGreater(values["sun"]["halo"][3],0,values)
                 self.assertGreater(values["full"]["center"][2],100,values)

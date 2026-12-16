@@ -12,7 +12,19 @@ test("V6 surfaces retain pass order and opacity and exclude hidden buffers",()=>
 });
 test("mobile editor uses a dedicated V6 timeline and rejects failed meshes",()=>{
  const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
- assert.match(html,/if\(exportTimeline\)return exportTimeline\.draw\(rows/);
+ // Execute the actual fixed draw branch: ordinary PBR/GLB/V6 stay required.
+ const branch=html.match(/if\(exportTimeline\)\{for\(const row of rows\)[^\n]*return exportTimeline\.draw\(rows[^\n]*\}/)?.[0];
+ assert.ok(branch);
+ const rows=[{id:1,kind:"model"},{id:2,kind:"caption3d"},{id:3,kind:"image",pbr:{}},{id:4,kind:"image",nativePlaneRefraction:true}];
+ const required=new Set(),calls=[],timeline={draw(...args){calls.push(args);return new Set([1,2,3]);}};
+ const result=new Function("exportTimeline","rows","exportRequired","projectWidth","projectHeight","TokieMobileExport",branch)(timeline,rows,required,1920,1080,{paintSolidEffects(){}});
+ assert.deepEqual([...required],[1,2,3]);
+ assert.deepEqual([...result],[1,2,3]);
+ assert.equal(calls.length,1);assert.equal(calls[0][0],rows);
+ assert.equal(calls[0][3].motion,false);assert.equal(calls[0][3].temporal,"fixed");
+ assert.match(html,/for\(let attempt=0;\(missing\(\)\.length\|\|solidTimeline\?\.hasPending\(\)\)&&attempt<=expected\.size\+64;attempt\+\+\)/);
+ assert.match(html,/if\(solidTimeline\?\.hasPending\(\)\)throw Error\("WebGL描画面の準備が完了しませんでした。"\)/);
+ assert.match(html,/if\(missing\(\)\.length\)throw Error\("GLB・V6・PBR・光源/);
  assert.match(html,/await solidTimeline\.settle\(\)/);
  assert.match(html,/TokieMobileExport\.solidRows\(solidHost\)/);
  assert.match(html,/solidTimeline\?\.clear\(\)/);
@@ -30,7 +42,7 @@ test("mobile light sampling is shared with preview and feeds the V6 renderer",()
  assert.match(html,/const lights=sampleLightRows\(active\),fog=/);
  assert.match(html,/objectLightRows=lights\.filter/);
  assert.match(html,/paintLightEmitters\(lightCanvas,sources,fog\)/);
- assert.match(html,/row\.light=\{map,width:32,height:32\}/);
+ assert.match(html,/row\.light=\{local:\{pose,size,sample:/);
 });
 
 test("camera projection preserves orthographic position and perspective depth",()=>{
@@ -53,7 +65,7 @@ test("mobile camera items share scoped sampling and keep non-V6 plane compositio
 test("flat caption options are accepted and remaining effects are named",()=>{
  const p={wrap:true,underline:true,strike:true,letterSpacing:4};
  assert.equal(m.unsupportedReason({kind:"text",material:{text3D:false},workspaceEffects:{captionStyle:{},subtitle:{}}},p,false,true,false),null);
- assert.equal(m.unsupportedReason({kind:"text",workspaceEffects:{burn:{}}},p,false,true,false),"エフェクト: burn");
+ assert.equal(m.unsupportedReason({kind:"text",workspaceEffects:{burn:{}}},p,false,true,false),null);
 });
 test("caption layout wraps, preserves explicit newlines and applies spacing",()=>{
  const result=m.captionLayout("ABC\nD",{fontSize:20,lineHeight:100,letterSpacing:2,wrap:true,maxWidth:22},s=>s.length*10);
@@ -65,7 +77,8 @@ test("V6 mesh shatter works through both direct effects and a shatter-only chain
  const p={},clip=workspaceEffects=>({kind:"text",material:{text3D:true},workspaceEffects});
  assert.equal(m.unsupportedReason(clip({meshShatter:{count:64},blink:{}}),p,true,true,false),null);
  assert.equal(m.unsupportedReason(clip({visualChain:[{type:"meshShatter",value:{count:125}}]}),p,true,true,false),null);
- assert.equal(m.unsupportedReason(clip({visualChain:[{type:"meshShatter",value:{}},{type:"glow",value:{}}]}),p,true,true,false),"エフェクト: visualChain (glow)");
+ assert.equal(m.unsupportedReason(clip({visualChain:[{type:"meshShatter",value:{}},{type:"glow",value:{}}]}),p,true,true,false),null);
+ assert.equal(m.unsupportedReason(clip({attached:{}}),p,true,true,false),null);
  assert.equal(m.unsupportedReason({kind:"text",workspaceEffects:{meshShatter:{}}},p,false,true,false),"エフェクト: meshShatter");
 });
 test("mobile export checks renderer errors rather than silently exporting intact shatter meshes",()=>{
@@ -73,4 +86,150 @@ test("mobile export checks renderer errors rather than silently exporting intact
  assert.match(html,/onError:\(id,e\)=>\{solidErrors\.set\(id,e\)/);
  assert.match(html,/shatter:chainShatter\?meshShatterSettings\(chainShatter\.value\):c\.workspaceEffects\?\.meshShatter/);
  assert.equal((html.match(/assertSolidShatter\(solids\);/g)||[]).length,2);
+});
+
+test("Phase 4A: fixed WebGL PBR planes use the preview builder and required IDs",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ assert.ok(html.includes("drawModels(active,order,solidTimeline,entries,required,assetPlanes)"));
+ assert.ok(html.includes("exportRequired?.add(row.id)"));
+ assert.ok(html.includes("const missing=()=>[...expected].filter(id=>!result.rendered.has(id))"));
+ assert.ok(html.includes("mobileSolid(c)||result?.rendered.has(c.id)"));
+ assert.ok(html.includes('c.light?.lightType==="fog"||c.kind==="particle"'));
+ assert.ok(html.includes("volumeExportCanvas.width=volumeExportCanvas.height=1"));
+});
+test("Phase 4A: fallback material response preserves preview gain and emission",()=>{
+ const l=require("../engine/tokie-light-render.js"),rgb=[.1,.3,.5],appearance=(material,light)=>({slope:light.map(v=>1+v),intercept:[.2,0,0],opacity:.5});
+ assert.deepEqual(l.materialResponse(null,rgb,false,false,appearance),{slope:[1.1,1.3,1.5],intercept:[.2,0,0],opacity:.5});
+ assert.deepEqual(l.materialResponse(null,rgb,true,false,appearance),{slope:[.2,.6,1],intercept:[.2,0,0],opacity:.5});
+ assert.deepEqual(l.materialResponse(null,rgb,true,true,appearance).slope,[1,1,1]);
+});
+test("Phase 4A: plain GLB passes may share depth; effect-bearing rows remain isolated",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ assert.ok(html.includes("isolate:!!exportTimeline&&(!useThreePlanes(active)||Object.keys(c.workspaceEffects||{}).length>0)"));
+ assert.ok(html.includes("postEffects,isolate:!!exportTimeline&&(!useThreePlanes(active)||Object.keys(c.workspaceEffects||{}).length>0),caption:spec"));
+});
+
+test("Phase 4B: fixed portraits share the same PBR builder and one prepared surface per frame",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ assert.ok(html.includes("exportTimeline?exportAssetPlanes?.get(c.id)"));
+ assert.ok(html.includes("planeRevision:++assetPlaneRevision"));
+ assert.ok(html.includes("Object.assign(row,assetPlanes.get(c.id))"));
+ assert.equal((html.match(/sampleAssetPlane\(c,active,at,comp\)/g)||[]).length,2);
+});
+test("Phase 4B: emitter WebGL pass excludes duplicate Canvas glow and keeps fixed quality",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ assert.ok(html.includes('String(id).startsWith("emitter:"+row.id+":source:")'));
+ assert.ok(html.includes("if(surface.order===1000){emitterSurfaces.push(surface);continue;}"));
+ assert.ok(html.includes("rows.push(...emitterSurfaces)"));
+ assert.ok(html.includes('motion:false,temporal:"fixed"'));
+ assert.ok(html.includes("for(const id of expected)result.required.add(id)"));
+});
+
+test("Phase 4C: spatial light map follows source dimensions and anchor",()=>{
+ const pose={x:12,y:24,z:30,scale:.5,rx:10,ry:20,rz:30};
+ assert.deepEqual(m.localExposurePose({width:320,height:180,ax:0,ay:1},pose),{...pose,width:320,height:180,ax:0,ay:1});
+});
+test("Phase 4C: fixed frame retains required IDs and drains bounded loading queue",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ assert.ok(html.includes("attempt<=expected.size"));
+ assert.ok(html.includes("if(missing().length>=before&&!solidTimeline.hasPending())break"));
+ assert.ok(html.includes("emitterKey(row,\"source\")"));
+ assert.ok(html.includes("emitterKey(row,\"volume\")"));
+ assert.ok(html.includes('motion:false,temporal:"fixed"'));
+});
+
+
+test("Fixed frame export accepts existing V6 transmission materials but retains geometry and asset guards",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ const source=html.slice(html.indexOf("function mobileClips(start,end)"),html.indexOf("function requirePlanetTextures("));
+ const c={id:1,kind:"text",text:"Glass",start:0,length:1,layer:0,props:{visible:true,letterSpacing:0},material:{text3D:true,transmission:94},workspaceEffects:{}};
+ const preflight=(clips,version="v6")=>new Function("clips","props","readLayerSettings","hasProjectCamera","mobileSolid","mobileCaption3D","minecraftParticleAllowed","minecraftGlintAllowed","TokieMobileExport","supportedSpatial","workspace3D","TokieModelPreview","assets",source+"\nreturn mobileClips(0,1);")(clips,c=>c.props,()=>({hidden:false}),()=>false,c=>c.kind==="model"||c.material?.text3D===true,c=>c.kind==="text"&&c.material?.text3D===true,()=>true,()=>true,m,()=>true,()=>false,{caption3DVersion:()=>version},new Map());
+ for(const transmission of [0,35,94,100])assert.deepEqual(preflight([{...c,material:{...c.material,transmission}}]).map(x=>x.id),[1]);
+ assert.throws(()=>preflight([{...c,text:"A\nB"}]),/V6立体字幕未対応/);
+ assert.throws(()=>preflight([{...c,props:{...c.props,wrap:true}}]),/V6立体字幕未対応/);
+ assert.throws(()=>preflight([c],"v5"),/V6立体字幕未対応/);
+ assert.throws(()=>preflight([{...c,kind:"model",asset:99}]),/再リンク/);
+});
+
+
+test("Fixed frame export permits preview-equivalent PSD approximation only after consent, never missing layers",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ const source=html.slice(html.indexOf("function mobileClips(start,end)"),html.indexOf("function requirePlanetTextures("));
+ const clip={id:1,kind:"psd",name:"portrait",asset:2,start:0,length:1,layer:0,props:{visible:true},portrait:{mode:"psd"}};
+ const notices=[];
+ const preflight=(warnings,accept=true,layers=[{}],items=[clip])=>new Function("clips","props","readLayerSettings","hasProjectCamera","mobileSolid","mobileCaption3D","minecraftParticleAllowed","minecraftGlintAllowed","TokieMobileExport","supportedSpatial","workspace3D","TokieModelPreview","assets","confirm",source+"\nreturn mobileClips(0,1);")(items,c=>c.props,()=>({hidden:false}),()=>false,()=>false,()=>false,()=>true,()=>true,m,()=>true,()=>false,{},new Map([[2,{url:"blob:psd",psd:{warnings,layers}}]]),message=>{notices.push(message);return accept;});
+ assert.deepEqual(preflight([]),[clip]);assert.equal(notices.length,0);
+ const simplified=["マスク・効果・特殊合成等は簡易表示"];
+ assert.deepEqual(preflight(simplified,true,[{}],[clip,{...clip,id:3}]).map(c=>c.id),[1,3]);
+ assert.equal(notices.length,1);assert.match(notices[0],/既存プレビューと同じ簡易表示/);
+ assert.equal(preflight(simplified,false),null);
+ assert.throws(()=>preflight([...simplified,"画像データのないレイヤーは省略"]),/画像データ/);
+ assert.throws(()=>preflight(["unknown"]),/未対応設定/);
+ assert.throws(()=>preflight([],true,[]),/再リンク/);
+ assert.equal(notices.length,2);
+ assert.ok(html.includes("const list=mobileClips(start,end);if(!list)return;"));
+});
+
+
+test("Fixed GLB export bakes glint once before visual filters without touching preview SVG",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ const source=html.slice(html.indexOf("function modelFrameEffects("),html.indexOf("function drawModels("));
+ let cssCalls=0,frameCalls=0;
+ const c={kind:"model",workspaceEffects:{minecraftGlint:{strength:100},color:{brightness:0}}};
+ const glint={value:c.workspaceEffects.minecraftGlint,time:1.25};
+ const build=new Function("TokieVisualFilters","projectWidth","position","frameGlint","minecraftGlintCSS",source+"\nreturn modelFrameEffects;")({css:effects=>effects.color?"brightness(0)":"none"},1920,1.25,(clip,time)=>{frameCalls++;assert.equal(time,1.25);return clip.workspaceEffects.minecraftGlint?glint:null;},()=>{cssCalls++;return "url(#glint)";});
+ assert.deepEqual(build(c,false),{glint:"url(#glint) brightness(0)",postEffects:null});
+ assert.deepEqual(build(c,true),{glint:"brightness(0)",postEffects:{glint}});
+ assert.deepEqual(build({...c,workspaceEffects:{}},true),{glint:"",postEffects:null});
+ assert.equal(cssCalls,1);assert.equal(frameCalls,2);
+ assert.ok(html.includes("pose,rig,...effects,isolate:"));
+ assert.ok(!html.includes('if(c.kind==="model")surface.glintEffect=frameGlint'));
+ for(const workspaceEffects of [{minecraftGlint:{}},{shake:{},blink:{}},{meshShatter:{},visualChain:[{type:"blur",value:2},{type:"meshShatter",value:{}}]}])assert.equal(m.unsupportedReason({kind:"model",workspaceEffects},{},true,true,true),null);
+ assert.equal(m.unsupportedReason({kind:"model",workspaceEffects:{attached:{}}},{},true,true,true),"エフェクト: attached");
+});
+
+
+test("Fixed Sky export checks evaluated visible rows instead of rejecting unrelated clip settings",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ const light=require("../engine/tokie-light-render.js"),L=require("../engine/tokie-lights.js");
+ const source=html.slice(html.indexOf("function requirePlanetTextures("),html.indexOf("async function startFrameExport("));
+ let catalog=false,textures=false;
+ const api=new Function("TokieLightRender","TokieStarMap","TokieCelestial3D",source+"\nreturn {requireStarCatalog,requirePlanetTextures};")(light,{status:()=>({ready:catalog})},{planetTextureStatus:()=>({ready:textures})});
+ const stars=(mode="catalog",props={})=>({id:1,layer:1,item:L.createSky("stars",{intensity:100,starVisible:true,starOpacity:80,starMapMode:mode,...props})});
+ const system=(id,layer,props={})=>({id,layer,item:L.createSky("system",{systemOpacity:100,skyPlanetTextures:true,...props})});
+ for(const row of [stars("procedural"),stars("catalog",{enabled:false}),stars("catalog",{starVisible:false}),stars("catalog",{starOpacity:0})])api.requireStarCatalog([row]);
+ api.requireStarCatalog([stars("procedural"),stars("procedural"),stars()]);
+ assert.throws(()=>api.requireStarCatalog([stars()]),/恒星カタログ/);
+ const keyed=L.createSky("stars",{intensity:100,starVisible:false,starOpacity:80,starMapMode:"catalog"});
+ const switched=L.create(keyed.lightType,keyed.props,[{field:"starVisible",time:1,value:true,ease:"hold"}]);
+ api.requireStarCatalog([{id:1,layer:1,item:L.sample(switched,.5)}]);
+ assert.throws(()=>api.requireStarCatalog([{id:1,layer:1,item:L.sample(switched,1)}]),/恒星カタログ/);
+ catalog=true;api.requireStarCatalog([stars()]);
+ api.requirePlanetTextures([system(1,1,{enabled:false})]);
+ api.requirePlanetTextures([system(1,1,{systemOpacity:0})]);
+ api.requirePlanetTextures([system(1,1),system(2,2,{skyPlanetTextures:false})]);
+ assert.throws(()=>api.requirePlanetTextures([system(1,1)]),/惑星観測画像/);
+ const globe=system(1,1,{skyPlanetTextures:false});
+ const animated=L.create(globe.item.lightType,globe.item.props,[{field:"skyPlanetTextures",time:1,value:true,ease:"hold"}]);
+ api.requirePlanetTextures([{...globe,item:L.sample(animated,.5)}]);
+ assert.throws(()=>api.requirePlanetTextures([{...globe,item:L.sample(animated,1)}]),/惑星観測画像/);
+ textures=true;api.requirePlanetTextures([system(1,1)]);
+ assert.ok(html.includes("requireStarCatalog(objectLightRows);requirePlanetTextures(objectLightRows);"));
+ assert.ok(!html.includes("requireStarCatalog(start,end);"));
+});
+
+
+test("Fixed V6 burn scope is applied before visual filters, not twice",()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ const build=html.slice(html.indexOf("const chainShatter=chainMeshShatter(c),attached=frameAttachment"),html.indexOf("  rows.push({id:c.id,kind:\"caption3d\""));
+ const mask=[[0,0],[.5,0],[.5,1],[0,1]],c={id:1,kind:"text",layer:1};
+ const sample=new Function("c","position","active","particleRenderSettings","chainMeshShatter","frameAttachment","frameGlint","TokieRenderEffects","lowerBurnScopes","EnvironmentParticles","exportTimeline",build+"\nreturn postEffects;")(c,0,[],()=>{},()=>null,()=>null,()=>null,{lowerMask:()=>mask},()=>[],{}, {});
+ assert.deepEqual(sample,{attached:null,glint:null,mask});
+ const line=html.match(/surface\.mask=mobileCaption3D\(c\)\?null:[^;]+;/)?.[0];
+ assert.ok(line);
+ const apply=new Function("surface","c","mobileCaption3D","TokieRenderEffects","particleFrame","EnvironmentParticles",line+"\nreturn surface.mask;");
+ let calls=0;const api={lowerMask:()=>{calls++;return mask}};
+ assert.equal(apply({},c,()=>true,api,{scopes:[]},{}),null);
+ assert.deepEqual(apply({},{...c,kind:"model"},()=>false,api,{scopes:[]},{}),mask);
+ assert.equal(calls,1);
 });

@@ -24,9 +24,16 @@ test("library commands, selection and YMMP restrictions",()=>{
  let clears=0;ep.draw({clearRect(){clears++;}},empty,0,100,100);assert.equal(clears,1);
  const entry=api.effectCatalog.find(e=>e.id==="snow"&&e.kind==="particle");
  const change=api.libraryCommand(entry,"replace",{id:9,kind:"particle"},2,3,14400,60,false)[0];assert.equal(change.match.id,9);assert.equal(ep.normalize(change.set.particle,empty).type,"snow");assert.equal(ep.normalize({type:"none"},ep.normalize({type:"snow"})).type,"none");
- assert.ok(html.includes('by("tlEffects").onclick=()=>addEmptyEffectItem();'));assert.ok(html.includes('particleSettings(c).type!=="none"'));
+ assert.ok(html.includes('by("tlEffects").onclick=()=>addEmptyEffectItem();'));const effects=fs.readFileSync(path.join(root,"engine/renderer/effects.js"),"utf8");assert.ok(effects.includes('p.type!=="none"'));assert.ok(html.includes("TokieRenderEffects.particlePlan"));
  });
 
 test("3D shatter dispatch and dimension metadata",()=>{const shatter=api.effectCatalog.find(e=>e.id==="shatter3d"),model={id:1,kind:"model"},text={id:2,kind:"text",material:{text3D:true}},flat={id:3,kind:"text"};assert.equal(shatter.dimension,"both");for(const c of [model,text]){assert.ok(api.libraryModes(shatter,c,false).includes("source"));assert.ok(!api.libraryModes(shatter,c,true).includes("source"));assert.equal(api.libraryCommand(shatter,"source",c,0,0,10,60,false)[0].set.effects.meshShatter.count,64);}assert.ok(api.libraryCommand(shatter,"source",flat,0,0,10,60,false)[0].set.effects.attached.shatter3d);const blur=api.effectCatalog.find(e=>e.id==="blur");assert.deepEqual(api.libraryModes(blur,model,false),[]);assert.throws(()=>api.meshShatterSettings({count:126}));assert.throws(()=>api.meshShatterSettings({duration:NaN}));});
 
 test("bounded fog is an independent 2D/3D effect, never attached",()=>{const fog=api.effectCatalog.find(e=>e.id==="fog"&&e.kind==="particle");assert.equal(fog.dimension,"both");assert.deepEqual(api.libraryModes(fog,{kind:"image"},false),["new"]);assert.deepEqual(api.libraryModes(fog,{kind:"particle"},false),["new","replace"]);assert.deepEqual(api.libraryModes(fog,null,true),[]);assert.equal(ep.normalize(api.libraryCommand(fog,"new",null,0,0,10,60,false)[0].addParticles[0].particle).fogVolume,1);});
+
+test("V6 can attach particles and burn without changing mesh shatter dispatch",()=>{
+ const c={id:2,kind:"text",material:{text3D:true}},snow=api.effectCatalog.find(e=>e.id==="snow"),burn=api.effectCatalog.find(e=>e.id==="burn"&&e.kind==="source");
+ assert.deepEqual(api.libraryModes(snow,c,false),["new","source"]);
+ assert.ok(api.libraryCommand(snow,"source",c,0,0,10,60,false)[0].set.effects.attached.snow);
+ assert.deepEqual(api.libraryModes(burn,c,false),["source"]);
+});

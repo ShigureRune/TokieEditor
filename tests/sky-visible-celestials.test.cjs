@@ -40,3 +40,16 @@ test("night clock draws moon and stars in the same sky",()=>{
  assert.ok(counts.arcs>10);assert.ok(counts.draws>=2);
  assert.ok(fs.readFileSync("index.html","utf8").includes("TokieLights.withClockNight(TokieLights.withClockSun"));
 });
+
+test("hidden celestial disks do not consume the four visible disk slots",()=>{
+ const row=(id,props)=>({id,layer:0,time:0,item:L.create("directional",{directionalMode:"sun",rotationX:90,...props})});
+ const hidden=[row(1,{celestialVisible:false}),row(2,{enabled:false}),row(3,{intensity:0}),row(4,{celestialOpacity:0})];
+ const {canvas,counts}=fakeCanvas();
+ assert.equal(R.paintCelestials(canvas,hidden,()=>rig,320,180,C.itemViewPoint),false);
+ assert.equal(counts.arcs,0);
+ assert.equal(R.paintCelestials(canvas,[...hidden,row(5,{})],()=>rig,320,180,C.itemViewPoint),true);
+ assert.equal(counts.arcs,1);
+ const h=fs.readFileSync("index.html","utf8");
+ assert.ok(h.includes("paintCelestials(celestialCanvas,rows,fogCamera"));
+ assert.ok(h.includes("paintCelestials(celestialExportCanvas,objectLightRows,fogCamera"));
+});

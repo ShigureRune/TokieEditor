@@ -35,5 +35,6 @@ test("smoke and Minecraft billboards use environmental velocity",()=>{
 });
 test("editor uses Sky wind for standalone and attached particle rendering",()=>{
  const h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
- for(const marker of ["環境風（下位レイヤー）","skyWindAt(c.layer)","TokieLights.windForLayer(rows,targetLayer)","EnvironmentParticles.withSkyWind(base,skyWindAt(c.layer))"])assert.ok(h.includes(marker));
+ for(const marker of ["環境風（下位レイヤー）","skyWindAt(c.layer)","TokieLights.windForLayer(rows,targetLayer)","TokieRenderEffects.drawAttached({","wind:skyWindAt(c.layer)"])assert.ok(h.includes(marker),marker);
+ assert.ok(fs.readFileSync(path.join(__dirname,"../engine/renderer/effects.js"),"utf8").includes("api.withSkyWind(base,wind)"));
 });

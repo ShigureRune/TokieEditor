@@ -45,7 +45,10 @@ class LightBrowserTests(unittest.TestCase):
                 self.assertLess(pixel(65),170)
                 self.assertGreater(pixel(85),230)
                 self.assertEqual(pixel(50),0)
-                page.add_script_tag(content=(root/"engine/tokie-mobile-export.js").read_text(encoding="utf-8"))
+                # The shared Canvas compositor requires its effect planner
+                # before initialization, just as in index.html.
+                for script in ("engine/visual-filters.js","engine/renderer/effects.js","engine/tokie-mobile-export.js"):
+                    page.add_script_tag(content=(root/script).read_text(encoding="utf-8"))
                 values=page.evaluate("""trail=>{
                     const source=document.createElement("canvas"),out=document.createElement("canvas");
                     source.width=out.width=160;source.height=out.height=100;

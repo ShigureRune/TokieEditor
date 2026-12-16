@@ -78,7 +78,7 @@ test("observational texture settings opt in and connect to both preview and brow
  const html=fs.readFileSync("index.html","utf8");
  assert.ok(html.includes("skyPlanetTextures:cp.skyPlanetTextures"));
  assert.ok(html.includes("TokieCelestial3D.downloadPlanetTextures()"));
- assert.ok(html.includes("requirePlanetTextures(start,end)"));
+ assert.ok(html.includes("requirePlanetTextures(objectLightRows)"));
  const sources=JSON.parse(fs.readFileSync("data/planet-texture-sources.json","utf8"));
  assert.deepEqual(sources.map(s=>s.id),[...ids,"moon"]);
  for(const source of sources)assert.ok(source.url.startsWith("https://")&&source.credit&&source.note);

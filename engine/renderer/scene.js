@@ -270,7 +270,7 @@
       perspective: new THREE.PerspectiveCamera()
     };
 
-    function render(surface, pass, casters = [], renderScale = 1, volumePhase = 0, volumeSamples = 1, dynamicVolume = null) {
+    function render(surface, pass, casters = [], renderScale = 1, volumePhase = 0, volumeSamples = 1, dynamicVolume = null, opaqueOccluders = [], alphaPair = null) {
       const first = pass[0];
       const {camera: rig, v} = first;
       const camera = cameras[rig.projection];
@@ -351,7 +351,7 @@
             volumeShadowBindings.push(beam);
             const lightCamera=beam.camera();
             if(!lightCamera)return;
-            const scoped=depthRows.filter(r=>r.shadowCaster&&r.shadowScope?.includes(row.id));
+            const scoped=depthRows.filter(r=>r.shadowCaster&&r.shadowScope?.includes(row.lightId??row.id));
             if(!scoped.length)return;
             let lightDepth=null,glassMap=null;
             const slot=shadowSlot++;
@@ -400,7 +400,13 @@
             }
           }
         }
-        for (const row of pass) {objects.add(row.node.extraLights);objects.add(row.node.pivot);if(hasShadows)mark(row,false);}
+        // Identical native light groups in a shared pass must not multiply
+        // intensity by the number of participating objects.
+        const addedLightKeys=new Set();
+        for (const row of pass) {
+          if(alphaPair||!row.sharedLightKey||!addedLightKeys.has(row.sharedLightKey)){objects.add(row.node.extraLights);if(row.sharedLightKey)addedLightKeys.add(row.sharedLightKey);}
+          objects.add(row.node.pivot);if(hasShadows)mark(row,false);
+        }
         if (hasShadows) for (const row of casters) {
           if (pass.includes(row) || !eligibleCaster(row)) continue;
           objects.add(row.node.pivot);mark(row,true);
@@ -414,6 +420,31 @@
           }
         }
         for(const material of receivers)lighting?.setTransmission(THREE,material,transmission);
+        if(opaqueOccluders.length||alphaPair){
+          // Depth-only scene has no foreign lights; color retains its scope.
+          const depthScene=new THREE.Scene();
+          let pair=null;
+          if(alphaPair){
+            const scopes=pass.map(row=>row.node.extraLights),saved=new Map(scopes.map(group=>[group,group.visible]));
+            const studio=[fill.visible,key.visible];
+            // Only the currently drawn plane's native lights are visible.
+            // Its studio fallback is evaluated exactly as in an isolated pass.
+            function selectScope(index){
+              if(index===null){
+                for(const [group,visible] of saved)group.visible=visible;
+                [fill.visible,key.visible]=studio;
+                return;
+              }
+              for(const [group,visible] of saved)group.visible=group===scopes[index]&&visible;
+              const row=pass[index],fallback=!(row.hasTimelineLights||row.disableStudio);
+              fill.visible=key.visible=row.pbr?!!(row.text3d&&row.receiveLight&&fallback):fallback;
+            }
+            pair=alphaPair.draws?{models:pass.map(row=>row.node.loaded.model),draws:alphaPair.draws,selectScope}:
+              {first:pass[0].node.loaded.model,second:pass[1].node.loaded.model,plane:alphaPair,selectScope};
+          }
+          try{for(const row of opaqueOccluders)depthScene.add(row.node.pivot);return surface.renderWithOpaqueDepth(scene,depthScene,camera,w,h,pair);}
+          finally{pair?.selectScope(null);depthScene.clear();}
+        }
         const split=lowMeshes.length&&canSplitVolume(pass,depthRequired,volumeDepth,THREE.AdditiveBlending);
         return surface.render(scene, camera, w, h, split?lowMeshes:null, split?volumeDepth:null, volumePhase, volumeSamples, split?dynamicVolume:null);
       } finally {
