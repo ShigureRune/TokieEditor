@@ -1344,9 +1344,11 @@ function sharedUniformBloomGroups(passes){
  const groups=[];let run=[],key=null;
  const flush=()=>{if(run.length>1)groups.push(run);run=[];key=null;};
  for(const pass of [...passes].sort((a,b)=>a[0].order-b[0].order)){
-  const r=pass[0],p=r.postEffects?.bloom;
+  const r=pass[0],p=r.postEffects?.bloom??r.postEffects?.modelBloom;
+  const uniform=["image","video","caption","caption3d","canvas"].includes(r.kind)&&r.postEffects?.bloom?.radiance>0;
+  const glb=(!r.kind||r.kind==="model")&&r.postEffects?.modelBloom?.exposure>1;
   const eligible=pass.length===1&&r.bloomGroupScope!=null&&Number.isInteger(r.order)&&r.order>0&&r.order<1000&&r.opacity===1&&
-   ["image","video","caption","caption3d","canvas"].includes(r.kind)&&p?.radiance>0&&p.gain>0&&
+   (uniform||glb)&&p.gain>0&&
    !r.glint&&!r.motionTrail&&!r.dofBlur&&!r.distanceFog&&!r.shadowIds?.length&&!r.shadowScope?.length&&
    !r.postEffects.attached&&!r.postEffects.glint&&r.postEffects.mask==null;
   if(!eligible){flush();continue;}
@@ -1579,6 +1581,8 @@ function timelineRenderer({host,onChange,onError}){
   const dynamicEnabled=direct&&motion&&temporal==="dynamic"&&Number.isFinite(timelineTime)&&ready.length===rows.length&&ready.every(r=>r.kind!=="video");
   if(!dynamicEnabled)renderer.resetDynamicVolumeHistory?.();
   if(!direct)directKey=null;
+  // Frame-local capture references; never reuse an earlier frame or LDR scratch.
+  const groupEmissions=new Map();
   for(const pass of passes){
    const first=pass[0],n=first.node,canvas=n.canvas,v=first.v;
    const volume=pass.some(r=>r.volumeBeam);
@@ -1647,7 +1651,7 @@ function timelineRenderer({host,onChange,onError}){
        return scene.render(renderer,[maskRow],[],maskScale);
       });
       if(!ok)throw Error("GLB発光面を確定できません。");
-      if(linearEmission)post={...post,linearEmission};
+      if(linearEmission){post={...post,linearEmission};if(sharedBloom&&first.bloomGroupScope!=null)groupEmissions.set(first.id,linearEmission);}
       else{
        emissionScratch??=document.createElement("canvas");
        emissionScratch.width=renderer.canvas.width;emissionScratch.height=renderer.canvas.height;
@@ -1669,7 +1673,9 @@ function timelineRenderer({host,onChange,onError}){
   // member is rendered, replace only its contiguous stack with a common halo.
   if(sharedBloom)for(const group of sharedUniformBloomGroups(passes)){
    if(!group.every(r=>rendered.has(r.id)&&r.node.postCanvas&&!r.node.postCanvas.hidden))continue;
-   const entries=group.map(r=>({source:r.node.canvas,plan:r.postEffects.bloom}));
+   // A failed float capture retains every member's individual output.
+   if(group.some(r=>r.postEffects.modelBloom&&!groupEmissions.has(r.id)))continue;
+   const entries=group.map(r=>({source:r.node.canvas,plan:r.postEffects.bloom??r.postEffects.modelBloom,...(r.postEffects.modelBloom?{emission:groupEmissions.get(r.id)}:{})}));
    const out=group[0].node.postCanvas;
    try{
     if(!sharedBloom(out,entries,width,height))continue;

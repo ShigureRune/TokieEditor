@@ -352,7 +352,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/vendor/poly2tri-v6.js?rev=1.5.0"></script>
 <script src="engine/tokie-caption3d-v6.js?rev=12-topology-band"></script>
 <script src="engine/tokie-physics.js?rev=0.65.0"></script>
-<script src="engine/tokie-model-preview.js?rev=0.65.0-bloom3d2"></script>
+<script src="engine/tokie-model-preview.js?rev=0.65.0-bloom3d3"></script>
 <script src="engine/tokie-modeling.js?rev=0.65.0"></script>
 <script src="engine/tokie-camera.js?rev=0.65.0-bloom3b"></script>
 <script src="engine/tokie-compression.js?rev=0.65.0"></script>
@@ -363,7 +363,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-light-render.js?rev=0.65.0-bloom3c"></script>
 <script src="engine/tokie-volume-fog.js?rev=0.65.0"></script>
 <script src="engine/tokie-web-export.js?rev=0.65.0"></script>
-<script src="engine/tokie-mobile-export.js?rev=0.65.0-bloom3d2"></script>
+<script src="engine/tokie-mobile-export.js?rev=0.65.0-bloom3d3"></script>
 <script src="engine/tokie-frame-export.js?rev=0.65.0-fixed-audio-sync"></script>
 <script src="engine/tokie-materials.js?rev=0.65.0-face-material-depth-fix"></script>
 <script src="engine/environment-particles.js?rev=0.65.0-sky-environment"></script>
@@ -3070,7 +3070,7 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
  // masks, no clip effects. Preserve independent paths for everything else.
  if(!distanceFog&&!active.some(c=>c.kind==="particle"||c.workspaceEffects?.burn||c.workspaceEffects?.attached)){
   for(const row of rows){
-   if(!row.postEffects?.bloom?.radiance||!(row.rig.bloomExposure>100))continue;
+   if(!(row.rig.bloomExposure>100)||!(row.postEffects?.bloom?.radiance||!row.kind||row.kind==="model"))continue;
    const c=active.find(v=>v.id===row.id);
    if(!c||Object.keys(c.workspaceEffects||{}).length||c.fadeIn||c.fadeOut||row.exposure?.length)continue;
    const scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden);

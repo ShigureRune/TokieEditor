@@ -418,17 +418,29 @@ function uniformBloomSources(entries,w,h){
  if(!Array.isArray(entries)||entries.length<2||entries.length>4)throw Error("Invalid shared bloom group");
  const count=w*h,remaining=new Float32Array(count).fill(1),sources=[];
  for(let j=entries.length-1;j>=0;j--){
-  const {alpha,plan}=entries[j];
-  if(alpha.length!==count||!Number.isFinite(plan.radiance)||plan.radiance<=0||
-     !/^#[0-9a-f]{6}$/i.test(plan.color))throw Error("Invalid uniform emission mask");
-  const rgb=[1,3,5].map(i=>bloomLinear[parseInt(plan.color.slice(i,i+2),16)]*plan.radiance);
+  const {alpha,plan,emission}=entries[j];
+  if(alpha.length!==count)throw Error("Invalid shared emission coverage");
+  if(emission){
+   if(emission.width!==w||emission.height!==h||!(emission.data instanceof Float32Array)||emission.data.length!==count*4||
+      !Number.isFinite(plan.threshold)||plan.threshold<0||plan.threshold>1||!(plan.exposure>1))throw Error("Invalid shared GLB emission mask");
+  }else if(!Number.isFinite(plan.radiance)||plan.radiance<=0||!/^#[0-9a-f]{6}$/i.test(plan.color))throw Error("Invalid uniform emission mask");
+  const rgb=emission?null:[1,3,5].map(i=>bloomLinear[parseInt(plan.color.slice(i,i+2),16)]*plan.radiance);
   const data=new Float32Array(count*4);
   for(let i=0;i<count;i++){
-   const a=Math.max(0,Math.min(1,alpha[i])),k=i*4;
-   data[k]=rgb[0];data[k+1]=rgb[1];data[k+2]=rgb[2];data[k+3]=a*remaining[i];
+   const a=Number.isFinite(alpha[i])?Math.max(0,Math.min(1,alpha[i])):0,k=i*4;
+   if(emission){
+    // Capture alpha already includes the model's own coverage and self-depth.
+    // Do not multiply it by beauty alpha a second time.
+    for(let c=0;c<3;c++)data[k+c]=emission.data[k+c];
+    const ma=emission.data[k+3];
+    data[k+3]=(Number.isFinite(ma)?Math.max(0,Math.min(1,ma)):0)*remaining[i];
+   }else{
+    data[k]=rgb[0];data[k+1]=rgb[1];data[k+2]=rgb[2];data[k+3]=a*remaining[i];
+   }
+   // Even black, non-emissive geometry occludes lower-layer emission.
    remaining[i]*=1-a;
   }
-  sources.push({data,linearInput:true});
+  sources.push({data,linearInput:true,...(emission?{threshold:plan.threshold,exposure:plan.exposure}:{})});
  }
  return sources.reverse();
 }
@@ -438,12 +450,14 @@ function paintSharedUniformBloom(target,entries,w,h){
  if(sw<2||sh<2||entries.some(e=>e.source===target||e.source.width!==sw||e.source.height!==sh||
     e.plan.radius!==plan.radius||e.plan.gain!==plan.gain))return false;
  const doc=target.ownerDocument||document,scale=Math.min(1,256/Math.max(sw,sh)),mw=Math.max(1,Math.round(sw*scale)),mh=Math.max(1,Math.round(sh*scale));
+ // A mismatched capture is not resampled or silently discarded.
+ if(entries.some(e=>e.emission&&(e.emission.width!==mw||e.emission.height!==mh||!(e.emission.data instanceof Float32Array)||e.emission.data.length!==mw*mh*4)))return false;
  solidBloomMask??=doc.createElement("canvas");
  const masks=entries.map(e=>{
   const mask=scratch(solidBloomMask,mw,mh);mask.drawImage(e.source,0,0,mw,mh);
   const pixels=mask.getImageData(0,0,mw,mh).data,alpha=new Float32Array(mw*mh);
   for(let i=0;i<alpha.length;i++)alpha[i]=pixels[i*4+3]/255;
-  return {alpha,plan:e.plan};
+  return {alpha,plan:e.plan,emission:e.emission};
  });
  const pixels=bloomEmissionPixels(uniformBloomSources(masks,mw,mh),mw,mh,Math.max(1,plan.radius*Math.min(mw/w,mh/h)),plan.gain);
  const mask=scratch(solidBloomMask,mw,mh),img=mask.createImageData(mw,mh);

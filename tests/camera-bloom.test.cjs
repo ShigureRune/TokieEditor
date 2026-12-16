@@ -329,3 +329,30 @@ test("uniform HDR masks respect foreground alpha and mix colors before display m
  assert.throws(()=>uniformBloomSources([red],3,1));
  assert.throws(()=>uniformBloomSources([red,{...blue,alpha:new Float32Array(2)}],3,1));
 });
+
+test("shared HDR group admits eligible GLB only with an explicit high-exposure plan",()=>{
+ const {sharedUniformBloomGroups}=require("../engine/tokie-model-preview.js");
+ const a={id:1,order:1,kind:"image",opacity:1,bloomGroupScope:7,camera:{zoom:1},v:{width:160,height:90},
+   postEffects:{bloom:{radius:40,gain:4,radiance:8,color:"#ff0000"}}};
+ const b={...a,id:2,order:2,kind:undefined,postEffects:{modelBloom:{radius:40,gain:4,threshold:.1,exposure:8}}};
+ const plan=(x,y)=>sharedUniformBloomGroups([[x],[y]]).map(g=>g.map(r=>r.id));
+ assert.deepEqual(plan(a,b),[[1,2]]);
+ assert.deepEqual(plan(a,{...b,kind:"model"}),[[1,2]]);
+ for(const extra of [{bloomGroupScope:8},{order:3},{opacity:.5},{distanceFog:{}},{glint:"blur"},{postEffects:{modelBloom:{...b.postEffects.modelBloom,exposure:1}}},{postEffects:{modelBloom:{...b.postEffects.modelBloom,radius:20}}}])
+  assert.deepEqual(plan(a,{...b,...extra}),[]);
+});
+test("shared GLB float emission preserves self-mask and occludes lower emission with nonemissive beauty",()=>{
+ const {uniformBloomSources,accumulateBloomSources}=require("../engine/tokie-mobile-export.js");
+ const red={alpha:new Float32Array([1,1,1,1]),plan:{color:"#ff0000",radiance:8}};
+ const data=new Float32Array([0,0,2,.5, 0,0,0,1, 0,0,.01,1, 0,0,8,0]);
+ const model={alpha:new Float32Array([.5,1,1,0]),plan:{threshold:.1,exposure:8},emission:{width:4,height:1,data}};
+ const masks=uniformBloomSources([red,model],4,1),channels=accumulateBloomSources(masks,4,1);
+ assert.deepEqual(Array.from(channels[0]),[4,0,0,8]);
+ assert.deepEqual(Array.from(channels[1]),[0,0,0,0]);
+ assert.ok(Math.abs(channels[2][0]-(16-.1)/.9*.5)<1e-5);
+ assert.deepEqual(Array.from(channels[2].slice(1)),[0,0,0]);
+ assert.equal(masks[1].data[3],.5);
+ assert.equal(data[3],.5);
+ assert.equal(data[2],2);
+ assert.throws(()=>uniformBloomSources([red,{...model,emission:{...model.emission,width:3}}],4,1));
+});

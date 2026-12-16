@@ -943,7 +943,7 @@ class LightBrowserTests(unittest.TestCase):
             self.assertGreater(halo,500)
             return halo
 
-    def test_shared_uniform_bloom_actual_fixed_scene(self):
+    def test_shared_uniform_bloom_actual_fixed_scene(self, with_glb=False):
         if not find_spec("playwright"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
                 self.fail("Playwright is required for shared material bloom")
@@ -965,12 +965,33 @@ class LightBrowserTests(unittest.TestCase):
                 "faceMaterialMode":"common","color":"#0000ff","receiveLight":False,"castShadow":False})
             caption["text"]="I"
             caption["props"].update(x=12,y=0,fontSize=32)
+            assets=[{"id":101,"kind":"image","name":"red.png","duration":3}]
+            if with_glb:
+                import hashlib,json,struct
+                binary=struct.pack("<12f6H",-1,-1,0,1,-1,0,1,1,0,-1,1,0,0,1,2,0,2,3)
+                gltf={"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+                    "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0}]}],
+                    "materials":[{"pbrMetallicRoughness":{"baseColorFactor":[0,0,0,1],"metallicFactor":0,"roughnessFactor":1},
+                                  "emissiveFactor":[0,0,1]}],
+                    "buffers":[{"byteLength":len(binary)}],
+                    "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48,"target":34962},
+                                   {"buffer":0,"byteOffset":48,"byteLength":12,"target":34963}],
+                    "accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-1,-1,0],"max":[1,1,0]},
+                                 {"bufferView":1,"componentType":5123,"count":6,"type":"SCALAR"}]}
+                raw=json.dumps(gltf,separators=(",",":")).encode()
+                raw+=b" "*((-len(raw))%4)
+                glb=struct.pack("<4sII",b"glTF",2,12+8+len(raw)+8+len(binary))+struct.pack("<I4s",len(raw),b"JSON")+raw+struct.pack("<I4s",len(binary),b"BIN\0")+binary
+                (root/"blue.glb").write_bytes(glb)
+                assets.append({"id":102,"kind":"model","name":"blue.glb","duration":3,
+                    "modelMeta":{"min":[-1,-1,0],"max":[1,1,0],"dimensions":[2,2,0],"size":len(glb),"hash":hashlib.sha256(glb).hexdigest()}})
+                caption=clip(2,"model",1,0,3,102)
+                caption["props"].update(x=12,y=0,scale=8)
             camera=clip(3,"camera",2,1,1,cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,
                 "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":400,
                 "bloomRadius":40,"bloomThreshold":0,"bloomExposure":800})
             doc={"schema":"tokie-project/1","name":"Shared uniform bloom","width":160,"height":90,"fps":1,
                 "initialProjection":"orthographic","layerCount":3,"position":0,
-                "assets":[{"id":101,"kind":"image","name":"red.png","duration":3}],"items":[image,caption,camera]}
+                "assets":assets,"items":[image,caption,camera]}
             paths=browser.media_paths(doc,root)
             def route_static(route):
                 if not route.request.url.startswith(browser.ORIGIN+"/"):route.abort();return
@@ -1000,6 +1021,9 @@ class LightBrowserTests(unittest.TestCase):
                         if max(frames[0][i:i+3])<=2 and frames[1][i]>8 and frames[1][i+2]>8)
                     self.assertGreater(mixed,10)
                 finally:instance.close()
+
+    def test_shared_glb_and_uniform_bloom_actual_fixed_scene(self):
+        self.test_shared_uniform_bloom_actual_fixed_scene(with_glb=True)
 
     def test_hdr_uniform_material_exposure_fixed_frames(self):
         low=self.test_static_image_material_camera_bloom_fixed_frames(100)
