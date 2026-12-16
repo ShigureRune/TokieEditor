@@ -188,7 +188,7 @@ function fluorescentSamples(row){
  const d=direction3(p),range=effectiveRange(p),count=5;
  return Array.from({length:count},(_,i)=>{
   const k=(i/(count-1)-.5)*p.tubeLength;
-  return {...row,item:{lightType:"point",props:{...p,x:p.x+k*d[0],y:p.y+k*d[1],z:p.z+k*d[2],intensity:p.intensity/count,range,autoRange:false,emitterVisible:false,shadows:false,giStrength:0}}};
+  return {...row,item:{lightType:"point",props:{...p,x:p.x+k*d[0],y:p.y+k*d[1],z:p.z+k*d[2],intensity:p.intensity/count,range,autoRange:false,emitterVisible:false,shadows:!!p.shadows&&i===2,giStrength:p.giStrength??0}}};
  });
 }
 function drawOne(ctx,item,t,w,h,scale=1,budget=512){
@@ -821,8 +821,8 @@ function planeExposure(rows,id,layer){
  // Direction is converted from the existing light Y-down convention to world Y-up.
 function shadowSpec(row){
  const p=row.item.props,type=row.item.lightType;
- if(!p.enabled||!p.shadows||!p.intensity||!p.shadowStrength||!["point","spot","directional","area"].includes(type))return null;
- return {id:row.id,type,strength:p.shadowStrength/100,softness:p.shadowSoftness,range:effectiveRange(p)};
+ if(!p.enabled||!p.shadows||!p.intensity||!p.shadowStrength||!["point","spot","directional","area","fluorescent"].includes(type))return null;
+ return {id:row.id,type:type==="fluorescent"?"point":type,strength:p.shadowStrength/100,softness:p.shadowSoftness,range:effectiveRange(p)};
 }
 function modelLights(rows,id,point,targetLayer){
  const out=[],indirect=[];

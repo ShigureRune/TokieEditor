@@ -2,7 +2,14 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.64.0 — Fluorescent tube glow & fog / Phase 5A–C**
+**v0.64.0 — Fluorescent glow, fog, shadow & GI / Phase 5–6A**
+
+蛍光灯の既存5点照射に `shadows`（初期false）、`shadowStrength`（0–100%）、`shadowSoftness`（0–100）、`shadowDistance`（2D近似）、`giStrength`（0–100%、初期0）を接続。中央の点だけ既存のキューブシャドウを担当し、他4点の直接照射は維持。既存のシャドウ予算・レイヤー・対象指定を継承。GIは5点を既存の1回拡散反射推定へ供給し、元光源IDで対象範囲を維持。従来の幾何/候補/反射光数上限を変更しない。UIは既存の影・間接照明グループ、JSON生成・編集・キーに対応。面光源の正確な半影、器具による自己遮光、PBR平面等へのGI・多重反射は未対応。既存モデルGIの対応条件に限定。FFmpeg単独は光源非対応。
+
+```json
+[{"addLights":[{"start":0,"length":5,"layer":3,"light":{"lightType":"fluorescent","props":{"shadows":true,"shadowStrength":80,"shadowSoftness":40,"giStrength":35}}}]}]
+```
+
 
 全体3D霧への線状体積光を追加。`tubeGlobalFogStrength`（0–200%、初期0）は局所霧・ブルームとは独立。下位レイヤーの全体霧（fogMode=volume）かつ照射対象に合致する媒体だけを使う。既存WebGL体積光の24ステップ積分・深度バッファ・固定フレーム描画を再利用し、管に沿うカプセル領域の等方散乱・距離減衰を近似。既存スポット／平行光を優先し、残りの共通2体積光予算内で描画。管非表示でも照射可能。蛍光灯固有の光源遮蔽、異方性・多重散乱、WebGL非対応Canvasへの体積光代替は対象外。FFmpeg単独非対応。既存全体霧の距離減衰・色・不透明度は変更しない。
 

@@ -83,3 +83,10 @@ test("JSON creates global fluorescent scattering and evaluates its key",()=>{
  assert.equal(L.sample(item,1).props.tubeGlobalFogStrength,60);
  assert.throws(()=>plan([{addLights:[{...tube,light:{...tube.light,props:{tubeGlobalFogStrength:201}}}]}]));
 });
+
+test("JSON creates fluorescent shadow and GI settings",()=>{
+ const tube={start:0,length:5,layer:3,light:{lightType:"fluorescent",props:{shadows:true,shadowSoftness:40,giStrength:20},keys:[{field:"giStrength",time:2,value:100,ease:"linear"}]}};
+ const item=plan([{addLights:[tube]}]).additions[0].light;
+ assert.equal(item.props.shadows,true);assert.equal(L.sample(item,1).props.giStrength,60);
+ assert.throws(()=>plan([{addLights:[{...tube,light:{...tube.light,props:{giStrength:101}}}]}]));
+});

@@ -405,6 +405,56 @@ class LightBrowserTests(unittest.TestCase):
             self.assertGreater(min(raw[2*size+center:2*size+center+3]),150)
             self.assertGreater(min(raw[3*size+center:3*size+center+3]),150)
 
+    def test_fluorescent_shadow_and_gi_native(self):
+        if not find_spec("playwright"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Playwright required")
+            self.skipTest("optional Chromium lighting integration")
+        from playwright.sync_api import sync_playwright
+        prefix="http://tokie.test/TokieEditor/"
+        def route_static(route):
+            if not route.request.url.startswith(prefix):route.abort();return
+            path=browser.local_static(route.request.url[len(prefix):].split("?",1)[0])
+            if path is None:route.abort();return
+            route.fulfill(path=str(path))
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path)
+            executable=shutil.which("chromium") if not bundled.is_file() else None
+            instance=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            try:
+                page=instance.new_page(service_workers="block")
+                page.route("**/*",route_static)
+                page.goto(prefix)
+                values=page.evaluate("""async()=>{
+                    const T=await import("three"),R=TokieLightRender,L=TokieRendererLighting,S=TokieRendererScene;
+                    const tube={id:7,layer:3,item:TokieLights.create("fluorescent",{x:0,y:0,z:60,tubeLength:60,range:180,autoRange:false,color:"#ffffff",intensity:50,shadows:true,shadowStrength:100,shadowSoftness:20,giStrength:50})};
+                    const source=R.planeExposure([tube],1,0),shadow=L.selectShadows(source,[{shadowScope:[7]}]),lights=new T.Group();
+                    L.addPlanePBRLights(T,lights,source,shadow,128);
+                    const count=lights.children.filter(l=>l.isPointLight).length,shadowCount=lights.children.filter(l=>l.castShadow).length;
+                    const surface=TokieRendererCore.create(T,()=>{}),scene=S.create(T);
+                    const geo=new T.PlaneGeometry(100,100),mat=new T.MeshStandardMaterial({color:0xffffff,side:T.DoubleSide});
+                    const receiverMesh=new T.Mesh(geo,mat),receiverPivot=new T.Group();receiverPivot.add(receiverMesh);
+                    const cg=new T.PlaneGeometry(20,20),cm=new T.MeshBasicMaterial({color:0xff0000,side:T.DoubleSide}),casterPivot=new T.Group();
+                    const casterMesh=new T.Mesh(cg,cm);casterPivot.add(casterMesh);casterPivot.position.z=20;
+                    const camera={projection:"orthographic",left:-64,right:64,top:64,bottom:-64,near:1,far:1000,zoom:1,position:[0,0,200],rotation:[0,0,0]};
+                    const receiver={id:1,node:{pivot:receiverPivot,extraLights:lights},camera,v:{width:128,height:128},pbr:true,shadowId:7,shadowCaster:false,shadowScope:[7]};
+                    const caster={id:2,node:{pivot:casterPivot,extraLights:new T.Group()},shadowCaster:true,shadowScope:[7]};
+                    const pixel=()=>{const gl=surface.canvas.getContext("webgl2"),p=new Uint8Array(4);gl.readPixels(64,64,1,1,gl.RGBA,gl.UNSIGNED_BYTE,p);return p[0];};
+                    scene.render(surface,[receiver],[caster]);const shaded=pixel();
+                    caster.shadowScope=[];scene.render(surface,[receiver],[caster]);const clear=pixel();
+                    const patch=S.giTriangle([-2,-2,0],[2,-2,0],[0,4,0],1,[1,0,0]),incident=R.modelLights([tube],1,{x:0,y:0,z:0},0),receive=R.modelLights([tube],2,{x:0,y:0,z:3},1);
+                    const bounce=S.estimateGIBounces([patch],2,[0,0,3],receive,new Map([[1,incident]]));
+                    surface.dispose();L.clearLights(lights);geo.dispose();mat.dispose();cg.dispose();cm.dispose();
+                    return {count,shadowCount,shaded,clear,bounce:bounce.length,red:bounce.every(v=>v.color[0]>0&&v.color[1]===0&&v.color[2]===0)};
+                }""")
+                self.assertEqual(values["count"],5,values)
+                self.assertEqual(values["shadowCount"],1,values)
+                self.assertGreater(values["clear"],values["shaded"],values)
+                self.assertGreater(values["bounce"],0,values)
+                self.assertTrue(values["red"],values)
+            finally:
+                instance.close()
+
     def test_fluorescent_global_fog_fixed_frames(self):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":

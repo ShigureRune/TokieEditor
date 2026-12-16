@@ -107,3 +107,11 @@ test("existing fluorescent JSON edits global scatter without altering local scat
  assert.equal(original.light.props.tubeGlobalFogStrength,0);
  assert.throws(()=>planHarness({clips:[original]})('[{"match":{"id":7},"set":{"light":{"props":{"tubeGlobalFogStrength":201}}}}]'));
 });
+
+test("existing fluorescent JSON edits shadow and GI independently",()=>{
+ const original={id:7,kind:"light",text:"tube",start:0,length:5,layer:2,props:{},workspaceAnimation:{},workspaceEffects:{},light:lights.createNew("fluorescent",{tubeFogStrength:50})};
+ const next=planHarness({clips:[original]})(JSON.stringify([{match:{id:7},set:{light:{props:{shadows:true,shadowSoftness:45,giStrength:80}}}}])).plans[0][1];
+ assert.equal(next.light.props.tubeFogStrength,50);assert.equal(next.light.props.shadows,true);assert.equal(next.light.props.giStrength,80);
+ assert.equal(original.light.props.giStrength,0);assert.equal(original.light.props.shadows,false);
+ assert.throws(()=>planHarness({clips:[original]})('[{"match":{"id":7},"set":{"light":{"props":{"shadowSoftness":101}}}}]'));
+});
