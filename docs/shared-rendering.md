@@ -213,3 +213,7 @@ Phase 3AはGLB発光専用マスクを線形RGBA32F WebGLターゲット（最�
 ## Camera bloom Phase 3D3 — GLB HDR masks in the shared material group
 
 3D2の同一明示カメラ・連続レイヤー・高露出・独立描画2〜4件のグループに、既存glbBloomPlanが適格と判定した静的な不透明GLBを追加。実際の線形RGBA32F発光マスクをフレームローカル参照で保持し、均一発光の線形RGBと同じ蓄積へ渡す。GLBの素材別閾値・露出を維持し、自己深度を反映した発光マスクalphaは二重乗算しない。前景beauty alphaで下位発光を減衰し、非発光GLB面も遮蔽する。サイズ不一致・float非対応・捕捉失敗は既存の個別出力（LDRを含む）を維持し、共通合成成功とは扱わない。グループの背面ハローと元のbeauty順、既存JSON/キー、プレビュー/PC固定/ブラウザ内固定を共用。GLB内部の深度は実マスク、異素材間はレイヤーalpha近似であり真の共有Zではない。粒子・光源・天体、全シーンHDR、HDR動画、FFmpeg単独、実機性能は未対応または未検証。Node回帰2件・実GLB+画像の固定シーン回帰を追加。v0.65.0維持。
+
+### Phase 3D3 regression correction
+
+CI #864 (55d5f51) は Node 965件中964成功、V6/GLB postprocess 抽出ハーネスの引数不足で1件失敗。製品 draw の sharedBloom と groupEmissions をハーネスに渡すよう修正し、HDR捕捉・LDR・捕捉失敗・スコープなし・共有無効・V6の6経路を検証する。既存raw保存/合成/フォールバックのアサーションは維持。正式再検証まで3D3完了としない。3D4の製品変更は3D3再検証後に分離する。
