@@ -301,3 +301,31 @@ test("shared emission accumulator adds float HDR and decoded LDR before blur and
  assert.ok(accumulateBloomSources([{data:invalid,linearInput:true}],w,h).every(c=>c.every(v=>v===0)));
  assert.equal(hdr[k],8);assert.equal(ldr[k+2],255);
 });
+
+test("uniform material bloom groups require adjacent isolated rows and identical camera scope",()=>{
+ const {sharedUniformBloomGroups}=require("../engine/tokie-model-preview.js");
+ const row=(order,extra={})=>({id:order,order,kind:"image",opacity:1,bloomGroupScope:9,camera:{zoom:1},v:{width:160,height:90},postEffects:{bloom:{radius:40,gain:4,radiance:8,color:"#ff0000"}},...extra});
+ const a=row(1),b=row(2,{kind:"caption3d"}),c=row(3),d=row(4),e=row(5);
+ const plan=(...rows)=>sharedUniformBloomGroups(rows.map(r=>[r])).map(g=>g.map(r=>r.id));
+ assert.deepEqual(plan(b,a),[[1,2]]);
+ assert.deepEqual(plan(a,b,c,d,e),[[1,2,3,4]]);
+ assert.deepEqual(plan(a,c),[]);
+ for(const extra of [{bloomGroupScope:10},{bloomGroupScope:null},{camera:{zoom:2}},{opacity:.5},{glint:"blur"},{distanceFog:{}},{motionTrail:{}},{dofBlur:1},{shadowIds:[1]},{kind:"model"},{v:{width:100,height:90}},{postEffects:{bloom:{...b.postEffects.bloom,gain:2}}},{postEffects:{bloom:b.postEffects.bloom,mask:[]}}])
+  assert.deepEqual(plan(a,row(2,extra)),[]);
+ assert.deepEqual(sharedUniformBloomGroups([[a,b],[c]]),[]);
+ assert.deepEqual(plan(a,row(2,{kind:"model"}),c,d),[[3,4]]);
+});
+test("uniform HDR masks respect foreground alpha and mix colors before display mapping",()=>{
+ const {uniformBloomSources,accumulateBloomSources,bloomEmissionPixels}=require("../engine/tokie-mobile-export.js");
+ const red={alpha:new Float32Array([1,1,0]),plan:{color:"#ff0000",radiance:8}},
+ blue={alpha:new Float32Array([0,.5,1]),plan:{color:"#0000ff",radiance:8}};
+ const sources=uniformBloomSources([red,blue],3,1);
+ const energy=accumulateBloomSources(sources,3,1);
+ assert.deepEqual(energy.map(c=>Array.from(c)),[[8,4,0],[0,0,0],[0,4,8]]);
+ assert.deepEqual(accumulateBloomSources(uniformBloomSources([blue,red],3,1),3,1).map(c=>Array.from(c)),[[8,8,0],[0,0,0],[0,0,8]]);
+ const pixels=bloomEmissionPixels(sources,3,1,4,1);
+ assert.equal(pixels[5],0);assert.ok(pixels[4]>0&&pixels[6]>0&&pixels[7]>0);
+ assert.deepEqual(Array.from(red.alpha),[1,1,0]);
+ assert.throws(()=>uniformBloomSources([red],3,1));
+ assert.throws(()=>uniformBloomSources([red,{...blue,alpha:new Float32Array(2)}],3,1));
+});

@@ -412,6 +412,50 @@ function bloomEmissionPixels(sources,w,h,radius,gain){
 function glbBloomPixels(data,w,h,radius,gain,threshold,linearInput=false,exposure=1){
  return bloomEmissionPixels([{data,threshold,linearInput,exposure}],w,h,radius,gain);
 }
+// Convert already projected uniform silhouettes to linear RGB. Foreground
+// coverage attenuates lower emission in timeline order before the blur.
+function uniformBloomSources(entries,w,h){
+ if(!Array.isArray(entries)||entries.length<2||entries.length>4)throw Error("Invalid shared bloom group");
+ const count=w*h,remaining=new Float32Array(count).fill(1),sources=[];
+ for(let j=entries.length-1;j>=0;j--){
+  const {alpha,plan}=entries[j];
+  if(alpha.length!==count||!Number.isFinite(plan.radiance)||plan.radiance<=0||
+     !/^#[0-9a-f]{6}$/i.test(plan.color))throw Error("Invalid uniform emission mask");
+  const rgb=[1,3,5].map(i=>bloomLinear[parseInt(plan.color.slice(i,i+2),16)]*plan.radiance);
+  const data=new Float32Array(count*4);
+  for(let i=0;i<count;i++){
+   const a=Math.max(0,Math.min(1,alpha[i])),k=i*4;
+   data[k]=rgb[0];data[k+1]=rgb[1];data[k+2]=rgb[2];data[k+3]=a*remaining[i];
+   remaining[i]*=1-a;
+  }
+  sources.push({data,linearInput:true});
+ }
+ return sources.reverse();
+}
+function paintSharedUniformBloom(target,entries,w,h){
+ if(entries.length<2||entries.length>4)return false;
+ const sw=entries[0].source.width,sh=entries[0].source.height,plan=entries[0].plan;
+ if(sw<2||sh<2||entries.some(e=>e.source===target||e.source.width!==sw||e.source.height!==sh||
+    e.plan.radius!==plan.radius||e.plan.gain!==plan.gain))return false;
+ const doc=target.ownerDocument||document,scale=Math.min(1,256/Math.max(sw,sh)),mw=Math.max(1,Math.round(sw*scale)),mh=Math.max(1,Math.round(sh*scale));
+ solidBloomMask??=doc.createElement("canvas");
+ const masks=entries.map(e=>{
+  const mask=scratch(solidBloomMask,mw,mh);mask.drawImage(e.source,0,0,mw,mh);
+  const pixels=mask.getImageData(0,0,mw,mh).data,alpha=new Float32Array(mw*mh);
+  for(let i=0;i<alpha.length;i++)alpha[i]=pixels[i*4+3]/255;
+  return {alpha,plan:e.plan};
+ });
+ const pixels=bloomEmissionPixels(uniformBloomSources(masks,mw,mh),mw,mh,Math.max(1,plan.radius*Math.min(mw/w,mh/h)),plan.gain);
+ const mask=scratch(solidBloomMask,mw,mh),img=mask.createImageData(mw,mh);
+ img.data.set(pixels);mask.putImageData(img,0,0);
+ const ctx=scratch(target,sw,sh);
+ ctx.save();try{
+  ctx.globalCompositeOperation="source-over";ctx.globalAlpha=1;
+  ctx.drawImage(solidBloomMask,0,0,sw,sh);
+  for(const e of entries)ctx.drawImage(e.source,0,0);
+ }finally{ctx.restore();}
+ return true;
+}
 function paintLinearEmissionBloom(ctx,w,h,plan,source){
  const sw=ctx.canvas.width,sh=ctx.canvas.height,doc=ctx.canvas.ownerDocument||document,mw=source.width,mh=source.height;
  solidBloomMask??=doc.createElement("canvas");
@@ -559,6 +603,6 @@ function sync(entries,at,levels,onError){
   if(!e.playing){e.playing=true;try{e.pending=Promise.resolve(e.el.play()).catch(error=>onError(Error("素材再生失敗: "+(error.message||error))));}catch(error){onError(error);}}
  }
 }
-return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,alphaBounds,bloomBlur,accumulateBloomSources,bloomEmissionPixels,glbBloomPixels,paintParticleBloom,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
+return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,alphaBounds,bloomBlur,accumulateBloomSources,bloomEmissionPixels,uniformBloomSources,paintSharedUniformBloom,glbBloomPixels,paintParticleBloom,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMobileExport;

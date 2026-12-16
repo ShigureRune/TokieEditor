@@ -943,6 +943,64 @@ class LightBrowserTests(unittest.TestCase):
             self.assertGreater(halo,500)
             return halo
 
+    def test_shared_uniform_bloom_actual_fixed_scene(self):
+        if not find_spec("playwright"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Playwright is required for shared material bloom")
+            self.skipTest("optional Chromium shared bloom regression")
+        import io
+        from PIL import Image,ImageDraw
+        from playwright.sync_api import sync_playwright
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            img=Image.new("RGBA",(160,90),(0,0,0,0))
+            ImageDraw.Draw(img).rectangle((74,39,85,50),fill=(255,0,0,255))
+            img.save(root/"red.png")
+            def clip(i,kind,layer,start,length,asset=None,**extra):
+                return dict(id=i,kind=kind,text=kind,name=kind,asset=asset,start=start,length=length,
+                    layer=layer,offset=0,fadeIn=0,fadeOut=0,props={"visible":True,"x":0,"y":0},animation={},effects={},**extra)
+            image=clip(1,"image",0,0,3,101,material={"emission":100,"emissionColor":"#ff0000","color":"#ffffff","receiveLight":False,"castShadow":False})
+            image["props"]["x"]=-12
+            caption=clip(2,"text",1,0,3,material={"text3D":True,"emission":100,"emissionColor":"#0000ff",
+                "faceMaterialMode":"common","color":"#0000ff","receiveLight":False,"castShadow":False})
+            caption["text"]="I"
+            caption["props"].update(x=12,y=0,fontSize=32)
+            camera=clip(3,"camera",2,1,1,cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,
+                "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":400,
+                "bloomRadius":40,"bloomThreshold":0,"bloomExposure":800})
+            doc={"schema":"tokie-project/1","name":"Shared uniform bloom","width":160,"height":90,"fps":1,
+                "initialProjection":"orthographic","layerCount":3,"position":0,
+                "assets":[{"id":101,"kind":"image","name":"red.png","duration":3}],"items":[image,caption,camera]}
+            paths=browser.media_paths(doc,root)
+            def route_static(route):
+                if not route.request.url.startswith(browser.ORIGIN+"/"):route.abort();return
+                relative=route.request.url[len(browser.ORIGIN):].split("?",1)[0]
+                if relative.startswith("/__render_media/"):
+                    path=paths.get(int(relative.rsplit("/",1)[-1]))
+                else:path=browser.local_static(relative)
+                if path is None:route.abort();return
+                route.fulfill(path=str(path))
+            with sync_playwright() as pw:
+                bundled=Path(pw.chromium.executable_path);executable=shutil.which("chromium") if not bundled.is_file() else None
+                instance=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+                try:
+                    page=instance.new_page(viewport={"width":160,"height":90},device_scale_factor=1,service_workers="block")
+                    page.route("**/*",route_static);page.goto(browser.render_url("v6"),wait_until="load")
+                    page.evaluate("doc=>TokieOfflineFrames.init(doc,160,90)",doc)
+                    frames=[]
+                    for t in (0,1,2,1):
+                        page.evaluate("t=>TokieOfflineFrames.frameAt(t)",t)
+                        groups=page.evaluate("()=>[...document.querySelectorAll('canvas[data-shared-bloom]')].filter(c=>!c.hidden).map(c=>c.dataset.sharedBloom)")
+                        self.assertEqual(len(groups),1 if t==1 else 0,groups)
+                        if t==1:self.assertEqual(set(groups[0].split(",")),{"1","2"})
+                        frames.append(Image.open(io.BytesIO(page.locator("#tlPreview").screenshot(type="png",animations="allow"))).convert("RGB").tobytes())
+                    self.assertEqual(frames[1],frames[3])
+                    self.assertEqual(frames[0],frames[2])
+                    mixed=sum(1 for i in range(0,len(frames[1]),3)
+                        if max(frames[0][i:i+3])<=2 and frames[1][i]>8 and frames[1][i+2]>8)
+                    self.assertGreater(mixed,10)
+                finally:instance.close()
+
     def test_hdr_uniform_material_exposure_fixed_frames(self):
         low=self.test_static_image_material_camera_bloom_fixed_frames(100)
         high=self.test_static_image_material_camera_bloom_fixed_frames(800)
