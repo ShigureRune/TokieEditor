@@ -194,41 +194,87 @@ function alphaPlaneInfo(node,camera){
  const toward=new T.Vector3(0,0,1).applyEuler(new T.Euler(...camera.rotation,"ZYX")).toArray();
  return {corners,toward};
 }
-function alphaSplitPlane(a,b){
- if(!a.alphaPlane||!b.alphaPlane)return null;
+function alphaPlaneDistance(plane,p){return plane[0]*p[0]+plane[1]*p[1]+plane[2]*p[2]+plane[3];}
+function cameraFacingAlphaPlane(row){
+ const info=row?.alphaPlane,corners=info?.corners;
+ if(!Array.isArray(corners)||corners.length!==4||!corners.every(p=>Array.isArray(p)&&p.length===3&&p.every(Number.isFinite)))return null;
  const sub=(p,q)=>p.map((x,i)=>x-q[i]),dot=(p,q)=>p.reduce((s,x,i)=>s+x*q[i],0);
  const cross=(p,q)=>[p[1]*q[2]-p[2]*q[1],p[2]*q[0]-p[0]*q[2],p[0]*q[1]-p[1]*q[0]];
- function plane(row){
-  const [p,q,r]=row.alphaPlane.corners,n=cross(sub(q,p),sub(r,p)),length=Math.hypot(...n);
-  if(!Number.isFinite(length)||length<1e-8)return null;
-  let normal=n.map(x=>x/length),constant=-dot(normal,p);
-  const facing=row.camera.projection==="perspective"?dot(normal,row.camera.position)+constant:dot(normal,row.alphaPlane.toward);
-  if(!Number.isFinite(facing)||Math.abs(facing)<1e-6)return null;
-  if(facing<0){normal=normal.map(x=>-x);constant=-constant;}
-  return [...normal,constant].map(x=>x===0?0:x);
- }
- const first=plane(a),second=plane(b);
- if(!first||!second)return null;
- const distances=a.alphaPlane.corners.map(p=>dot(second.slice(0,3),p)+second[3]);
- return distances.every(Number.isFinite)&&Math.min(...distances)<-1e-6&&Math.max(...distances)>1e-6?second:null;
+ const [p,q,r]=corners,n=cross(sub(q,p),sub(r,p)),length=Math.hypot(...n);
+ if(!Number.isFinite(length)||length<1e-8)return null;
+ let normal=n.map(x=>x/length),constant=-dot(normal,p);
+ const direction=row.camera?.projection==="perspective"?row.camera.position:info.toward;
+ if(!Array.isArray(direction)||direction.length!==3||!direction.every(Number.isFinite))return null;
+ const facing=dot(normal,direction)+(row.camera.projection==="perspective"?constant:0);
+ if(!Number.isFinite(facing)||Math.abs(facing)<1e-6)return null;
+ if(facing<0){normal=normal.map(x=>-x);constant=-constant;}
+ const plane=[...normal,constant].map(x=>x===0?0:x);
+ return corners.every(p=>Math.abs(alphaPlaneDistance(plane,p))<1e-5)?plane:null;
 }
-// Keep the existing fast paths. Pair only two adjacent, ordinary alpha
-// planes with identical fog and opaque prepass inputs. Color lighting
-// remains scoped to each plane, even when the lighting differs.
-// A third contiguous alpha row remains in the legacy composition.
+function alphaSplitPlane(a,b){
+ const first=cameraFacingAlphaPlane(a),second=cameraFacingAlphaPlane(b);
+ if(!first||!second)return null;
+ const distances=a.alphaPlane.corners.map(p=>alphaPlaneDistance(second,p));
+ return Math.min(...distances)<-1e-6&&Math.max(...distances)>1e-6?second:null;
+}
+// A bounded BSP traversal. The last plane partitions the other fragments
+// into far/near half-spaces. Each recursive branch inherits its clip planes.
+// The camera-facing normals work for both orthographic and perspective rays.
+// Clip polygons on CPU only to omit empty draws; GPU clips original materials.
+function alphaGroupDraws(rows){
+ if(rows.length<3||rows.length>4)return null;
+ const planes=rows.map(cameraFacingAlphaPlane);
+ if(planes.some(p=>!p))return null;
+ let crossing=false;
+ for(let i=0;i<rows.length;i++)for(let j=0;j<i;j++){
+  const a=rows[i].alphaPlane.corners.map(p=>alphaPlaneDistance(planes[j],p));
+  const b=rows[j].alphaPlane.corners.map(p=>alphaPlaneDistance(planes[i],p));
+  if(a.every(x=>Math.abs(x)<1e-6)||b.every(x=>Math.abs(x)<1e-6))return null;
+  if(Math.min(...a)<-1e-6&&Math.max(...a)>1e-6||Math.min(...b)<-1e-6&&Math.max(...b)>1e-6)crossing=true;
+ }
+ if(!crossing)return null;
+ const draws=[];
+ function clip(poly,plane){
+  const out=[];
+  for(let i=0;i<poly.length;i++){
+   const a=poly[i],b=poly[(i+1)%poly.length],da=alphaPlaneDistance(plane,a),db=alphaPlaneDistance(plane,b);
+   if(da>=0)out.push(a);
+   if((da<0)!==(db<0)){const t=da/(da-db);out.push(a.map((x,j)=>x+(b[j]-x)*t));}
+  }
+  return out;
+ }
+ function walk(items,clips){
+  if(!items.length)return;
+  const pivot=items.at(-1),others=items.slice(0,-1),near=planes[pivot.index],far=near.map(x=>-x);
+  const side=plane=>others.map(item=>({...item,poly:clip(item.poly,plane)})).filter(item=>item.poly.length>=3);
+  walk(side(far),[...clips,far]);
+  draws.push({index:pivot.index,clips});
+  walk(side(near),[...clips,near]);
+ }
+ walk(rows.map((row,index)=>({index,poly:row.alphaPlane.corners})),[]);
+ return draws.length<=15?draws:null;
+}
+// Preserve the existing two-plane fast path and its API. Group a complete
+// contiguous run of 3–4 independent alpha passes only with identical fog,
+// camera and opaque occluder inputs. Never take a subset of a larger run.
 function planAlphaPairs(passes,occluders){
  const result=[],pairs=new Map(),depth=new Map(occluders);
  const alpha=row=>!!row&&!row.opaque&&!row.emitter;
+ const compatible=(a,b)=>adjacentDepthPass(a,b)&&JSON.stringify(a.distanceFog??null)===JSON.stringify(b.distanceFog??null);
  for(let i=0;i<passes.length;i++){
-  const a=passes[i],b=passes[i+1],first=a[0],second=b?.[0];
-  const before=passes[i-1]?.at(-1),after=passes[i+2]?.[0];
-  const x=occluders.get(a)||[],y=occluders.get(b)||[];
-  if(a.length===1&&b?.length===1&&safeSoftPass(a)&&safeSoftPass(b)&&!first.pbr&&!second.pbr&&
-    adjacentDepthPass(first,second)&&JSON.stringify(first.distanceFog??null)===JSON.stringify(second.distanceFog??null)&&
-    !(alpha(before)&&adjacentDepthPass(before,first))&&!(alpha(after)&&adjacentDepthPass(second,after))&&
-    x.length===y.length&&x.every((r,j)=>r===y[j])){
-   const plane=alphaSplitPlane(first,second);
-   if(plane){const pass=[first,second];result.push(pass);pairs.set(pass,plane);depth.delete(a);depth.delete(b);if(x.length)depth.set(pass,x);i++;continue;}
+  const a=passes[i],first=a[0],before=passes[i-1]?.at(-1);
+  if(a.length===1&&safeSoftPass(a)&&!first.pbr&&!(alpha(before)&&adjacentDepthPass(before,first))){
+   const run=[a];let j=i+1;
+   while(j<passes.length&&alpha(passes[j][0])&&adjacentDepthPass(run.at(-1).at(-1),passes[j][0]))run.push(passes[j++]);
+   const x=occluders.get(a)||[];
+   if(run.length>=2&&run.length<=4&&run.every((p,k)=>{
+    const y=occluders.get(p)||[];
+    return p.length===1&&safeSoftPass(p)&&!p[0].pbr&&(k===0||compatible(run[k-1][0],p[0]))&&x.length===y.length&&x.every((r,n)=>r===y[n]);
+   })){
+    const rows=run.flat(),draws=rows.length===2?null:alphaGroupDraws(rows);
+    const plan=rows.length===2?alphaSplitPlane(...rows):draws?{draws}:null;
+    if(plan){result.push(rows);pairs.set(rows,plan);for(const p of run)depth.delete(p);if(x.length)depth.set(rows,x);i=j-1;continue;}
+   }
   }
   result.push(a);
  }
@@ -1523,5 +1569,5 @@ function timelineRenderer({host,onChange,onError}){
  function captionBevelReport(id){const n=nodes.get(id);if(!n||n.inactive||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource,outlineIoU:data.outlineIoU,outlineAttempts:data.outlineAttempts?.length||0}))||null;}
  return {draw,clear,settle,hasPending:()=>loading.size>0,captionBevelReport,pickWorldAt};
 }
-const api={volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,alphaSplitPlane,planAlphaPairs,splitDepthMixedPasses,opaqueDepthGroups,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,nativePBRLightKey,orderedDepthRanges,singleDepthBlendPlane,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentPhysicsCache,fragmentPhysicsSample,glyphInkBounds,assignGlyphRegions,glyphRegionIndices,buildGlyphShatter,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,alphaSplitPlane,alphaGroupDraws,planAlphaPairs,splitDepthMixedPasses,opaqueDepthGroups,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,nativePBRLightKey,orderedDepthRanges,singleDepthBlendPlane,hasTransmission,shareableModel,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentPhysicsCache,fragmentPhysicsSample,glyphInkBounds,assignGlyphRegions,glyphRegionIndices,buildGlyphShatter,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);
