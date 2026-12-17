@@ -77,6 +77,28 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                     self.assertEqual(page.evaluate("()=>__worldTest.snapshot().timelineWorldStarts"),[0,9,16,23])
                     page.evaluate("d=>__worldTest.load(d)",grown)
                     self.assertEqual(page.locator('[data-world-action="toggle"][aria-expanded="false"]').count(),3)
+                    # An actual camera feed: W2 text is visible inside a W1 screen.
+                    base=doc["items"][0]
+                    screen_doc=dict(standard,initialProjection="orthographic",items=[
+                        dict(base,id=1,layer=0,worldId=1,kind="screen",text="Screen",name="Screen",props={},screenItem={"cameraId":3,"width":320,"height":180}),
+                        dict(base,id=2,layer=8,worldId=2,text="CAMERA FEED",props={"x":0,"y":0,"fontSize":28}),
+                        dict(base,id=3,layer=7,worldId=2,kind="camera",text="Camera",name="Camera",props={},cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000})])
+                    page.evaluate("d=>__worldTest.load(d)",screen_doc)
+                    canvas=page.locator("canvas[data-screen-id='1']")
+                    self.assertEqual(canvas.count(),1)
+                    self.assertIn("W2 / camera #3",canvas.get_attribute("data-screen-status"))
+                    pixels=canvas.evaluate("c=>{const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;return d.some((v,i)=>i%4!==3&&v>0)}")
+                    self.assertTrue(pixels,"camera-linked text must produce nonblack pixels")
+                    page.evaluate("()=>__worldTest.select(1)")
+                    self.assertEqual(page.locator("#screenCamera").input_value(),"3")
+                    page.evaluate("()=>{const e=document.getElementById('screenCamera');e.value='';e.dispatchEvent(new Event('change'));}")
+                    self.assertIsNone(page.evaluate("()=>__worldTest.snapshot().items.find(c=>c.id===1).screenItem.cameraId"))
+                    self.assertIn("未接続",canvas.get_attribute("data-screen-status"))
+                    page.evaluate("()=>__worldTest.history('undo')")
+                    self.assertEqual(page.evaluate("()=>__worldTest.snapshot().items.find(c=>c.id===1).screenItem.cameraId"),3)
+                    saved=page.evaluate("()=>__worldTest.snapshot()")
+                    page.evaluate("d=>__worldTest.load(d)",saved)
+                    self.assertIn("W2 / camera #3",canvas.get_attribute("data-screen-status"))
                     page.evaluate("d=>__worldTest.load(d)",doc)
                     self.assertEqual(page.locator(".tlworld").count(),1)
                     self.assertEqual(page.evaluate("()=>__worldTest.snapshot().items.map(c=>c.worldId)"),[1,1])
