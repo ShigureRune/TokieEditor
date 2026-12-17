@@ -6,15 +6,16 @@ function line(s){const i=html.indexOf(s);if(i<0)throw Error("source boundary mis
 function block(s){const i=html.indexOf(s);if(i<0)throw Error("source boundary missing: "+s);return html.slice(i,html.indexOf("\n}",i)+2);}
 const declarations=["const defaults=","const effectCopy=","const codePropKeys=","const workspaceLimits=","const advancedNames=","const motionNames=","const motionModes=","const motionFamilies="].map(line).sort((a,b)=>html.indexOf(a)-html.indexOf(b)).join("\n");
 const Camera=require("../engine/tokie-camera.js"),Lights=require("../engine/tokie-lights.js"),Materials=require("../engine/tokie-materials.js");
+const TimelineWorlds=require("../engine/tokie-timeline-worlds.js");
 const Particles=new Function(fs.readFileSync(path.join(__dirname,"../engine/environment-particles.js"),"utf8")+"\nreturn EnvironmentParticles;")();
-const validate=new Function("TokieCamera","TokieCharacters","TokiePortrait","GroupCore","TokieAudio","SubtitleEffects","TokieVisualFilters","TokieLights","TokieMaterials","EnvironmentParticles",
+const validate=new Function("TokieCamera","TokieCharacters","TokiePortrait","GroupCore","TokieAudio","SubtitleEffects","TokieVisualFilters","TokieLights","TokieMaterials","EnvironmentParticles","TokieTimelineWorlds",
  declarations+"\nconst maxTime=14400,nativeSchema='tokie-project/1',motionField={add(){}},Option=function(){};\n"+
  between("const specialAnimationFields=","const motionFamilies=")+
  between("function validateCodeNumber(","function hasCodeTextAnimation(")+
  block("function validateAdvanced(")+"\n"+block("function validateBezier(")+"\n"+
  block("function validateWorkspaceAnimation(")+"\n"+block("function validateWorkspaceEffects(")+"\n"+
  line("function audioItem(")+"\n"+line("function attachedTarget(")+"\n"+
- between("function nativeObject(","function nativeSnapshot(")+"\nreturn nativeValidate;")(Camera,C,P,G,A,E,V,Lights,Materials,Particles);
+ between("function nativeObject(","function nativeSnapshot(")+"\nreturn nativeValidate;")(Camera,C,P,G,A,E,V,Lights,Materials,Particles,TimelineWorlds);
 const id="char-"+"a".repeat(32),profile=C.normalize({id,name:"A",provider:"voicevox",voiceId:"1",pitchPercent:105,outerWidth:3,gradient:true});
 function document(){const voice={id:3,kind:"audio",characterId:id,text:"hello",name:"voice",asset:1,start:1,length:2,offset:0,fadeIn:0,fadeOut:0,layer:1,props:{volume:100},animation:{},effects:{}},subtitle={...voice,id:4,kind:"text",asset:null,layer:2,props:C.subtitle(profile),animation:{},effects:{captionStyle:C.decoration(profile)}},portrait={...voice,id:5,kind:"image",asset:2,start:0,length:5,layer:3,props:{},animation:{},effects:{},portrait:{mode:"atlas",width:40,height:40,expressions:["normal"],expression:0}};
  return {schema:"tokie-project/1",name:"test",width:1920,height:1080,fps:60,layerCount:12,position:0,assets:[{id:1,kind:"audio",name:"a.wav",duration:2,mouthEnvelope:[0,80,80,0]},{id:2,kind:"image",name:"portrait.png",duration:5}],items:[voice,subtitle,portrait]};}
@@ -30,3 +31,7 @@ test("native validator preserves camera and keys in templates",()=>{const doc=do
 test("3D view is validated and restored with native project",()=>{const doc=document();doc.cameraView={enabled:true,yaw:15,pitch:-10,fov:45};assert.deepEqual(validate(doc).cameraView,doc.cameraView);doc.cameraView.fov=180;assert.throws(()=>validate(doc));});
 
 test("camera effects survive native validation and whole template",()=>{const doc=document();doc.cameraEffects=[Camera.effectPreset("shake",0)];assert.deepEqual(validate(doc).cameraEffects,doc.cameraEffects);assert.deepEqual(T.validate(T.manifest("template_test","test",doc,C.encode([profile]),media()),validate,C.decode).state.cameraEffects,doc.cameraEffects);doc.cameraEffects[0].seed=-1;assert.throws(()=>validate(doc));});
+
+test("native world boundaries are validated without changing item placement",()=>{const doc=document(),old=validate(doc);doc.timelineWorldStarts=[0,3];const next=validate(doc);assert.deepEqual(old.timelineWorldStarts,[0]);assert.deepEqual(next.timelineWorldStarts,[0,3]);assert.deepEqual(next.items,old.items);doc.timelineWorldStarts=[0,12];assert.throws(()=>validate(doc));});
+
+test("native project rejects a fifth timeline world",()=>{const doc=document();doc.timelineWorldStarts=[0,3,6,9];assert.deepEqual(validate(doc).timelineWorldStarts,[0,3,6,9]);doc.timelineWorldStarts=[0,2,4,6,8];assert.throws(()=>validate(doc),/最大4/);});

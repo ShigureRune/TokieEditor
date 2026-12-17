@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.65.0 — Camera-controlled bloom / Phase 1–3D4B (development)**
+**v0.65.3 — Expandable timeline world sections (development draft)**
 
 現時点の機能範囲：光源・通常太陽/月、適格なV6/画像/動画/単行2D字幕/PSD/立ち絵・静的不透明GLB・発光粒子のカメラブルーム。GLBは対応GPUで線形RGBA32F、発光露出 `bloomExposure`（100〜1600%、既定100%）と限定的な素材横断Float32合成に対応。旧100%経路・照射は維持。適格な連続素材と前景Minecraft発光ビルボードの混合、同一カメラの通常天体およびCanvasフォールバック光源の個別パス内合成を含む。全シーンHDR・共有Z・HDR動画・native光源共有バッファ・FFmpeg単独は非対象。旧フェーズ記述は経緯として以下に残す。現行の条件・検証状況は [共有描画仕様](docs/shared-rendering.md) と [PR #262](https://github.com/ShigureRune/TokieEditor/pull/262) を参照。
 
@@ -1657,3 +1657,7 @@ Phase 3AはGLB発光専用マスクを線形RGBA32F WebGLターゲット（最�
 ### HDRブルーム Phase 3B
 
 カメラの bloomExposure（100〜1600%、既定100%）を追加。旧プロジェクト/旧キーは100%で補完し従来結果を維持。共通カメラUI/JSON/キー/保存/履歴経路を使用。100%超では均一発光材質（V6・適格な画像/動画/2D字幕/PSD/立ち絵）の線形発光エネルギーをalphaへ乗算しfloat二層ぼかし。GLBの線形RGBA32Fマスクと発光粒子のsRGB→線形変換後のRGBにも閾値前に倍率を適用。光源/太陽/月は既存解析的サンプルのエネルギーへ倍率を適用、最大32サンプルを維持。照射/美観面/乱数/材質の設定は変更しない。強度0・閾値100・非適格素材は従来通り。JSON例: [{"addCameras":[{"start":0,"length":3,"layer":2,"cameraItem":{"bloomStrength":100,"bloomExposure":800}}]}]。粒子元Canvas/非対応GPUのGLBマスクはLDR由来で重なり飽和を復元できない。光源の解析的表示は真のfloatシーン合成ではなく長管等の飽和制限あり。シーン全体のHDR/深度横断/トーンマッピング・HDR動画出力は後工程。Node/JSON/PC固定画素比較（静止画像・発光粒子/非発光紙吹雪）追加。正式CI・実機・ブラウザ内実コンテナ未確認。
+
+
+## v0.65.3 — 次元タイムライン UI Phase 1
+通常プロジェクトの左欄に W1 等の展開ヘッダーを表示。初期はW1のみ、必要に応じて追加し最大4次元（W1〜W4）。5つ目はUI・JSON・保存データ検証で拒否する。＋次元で末尾にレイヤー追加、区切り設定で既存レイヤーを分ける。共通時間軸とグローバルレイヤーIDを維持し、表示番号は次元内で0から。合計512上限は維持。折りたたみはUIのみで描画は変えない。設定は保存・履歴対応、展開状態はセッションのみ。JSON例: `[{"setTimelineWorlds":{"starts":[0,4],"layerCount":12}}]`（単独）。次元ごとの実描画・光源／カメラの隔離、独立レイヤー追加、ポータル移動は次段階。古いアプリは追加メタデータを認識しない可能性あり。実ブラウザ・CI検証は未確認。
