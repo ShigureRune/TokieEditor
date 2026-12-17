@@ -216,3 +216,16 @@ test("screen culling skips only opted-in separated axis-aligned planes",()=>{
  const nested=rect(0,0,320,180),nr=W.screenRasterPlan(320,180,nested);
  assert.equal(W.screenRasterCrop(nr,nested,croppedViewport,4096,16777216,true).outside,true);
 });
+
+test("screen warp is monotonic, bounded and increases source density",()=>{
+ for(const strength of [-80,-35,0,35,80]){
+  assert.equal(W.screenWarpU(0,strength),0);assert.equal(W.screenWarpU(1,strength),1);
+  let prev=0;
+  for(let i=1;i<=100;i++){const u=i/100,v=W.screenWarpU(u,strength);assert.ok(v>prev&&v<=1);assert.ok(Math.abs(v-prev)<=.0180000001);prev=v;}
+ }
+ assert.equal(W.screenWarpU(.25,0),.25);
+ assert.ok(W.screenWarpU(.25,80)<.25);assert.ok(W.screenWarpU(.25,-80)>.25);
+ for(const invalid of [null,"10",81,-81,.5,NaN])assert.throws(()=>W.screenWarpStrength(invalid));
+ const rect=[{x:0,y:0,w:1},{x:320,y:0,w:1},{x:320,y:180,w:1},{x:0,y:180,w:1}];
+ assert.deepEqual(W.screenRasterPlan(320,180,rect,1,4096,16777216,1.8),{width:576,height:324,requiredWidth:576,requiredHeight:324,limited:false});
+});

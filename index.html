@@ -1056,26 +1056,27 @@ const worldPositionGrid=transformGrid.querySelector(".ipAxisGroup .ipGrid"),worl
 const worldField=document.createElement("label");worldField.className="ipField";worldField.id="ipWorldRow";
 worldField.append("W（次元）");const worldSelect=document.createElement("select");worldSelect.id="ipWorld";worldSelect.title="所属次元を変更し、タイムラインも移動する（補間なし）";worldField.append(worldSelect);worldPositionGrid.append(worldField);
 const screenItemGroup=document.createElement("details");screenItemGroup.className="ipGroup";screenItemGroup.open=true;screenItemGroup.hidden=true;
-screenItemGroup.innerHTML='<summary>スクリーン設定（試験版）</summary><div class="ipGrid"><label class="ipField ipWide">リンクするカメラ<select id="screenCamera"></select></label><label class="ipField">幅 (px)<input id="screenWidth" type="number" min="1" max="16384"></label><label class="ipField">高さ (px)<input id="screenHeight" type="number" min="1" max="16384"></label><p id="screenStatus" class="ipHint ipWide">別次元のカメラを指定してください。</p></div>';
+screenItemGroup.innerHTML='<summary>スクリーン設定（試験版）</summary><div class="ipGrid"><label class="ipField ipWide">リンクするカメラ<select id="screenCamera"></select></label><label class="ipField">幅 (px)<input id="screenWidth" type="number" min="1" max="16384"></label><label class="ipField">高さ (px)<input id="screenHeight" type="number" min="1" max="16384"></label><label class="ipField ipWide">横歪曲（-80〜80 / 0=なし）<input id="screenWarpX" type="number" min="-80" max="80" step="1" value="0"></label><p id="screenStatus" class="ipHint ipWide">別次元のカメラを指定してください。</p></div>';
 transformGroup.after(screenItemGroup);
 function screenSettings(c){
  const v=c.screenItem??{cameraId:null,width:1920,height:1080};
- nativeObject(v,["cameraId","width","height"],"screenItem");
+ nativeObject(v,["cameraId","width","height","warpX"],"screenItem");
  if(v.cameraId!==null&&(!Number.isSafeInteger(v.cameraId)||v.cameraId<1))throw Error("スクリーンのカメラIDが不正です。");
  for(const k of ["width","height"])if(!Number.isInteger(v[k])||v[k]<1||v[k]>16384)throw Error("スクリーンのサイズは1〜16384pxです。");
- return {cameraId:v.cameraId,width:v.width,height:v.height};
+ const warpX=TokieTimelineWorlds.screenWarpStrength(Object.hasOwn(v,"warpX")?v.warpX:0);
+ return {cameraId:v.cameraId,width:v.width,height:v.height,...(warpX?{warpX}:{})};
 }
 function refreshScreenItem(c,hide){
  screenItemGroup.hidden=hide||c?.kind!=="screen";if(screenItemGroup.hidden)return;
  const v=screenSettings(c),select=by("screenCamera"),candidates=clips.filter(x=>x.kind==="camera"&&itemWorldId(x)!==itemWorldId(c));
  select.replaceChildren(new Option("未接続",""),...candidates.map(x=>new Option("W"+itemWorldId(x)+" / "+(x.name||x.text)+" #"+x.id,String(x.id))));
  if(v.cameraId!==null&&!candidates.some(x=>x.id===v.cameraId))select.append(new Option("無効・未接続 #"+v.cameraId,String(v.cameraId)));
- select.value=v.cameraId===null?"":String(v.cameraId);by("screenWidth").value=v.width;by("screenHeight").value=v.height;
+ select.value=v.cameraId===null?"":String(v.cameraId);by("screenWidth").value=v.width;by("screenHeight").value=v.height;by("screenWarpX").value=v.warpX??0;
  by("screenStatus").textContent="別次元のテキスト・通常画像・ミュート動画・スクリーンを描画。循環参照は黒画面。PC・ブラウザ内固定描画は平面・無音構成のみ試験対応（動画はW2〜W4・8件まで）。立体メッシュ・光源・音声・ポータルは後工程。";
 }
-for(const k of ["screenCamera","screenWidth","screenHeight"])by(k).addEventListener("change",()=>{
+for(const k of ["screenCamera","screenWidth","screenHeight","screenWarpX"])by(k).addEventListener("change",()=>{
  const c=find();if(c?.kind!=="screen"||layerClipLocked(c)||groupSelection.size!==1)return;
- try{const v=screenSettings({screenItem:{cameraId:by("screenCamera").value?Number(by("screenCamera").value):null,width:Number(by("screenWidth").value),height:Number(by("screenHeight").value)}});
+ try{const v=screenSettings({screenItem:{cameraId:by("screenCamera").value?Number(by("screenCamera").value):null,width:Number(by("screenWidth").value),height:Number(by("screenHeight").value),warpX:Number(by("screenWarpX").value)}});
  const before=beginNormalHistory();stopClock();c.screenItem=v;finishNormalHistory(before,"スクリーン設定");refreshInspector(c);show();}catch(e){note(e.message);refreshScreenItem(c,false);}
 });
 const screenAdd=document.createElement("button");screenAdd.type="button";screenAdd.id="tlScreen";screenAdd.className="tlIcon";screenAdd.title="スクリーンアイテムを追加";screenAdd.setAttribute("aria-label",screenAdd.title);screenAdd.textContent="▣";by("tlCompression").after(screenAdd);
@@ -3285,7 +3286,7 @@ function screenRootRig(c){
 // Same surface/camera mapping as the existing fixed Canvas compositor.
 // Homogeneous coordinates avoid dividing by a corner on the near plane.
 function screenRasterFor(c,target,row){
- const {width,height}=screenSettings(c),sx=target.w/projectWidth,sy=target.h/projectHeight;
+ const {width,height,warpX=0}=screenSettings(c),sx=target.w/projectWidth,sy=target.h/projectHeight;
  const rig=row.camera?.rig,pose=row.camera?.pose??{x:row.x,y:row.y,z:0,rx:0,ry:0,rz:row.rotation,scale:row.scale/100};
  const plane={...pose,width,height,ax:.5,ay:.5},near=rig?.near??1,far=rig?.far??10000;
  if(rig){
@@ -3298,7 +3299,7 @@ function screenRasterFor(c,target,row){
   const p=TokieLightRender.surfacePoint(plane,u,v),q=rig?TokieCamera.itemViewPoint(p,rig):p,d=perspective?q.distance:1;
   return {x:(projectWidth/2*d+q.x*focal)*sx,y:(projectHeight/2*d+q.y*focal)*sy,w:d};
  });
- const raster=TokieTimelineWorlds.screenRasterPlan(projectWidth,projectHeight,points,perspective?near:1);
+ const raster=TokieTimelineWorlds.screenRasterPlan(projectWidth,projectHeight,points,perspective?near:1,4096,16777216,1+Math.abs(warpX)/100);
  const safe=!rig||[[0,0],[1,0],[1,1],[0,1]].every(([u,v])=>{const q=TokieCamera.itemViewPoint(TokieLightRender.surfacePoint(plane,u,v),rig);return q.distance>=near&&q.distance<=far;});
  if(!safe||target.legacyPreview&&!rig&&(cameraView.enabled||workspace3D(c)))return raster;
  const viewport=target.crop?{x:target.crop.x,y:target.crop.y,w:target.crop.width,h:target.crop.height}:{x:0,y:0,w:target.w,h:target.h};
@@ -3307,7 +3308,10 @@ function screenRasterFor(c,target,row){
  const allowCull=!c.material&&!Object.keys(c.workspaceEffects||{}).length&&
   !(rig?.motionShutter>0||rig?.dofBlur>0||rig?.bloomStrength>0)&&
   (!target.legacyPreview||!rig&&!objectLightTargets.has(c.id));
- return TokieTimelineWorlds.screenRasterCrop(raster,points,viewport,4096,16777216,allowCull);
+ const visible=TokieTimelineWorlds.screenRasterCrop(raster,points,viewport,4096,16777216,allowCull);
+ // Warped UVs need source pixels outside a linear crop; keep full buffers
+ // until inverse-UV cropping is implemented. Whole-plane culling is safe.
+ return warpX&&!visible.outside?raster:visible;
 }
 // Flat PSD and portrait surfaces reuse the existing compositors. The screen
 // frame owns these temporary canvases; no editor DOM or cross-frame cache.
@@ -3394,13 +3398,15 @@ function renderScreenFeed(c,frame,ancestry=[],target=frame,placement=screenPlana
  if(plan.reason)return blank(plan.reason);
  const raster=plannedRaster??screenRasterFor(c,target,placement),pixels=raster.width*raster.height;
  if(raster.outside)return {...blank("W"+plan.world+" / camera #"+plan.camera.id+" / 画面外"),outside:true};
- const key=plan.key+"@"+raster.width+"x"+raster.height+":"+raster.requiredWidth+"x"+raster.requiredHeight+":"+JSON.stringify(raster.crop??null);
+ const key=plan.key+"@"+raster.width+"x"+raster.height+":"+raster.requiredWidth+"x"+raster.requiredHeight+":"+JSON.stringify(raster.crop??null)+":warp:"+(v.warpX??0);
  const limit=raster.limited?"解像度上限 #"+c.id+" ("+raster.requiredWidth+"×"+raster.requiredHeight+" → "+raster.width+"×"+raster.height+")":null;
  if(limit)frame.errors.add(limit);
  if(frame.cache.has(key))return frame.cache.get(key);
- if(frame.remaining<=0||pixels>frame.remainingPixels){frame.errors.add("スクリーン描画予算上限");return blank("スクリーン描画予算上限");}
- frame.remaining--;frame.remainingPixels-=pixels;
- const canvas=document.createElement("canvas");canvas.width=raster.width;canvas.height=raster.height;
+ const cost=v.warpX?2:1;
+ if(frame.remaining<cost||pixels*cost>frame.remainingPixels){frame.errors.add("スクリーン描画予算上限");return blank("スクリーン描画予算上限");}
+ frame.remaining-=cost;frame.remainingPixels-=pixels*cost;
+ let canvas=document.createElement("canvas");canvas.width=raster.width;canvas.height=raster.height;
+ if(v.warpX)frame.solidCopies.push(canvas);
  const ctx=canvas.getContext("2d");if(!ctx){frame.errors.add("Canvas未対応");return blank("Canvas未対応");}
  const {camera,world,path,items}=plan,rows=[],skipped=new Set(limit?[limit]:[]),rig=rawCameraRenderSettings(camera);
  for(const x of items){
@@ -3421,6 +3427,13 @@ function renderScreenFeed(c,frame,ancestry=[],target=frame,placement=screenPlana
   rows.push(row);
  }
  TokieMobileExport.paintScreenRows(ctx,projectWidth,projectHeight,rows,raster.crop);
+ if(v.warpX){
+  const warped=document.createElement("canvas");warped.width=raster.width;warped.height=raster.height;
+  frame.solidCopies.push(warped);
+  const out=warped.getContext("2d");if(!out)throw Error("スクリーン歪曲Canvas未対応");
+  TokieMobileExport.paintScreenWarp(out,canvas,v.warpX,TokieTimelineWorlds.screenWarpU);
+  canvas.width=canvas.height=1;canvas=warped;
+ }
  const result={canvas,crop:raster.crop??null,status:"W"+world+" / camera #"+camera.id+(skipped.size?" / 未対応: "+[...skipped].join(", "):"")};
  frame.cache.set(key,result);return result;
 }
@@ -3440,7 +3453,8 @@ function prepareDirectScreen(c,frame,placement){
  if(placement.opacity!==100||placement.scale<=0||!TokieMobileExport.directAffineRow(placement)||
     c.material||c.groupPath?.length||c.worldMoves?.length||Object.keys(c.workspaceEffects||{}).length||
     frame.legacyPreview&&!placement.camera&&(cameraView.enabled||workspace3D(c)))return null;
- const v=screenSettings(c),plan=TokieTimelineWorlds.screenFeed(frame.index,c,v.cameraId);
+ const v=screenSettings(c);if(v.warpX)return null;
+ const plan=TokieTimelineWorlds.screenFeed(frame.index,c,v.cameraId);
  if(plan.reason)return null;
  const {camera,world,items}=plan,rig=rawCameraRenderSettings(camera);
  if(rig.projection!=="orthographic"||camera.lookAt)return null;
@@ -3475,7 +3489,7 @@ function paintScreenFeed(canvas,c,frame){
   TokieMobileExport.paintDirectFeed(canvas.getContext("2d"),projectWidth,projectHeight,direct.rows,raster.crop);
   result={canvas,crop:raster.crop??null,status:direct.status};
  }else result=renderScreenFeed(c,frame,[],frame,placement,raster);
- canvas.dataset.screenMode=useDirect?"direct-planar":"buffer";
+ canvas.dataset.screenMode=useDirect?"direct-planar":screenSettings(c).warpX?"buffer-warp":"buffer";
  if(canvas.width!==result.canvas.width||canvas.height!==result.canvas.height){canvas.width=result.canvas.width;canvas.height=result.canvas.height;}
  const ctx=canvas.getContext("2d");if(!ctx)throw Error("Canvas未対応");
  if(!useDirect){ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(result.canvas,0,0,canvas.width,canvas.height);}
@@ -4726,7 +4740,7 @@ function planCodeEdits(source){
     const name=item.name===undefined?"スクリーン":nativeString(item.name,200,"name");
     const p=item.props===undefined?{}:item.props;validateCodeProps(p,"props");
     for(const k of ["fadeIn","fadeOut"])if(item[k]!==undefined)validateCodeNumber(item[k],k,0,length);
-    if(item.screenItem!==undefined)nativeObject(item.screenItem,["cameraId","width","height"],"addScreens.screenItem");
+    if(item.screenItem!==undefined)nativeObject(item.screenItem,["cameraId","width","height","warpX"],"addScreens.screenItem");
     const screenItem=screenSettings({screenItem:{cameraId:null,width:projectWidth,height:projectHeight,...item.screenItem}});
     const next={kind:"screen",screenItem,props:{...defaults("screen"),...p},text:name,start,length,layer:item.layer,fadeIn:item.fadeIn||0,fadeOut:item.fadeOut||0};
     additions.push(next);screenLinks.add(next);maxLayer=Math.max(maxLayer,item.layer);touched++;
@@ -4927,7 +4941,7 @@ function planCodeEdits(source){
     if(set.light!==undefined){if(c.kind!=="light"||ymDocument||presetEdit)throw Error("light は独自プロジェクトの光源専用です。");nativeObject(set.light,["props","keys"],"set.light");if(set.light.props!==undefined){if(!set.light.props||typeof set.light.props!=="object"||Array.isArray(set.light.props))throw Error("set.light.props はオブジェクトです。");for(const k of Object.keys(set.light.props))if(next.workspaceAnimation?.["light."+k])throw Error("アニメーション中の光源設定です: "+k);}next.light=TokieLights.create(next.light.lightType,{...next.light.props,...set.light.props},set.light.keys===undefined?next.light.keys||[]:set.light.keys);}
     if(set.screenItem!==undefined){
      if(c.kind!=="screen"||!standardWorldLayout()||ymDocument||presetEdit)throw Error("screenItem は4次元のスクリーン専用です。");
-     nativeObject(set.screenItem,["cameraId","width","height"],"set.screenItem");
+     nativeObject(set.screenItem,["cameraId","width","height","warpX"],"set.screenItem");
      next.screenItem=screenSettings({screenItem:{...next.screenItem,...set.screenItem}});
      if(Object.hasOwn(set.screenItem,"cameraId"))screenLinks.add(next);
     }

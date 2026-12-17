@@ -69,8 +69,18 @@ function screenFeed(index,screen,cameraId,ancestry=[]){
  if(path.length>=MAX_WORLDS)return {reason:"参照深度上限"};
  return {camera,world,path:[...path,world],key:[...path,world,cameraId].join(":"),items:index.active.get(world)};
 }
-function screenRasterPlan(projectWidth,projectHeight,corners,minDepth=1,maxEdge=4096,maxPixels=16777216){
- if(![projectWidth,projectHeight,minDepth,maxEdge,maxPixels].every(Number.isFinite)||projectWidth<=0||projectHeight<=0||minDepth<=0||
+// Monotonic UV distortion, fixed endpoints and minimum derivative 0.2.
+function screenWarpStrength(value=0){
+ if(!Number.isInteger(value)||value< -80||value>80)throw Error("スクリーン横歪曲は-80〜80の整数です。");
+ return value;
+}
+function screenWarpU(u,strength=0){
+ const s=screenWarpStrength(strength)/100;
+ if(!Number.isFinite(u)||u<0||u>1)throw Error("スクリーンUVが不正です。");
+ return u===0||u===1?u:u-s*Math.sin(2*Math.PI*u)/(2*Math.PI);
+}
+function screenRasterPlan(projectWidth,projectHeight,corners,minDepth=1,maxEdge=4096,maxPixels=16777216,density=1){
+ if(![projectWidth,projectHeight,minDepth,maxEdge,maxPixels,density].every(Number.isFinite)||density<1||density>1.8||projectWidth<=0||projectHeight<=0||minDepth<=0||
     !Number.isSafeInteger(maxEdge)||!Number.isSafeInteger(maxPixels)||maxEdge<1||maxPixels<1||
     !Array.isArray(corners)||corners.length!==4||corners.some(p=>!p||![p.x,p.y,p.w].every(Number.isFinite)))throw Error("スクリーン解像度計算の入力が不正です。");
  // Corners are homogeneous OUTPUT pixel coordinates, ordered TL,TR,BR,BL.
@@ -80,7 +90,7 @@ function screenRasterPlan(projectWidth,projectHeight,corners,minDepth=1,maxEdge=
  const depth=Math.max(minDepth,Math.min(...corners.map(p=>p.w))),[a,b,c,d]=corners;
  const edge=(p,q)=>Math.hypot(q.x*p.w-p.x*q.w,q.y*p.w-p.y*q.w)/(depth*depth);
  const du=Math.max(edge(a,b),edge(d,c)),dv=Math.max(edge(a,d),edge(b,c));
- const scale=Math.max(du/projectWidth,dv/projectHeight);
+ const scale=Math.max(du/projectWidth,dv/projectHeight)*density;
  const requiredWidth=Math.max(1,Math.ceil(projectWidth*scale-1e-8)),requiredHeight=Math.max(1,Math.ceil(projectHeight*scale-1e-8));
  if(!Number.isSafeInteger(requiredWidth)||!Number.isSafeInteger(requiredHeight))throw Error("スクリーンの必要解像度が計算上限を超えました。");
  const edgeLimit=Math.min(maxEdge,maxPixels);
@@ -218,6 +228,6 @@ function closestLayer(rows,origin,delta){
  const target=start.center+delta;
  return rows.reduce((best,r)=>Math.abs(r.center-target)<Math.abs(best.center-target)?r:best,start).layer;
 }
-return Object.freeze({MAX_WORLDS,defaultLayout,insertTracks,reserveTracks,normalize,sections,sectionFor,itemWorldId,validateItemWorld,layerAt,frameIndex,screenFeed,screenRasterPlan,screenRasterCrop,segments,validateMoves,validateProjectMoves,planWorldAssignment,planMove,append,command,portalGlow,portalParticle,portalColor,portalLightSpan,paintPortalLights,closestLayer});
+return Object.freeze({MAX_WORLDS,defaultLayout,insertTracks,reserveTracks,normalize,sections,sectionFor,itemWorldId,validateItemWorld,layerAt,frameIndex,screenFeed,screenWarpStrength,screenWarpU,screenRasterPlan,screenRasterCrop,segments,validateMoves,validateProjectMoves,planWorldAssignment,planMove,append,command,portalGlow,portalParticle,portalColor,portalLightSpan,paintPortalLights,closestLayer});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieTimelineWorlds;

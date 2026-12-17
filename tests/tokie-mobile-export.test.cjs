@@ -295,3 +295,15 @@ test("direct screen paints into the final canvas without allocating a feed textu
  assert.ok(events.slice(count).some(a=>a[0]==="translate"&&a[1]===-160&&a[2]===-90));
  assert.ok(events.slice(count).some(a=>a[0]==="scale"&&a[1]===2&&a[2]===2));
 });
+
+test("screen warp tiles the destination exactly and rejects aliased buffers",()=>{
+ const W=require("../engine/tokie-timeline-worlds.js");
+ for(const width of [1,7,320,4096])for(const strength of [-80,0,80]){
+  const source={width,height:180},calls=[],ctx={canvas:{width,height:180},save(){},restore(){},setTransform(){},clearRect(){},drawImage(...args){calls.push(args);}};
+  m.paintScreenWarp(ctx,source,strength,W.screenWarpU);
+  let x=0;
+  for(const [s,sx,sy,sw,sh,dx,dy,dw,dh] of calls){assert.equal(s,source);assert.equal(dx,x);assert.ok(sw>0&&dw>0&&sx>=0&&sx+sw<=width);assert.deepEqual([sy,sh,dy,dh],[0,180,0,180]);x+=dw;}
+  assert.equal(x,width);assert.ok(calls.length<=256);
+  assert.throws(()=>m.paintScreenWarp(ctx,ctx.canvas,strength,W.screenWarpU));
+ }
+});

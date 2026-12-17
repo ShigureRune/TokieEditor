@@ -688,6 +688,22 @@ function paintDirectFeedContent(ctx,w,h,rows){
   }
  }finally{ctx.restore();}
 }
+// Remap vertical strips in screen-local UV space. Shared by preview and
+// fixed export; integer destination edges tile the full plane without gaps.
+function paintScreenWarp(ctx,source,strength,mapU){
+ const w=source.width,h=source.height;
+ if(source===ctx.canvas||!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||ctx.canvas.width!==w||ctx.canvas.height!==h)throw Error("スクリーン歪曲の描画面が不正です。");
+ const steps=Math.min(w,256);
+ ctx.save();try{
+  ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,w,h);ctx.globalAlpha=1;ctx.globalCompositeOperation="source-over";
+  let a=0,x=0;
+  for(let i=1;i<=steps;i++){
+   const b=Math.round(i*w/steps),next=i===steps?w:Math.round(mapU(b/w,strength)*w);
+   if(next>x)ctx.drawImage(source,a,0,b-a,h,x,0,next-x,h);
+   a=b;x=next;
+  }
+ }finally{ctx.restore();}
+}
 function paintDirectFeed(ctx,w,h,rows,crop=null){
  ctx.save();try{
   ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
@@ -782,6 +798,6 @@ function sync(entries,at,levels,onError){
   if(!e.playing){e.playing=true;try{e.pending=Promise.resolve(e.el.play()).catch(error=>onError(Error("素材再生失敗: "+(error.message||error))));}catch(error){onError(error);}}
  }
 }
-return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,paintScreenRows,directAffineRow,directFeedEligible,paintDirectFeed,alphaBounds,bloomBlur,accumulateBloomSources,bloomEmissionPixels,analyticBloomPixels,paintAnalyticBloom,uniformBloomSources,paintSharedUniformBloom,particleSharedScope,sharedParticleGroups,paintSharedParticleGroups,glbBloomPixels,paintParticleBloom,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
+return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,paintScreenRows,directAffineRow,directFeedEligible,paintScreenWarp,paintDirectFeed,alphaBounds,bloomBlur,accumulateBloomSources,bloomEmissionPixels,analyticBloomPixels,paintAnalyticBloom,uniformBloomSources,paintSharedUniformBloom,particleSharedScope,sharedParticleGroups,paintSharedParticleGroups,glbBloomPixels,paintParticleBloom,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMobileExport;
