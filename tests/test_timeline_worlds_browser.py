@@ -29,7 +29,7 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                 html=path.read_text(encoding="utf-8")
                 marker="setupOfflineFrames();\nsetupPerformance();"
                 assert html.count(marker)==1
-                bridge="globalThis.__worldTest={load:d=>nativeInstall(nativeValidate(d)),apply:s=>applyCodeText(s,false),snapshot:()=>nativeSnapshot(),query:()=>clips.map(tokieQueryItem),nav:()=>({layer,position,selected}),validate:d=>nativeValidate(d),history:d=>applyCodeHistory(d)};\n"
+                bridge="globalThis.__worldTest={load:d=>nativeInstall(nativeValidate(d)),apply:s=>applyCodeText(s,false),snapshot:()=>nativeSnapshot(),query:()=>clips.map(tokieQueryItem),nav:()=>({layer,position,selected}),validate:d=>nativeValidate(d),history:d=>applyCodeHistory(d),portalPixels:()=>{refreshWorldPortalProjection();const c=document.getElementById('worldPortalCanvas'),g=c.getContext('webgl');if(c.hidden||!g)return null;const bytes=new Uint8Array(c.width*c.height*4);g.readPixels(0,0,c.width,c.height,g.RGBA,g.UNSIGNED_BYTE,bytes);let red=0,blue=0,hash=0;for(let i=0;i<bytes.length;i+=4){if(bytes[i+3]){if(bytes[i]>bytes[i+2])red++;if(bytes[i+2]>bytes[i])blue++;hash=(Math.imul(hash,31)+i+bytes[i+3])>>>0;}}return {red,blue,hash,error:g.getError()};}};\n"
                 route.fulfill(content_type="text/html; charset=utf-8",body=html.replace(marker,bridge+marker))
             else:route.fulfill(path=str(path))
         doc={"schema":"tokie-project/1","name":"World test","width":320,"height":180,"fps":30,"layerCount":12,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"W1","name":"W1","asset":None,"start":0,"length":2,"offset":0,"fadeIn":0,"fadeOut":0,"layer":1,"props":{"x":-60},"animation":{},"effects":{}},{"id":2,"kind":"text","text":"W2","name":"W2","asset":None,"start":0,"length":2,"offset":0,"fadeIn":0,"fadeOut":0,"layer":6,"props":{"x":60},"animation":{},"effects":{}}]}
@@ -97,26 +97,20 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                     portal=page.locator('.tlclip[data-id="1"] .portalOut')
                     entry=page.locator('.tlclip[data-id="1"] .portalIn')
                     nav=page.evaluate("()=>__worldTest.nav()")
-                    # The portal is a solid half-cylinder with a separately projected curved wall.
-                    # A split navigates to the destination; reveal the source before checking its culled SVG.
+                    # Real WebGL pixels, not an SVG or extrusion. Reveal the source before reading.
                     portal.scroll_into_view_if_needed()
-                    page.evaluate("()=>{const s=document.getElementById('tlScroll');s.scrollLeft=0;}")
-                    face=portal.locator(".worldPortalFace")
-                    page.wait_for_function("()=>{const f=document.querySelector('.portalOut .worldPortalFace');return f?.getAttribute('d')?.length>100&&getComputedStyle(f).visibility==='visible';}")
-                    before_path=face.get_attribute("d")
-                    wall=portal.locator(".worldPortalSide")
-                    before_wall=wall.get_attribute("d")
-                    self.assertTrue(before_wall and len(before_wall)>100)
-                    self.assertNotEqual(before_path,before_wall)
-                    self.assertEqual(portal.locator(".worldPortalFacet").count(),24)
+                    page.evaluate("()=>{document.getElementById('tlScroll').scrollLeft=0;}")
+                    page.wait_for_function("()=>{const p=__worldTest.portalPixels();return p&&p.red>0&&p.error===0;}")
+                    first=page.evaluate("()=>__worldTest.portalPixels()")
+                    self.assertEqual(page.locator(".worldPortal svg").count(),0)
+                    self.assertEqual(page.locator("#worldPortalCanvas").count(),1)
                     self.assertEqual(portal.evaluate("e=>getComputedStyle(e).backgroundColor"),"rgba(0, 0, 0, 0)")
-                    # Colors are direction-specific, including the matching glow and particles.
-                    for button,colors in ((entry,("rgb(94, 220, 255)","rgb(184, 241, 255)","rgb(59, 184, 255)","rgb(224, 250, 255)")),(portal,("rgb(255, 106, 142)","rgb(255, 179, 196)","rgb(255, 79, 122)","rgb(255, 224, 232)"))):
-                        self.assertEqual(tuple(button.evaluate("e=>{const face=getComputedStyle(e.querySelector('.worldPortalFace'));return [face.fill,face.stroke,getComputedStyle(e.querySelector('.worldPortalGlow')).stroke,getComputedStyle(e.querySelector('.worldPortalParticles')).fill];}")),colors)
+                    self.assertEqual(portal.locator(".worldPortalLabel").evaluate("e=>getComputedStyle(e).color"),"rgb(255, 228, 235)")
+                    self.assertEqual(entry.locator(".worldPortalLabel").evaluate("e=>getComputedStyle(e).color"),"rgb(214, 247, 255)")
                     page.evaluate("()=>{document.getElementById('tlScroll').scrollLeft=24;}")
-                    page.evaluate("()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))")
-                    self.assertEqual(face.get_attribute("d"),before_path)
-                    self.assertEqual(wall.get_attribute("d"),before_wall)
+                    page.wait_for_function("old=>{const p=__worldTest.portalPixels();return p&&p.red>0&&p.hash!==old&&p.error===0;}",arg=first["hash"])
+                    entry.scroll_into_view_if_needed()
+                    page.wait_for_function("()=>{const p=__worldTest.portalPixels();return p&&p.blue>0&&p.error===0;}")
                     self.assertEqual(page.evaluate("()=>__worldTest.snapshot()"),split)
                     page.evaluate("()=>{document.getElementById('tlScroll').scrollLeft=0;}")
                     if mobile:entry.tap()
