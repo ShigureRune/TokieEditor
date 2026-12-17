@@ -608,6 +608,11 @@ function paintSolidEffects(target,source,w,h,post){
 }
 let solidMask;
 let projectedPlane;
+// In Y-down camera projection, the outward-facing globe triangles
+// have positive signed area. Reject back faces and degenerate poles.
+function screenFrontFacing(a,b,c){
+ return (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)>1e-9;
+}
 function paintCameraRow(ctx,w,h,row,crop=null){
  const {rig,pose,viewPoint,surfacePoint}=row.camera,center=viewPoint(pose,rig);
  // Match the preview's center visibility rule, then clip partial polygons.
@@ -630,7 +635,7 @@ function paintCameraRow(ctx,w,h,row,crop=null){
  const grid=Array.from({length:steps+1},(_,y)=>Array.from({length:columns+1},(_,x)=>point(x/columns,y/steps)));
  function drawTriangle(a,b,c){
   const A=project(a),B=project(b),C=project(c),M=triangleTransform(a,b,c,A,B,C);
-  if(!M||![A.x,A.y,B.x,B.y,C.x,C.y].every(Number.isFinite))return;
+  if(!M||![A.x,A.y,B.x,B.y,C.x,C.y].every(Number.isFinite)||row.curve?.mode==="globe"&&!screenFrontFacing(A,B,C))return;
   layer.save();try{layer.beginPath();layer.moveTo(A.x,A.y);layer.lineTo(B.x,B.y);layer.lineTo(C.x,C.y);layer.closePath();layer.clip();layer.transform(...M);layer.drawImage(tex.source,0,0,tex.sw,tex.sh);}finally{layer.restore();}
  }
  function drawPoly(poly){
@@ -640,7 +645,7 @@ function paintCameraRow(ctx,w,h,row,crop=null){
  const polygons=[];
  for(let y=0;y<steps;y++)for(let x=0;x<columns;x++){
   const a=grid[y][x],b=grid[y][x+1],c=grid[y+1][x+1],d=grid[y+1][x],poly=[a,b,c,d];
-  if(row.curve?.mode==="sphere")polygons.push([a,b,c],[a,c,d]);else if(row.curve)polygons.push(poly);else drawPoly(poly);
+  if(row.curve?.mode==="sphere"||row.curve?.mode==="globe")polygons.push([a,b,c],[a,c,d]);else if(row.curve)polygons.push(poly);else drawPoly(poly);
  }
  // Curved strips may overlap at oblique angles. Painter order is an
  // approximation; do not advertise a shared per-pixel scene depth buffer.
@@ -831,6 +836,6 @@ function sync(entries,at,levels,onError){
   if(!e.playing){e.playing=true;try{e.pending=Promise.resolve(e.el.play()).catch(error=>onError(Error("素材再生失敗: "+(error.message||error))));}catch(error){onError(error);}}
  }
 }
-return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,paintScreenRows,paintCurvedScreen,directAffineRow,directFeedEligible,paintScreenWarp,maskScreenEllipse,paintDirectFeed,alphaBounds,bloomBlur,accumulateBloomSources,bloomEmissionPixels,analyticBloomPixels,paintAnalyticBloom,uniformBloomSources,paintSharedUniformBloom,particleSharedScope,sharedParticleGroups,paintSharedParticleGroups,glbBloomPixels,paintParticleBloom,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
+return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,paintScreenRows,paintCurvedScreen,screenFrontFacing,directAffineRow,directFeedEligible,paintScreenWarp,maskScreenEllipse,paintDirectFeed,alphaBounds,bloomBlur,accumulateBloomSources,bloomEmissionPixels,analyticBloomPixels,paintAnalyticBloom,uniformBloomSources,paintSharedUniformBloom,particleSharedScope,sharedParticleGroups,paintSharedParticleGroups,glbBloomPixels,paintParticleBloom,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMobileExport;

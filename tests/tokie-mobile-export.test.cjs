@@ -331,3 +331,14 @@ test("screen ellipse mask uses alpha intersection without allocating a surface",
  m.maskScreenEllipse(ctx);
  assert.deepEqual(calls,["save",[1,0,0,1,0,0],"begin",[160,90,160,90,0,0,Math.PI*2],["destination-in",1],"restore"]);
 });
+
+test("globe front face winding rejects rear faces and degenerate triangles",()=>{
+ const a={x:0,y:0},b={x:1,y:0},c={x:0,y:1};
+ assert.equal(m.screenFrontFacing(a,b,c),true);
+ assert.equal(m.screenFrontFacing(a,c,b),false);
+ assert.equal(m.screenFrontFacing(a,a,b),false);
+ const W=require("../engine/tokie-timeline-worlds.js"),p={x:0,y:0,z:0,rx:0,ry:0,rz:0,scale:1,width:200,height:200};
+ const front=[W.screenGlobePoint(p,.5,.5),W.screenGlobePoint(p,.53,.5),W.screenGlobePoint(p,.5,.53)];
+ const back=[W.screenGlobePoint(p,0,.5),W.screenGlobePoint(p,.03,.5),W.screenGlobePoint(p,0,.53)];
+ assert.equal(m.screenFrontFacing(...front),true);assert.equal(m.screenFrontFacing(...back),false);
+});

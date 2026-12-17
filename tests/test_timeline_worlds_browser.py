@@ -258,6 +258,31 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                     self.assertEqual(canvas.get_attribute("data-screen-mode"),"buffer-sphere")
                     self.assertEqual(page.evaluate("()=>__worldTest.fixedScreen(true,.5)")["hash"],sphere_pixels["hash"])
                     page.evaluate("d=>__worldTest.load(d)",screen_doc)
+                    # Full globe at zero bend is still a sphere; rotating
+                    # the longitude map must change the visible pixels.
+                    globe=dict(curved,items=[
+                        dict(curved["items"][0],props={"x":0,"y":0,"scale":100,"rotationY":0},
+                             screenItem={"cameraId":3,"width":160,"height":90,"curveMode":"globe"}),
+                        *curved["items"][1:]])
+                    page.evaluate("d=>__worldTest.load(d)",globe)
+                    self.assertEqual(canvas.get_attribute("data-screen-mode"),"buffer-globe")
+                    globe_pixels=page.evaluate("()=>__worldTest.fixedScreen(true)")
+                    self.assertGreater(globe_pixels["inside"],0)
+                    self.assertEqual(globe_pixels["outside"],0)
+                    self.assertEqual(page.evaluate("()=>__worldTest.fixedScreen(true)"),globe_pixels)
+                    page.evaluate("()=>__worldTest.select(1)")
+                    self.assertEqual(page.locator("#screenCurveMode").input_value(),"globe")
+                    self.assertTrue(page.locator("#screenCurveAngle").is_disabled())
+                    saved_globe=page.evaluate("()=>__worldTest.snapshot()")
+                    self.assertTrue(page.evaluate("()=>__worldTest.apply(JSON.stringify([{match:{id:1},set:{props:{rotationY:60}}}]))"))
+                    self.assertNotEqual(page.evaluate("()=>__worldTest.fixedScreen(true)")["hash"],globe_pixels["hash"])
+                    page.evaluate("()=>__worldTest.history('undo')")
+                    self.assertEqual(page.evaluate("()=>__worldTest.snapshot()"),saved_globe)
+                    page.evaluate("d=>__worldTest.load(d)",saved_globe)
+                    self.assertEqual(canvas.get_attribute("data-screen-mode"),"buffer-globe")
+                    self.assertTrue(page.evaluate("()=>__worldTest.apply(JSON.stringify([{match:{id:1},set:{screenItem:{curveMode:'cylinder'}}}]))"))
+                    self.assertEqual(canvas.get_attribute("data-screen-mode"),"direct-planar")
+                    page.evaluate("d=>__worldTest.load(d)",screen_doc)
                     # Same camera, different projected densities: do not reuse
                     # one fixed-resolution cache entry for both screen items.
                     dual_doc=dict(screen_doc,items=screen_doc["items"]+[

@@ -80,7 +80,7 @@ function screenShape(value="rect"){
 }
 const SCREEN_CURVE_STEPS=32,SCREEN_SPHERE_ROWS=16;
 function screenCurveMode(value="cylinder"){
- if(value!=="cylinder"&&value!=="sphere")throw Error("スクリーン曲面はcylinderまたはsphereです。");
+ if(value!=="cylinder"&&value!=="sphere"&&value!=="globe")throw Error("スクリーン曲面はcylinder、sphere、globeのいずれかです。");
  return value;
 }
 function screenCurveAngle(value=0){
@@ -111,6 +111,21 @@ function screenSpherePoint(p,u,v,angle){
  const a=theta*r/diag,s=a?Math.sin(a)/a:1;
  const z=theta?2*Math.sin(a/2)**2*diag/theta:0;
  return rotateScreenPoint(p,x*s*p.scale,y*s*p.scale,z*p.scale);
+}
+// Full sphere with equirectangular UVs. The smaller dimension is
+// the diameter, the item origin is its centre, +Z faces the default camera.
+// Snap the seam and poles to the same position exactly.
+function screenGlobeRadius(p){return Math.min(p.width,p.height)*Math.abs(p.scale)/2;}
+function screenGlobePoint(p,u,v){
+ const r=screenGlobeRadius(p),lon=(u===1?0:u)*2*Math.PI-Math.PI,lat=(v-.5)*Math.PI;
+ const c=v===0||v===1?0:Math.cos(lat);
+ return rotateScreenPoint(p,r*c*Math.sin(lon),r*Math.sin(lat),r*c*Math.cos(lon));
+}
+function screenGlobeClip(center,radius,near,far){
+ if(![center,radius,near,far].every(Number.isFinite)||radius<0||near<=0||far<=near)throw Error("全球スクリーンの投影範囲が不正です。");
+ if(center+radius<near||center-radius>far)return "outside";
+ if(center-radius<near||center+radius>far)throw Error("全球スクリーンの内部・近遠クリップは未対応です。");
+ return "visible";
 }
 // For a nonplanar quad the renderer uses two planar triangles. In
 // homogeneous output coordinates the derivative numerator is affine on
@@ -330,6 +345,6 @@ function closestLayer(rows,origin,delta){
  const target=start.center+delta;
  return rows.reduce((best,r)=>Math.abs(r.center-target)<Math.abs(best.center-target)?r:best,start).layer;
 }
-return Object.freeze({MAX_WORLDS,defaultLayout,insertTracks,reserveTracks,normalize,sections,sectionFor,itemWorldId,validateItemWorld,layerAt,frameIndex,screenFeed,screenWarpStrength,screenShape,SCREEN_CURVE_STEPS,SCREEN_SPHERE_ROWS,screenCurveMode,screenCurveAngle,screenCurvePoint,screenSpherePoint,screenCurveRasterPlan,screenSphereRasterPlan,screenKeys,screenSample,screenWarpU,screenRasterPlan,screenRasterCrop,segments,validateMoves,validateProjectMoves,planWorldAssignment,planMove,append,command,portalGlow,portalParticle,portalColor,portalLightSpan,paintPortalLights,closestLayer});
+return Object.freeze({MAX_WORLDS,defaultLayout,insertTracks,reserveTracks,normalize,sections,sectionFor,itemWorldId,validateItemWorld,layerAt,frameIndex,screenFeed,screenWarpStrength,screenShape,SCREEN_CURVE_STEPS,SCREEN_SPHERE_ROWS,screenCurveMode,screenCurveAngle,screenCurvePoint,screenSpherePoint,screenGlobeRadius,screenGlobePoint,screenGlobeClip,screenCurveRasterPlan,screenSphereRasterPlan,screenKeys,screenSample,screenWarpU,screenRasterPlan,screenRasterCrop,segments,validateMoves,validateProjectMoves,planWorldAssignment,planMove,append,command,portalGlow,portalParticle,portalColor,portalLightSpan,paintPortalLights,closestLayer});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieTimelineWorlds;
