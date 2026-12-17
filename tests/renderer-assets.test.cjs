@@ -56,7 +56,7 @@ test("PSD and portrait draw rows share the same prepared canvas and optional blo
   const rows=[],clips=[],position=0,list=[],text3D=[],readLayerSettings=()=>({hidden:false}),
    spatialGroupLook=()=>({x:0,y:0,rotation:0,scale:100,opacity:100}),TokieModelPreview={canvasPlaneReady:(source,size,revision)=>!!source&&revision>0},
    planeExposure=()=>[],planePBRSettings=()=>pbr,renderSpatialZ=()=>0,evaluated=()=>0,
-   cameraRenderSettings=()=>rigValue,projectDefaultCamera=()=>rigValue,suppressNeutralLight=()=>false,
+   screenScopedCamera=(layer,at,hidden)=>TokieCamera.itemFor(clips,layer,at,hidden),cameraRenderSettings=()=>rigValue,projectDefaultCamera=()=>rigValue,suppressNeutralLight=()=>false,
    shadowParticipation=()=>({shadowCaster:false,shadowScope:[]});
   `+html.slice(start,end)+"return rows;");
  const items=[{id:1,kind:"psd",layer:0},{id:2,kind:"image",portrait:{mode:"atlas"},layer:1},{id:3,kind:"psd",portrait:{mode:"psd"},layer:2}];
