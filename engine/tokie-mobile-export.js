@@ -613,7 +613,41 @@ let projectedPlane;
 function screenFrontFacing(a,b,c){
  return (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x)>1e-9;
 }
+// Bilinear equirectangular lookup: wrap longitude, clamp latitude,
+// interpolate premultiplied alpha so transparent mask edges do not fringe.
+function globeSamplePixel(src,sw,sh,u,v,dst,i){
+ const x=u*sw-.5,y=Math.max(0,Math.min(sh-1,v*sh-.5)),ix=Math.floor(x),iy=Math.floor(y),fx=x-ix,fy=y-iy;
+ const x0=(ix%sw+sw)%sw,x1=(x0+1)%sw,y1=Math.min(sh-1,iy+1);
+ let a=0,r=0,g=0,b=0;
+ for(let j=0;j<4;j++){
+  const q=((j>=2?y1:iy)*sw+(j%2?x1:x0))*4,k=(j%2?fx:1-fx)*(j>=2?fy:1-fy)*src[q+3];
+  a+=k;r+=k*src[q];g+=k*src[q+1];b+=k*src[q+2];
+ }
+ dst[i]=a?r/a:0;dst[i+1]=a?g/a:0;dst[i+2]=a?b/a:0;dst[i+3]=a;
+}
+function paintGlobeInteriorPixels(src,sw,sh,dst,cw,ch,w,h,rig,basis,uv,crop=null){
+ const fw=crop?.fullWidth??cw,fh=crop?.fullHeight??ch,ox=crop?.x??0,oy=crop?.y??0;
+ const focal=h/(2*Math.tan(rig.fov*Math.PI/360))*rig.zoom/100;
+ for(let j=0;j<ch;j++)for(let i=0;i<cw;i++){
+  const x=((i+ox+.5)*w/fw-w/2)/focal,y=((j+oy+.5)*h/fh-h/2)/focal,q=uv(basis,x,y,rig.near,rig.far),at=(j*cw+i)*4;
+  if(q)globeSamplePixel(src,sw,sh,q.u,q.v,dst,at);else{dst[at]=dst[at+1]=dst[at+2]=dst[at+3]=0;}
+ }
+}
+function paintGlobeInterior(ctx,w,h,row,crop){
+ const {rig,pose,viewPoint}=row.camera,tex=cameraTexture(ctx,w,h,row),cw=ctx.canvas.width,ch=ctx.canvas.height;
+ if(cw*ch>16777216||tex.sw*tex.sh>16777216)throw Error("全球内面画素予算上限");
+ const basis=row.curve.basis({...pose,width:tex.width,height:tex.height},rig,viewPoint);
+ const source=tex.source.getContext("2d");if(!source)throw Error("全球内面の参照Canvasがありません。");
+ const input=source.getImageData(0,0,tex.sw,tex.sh),doc=ctx.canvas.ownerDocument||document;
+ const surface=doc.createElement("canvas");surface.width=cw;surface.height=ch;
+ try{
+  const out=surface.getContext("2d"),image=out.createImageData(cw,ch);
+  paintGlobeInteriorPixels(input.data,tex.sw,tex.sh,image.data,cw,ch,w,h,rig,basis,row.curve.uv,crop);
+  out.putImageData(image,0,0);ctx.globalAlpha=Math.min(1,row.opacity/100);ctx.drawImage(surface,0,0);
+ }finally{surface.width=surface.height=1;}
+}
 function paintCameraRow(ctx,w,h,row,crop=null){
+ if(row.curve?.mode==="globeInside"){paintGlobeInterior(ctx,w,h,row,crop);return;}
  const {rig,pose,viewPoint,surfacePoint}=row.camera,center=viewPoint(pose,rig);
  // Match the preview's center visibility rule, then clip partial polygons.
  if(center.distance<rig.near||center.distance>rig.far)return;
@@ -836,6 +870,6 @@ function sync(entries,at,levels,onError){
   if(!e.playing){e.playing=true;try{e.pending=Promise.resolve(e.el.play()).catch(error=>onError(Error("素材再生失敗: "+(error.message||error))));}catch(error){onError(error);}}
  }
 }
-return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,paintScreenRows,paintCurvedScreen,screenFrontFacing,directAffineRow,directFeedEligible,paintScreenWarp,maskScreenEllipse,paintDirectFeed,alphaBounds,bloomBlur,accumulateBloomSources,bloomEmissionPixels,analyticBloomPixels,paintAnalyticBloom,uniformBloomSources,paintSharedUniformBloom,particleSharedScope,sharedParticleGroups,paintSharedParticleGroups,glbBloomPixels,paintParticleBloom,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
+return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,paintScreenRows,paintCurvedScreen,screenFrontFacing,globeSamplePixel,paintGlobeInteriorPixels,directAffineRow,directFeedEligible,paintScreenWarp,maskScreenEllipse,paintDirectFeed,alphaBounds,bloomBlur,accumulateBloomSources,bloomEmissionPixels,analyticBloomPixels,paintAnalyticBloom,uniformBloomSources,paintSharedUniformBloom,particleSharedScope,sharedParticleGroups,paintSharedParticleGroups,glbBloomPixels,paintParticleBloom,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMobileExport;
