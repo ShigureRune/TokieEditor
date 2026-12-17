@@ -29,7 +29,7 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                 html=path.read_text(encoding="utf-8")
                 marker="setupOfflineFrames();\nsetupPerformance();"
                 assert html.count(marker)==1
-                bridge="globalThis.__worldTest={load:d=>nativeInstall(nativeValidate(d)),apply:s=>applyCodeText(s,false),snapshot:()=>nativeSnapshot(),query:()=>clips.map(tokieQueryItem),nav:()=>({layer,position,selected}),validate:d=>nativeValidate(d),history:d=>applyCodeHistory(d),portalPixels:(t=0)=>{worldPortalLightDirty=true;refreshWorldPortalProjection(t);const c=document.getElementById('worldPortalCanvas'),g=c.getContext('2d');if(c.hidden||!g)return null;const bytes=g.getImageData(0,0,c.width,c.height).data;let red=0,blue=0,hash=0;for(let i=0;i<bytes.length;i+=4){if(bytes[i+3]){if(bytes[i]>bytes[i+2])red++;if(bytes[i+2]>bytes[i])blue++;hash=(Math.imul(hash,31)+i+bytes[i+3])>>>0;}}return {red,blue,hash};}};\n"
+                bridge="globalThis.__worldTest={load:d=>nativeInstall(nativeValidate(d)),apply:s=>applyCodeText(s,false),snapshot:()=>nativeSnapshot(),select:id=>select(clips.find(c=>c.id===id),true),query:()=>clips.map(tokieQueryItem),nav:()=>({layer,position,selected}),validate:d=>nativeValidate(d),history:d=>applyCodeHistory(d),portalPixels:(t=0)=>{worldPortalLightDirty=true;refreshWorldPortalProjection(t);const c=document.getElementById('worldPortalCanvas'),g=c.getContext('2d');if(c.hidden||!g)return null;const bytes=g.getImageData(0,0,c.width,c.height).data;let red=0,blue=0,hash=0;for(let i=0;i<bytes.length;i+=4){if(bytes[i+3]){if(bytes[i]>bytes[i+2])red++;if(bytes[i+2]>bytes[i])blue++;hash=(Math.imul(hash,31)+i+bytes[i+3])>>>0;}}return {red,blue,hash};}};\n"
                 route.fulfill(content_type="text/html; charset=utf-8",body=html.replace(marker,bridge+marker))
             else:route.fulfill(path=str(path))
         doc={"schema":"tokie-project/1","name":"World test","width":320,"height":180,"fps":30,"layerCount":12,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"W1","name":"W1","asset":None,"start":0,"length":2,"offset":0,"fadeIn":0,"fadeOut":0,"layer":1,"props":{"x":-60},"animation":{},"effects":{}},{"id":2,"kind":"text","text":"W2","name":"W2","asset":None,"start":0,"length":2,"offset":0,"fadeIn":0,"fadeOut":0,"layer":6,"props":{"x":60},"animation":{},"effects":{}}]}
@@ -51,6 +51,20 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                     self.assertEqual(page.locator(".tlrow.worldCollapsed").count(),28)
                     self.assertEqual(page.locator(".tlrow:not(.worldCollapsed):not(.cameraLane)").count(),10)
                     self.assertEqual(page.locator('[data-world-action="toggle"][aria-expanded="false"]').count(),4)
+                    # W is a discrete inspector field bound to timeline membership.
+                    page.evaluate("()=>__worldTest.select(1)")
+                    self.assertEqual(page.locator("#ipWorld").input_value(),"0")
+                    page.evaluate("()=>{const w=document.getElementById('ipWorld');w.value='2';w.dispatchEvent(new Event('change'));}")
+                    moved=page.evaluate("()=>__worldTest.snapshot()")
+                    self.assertEqual((moved["items"][0]["worldId"],moved["items"][0]["layer"]),(2,18))
+                    self.assertEqual(moved["items"][0]["props"]["x"],-60)
+                    self.assertEqual(moved["items"][0]["start"],0)
+                    self.assertEqual(page.locator("#ipWorld").input_value(),"2")
+                    page.evaluate("()=>__worldTest.history('undo')")
+                    self.assertEqual(page.evaluate("()=>__worldTest.snapshot().items[0].worldId"),0)
+                    page.evaluate("()=>__worldTest.history('redo')")
+                    self.assertEqual(page.evaluate("()=>__worldTest.snapshot().items[0].worldId"),2)
+                    page.evaluate("d=>__worldTest.load(d)",standard)
                     self.assertTrue(page.evaluate("()=>__worldTest.apply(JSON.stringify([{match:{id:1},set:{layer:9}}]))"))
                     grown=page.evaluate("()=>__worldTest.snapshot()")
                     self.assertEqual(grown["layerCount"],40)

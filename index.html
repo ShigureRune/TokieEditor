@@ -1052,6 +1052,32 @@ const transformGrid=transformGroup.querySelector(".ipGrid");
 function transformField(key){return transformGroup.querySelector(`[data-prop="${key}"]`)?.closest("label.ipField")||spatialGroup.querySelector(`[data-prop="${key}"]`)?.closest("label.ipField");}
 function transformAxisSet(title,keys){const fieldset=document.createElement("fieldset");fieldset.className="ipAxisGroup ipWide";const legend=document.createElement("legend");legend.textContent=title;const grid=document.createElement("div");grid.className="ipGrid";fieldset.append(legend,grid);for(const key of keys)grid.append(transformField(key));return fieldset;}
 transformGrid.replaceChildren(transformAxisSet("位置",["x","y","z"]),transformAxisSet("回転",["rotationX","rotationY","rotation"]),...(["scale","opacity","visible"].map(transformField)));
+const worldPositionGrid=transformGrid.querySelector(".ipAxisGroup .ipGrid"),worldBasicGrid=ipForm.querySelector('[data-prop="layer"]').closest(".ipGrid");
+const worldField=document.createElement("label");worldField.className="ipField";worldField.id="ipWorldRow";
+worldField.append("W（次元）");const worldSelect=document.createElement("select");worldSelect.id="ipWorld";worldSelect.title="所属次元を変更し、タイムラインも移動する（補間なし）";worldField.append(worldSelect);worldPositionGrid.append(worldField);
+const worldReadOnly=document.createElement("p");worldReadOnly.id="ipWorldReadOnly";worldReadOnly.className="ipHint";by("wsGroupInspector").append(worldReadOnly);
+function worldDisplay(w){return w===0?"共通 (W0)":"W"+w;}
+function refreshWorldInspector(c,hide){
+ const enabled=!!c&&timelineWorldUI();
+ worldField.hidden=!enabled;worldReadOnly.hidden=true;
+ if(!enabled)return;
+ const w=itemWorldId(c),sections=timelineWorldSections();
+ const special=["light","camera","compression","audio","unsupported"].includes(c.kind)||c.ymType==="VoiceItem";
+ (special?worldBasicGrid:worldPositionGrid).append(worldField);
+ worldSelect.replaceChildren(...sections.map(s=>new Option(worldDisplay(s.world),String(s.world))));
+ worldSelect.value=String(w);worldSelect.disabled=hide||!!c.groupPath?.length||sections.length<2||layerManagementBlocked();
+ if(hide&&groupSelection.size<=1){worldReadOnly.hidden=false;worldReadOnly.textContent="W: "+[w,...(c.worldMoves||[]).map(m=>m.worldId)].map(worldDisplay).join(" → ");}
+}
+function changeItemWorld(c,target){
+ if(!c||!timelineWorldUI()||layerManagementBlocked()||groupFocus||groupSelection.size!==1||layerClipLocked(c)||c.groupPath?.length||!minecraftParticleAllowed(c.particle))throw Error("単独の編集可能なアイテムを選択してください。");
+ const plan=TokieTimelineWorlds.planWorldAssignment(clips,c,timelineWorldStarts,layerCount,target,layerLocked);
+ if(plan.layer===c.layer&&!plan.insert)return;
+ const before=beginNormalHistory();stopClock();
+ if(plan.insert)remapTimelineTracks(plan.insert);
+ c.layer=plan.layer;layer=c.layer;selected=c.id;
+ finishNormalHistory(before,"W（所属次元）変更");enter();render();scrollToTimelineLayer(c.layer);show();reportYm();note("所属次元を "+worldDisplay(target)+" に変更しました。");
+}
+worldSelect.addEventListener("change",()=>{try{changeItemWorld(find(),Number(worldSelect.value));}catch(e){refreshInspector(find());note(e.message);}});
 const modelInspectorHint=document.createElement("p");modelInspectorHint.id="modelInspectorHint";modelInspectorHint.className="ipHint ipWide";modelInspectorHint.textContent="GLBモデルは対応する光源の落ち影を自動で使用します。材質編集とX/Y/Z別拡縮は未対応です。";transformGrid.append(modelInspectorHint);
 effectGroup.after(spatialGroup);
 const physicsBakeGroup=document.createElement("details");physicsBakeGroup.id="physicsBakeGroup";physicsBakeGroup.className="ipGroup";physicsBakeGroup.hidden=true;
@@ -1936,7 +1962,7 @@ by("fontRemove").onclick=()=>{const key=fontKey(by("fontTarget").value,by("fontV
 function worldInspector(c){return initialOrthographic&&!ymDocument&&supportedSpatial(c);}
 function refreshInspector(c){
  cameraItemPreview=null;lightPreview=null;materialSpacingPreview=null;clearInspectorSliderPreview();
- const hide=!c||groupSelection.size>1||layerClipLocked(c)||!minecraftParticleAllowed(c.particle);refreshPhysicsBake(c);refreshCollision(c);ipForm.hidden=hide;by("ipEmpty").hidden=!hide;by("ipReset").disabled=hide;
+ const hide=!c||groupSelection.size>1||layerClipLocked(c)||!minecraftParticleAllowed(c.particle);refreshPhysicsBake(c);refreshCollision(c);ipForm.hidden=hide;by("ipEmpty").hidden=!hide;by("ipReset").disabled=hide;refreshWorldInspector(c,hide);
  if(hide){closeInlineMotion();refreshWorkspaceInspector(c);return;}
  const p=props(c);modelInspectorHint.hidden=c.kind!=="model";psdRefresh(c);particleRefresh(c);lightRefresh(c);cameraItemRefresh(c);refreshCompression(c);materialRefresh(c);refreshAttachedBurnControls(c);refreshMeshShatter(c);refreshSubtitleControls(c);refreshCaptionStyle(c);refreshVisualFilters(c);refreshMinecraftGlint(c);
  if(c.kind==="text"){
