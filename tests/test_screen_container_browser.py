@@ -43,6 +43,26 @@ def project():
                 ])
 
 
+def video_project():
+    doc = project()
+    doc["assets"][0].update(kind="video", name="red-yellow.webm")
+    doc["items"][5].update(kind="video", offset=.25, props={"muted": True})
+    return doc
+
+
+def video_fixture(root):
+    # Video has an audible track deliberately; exports must not leak it.
+    path = root / "red-yellow.webm"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+                    f"color=c=red:s={W}x{H}:r={FPS}:d=0.5",
+                    "-f", "lavfi", "-i", f"color=c=yellow:s={W}x{H}:r={FPS}:d=0.5",
+                    "-f", "lavfi", "-i", "sine=frequency=1000:sample_rate=48000:duration=1",
+                    "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+                    "-map", "[v]", "-map", "2:a", "-c:v", "libvpx-vp9", "-threads", "1",
+                    "-c:a", "libopus", "-t", "1", str(path)], check=True, timeout=30)
+    return path
+
+
 class ScreenContainerBrowserTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -54,12 +74,13 @@ class ScreenContainerBrowserTests(unittest.TestCase):
         from PIL import Image
         cls.Image = Image
 
-    def check_container(self, fmt, start=None, end=None):
+    def check_container(self, fmt, start=None, end=None, video=False):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self.Image.new("RGB", (W, H), (255, 0, 0)).save(root / "red.png")
             self.Image.new("RGB", (W, H), (0, 255, 0)).save(root / "green.png")
-            doc = project()
+            doc = video_project() if video else project()
+            if video: video_fixture(root)
             original = copy.deepcopy(doc)
             output = root / ("screen." + fmt)
             self.assertEqual(render_browser.render(doc, root, output, fps=FPS,
@@ -93,17 +114,23 @@ class ScreenContainerBrowserTests(unittest.TestCase):
             counts = []
             for k in range(n):
                 rgb = self.Image.frombytes("RGB", (W, H), pixels[k * size:(k + 1) * size])
-                red = green = blue = 0
+                red = green = blue = yellow = 0
                 for r, g, bl in rgb.getdata():
                     red += r > 120 and r > g + 60 and r > bl + 60
                     green += g > 120 and g > r + 60 and g > bl + 60
                     blue += bl > 120 and bl > r + 60 and bl > g + 60
-                counts.append((red, green, blue))
+                    yellow += r > 120 and g > 120 and bl < 80
+                counts.append((red, green, blue, yellow))
                 with self.subTest(frame=a + k):
-                    if 2 <= a + k < 6:
-                        self.assertGreater(red, 2000, "W3 image through both screens")
+                    if video and 4 <= a + k < 6:
+                        self.assertGreater(yellow, 2000, "offset video second color")
+                        self.assertLess(red, 10)
+                    elif 2 <= a + k < 6:
+                        self.assertGreater(red, 2000, "W3 media through both screens")
+                        self.assertLess(yellow, 10)
                     else:
-                        self.assertLess(red, 10, "inactive image must disappear")
+                        self.assertLess(red, 10, "inactive media must disappear")
+                        self.assertLess(yellow, 10)
                     self.assertLess(green, 10, "unreferenced W4 must not leak")
                     self.assertGreater(blue, 20, "W1 subtitle must remain on top")
 
@@ -120,6 +147,12 @@ class ScreenContainerBrowserTests(unittest.TestCase):
 
     def test_screen_webm_selected_range(self):
         self.check_container("webm", start=.125, end=.875)
+
+    def test_screen_video_mp4(self):
+        self.check_container("mp4", video=True)
+
+    def test_screen_video_webm(self):
+        self.check_container("webm", start=.125, end=.875, video=True)
 
     def test_corrupt_source_does_not_create_output(self):
         with tempfile.TemporaryDirectory() as tmp:
