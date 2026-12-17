@@ -278,3 +278,41 @@ test("screen key schema rejects duplicates, bad values and invalid easing atomic
  assert.deepEqual(W.screenKeys([]),[]);
  for(const invalid of [null,{},[{}],[k,k],[{...k,time:2},k],[{...k,time:-1}],[{...k,time:Infinity}],[{...k,time:86401}],[{...k,warpX:81}],[{...k,warpY:"0"}],[{...k,curveAngle:121}],[{...k,ease:"bad"}],[{...k,ease:null}],[{...k,extra:true}],Array.from({length:257},(_,i)=>({...k,time:i}))])assert.throws(()=>W.screenKeys(invalid));
 });
+
+test("spherical patch has a common signed radius, tangent centre and two-axis curvature",()=>{
+ const p={x:0,y:0,z:0,rx:0,ry:0,rz:0,scale:1,width:320,height:180},diag=Math.hypot(p.width,p.height);
+ const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-7);
+ assert.equal(W.screenCurveMode(),"cylinder");assert.equal(W.screenCurveMode("sphere"),"sphere");
+ for(const mode of [null,"ball","",42])assert.throws(()=>W.screenCurveMode(mode));
+ for(const angle of [-120,-60,60,120]){
+  const R=diag/(angle*Math.PI/180);
+  for(let j=0;j<=8;j++)for(let i=0;i<=8;i++){
+   const q=W.screenSpherePoint(p,i/8,j/8,angle);
+   close(Math.hypot(q.x,q.y,q.z-R),Math.abs(R));
+   const opposite=W.screenSpherePoint(p,1-i/8,1-j/8,angle);
+   close(q.x,-opposite.x);close(q.y,-opposite.y);close(q.z,opposite.z);
+  }
+  const center=W.screenSpherePoint(p,.5,.5,angle),top=W.screenSpherePoint(p,.5,0,angle);
+  close(center.z,0);assert.ok(Math.sign(top.z)===Math.sign(angle));
+  const corner=W.screenSpherePoint(p,0,0,angle),rot=W.screenSpherePoint({...p,ry:90,x:7,z:9},0,0,angle);
+  close(rot.x,7+corner.z);close(rot.z,9-corner.x);
+ }
+ assert.deepEqual(W.screenSpherePoint(p,0,1,0),{x:-160,y:90,z:0});
+ const s={curveMode:"sphere",keys:W.screenKeys([{time:0,warpX:0,warpY:0,curveAngle:0},{time:1,warpX:0,warpY:0,curveAngle:120}])};
+ assert.deepEqual(W.screenSample(s,.5),{curveMode:"sphere",curveAngle:60});
+ assert.deepEqual(W.screenSample(s,0),{curveMode:"sphere"});
+});
+test("sphere triangle density accounts for interior depth and both UV axes",()=>{
+ const rect=(u,v)=>({x:320*u,y:180*v,w:1});
+ assert.deepEqual(W.screenSphereRasterPlan(320,180,rect),W.screenRasterPlan(320,180,[rect(0,0),rect(1,0),rect(1,1),rect(0,1)]));
+ const p={x:0,y:0,z:0,rx:0,ry:0,rz:0,scale:1,width:320,height:180};
+ const point=(u,v)=>({...W.screenSpherePoint(p,u,v,120),w:1});
+ const raster=W.screenSphereRasterPlan(320,180,point);
+ assert.ok(raster.requiredWidth>=319&&raster.requiredWidth<=320);
+ const perspective=(u,v)=>{const q=W.screenSpherePoint(p,u,v,120);return {x:q.x*200,y:q.y*200,w:200-q.z};};
+ const magnified=W.screenSphereRasterPlan(320,180,perspective);
+ assert.ok(magnified.requiredWidth>raster.requiredWidth);
+ const warped=W.screenSphereRasterPlan(320,180,point,1,1.8);
+ assert.ok(warped.requiredWidth>=574&&warped.requiredWidth<=576);
+ assert.throws(()=>W.screenSphereRasterPlan(320,180,()=>({x:NaN,y:0,w:1})));
+});

@@ -349,3 +349,8 @@ JSON例: `[{"match":{"id":1},"set":{"screenItem":{"warpX":60}}}]`。addScreens.s
 ### A6c4d-1 歪曲・湾曲キーフレーム（統合CI前）
 screenItem.keys は最大256件の時刻昇順配列。各キーは time（素材ローカル秒、トリムoffset込み、0〜86400）、warpX/warpY（整数-80〜80）、curveAngle（整数-120〜120）、ease（linear既定/smooth/hold、次のキーまでの補間）。最初のキーまで基本値から直線補間し、最後のキー以後は保持。整数への丸めを全描画経路で共有する。時刻に応じた値だけで解像度・直接/バッファ/曲面の分岐・キャッシュを評価し、保存時には未評価の基本値とキーを保持する。UIは基本設定とキー入力を分離し、現在位置に登録/削除/移動可能。既存match/set・addScreensのscreenItem.keysで配列全体を置換、空配列で解除。未指定は従来どおり。形状自体の切替・球面・魚眼・渦、実ブラウザ/PC動画・全体CIは未実装または未検証。
 JSON例: `[{"match":{"id":1},"set":{"screenItem":{"keys":[{"time":0,"warpX":0,"warpY":0,"curveAngle":0,"ease":"smooth"},{"time":1,"warpX":60,"warpY":-40,"curveAngle":90,"ease":"linear"}]}}}]`。
+
+
+### A6c4d-2 球面パッチ（統合CI前・試験実装）
+screenItem.curveMode = cylinder（既定、省略）/sphere。sphere は元平面の中心を接点とする符号付き球面への放射方向写像。対角線の円弧角を curveAngle（-120〜120度）とし、0では従来の平面へ戻る。形状マスク・UV歪曲・既存湾曲角キーを共有。32列×16行、1024三角形を近遠クリップ前に分割し、既存Canvas投影と分割面の奥行き順近似を使用。必要解像度は各三角形の同次座標UV微分の上界から計算し、既存画素/投影面上限を保持する。円筒面の動作は維持。プレビュー・PC Chromium固定・ブラウザ固定・多段は既存曲面経路を共有する。
+JSON例: `[{"match":{"id":1},"set":{"screenItem":{"curveMode":"sphere","curveAngle":120,"shape":"ellipse"}}}]`。addScreens、保存・履歴に同じ設定経路を使用。curveMode自体のキー切替は未対応。全球360度・内面投影・球体ポータル通過・ピクセル深度・動的細分化・曲面可視UV・実画質/性能/実動画・全体CIは未実装または未検証。
