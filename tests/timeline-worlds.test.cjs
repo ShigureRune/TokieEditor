@@ -94,3 +94,22 @@ test("transition light decays exponentially and directional sine particles stay 
  assert.ok(arcs.every(([x,y],i)=>x>=20&&x<=80&&y>10+30*i/12&&y<10+30*(i+1)/12));
  assert.notEqual(arcs[0][0],redArcs[0][0]);
 });
+
+test("standard layout contains common and four seven-track worlds; legacy is unchanged",()=>{
+ const d=W.defaultLayout();
+ assert.deepEqual(d,{starts:[10,17,24,31],layerCount:38});
+ assert.deepEqual(W.sections(d.starts,d.layerCount).map(s=>[s.world,s.end-s.start]),[[0,10],[1,7],[2,7],[3,7],[4,7]]);
+ assert.equal(W.validateItemWorld({layer:3,worldId:0},d.starts,d.layerCount),0);
+ assert.equal(W.validateItemWorld({layer:10,worldId:1},d.starts,d.layerCount),1);
+ assert.throws(()=>W.planMove([{id:1,layer:0,start:0,length:3}],{id:1,layer:0,start:0,length:3},d.starts,d.layerCount,1,1));
+});
+test("reserve two trailing rows per section, preserving every existing world and portal segment",()=>{
+ const d=W.defaultLayout(),items=[{id:1,layer:9,start:0,length:1},{id:2,layer:15,start:0,length:2,worldMoves:[{at:1,layer:30,worldId:3}]}];
+ const p=W.reserveTracks(d.starts,d.layerCount,items);
+ assert.deepEqual(p.starts,[12,20,27,36]);assert.equal(p.layerCount,43);
+ for(let n=0;n<d.layerCount;n++)assert.equal(W.itemWorldId(d.starts,d.layerCount,n),W.itemWorldId(p.starts,p.layerCount,p.remap(n)));
+ const moved=items.map(c=>({...c,layer:p.remap(c.layer),...(c.worldMoves?{worldMoves:c.worldMoves.map(m=>({...m,layer:p.remap(m.layer)}))}:{})}));
+ W.validateProjectMoves(moved,p.starts,p.layerCount);
+ assert.equal(W.reserveTracks(p.starts,p.layerCount,moved).layerCount,p.layerCount);
+ assert.equal(W.reserveTracks([10,17,24,31],512,[{id:3,layer:511,start:0,length:1}]).layerCount,512);
+});
