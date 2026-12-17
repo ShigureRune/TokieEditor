@@ -239,3 +239,7 @@ CI #870（fffbcdd）はNode 968件中964成功・4失敗。プレビュー/固�
 対象: 3D4B head 1decf9b、main 3de5756（27 commits ahead / 0 behind、22変更ファイル）。CI #874 (49939535148) verify success: Node 970/970 skip0、Python通常120件中79 skip、Chromium 87件中1 skip（MP4 AACエンコード非対応環境）、日本語V6成功。build/releaseはv1.0.0タグ条件によりskip。既存版整合テストとJSON生成/編集/キー/不正入力の回帰は成功。実機・OS固有コーデックは未検証。
 
 追加検証: 実エディタのブラウザ内フレーム確定書き出しを利用し、通常太陽/月、V6+発光ビルボードの各OFF→ON→OFFシーンを実WebCodecs WebMへ出力する回帰を追加。既存固定レンダーのプロジェクト初期化で素材準備を行い、実renderStart/サンプリング/Canvas/WebGL/エンコーダーを使用。ffprobeで解像度・長さ・ストリーム、ffmpegでフレーム数と画素を検証。実時間録画や合成モックを使用しない。最新SHAのCI結果は未確定。Canvasフォールバック光源同士の実シーン、全組合せのブラウザ内動画、実機性能、実操作Undo/Redoは未確認。mainは変更しない。機能追加はPhase 3D4Bを区切りとして扱い、以降は確認・不具合修正のみ。全シーンHDR/共有Z/トーンマッピングは別PR候補。
+
+## Fluorescent surface bloom — Phase 1 (v0.65.1)
+
+単独native emitter行の裸管・不透明ガラス管/旧円柱を対象に、GLBと同じ線形RGBA32F捕捉・LDR代替・RGB二層ぼかしを再利用する。発光マスクでは管の実メッシュを使用し、口金/ピンは黒い深度面とする。旧スプライトを同時描画しない。Canvasフォールバックは単独光源の投影端点と直径から連続シルエットを描画し、線形RGBマスクへ変換する（端点が投影不能の場合は旧経路）。半透明管、器具、native混在パスは旧サンプルを維持。半径は出力pxで距離連動ではない。照射・影・GI・フォグおよび旧管ブルームは変更しない。既存JSON例: `[{"addLights":[{"start":0,"length":5,"layer":0,"light":{"lightType":"fluorescent","props":{"tubeLength":480,"emitterSize":16,"intensity":300,"glassMaterial":true,"tubeBloomStrength":0}}}]},{"addCameras":[{"start":0,"length":5,"layer":1,"cameraItem":{"bloomStrength":250,"bloomRadius":160,"bloomThreshold":15,"bloomExposure":800}}]}]`。プレビュー・ブラウザ内固定・PC Chromium固定の共通drawModels/paintLightEmitters経路を利用。FFmpeg単独・全シーン共有深度は非対象。対象SHAのCI・実機未確認。
