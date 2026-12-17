@@ -25,7 +25,25 @@ test("preview and export use shared asset painters and explicitly validate missi
  assert.equal((html.match(/paintPsdPixels\(/g)||[]).length,3);
  assert.ok(html.includes("await TokieModelPreview.verifyAsset(file,a.modelMeta)"));
  assert.ok(html.includes("!lastRenderedPlaneIds.has(c.id)"));
- assert.ok(html.includes("drawModels(active,order,solidTimeline,entries,required,assetPlanes)"));
+ const branch=html.match(/const particleBloomEntries=particleRows\.filter[^\n]+\n     const mixedParticleIds=new Set\(\),required=new Set\(\),rendered=solidTimeline\?drawModels\([^\n]+;/)?.[0];
+ assert.ok(branch);
+ const sample=new Function("active","order","solidTimeline","entries","assetPlanes","particleRows","drawModels",branch+"return {required,rendered,mixedParticleIds,particleBloomEntries};");
+ const active=[{id:1}],order=new Map([[1,1],[2,2]]),timeline={},entries=[],assetPlanes=new Map();
+ const pending={id:2,scope:7,source:{width:160,height:90},plan:{radius:40,gain:4,exposure:8}};
+ const rows=[{clipId:2,pendingBloom:pending},{clipId:3}];
+ const calls=[],rendered=new Set([1]);
+ const draw=(...args)=>{calls.push(args);args[4].add(1);args[7].add(2);return rendered;};
+ const result=sample(active,order,timeline,entries,assetPlanes,rows,draw);
+ const args=calls[0];
+ assert.equal(args[0],active);assert.equal(args[1],order);assert.equal(args[2],timeline);
+ assert.equal(args[3],entries);assert.equal(args[4],result.required);assert.equal(args[5],assetPlanes);
+ assert.equal(args[6],result.particleBloomEntries);assert.equal(args[7],result.mixedParticleIds);
+ assert.deepEqual(args[6],[{...pending,order:2}]);assert.equal(pending.order,undefined);
+ assert.equal(result.rendered,rendered);assert.deepEqual([...result.required],[1]);assert.deepEqual([...result.mixedParticleIds],[2]);
+ const retry=sample(active,order,timeline,entries,assetPlanes,rows,draw);
+ assert.notEqual(retry.mixedParticleIds,result.mixedParticleIds);assert.notEqual(retry.particleBloomEntries,result.particleBloomEntries);
+ const absent=sample(active,order,null,entries,assetPlanes,rows,()=>{throw Error("unexpected draw");});
+ assert.equal(absent.rendered.size,0);assert.equal(absent.required.size,0);assert.equal(absent.mixedParticleIds.size,0);
 });
 
 test("PSD and portrait draw rows share the same prepared canvas and optional bloom in preview and export",()=>{

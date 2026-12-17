@@ -17,11 +17,17 @@ test("mobile editor uses a dedicated V6 timeline and rejects failed meshes",()=>
  assert.ok(branch);
  const rows=[{id:1,kind:"model"},{id:2,kind:"caption3d"},{id:3,kind:"image",pbr:{}},{id:4,kind:"image",nativePlaneRefraction:true}];
  const required=new Set(),calls=[],timeline={draw(...args){calls.push(args);return new Set([1,2,3]);}};
- const result=new Function("exportTimeline","rows","exportRequired","projectWidth","projectHeight","TokieMobileExport",branch)(timeline,rows,required,1920,1080,{paintSolidEffects(){}});
+ const pending=[{id:5,order:4,scope:7}],mixed=new Set();
+ const api={paintSolidEffects(){},paintSharedUniformBloom(){}};
+ const draw=new Function("exportTimeline","rows","exportRequired","projectWidth","projectHeight","TokieMobileExport","particleBloomEntries","mixedParticleIds",branch);
+ const result=draw(timeline,rows,required,1920,1080,api,pending,mixed);
  assert.deepEqual([...required],[1,2,3]);
  assert.deepEqual([...result],[1,2,3]);
  assert.equal(calls.length,1);assert.equal(calls[0][0],rows);
  assert.equal(calls[0][3].motion,false);assert.equal(calls[0][3].temporal,"fixed");
+ assert.equal(calls[0][3].postprocess,api.paintSolidEffects);assert.equal(calls[0][3].sharedBloom,api.paintSharedUniformBloom);
+ assert.equal(calls[0][3].particleBloomEntries,pending);assert.equal(calls[0][3].mixedParticleIds,mixed);
+ calls[0][3].mixedParticleIds.add(5);assert.deepEqual([...mixed],[5]);
  assert.match(html,/for\(let attempt=0;\(missing\(\)\.length\|\|solidTimeline\?\.hasPending\(\)\)&&attempt<=expected\.size\+64;attempt\+\+\)/);
  assert.match(html,/if\(solidTimeline\?\.hasPending\(\)\)throw Error\("WebGL描画面の準備が完了しませんでした。"\)/);
  assert.match(html,/if\(missing\(\)\.length\)throw Error\("GLB・V6・PBR・光源/);
@@ -90,7 +96,7 @@ test("mobile export checks renderer errors rather than silently exporting intact
 
 test("Phase 4A: fixed WebGL PBR planes use the preview builder and required IDs",()=>{
  const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
- assert.ok(html.includes("drawModels(active,order,solidTimeline,entries,required,assetPlanes)"));
+ assert.match(html,/drawModels\(active,order,solidTimeline,entries,required,assetPlanes,particleBloomEntries,mixedParticleIds\)/);
  assert.ok(html.includes("exportRequired?.add(row.id)"));
  assert.ok(html.includes("const missing=()=>[...expected].filter(id=>!result.rendered.has(id))"));
  assert.ok(html.includes("mobileSolid(c)||result?.rendered.has(c.id)"));

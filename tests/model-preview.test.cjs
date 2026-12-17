@@ -98,7 +98,22 @@ test("timeline model poses use world axes and fixed pixel-unit orthographic came
  assert.equal(v.extent,256);assert.equal(v.width,1280);assert.equal(v.height,720);
  assert.throws(()=>timelinePose({...pose,scale:0},1920,1080));
  const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
- assert.ok(html.includes("drawModels(active,depthOrder||new Map())"));
+ // Execute the preview dispatch with and without a depth map. The mixed
+ // particle set is frame-local and must be the same object passed to drawModels.
+ const dispatch=html.match(/const mixedParticleIds=new Set\(\);\n  const planeIds=drawModels\([^\n]+;lastRenderedPlaneIds=planeIds;/)?.[0];
+ assert.ok(dispatch);
+ const active=[{id:1}],pending=[{id:2}],calls=[];
+ const draw=new Function("active","depthOrder","pendingParticleBloom","drawModels", "let lastRenderedPlaneIds;"+dispatch+"return {lastRenderedPlaneIds,mixedParticleIds};");
+ for(const depthOrder of [new Map([[1,1],[2,2]]),null]){
+  const rendered=new Set([1]),out=draw(active,depthOrder,pending,(...args)=>{calls.push(args);args[7].add(2);return rendered;});
+  const args=calls.at(-1);
+  assert.equal(args[0],active);
+  if(depthOrder)assert.equal(args[1],depthOrder);else assert.deepEqual([...args[1]],[]);
+  assert.deepEqual(args.slice(2,6),[null,null,null,null]);
+  assert.equal(args[6],pending);assert.equal(args[7],out.mixedParticleIds);
+  assert.equal(out.lastRenderedPlaneIds,rendered);assert.deepEqual([...out.mixedParticleIds],[2]);
+ }
+ assert.notEqual(calls[0][7],calls[1][7]);
  assert.ok(html.includes("modelTimeline?.clear();modelTimeline=null;"));
  assert.ok(html.includes("TokieCamera.legacyPoseToWorld({x:g.x,y:g.y"));
 });
