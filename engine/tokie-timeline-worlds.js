@@ -65,17 +65,26 @@ function command(value,count){
  if(!Number.isInteger(next)||next<count||next>512)throw Error("既存のレイヤー数は減らせません（最大512）。");
  return {starts:normalize(value.starts,next),layerCount:next};
 }
-// Camera faces the XY timeline; a portal is a zero-thickness YZ half-disc at x.
-// Keep shared-camera horizontal perspective; compensate vertical shear and magnification
-// in screen space so the semicircle stays symmetric and within its clip height.
-function portalProjection(x,y,r,cx,cy,d){
- if(![x,y,r,cx,cy,d].every(Number.isFinite)||r<=0||d<=r)throw Error("ポータル投影の設定が不正です。");
- const project=(v,z)=>{const k=d/(d-z);return [(x-cx)*(k-1),v];};
- const arc=Array.from({length:33},(_,i)=>{const a=Math.PI*i/32;return project(-r*Math.cos(a),r*Math.sin(a));});
- // Pin both diameter endpoints exactly to the clip boundary (Z=0).
- arc[0]=[0,-r];arc[32]=[0,r];
- const particles=[[-.45,.35],[.22,.72],[.55,.31],[-.05,.85]].map(([v,z])=>project(v*r,z*r));
- return {arc,particles};
+// Extruded half-disc: two semicircular caps at Z=0 and Z=depth,
+ // connected by curved wall quads and the flat diameter wall. Fixed oblique
+ // orthographic camera, mirrored for the two UI directions; no scroll-dependent distortion.
+function portalMesh(radius,direction){
+ if(!Number.isFinite(radius)||radius<=0||![-1,1].includes(direction))throw Error("ポータル形状の設定が不正です。");
+ const depth=Math.min(12,radius*.5),c=Math.cos(Math.PI/5),sn=Math.sin(Math.PI/5),steps=24;
+ const project=([x,y,z])=>[direction*(x*c-z*sn),y];
+ const cap=z=>Array.from({length:steps+1},(_,i)=>{
+  if(i===0)return [0,-radius,z];if(i===steps)return [0,radius,z];
+  const a=Math.PI*i/steps;return [radius*Math.sin(a),-radius*Math.cos(a),z];
+ });
+ const back3=cap(0),front3=cap(depth),back=back3.map(project),front=front3.map(project);
+ const walls=Array.from({length:steps},(_,i)=>{
+  const a=Math.PI*(i+.5)/steps,normal=[Math.sin(a),-Math.cos(a),0];
+  const light=.30+.56*Math.max(0,normal[0]*.65-normal[1]*.75);
+  return {vertices:[back3[i],back3[i+1],front3[i+1],front3[i]],points:[back[i],back[i+1],front[i+1],front[i]],light};
+ });
+ const diameter=[back3[0],back3[steps],front3[steps],front3[0]];
+ const particles=[[-.48,.35],[.18,.68],[.53,.29],[-.08,.82]].map(([v,u])=>project([u*radius,v*radius,depth]));
+ return {depth,back3,front3,back,front,walls,diameter,particles};
 }
 function closestLayer(rows,origin,delta){
  const start=rows.find(r=>r.layer===origin);
@@ -83,6 +92,6 @@ function closestLayer(rows,origin,delta){
  const target=start.center+delta;
  return rows.reduce((best,r)=>Math.abs(r.center-target)<Math.abs(best.center-target)?r:best,start).layer;
 }
-return Object.freeze({MAX_WORLDS,normalize,sections,sectionFor,itemWorldId,validateItemWorld,segments,validateMoves,validateProjectMoves,planMove,append,command,portalProjection,closestLayer});
+return Object.freeze({MAX_WORLDS,normalize,sections,sectionFor,itemWorldId,validateItemWorld,segments,validateMoves,validateProjectMoves,planMove,append,command,portalMesh,closestLayer});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieTimelineWorlds;
