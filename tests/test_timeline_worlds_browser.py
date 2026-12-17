@@ -89,6 +89,20 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                     self.assertIn("W2 / camera #3",canvas.get_attribute("data-screen-status"))
                     pixels=canvas.evaluate("c=>{const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;return d.some((v,i)=>i%4!==3&&v>0)}")
                     self.assertTrue(pixels,"camera-linked text must produce nonblack pixels")
+                    # Same camera, different projected densities: do not reuse
+                    # one fixed-resolution cache entry for both screen items.
+                    dual_doc=dict(screen_doc,items=screen_doc["items"]+[
+                        dict(screen_doc["items"][0],id=8,layer=1,props={"scale":50})])
+                    page.evaluate("d=>__worldTest.load(d)",dual_doc)
+                    dimensions=page.evaluate("""()=>[1,8].map(id=>{
+                        const c=document.querySelector('canvas[data-screen-id="'+id+'"]');
+                        return [c.width,c.height];
+                    })""")
+                    for full,half in zip(*dimensions):
+                        self.assertGreater(full,1,dimensions)
+                        self.assertLessEqual(abs(2*half-full),2,dimensions)
+                    page.evaluate("d=>__worldTest.load(d)",screen_doc)
+                    self.assertEqual(page.locator("canvas[data-screen-id]").count(),1)
                     page.evaluate("()=>__worldTest.select(1)")
                     self.assertEqual(page.locator("#screenCamera").input_value(),"3")
                     page.evaluate("()=>{const e=document.getElementById('screenCamera');e.value='';e.dispatchEvent(new Event('change'));}")

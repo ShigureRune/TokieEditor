@@ -83,8 +83,10 @@ function screenRasterPlan(projectWidth,projectHeight,corners,minDepth=1,maxEdge=
  const scale=Math.max(du/projectWidth,dv/projectHeight);
  const requiredWidth=Math.max(1,Math.ceil(projectWidth*scale-1e-8)),requiredHeight=Math.max(1,Math.ceil(projectHeight*scale-1e-8));
  if(!Number.isSafeInteger(requiredWidth)||!Number.isSafeInteger(requiredHeight))throw Error("スクリーンの必要解像度が計算上限を超えました。");
- const ratio=Math.min(1,maxEdge/requiredWidth,maxEdge/requiredHeight,Math.sqrt(maxPixels/requiredWidth/requiredHeight));
- const width=Math.max(1,Math.floor(requiredWidth*ratio)),height=Math.max(1,Math.floor(requiredHeight*ratio));
+ const edgeLimit=Math.min(maxEdge,maxPixels);
+ const ratio=Math.min(1,edgeLimit/requiredWidth,edgeLimit/requiredHeight,Math.sqrt(maxPixels/requiredWidth/requiredHeight));
+ let width=Math.max(1,Math.floor(requiredWidth*ratio)),height=Math.max(1,Math.floor(requiredHeight*ratio));
+ if(width*height>maxPixels){if(width>=height)width=Math.max(1,Math.floor(maxPixels/height));else height=Math.max(1,Math.floor(maxPixels/width));}
  return {width,height,requiredWidth,requiredHeight,limited:width<requiredWidth||height<requiredHeight};
 }
 // Portal placement events reference the original item, never duplicate it.

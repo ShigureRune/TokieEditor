@@ -180,5 +180,6 @@ test("screen raster density follows output and projection rather than 960px",()=
  const p=W.screenRasterPlan(200,100,perspective);assert.ok(p.width>=200&&p.height>=100);
  const translated=perspective.map(q=>({...q,x:q.x+1000*q.w,y:q.y-2000*q.w}));assert.deepEqual(W.screenRasterPlan(200,100,translated),p);
  const bounded=W.screenRasterPlan(1920,1080,rect(3840,2160),1,4096,1000000);assert.ok(bounded.width*bounded.height<=1000000&&bounded.limited);
+ const tiny=W.screenRasterPlan(10000,1,rect(10000,1),1,4096,3);assert.ok(tiny.width*tiny.height<=3&&tiny.limited);
  assert.throws(()=>W.screenRasterPlan(0,1080,rect(10,10)));assert.throws(()=>W.screenRasterPlan(1920,1080,[]));
 });
