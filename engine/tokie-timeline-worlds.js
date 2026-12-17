@@ -66,10 +66,11 @@ function command(value,count){
  return {starts:normalize(value.starts,next),layerCount:next};
 }
 // Camera faces the XY timeline; a portal is a zero-thickness YZ half-disc at x.
- // Return local screen coordinates, using one perspective camera for the entire visible viewport.
+// Keep shared-camera horizontal perspective; compensate vertical shear and magnification
+// in screen space so the semicircle stays symmetric and within its clip height.
 function portalProjection(x,y,r,cx,cy,d){
  if(![x,y,r,cx,cy,d].every(Number.isFinite)||r<=0||d<=r)throw Error("ポータル投影の設定が不正です。");
- const project=(v,z)=>{const k=d/(d-z);return [(x-cx)*(k-1),(y+v-cy)*k+cy-y];};
+ const project=(v,z)=>{const k=d/(d-z);return [(x-cx)*(k-1),v];};
  const arc=Array.from({length:33},(_,i)=>{const a=Math.PI*i/32;return project(-r*Math.cos(a),r*Math.sin(a));});
  // Pin both diameter endpoints exactly to the clip boundary (Z=0).
  arc[0]=[0,-r];arc[32]=[0,r];

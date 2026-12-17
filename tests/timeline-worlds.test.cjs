@@ -67,6 +67,16 @@ test("perspective half-disc is perpendicular to flat timeline, with one camera",
  assert.ok(Math.abs(L.arc[16][0]+R.arc[16][0])<1e-9);
  assert.ok(Math.abs(R.arc[16][0]-200*20/280)<1e-9);
  assert.ok(Math.abs(W.portalProjection(500,150,20,300,150,600).arc[16][0])<Math.abs(R.arc[16][0]));
- const high=W.portalProjection(500,100,20,300,150,300);assert.ok(high.arc[16][1]<0);
+ // The UI compensates vertical perspective so neither end of the semicircle bulges beyond its lane.
+ const high=W.portalProjection(500,100,20,300,150,300),low=W.portalProjection(500,900,20,300,150,300);
+ assert.deepEqual(high,R);assert.deepEqual(low,R);
+ for(const x of [-300,300,900])for(const d of [120,300,600]){
+  const p=W.portalProjection(x,100,30,300,150,d);
+  for(let i=0;i<p.arc.length;i++){
+   const [a,b]=p.arc[i],other=p.arc[p.arc.length-1-i];
+   assert.ok(Math.abs(b)<=30);assert.ok(Math.abs(a-other[0])<1e-9);assert.ok(Math.abs(b+other[1])<1e-9);
+  }
+  assert.ok(p.particles.every(([,v])=>Math.abs(v)<=30));
+ }
  assert.throws(()=>W.portalProjection(0,0,20,0,0,20));
 });
