@@ -218,14 +218,14 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 mixed=sum(1 for i in range(0,size,3) if max(off[i:i+3])<=8 and on[i]>12 and on[i+2]>12)
                 self.assertGreater(mixed,10)
 
-    def check_editor_screen(self, fmt, invalid=None, video=False, boundary=None):
+    def check_editor_screen(self, fmt, invalid=None, video=False, boundary=None, portrait=False):
         # Normal hosted editor (not offlineRender mode). Only fixture loading is
         # bridged; the UI, frame callback, pinned WebCodecs and download are real.
         from io import BytesIO
         from PIL import Image
         from test_screen_container_browser import (project, video_project, video_fixture,
                                                    boundary_video_project, expected_video_yellow,
-                                                   W, H, FPS)
+                                                   portrait_project, portrait_fixture, W, H, FPS)
         sys.path.insert(0, str(ROOT / "scripts"))
         import render_browser as renderer
         doc = project()
@@ -234,6 +234,11 @@ class FixedContainerBrowserTest(unittest.TestCase):
             stream = BytesIO()
             Image.new("RGB", (W, H), color).save(stream, format="PNG")
             media[str(aid)] = list(stream.getvalue())
+        if portrait:
+            doc = portrait_project()
+            stream = BytesIO()
+            portrait_fixture().save(stream, format="PNG")
+            media["20"] = list(stream.getvalue())
         transition = None
         if video:
             doc = video_project()
@@ -284,7 +289,7 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 page.goto(origin, wait_until="load")
                 self.assertTrue(page.evaluate("isSecureContext && typeof VideoEncoder === 'function'"))
                 page.evaluate("([d,m])=>__screenExportTest.load(d,m)", [doc,media])
-                if video and not invalid:
+                if (video or portrait) and not invalid:
                     samples = ((.375,False),(.625,True),(.375,False))
                     if boundary:
                         at = transition - doc["items"][5]["offset"] + doc["items"][5]["start"]
@@ -350,7 +355,7 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 with self.subTest(frame=n, source_video=video):
                     yellow_expected = video and (expected_video_yellow(doc, n, transition)
                                                  if boundary else 4<=n<6)
-                    if yellow_expected:
+                    if yellow_expected or portrait and 4<=n<6:
                         self.assertGreater(yellow,2000)
                         self.assertLess(red,10)
                     else:
@@ -377,6 +382,9 @@ class FixedContainerBrowserTest(unittest.TestCase):
 
     def test_editor_screen_video_exact_pts_boundary_webm(self):
         self.check_editor_screen("webm", video=True, boundary="pts")
+
+    def test_editor_screen_portrait_webm(self):
+        self.check_editor_screen("webm", portrait=True)
 
     def test_editor_screen_video_unmuted_rejected(self):
         self.check_editor_screen("webm", video=True, invalid="unmuted")

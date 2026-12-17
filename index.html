@@ -3254,7 +3254,7 @@ function screenVideo(c,used){
 function createScreenFrame(index,w,h,imageFor=screenImage){
  const blank=document.createElement("canvas");blank.width=w;blank.height=h;
  TokieMobileExport.paint(blank.getContext("2d"),projectWidth,projectHeight,[]);
- return {index,w,h,blank,cache:new Map(),remaining:12,errors:new Set(),imageFor};
+ return {index,w,h,blank,cache:new Map(),assetPlanes:new Map(),remaining:12,errors:new Set(),imageFor};
 }
 // Shared planar row for a camera feed and the browser's final W1 composition.
 function screenPlanarRow(c,rig=null){
@@ -3263,6 +3263,38 @@ function screenPlanarRow(c,rig=null){
  if(rig){const pose={x:g.x,y:g.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100};row.camera={rig,pose,viewPoint:TokieCamera.itemViewPoint,surfacePoint:TokieLightRender.surfacePoint};}
  if(c.kind==="text"){row.text=c.text;row.style={...p,fontSize:evaluated(c,"fontSize"),fontFamily:fontFamily(p),anchor:anchor(p.basePoint)};}
  return row;
+}
+// Flat PSD and portrait surfaces reuse the existing compositors. The screen
+// frame owns these temporary canvases; no editor DOM or cross-frame cache.
+function screenAssetRow(c,frame,row){
+ if(c.kind!=="psd"&&!c.portrait){
+  const source=frame.imageFor(c);if(!source)return false;row.source=source;return true;
+ }
+ let plane=frame.assetPlanes.get(c.id);
+ if(!plane){
+  const a=assets.get(c.asset),psd=c.kind==="psd"?a?.psd:null,p=c.portrait;
+  const img=c.kind==="image"?frame.imageFor(c):null;
+  if(c.kind==="psd"?(!psd?.layers?.length||psd.warnings?.length):!img)return false;
+  if(img)TokiePortrait.validateDimensions(p,img.naturalWidth,img.naturalHeight);
+  const atlas=p?.mode==="atlas",width=psd?psd.meta.width:atlas?p.width:img.naturalWidth,height=psd?psd.meta.height:atlas?p.height:img.naturalHeight;
+  const ratio=Math.min(1,1280/Math.max(width,height)),canvas=document.createElement("canvas");
+  canvas.width=Math.max(1,Math.round(width*ratio));canvas.height=Math.max(1,Math.round(height*ratio));
+  // Screen audio routing is intentionally unsupported; manual mouth and
+  // deterministic blink/expression cues use the same timeline clock.
+  const pose=TokiePortrait.pose(position,c.id,[],p?.controls);
+  if(psd)paintPsdPixels(canvas,psd,c.psdLayers||{},Math.max(0,position-c.start)+(c.offset||0),p?.mode==="psd"?TokiePortrait.psdVisibility(p,pose):{});
+  else paintPortraitPixels(canvas,img,p,atlas?TokiePortrait.expressionAt(p,Math.max(0,position-c.start)):0,pose);
+  const fit=Math.min(projectWidth/width,projectHeight/height);
+  plane={source:canvas,sourceWidth:width*fit,sourceHeight:height*fit};
+  frame.assetPlanes.set(c.id,plane);
+ }
+ Object.assign(row,plane);return true;
+}
+function releaseScreenFrame(frame){
+ if(!frame)return;
+ for(const {canvas} of frame.cache.values())canvas.width=canvas.height=1;
+ for(const {source} of frame.assetPlanes.values())source.width=source.height=1;
+ frame.blank.width=frame.blank.height=1;
 }
 function renderScreenFeed(c,frame,ancestry=[]){
  const v=screenSettings(c),plan=TokieTimelineWorlds.screenFeed(frame.index,c,v.cameraId,ancestry);
@@ -3276,13 +3308,13 @@ function renderScreenFeed(c,frame,ancestry=[]){
  const {camera,world,path,items}=plan,rows=[],skipped=new Set(),rig=rawCameraRenderSettings(camera);
  for(const x of items){
   if(x.kind==="camera")continue;
-  if(!["text","image","video","screen"].includes(x.kind)||x.kind==="video"&&!props(x).muted||x.ymType==="VoiceItem"||x.portrait||x.material||x.groupPath?.length||x.worldMoves?.length||Object.keys(x.workspaceEffects||{}).length){skipped.add(x.kind);frame.errors.add("未対応素材 #"+x.id+" ("+x.kind+")");continue;}
+  if(!["text","image","video","screen","psd"].includes(x.kind)||x.kind==="video"&&!props(x).muted||x.ymType==="VoiceItem"||x.material||x.groupPath?.length||x.worldMoves?.length||Object.keys(x.workspaceEffects||{}).length){skipped.add(x.kind);frame.errors.add("未対応素材 #"+x.id+" ("+x.kind+")");continue;}
   const row=screenPlanarRow(x,rig);
   if(x.kind==="screen"){
    const nested=renderScreenFeed(x,frame,path),size=screenSettings(x);
    row.source=nested.canvas;row.sourceWidth=size.width;row.sourceHeight=size.height;
    if(!nested.status.startsWith("W")||nested.status.includes(" / 未対応: "))skipped.add("#"+x.id+" "+nested.status);
-  }else if(x.kind==="image"||x.kind==="video"){const img=frame.imageFor(x);if(!img){const label=x.kind==="video"?"動画":"画像";skipped.add(label+"読込中");frame.errors.add(label+"描画未確定 #"+x.id);continue;}row.source=img;}
+  }else if(["image","video","psd"].includes(x.kind)){if(!screenAssetRow(x,frame,row)){const label=x.kind==="video"?"動画":x.kind==="psd"?"PSD":"画像";skipped.add(label+"読込中・未対応");frame.errors.add(label+"描画未確定 #"+x.id);continue;}}
   rows.push(row);
  }
  TokieMobileExport.paint(ctx,projectWidth,projectHeight,rows);
@@ -3315,6 +3347,7 @@ function drawScreens(active,order,index){
  for(const [id,el] of screenNodes)if(!keep.has(id)){disposePreviewCanvas(el);screenNodes.delete(id);}
  for(const [id,node] of screenVideos)if(!usedVideos.has(id)){disposeScreenVideo(node);screenVideos.delete(id);}
  screenFrameErrors=frame?[...frame.errors]:[];
+ releaseScreenFrame(frame);
 }
 function showFrame(){
  let scene;
@@ -7537,7 +7570,7 @@ function validateOfflineScreenProject(state){
  if(state.timelineWorldStarts.length!==TokieTimelineWorlds.MAX_WORLDS)throw Error("スクリーン固定描画は標準4次元構成専用です。");
  if(state.cameraView.enabled||state.cameraKeys.length||state.cameraEffects.length||TokieCamera.frameActive(state.camera))throw Error("スクリーン固定描画は旧プロジェクト全体カメラ未対応です。");
  for(const c of state.items){
-  if(!["text","image","video","screen","camera"].includes(c.kind)||c.portrait||c.material||c.groupPath?.length||c.worldMoves?.length||Object.keys(c.workspaceEffects||{}).length||c.lookAt)throw Error("スクリーン固定描画の未対応アイテム: #"+c.id+" ("+c.kind+")");
+  if(!["text","image","video","screen","camera","psd"].includes(c.kind)||c.material||c.groupPath?.length||c.worldMoves?.length||Object.keys(c.workspaceEffects||{}).length||c.lookAt)throw Error("スクリーン固定描画の未対応アイテム: #"+c.id+" ("+c.kind+")");
   if(c.kind==="video"&&(!props(c).muted||TokieTimelineWorlds.itemWorldId(state.timelineWorldStarts,state.layerCount,c.layer)===1))throw Error("スクリーン固定描画の動画はW2〜W4のミュート素材専用です: #"+c.id);
   if(c.kind==="camera"){
    const rig=cameraItemSettings(c);
@@ -7545,7 +7578,7 @@ function validateOfflineScreenProject(state){
   }
  }
  if(state.items.filter(c=>c.kind==="video").length>8)throw Error("スクリーン固定描画の動画は8件までです。");
- if(state.assets.some(a=>!["image","video"].includes(a.kind)))throw Error("スクリーン固定描画は通常画像・ミュート動画素材のみ対応します。");
+ if(state.assets.some(a=>!["image","video","psd"].includes(a.kind)))throw Error("スクリーン固定描画は画像・PSD・ミュート動画素材のみ対応します。");
  return true;
 }
 // Browser fixed frames borrow only their own prepared image elements and
@@ -7555,7 +7588,7 @@ function paintFixedScreenFrame(ctx,list,entries,at){
  try{
   position=at;compressionFrame=null;
   const index=TokieTimelineWorlds.frameIndex(list,timelineWorldStarts,layerCount,at,(c,l)=>props(c).visible&&!readLayerSettings(l).hidden);
-  const active=index.active.get(1),visuals=active.filter(c=>["text","image","screen"].includes(c.kind));
+  const active=index.active.get(1),visuals=active.filter(c=>["text","image","screen","psd"].includes(c.kind));
   const scopedCameraActive=active.some(c=>c.kind==="camera"),depthMode=visuals.some(workspace3D);
   const order=TokieSpatial.depthRows(visuals,depthMode&&!scopedCameraActive,cameraDepth);
   const byId=new Map(visuals.map(c=>[c.id,c])),rows=[],ratio=Math.min(1,960/Math.max(projectWidth,projectHeight));
@@ -7568,8 +7601,8 @@ function paintFixedScreenFrame(ctx,list,entries,at){
    const row=screenPlanarRow(c,rig);
    if(c.kind==="screen"){
     const v=screenSettings(c),feed=renderScreenFeed(c,frame);row.source=feed.canvas;row.sourceWidth=v.width;row.sourceHeight=v.height;
-   }else if(c.kind==="image"){
-    row.source=imageFor(c);if(!row.source)throw Error("画像描画未確定 #"+id);
+   }else if(c.kind==="image"||c.kind==="psd"){
+    if(!screenAssetRow(c,frame,row))throw Error("画像・PSD描画未確定 #"+id);
    }
    rows.push(row);
   }
@@ -7577,7 +7610,7 @@ function paintFixedScreenFrame(ctx,list,entries,at){
   TokieMobileExport.paint(ctx,projectWidth,projectHeight,rows);
  }finally{
   [position,compressionFrame]=saved;
-  if(frame){for(const {canvas} of frame.cache.values())canvas.width=canvas.height=1;frame.blank.width=frame.blank.height=1;}
+  releaseScreenFrame(frame);
  }
 }
 function setupOfflineFrames(){
@@ -7790,6 +7823,7 @@ function setupRenderExport(){
     // Match the already-decoded preview, not an invented Photoshop compositor.
     // Missing pixels and unknown warnings must never silently enter export.
     if(warnings.some(w=>w!=="マスク・効果・特殊合成等は簡易表示"))throw Error("PSDの画像データまたは未対応設定を確認してください: "+(c.name||c.id)+"（"+warnings.join("、")+"）");
+    if(screenMode&&warnings.length)throw Error("スクリーン固定描画は特殊合成PSD未対応です: "+(c.name||c.id));
     if(warnings.length)approximatePsd.add(String(c.name||a.path||c.id));
    }
   }
