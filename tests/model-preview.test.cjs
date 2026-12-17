@@ -356,3 +356,11 @@ test("GLB bloom admits authored opaque emission and restores original materials 
  assert.throws(()=>withGlbEmissionMaterials(model,T,()=>{throw Error("draw failed");}),/draw failed/);
  assert.equal(mesh.material,saved);assert.equal(disposed.length,4);
 });
+
+
+test("single fixed screen raster can exceed the ordinary 1280px surface without changing camera units",()=>{
+ const {timelinePose}=require("../engine/tokie-model-preview.js"),pose={x:0,y:0,z:0,rx:0,ry:90,rz:0,scale:1};
+ const base=timelinePose(pose,1920,1080),large=timelinePose(pose,1920,1080,undefined,{width:3840,height:2160});
+ assert.equal(base.width,1280);assert.equal(large.width,3840);assert.equal(large.height,2160);assert.deepEqual(large.camera,base.camera);
+ assert.throws(()=>timelinePose(pose,1920,1080,undefined,{width:8192,height:4608}));
+});

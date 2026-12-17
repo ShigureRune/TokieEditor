@@ -314,8 +314,8 @@ class FixedContainerBrowserTest(unittest.TestCase):
                             if(trace.length>36)trace.shift();
                         }
                         const captionRow=screenCaptionRow;
-                        screenCaptionRow=function(c,camera,rig,frame){
-                            const row=captionRow(c,camera,rig,frame);
+                        screenCaptionRow=function(c,camera,rig,frame,...rest){
+                            const row=captionRow(c,camera,rig,frame,...rest);
                             record("capture",{id:c.id,camera:camera.id,opacity:row?.opacity??null,
                                 scale:row?.scale??null,rotationY:evaluated(c,"rotationY"),
                                 material:materialRenderSettings(c),error:String(frame.solids.get(camera.id+":"+c.id)?.error||""),
@@ -323,8 +323,8 @@ class FixedContainerBrowserTest(unittest.TestCase):
                             return row;
                         };
                         const feed=renderScreenFeed;
-                        renderScreenFeed=function(c,frame,ancestry=[]){
-                            const result=feed(c,frame,ancestry);
+                        renderScreenFeed=function(c,frame,ancestry=[],...rest){
+                            const result=feed(c,frame,ancestry,...rest);
                             record("feed",{id:c.id,ancestry,status:result.status},result.canvas);
                             return result;
                         };

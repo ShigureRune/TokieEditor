@@ -167,3 +167,18 @@ test("screen feed references are demand-driven, ancestry-sensitive and cycle bou
  assert.notEqual(W.screenFeed(index,items[0],4).key,b.key);
  assert.deepEqual(W.screenFeed(index,items[4],8,b.path).path,[1,2,3,4]);
 });
+
+
+test("screen raster density follows output and projection rather than 960px",()=>{
+ const rect=(w,h)=>[{x:0,y:0,w:1},{x:w,y:0,w:1},{x:w,y:h,w:1},{x:0,y:h,w:1}];
+ for(const [w,h] of [[480,270],[1920,1080],[3840,2160]]){
+  assert.deepEqual(W.screenRasterPlan(1920,1080,rect(w,h)),{width:w,height:h,requiredWidth:w,requiredHeight:h,limited:false});
+ }
+ const large=W.screenRasterPlan(1920,1080,rect(7680,4320));
+ assert.equal(large.requiredWidth,7680);assert.equal(large.width,4096);assert.equal(large.limited,true);
+ const perspective=[{x:0,y:0,w:1},{x:200,y:0,w:2},{x:200,y:100,w:2},{x:0,y:100,w:1}];
+ const p=W.screenRasterPlan(200,100,perspective);assert.ok(p.width>=200&&p.height>=100);
+ const translated=perspective.map(q=>({...q,x:q.x+1000*q.w,y:q.y-2000*q.w}));assert.deepEqual(W.screenRasterPlan(200,100,translated),p);
+ const bounded=W.screenRasterPlan(1920,1080,rect(3840,2160),1,4096,1000000);assert.ok(bounded.width*bounded.height<=1000000&&bounded.limited);
+ assert.throws(()=>W.screenRasterPlan(0,1080,rect(10,10)));assert.throws(()=>W.screenRasterPlan(1920,1080,[]));
+});
