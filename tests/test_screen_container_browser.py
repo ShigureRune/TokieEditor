@@ -50,7 +50,8 @@ def caption_project():
     doc = project()
     doc["assets"] = [a for a in doc["assets"] if a["id"] != 20]
     doc["items"][5].update(kind="text",asset=None,text="O",name="V6 side",
-        props=dict(fontSize=112,rotationY=90,strokeWidth=0),
+        # Text defaults to y=400 in nativeValidate; center it in the 320x180 camera.
+        props=dict(x=0,y=0,z=0,scale=100,fontSize=112,rotationY=90,strokeWidth=0),
         material=dict(text3D=True,extrusionDepth=64,bevelEnabled=False,
                       color="#ff0000",sideColor="#ff0000",bevelColor="#ff0000",
                       emissionColor="#ff0000",emission=100))
