@@ -29,7 +29,7 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                 html=path.read_text(encoding="utf-8")
                 marker="setupOfflineFrames();\nsetupPerformance();"
                 assert html.count(marker)==1
-                bridge="globalThis.__worldTest={load:d=>nativeInstall(nativeValidate(d)),apply:s=>applyCodeText(s,false),snapshot:()=>nativeSnapshot(),validate:d=>nativeValidate(d),history:d=>applyCodeHistory(d)};\n"
+                bridge="globalThis.__worldTest={load:d=>nativeInstall(nativeValidate(d)),apply:s=>applyCodeText(s,false),snapshot:()=>nativeSnapshot(),query:()=>clips.map(tokieQueryItem),validate:d=>nativeValidate(d),history:d=>applyCodeHistory(d)};\n"
                 route.fulfill(content_type="text/html; charset=utf-8",body=html.replace(marker,bridge+marker))
             else:route.fulfill(path=str(path))
         doc={"schema":"tokie-project/1","name":"World test","width":320,"height":180,"fps":30,"layerCount":12,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"W1","name":"W1","asset":None,"start":0,"length":2,"offset":0,"fadeIn":0,"fadeOut":0,"layer":1,"props":{"x":-60},"animation":{},"effects":{}},{"id":2,"kind":"text","text":"W2","name":"W2","asset":None,"start":0,"length":2,"offset":0,"fadeIn":0,"fadeOut":0,"layer":6,"props":{"x":60},"animation":{},"effects":{}}]}
@@ -45,9 +45,12 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                     page.goto(prefix,wait_until="domcontentloaded")
                     page.evaluate("d=>__worldTest.load(d)",doc)
                     self.assertEqual(page.locator(".tlworld").count(),1)
+                    self.assertEqual(page.evaluate("()=>__worldTest.snapshot().items.map(c=>c.worldId)"),[1,1])
                     self.assertTrue(page.evaluate("()=>__worldTest.apply(JSON.stringify([{setTimelineWorlds:{starts:[0,4]}}]))"))
                     self.assertEqual(page.locator(".tlworld").count(),2)
                     before=page.evaluate("()=>__worldTest.snapshot()")
+                    self.assertEqual([c["worldId"] for c in before["items"]],[1,2])
+                    self.assertEqual(page.evaluate("()=>__worldTest.query().map(c=>c.worldId)"),[1,2])
                     button=page.locator('[data-world-action="toggle"][data-world-start="0"]')
                     if mobile:button.tap()
                     else:button.click()
@@ -62,8 +65,10 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                     self.assertEqual(page.evaluate("()=>__worldTest.validate(__worldTest.snapshot()).timelineWorldStarts"),[0,4])
                     page.evaluate("()=>__worldTest.history('undo')")
                     self.assertEqual(page.locator(".tlworld").count(),1)
+                    self.assertEqual(page.evaluate("()=>__worldTest.snapshot().items.map(c=>c.worldId)"),[1,1])
                     page.evaluate("()=>__worldTest.history('redo')")
                     self.assertEqual(page.locator(".tlworld").count(),2)
+                    self.assertEqual(page.evaluate("()=>__worldTest.snapshot().items.map(c=>c.worldId)"),[1,2])
                     self.assertTrue(page.evaluate("()=>__worldTest.apply(JSON.stringify([{setTimelineWorlds:{starts:[0,3,6,9]}}]))"))
                     self.assertEqual(page.locator(".tlworld").count(),4)
                     self.assertTrue(page.locator('[data-world-action="add"]').is_disabled())
@@ -72,6 +77,9 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                     self.assertEqual(page.evaluate("()=>__worldTest.snapshot()"),before)
                     page.evaluate("()=>__worldTest.history('undo')")
                     self.assertFalse(page.locator('[data-world-action="add"]').is_disabled())
+                    saved=page.evaluate("()=>__worldTest.snapshot()")
+                    page.evaluate("d=>__worldTest.load(d)",saved)
+                    self.assertEqual(page.evaluate("()=>__worldTest.snapshot().items.map(c=>c.worldId)"),[1,2])
                     context.close()
                 # Compare actual fixed Chromium output of the same scene with/without metadata.
                 frames=[]
@@ -80,7 +88,9 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                     page.route("**/*",route_static)
                     page.goto(prefix+"?offlineRender=1",wait_until="domcontentloaded")
                     project=dict(doc)
-                    if starts is not None:project["timelineWorldStarts"]=starts
+                    if starts is not None:
+                        project["timelineWorldStarts"]=starts
+                        project["items"]=[dict(c,worldId=1 if c["layer"]<4 else 2) for c in doc["items"]]
                     page.evaluate("d=>TokieOfflineFrames.init(d,320,180)",project)
                     page.evaluate("()=>TokieOfflineFrames.frameAt(.5)")
                     frames.append(page.screenshot(clip={"x":0,"y":0,"width":320,"height":180},animations="disabled"))

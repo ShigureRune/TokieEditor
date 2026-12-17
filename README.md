@@ -2,7 +2,9 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.65.3 — Expandable timeline world sections (development draft)**
+**v0.65.3 — Expandable timeline world sections / Phase 2 item world metadata (development draft)**
+
+Phase 2: `.tkie` の各アイテム（テキスト・映像・音声・カメラ・光源等）に整数 `worldId`（1〜4）を保存し、アイテム照会にも返す。現段階では既存のグローバルレイヤーと次元境界が正規の所属情報で、保存・照会時に再計算するため移動・Undo/Redo後も不一致を持ち越さない。旧ファイルは `worldId` 省略可、区切り未指定ならW1。明示IDが境界と矛盾する場合は読み込み拒否。グループプリセットのレイヤー再配置時はW1へ正規化する。描画・音声・次元間移動の評価は未変更。新形式は旧版の厳格なローダーで拒否され得る。
 
 現時点の機能範囲：光源・通常太陽/月、適格なV6/画像/動画/単行2D字幕/PSD/立ち絵・静的不透明GLB・発光粒子のカメラブルーム。GLBは対応GPUで線形RGBA32F、発光露出 `bloomExposure`（100〜1600%、既定100%）と限定的な素材横断Float32合成に対応。旧100%経路・照射は維持。適格な連続素材と前景Minecraft発光ビルボードの混合、同一カメラの通常天体およびCanvasフォールバック光源の個別パス内合成を含む。全シーンHDR・共有Z・HDR動画・native光源共有バッファ・FFmpeg単独は非対象。旧フェーズ記述は経緯として以下に残す。現行の条件・検証状況は [共有描画仕様](docs/shared-rendering.md) と [PR #262](https://github.com/ShigureRune/TokieEditor/pull/262) を参照。
 

@@ -30,3 +30,18 @@ test("four worlds are the maximum across append, command and save validation",()
  assert.throws(()=>W.command({starts:[0,2,4,6,8]},12),/最大4/);
  assert.deepEqual(state,{starts:[0,12,16,20],layerCount:24});
 });
+
+test("item world metadata is derived for legacy files and validated for explicit files",()=>{
+ const starts=[0,3,6,9];
+ for(let layer=0;layer<12;layer++){
+  const worldId=Math.floor(layer/3)+1;
+  assert.equal(W.itemWorldId(starts,12,layer),worldId);
+  assert.equal(W.validateItemWorld({layer},starts,12),worldId);
+  assert.equal(W.validateItemWorld({layer,worldId},starts,12),worldId);
+ }
+ assert.equal(W.validateItemWorld({layer:11},undefined,12),1);
+ for(const worldId of [0,5,1.5,"2",null,undefined,1,3,4])assert.throws(()=>W.validateItemWorld({layer:4,worldId},starts,12),/worldId/);
+ for(const layer of [-1,12,1.5,"2"])assert.throws(()=>W.itemWorldId(starts,12,layer));
+ assert.equal(W.itemWorldId([0,4],12,3),1);
+ assert.equal(W.itemWorldId([0,3],12,3),2);
+});

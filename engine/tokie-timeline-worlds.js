@@ -1,4 +1,4 @@
-/* UI-only world sections. Global layer IDs and scene evaluation stay unchanged. */
+/* Timeline world sections and per-item persistence. Scene evaluation stays unchanged. */
 const TokieTimelineWorlds=(()=>{
 "use strict";
 const MAX_WORLDS=4;
@@ -9,6 +9,16 @@ function normalize(starts=[0],count){
 }
 function sections(starts,count){return normalize(starts,count).map((start,i,a)=>({world:i+1,start,end:a[i+1]??count}));}
 function sectionFor(starts,count,layer){return sections(starts,count).find(s=>layer>=s.start&&layer<s.end);}
+// Layer placement is authoritative until world-aware editing/rendering is introduced.
+function itemWorldId(starts,count,layer){
+ if(!Number.isInteger(layer)||layer<0||layer>=count)throw Error("アイテムのレイヤー番号が不正です。");
+ return sectionFor(starts,count,layer).world;
+}
+function validateItemWorld(item,starts,count){
+ const expected=itemWorldId(starts,count,item.layer);
+ if(Object.hasOwn(item,"worldId")&&(!Number.isInteger(item.worldId)||item.worldId<1||item.worldId>MAX_WORLDS||item.worldId!==expected))throw Error("アイテムの次元ID (worldId) がレイヤーの所属次元と一致しません。");
+ return expected;
+}
 function append(starts,count,tracks){
  if(!Number.isInteger(tracks)||tracks<1||count+tracks>512)throw Error("追加後のレイヤー数は512以下にしてください。");
  const current=normalize(starts,count);
@@ -27,6 +37,6 @@ function closestLayer(rows,origin,delta){
  const target=start.center+delta;
  return rows.reduce((best,r)=>Math.abs(r.center-target)<Math.abs(best.center-target)?r:best,start).layer;
 }
-return Object.freeze({MAX_WORLDS,normalize,sections,sectionFor,append,command,closestLayer});
+return Object.freeze({MAX_WORLDS,normalize,sections,sectionFor,itemWorldId,validateItemWorld,append,command,closestLayer});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieTimelineWorlds;

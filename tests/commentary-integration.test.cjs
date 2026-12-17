@@ -35,3 +35,12 @@ test("camera effects survive native validation and whole template",()=>{const do
 test("native world boundaries are validated without changing item placement",()=>{const doc=document(),old=validate(doc);doc.timelineWorldStarts=[0,3];const next=validate(doc);assert.deepEqual(old.timelineWorldStarts,[0]);assert.deepEqual(next.timelineWorldStarts,[0,3]);assert.deepEqual(next.items,old.items);doc.timelineWorldStarts=[0,12];assert.throws(()=>validate(doc));});
 
 test("native project rejects a fifth timeline world",()=>{const doc=document();doc.timelineWorldStarts=[0,3,6,9];assert.deepEqual(validate(doc).timelineWorldStarts,[0,3,6,9]);doc.timelineWorldStarts=[0,2,4,6,8];assert.throws(()=>validate(doc),/最大4/);});
+
+test("explicit item world IDs validate and inconsistent data is rejected",()=>{
+ const doc=document();doc.timelineWorldStarts=[0,3];doc.items.forEach(c=>c.worldId=c.layer<3?1:2);
+ const state=validate(doc);assert.deepEqual(state.items.map(c=>c.layer),[1,2,3]);
+ const legacy=JSON.parse(JSON.stringify(doc));legacy.items.forEach(c=>delete c.worldId);
+ assert.deepEqual(validate(legacy),state);
+ for(const invalid of [0,3,5,1.5,"2",null,1]){doc.items[2].worldId=invalid;assert.throws(()=>validate(doc),/worldId/);}
+ doc.items[2].worldId=2;delete doc.timelineWorldStarts;assert.throws(()=>validate(doc),/worldId/);
+});
