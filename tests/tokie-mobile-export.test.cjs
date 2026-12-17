@@ -270,3 +270,28 @@ test("offline video confirms metadata and seeks before waiting for decoded pixel
  assert.deepEqual(await run({readyState:1,time:1,seeking:true},1),["seeked","loadeddata"]);
  assert.deepEqual(await run({readyState:2,time:1},1),[]);
 });
+
+
+test("direct planar eligibility rejects group opacity and non-affine or effect rows",()=>{
+ const text={text:"A",style:{fontSize:32},opacity:100,scale:100};
+ const rig={projection:"orthographic",rotationX:0,rotationY:0},pose={rx:0,ry:0};
+ assert.equal(m.directFeedEligible([text,{...text,camera:{rig,pose}}]),true);
+ for(const row of [{...text,opacity:50},{...text,scale:0},{...text,style:{motion:{}}},{...text,surface:{}},{...text,texture:{}},{...text,effects:{}},{...text,camera:{rig:{...rig,projection:"perspective"},pose}},{...text,camera:{rig,pose:{...pose,rx:45}}}]){
+  assert.equal(m.directFeedEligible([row]),false);
+ }
+});
+test("direct screen paints into the final canvas without allocating a feed texture",()=>{
+ const events=[],source={width:20,height:10};
+ const ctx={canvas:{width:320,height:180,ownerDocument:{createElement(){throw Error("intermediate canvas allocated");}}},save(){},restore(){},setTransform(){},clearRect(){},beginPath(){},clip(){},rect(...a){events.push(["rect",...a]);},fillRect(...a){events.push(["fill",...a]);},translate(...a){events.push(["translate",...a]);},rotate(){},scale(...a){events.push(["scale",...a]);},drawImage(...a){events.push(["image",...a]);},measureText(s){return {width:s.length*12};},fillText(...a){events.push(["text",...a]);}};
+ const base={opacity:100,scale:100,x:0,y:0,rotation:0};
+ const rows=[{...base,source,sourceWidth:20,sourceHeight:10},{...base,text:"A",style:{fontSize:24,fontFamily:"sans-serif",color:"#fff",anchor:[50,50],strokeWidth:0}}];
+ m.paint(ctx,320,180,[{...base,directScreen:{width:160,height:90,rows}}]);
+ assert.ok(events.some(a=>a[0]==="scale"&&a[1]===.5&&a[2]===.5));
+ assert.ok(events.some(a=>a[0]==="rect"&&a[3]===320&&a[4]===180));
+ assert.deepEqual(events.filter(a=>a[0]==="image"),[["image",source,0,0,20,10]]);
+ assert.equal(events.filter(a=>a[0]==="text").length,1);
+ const count=events.length;
+ m.paintDirectFeed(ctx,320,180,rows,{x:160,y:90,width:320,height:180,fullWidth:640,fullHeight:360});
+ assert.ok(events.slice(count).some(a=>a[0]==="translate"&&a[1]===-160&&a[2]===-90));
+ assert.ok(events.slice(count).some(a=>a[0]==="scale"&&a[1]===2&&a[2]===2));
+});
