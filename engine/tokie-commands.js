@@ -106,13 +106,13 @@ function inspect(items){
  return {itemCount:items.length,counts,duration:end,missingMediaCount:missing.length,missingMediaIds:missing.slice(0,100),lockedCount:locked.length,lockedIds:locked.slice(0,100),idsTruncated:missing.length>100||locked.length>100};
 }
 function previewPlan(plan,read){
- const keys=["start","length","layer","offset","fadeIn","fadeOut","visible","volume","pan","muted","name","text","props","workspaceAnimation","workspaceEffects","psdLayers","particle"];
+ const keys=["start","length","layer","offset","fadeIn","fadeOut","visible","volume","pan","muted","name","text","props","workspaceAnimation","workspaceEffects","psdLayers","particle","screenItem"];
  const changes=plan.plans.slice(0,100).map(([before,after])=>{
   const a=read(before),b=read(after),diff={};
   for(const k of keys){if(JSON.stringify(a[k])!==JSON.stringify(b[k]))diff[k]={before:a[k]??null,after:b[k]??null};}
   return {id:before.id,changes:diff};
  });
- const additions=plan.additions.slice(0,100).map(c=>({kind:c.kind||"text",text:c.text,start:c.start,length:c.length,layer:c.layer,props:c.props,particle:c.particle,...(c.light?{light:c.light}:{}),...(c.model?{model:c.model}:{})}));
+ const additions=plan.additions.slice(0,100).map(c=>({kind:c.kind||"text",text:c.text,start:c.start,length:c.length,layer:c.layer,props:c.props,particle:c.particle,...(c.light?{light:c.light}:{}),...(c.model?{model:c.model}:{}),...(c.screenItem?{screenItem:c.screenItem}:{})}));
  return {schema:"tokie-edit-preview/1",applied:false,editCount:plan.plans.length,addCount:plan.additions.length,overlaps:plan.overlaps,maxLayer:plan.maxLayer,changes,additions,truncated:plan.plans.length>100||plan.additions.length>100};
 }
 function suggestions(source,items){

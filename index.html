@@ -4391,7 +4391,7 @@ const codeExample=`[
     }
   }
 ]`;
-const codeSetKeys=new Set(["start","shiftStart","length","shiftLength","layer","shiftLayer","text","name","offset","fadeIn","fadeOut","visible","volume","pan","muted","props","material","replaceText","animation","effects","psdLayers","particle","light","cameraItem"]);
+const codeSetKeys=new Set(["start","shiftStart","length","shiftLength","layer","shiftLayer","text","name","offset","fadeIn","fadeOut","visible","volume","pan","muted","props","material","replaceText","animation","effects","psdLayers","particle","light","cameraItem","screenItem"]);
 const codePropKeys=new Set(["x","y","z","rotationX","rotationY","scale","opacity","rotation","fontSize","color","bold","italic","underline","strike","font","lineHeight","letterSpacing","wrap","maxWidth","strokeWidth","strokeColor","align","basePoint"]);
 const codeMatchKeys=new Set(["id","kind","textIncludes","nameIncludes","layer","layerRange","startRange","voiceOnly"]);
 function validateCodeNumber(value,label,min,max,integer=false){if(typeof value!=="number"||!Number.isFinite(value)||value<min||value>max||(integer&&!Number.isInteger(value)))throw Error(label+" は "+min+"〜"+max+(integer?"の整数":"の数値")+"にしてください。");}
@@ -4455,10 +4455,26 @@ function parseSrt(source){
 function planCodeEdits(source){
  if(typeof source!=="string"||source.length>1000000)throw Error("JSONコマンドは100万文字以内にしてください。");
  const commands=JSON.parse(source);if(!Array.isArray(commands)||!commands.length)throw Error("1件以上のコマンド配列を入力してください。");
- const planned=new Map(),additions=[];let touched=0,maxLayer=layerCount-1;
+ const planned=new Map(),additions=[],screenLinks=new Set();let touched=0,maxLayer=layerCount-1;
  for(let i=0;i<commands.length;i++){
   let cmd=commands[i];if(!cmd||typeof cmd!=="object"||Array.isArray(cmd))throw Error((i+1)+"件目はオブジェクトにしてください。");
   if(Object.hasOwn(cmd,"coordinateSystem")){if(cmd.coordinateSystem==="y-up"&&ymDocument)throw Error("YMMP互換編集では従来座標を使用してください。");cmd=TokieCamera.worldEditCommand(cmd);}
+  if(cmd.addScreens!==undefined){
+   if(!standardWorldLayout()||ymDocument||presetEdit)throw Error("addScreens は4次元の独自プロジェクト専用です。");
+   if(Object.keys(cmd).length!==1||!Array.isArray(cmd.addScreens)||!cmd.addScreens.length||additions.length+cmd.addScreens.length>2000)throw Error("addScreens は1〜2000件の配列です。");
+   for(const item of cmd.addScreens){
+    nativeObject(item,["name","start","length","layer","fadeIn","fadeOut","screenItem","props"],"addScreens");
+    validateCodeNumber(item.start,"start",0,maxTime);validateCodeNumber(item.length,"length",1/fps,maxTime);validateCodeNumber(item.layer,"layer",0,layerCount-1,true);
+    const start=frame(item.start),length=Math.max(1/fps,frame(item.length));if(start+length>maxTime+1e-9)throw Error("最大時間超過");
+    const name=item.name===undefined?"スクリーン":nativeString(item.name,200,"name");
+    const p=item.props===undefined?{}:item.props;validateCodeProps(p,"props");
+    for(const k of ["fadeIn","fadeOut"])if(item[k]!==undefined)validateCodeNumber(item[k],k,0,length);
+    if(item.screenItem!==undefined)nativeObject(item.screenItem,["cameraId","width","height"],"addScreens.screenItem");
+    const screenItem=screenSettings({screenItem:{cameraId:null,width:projectWidth,height:projectHeight,...item.screenItem}});
+    const next={kind:"screen",screenItem,props:{...defaults("screen"),...p},text:name,start,length,layer:item.layer,fadeIn:item.fadeIn||0,fadeOut:item.fadeOut||0};
+    additions.push(next);screenLinks.add(next);maxLayer=Math.max(maxLayer,item.layer);touched++;
+   }continue;
+  }
   if(cmd.addCameras!==undefined){
    if(ymDocument||presetEdit||!initialOrthographic||hasProjectCamera())throw Error("addCameras は独自3Dプロジェクト専用です（旧プロジェクトカメラとの併用不可）。");
    if(Object.keys(cmd).length!==1||!Array.isArray(cmd.addCameras)||!cmd.addCameras.length||cmd.addCameras.length>128||additions.length+cmd.addCameras.length>2000)throw Error("addCameras は1〜128件の配列です。");
@@ -4616,7 +4632,7 @@ function planCodeEdits(source){
    if(match.id!==undefined)validateCodeNumber(match.id,"match.id",1,Number.MAX_SAFE_INTEGER,true);
    if(set.animation!==undefined)validateWorkspaceAnimation(set.animation);
    if(set.effects!==undefined)validateWorkspaceEffects(set.effects);if(set.psdLayers!==undefined&&set.psdLayers!==null)psdValidateSettings(set.psdLayers,null,true);
-  if(match.kind!==undefined&&!['video','audio','image','text','psd','particle','light','camera','unsupported'].includes(match.kind))throw Error("kind は video / audio / image / text / psd / particle / light / camera / unsupported のいずれかです。");
+  if(match.kind!==undefined&&!['video','audio','image','text','psd','particle','light','camera','screen','unsupported'].includes(match.kind))throw Error("kind は video / audio / image / text / psd / particle / light / camera / screen / unsupported のいずれかです。");
   if(match.layer!==undefined)validateCodeNumber(match.layer,"match.layer",0,511,true);
   if(match.layerRange!==undefined){if(!Array.isArray(match.layerRange)||match.layerRange.length!==2)throw Error("layerRange は [最小レイヤー, 最大レイヤー] にしてください。");validateCodeNumber(match.layerRange[0],"layerRange[0]",0,511,true);validateCodeNumber(match.layerRange[1],"layerRange[1]",0,511,true);if(match.layerRange[0]>match.layerRange[1])throw Error("layerRange の最小値は最大値以下にしてください。");}
   if(match.startRange!==undefined){if(!Array.isArray(match.startRange)||match.startRange.length!==2)throw Error("startRange は [開始秒, 終了秒] にしてください。");validateCodeNumber(match.startRange[0],"startRange[0]",0,maxTime);validateCodeNumber(match.startRange[1],"startRange[1]",0,maxTime);if(match.startRange[0]>match.startRange[1])throw Error("startRange の開始秒は終了秒以下にしてください。");}
@@ -4652,6 +4668,12 @@ function planCodeEdits(source){
     if(set.visible!==undefined)next.props.visible=set.visible;
     if(set.material!==undefined){if(set.material===null)delete next.material;else{if(!TokieMaterials.supported(c.kind))throw Error("material は画像・動画・テキスト・PSDアイテム専用です。");next.material=codeMaterial(set.material,c.kind,"set.material");}pruneSpecialAnimation(next,"material");}
     if(set.light!==undefined){if(c.kind!=="light"||ymDocument||presetEdit)throw Error("light は独自プロジェクトの光源専用です。");nativeObject(set.light,["props","keys"],"set.light");if(set.light.props!==undefined){if(!set.light.props||typeof set.light.props!=="object"||Array.isArray(set.light.props))throw Error("set.light.props はオブジェクトです。");for(const k of Object.keys(set.light.props))if(next.workspaceAnimation?.["light."+k])throw Error("アニメーション中の光源設定です: "+k);}next.light=TokieLights.create(next.light.lightType,{...next.light.props,...set.light.props},set.light.keys===undefined?next.light.keys||[]:set.light.keys);}
+    if(set.screenItem!==undefined){
+     if(c.kind!=="screen"||!standardWorldLayout()||ymDocument||presetEdit)throw Error("screenItem は4次元のスクリーン専用です。");
+     nativeObject(set.screenItem,["cameraId","width","height"],"set.screenItem");
+     next.screenItem=screenSettings({screenItem:{...next.screenItem,...set.screenItem}});
+     if(Object.hasOwn(set.screenItem,"cameraId"))screenLinks.add(next);
+    }
     if(set.cameraItem!==undefined){
      if(c.kind!=="camera"||ymDocument||presetEdit)throw Error("cameraItem は独自プロジェクトのカメラ専用です。");
      nativeObject(set.cameraItem,["projection","telescope","keys",...Object.keys(TokieCamera.itemLimits)],"set.cameraItem");
@@ -4668,6 +4690,13 @@ function planCodeEdits(source){
    if(next.length<1/fps)throw Error((i+1)+"件目の変更後の長さは1フレーム以上にしてください。");if(next.start<0||next.start+next.length>maxTime)throw Error((i+1)+"件目の変更後にアイテムが最大時間を超えるか、0秒より前になります。");if(number(next.fadeIn,0)>next.length||number(next.fadeOut,0)>next.length)throw Error((i+1)+"件目のフェード時間がアイテムの長さを超えています。");planned.set(c,next);touched++;
   }
   if(set.replaceText!==undefined&&!replaced)throw Error((i+1)+"件目の条件に置換対象の文字列がありません。");
+ }
+ for(const screen of screenLinks){
+  const cameraId=screen.screenItem.cameraId;if(cameraId===null)continue;
+  const camera=clips.find(c=>c.id===cameraId&&c.kind==="camera");
+  if(!camera)throw Error("リンク先カメラが存在しません。");
+  const next=planned.get(camera)||camera;
+  if(itemWorldId(screen)===itemWorldId(next))throw Error("別次元のカメラを指定してください。");
  }
  const projected=clips.map(c=>{const next=planned.get(c)||c;return {kind:c.kind,ymType:c.ymType,start:next.start,length:next.length,layer:next.layer};}).concat(additions.map(c=>({kind:c.kind||"text",ymType:c.kind==="particle"?undefined:"TextItem",start:c.start,length:c.length,layer:c.layer})));
  const overlaps=countSubtitleOverlaps(projected);
@@ -4850,7 +4879,7 @@ function applyCodeText(source,ask=true,preparedModels=null){
     assets.set(asset,{id:asset,kind:"model",path:a.file.name,duration:item.length,modelMeta:a.modelMeta,file:a.file,url:a.url});
     a.assetId=asset;
    }
-   const c={...focusMembership(),id:++id,kind:item.kind||"text",...(item.kind==="particle"?{particle:EnvironmentParticles.normalize(item.particle)}:{}),...(item.kind==="light"?{light:item.light}:{}),...(item.kind==="camera"?{cameraItem:TokieCamera.cameraItem(item.cameraItem)}:{}),text:item.text,name:item.text,asset,start:item.start,length:item.length,layer:item.layer,offset:0,fadeIn:item.fadeIn,fadeOut:item.fadeOut,props:item.props,...(item.material?{material:TokieMaterials.normalize(item.material)}:{}),ymType:!item.kind||item.kind==="text"?"TextItem":undefined,ymNew:!!ymDocument};clips.push(c);added.push(c);selected=c.id;
+   const c={...focusMembership(),id:++id,kind:item.kind||"text",...(item.kind==="particle"?{particle:EnvironmentParticles.normalize(item.particle)}:{}),...(item.kind==="light"?{light:item.light}:{}),...(item.kind==="camera"?{cameraItem:TokieCamera.cameraItem(item.cameraItem)}:{}),...(item.kind==="screen"?{screenItem:screenSettings(item)}:{}),text:item.text,name:item.text,asset,start:item.start,length:item.length,layer:item.layer,offset:0,fadeIn:item.fadeIn,fadeOut:item.fadeOut,props:item.props,...(item.material?{material:TokieMaterials.normalize(item.material)}:{}),ymType:!item.kind||item.kind==="text"?"TextItem":undefined,ymNew:!!ymDocument};clips.push(c);added.push(c);selected=c.id;
   }
   if(maxLayer>=layerCount)layerCount=maxLayer+1;if(worldHistory)reserveTimelineTracks();saveScene();render();setPosition(position);select(find());reportYm();
   if(worldHistory)pushCodeHistory({groupEdit:true,before:worldHistory,after:groupState(),label:"コード一括編集"});else pushCodeHistory({label:"コード一括編集",before,after:plans.map(([clip])=>({clip,state:snapshotCodeClip(clip)})),added:added.map(clip=>({clip,state:snapshotCodeClip(clip)})),beforeIds,afterIds:clips.map(c=>c.id),beforeLayerCount,afterLayerCount:layerCount,beforeSelected,beforeLayer,afterSelected:selected,afterLayer:layer});refreshCodeHistoryButtons();
