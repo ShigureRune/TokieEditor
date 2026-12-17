@@ -60,23 +60,16 @@ test("world split skips whole-interval collisions without changing time or ident
  assert.throws(()=>W.validateProjectMoves([{...item,worldMoves:[{at:2,layer:3,worldId:2}]},items[1]],[0,3],6),/重な/);
 });
 
-test("solid portal has two caps, a curved wall and nonzero depth, mirrored at either end",()=>{
- for(const radius of [2,12,24,48]) {
-  const out=W.portalMesh(radius,1),entry=W.portalMesh(radius,-1);
-  assert.ok(out.depth>0&&out.depth<=12);
-  assert.equal(out.walls.length,24);assert.equal(out.front.length,25);assert.equal(out.diameter.length,4);
-  assert.deepEqual(out.back3[0],[0,-radius,0]);assert.deepEqual(out.front3.at(-1),[0,radius,out.depth]);
-  for(let i=0;i<out.front.length;i++){
-   const a=out.back3[i],b=out.front3[i];
-   assert.ok(Math.abs(Math.hypot(a[0],a[1])-radius)<1e-8);
-   assert.deepEqual(b,[a[0],a[1],out.depth]);
-   assert.ok(Math.abs(out.front[i][1])<=radius);
-   assert.ok(out.back[i][0]>out.front[i][0]);
-   assert.ok(Math.abs(out.front[i][0]+entry.front[i][0])<1e-9);
-   assert.equal(out.front[i][1],entry.front[i][1]);
-  }
-  for(const w of out.walls){assert.equal(w.vertices.length,4);assert.equal(w.points.length,4);assert.ok(w.light>=.3&&w.light<=.86);}
-  assert.ok(out.front[12][0]>0);
- }
- assert.throws(()=>W.portalMesh(0,1));assert.throws(()=>W.portalMesh(20,0));
+test("portal is a true zero-thickness YZ half-disc and uses perspective without vertical correction",()=>{
+ const m=W.portalMesh(100,150,20);
+ assert.equal(m.arc.length,49);assert.equal(m.face.length,48*3);assert.equal(m.rim.length,48*6);
+ assert.deepEqual(m.diameter,[[100,130,0],[100,170,0]]);
+ for(const p of [...m.arc,...m.face,...m.rim,...m.particles]){assert.equal(p[0],100);assert.ok(p[2]>=0);}
+ for(const p of m.arc)assert.ok(Math.abs(Math.hypot(p[1]-150,p[2])-20)<1e-8);
+ const L=W.projectPortalPoint([100,150,20],600,300,300),C=W.projectPortalPoint([300,150,20],600,300,300),R=W.projectPortalPoint([500,150,20],600,300,300);
+ assert.ok(L[0]<100&&R[0]>500);assert.deepEqual(C,[300,150]);assert.ok(Math.abs(L[0]+R[0]-600)<1e-8);
+ assert.deepEqual(W.projectPortalPoint([100,130,0],600,300,300),[100,130]);
+ assert.ok(W.projectPortalPoint([100,100,20],600,300,300)[1]<100);
+ assert.deepEqual(W.portalColor(-1).face,[94,220,255]);assert.deepEqual(W.portalColor(1).face,[255,106,142]);
+ assert.throws(()=>W.portalMesh(0,0,0));
 });
