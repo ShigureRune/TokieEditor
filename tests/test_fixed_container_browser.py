@@ -218,12 +218,14 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 mixed=sum(1 for i in range(0,size,3) if max(off[i:i+3])<=8 and on[i]>12 and on[i+2]>12)
                 self.assertGreater(mixed,10)
 
-    def check_editor_screen(self, fmt, invalid=None, video=False):
+    def check_editor_screen(self, fmt, invalid=None, video=False, boundary=None):
         # Normal hosted editor (not offlineRender mode). Only fixture loading is
         # bridged; the UI, frame callback, pinned WebCodecs and download are real.
         from io import BytesIO
         from PIL import Image
-        from test_screen_container_browser import project, video_project, video_fixture, W, H, FPS
+        from test_screen_container_browser import (project, video_project, video_fixture,
+                                                   boundary_video_project, expected_video_yellow,
+                                                   W, H, FPS)
         sys.path.insert(0, str(ROOT / "scripts"))
         import render_browser as renderer
         doc = project()
@@ -232,10 +234,14 @@ class FixedContainerBrowserTest(unittest.TestCase):
             stream = BytesIO()
             Image.new("RGB", (W, H), color).save(stream, format="PNG")
             media[str(aid)] = list(stream.getvalue())
+        transition = None
         if video:
             doc = video_project()
             with tempfile.TemporaryDirectory() as folder:
-                media["20"] = list(video_fixture(Path(folder)).read_bytes())
+                source = video_fixture(Path(folder))
+                media["20"] = list(source.read_bytes())
+                if boundary:
+                    doc, transition = boundary_video_project(source, boundary)
         if invalid == "image":
             media["20"] = [0, 1, 2, 3]
         if invalid == "unmuted":
@@ -279,7 +285,11 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 self.assertTrue(page.evaluate("isSecureContext && typeof VideoEncoder === 'function'"))
                 page.evaluate("([d,m])=>__screenExportTest.load(d,m)", [doc,media])
                 if video and not invalid:
-                    for at, yellow in ((.375,False),(.625,True),(.375,False)):
+                    samples = ((.375,False),(.625,True),(.375,False))
+                    if boundary:
+                        at = transition - doc["items"][5]["offset"] + doc["items"][5]["start"]
+                        samples = ((at-.002,False),(at+.002,True),(at-.002,False),(at,True))
+                    for at, yellow in samples:
                         page.evaluate("t=>__screenExportTest.seek(t)",at)
                         page.wait_for_function("""yellow=>{const c=document.querySelector("canvas[data-screen-id=\'1\']");if(!c)return false;const [r,g,b]=c.getContext("2d").getImageData(c.width/2,c.height/2,1,1).data;return r>150&&b<80&&(yellow?g>150:g<80);}""",arg=yellow,timeout=15000)
                     page.evaluate("()=>__screenExportTest.seek(0)")
@@ -338,7 +348,9 @@ class FixedContainerBrowserTest(unittest.TestCase):
                     yellow += r>120 and g>120 and b<80
                 counts.append((red,green,blue,yellow))
                 with self.subTest(frame=n, source_video=video):
-                    if video and 4<=n<6:
+                    yellow_expected = video and (expected_video_yellow(doc, n, transition)
+                                                 if boundary else 4<=n<6)
+                    if yellow_expected:
                         self.assertGreater(yellow,2000)
                         self.assertLess(red,10)
                     else:
@@ -359,6 +371,12 @@ class FixedContainerBrowserTest(unittest.TestCase):
 
     def test_editor_screen_video_mp4(self):
         self.check_editor_screen("mp4", video=True)
+
+    def test_editor_screen_video_nominal_boundary_webm(self):
+        self.check_editor_screen("webm", video=True, boundary="nominal")
+
+    def test_editor_screen_video_exact_pts_boundary_webm(self):
+        self.check_editor_screen("webm", video=True, boundary="pts")
 
     def test_editor_screen_video_unmuted_rejected(self):
         self.check_editor_screen("webm", video=True, invalid="unmuted")
