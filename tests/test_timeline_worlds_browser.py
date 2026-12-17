@@ -98,13 +98,18 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                     entry=page.locator('.tlclip[data-id="1"] .portalIn')
                     nav=page.evaluate("()=>__worldTest.nav()")
                     # The portal face must be a true camera-projected planar semicircle, not a rounded button.
+                    # A split navigates to the destination; reveal the source before checking its culled SVG.
+                    portal.scroll_into_view_if_needed()
                     page.evaluate("()=>{const s=document.getElementById('tlScroll');s.scrollLeft=0;}")
                     face=portal.locator(".worldPortalFace")
-                    page.wait_for_function("document.querySelector('.portalOut .worldPortalFace')?.getAttribute('d')?.length>100")
+                    page.wait_for_function("()=>{const f=document.querySelector('.portalOut .worldPortalFace');return f?.getAttribute('d')?.length>100&&getComputedStyle(f).visibility==='visible';}")
                     before_path=face.get_attribute("d")
                     self.assertEqual(portal.evaluate("e=>getComputedStyle(e).backgroundColor"),"rgba(0, 0, 0, 0)")
+                    # Colors are direction-specific, including the matching glow and particles.
+                    for button,colors in ((entry,("rgb(94, 220, 255)","rgb(184, 241, 255)","rgb(59, 184, 255)","rgb(224, 250, 255)")),(portal,("rgb(255, 106, 142)","rgb(255, 179, 196)","rgb(255, 79, 122)","rgb(255, 224, 232)"))):
+                        self.assertEqual(tuple(button.evaluate("e=>{const face=getComputedStyle(e.querySelector('.worldPortalFace'));return [face.fill,face.stroke,getComputedStyle(e.querySelector('.worldPortalGlow')).stroke,getComputedStyle(e.querySelector('.worldPortalParticles')).fill];}")),colors)
                     page.evaluate("()=>{document.getElementById('tlScroll').scrollLeft=24;}")
-                    page.wait_for_function("old=>document.querySelector('.portalOut .worldPortalFace')?.getAttribute('d')!==old",arg=before_path)
+                    page.wait_for_function("old=>{const f=document.querySelector('.portalOut .worldPortalFace');return f?.getAttribute('d')?.length>100&&f.getAttribute('d')!==old&&getComputedStyle(f).visibility==='visible';}",arg=before_path)
                     self.assertEqual(page.evaluate("()=>__worldTest.snapshot()"),split)
                     page.evaluate("()=>{document.getElementById('tlScroll').scrollLeft=0;}")
                     if mobile:entry.tap()
