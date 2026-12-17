@@ -63,9 +63,16 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 .tlrow.worldCollapsed{display:none!important}
 .tlclip.worldSegment{background:#8a6e36;border-color:#d4b77a;padding:2px 3px;cursor:pointer;overflow:visible}
 .worldSegmentName{display:block;overflow:hidden;text-overflow:ellipsis;padding:0 22px;white-space:nowrap}
-.worldPortal{position:absolute;top:0;height:100%;width:24px;min-width:18px;border:1px solid #ff9090;color:white;font-size:10px;font-weight:bold;padding:0;z-index:4;cursor:pointer;background:radial-gradient(ellipse at center,#ffdbb0 0%,#ed5b63 35%,#922645 78%);box-shadow:0 0 5px #ff6477;text-shadow:0 1px 2px #3d0a19;touch-action:none}
-.worldPortal.portalIn{left:0;border-radius:100% 0 0 100%}.worldPortal.portalOut{right:0;border-radius:0 100% 100% 0}
-.worldPortal::after{content:"";position:absolute;inset:2px;pointer-events:none;background:radial-gradient(circle at 20% 20%,#fff8 0 1px,transparent 2px),radial-gradient(circle at 70% 70%,#fff9 0 1px,transparent 2px)}
+.worldPortal{position:absolute;top:0;height:100%;width:24px;min-width:0;max-width:100%;min-height:0;border:0;border-radius:0;color:white;font-size:10px;font-weight:bold;padding:0;z-index:4;cursor:pointer;background:transparent;box-shadow:none;text-shadow:0 1px 2px #3d0a19;touch-action:none;overflow:visible}
+.worldPortal.portalIn{left:-1px}.worldPortal.portalOut{right:-1px}
+.worldPortal:hover,.worldPortal:active{background:transparent}
+.worldPortal:focus-visible{outline:1px solid #ffd5de;outline-offset:-1px}
+.worldPortalVisual{position:absolute;top:50%;width:1px;height:1px;overflow:visible;pointer-events:none}
+.portalIn .worldPortalVisual{left:0}.portalOut .worldPortalVisual{left:100%}
+.worldPortalFace{fill:#fa638a;fill-opacity:.24;stroke:#ff98b0;stroke-width:1.1;stroke-linejoin:round;pointer-events:visiblePainted}
+.worldPortalGlow{fill:none;stroke:#ff5484;stroke-width:3;stroke-opacity:.26;pointer-events:none}
+.worldPortalParticles{fill:#ffe0e8;fill-opacity:.8;pointer-events:none}
+.worldPortalLabel{position:relative;pointer-events:none;color:#fff;text-shadow:0 1px 3px #421021,0 0 3px #421021}
 .worldJumpFlash{outline:2px solid #ffb3b3!important;z-index:5!important}
 
 .tlrow.active .tllabel{background:#414b58;border-left:3px solid #a8c9ff;padding-left:5px}
@@ -350,7 +357,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/minecraft-ui-importer.js?rev=9"></script>
 <script src="engine/tokie-minecraft-glint.js?rev=3"></script>
 <script src="engine/tokie-spatial.js?rev=0.65.3"></script>
-<script src="engine/tokie-timeline-worlds.js?rev=0.65.3-world-moves"></script>
+<script src="engine/tokie-timeline-worlds.js?rev=0.65.3-world-perspective"></script>
 <script src="engine/tokie-preview-coordinates.js?rev=0.65.3-coordinate-copy"></script>
 <script type="importmap">{"imports":{"three":"./engine/vendor/three-r170/build/three.module.min.js?rev=0.34.8","three/addons/":"./engine/vendor/three-r170/examples/jsm/"}}</script>
 <script src="engine/renderer/core.js?rev=0.65.3-bloom3a"></script>
@@ -483,7 +490,7 @@ function hasProjectCamera(){return cameraEffects.length>0||cameraView.enabled||c
 function refreshProjectCamera(){const transform=TokieCamera.frameTransform(TokieCamera.compositeEffects(TokieCamera.sample(projectCamera,cameraKeys,position),cameraEffects,position),projectWidth,projectHeight);if(overlay.style.transform!==transform)overlay.style.transform=transform;}
 const clips=[], assets=new Map(), lanes=[],groupSelection=new Set(),layerSettings=new Map(),timelineMarkers=[];
 let timelineWorldStarts=[0];const collapsedTimelineWorlds=new Set();
-let timelineRuler=null,timelineTicks=null,timelineEntries=[],cameraLaneEntries=[];let groupFocus=null,groupClipboard=null;
+let timelineRuler=null,timelineTicks=null,timelineEntries=[],cameraLaneEntries=[],worldPortalEntries=[],portalProjectionFrame=0;let groupFocus=null,groupClipboard=null;
 const audioNodes=new Map(),extraMediaNodes=new Map(),scopeWrappers=new Map(),attachedBurnNodes=new Map();
 const audioRouter=TokieAudio.router(globalThis.AudioContext||globalThis.webkitAudioContext);let audioWaves=new WeakMap(),waveWindows=new WeakMap(),audioWaveBusy=false;
 let id=0, selected=null, layer=0, px=60, position=0, playing=false, raf=0, last=0, activeAsset=null, activeClip=null, projectMode=false, pendingSeek=0, dragging=false, scrub=false;
@@ -3228,6 +3235,7 @@ function updateTimelineWorldVisibility(){
   const b=stage.querySelector('[data-world-action="toggle"][data-world-start="'+s.start+'"]');
   if(b){b.textContent=(collapsed?"▸ ":"▾ ")+"W"+s.world;b.setAttribute("aria-expanded",String(!collapsed));}
  }
+ scheduleWorldPortalProjection();
 }
 function revealTimelineLayer(n){
  if(!timelineWorldUI()||n<0||n>=layerCount)return;
@@ -3294,12 +3302,47 @@ function jumpWorldSegment(id,index){
  stopClock();select(c,true);revealTimelineLayer(segment.layer);setLayer(segment.layer);scrollToTimelineLayer(segment.layer);scroller.scrollLeft=Math.max(0,segment.start*px-(scroller.clientWidth-labelW)/2);
  const el=stage.querySelector('.tlclip[data-id="'+id+'"][data-world-segment="'+index+'"]');if(el){el.classList.add("worldJumpFlash");setTimeout(()=>el.classList.remove("worldJumpFlash"),750);}
 }
+// One viewport camera, normal to the flat XY timeline. Project only the YZ portal geometry.
+ // No CSS perspective on the clip/lane: timeline coordinates, ruler and hit targets remain flat.
+function refreshWorldPortalProjection(){
+ if(!worldPortalEntries.length)return;
+ const viewport=scroller.getBoundingClientRect(),left=viewport.left+scroller.clientLeft+labelW,top=viewport.top+scroller.clientTop+(timelineRuler?.parentElement?.offsetHeight||0);
+ const right=viewport.left+scroller.clientLeft+scroller.clientWidth,bottom=viewport.top+scroller.clientTop+scroller.clientHeight;
+ const width=right-left,height=bottom-top;if(width<=0||height<=0)return;
+ const cx=(left+right)/2,cy=(top+bottom)/2,d=Math.max(120,width*.5);
+ const updates=[];
+ for(const entry of worldPortalEntries){
+  const {el,svg,face,glow,particles,direction}=entry;
+  if(!el.isConnected||el.closest(".worldCollapsed"))continue;
+  const r=el.getBoundingClientRect(),x=direction<0?r.left:r.right,y=(r.top+r.bottom)/2,radius=r.height/2;
+  if(radius<=0||x<left-64||x>right+64||r.bottom<top-64||r.top>bottom+64){updates.push({svg,hidden:true});continue;}
+  const anchor=svg.getBoundingClientRect(),g=TokieTimelineWorlds.portalProjection(x,y,radius,cx,cy,d),dx=x-anchor.left,dy=y-anchor.top;
+  const point=([a,b])=>(a+dx).toFixed(3)+" "+(b+dy).toFixed(3);
+  const path="M"+g.arc.map(point).join(" L")+" Z";
+  updates.push({svg,face,glow,particles,path,dots:g.particles.map(([a,b])=>[a+dx,b+dy]),hidden:false});
+ }
+ // Batch layout reads before writes to avoid per-portal forced reflows while scrolling.
+ for(const u of updates){u.svg.style.visibility=u.hidden?"hidden":"visible";if(u.hidden)continue;u.face.setAttribute("d",u.path);u.glow.setAttribute("d",u.path);u.particles.forEach((p,i)=>{p.setAttribute("cx",u.dots[i][0].toFixed(3));p.setAttribute("cy",u.dots[i][1].toFixed(3));});}
+}
+function scheduleWorldPortalProjection(){
+ if(!worldPortalEntries.length||portalProjectionFrame)return;
+ portalProjectionFrame=requestAnimationFrame(()=>{portalProjectionFrame=0;refreshWorldPortalProjection();});
+}
+function makeWorldPortalVisual(el,b,direction,label){
+ const ns="http://www.w3.org/2000/svg",svg=document.createElementNS(ns,"svg"),glow=document.createElementNS(ns,"path"),face=document.createElementNS(ns,"path");
+ svg.setAttribute("class","worldPortalVisual");svg.setAttribute("aria-hidden","true");svg.setAttribute("focusable","false");
+ glow.setAttribute("class","worldPortalGlow");face.setAttribute("class","worldPortalFace");svg.append(glow,face);
+ const particles=Array.from({length:4},()=>{const p=document.createElementNS(ns,"circle");p.setAttribute("class","worldPortalParticles");p.setAttribute("r",".65");svg.append(p);return p;});
+ const text=document.createElement("span");text.className="worldPortalLabel";text.textContent=label;b.append(svg,text);worldPortalEntries.push({el,svg,face,glow,particles,direction});
+}
+scroller.addEventListener("scroll",scheduleWorldPortalProjection,{passive:true});
+new ResizeObserver(scheduleWorldPortalProjection).observe(scroller);
 function drawWorldSegments(c){
  const parts=TokieTimelineWorlds.segments(c);
  for(let i=0;i<parts.length;i++){
   const part=parts[i],el=document.createElement("div");el.className="tlclip "+c.kind+" worldSegment";el.dataset.id=c.id;el.dataset.worldSegment=String(i);el.tabIndex=0;el.title=(c.name||c.text)+" / W"+TokieTimelineWorlds.itemWorldId(timelineWorldStarts,layerCount,part.layer);
   el.style.left=part.start*px+"px";el.style.width=part.length*px+"px";const name=document.createElement("span");name.className="worldSegmentName";name.textContent=c.name||c.text||c.kind;el.append(name);
-  for(const direction of [-1,1]){const target=parts[i+direction];if(!target)continue;const b=document.createElement("button");b.type="button";b.className="worldPortal "+(direction<0?"portalIn":"portalOut");b.dataset.portalIndex=String(i+direction);b.dataset.portalId=String(c.id);b.textContent="W"+TokieTimelineWorlds.itemWorldId(timelineWorldStarts,layerCount,target.layer);b.title="接続先 "+b.textContent+" に移動";b.setAttribute("aria-label",b.title);b.onpointerdown=e=>e.stopPropagation();b.onclick=e=>{e.stopPropagation();jumpWorldSegment(c.id,i+direction);};el.append(b);}
+  for(const direction of [-1,1]){const target=parts[i+direction];if(!target)continue;const b=document.createElement("button");b.type="button";b.className="worldPortal "+(direction<0?"portalIn":"portalOut");b.dataset.portalIndex=String(i+direction);b.dataset.portalId=String(c.id);const label="W"+TokieTimelineWorlds.itemWorldId(timelineWorldStarts,layerCount,target.layer);makeWorldPortalVisual(el,b,direction,label);b.title="接続先 "+label+" に移動";b.setAttribute("aria-label",b.title);b.onpointerdown=e=>e.stopPropagation();b.onclick=e=>{e.stopPropagation();jumpWorldSegment(c.id,i+direction);};el.append(b);}
   el.addEventListener("click",e=>{if(!e.target.closest(".worldPortal"))jumpWorldSegment(c.id,i);});el.addEventListener("keydown",e=>{if(e.target===el&&(e.key==="Enter"||e.key===" ")){e.preventDefault();jumpWorldSegment(c.id,i);}});
   lanes[part.layer].append(el);timelineEntries.push({el,clip:part});
  }
@@ -3394,7 +3437,7 @@ function zoomTimeline(){
  updateTimelineRuler(timelineGeometry());
  for(const {el,clip} of timelineEntries)sizeTimelineClip(el,clip);
  resizeCameraLanes();
- updateHead();
+ updateHead();scheduleWorldPortalProjection();
 }
 const MARKER_LIMIT=200;
 function normalizeTimelineMarker(raw,rate,limit){
@@ -3468,7 +3511,7 @@ function setupLayerManagement(){
 }
 function render(){
  const geometry=timelineGeometry();
- stage.replaceChildren();lanes.length=0;timelineEntries=[];timelineRuler=null;timelineTicks=null;
+ stage.replaceChildren();lanes.length=0;timelineEntries=[];worldPortalEntries=[];timelineRuler=null;timelineTicks=null;
  const ruler=document.createElement("div");ruler.className="tlruler";const rlabel=document.createElement("div");rlabel.className="tllabel";rlabel.textContent="トラック / 時間";const rl=document.createElement("div");rl.className="tllane";ruler.append(rlabel,rl);stage.append(ruler);
  timelineRuler=rl;updateTimelineRuler(geometry);
  makeHead(rl);
@@ -3506,7 +3549,7 @@ function render(){
   el.addEventListener("dblclick",()=>{if(mobileQuery.matches)return;const g=visibleGroup(c);if(g&&!layerClipLocked(c)){enterGroup(g.id);return;}if(c.kind!=="text"||layerClipLocked(c))return;const val=prompt("テキストを編集",c.text);if(val!==null&&val.trim()){c.text=val;render();show();}});
   lanes[c.layer].append(el);timelineEntries.push({el,clip:c});
  }
- updateTimelineWorldVisibility();setLayer(layer);select(find());updateHead();refreshFonts();refreshMediaDock();
+ updateTimelineWorldVisibility();setLayer(layer);select(find());updateHead();refreshFonts();refreshMediaDock();scheduleWorldPortalProjection();
 }
 function startDrag(e,c,el){
  if(e.button!==0)return;e.preventDefault();e.stopPropagation();if(e.ctrlKey||e.metaKey||e.shiftKey){toggleGroupSelection(c);return;}if(layerClipLocked(c)){select(c);note("ロック中のグループです");return;}const snapHead=position;stopClock();if(!e.altKey&&groupSelection.size===1&&groupUnit(c).length>1)groupSelection.clear();select(c,e.altKey);if(groupSelection.size>1){startGroupDrag(e,c,el,snapHead);return;}enter();if(position<c.start||position>=c.start+c.length){position=c.start;updateHead();}show();dragging=true;
