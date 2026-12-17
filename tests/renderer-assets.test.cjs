@@ -21,8 +21,14 @@ test("shared PSD painter follows reversed stacking and portrait visibility",()=>
  assert.deepEqual(calls,["c","b"]);
 });
 test("preview and export use shared asset painters and explicitly validate missing models",()=>{
- assert.equal((html.match(/paintPortraitPixels\(/g)||[]).length,3);
- assert.equal((html.match(/paintPsdPixels\(/g)||[]).length,3);
+ // Definition plus preview, conventional fixed export and screen surfaces.
+ assert.equal((html.match(/paintPortraitPixels\(/g)||[]).length,4);
+ assert.equal((html.match(/paintPsdPixels\(/g)||[]).length,4);
+ const screen=html.slice(html.indexOf("function screenAssetRow("),html.indexOf("function releaseScreenFrame("));
+ assert.ok(screen.includes("paintPortraitPixels("));
+ assert.ok(screen.includes("paintPsdPixels("));
+ assert.ok(html.includes("screenAssetRow(x,frame,row)"));
+ assert.ok(html.includes("screenAssetRow(c,frame,row)"));
  assert.ok(html.includes("await TokieModelPreview.verifyAsset(file,a.modelMeta)"));
  assert.ok(html.includes("!lastRenderedPlaneIds.has(c.id)"));
  const branch=html.match(/const particleBloomEntries=particleRows\.filter[^\n]+\n     const mixedParticleIds=new Set\(\),required=new Set\(\),rendered=solidTimeline\?drawModels\([^\n]+;/)?.[0];
