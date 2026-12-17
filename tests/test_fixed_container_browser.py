@@ -337,15 +337,16 @@ class FixedContainerBrowserTest(unittest.TestCase):
                     blue += b>120 and b>r+60 and b>g+60
                     yellow += r>120 and g>120 and b<80
                 counts.append((red,green,blue,yellow))
-                if video and 4<=n<6:
-                    self.assertGreater(yellow,2000)
-                    self.assertLess(red,10)
-                else:
-                    self.assertGreater(red,2000) if 2<=n<6 else self.assertLess(red,10)
-                    self.assertLess(yellow,10)
-                self.assertLess(green,10)
-                self.assertGreater(blue,20)
-            print(f"browser screen {fmt}: RGB counts={counts}",flush=True)
+                with self.subTest(frame=n, source_video=video):
+                    if video and 4<=n<6:
+                        self.assertGreater(yellow,2000)
+                        self.assertLess(red,10)
+                    else:
+                        self.assertGreater(red,2000) if 2<=n<6 else self.assertLess(red,10)
+                        self.assertLess(yellow,10)
+                    self.assertLess(green,10)
+                    self.assertGreater(blue,20)
+            print(f"browser screen {fmt}, source_video={video}: RGB counts={counts}",flush=True)
 
     def test_editor_screen_webm(self):
         self.check_editor_screen("webm")
