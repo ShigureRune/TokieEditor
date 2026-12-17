@@ -233,3 +233,9 @@ CI #870（fffbcdd）はNode 968件中964成功・4失敗。プレビュー/固�
 ## Camera bloom Phase 3D4B — analytic light/sky pass accumulation
 
 同一明示カメラ・露出100%超の通常太陽/月の可視ディスク2〜4件（旧celestialHalo=0、各発光あり）を、従来の大気・星の後かつディスクの前の共通ハローへまとめる。光源のCanvasフォールバックは霧なし・同一明示カメラの発光point/area/正面spot 2〜4件の加算専用パスに限り共通化。既存cameraBloomSamplesの分割前エネルギーと解析カーネルの光学密度を線形Float32 RGBに蓄積し、材質/GLB/粒子と同じ表示マッピングを使用（解析済みなので追加ぼかしなし）。最大256px・128サンプル。個別経路、露出100%、混合不可条件、天体の位相/照明、旧ハロー、native WebGL光源の深度テストは維持。プレビュー/PC固定/ブラウザ内固定から既存paintCelestials/paintLightEmittersを共用。新設定・JSONなし。空・前景光源・材質は別パスのままで、相互の全シーンHDR蓄積、native光源の共有バッファ、天体3D/望遠鏡、真の共有Z、HDR動画、FFmpeg単独は対象外。v0.65.0の区切り候補はこの限定的統合と既存機能の総合検証・出力確認（未検証を成功扱いしない）。全シーンHDR等は将来の別PR候補とする。main未変更。
+
+## v0.65.0 final verification / 機能追加凍結候補
+
+対象: 3D4B head 1decf9b、main 3de5756（27 commits ahead / 0 behind、22変更ファイル）。CI #874 (49939535148) verify success: Node 970/970 skip0、Python通常120件中79 skip、Chromium 87件中1 skip（MP4 AACエンコード非対応環境）、日本語V6成功。build/releaseはv1.0.0タグ条件によりskip。既存版整合テストとJSON生成/編集/キー/不正入力の回帰は成功。実機・OS固有コーデックは未検証。
+
+追加検証: 実エディタのブラウザ内フレーム確定書き出しを利用し、通常太陽/月、V6+発光ビルボードの各OFF→ON→OFFシーンを実WebCodecs WebMへ出力する回帰を追加。既存固定レンダーのプロジェクト初期化で素材準備を行い、実renderStart/サンプリング/Canvas/WebGL/エンコーダーを使用。ffprobeで解像度・長さ・ストリーム、ffmpegでフレーム数と画素を検証。実時間録画や合成モックを使用しない。最新SHAのCI結果は未確定。Canvasフォールバック光源同士の実シーン、全組合せのブラウザ内動画、実機性能、実操作Undo/Redoは未確認。mainは変更しない。機能追加はPhase 3D4Bを区切りとして扱い、以降は確認・不具合修正のみ。全シーンHDR/共有Z/トーンマッピングは別PR候補。

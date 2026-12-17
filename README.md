@@ -2,7 +2,9 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.65.0 — Camera-controlled emitter bloom / Phase 1–2D2**
+**v0.65.0 — Camera-controlled bloom / Phase 1–3D4B (development)**
+
+現時点の機能範囲：光源・通常太陽/月、適格なV6/画像/動画/単行2D字幕/PSD/立ち絵・静的不透明GLB・発光粒子のカメラブルーム。GLBは対応GPUで線形RGBA32F、発光露出 `bloomExposure`（100〜1600%、既定100%）と限定的な素材横断Float32合成に対応。旧100%経路・照射は維持。適格な連続素材と前景Minecraft発光ビルボードの混合、同一カメラの通常天体およびCanvasフォールバック光源の個別パス内合成を含む。全シーンHDR・共有Z・HDR動画・native光源共有バッファ・FFmpeg単独は非対象。旧フェーズ記述は経緯として以下に残す。現行の条件・検証状況は [共有描画仕様](docs/shared-rendering.md) と [PR #262](https://github.com/ShigureRune/TokieEditor/pull/262) を参照。
 
 カメラアイテムに `bloomStrength`（0–400%、既定0）、`bloomRadius`（4–400出力px、既定96）、`bloomThreshold`（0–100%、既定25）を追加。下位レイヤーの蛍光灯・点・スポット（光源正面）・エリア光源の発光周辺を、管または中心点に沿う最大32サンプルの2層近似で描画。光源の `bloomContribution`（0–200%、既定100）で個別に調整し、発光表示・点灯強度に連動するが、発光表示強度や直接照射とは独立。カメラブルームが有効なら対象光源の旧にじみ・ハローは置換（光条は維持）、0なら従来動作。既存のカメラ範囲・キー・保存・Undo/Redoを使用。Canvas/WebGLの共通サンプルと既存の固定フレーム経路を使用する。
 
@@ -13,7 +15,7 @@ Phase 2Aでは短い管と大きな半径の組み合わせでも発光エネル
 Phase 2Bでは通常Sky太陽・月のディスクに同じ2層カメラブルームを適用。天体の表示強度と月相（照明面積の近似）に連動し、従来の光暈・大気散乱・照射は変更しない。平行光源の `bloomContribution`（0–200%、既定100、通常モードでは無効）を既存JSON生成/編集・キーから利用可能。例：`[{"match":{"id":7},"set":{"light":{"props":{"bloomContribution":50}}}}]`。Sky背景Canvas上の近似。前景の部分遮蔽の光学的評価、画面外天体の拡張判定、実物大3D天体・望遠鏡経路は対象外。
 
 ```json
-[{"addCameras":[{"name":"ブルームカメラ","start":0,"length":10,"layer":3,"cameraItem":{"bloomStrength":250,"bloomRadius":160,"bloomThreshold":15}}]}]
+[{"addCameras":[{"name":"ブルームカメラ","start":0,"length":10,"layer":3,"cameraItem":{"bloomStrength":250,"bloomRadius":160,"bloomThreshold":15,"bloomExposure":800}}]}]
 ```
 
 既存カメラを編集する場合は `[{"match":{"kind":"camera"},"set":{"cameraItem":{"bloomStrength":250}}}]`。既存キーがある場合は `cameraItem.keys` の完全なフレームを指定する。光源側は従来の `match/set.light.props` で寄与率を指定する。
