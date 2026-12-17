@@ -388,7 +388,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-light-render.js?rev=0.65.3-bloom3d4b"></script>
 <script src="engine/tokie-volume-fog.js?rev=0.65.3"></script>
 <script src="engine/tokie-web-export.js?rev=0.65.3"></script>
-<script src="engine/tokie-mobile-export.js?rev=0.65.3-screen-crop-a6c2"></script>
+<script src="engine/tokie-mobile-export.js?rev=0.65.3-screen-hybrid-a6c3"></script>
 <script src="engine/tokie-frame-export.js?rev=0.65.3-fixed-audio-sync"></script>
 <script src="engine/tokie-materials.js?rev=0.65.3-face-material-depth-fix"></script>
 <script src="engine/environment-particles.js?rev=0.65.3-sky-environment"></script>
@@ -3426,11 +3426,46 @@ function assignScreenFeed(row,feed,size){
   row.texture={source:feed.canvas,sw:feed.canvas.width,sh:feed.canvas.height,width:size.width*uw,height:size.height*vh,ax:(.5-u)/uw,ay:(.5-v)/vh};
  }
 }
+// Conservative hybrid dispatch: a root screen with ordinary opaque planar
+// rows and an affine camera may draw directly. Other rows keep the existing
+// dynamic/cropped buffer, including solids, nesting and partial opacity.
+function prepareDirectScreen(c,frame,placement){
+ if(placement.opacity!==100||placement.scale<=0||!TokieMobileExport.directAffineRow(placement)||
+    c.material||c.groupPath?.length||c.worldMoves?.length||Object.keys(c.workspaceEffects||{}).length||
+    frame.legacyPreview&&!placement.camera&&(cameraView.enabled||workspace3D(c)))return null;
+ const v=screenSettings(c),plan=TokieTimelineWorlds.screenFeed(frame.index,c,v.cameraId);
+ if(plan.reason)return null;
+ const {camera,world,items}=plan,rig=rawCameraRenderSettings(camera);
+ if(rig.projection!=="orthographic"||camera.lookAt)return null;
+ const rows=[];
+ for(const x of items){
+  if(x.kind==="camera")continue;
+  if(!["text","image","video"].includes(x.kind)||x.kind==="video"&&!props(x).muted||
+    x.material||x.portrait||x.ymType==="VoiceItem"||x.lookAt||x.groupPath?.length||x.worldMoves?.length||
+    Object.keys(x.workspaceEffects||{}).length)return null;
+  const row=screenPlanarRow(x,rig);
+  if(row.opacity<=0||row.scale<=0)continue;
+  if(x.kind!=="text"){const source=frame.imageFor(x);if(!source)return null;row.source=source;}
+  rows.push(row);
+ }
+ if(!TokieMobileExport.directFeedEligible(rows))return null;
+ return {width:v.width,height:v.height,rows,status:"W"+world+" / camera #"+camera.id};
+}
 function paintScreenFeed(canvas,c,frame){
- const result=renderScreenFeed(c,frame);
+ const placement=screenPlanarRow(c,screenRootRig(c)),direct=prepareDirectScreen(c,frame,placement);
+ const raster=direct?screenRasterFor(c,frame,placement):null;
+ const useDirect=!!direct&&!raster.limited&&frame.remaining>0&&raster.width*raster.height<=frame.remainingPixels;
+ let result;
+ if(useDirect){
+  frame.remaining--;frame.remainingPixels-=raster.width*raster.height;
+  if(canvas.width!==raster.width||canvas.height!==raster.height){canvas.width=raster.width;canvas.height=raster.height;}
+  TokieMobileExport.paintDirectFeed(canvas.getContext("2d"),projectWidth,projectHeight,direct.rows,raster.crop);
+  result={canvas,crop:raster.crop??null,status:direct.status};
+ }else result=renderScreenFeed(c,frame);
+ canvas.dataset.screenMode=useDirect?"direct-planar":"buffer";
  if(canvas.width!==result.canvas.width||canvas.height!==result.canvas.height){canvas.width=result.canvas.width;canvas.height=result.canvas.height;}
  const ctx=canvas.getContext("2d");if(!ctx)throw Error("Canvas未対応");
- ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(result.canvas,0,0,canvas.width,canvas.height);
+ if(!useDirect){ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(result.canvas,0,0,canvas.width,canvas.height);}
  const q=result.crop;
  canvas.style.left=q?q.x/q.fullWidth*100+"%":"0";
  canvas.style.top=q?q.y/q.fullHeight*100+"%":"0";
@@ -7716,7 +7751,9 @@ function paintFixedScreenFrame(ctx,list,entries,at,solids){
    const rig=scoped?rawCameraRenderSettings(scoped):initialOrthographic&&(initialPerspective||workspace3D(c))?projectDefaultCamera():null;
    const row=screenPlanarRow(c,rig);
    if(c.kind==="screen"){
-    const v=screenSettings(c),feed=renderScreenFeed(c,frame,[],frame,row);assignScreenFeed(row,feed,v);
+    const direct=prepareDirectScreen(c,frame,row);
+    if(direct)row.directScreen=direct;
+    else{const v=screenSettings(c),feed=renderScreenFeed(c,frame,[],frame,row);assignScreenFeed(row,feed,v);}
    }else if(c.kind==="image"||c.kind==="psd"){
     if(!screenAssetRow(c,frame,row))throw Error("画像・PSD描画未確定 #"+id);
    }
