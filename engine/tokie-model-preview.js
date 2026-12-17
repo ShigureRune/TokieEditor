@@ -1479,7 +1479,7 @@ function timelineRenderer({host,onChange,onError}){
     pivot.position.set(...v.position);pivot.rotation.set(...v.rotation,"ZYX");pivot.scale.setScalar(v.scale);
     // Start with a single native emitter; do not change shared depth passes.
     const tubeSurfaceBloom=postprocess&&rows.length===1&&n.loaded.emitter&&row.emitter?.visible&&row.emitter?.tubeLength?
-     root.TokieLightRender.tubeSurfaceBloomPlan(row.emitter,row.rig):null;
+     TokieLightRender.tubeSurfaceBloomPlan(row.emitter,row.rig):null;
     if(n.loaded.emitter){
      const e=row.emitter,sourceOpacity=e.opacity||0;
      const beam=e.beam||{},sourceVisible=!!e.visible&&!e.mirrorBall&&!e.tubeLength&&beam.cameraFacing!==false;
