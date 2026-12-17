@@ -229,6 +229,35 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                     page.evaluate("d=>__worldTest.load(d)",before_keys)
                     self.assertEqual(page.evaluate("()=>__worldTest.fixedScreen(true,.5)"),samples[1])
                     page.evaluate("d=>__worldTest.load(d)",screen_doc)
+                    # Spherical patch is not a planar circle: the vertical
+                    # depth changes the projection, and the mode survives keys.
+                    sphere=dict(curved,items=[
+                        dict(curved["items"][0],screenItem={"cameraId":3,"width":160,"height":90,"curveAngle":120,"curveMode":"sphere","shape":"ellipse"}),
+                        *curved["items"][1:]])
+                    page.evaluate("d=>__worldTest.load(d)",sphere)
+                    self.assertEqual(canvas.get_attribute("data-screen-mode"),"buffer-sphere")
+                    sphere_pixels=page.evaluate("()=>__worldTest.fixedScreen(true)")
+                    self.assertGreater(sphere_pixels["inside"],0)
+                    self.assertEqual(page.evaluate("()=>__worldTest.fixedScreen(true)"),sphere_pixels)
+                    page.evaluate("()=>__worldTest.select(1)")
+                    self.assertEqual(page.locator("#screenCurveMode").input_value(),"sphere")
+                    saved_sphere=page.evaluate("()=>__worldTest.snapshot()")
+                    self.assertFalse(page.evaluate("()=>__worldTest.apply(JSON.stringify([{match:{id:1},set:{screenItem:{curveMode:'invalid'}}}]))"))
+                    self.assertEqual(page.evaluate("()=>__worldTest.snapshot()"),saved_sphere)
+                    self.assertTrue(page.evaluate("()=>__worldTest.apply(JSON.stringify([{match:{id:1},set:{screenItem:{curveMode:'cylinder'}}}]))"))
+                    self.assertEqual(canvas.get_attribute("data-screen-mode"),"buffer-curve")
+                    self.assertNotEqual(page.evaluate("()=>__worldTest.fixedScreen(true)")["hash"],sphere_pixels["hash"])
+                    page.evaluate("()=>__worldTest.history('undo')")
+                    self.assertEqual(page.evaluate("()=>__worldTest.snapshot()"),saved_sphere)
+                    page.evaluate("d=>__worldTest.load(d)",saved_sphere)
+                    self.assertEqual(canvas.get_attribute("data-screen-mode"),"buffer-sphere")
+                    self.assertTrue(page.evaluate("()=>__worldTest.apply(JSON.stringify([{match:{id:1},set:{screenItem:{keys:[{time:0,warpX:0,warpY:0,curveAngle:0},{time:.5,warpX:0,warpY:0,curveAngle:120}]}}}]))"))
+                    page.evaluate("()=>__worldTest.seek(0)")
+                    self.assertEqual(canvas.get_attribute("data-screen-mode"),"buffer-shape")
+                    page.evaluate("()=>__worldTest.seek(.5)")
+                    self.assertEqual(canvas.get_attribute("data-screen-mode"),"buffer-sphere")
+                    self.assertEqual(page.evaluate("()=>__worldTest.fixedScreen(true,.5)")["hash"],sphere_pixels["hash"])
+                    page.evaluate("d=>__worldTest.load(d)",screen_doc)
                     # Same camera, different projected densities: do not reuse
                     # one fixed-resolution cache entry for both screen items.
                     dual_doc=dict(screen_doc,items=screen_doc["items"]+[

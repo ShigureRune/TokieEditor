@@ -78,7 +78,11 @@ function screenShape(value="rect"){
  if(value!=="rect"&&value!=="ellipse")throw Error("スクリーン形状はrectまたはellipseです。");
  return value;
 }
-const SCREEN_CURVE_STEPS=32;
+const SCREEN_CURVE_STEPS=32,SCREEN_SPHERE_ROWS=16;
+function screenCurveMode(value="cylinder"){
+ if(value!=="cylinder"&&value!=="sphere")throw Error("スクリーン曲面はcylinderまたはsphereです。");
+ return value;
+}
 function screenCurveAngle(value=0){
  if(!Number.isInteger(value)||value< -120||value>120)throw Error("スクリーン湾曲角は-120〜120度の整数です。");
  return value;
@@ -90,10 +94,44 @@ function screenCurvePoint(p,u,v,angle){
  const x=(theta?Math.sin(theta*t)/theta:t)*p.width*p.scale;
  const z=(theta?2*Math.sin(theta*t/2)**2/theta:0)*p.width*p.scale;
  const y=(v-.5)*p.height*p.scale;
+ return rotateScreenPoint(p,x,y,z);
+}
+function rotateScreenPoint(p,x,y,z){
  const rx=(p.rx||0)%360*Math.PI/180,ry=(p.ry||0)%360*Math.PI/180,rz=(p.rz||0)%360*Math.PI/180;
  const y1=y*Math.cos(rx)-z*Math.sin(rx),z1=y*Math.sin(rx)+z*Math.cos(rx);
  const x2=x*Math.cos(ry)+z1*Math.sin(ry),z2=-x*Math.sin(ry)+z1*Math.cos(ry);
  return {x:p.x+x2*Math.cos(rz)-y1*Math.sin(rz),y:p.y+x2*Math.sin(rz)+y1*Math.cos(rz),z:p.z+z2};
+}
+// Radial exponential map onto a sphere. The diagonal is the full arc
+// angle; the origin is tangent to the original plane. The signed radius
+// controls concave/convex curvature without changing the UV orientation.
+function screenSpherePoint(p,u,v,angle){
+ const theta=screenCurveAngle(angle)*Math.PI/180;
+ const x=(u-.5)*p.width,y=(v-.5)*p.height,diag=Math.hypot(p.width,p.height),r=Math.hypot(x,y);
+ const a=theta*r/diag,s=a?Math.sin(a)/a:1;
+ const z=theta?2*Math.sin(a/2)**2*diag/theta:0;
+ return rotateScreenPoint(p,x*s*p.scale,y*s*p.scale,z*p.scale);
+}
+// For a nonplanar quad the renderer uses two planar triangles. In
+// homogeneous output coordinates the derivative numerator is affine on
+// each triangle, so its norm is bounded by its three vertex values.
+function screenSphereRasterPlan(pw,ph,point,minDepth=1,density=1){
+ if(![pw,ph,minDepth,density].every(Number.isFinite)||pw<=0||ph<=0||minDepth<=0||density<1||density>1.8)throw Error("球面解像度計算の入力が不正です。");
+ const cols=SCREEN_CURVE_STEPS,rows=SCREEN_SPHERE_ROWS;
+ const grid=Array.from({length:rows+1},(_,j)=>Array.from({length:cols+1},(_,i)=>point(i/cols,j/rows)));
+ if(grid.some(row=>row.some(p=>!p||![p.x,p.y,p.w].every(Number.isFinite))))throw Error("球面投影座標が不正です。");
+ let scale=0;
+ function tri(vertices,u0,u1,v0,v1){
+  const depth=Math.max(minDepth,Math.min(...vertices.map(p=>p.w)));
+  const bound=(a,b,step)=>Math.max(...vertices.map(p=>Math.hypot((b.x-a.x)*p.w-p.x*(b.w-a.w),(b.y-a.y)*p.w-p.y*(b.w-a.w))))/depth/depth*step;
+  scale=Math.max(scale,bound(u0,u1,cols)/pw,bound(v0,v1,rows)/ph);
+ }
+ for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+  const a=grid[j][i],b=grid[j][i+1],c=grid[j+1][i+1],d=grid[j+1][i];
+  tri([a,b,c],a,b,b,c);tri([a,c,d],d,c,a,d);
+ }
+ const width=Math.max(1,pw*scale),height=Math.max(1,ph*scale);
+ return screenRasterPlan(pw,ph,[{x:0,y:0,w:1},{x:width,y:0,w:1},{x:width,y:height,w:1},{x:0,y:height,w:1}],1,4096,16777216,density);
 }
 // Each strip is planar. Bound the projected UV derivative over each strip
 // of the SAME tessellation used by the compositor, not the four outer corners.
@@ -292,6 +330,6 @@ function closestLayer(rows,origin,delta){
  const target=start.center+delta;
  return rows.reduce((best,r)=>Math.abs(r.center-target)<Math.abs(best.center-target)?r:best,start).layer;
 }
-return Object.freeze({MAX_WORLDS,defaultLayout,insertTracks,reserveTracks,normalize,sections,sectionFor,itemWorldId,validateItemWorld,layerAt,frameIndex,screenFeed,screenWarpStrength,screenShape,SCREEN_CURVE_STEPS,screenCurveAngle,screenCurvePoint,screenCurveRasterPlan,screenKeys,screenSample,screenWarpU,screenRasterPlan,screenRasterCrop,segments,validateMoves,validateProjectMoves,planWorldAssignment,planMove,append,command,portalGlow,portalParticle,portalColor,portalLightSpan,paintPortalLights,closestLayer});
+return Object.freeze({MAX_WORLDS,defaultLayout,insertTracks,reserveTracks,normalize,sections,sectionFor,itemWorldId,validateItemWorld,layerAt,frameIndex,screenFeed,screenWarpStrength,screenShape,SCREEN_CURVE_STEPS,SCREEN_SPHERE_ROWS,screenCurveMode,screenCurveAngle,screenCurvePoint,screenSpherePoint,screenCurveRasterPlan,screenSphereRasterPlan,screenKeys,screenSample,screenWarpU,screenRasterPlan,screenRasterCrop,segments,validateMoves,validateProjectMoves,planWorldAssignment,planMove,append,command,portalGlow,portalParticle,portalColor,portalLightSpan,paintPortalLights,closestLayer});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieTimelineWorlds;

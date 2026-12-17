@@ -624,7 +624,7 @@ function paintCameraRow(ctx,w,h,row,crop=null){
   const [a,b,,d]=corners,M=triangleTransform(a,b,d,project(a),project(b),project(d));if(!M)return;
   transform(ctx);ctx.transform(...M);ctx.globalAlpha=Math.min(1,row.opacity/100);ctx.drawImage(tex.source,0,0,tex.sw,tex.sh);return;
  }
- projectedPlane??=doc.createElement("canvas");const layer=scratch(projectedPlane,cw,ch),steps=rig.projection==="perspective"?8:1;
+ projectedPlane??=doc.createElement("canvas");const layer=scratch(projectedPlane,cw,ch),steps=row.curve?.rows??(rig.projection==="perspective"?8:1);
  transform(layer);
  const columns=row.curve?row.curve.steps:steps;
  const grid=Array.from({length:steps+1},(_,y)=>Array.from({length:columns+1},(_,x)=>point(x/columns,y/steps)));
@@ -640,12 +640,12 @@ function paintCameraRow(ctx,w,h,row,crop=null){
  const polygons=[];
  for(let y=0;y<steps;y++)for(let x=0;x<columns;x++){
   const a=grid[y][x],b=grid[y][x+1],c=grid[y+1][x+1],d=grid[y+1][x],poly=[a,b,c,d];
-  if(row.curve)polygons.push(poly);else drawPoly(poly);
+  if(row.curve?.mode==="sphere")polygons.push([a,b,c],[a,c,d]);else if(row.curve)polygons.push(poly);else drawPoly(poly);
  }
  // Curved strips may overlap at oblique angles. Painter order is an
  // approximation; do not advertise a shared per-pixel scene depth buffer.
  if(row.curve){
-  const depth=p=>p.reduce((s,q)=>s+q.distance,0);
+  const depth=p=>p.reduce((s,q)=>s+q.distance,0)/p.length;
   polygons.sort((a,b)=>depth(b)-depth(a));
   for(const poly of polygons)drawPoly(poly);
  }
