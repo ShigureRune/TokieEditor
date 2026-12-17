@@ -113,3 +113,17 @@ test("reserve two trailing rows per section, preserving every existing world and
  assert.equal(W.reserveTracks(p.starts,p.layerCount,moved).layerCount,p.layerCount);
  assert.equal(W.reserveTracks([10,17,24,31],512,[{id:3,layer:511,start:0,length:1}]).layerCount,512);
 });
+
+test("W assignment moves an unsplit item to a free track or inserts in the target section",()=>{
+ const d=W.defaultLayout(),item={id:1,layer:0,start:2,length:3};
+ const other={id:2,layer:17,start:0,length:6};
+ assert.deepEqual(W.planWorldAssignment([item,other],item,d.starts,d.layerCount,2),{layer:18,insert:null});
+ assert.deepEqual(W.planWorldAssignment([item],item,d.starts,d.layerCount,0),{layer:0,insert:null});
+ const filled=Array.from({length:7},(_,i)=>({id:i+2,layer:10+i,start:0,length:6}));
+ const p=W.planWorldAssignment([item,...filled,other],item,d.starts,d.layerCount,1);
+ assert.equal(p.layer,17);assert.equal(p.insert.layerCount,39);assert.deepEqual(p.insert.starts,[10,18,25,32]);
+ assert.equal(p.insert.remap(other.layer),18);assert.equal(item.layer,0);
+ assert.throws(()=>W.planWorldAssignment([item],item,d.starts,d.layerCount,1.5));
+ assert.throws(()=>W.planWorldAssignment([item],{...item,worldMoves:[{at:1,layer:10,worldId:1}]},d.starts,d.layerCount,2));
+ assert.throws(()=>W.planWorldAssignment([item],item,d.starts,d.layerCount,2,n=>n===0));
+});

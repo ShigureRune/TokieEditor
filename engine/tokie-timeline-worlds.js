@@ -63,6 +63,18 @@ function validateProjectMoves(items,starts,count){
  for(const c of items){validateMoves(c,starts,count);for(const p of segments(c)){if(!tracks.has(p.layer))tracks.set(p.layer,[]);tracks.get(p.layer).push({...p,portal:!!c.worldMoves?.length});}}
  for(const track of tracks.values()){let end=-Infinity,portalEnd=-Infinity;track.sort((a,b)=>a.start-b.start);for(const p of track){if((p.portal?end:portalEnd)>p.start+1e-7)throw Error("次元分割区間が他のアイテムと重なっています。");end=Math.max(end,p.start+p.length);if(p.portal)portalEnd=Math.max(portalEnd,p.start+p.length);}}
 }
+// Discrete W editing relocates the entire unsplit item without altering its time or transform.
+function planWorldAssignment(items,item,starts,count,targetWorld,locked=()=>false){
+ const target=sections(starts,count).find(s=>s.world===targetWorld);
+ if(!target||!Number.isInteger(targetWorld)||item.worldMoves?.length||item.groupPath?.length||locked(item.layer))throw Error("このアイテムのWは変更できません。");
+ if(itemWorldId(starts,count,item.layer)===targetWorld)return {layer:item.layer,insert:null};
+ const others=items.filter(c=>c.id!==item.id).flatMap(segments);
+ for(let layer=target.start;layer<target.end;layer++){
+  if(!locked(layer)&&!others.some(b=>overlap({...item,layer},b)))return {layer,insert:null};
+ }
+ if(count>=512)throw Error("移動先次元に空きレイヤーがありません（最大512）。");
+ return {layer:target.end,insert:insertTracks(starts,count,new Map([[targetWorld,1]]))};
+}
 function planMove(items,item,starts,count,time,targetWorld,locked=()=>false){
  const bounds=sections(starts,count),target=bounds.find(s=>s.world===targetWorld),moves=validateMoves(item,starts,count),last=moves.at(-1),at=time-item.start;
  if(!target||target.world===0||itemWorldId(starts,count,item.layer)===0||target.world===(last?.worldId??itemWorldId(starts,count,item.layer)))throw Error("別の既存次元を選択してください。");
@@ -133,6 +145,6 @@ function closestLayer(rows,origin,delta){
  const target=start.center+delta;
  return rows.reduce((best,r)=>Math.abs(r.center-target)<Math.abs(best.center-target)?r:best,start).layer;
 }
-return Object.freeze({MAX_WORLDS,defaultLayout,insertTracks,reserveTracks,normalize,sections,sectionFor,itemWorldId,validateItemWorld,segments,validateMoves,validateProjectMoves,planMove,append,command,portalGlow,portalParticle,portalColor,portalLightSpan,paintPortalLights,closestLayer});
+return Object.freeze({MAX_WORLDS,defaultLayout,insertTracks,reserveTracks,normalize,sections,sectionFor,itemWorldId,validateItemWorld,segments,validateMoves,validateProjectMoves,planWorldAssignment,planMove,append,command,portalGlow,portalParticle,portalColor,portalLightSpan,paintPortalLights,closestLayer});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieTimelineWorlds;
