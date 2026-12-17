@@ -62,7 +62,7 @@ test("camera projection preserves orthographic position and perspective depth",(
 });
 test("mobile camera items share scoped sampling and keep non-V6 plane composition",()=>{
  const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
- assert.match(html,/const camera=TokieCamera\.itemFor\(clips,c\.layer,position/);
+ assert.match(html,/const camera=screenScopedCamera\(c\.layer,position/);
  assert.match(html,/rig=camera\?cameraRenderSettings\(camera\):projectDefaultCamera\(\),g=spatialGroupLook/);
  assert.match(html,/if\(view\)\{row\.camera=/);
  assert.match(html,/if\(order\)rows\.sort/);
