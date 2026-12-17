@@ -401,3 +401,31 @@ test("mixed material and particle bloom uses only contiguous foreground billboar
  assert.deepEqual(plan([[a]],[b,{...b,id:9}]),[]);
  assert.deepEqual(plan([[a]],Array.from({length:4},(_,n)=>({...b,id:n+2,order:n+2}))),[[1,2,3,4]]);
 });
+
+test("analytical source energy retains the unsplit HDR budget and legacy sprite representation",()=>{
+ const rig={...C.defaultItem(),bloomStrength:400,bloomRadius:40,bloomThreshold:0,bloomExposure:800};
+ const p=L.create("point",{intensity:1000}).props,rows=R.cameraBloomSamples("point",p,rig,1,true);
+ assert.equal(rows.length,2);assert.ok(rows[0].energy>16);
+ assert.equal(rows[1].radius,40);assert.ok(Math.abs(rows[1].energy/rows[0].energy-.65)<1e-12);
+ const old=R.cameraBloomSamples("point",p,rig,1);assert.ok(old.length<=32&&old.every(x=>x.opacity<=1&&!Object.hasOwn(x,"energy")));
+ assert.deepEqual(R.cameraBloomSamples("point",p,{...rig,bloomStrength:0},1,true),[]);
+ const sun=L.create("directional",{directionalMode:"sun",intensity:1000}).props;
+ const moon={...sun,directionalMode:"moon",moonPhase:50};
+ assert.deepEqual(R.celestialBloomSamples(sun,rig,true),R.celestialBloomSamples(moon,rig,true));
+ assert.deepEqual(R.celestialBloomSamples({...moon,moonPhase:0},rig,true),[]);
+});
+test("analytical bloom sums colored optical density before common display mapping",()=>{
+ const {analyticBloomPixels}=require("../engine/tokie-mobile-export.js");
+ const r={x:8.5,y:4.5,radius:7,energy:2,color:"#ff0000"},b={...r,color:"#0000ff"};
+ const calc=s=>analyticBloomPixels(s,17,9,17,9,R.fluorescentBloomAlpha);
+ const at=(v,x,y)=>Array.from(v.slice((y*17+x)*4,(y*17+x)*4+4));
+ const red=calc([r]),mix=calc([r,b]);
+ assert.deepEqual(at(mix,8,4),[255,0,255,at(red,8,4)[3]]);
+ assert.deepEqual(mix,calc([b,r]));
+ assert.ok(at(calc([{...r,energy:16}]),13,4)[3]>at(red,13,4)[3]);
+ assert.deepEqual(at(mix,0,4),[0,0,0,0]);
+ assert.equal(calc([{...r,energy:NaN}]),null);
+ assert.equal(calc(Array(129).fill(r)),null);
+ assert.equal(analyticBloomPixels([r],17,9,257,9,R.fluorescentBloomAlpha),null);
+ assert.ok(calc([{...r,energy:0}]).every(x=>x===0));
+});

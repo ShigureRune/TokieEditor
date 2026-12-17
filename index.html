@@ -360,10 +360,10 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-lights.js?rev=0.65.0-bloom2b"></script>
 <script src="engine/tokie-celestial3d.js?rev=telescope-camera-v1"></script>
 <script src="engine/tokie-starmap.js?rev=hyg-brightness-v2"></script>
-<script src="engine/tokie-light-render.js?rev=0.65.0-bloom3c"></script>
+<script src="engine/tokie-light-render.js?rev=0.65.0-bloom3d4b"></script>
 <script src="engine/tokie-volume-fog.js?rev=0.65.0"></script>
 <script src="engine/tokie-web-export.js?rev=0.65.0"></script>
-<script src="engine/tokie-mobile-export.js?rev=0.65.0-bloom3d4a1"></script>
+<script src="engine/tokie-mobile-export.js?rev=0.65.0-bloom3d4b"></script>
 <script src="engine/tokie-frame-export.js?rev=0.65.0-fixed-audio-sync"></script>
 <script src="engine/tokie-materials.js?rev=0.65.0-face-material-depth-fix"></script>
 <script src="engine/environment-particles.js?rev=0.65.0-sky-environment"></script>
@@ -2585,6 +2585,10 @@ function drawLights(active){
  fogRows=sampleFogRows(active,lights);
  prepareObjectLights(lights.filter(v=>v.item.lightType!=="fog"),active);
 }
+function sharedAnalyticSky(){
+ return {scopeFor:row=>TokieCamera.itemFor(clips,row.layer,position,l=>readLayerSettings(l).hidden)?.id,
+  paint:(ctx,w,h,samples)=>TokieMobileExport.paintAnalyticBloom(ctx,w,h,samples,TokieLightRender.fluorescentBloomAlpha)};
+}
 function fogCamera(row){
  const c=TokieCamera.itemFor(clips,row.layer,position,l=>readLayerSettings(l).hidden);
  return c?cameraRenderSettings(c):projectDefaultCamera();
@@ -2622,7 +2626,7 @@ function drawEmitterStarburst(ctx,x,y,r,color,opacity){
 function drawCelestials(rows){
  if(ymDocument||!rows.some(TokieLightRender.hasSkyVisual)){celestialCanvas?.remove();celestialCanvas=null;return;}
  if(!celestialCanvas){celestialCanvas=document.createElement("canvas");celestialCanvas.id="tokieCelestials";celestialCanvas.setAttribute("aria-hidden","true");celestialCanvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0";overlay.prepend(celestialCanvas);}
- TokieLightRender.paintCelestials(celestialCanvas,rows,fogCamera,projectWidth,projectHeight,TokieCamera.itemViewPoint);
+ TokieLightRender.paintCelestials(celestialCanvas,rows,fogCamera,projectWidth,projectHeight,TokieCamera.itemViewPoint,sharedAnalyticSky());
 }
 function hasDrawnEmitter(drawn,row){return drawn.has(row.id)||[...drawn].some(id=>String(id).startsWith("emitter:"+row.id+":source:"));}
 function drawLightEmitters(rows,drawn){
@@ -2636,13 +2640,30 @@ function paintLightEmitters(canvas,sources,fog){
  const ratio=Math.min(1,1280/projectWidth,1280/projectHeight),w=Math.max(1,Math.round(projectWidth*ratio)),h=Math.max(1,Math.round(projectHeight*ratio));
  if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
  const ctx=canvas.getContext("2d");if(!ctx)return;ctx.clearRect(0,0,w,h);ctx.globalCompositeOperation="lighter";
+ delete canvas.dataset.sharedAnalyticBloom;
+ // Canvas fallback light overlay is a separate pass from the sky and
+ // native WebGL emitters. Only group a small additive-only light set.
+ const candidates=sources.length>=2&&sources.length<=4&&TokieLightRender.fogDensity(fog)===0?sources.map(row=>{
+  const p=row.item.props,type=row.item.lightType,camera=TokieCamera.itemFor(clips,row.layer,position,l=>readLayerSettings(l).hidden);
+  if(!camera||!["point","area","spot"].includes(type))return null;
+  const rig=cameraRenderSettings(camera);
+  if(!(rig.bloomExposure>100)||type==="spot"&&!spotFacesCamera(p,rig))return null;
+  const q=TokieLightRender.emitterProjection(TokieCamera.itemViewPoint({x:p.x,y:p.y,z:p.z},rig),rig,projectWidth,projectHeight);
+  if(!q)return null;
+  const samples=TokieLightRender.cameraBloomSamples(type,p,rig,q.scale,true);
+  return samples.length?{scope:camera.id,samples:samples.map(s=>({x:q.x,y:q.y,radius:s.radius*q.scale,energy:s.energy,color:p.color}))}:null;
+ }):[];
+ const scope=candidates[0]?.scope;
+ const sharedLights=scope!=null&&candidates.every(c=>c?.scope===scope)&&
+  TokieMobileExport.paintAnalyticBloom(ctx,projectWidth,projectHeight,candidates.flatMap(c=>c.samples),TokieLightRender.fluorescentBloomAlpha);
+ if(sharedLights)canvas.dataset.sharedAnalyticBloom=sources.map(r=>r.id).join(",");
  for(const row of sources){
   const p=row.item.props,range=TokieLightRender.effectiveRange(p),density=TokieLightRender.fogDensity(fog),camera=TokieCamera.itemFor(clips,row.layer,position,l=>readLayerSettings(l).hidden),rig=camera?cameraRenderSettings(camera):projectDefaultCamera();
   const q=TokieCamera.itemViewPoint({x:p.x,y:p.y,z:p.z},rig),projected=TokieLightRender.emitterProjection(q,rig,projectWidth,projectHeight);if(!projected)continue;
   const x=projected.x*ratio,y=projected.y*ratio,a=TokieLightRender.strength(p.intensity),r=Math.max(1,p.emitterSize/2*projected.scale*ratio);
   const spotFacingCamera=row.item.lightType==="spot"&&spotFacesCamera(p,rig);
   const cameraBloom=TokieLightRender.cameraBloomActive(row.item.lightType,rig);
-  if(cameraBloom&&(row.item.lightType!=="spot"||spotFacingCamera)){
+  if(!sharedLights&&cameraBloom&&(row.item.lightType!=="spot"||spotFacingCamera)){
    const direction=TokieLightRender.direction3(p);
    ctx.save();ctx.globalCompositeOperation="lighter";
    for(const glow of TokieLightRender.cameraBloomSamples(row.item.lightType,p,rig,projected.scale)){
@@ -7337,7 +7358,7 @@ function setupRenderExport(){
      }
      const depthMode=cameraView.enabled||active.some(c=>supportedSpatial(c)&&workspace3D(c))||active.some(c=>c.kind==="text"&&materialRenderSettings(c)?.text3D);
      const order=particleOrder||new Map(TokieSpatial.depthRows(visuals,depthMode&&!scopedCameraActive,cameraDepth,!cameraView.enabled).map((c,i)=>[c.id,i+1]));
-     const celestials=!!(celestialExportCanvas&&!ymDocument&&TokieLightRender.paintCelestials(celestialExportCanvas,objectLightRows,fogCamera,projectWidth,projectHeight,TokieCamera.itemViewPoint));
+     const celestials=!!(celestialExportCanvas&&!ymDocument&&TokieLightRender.paintCelestials(celestialExportCanvas,objectLightRows,fogCamera,projectWidth,projectHeight,TokieCamera.itemViewPoint,sharedAnalyticSky()));
      const volume=volumeExportCanvas&&TokieVolumeFog.paint(volumeExportCanvas,fog,fogCamera,projectWidth,projectHeight);
      const particleBloomEntries=particleRows.filter(row=>row.pendingBloom).map(row=>({...row.pendingBloom,order:order.get(row.clipId)}));
      const mixedParticleIds=new Set(),required=new Set(),rendered=solidTimeline?drawModels(active,order,solidTimeline,entries,required,assetPlanes,particleBloomEntries,mixedParticleIds):new Set();

@@ -398,6 +398,9 @@ function accumulateBloomSources(sources,w,h){
 }
 function bloomEmissionPixels(sources,w,h,radius,gain){
  const sums=accumulateBloomSources(sources,w,h).map(src=>bloomChannel(src,w,h,radius));
+ return bloomDisplayPixels(sums,w,h,gain);
+}
+function bloomDisplayPixels(sums,w,h,gain=1){
  const out=new Uint8ClampedArray(w*h*4);
  for(let i=0;i<w*h;i++){
   const k=i*4,peak=Math.max(sums[0][i],sums[1][i],sums[2][i]);
@@ -406,6 +409,40 @@ function bloomEmissionPixels(sources,w,h,radius,gain){
   out[k+3]=Math.round(255*(1-Math.exp(-gain*peak)));
  }
  return out;
+}
+// Analytic light halos are already spatially filtered. Accumulate optical
+// density in linear RGB, then use the same display mapping (no second blur).
+function analyticBloomPixels(samples,width,height,w,h,kernel){
+ if(!Array.isArray(samples)||samples.length<1||samples.length>128||
+    ![width,height,w,h].every(v=>Number.isFinite(v)&&v>0)||!Number.isInteger(w)||!Number.isInteger(h)||w>256||h>256)return null;
+ const sums=[new Float32Array(w*h),new Float32Array(w*h),new Float32Array(w*h)];
+ for(const s of samples){
+  if(![s.x,s.y,s.radius,s.energy].every(Number.isFinite)||s.radius<=0||s.energy<0||s.energy>65504||!/^#[0-9a-f]{6}$/i.test(s.color))return null;
+  if(!s.energy)continue;
+  const rgb=[1,3,5].map(i=>bloomLinear[parseInt(s.color.slice(i,i+2),16)]);
+  const x0=Math.max(0,Math.floor((s.x-s.radius)*w/width)),x1=Math.min(w-1,Math.ceil((s.x+s.radius)*w/width));
+  const y0=Math.max(0,Math.floor((s.y-s.radius)*h/height)),y1=Math.min(h-1,Math.ceil((s.y+s.radius)*h/height));
+  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+   const u=Math.hypot(((x+.5)*width/w-s.x)/s.radius,((y+.5)*height/h-s.y)/s.radius);
+   if(u>=1)continue;
+   const alpha=kernel(u);
+   if(!Number.isFinite(alpha)||alpha<0||alpha>=1)return null;
+   const density=-Math.log1p(-alpha)*s.energy,k=y*w+x;
+   for(let c=0;c<3;c++)sums[c][k]+=rgb[c]*density;
+  }
+ }
+ return bloomDisplayPixels(sums,w,h);
+}
+function paintAnalyticBloom(ctx,width,height,samples,kernel){
+ const scale=Math.min(1,256/Math.max(width,height)),w=Math.max(1,Math.round(width*scale)),h=Math.max(1,Math.round(height*scale));
+ const pixels=analyticBloomPixels(samples,width,height,w,h,kernel);
+ if(!pixels)return false;
+ const doc=ctx.canvas.ownerDocument||document;
+ solidBloomMask??=doc.createElement("canvas");
+ const mask=scratch(solidBloomMask,w,h),img=mask.createImageData(w,h);
+ img.data.set(pixels);mask.putImageData(img,0,0);
+ ctx.save();try{ctx.globalAlpha=1;ctx.globalCompositeOperation="lighter";ctx.drawImage(solidBloomMask,0,0,ctx.canvas.width,ctx.canvas.height);}finally{ctx.restore();}
+ return true;
 }
 // Existing GLB and particle paths use the same accumulator with one source.
 // Do not combine independent layer/depth passes until their scope is resolved.
@@ -658,6 +695,6 @@ function sync(entries,at,levels,onError){
   if(!e.playing){e.playing=true;try{e.pending=Promise.resolve(e.el.play()).catch(error=>onError(Error("素材再生失敗: "+(error.message||error))));}catch(error){onError(error);}}
  }
 }
-return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,alphaBounds,bloomBlur,accumulateBloomSources,bloomEmissionPixels,uniformBloomSources,paintSharedUniformBloom,particleSharedScope,sharedParticleGroups,paintSharedParticleGroups,glbBloomPixels,paintParticleBloom,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
+return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,alphaBounds,bloomBlur,accumulateBloomSources,bloomEmissionPixels,analyticBloomPixels,paintAnalyticBloom,uniformBloomSources,paintSharedUniformBloom,particleSharedScope,sharedParticleGroups,paintSharedParticleGroups,glbBloomPixels,paintParticleBloom,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMobileExport;

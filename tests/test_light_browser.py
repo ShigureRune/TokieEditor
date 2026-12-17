@@ -1149,6 +1149,49 @@ class LightBrowserTests(unittest.TestCase):
             self.assertGreater(energy(1),energy(0)+500)
             self.assertGreater(energy(1),energy(2)+500)
 
+    def test_shared_sun_moon_analytic_bloom_fixed_scene(self):
+        if not find_spec("playwright"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Playwright is required for shared sky bloom")
+            self.skipTest("optional Chromium shared sky bloom")
+        import io
+        from PIL import Image
+        from playwright.sync_api import sync_playwright
+        def clip(i,kind,layer,start,length,**extra):
+            return dict(id=i,kind=kind,text=kind,name=kind,asset=None,start=start,length=length,layer=layer,
+                offset=0,fadeIn=0,fadeOut=0,props={"visible":True},animation={},effects={},**extra)
+        p={"rotationX":90,"celestialSize":3,"celestialHalo":0,"intensity":1000,"bloomContribution":100}
+        sun=clip(1,"light",0,0,3,light={"lightType":"directional","props":{**p,"directionalMode":"sun","rotationY":-8},"keys":[]})
+        moon=clip(2,"light",1,0,3,light={"lightType":"directional","props":{**p,"directionalMode":"moon","rotationY":8,"moonPhase":50},"keys":[]})
+        camera=clip(3,"camera",2,1,1,cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,
+            "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":200,
+            "bloomRadius":40,"bloomThreshold":0,"bloomExposure":800})
+        doc={"schema":"tokie-project/1","name":"Shared sky bloom","width":160,"height":90,"fps":1,
+            "initialProjection":"orthographic","layerCount":3,"position":0,"assets":[],"items":[sun,moon,camera]}
+        def route_static(route):
+            if not route.request.url.startswith(browser.ORIGIN+"/"):route.abort();return
+            path=browser.local_static(route.request.url[len(browser.ORIGIN):].split("?",1)[0])
+            if path is None:route.abort();return
+            route.fulfill(path=str(path))
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path);executable=shutil.which("chromium") if not bundled.is_file() else None
+            instance=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            try:
+                page=instance.new_page(viewport={"width":160,"height":90},device_scale_factor=1,service_workers="block")
+                page.route("**/*",route_static);page.goto(browser.render_url("v6"),wait_until="load")
+                page.evaluate("doc=>TokieOfflineFrames.init(doc,160,90)",doc)
+                frames=[]
+                for at in (0,1,2,1):
+                    page.evaluate("t=>TokieOfflineFrames.frameAt(t)",at)
+                    groups=page.evaluate("()=>[...document.querySelectorAll('canvas[data-shared-analytic-bloom]')].map(c=>c.dataset.sharedAnalyticBloom)")
+                    self.assertEqual(len(groups),1 if at==1 else 0,groups)
+                    if at==1:self.assertEqual(set(groups[0].split(",")),{"1","2"})
+                    frames.append(Image.open(io.BytesIO(page.locator("#tlPreview").screenshot(type="png",animations="allow"))).convert("RGB").tobytes())
+                self.assertEqual(frames[1],frames[3])
+                self.assertEqual(frames[0],frames[2])
+                self.assertGreater(sum(frames[1]),sum(frames[0])+500)
+            finally:instance.close()
+
     def test_camera_bloom_fixed_frames(self, hdr=False):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":

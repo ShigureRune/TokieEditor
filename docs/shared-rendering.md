@@ -229,3 +229,7 @@ CI #864 (55d5f51) は Node 965件中964成功、V6/GLB postprocess 抽出ハー�
 ### Phase 3D4A2 regression correction
 
 CI #870（fffbcdd）はNode 968件中964成功・4失敗。プレビュー/固定描画dispatchの追加引数に既存文字列アサーション3件と固定描画抽出ハーネス1件が追従していなかった。プレビューと固定サンプルの実コード抽出を実行し、順序Map・素材面・required/rendered・粒子入力・フレームローカル消費ID集合の参照と再試行独立性を検証。固定drawオプションの既存検証に共有コールバックと新規引数を追加。製品描画は変更しない。Python/Chromiumは失敗により未実行のため新SHAの正式結果まで3D4A2完了扱いにしない。3D4Bは分離する。
+
+## Camera bloom Phase 3D4B — analytic light/sky pass accumulation
+
+同一明示カメラ・露出100%超の通常太陽/月の可視ディスク2〜4件（旧celestialHalo=0、各発光あり）を、従来の大気・星の後かつディスクの前の共通ハローへまとめる。光源のCanvasフォールバックは霧なし・同一明示カメラの発光point/area/正面spot 2〜4件の加算専用パスに限り共通化。既存cameraBloomSamplesの分割前エネルギーと解析カーネルの光学密度を線形Float32 RGBに蓄積し、材質/GLB/粒子と同じ表示マッピングを使用（解析済みなので追加ぼかしなし）。最大256px・128サンプル。個別経路、露出100%、混合不可条件、天体の位相/照明、旧ハロー、native WebGL光源の深度テストは維持。プレビュー/PC固定/ブラウザ内固定から既存paintCelestials/paintLightEmittersを共用。新設定・JSONなし。空・前景光源・材質は別パスのままで、相互の全シーンHDR蓄積、native光源の共有バッファ、天体3D/望遠鏡、真の共有Z、HDR動画、FFmpeg単独は対象外。v0.65.0の区切り候補はこの限定的統合と既存機能の総合検証・出力確認（未検証を成功扱いしない）。全シーンHDR等は将来の別PR候補とする。main未変更。

@@ -186,7 +186,7 @@ function fluorescentBloom(p,opacity){
 // Camera-only emission multiplier; direct illumination is unchanged.
 function bloomExposure(rig){return Number.isFinite(rig?.bloomExposure)?clamp(rig.bloomExposure/100,1,16):1;}
 function cameraBloomActive(type,rig){return ["point","spot","area","fluorescent"].includes(type)&&rig.bloomStrength>0;}
-function cameraBloomSamples(type,p,rig,scale){
+function cameraBloomSamples(type,p,rig,scale,linear=false){
  if(!cameraBloomActive(type,rig)||!p.enabled||!p.emitterVisible||!(p.intensity>0)||!(scale>0&&Number.isFinite(scale)))return [];
  const luminance=strength(p.intensity)*bloomExposure(rig),threshold=clamp(rig.bloomThreshold/100,0,1);
  const excess=threshold>=1?0:Math.max(0,(luminance-threshold)/(1-threshold));
@@ -207,6 +207,7 @@ function cameraBloomSamples(type,p,rig,scale){
   for(let i=0;i<count;i++){
    const offset=count===1?0:(i/(count-1)-.5)*length;
    const energy=peak*(count>1&&(i===0||i===count-1)?.5:1);
+   if(linear){samples.push({offset,radius,energy});continue;}
    const opacity=Math.min(1,energy/passes);
    // Keep the legacy profile at 100% exposure. Above that, preserve excess
    // energy as a bounded soft-knee radial profile instead of extra sprites.
@@ -334,12 +335,12 @@ function celestialProjection(p,rig,width,height,viewPoint){
  return {x,y,r};
 }
 // Shared camera kernel: visual opacity and illuminated fraction only.
-function celestialBloomSamples(p,rig){
+function celestialBloomSamples(p,rig,linear=false){
  if(!p?.enabled||p.celestialVisible===false||!["sun","moon"].includes(p.directionalMode)||!(p.intensity>0)||!(p.celestialOpacity>0))return [];
  const phase=p.directionalMode==="moon"?(1-Math.cos(clamp(p.moonPhase,0,100)*2*Math.PI/100))/2:1;
  const visible=clamp(p.celestialOpacity/100,0,1)*phase;
  if(!(visible>0))return [];
- return cameraBloomSamples("point",{...p,emitterVisible:true},{...rig,bloomStrength:rig.bloomStrength*visible},1);
+ return cameraBloomSamples("point",{...p,emitterVisible:true},{...rig,bloomStrength:rig.bloomStrength*visible},1,linear);
 }
 const moonTextures=new Map();
 function moonLight(x,y,phase){
@@ -749,7 +750,8 @@ function paintStars(ctx,row,rig,width,height,scale,viewPoint){
  }
  ctx.restore();return painted;
 }
-function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint){
+function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint,shared=null){
+ if(canvas.dataset)delete canvas.dataset.sharedAnalyticBloom;
  const physical=rows.filter(hasCelestialSystem).sort((a,b)=>b.layer-a.layer||b.id-a.id)[0];
  const baseRig=physical?cameraFor(physical):null;
  const settings=baseRig?.telescope;
@@ -786,11 +788,25 @@ function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint){
  if(physical&&typeof TokieCelestial3D!=="undefined"){const rig=aim?cameraFor(physical):baseRig;return TokieCelestial3D.paint(canvas,ctx,aim?{...physical,telescopeGround:true}:physical,rig,skyBasis(rig,viewPoint),width,height,w,h,atmosphereOpacity)||painted;}
  // At most four visible disks, independent of the two-light volume budget.
  // Hidden or disabled disks must not consume the visible-disk budget.
- for(const row of rows.filter(r=>r.item.lightType==="directional"&&hasSkyVisual(r)).slice(0,4)){
+ const disks=rows.filter(r=>r.item.lightType==="directional"&&hasSkyVisual(r)).slice(0,4);
+ // One sky pass only: do not move sky light ahead of foreground geometry.
+ // Group only visible disks with the same explicit camera and no legacy halo.
+ const candidates=shared?disks.map(row=>{
+  const p=row.item.props,rig=cameraFor(row),q=celestialProjection(p,rig,width,height,viewPoint);
+  if(!q)return null;
+  const samples=celestialBloomSamples(p,rig,true);
+  const color=p.directionalMode==="moon"?"#afcdff":row.twilightTint>0?"#ff8741":"#ffd179";
+  return {row,scope:shared.scopeFor(row),rig,p,samples:samples.map(s=>({x:q.x,y:q.y,radius:s.radius,energy:s.energy,color}))};
+ }).filter(Boolean):[];
+ const scope=candidates[0]?.scope;
+ const sharedSky=candidates.length>=2&&scope!=null&&candidates.every(c=>c.scope===scope&&bloomExposure(c.rig)>1&&c.p.celestialHalo===0&&c.samples.length>0)&&
+  shared.paint(ctx,width,height,candidates.flatMap(c=>c.samples));
+ if(sharedSky&&canvas.dataset)canvas.dataset.sharedAnalyticBloom=candidates.map(c=>c.row.id).join(",");
+ for(const row of disks){
   const p=row.item.props,rig=cameraFor(row),q=celestialProjection(p,rig,width,height,viewPoint);if(!q)continue;
   const x=q.x*scale,y=q.y*scale,r=q.r*scale,moon=p.directionalMode==="moon",opacity=clamp(p.celestialOpacity/100,0,1)*Math.min(1,p.intensity/100);
   // Background glow is independent of the sky halo and illumination.
-  const bloom=celestialBloomSamples(p,rig);
+  const bloom=sharedSky?[]:celestialBloomSamples(p,rig);
   if(bloom.length){
    ctx.save();ctx.globalCompositeOperation="lighter";
    const tint=moon?"#afcdff":row.twilightTint>0?"#ff8741":"#ffd179";
