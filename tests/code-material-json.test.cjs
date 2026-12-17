@@ -5,7 +5,7 @@ function stringSet(name){
  const match=html.match(new RegExp("const "+name+"=new Set\\((\\[[^;]+\\])\\);"));
  assert.ok(match,"missing "+name);return new Set(JSON.parse(match[1]));
 }
-function planHarness({clips=[],ymDocument=null}={}){
+function planHarness({clips=[],ymDocument=null,particleAPI={}}={}){
  const start=html.indexOf("function planCodeEdits(source){"),end=html.indexOf("function countSubtitleOverlaps(items){",start);
  assert.ok(start>=0&&end>start,"planCodeEdits source is present");
  const number=(value,fallback=0)=>Number.isFinite(value)?value:fallback;
@@ -23,13 +23,13 @@ function planHarness({clips=[],ymDocument=null}={}){
  };
  const frame=value=>Math.round(value*60)/60;
  const plan=new Function(
-  "TokieLights","presetEdit","TokieMaterials","codeSetKeys","codePropKeys","codeMatchKeys","ymDocument","TokieCamera","frame","fps","maxTime","layerCount","clips","defaults","validateCodeNumber","validateCodeProps","resolveCodeTextStyle","codeMaterial","countSubtitleOverlaps","number","props","pruneSpecialAnimation","spatialField","minecraftParticleAllowed","validateWorkspaceAnimation","validateWorkspaceEffects","psdValidateSettings","EnvironmentParticles","mergeWorkspaceSettings","assets","audioItem","supportedSpatial","workspace3D","hasCodeTextAnimation","nativeObject","nativeString","minecraftFeatureEnabled","particleSettings","lightSettings","cameraItemSettings","effectCopy",
+  "hasProjectCamera","initialOrthographic","TokieLights","presetEdit","TokieMaterials","codeSetKeys","codePropKeys","codeMatchKeys","ymDocument","TokieCamera","frame","fps","maxTime","layerCount","clips","defaults","validateCodeNumber","validateCodeProps","resolveCodeTextStyle","codeMaterial","countSubtitleOverlaps","number","props","pruneSpecialAnimation","spatialField","minecraftParticleAllowed","validateWorkspaceAnimation","validateWorkspaceEffects","psdValidateSettings","EnvironmentParticles","mergeWorkspaceSettings","assets","audioItem","supportedSpatial","workspace3D","hasCodeTextAnimation","nativeObject","nativeString","minecraftFeatureEnabled","particleSettings","lightSettings","cameraItemSettings","effectCopy",
   "const parseSrt=()=>[{text:'SRT caption',start:0,length:1}];"+html.slice(start,end)+"return planCodeEdits;"
  )(
-  lights,false,materials,stringSet("codeSetKeys"),stringSet("codePropKeys"),stringSet("codeMatchKeys"),ymDocument,{},frame,60,3600,4,clips,
+  ()=>false,true,lights,false,materials,stringSet("codeSetKeys"),stringSet("codePropKeys"),stringSet("codeMatchKeys"),ymDocument,require("../engine/tokie-camera.js"),frame,60,3600,4,clips,
   ()=>({fontSize:48,color:"#ffffff"}),validateCodeNumber,validateCodeProps,(_style,overrides)=>({...overrides}),codeMaterial,
-  ()=>0,number,c=>c.props||{},()=>{},()=>false,()=>true,()=>{},()=>{},()=>{},{},()=>{},new Map(),()=>false,()=>false,()=>false,()=>false,
-  (v,keys)=>{if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).some(k=>!keys.includes(k)))throw Error("invalid object");},value=>String(value),()=>false,()=>({}),c=>lights.create(c.light.lightType,c.light.props,c.light.keys||[]),()=>({}),value=>structuredClone(value)
+  ()=>0,number,c=>c.props||{},()=>{},()=>false,()=>true,()=>{},()=>{},()=>{},particleAPI,()=>{},new Map(),()=>false,()=>false,()=>false,()=>false,
+  (v,keys)=>{if(!v||typeof v!=="object"||Array.isArray(v)||Object.keys(v).some(k=>!keys.includes(k)))throw Error("invalid object");},value=>String(value),()=>false,()=>({}),c=>lights.create(c.light.lightType,c.light.props,c.light.keys||[]),c=>require("../engine/tokie-camera.js").cameraItem(c.cameraItem),value=>structuredClone(value)
  );
  return plan;
 }
@@ -114,4 +114,110 @@ test("existing fluorescent JSON edits shadow and GI independently",()=>{
  assert.equal(next.light.props.tubeFogStrength,50);assert.equal(next.light.props.shadows,true);assert.equal(next.light.props.giStrength,80);
  assert.equal(original.light.props.giStrength,0);assert.equal(original.light.props.shadows,false);
  assert.throws(()=>planHarness({clips:[original]})('[{"match":{"id":7},"set":{"light":{"props":{"shadowSoftness":101}}}}]'));
+});
+
+test("camera bloom JSON creates and edits actual scoped camera items",()=>{
+ const camera=require("../engine/tokie-camera.js"),base=camera.defaultItem();
+ const result=planHarness()(JSON.stringify([{addCameras:[{start:0,length:5,layer:3,cameraItem:{bloomStrength:200,bloomRadius:120,bloomThreshold:20}}]}]));
+ assert.equal(result.additions[0].kind,"camera");assert.equal(result.additions[0].cameraItem.bloomStrength,200);
+ const item={id:7,kind:"camera",text:"camera",start:0,length:5,layer:3,props:{},workspaceAnimation:{},workspaceEffects:{},cameraItem:base};
+ const updated=planHarness({clips:[item]})(JSON.stringify([{match:{id:7},set:{cameraItem:{bloomStrength:300}}}])).plans[0][1];
+ assert.equal(updated.cameraItem.bloomStrength,300);assert.equal(item.cameraItem.bloomStrength,0);
+ assert.throws(()=>planHarness({clips:[item]})('[{"match":{"id":7},"set":{"cameraItem":{"bloomRadius":401}}}]'));
+ const keys=[{time:0,frame:base,ease:"linear"},{time:2,frame:{...base,bloomStrength:200},ease:"linear"}];
+ const keyed=planHarness({clips:[item]})(JSON.stringify([{match:{id:7},set:{cameraItem:{keys}}}])).plans[0][1];
+ assert.equal(camera.sampleItem(keyed.cameraItem,1).bloomStrength,100);
+});
+
+test("JSON edits standalone celestial bloom contribution with validation",()=>{
+ const original={id:7,kind:"light",text:"sun",start:0,length:5,layer:2,props:{},workspaceAnimation:{},workspaceEffects:{},light:lights.createNew("directional",{directionalMode:"sun",intensity:300})};
+ const next=planHarness({clips:[original]})(JSON.stringify([{match:{id:7},set:{light:{props:{bloomContribution:50}}}}])).plans[0][1];
+ assert.equal(next.light.props.bloomContribution,50);
+ assert.equal(next.light.props.intensity,300);
+ assert.equal(original.light.props.bloomContribution,100);
+ assert.throws(()=>planHarness({clips:[original]})('[{"match":{"id":7},"set":{"light":{"props":{"bloomContribution":201}}}}]'));
+});
+
+test("existing JSON material commands feed V6 camera bloom and validate emission",()=>{
+ const R=require("../engine/tokie-light-render.js"),C=require("../engine/tokie-camera.js");
+ const rig={...C.defaultItem(),bloomStrength:200,bloomThreshold:10};
+ const result=planHarness()('[{"add":[{"text":"Bloom","start":0,"length":2,"layer":0,"material":{"text3D":true,"emission":80,"emissionColor":"#55aaff"}}]}]');
+ const item=result.additions[0];assert.ok(R.captionBloomPlan(item.material,rig));
+ const original={...item,id:8,kind:"text",workspaceAnimation:{},workspaceEffects:{}};
+ const update=planHarness({clips:[original]})('[{"match":{"id":8},"set":{"material":{"text3D":true,"emission":0}}}]');
+ assert.equal(R.captionBloomPlan(update.plans[0][1].material,rig),null);
+ assert.throws(()=>planHarness({clips:[original]})('[{"match":{"id":8},"set":{"material":{"text3D":true,"emission":101}}}]'));
+});
+
+test("existing image material JSON edits feed camera bloom without new schema",()=>{
+ const R=require("../engine/tokie-light-render.js"),C=require("../engine/tokie-camera.js");
+ const rig={...C.defaultItem(),bloomStrength:200,bloomThreshold:10};
+ const image={id:2,kind:"image",text:"",start:0,length:3,layer:1,props:{},workspaceAnimation:{},workspaceEffects:{}};
+ const update=planHarness({clips:[image]})('[{"match":{"id":2},"set":{"material":{"emission":80,"emissionColor":"#55aaff"}}}]');
+ const next=update.plans[0][1];
+ assert.ok(R.imageBloomPlan(next.material,rig));assert.equal(image.material,undefined);
+ assert.throws(()=>planHarness({clips:[image]})('[{"match":{"id":2},"set":{"material":{"emission":101}}}]'));
+});
+
+test("video and flat-caption material JSON edits reuse validated camera bloom settings",()=>{
+ const R=require("../engine/tokie-light-render.js"),C=require("../engine/tokie-camera.js");
+ const rig={...C.defaultItem(),bloomStrength:200,bloomThreshold:10};
+ for(const [kind,plane] of [["video","video"],["text","caption"]]){
+  const item={id:2,kind,text:"I",start:0,length:3,layer:1,props:{},workspaceAnimation:{},workspaceEffects:{}};
+  const edit=planHarness({clips:[item]})('[{"match":{"id":2},"set":{"material":{"emission":80,"emissionColor":"#55aaff"}}}]');
+  assert.ok(R.nativePlaneBloomPlan(plane,edit.plans[0][1].material,rig,[],{shadowScope:[]}));
+  assert.equal(item.material,undefined);
+  assert.throws(()=>planHarness({clips:[item]})('[{"match":{"id":2},"set":{"material":{"emission":101}}}]'));
+ }
+});
+
+test("PSD and portrait material JSON edits feed composed-plane bloom without changing layers or pose",()=>{
+ const R=require("../engine/tokie-light-render.js"),C=require("../engine/tokie-camera.js");
+ const rig={...C.defaultItem(),bloomStrength:200,bloomThreshold:10};
+ for(const [kind,extra] of [["psd",{psdLayers:{"0":{visible:"false"}}}],["image",{portrait:{mode:"atlas",width:20,height:30,expressions:["normal"],expression:0}}],["psd",{psdLayers:{},portrait:{mode:"psd"}}]]){
+  const item={id:2,kind,text:"",start:0,length:3,layer:1,props:{},workspaceAnimation:{},workspaceEffects:{},...extra};
+  const edit=planHarness({clips:[item]})('[{"match":{"id":2},"set":{"material":{"emission":80,"emissionColor":"#55aaff"}}}]');
+  const next=edit.plans[0][1];
+  assert.ok(R.nativePlaneBloomPlan("canvas",next.material,rig,[],{shadowScope:[]}));
+  assert.equal(item.material,undefined);
+  for(const key of Object.keys(extra))assert.deepEqual(next[key],item[key]);
+  assert.throws(()=>planHarness({clips:[item]})('[{"match":{"id":2},"set":{"material":{"emission":101}}}]'));
+ }
+});
+
+test("existing scoped camera JSON directly controls GLB emission bloom",()=>{
+ const C=require("../engine/tokie-camera.js"),{glbBloomPlan}=require("../engine/tokie-model-preview.js");
+ const item=planHarness()('[{"addCameras":[{"start":0,"length":3,"layer":2,"cameraItem":{"bloomStrength":300,"bloomRadius":40,"bloomThreshold":20}}]}]').additions[0];
+ const T={NormalBlending:1,LessEqualDepth:3},m={isMeshStandardMaterial:true,emissive:{r:0,g:0,b:1},emissiveIntensity:1,opacity:1,depthWrite:true,depthTest:true,depthFunc:3,colorWrite:true,blending:1};
+ const model={traverseVisible(fn){fn({isMesh:true,material:m});}};
+ assert.deepEqual(glbBloomPlan(model,T,C.sampleItem(item.cameraItem,1),{opacity:1}),{radius:40,gain:3,threshold:.2});
+ assert.throws(()=>planHarness()('[{"addCameras":[{"start":0,"length":3,"layer":2,"cameraItem":{"bloomStrength":401}}]}]'));
+});
+
+test("existing addParticles and camera JSON control particle bloom with validation",()=>{
+ const C=require("../engine/tokie-camera.js"),R=require("../engine/tokie-light-render.js");
+ const particleAPI=new Function(fs.readFileSync(path.join(__dirname,"../engine/environment-particles.js"),"utf8")+"\nreturn EnvironmentParticles;")();
+ const plan=planHarness({particleAPI})(JSON.stringify([{addParticles:[{name:"Light",start:0,length:3,layer:0,particle:{type:"sparkle",color:"#55aaff",count:10}}]},{addCameras:[{start:0,length:3,layer:2,cameraItem:{bloomStrength:300,bloomRadius:40,bloomThreshold:10}}]}]));
+ assert.equal(plan.additions.length,2);assert.equal(plan.additions[0].kind,"particle");
+ assert.deepEqual(R.particleBloomPlan(plan.additions[0].particle,C.sampleItem(plan.additions[1].cameraItem,1)),{radius:40,gain:3,threshold:.1});
+ assert.throws(()=>planHarness({particleAPI})('[{"addParticles":[{"name":"bad","start":0,"length":3,"layer":0,"particle":{"type":"sparkle","count":401}}]}]'));
+ assert.throws(()=>planHarness({particleAPI})('[{"addCameras":[{"start":0,"length":3,"layer":2,"cameraItem":{"bloomStrength":401}}]}]'));
+});
+
+test("HDR exposure uses existing camera JSON add/edit/key validation",()=>{
+ const C=require("../engine/tokie-camera.js"),base=C.defaultItem();
+ const add=planHarness()('[{"addCameras":[{"start":0,"length":4,"layer":2,"cameraItem":{"bloomStrength":200,"bloomExposure":800}}]}]').additions[0];
+ assert.equal(add.cameraItem.bloomExposure,800);
+ const item={...add,id:7,workspaceAnimation:{},workspaceEffects:{}};
+ const updated=planHarness({clips:[item]})('[{"match":{"id":7},"set":{"cameraItem":{"bloomExposure":1600}}}]').plans[0][1];
+ assert.equal(updated.cameraItem.bloomExposure,1600);assert.equal(item.cameraItem.bloomExposure,800);
+ for(const value of [99,1601,"800"]){
+  assert.throws(()=>planHarness({clips:[item]})(JSON.stringify([{match:{id:7},set:{cameraItem:{bloomExposure:value}}}])));
+  assert.throws(()=>planHarness()(JSON.stringify([{addCameras:[{start:0,length:4,layer:2,cameraItem:{bloomExposure:value}}]}])));
+ }
+ const {bloomExposure,...legacy}=base;
+ const keys=[{time:0,frame:legacy,ease:"linear"},{time:2,frame:{...legacy,bloomExposure:900},ease:"linear"}];
+ const keyed=planHarness({clips:[item]})(JSON.stringify([{match:{id:7},set:{cameraItem:{keys}}}])).plans[0][1];
+ assert.equal(C.sampleItem(keyed.cameraItem,1).bloomExposure,500);
+ assert.equal(item.cameraItem.keys,undefined);
 });

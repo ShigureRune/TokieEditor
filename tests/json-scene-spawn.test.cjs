@@ -101,3 +101,11 @@ test("fluorescent placement presets pass actual atomic addLights planner",()=>{
   assert.ok(result.additions.every(v=>v.light.props.emitterStrength===45));
  }
 });
+
+test("JSON creates sun bloom and evaluates its key",()=>{
+ const sun={start:0,length:5,layer:1,light:{lightType:"directional",props:{directionalMode:"sun",bloomContribution:0},keys:[{time:2,field:"bloomContribution",value:200,ease:"linear"}]}};
+ const item=plan([{addLights:[sun]}]).additions[0].light;
+ assert.equal(item.props.bloomContribution,0);
+ assert.equal(item.keys[0].value,200);
+ assert.throws(()=>plan([{addLights:[{...sun,light:{...sun.light,props:{directionalMode:"sun",bloomContribution:201}}}]}]));
+});

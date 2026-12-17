@@ -179,7 +179,91 @@ function fluorescentBloom(p,opacity){
  const spacing=p.tubeLength/(count-1),gain=Math.min(1,opacity)*clamp(p.tubeBloomStrength/100,0,1)*Math.min(1,spacing/radius);
  return Array.from({length:count},(_,i)=>({offset:(i/(count-1)-.5)*p.tubeLength,radius,opacity:gain*(i===0||i===count-1?.5:1)}));
 }
+// Camera-controlled emission-only glow. Radius is measured in output pixels,
+// converted to world units at the emitter center; two bounded radial lobes.
+// Preserve spatial sampling first, then spend spare sprite budget on additive
+// radiance. Short tubes must not lose all their energy as radius increases.
+// Camera-only emission multiplier; direct illumination is unchanged.
+function bloomExposure(rig){return Number.isFinite(rig?.bloomExposure)?clamp(rig.bloomExposure/100,1,16):1;}
+function cameraBloomActive(type,rig){return ["point","spot","area","fluorescent"].includes(type)&&rig.bloomStrength>0;}
+function cameraBloomSamples(type,p,rig,scale,linear=false){
+ if(!cameraBloomActive(type,rig)||!p.enabled||!p.emitterVisible||!(p.intensity>0)||!(scale>0&&Number.isFinite(scale)))return [];
+ const luminance=strength(p.intensity)*bloomExposure(rig),threshold=clamp(rig.bloomThreshold/100,0,1);
+ const excess=threshold>=1?0:Math.max(0,(luminance-threshold)/(1-threshold));
+ const gain=excess*clamp(rig.bloomStrength/100,0,4)*clamp((p.bloomContribution??100)/100,0,2);
+ if(!(gain>0))return [];
+ const length=type==="fluorescent"?p.tubeLength:0,outer=clamp(rig.bloomRadius,4,400)/scale;
+ if(!Number.isFinite(outer)||!(outer>0))return [];
+ const samples=[];
+ for(const [factor,weight] of [[.4,1],[1,.65]]){
+  const radius=outer*factor;
+  const count=length>radius*.55?Math.max(2,Math.min(16,Math.ceil(length/(radius*.55))+1)):1;
+  const spacing=count>1?length/(count-1):radius;
+  // Trapezoidal endpoints sum to count-1. Keep at least one point's
+  // worth of energy for a tube shorter than the halo radius.
+  const density=count===1?1:Math.min(1,Math.max(spacing/radius,1/(count-1)));
+  const peak=gain*weight*density;
+  const passes=Math.min(Math.floor(16/count),Math.max(1,Math.ceil(peak)));
+  for(let i=0;i<count;i++){
+   const offset=count===1?0:(i/(count-1)-.5)*length;
+   const energy=peak*(count>1&&(i===0||i===count-1)?.5:1);
+   if(linear){samples.push({offset,radius,energy});continue;}
+   const opacity=Math.min(1,energy/passes);
+   // Keep the legacy profile at 100% exposure. Above that, preserve excess
+   // energy as a bounded soft-knee radial profile instead of extra sprites.
+   const profile=bloomExposure(rig)>1&&energy>passes?clamp(Math.floor(4*Math.log2(energy/passes)),0,28):0;
+   for(let pass=0;pass<passes;pass++)samples.push({offset,radius,opacity,...(profile?{profile}:{})});
+  }
+ }
+ return samples;
+}
+// Only explicitly luminous effect families enter the camera particle bloom.
+// Bright snow, smoke, paper and generic sprite textures are not emission.
+function particleBloomPlan(p,rig){
+ if(!p||!(p.opacity>0)||!rig||![rig.bloomStrength,rig.bloomRadius,rig.bloomThreshold].every(Number.isFinite)||!(rig.bloomStrength>0)||rig.bloomThreshold>=100)return null;
+ const luminous=["explosion","flame","lightning","sparkle","stars","aura","magicCircle","lightPillar"].includes(p.type)||
+  p.type==="minecraftBillboard"&&["flame","spark","portal"].includes(p.motion);
+ const controlled=["fireflies","dissolveLight","dissolveDigital","dissolveRebuild"].includes(p.type);
+ const contribution=luminous?1:controlled&&Number.isFinite(p.glow)?clamp(p.glow/100,0,1):0;
+ if(!(contribution>0))return null;
+ const exposure=bloomExposure(rig);
+ return {radius:clamp(rig.bloomRadius,4,400),gain:clamp(rig.bloomStrength/100,0,4)*contribution,threshold:clamp(rig.bloomThreshold/100,0,1),...(exposure!==1?{exposure}:{})};
+}
+// First material path: a uniformly emissive, opaque V6 silhouette.
+// Do not mistake mixed emissive faces or existing decorative pixels for emission.
+function materialBloomPlan(p,rig){
+ if(!p||!(p.emission>0)||p.opacity!==100||p.transmission>0||
+    !/^#[0-9a-f]{6}$/i.test(p.emissionColor)||!Number.isFinite(rig?.bloomRadius)||!(rig.bloomStrength>0))return null;
+ const exposure=bloomExposure(rig),threshold=clamp(rig.bloomThreshold/100,0,1),emission=clamp(p.emission/100,0,1)*exposure;
+ const radiance=threshold<1?Math.max(0,(emission-threshold)/(1-threshold)):0,gain=clamp(rig.bloomStrength/100,0,4);
+ if(!(gain*radiance>0))return null;
+ // Uniform emission is a scalar linear radiance times silhouette alpha.
+ return {color:p.emissionColor,radius:clamp(rig.bloomRadius,4,400),gain:exposure===1?gain*radiance:gain,...(exposure!==1?{radiance}:{})};
+}
+function captionBloomPlan(p,rig){
+ if(!p?.text3D||p.outerGlowStrength>0||p.shadowStrength>0||p.highlightStrength>0||
+    (p.faceMaterialMode!=="common"&&(p.sidePbrOverride||p.bevelPbrOverride)))return null;
+ return materialBloomPlan(p,rig);
+}
+// Uniform planar material emission, independent of the media texture.
+function imageBloomPlan(p,rig){
+ if(!p||p.text3D||p.reflectionStrength>0)return null;
+ return materialBloomPlan(p,rig);
+}
+// Called only after existing native-plane eligibility and readiness checks.
+// Keep shadow/refraction passes and unsupported plane kinds unchanged.
+function nativePlaneBloomPlan(kind,p,rig,exposure,shadows,nativeRefraction=false){
+ if(!["image","video","caption","canvas"].includes(kind)||nativeRefraction||
+    !Array.isArray(exposure)||exposure.some(e=>e.shadow)||shadows?.shadowScope?.length)return null;
+ return imageBloomPlan(p,rig);
+}
 function fluorescentBloomAlpha(r){return r>=1?0:.42*Math.exp(-r*r*5.5)*(1-Math.pow(r,8));}
+// Quarter-octave profiles share one kernel between Canvas and native sprites.
+// Fixed radius/support and a soft knee; 0 is exactly the legacy profile.
+function cameraBloomAlpha(r,profile=0){
+ const alpha=fluorescentBloomAlpha(r);
+ return profile>0?-Math.expm1(Math.pow(2,clamp(profile,0,28)/4)*Math.log1p(-alpha)):alpha;
+}
 // Bounded line source approximation shared by CPU and native point-light paths.
 function fluorescentSamples(row){
  if(row.item.lightType!=="fluorescent")return [row];
@@ -249,6 +333,14 @@ function celestialProjection(p,rig,width,height,viewPoint){
  const r=f*Math.tan(clamp(p.celestialSize,.1,30)*radians/2),x=width/2+f*dx/dz,y=height/2+f*dy/dz;
  if(![x,y,r].every(Number.isFinite)||!(r>0)||x+r*4<0||x-r*4>width||y+r*4<0||y-r*4>height)return null;
  return {x,y,r};
+}
+// Shared camera kernel: visual opacity and illuminated fraction only.
+function celestialBloomSamples(p,rig,linear=false){
+ if(!p?.enabled||p.celestialVisible===false||!["sun","moon"].includes(p.directionalMode)||!(p.intensity>0)||!(p.celestialOpacity>0))return [];
+ const phase=p.directionalMode==="moon"?(1-Math.cos(clamp(p.moonPhase,0,100)*2*Math.PI/100))/2:1;
+ const visible=clamp(p.celestialOpacity/100,0,1)*phase;
+ if(!(visible>0))return [];
+ return cameraBloomSamples("point",{...p,emitterVisible:true},{...rig,bloomStrength:rig.bloomStrength*visible},1,linear);
 }
 const moonTextures=new Map();
 function moonLight(x,y,phase){
@@ -658,7 +750,8 @@ function paintStars(ctx,row,rig,width,height,scale,viewPoint){
  }
  ctx.restore();return painted;
 }
-function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint){
+function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint,shared=null){
+ if(canvas.dataset)delete canvas.dataset.sharedAnalyticBloom;
  const physical=rows.filter(hasCelestialSystem).sort((a,b)=>b.layer-a.layer||b.id-a.id)[0];
  const baseRig=physical?cameraFor(physical):null;
  const settings=baseRig?.telescope;
@@ -695,9 +788,36 @@ function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint){
  if(physical&&typeof TokieCelestial3D!=="undefined"){const rig=aim?cameraFor(physical):baseRig;return TokieCelestial3D.paint(canvas,ctx,aim?{...physical,telescopeGround:true}:physical,rig,skyBasis(rig,viewPoint),width,height,w,h,atmosphereOpacity)||painted;}
  // At most four visible disks, independent of the two-light volume budget.
  // Hidden or disabled disks must not consume the visible-disk budget.
- for(const row of rows.filter(r=>r.item.lightType==="directional"&&hasSkyVisual(r)).slice(0,4)){
-  const p=row.item.props,q=celestialProjection(p,cameraFor(row),width,height,viewPoint);if(!q)continue;
+ const disks=rows.filter(r=>r.item.lightType==="directional"&&hasSkyVisual(r)).slice(0,4);
+ // One sky pass only: do not move sky light ahead of foreground geometry.
+ // Group only visible disks with the same explicit camera and no legacy halo.
+ const candidates=shared?disks.map(row=>{
+  const p=row.item.props,rig=cameraFor(row),q=celestialProjection(p,rig,width,height,viewPoint);
+  if(!q)return null;
+  const samples=celestialBloomSamples(p,rig,true);
+  const color=p.directionalMode==="moon"?"#afcdff":row.twilightTint>0?"#ff8741":"#ffd179";
+  return {row,scope:shared.scopeFor(row),rig,p,samples:samples.map(s=>({x:q.x,y:q.y,radius:s.radius,energy:s.energy,color}))};
+ }).filter(Boolean):[];
+ const scope=candidates[0]?.scope;
+ const sharedSky=candidates.length>=2&&scope!=null&&candidates.every(c=>c.scope===scope&&bloomExposure(c.rig)>1&&c.p.celestialHalo===0&&c.samples.length>0)&&
+  shared.paint(ctx,width,height,candidates.flatMap(c=>c.samples));
+ if(sharedSky&&canvas.dataset)canvas.dataset.sharedAnalyticBloom=candidates.map(c=>c.row.id).join(",");
+ for(const row of disks){
+  const p=row.item.props,rig=cameraFor(row),q=celestialProjection(p,rig,width,height,viewPoint);if(!q)continue;
   const x=q.x*scale,y=q.y*scale,r=q.r*scale,moon=p.directionalMode==="moon",opacity=clamp(p.celestialOpacity/100,0,1)*Math.min(1,p.intensity/100);
+  // Background glow is independent of the sky halo and illumination.
+  const bloom=sharedSky?[]:celestialBloomSamples(p,rig);
+  if(bloom.length){
+   ctx.save();ctx.globalCompositeOperation="lighter";
+   const tint=moon?"#afcdff":row.twilightTint>0?"#ff8741":"#ffd179";
+   for(const sample of bloom){
+    const radius=sample.radius*scale,g=ctx.createRadialGradient(x,y,0,x,y,radius);
+    const stops=sample.profile?16:8;
+    for(let i=0;i<=stops;i++){const u=i/stops;g.addColorStop(u,tint+Math.round(255*cameraBloomAlpha(u,sample.profile)).toString(16).padStart(2,"0"));}
+    ctx.fillStyle=g;ctx.globalAlpha=sample.opacity;ctx.fillRect(x-radius,y-radius,2*radius,2*radius);
+   }
+   ctx.restore();
+  }
   ctx.save();ctx.globalAlpha=opacity;ctx.globalCompositeOperation="source-over";
   const halo=clamp(p.celestialHalo/100,0,1),phaseLight=moon?(1-Math.cos(p.moonPhase/100*2*Math.PI))/2:1;
   if(halo>0&&phaseLight>0){
@@ -915,6 +1035,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({fluorescentVolume,fluorescentFogRows,fluorescentBloom,fluorescentBloomAlpha,fluorescentSamples,effectiveRange,fogEffectRow,skyFogRows,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,clockSceneLights,skyAmbientEstimate,twilightStrength,twilightState,solarTint,atmosphereSun,tintAtmosphereLights,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,materialResponse,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({cameraBloomActive,cameraBloomSamples,cameraBloomAlpha,celestialBloomSamples,particleBloomPlan,captionBloomPlan,imageBloomPlan,nativePlaneBloomPlan,fluorescentVolume,fluorescentFogRows,fluorescentBloom,fluorescentBloomAlpha,fluorescentSamples,effectiveRange,fogEffectRow,skyFogRows,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,clockSceneLights,skyAmbientEstimate,twilightStrength,twilightState,solarTint,atmosphereSun,tintAtmosphereLights,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,materialResponse,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;

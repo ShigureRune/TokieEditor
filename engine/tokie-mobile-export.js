@@ -330,7 +330,248 @@ function alphaBounds(ctx){
 }
 // Called on each isolated V6 pass by both preview and fixed-frame renderer.
 // The cached WebGL source remains untouched; a separate output canvas is used.
-let solidCrop;
+let solidCrop,solidBloomMask;
+// Constant-time sliding box per pixel, with zero outside the image.
+// Two separable passes give a soft, bounded approximation, not HDR extraction.
+function bloomBlur(input,w,h,r){
+ const a=new Float32Array(w*h),b=new Float32Array(w*h),div=2*r+1;
+ for(let y=0;y<h;y++){
+  let sum=0;for(let x=0;x<=Math.min(r,w-1);x++)sum+=input[y*w+x];
+  for(let x=0;x<w;x++){a[y*w+x]=sum/div;if(x-r>=0)sum-=input[y*w+x-r];if(x+r+1<w)sum+=input[y*w+x+r+1];}
+ }
+ for(let x=0;x<w;x++){
+  let sum=0;for(let y=0;y<=Math.min(r,h-1);y++)sum+=a[y*w+x];
+  for(let y=0;y<h;y++){b[y*w+x]=sum/div;if(y-r>=0)sum-=a[(y-r)*w+x];if(y+r+1<h)sum+=a[(y+r+1)*w+x];}
+ }
+ return b;
+}
+function paintCaptionBloom(ctx,w,h,plan){
+ const source=ctx.canvas,sw=source.width,sh=source.height,doc=source.ownerDocument||document;
+ const scale=Math.min(1,256/Math.max(sw,sh)),mw=Math.max(1,Math.round(sw*scale)),mh=Math.max(1,Math.round(sh*scale));
+ solidBloomMask??=doc.createElement("canvas");
+ const mask=scratch(solidBloomMask,mw,mh);mask.drawImage(source,0,0,mw,mh);
+ const img=mask.getImageData(0,0,mw,mh),alpha=new Float32Array(mw*mh);
+ for(let i=0;i<alpha.length;i++)alpha[i]=img.data[i*4+3]/255*(plan.radiance??1);
+ const radius=Math.max(1,plan.radius*Math.min(mw/w,mh/h));
+ const blur=r=>{r=Math.max(1,Math.round(r));return bloomBlur(bloomBlur(alpha,mw,mh,r),mw,mh,r);};
+ const inner=blur(radius*.2),outer=blur(radius*.5),color=[1,3,5].map(i=>parseInt(plan.color.slice(i,i+2),16));
+ for(let i=0;i<alpha.length;i++){
+  const k=i*4;img.data[k]=color[0];img.data[k+1]=color[1];img.data[k+2]=color[2];
+  img.data[k+3]=Math.round(255*(1-Math.exp(-plan.gain*(inner[i]+outer[i]*.65))));
+ }
+ mask.putImageData(img,0,0);
+ ctx.save();try{ctx.globalCompositeOperation="destination-over";ctx.drawImage(solidBloomMask,0,0,sw,sh);}finally{ctx.restore();}
+}
+// Linear, premultiplied RGB emission accumulation. Sources must already
+// have the same frame-space dimensions and compatible camera/layer scope.
+// Threshold each source before summing, then blur and display-map only once.
+const bloomLinear=Array.from({length:256},(_,i)=>{const x=i/255;return x<=.04045?x/12.92:Math.pow((x+.055)/1.055,2.4);});
+const bloomSRGB=x=>x<=.0031308?12.92*x:1.055*Math.pow(x,1/2.4)-.055;
+function bloomChannel(src,w,h,radius){
+ const blur=r=>{r=Math.max(1,Math.round(r));return bloomBlur(bloomBlur(src,w,h,r),w,h,r);};
+ const inner=blur(radius*.2),outer=blur(radius*.5);
+ for(let i=0;i<inner.length;i++)inner[i]+=outer[i]*.65;
+ return inner;
+}
+function accumulateBloomSources(sources,w,h){
+ if(!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||w>256||h>256||
+    !Array.isArray(sources)||sources.length>32)throw Error("Invalid bloom mask dimensions or source count");
+ const count=w*h,channels=[new Float32Array(count),new Float32Array(count),new Float32Array(count)];
+ for(const source of sources){
+  const {data,threshold=0,linearInput=false,exposure=1,weight:sourceWeight=1}=source;
+  if(!data||data.length!==count*4||!Number.isFinite(threshold)||threshold<0||threshold>1||
+     !Number.isFinite(sourceWeight)||sourceWeight<0||sourceWeight>4)throw Error("Invalid bloom source");
+  if(threshold===1||sourceWeight===0)continue;
+  const multiplier=Number.isFinite(exposure)?Math.max(1,Math.min(16,exposure)):1;
+  for(let i=0;i<count;i++){
+   const k=i*4,alpha=linearInput?data[k+3]:data[k+3]/255;
+   if(!Number.isFinite(alpha)||alpha<=0)continue;
+   const a=Math.min(1,alpha);
+   // Cap finite energy per source before summing to avoid overflow.
+   const value=c=>{const v=(linearInput?data[k+c]:bloomLinear[data[k+c]])*multiplier;return Number.isFinite(v)?Math.max(0,Math.min(65504,v)):0;};
+   const peak=Math.max(value(0),value(1),value(2));
+   const weight=peak>threshold?(peak-threshold)/(1-threshold)/peak*a*sourceWeight:0;
+   for(let c=0;c<3;c++)channels[c][i]+=value(c)*weight;
+  }
+ }
+ return channels;
+}
+function bloomEmissionPixels(sources,w,h,radius,gain){
+ const sums=accumulateBloomSources(sources,w,h).map(src=>bloomChannel(src,w,h,radius));
+ return bloomDisplayPixels(sums,w,h,gain);
+}
+function bloomDisplayPixels(sums,w,h,gain=1){
+ const out=new Uint8ClampedArray(w*h*4);
+ for(let i=0;i<w*h;i++){
+  const k=i*4,peak=Math.max(sums[0][i],sums[1][i],sums[2][i]);
+  if(!(peak>0))continue;
+  for(let c=0;c<3;c++)out[k+c]=Math.round(255*bloomSRGB(sums[c][i]/peak));
+  out[k+3]=Math.round(255*(1-Math.exp(-gain*peak)));
+ }
+ return out;
+}
+// Analytic light halos are already spatially filtered. Accumulate optical
+// density in linear RGB, then use the same display mapping (no second blur).
+function analyticBloomPixels(samples,width,height,w,h,kernel){
+ if(!Array.isArray(samples)||samples.length<1||samples.length>128||
+    ![width,height,w,h].every(v=>Number.isFinite(v)&&v>0)||!Number.isInteger(w)||!Number.isInteger(h)||w>256||h>256)return null;
+ const sums=[new Float32Array(w*h),new Float32Array(w*h),new Float32Array(w*h)];
+ for(const s of samples){
+  if(![s.x,s.y,s.radius,s.energy].every(Number.isFinite)||s.radius<=0||s.energy<0||s.energy>65504||!/^#[0-9a-f]{6}$/i.test(s.color))return null;
+  if(!s.energy)continue;
+  const rgb=[1,3,5].map(i=>bloomLinear[parseInt(s.color.slice(i,i+2),16)]);
+  const x0=Math.max(0,Math.floor((s.x-s.radius)*w/width)),x1=Math.min(w-1,Math.ceil((s.x+s.radius)*w/width));
+  const y0=Math.max(0,Math.floor((s.y-s.radius)*h/height)),y1=Math.min(h-1,Math.ceil((s.y+s.radius)*h/height));
+  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+   const u=Math.hypot(((x+.5)*width/w-s.x)/s.radius,((y+.5)*height/h-s.y)/s.radius);
+   if(u>=1)continue;
+   const alpha=kernel(u);
+   if(!Number.isFinite(alpha)||alpha<0||alpha>=1)return null;
+   const density=-Math.log1p(-alpha)*s.energy,k=y*w+x;
+   for(let c=0;c<3;c++)sums[c][k]+=rgb[c]*density;
+  }
+ }
+ return bloomDisplayPixels(sums,w,h);
+}
+function paintAnalyticBloom(ctx,width,height,samples,kernel){
+ const scale=Math.min(1,256/Math.max(width,height)),w=Math.max(1,Math.round(width*scale)),h=Math.max(1,Math.round(height*scale));
+ const pixels=analyticBloomPixels(samples,width,height,w,h,kernel);
+ if(!pixels)return false;
+ const doc=ctx.canvas.ownerDocument||document;
+ solidBloomMask??=doc.createElement("canvas");
+ const mask=scratch(solidBloomMask,w,h),img=mask.createImageData(w,h);
+ img.data.set(pixels);mask.putImageData(img,0,0);
+ ctx.save();try{ctx.globalAlpha=1;ctx.globalCompositeOperation="lighter";ctx.drawImage(solidBloomMask,0,0,ctx.canvas.width,ctx.canvas.height);}finally{ctx.restore();}
+ return true;
+}
+// Existing GLB and particle paths use the same accumulator with one source.
+// Do not combine independent layer/depth passes until their scope is resolved.
+function glbBloomPixels(data,w,h,radius,gain,threshold,linearInput=false,exposure=1){
+ return bloomEmissionPixels([{data,threshold,linearInput,exposure}],w,h,radius,gain);
+}
+// Convert already projected uniform silhouettes to linear RGB. Foreground
+// coverage attenuates lower emission in timeline order before the blur.
+function uniformBloomSources(entries,w,h){
+ if(!Array.isArray(entries)||entries.length<2||entries.length>4)throw Error("Invalid shared bloom group");
+ const count=w*h,remaining=new Float32Array(count).fill(1),sources=[];
+ for(let j=entries.length-1;j>=0;j--){
+  const {alpha,plan,emission,ldr}=entries[j];
+  if(alpha.length!==count)throw Error("Invalid shared emission coverage");
+  if(emission){
+   if(emission.width!==w||emission.height!==h||!(emission.data instanceof Float32Array)||emission.data.length!==count*4||
+      !Number.isFinite(plan.threshold)||plan.threshold<0||plan.threshold>1||!(plan.exposure>1))throw Error("Invalid shared GLB emission mask");
+  }else if(ldr){
+   if(!(ldr instanceof Uint8ClampedArray)||ldr.length!==count*4||!Number.isFinite(plan.threshold)||plan.threshold<0||plan.threshold>1||!(plan.exposure>1))throw Error("Invalid shared particle mask");
+  }else if(!Number.isFinite(plan.radiance)||plan.radiance<=0||!/^#[0-9a-f]{6}$/i.test(plan.color))throw Error("Invalid uniform emission mask");
+  const rgb=emission||ldr?null:[1,3,5].map(i=>bloomLinear[parseInt(plan.color.slice(i,i+2),16)]*plan.radiance);
+  const data=new Float32Array(count*4);
+  for(let i=0;i<count;i++){
+   const a=Number.isFinite(alpha[i])?Math.max(0,Math.min(1,alpha[i])):0,k=i*4;
+   if(emission){
+    // Capture alpha already includes the model's own coverage and self-depth.
+    // Do not multiply it by beauty alpha a second time.
+    for(let c=0;c<3;c++)data[k+c]=emission.data[k+c];
+    const ma=emission.data[k+3];
+    data[k+3]=(Number.isFinite(ma)?Math.max(0,Math.min(1,ma)):0)*remaining[i];
+   }else if(ldr){
+    for(let c=0;c<3;c++)data[k+c]=bloomLinear[ldr[k+c]];
+    data[k+3]=a*remaining[i];
+   }else{
+    data[k]=rgb[0];data[k+1]=rgb[1];data[k+2]=rgb[2];data[k+3]=a*remaining[i];
+   }
+   // Even black, non-emissive geometry occludes lower-layer emission.
+   remaining[i]*=1-a;
+  }
+  sources.push({data,linearInput:true,...(emission||ldr?{threshold:plan.threshold,exposure:plan.exposure}:{})});
+ }
+ return sources.reverse();
+}
+function paintSharedUniformBloom(target,entries,w,h){
+ if(entries.length<2||entries.length>4)return false;
+ const sw=entries[0].source.width,sh=entries[0].source.height,plan=entries[0].plan;
+ if(sw<2||sh<2||entries.some(e=>e.source===target||e.source.width!==sw||e.source.height!==sh||
+    e.plan.radius!==plan.radius||e.plan.gain!==plan.gain))return false;
+ const doc=target.ownerDocument||document,scale=Math.min(1,256/Math.max(sw,sh)),mw=Math.max(1,Math.round(sw*scale)),mh=Math.max(1,Math.round(sh*scale));
+ // A mismatched capture is not resampled or silently discarded.
+ if(entries.some(e=>e.emission&&(e.emission.width!==mw||e.emission.height!==mh||!(e.emission.data instanceof Float32Array)||e.emission.data.length!==mw*mh*4)))return false;
+ solidBloomMask??=doc.createElement("canvas");
+ const masks=entries.map(e=>{
+  const mask=scratch(solidBloomMask,mw,mh);mask.drawImage(e.source,0,0,mw,mh);
+  const pixels=mask.getImageData(0,0,mw,mh).data,alpha=new Float32Array(mw*mh);
+  for(let i=0;i<alpha.length;i++)alpha[i]=pixels[i*4+3]/255;
+  return {alpha,plan:e.plan,emission:e.emission,...(e.particle?{ldr:pixels}:{})};
+ });
+ const pixels=bloomEmissionPixels(uniformBloomSources(masks,mw,mh),mw,mh,Math.max(1,plan.radius*Math.min(mw/w,mh/h)),plan.gain);
+ const mask=scratch(solidBloomMask,mw,mh),img=mask.createImageData(mw,mh);
+ img.data.set(pixels);mask.putImageData(img,0,0);
+ const ctx=scratch(target,sw,sh);
+ ctx.save();try{
+  ctx.globalCompositeOperation="source-over";ctx.globalAlpha=1;
+  ctx.drawImage(solidBloomMask,0,0,sw,sh);
+  for(const e of entries)ctx.drawImage(e.source,0,0);
+ }finally{ctx.restore();}
+ return true;
+}
+// Only already projected billboard canvases with an explicit camera are
+// eligible. Local 2D particle textures still use the original path.
+function particleSharedScope(p,rig,scope,opacity,blocked){
+ return !blocked&&scope!=null&&opacity===100&&p?.type==="minecraftBillboard"&&
+  ["flame","spark","portal"].includes(p.motion)&&rig?.bloomExposure>100&&
+  !rig.motionShutter&&!rig.dofBlur?scope:null;
+}
+function sharedParticleGroups(entries){
+ const groups=[];let run=[],key=null;
+ const flush=()=>{if(run.length>1)groups.push(run);run=[];key=null;};
+ for(const e of [...entries].sort((a,b)=>a.order-b.order)){
+  const p=e.plan,s=e.source;
+  if(e.scope==null||!Number.isInteger(e.order)||e.order<1||!(p?.exposure>1)||!(p.gain>0)||!s||s.width<2||s.height<2){flush();continue;}
+  const next=JSON.stringify([e.scope,p.radius,p.gain,s.width,s.height]);
+  if(run.length&&(key!==next||e.order!==run.at(-1).order+1||run.length===4))flush();
+  key=next;run.push(e);
+ }
+ flush();return groups;
+}
+// Inputs are unbloomed, full-frame particle canvases owned by this frame.
+// Compose into a distinct scratch canvas before committing the first plane.
+function paintSharedParticleGroups(entries,w,h){
+ const hidden=new Set(),merged=new Set();
+ for(const group of sharedParticleGroups(entries)){
+  const first=group[0],target=first.source.ownerDocument.createElement("canvas");
+  try{
+   if(!paintSharedUniformBloom(target,group.map(e=>({...e,particle:true})),w,h))continue;
+   const ctx=scratch(first.source,target.width,target.height);
+   ctx.drawImage(target,0,0);
+   first.source.dataset.sharedParticleBloom=group.map(e=>e.id).join(",");
+   for(const e of group){merged.add(e.id);if(e!==first)hidden.add(e.id);}
+  }finally{target.width=target.height=1;}
+ }
+ for(const e of entries)if(!merged.has(e.id))paintParticleBloom(e.source.getContext("2d"),w,h,e.plan);
+ return hidden;
+}
+function paintLinearEmissionBloom(ctx,w,h,plan,source){
+ const sw=ctx.canvas.width,sh=ctx.canvas.height,doc=ctx.canvas.ownerDocument||document,mw=source.width,mh=source.height;
+ solidBloomMask??=doc.createElement("canvas");
+ const mask=scratch(solidBloomMask,mw,mh),img=mask.getImageData(0,0,mw,mh);
+ img.data.set(glbBloomPixels(source.data,mw,mh,Math.max(1,plan.radius*Math.min(mw/w,mh/h)),plan.gain,plan.threshold,true,plan.exposure));
+ mask.putImageData(img,0,0);
+ ctx.save();try{ctx.globalCompositeOperation="screen";ctx.drawImage(solidBloomMask,0,0,sw,sh);}finally{ctx.restore();}
+}
+function paintGlbBloom(ctx,w,h,plan,emissionSource){
+ const sw=ctx.canvas.width,sh=ctx.canvas.height,doc=ctx.canvas.ownerDocument||document;
+ const scale=Math.min(1,256/Math.max(emissionSource.width,emissionSource.height)),mw=Math.max(1,Math.round(emissionSource.width*scale)),mh=Math.max(1,Math.round(emissionSource.height*scale));
+ solidBloomMask??=doc.createElement("canvas");
+ const mask=scratch(solidBloomMask,mw,mh);mask.drawImage(emissionSource,0,0,mw,mh);
+ const img=mask.getImageData(0,0,mw,mh);
+ img.data.set(glbBloomPixels(img.data,mw,mh,Math.max(1,plan.radius*Math.min(mw/w,mh/h)),plan.gain,plan.threshold,false,plan.exposure));
+ mask.putImageData(img,0,0);
+ ctx.save();try{ctx.globalCompositeOperation="screen";ctx.drawImage(solidBloomMask,0,0,sw,sh);}finally{ctx.restore();}
+}
+// Same bounded RGB blur as GLB; the existing luminous particle canvas is
+// sampled once before compositing into itself. No new particles or RNG calls.
+function paintParticleBloom(ctx,w,h,plan){
+ if(!plan)return;
+ paintGlbBloom(ctx,w,h,plan,ctx.canvas);
+}
 function paintSolidEffects(target,source,w,h,post){
  const sw=source.width,sh=source.height,ctx=scratch(target,sw,sh);
  ctx.drawImage(source,0,0);
@@ -353,6 +594,9 @@ function paintSolidEffects(target,source,w,h,post){
     const doc=target.ownerDocument||document;solidMask??=doc.createElement("canvas");const mc=scratch(solidMask,sw,sh);mc.fillStyle="#fff";mc.beginPath();post.mask.forEach(([x,y],i)=>i?mc.lineTo(x*sw,y*sh):mc.moveTo(x*sw,y*sh));mc.closePath();mc.fill();ctx.drawImage(solidMask,0,0);}
   }finally{ctx.restore();}
  }
+ if(post.bloom)paintCaptionBloom(ctx,w,h,post.bloom);
+ if(post.modelBloom&&post.linearEmission)paintLinearEmissionBloom(ctx,w,h,post.modelBloom,post.linearEmission);
+ else if(post.modelBloom&&post.emissionSource)paintGlbBloom(ctx,w,h,post.modelBloom,post.emissionSource);
 }
 let solidMask;
 let projectedPlane;
@@ -451,6 +695,6 @@ function sync(entries,at,levels,onError){
   if(!e.playing){e.playing=true;try{e.pending=Promise.resolve(e.el.play()).catch(error=>onError(Error("素材再生失敗: "+(error.message||error))));}catch(error){onError(error);}}
  }
 }
-return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,alphaBounds,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
+return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,alphaBounds,bloomBlur,accumulateBloomSources,bloomEmissionPixels,analyticBloomPixels,paintAnalyticBloom,uniformBloomSources,paintSharedUniformBloom,particleSharedScope,sharedParticleGroups,paintSharedParticleGroups,glbBloomPixels,paintParticleBloom,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMobileExport;

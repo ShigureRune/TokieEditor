@@ -17,11 +17,17 @@ test("mobile editor uses a dedicated V6 timeline and rejects failed meshes",()=>
  assert.ok(branch);
  const rows=[{id:1,kind:"model"},{id:2,kind:"caption3d"},{id:3,kind:"image",pbr:{}},{id:4,kind:"image",nativePlaneRefraction:true}];
  const required=new Set(),calls=[],timeline={draw(...args){calls.push(args);return new Set([1,2,3]);}};
- const result=new Function("exportTimeline","rows","exportRequired","projectWidth","projectHeight","TokieMobileExport",branch)(timeline,rows,required,1920,1080,{paintSolidEffects(){}});
+ const pending=[{id:5,order:4,scope:7}],mixed=new Set();
+ const api={paintSolidEffects(){},paintSharedUniformBloom(){}};
+ const draw=new Function("exportTimeline","rows","exportRequired","projectWidth","projectHeight","TokieMobileExport","particleBloomEntries","mixedParticleIds",branch);
+ const result=draw(timeline,rows,required,1920,1080,api,pending,mixed);
  assert.deepEqual([...required],[1,2,3]);
  assert.deepEqual([...result],[1,2,3]);
  assert.equal(calls.length,1);assert.equal(calls[0][0],rows);
  assert.equal(calls[0][3].motion,false);assert.equal(calls[0][3].temporal,"fixed");
+ assert.equal(calls[0][3].postprocess,api.paintSolidEffects);assert.equal(calls[0][3].sharedBloom,api.paintSharedUniformBloom);
+ assert.equal(calls[0][3].particleBloomEntries,pending);assert.equal(calls[0][3].mixedParticleIds,mixed);
+ calls[0][3].mixedParticleIds.add(5);assert.deepEqual([...mixed],[5]);
  assert.match(html,/for\(let attempt=0;\(missing\(\)\.length\|\|solidTimeline\?\.hasPending\(\)\)&&attempt<=expected\.size\+64;attempt\+\+\)/);
  assert.match(html,/if\(solidTimeline\?\.hasPending\(\)\)throw Error\("WebGL描画面の準備が完了しませんでした。"\)/);
  assert.match(html,/if\(missing\(\)\.length\)throw Error\("GLB・V6・PBR・光源/);
@@ -90,7 +96,7 @@ test("mobile export checks renderer errors rather than silently exporting intact
 
 test("Phase 4A: fixed WebGL PBR planes use the preview builder and required IDs",()=>{
  const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
- assert.ok(html.includes("drawModels(active,order,solidTimeline,entries,required,assetPlanes)"));
+ assert.match(html,/drawModels\(active,order,solidTimeline,entries,required,assetPlanes,particleBloomEntries,mixedParticleIds\)/);
  assert.ok(html.includes("exportRequired?.add(row.id)"));
  assert.ok(html.includes("const missing=()=>[...expected].filter(id=>!result.rendered.has(id))"));
  assert.ok(html.includes("mobileSolid(c)||result?.rendered.has(c.id)"));
@@ -223,8 +229,19 @@ test("Fixed V6 burn scope is applied before visual filters, not twice",()=>{
  const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
  const build=html.slice(html.indexOf("const chainShatter=chainMeshShatter(c),attached=frameAttachment"),html.indexOf("  rows.push({id:c.id,kind:\"caption3d\""));
  const mask=[[0,0],[.5,0],[.5,1],[0,1]],c={id:1,kind:"text",layer:1};
- const sample=new Function("c","position","active","particleRenderSettings","chainMeshShatter","frameAttachment","frameGlint","TokieRenderEffects","lowerBurnScopes","EnvironmentParticles","exportTimeline",build+"\nreturn postEffects;")(c,0,[],()=>{},()=>null,()=>null,()=>null,{lowerMask:()=>mask},()=>[],{}, {});
- assert.deepEqual(sample,{attached:null,glint:null,mask});
+ const R=require("../engine/tokie-light-render.js"),M=require("../engine/tokie-materials.js"),C=require("../engine/tokie-camera.js");
+ const p=M.normalize({text3D:true,emission:80,emissionColor:"#55aaff"});
+ const rig={...C.defaultItem(),bloomStrength:200,bloomRadius:80,bloomThreshold:20};
+ const buildEffects=new Function("c","position","active","particleRenderSettings","chainMeshShatter","frameAttachment","frameGlint","TokieRenderEffects","lowerBurnScopes","EnvironmentParticles","exportTimeline","TokieModelPreview","TokieLightRender","p","rig",build+"\nreturn postEffects;");
+ const sample=(scope,version="v6",attached=null,glint=null,camera=rig)=>buildEffects(c,0,[],()=>{},()=>null,()=>attached,()=>glint,{lowerMask:()=>scope},()=>[],{}, {},{caption3DVersion:()=>version},R,p,camera);
+ assert.deepEqual(sample(mask),{attached:null,glint:null,mask,bloom:null});
+ assert.deepEqual(sample([]),{attached:null,glint:null,mask:[],bloom:null});
+ assert.deepEqual(sample(null),{attached:null,glint:null,mask:null,bloom:R.captionBloomPlan(p,rig)});
+ assert.equal(sample(null,"v2"),null);
+ assert.equal(sample(null,"v6",null,null,C.defaultItem()),null);
+ const attached={kind:"particle"},glint={value:{strength:50},time:0};
+ assert.deepEqual(sample(null,"v6",attached),{attached,glint:null,mask:null,bloom:null});
+ assert.deepEqual(sample(null,"v6",null,glint),{attached:null,glint,mask:null,bloom:null});
  const line=html.match(/surface\.mask=mobileCaption3D\(c\)\?null:[^;]+;/)?.[0];
  assert.ok(line);
  const apply=new Function("surface","c","mobileCaption3D","TokieRenderEffects","particleFrame","EnvironmentParticles",line+"\nreturn surface.mask;");
@@ -232,4 +249,24 @@ test("Fixed V6 burn scope is applied before visual filters, not twice",()=>{
  assert.equal(apply({},c,()=>true,api,{scopes:[]},{}),null);
  assert.deepEqual(apply({},{...c,kind:"model"},()=>false,api,{scopes:[]},{}),mask);
  assert.equal(calls,1);
+});
+
+test("offline video confirms metadata and seeks before waiting for decoded pixels",async()=>{
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ const start=html.indexOf(" async function confirmVideo("),end=html.indexOf(" async function init(doc,w,h)",start);
+ assert.ok(start>=0&&end>start);
+ assert.ok(html.includes('pvideo.preload="auto";\n   nativeInstall(state)'));
+ assert.ok(html.includes('el.preload=offlinePreview?"auto":"metadata"'));
+ async function run(initial,time){
+  const events=[],el={duration:3,error:null,muted:false,paused:false,readyState:initial.readyState,seeking:initial.seeking||false,t:initial.time||0,
+   pause(){this.paused=true;},get currentTime(){return this.t;},set currentTime(v){events.push(["seek",v]);this.t=v;this.seeking=true;this.readyState=1;}};
+  const wait=async(node,event)=>{events.push(event);await Promise.resolve();if(event==="loadedmetadata")node.readyState=1;else if(event==="seeked")node.seeking=false;else if(event==="loadeddata")node.readyState=2;};
+  const confirm=new Function("wait","bounded",html.slice(start,end)+"\nreturn confirmVideo;")(wait,(v,a,b)=>Math.max(a,Math.min(b,v)));
+  await confirm(el,time);assert.equal(el.readyState,2);assert.equal(el.seeking,false);assert.equal(el.muted,true);assert.equal(el.paused,true);
+  return events;
+ }
+ assert.deepEqual(await run({readyState:0},1),["loadedmetadata","seeked",["seek",1],"loadeddata"]);
+ assert.deepEqual(await run({readyState:1},0),["loadeddata"]);
+ assert.deepEqual(await run({readyState:1,time:1,seeking:true},1),["seeked","loadeddata"]);
+ assert.deepEqual(await run({readyState:2,time:1},1),[]);
 });

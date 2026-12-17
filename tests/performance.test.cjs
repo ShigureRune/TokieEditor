@@ -118,12 +118,27 @@ test("pending playback promises are not issued twice and rejection releases the 
  api(el);api(el);assert.equal(calls,1);reject(Error("abort"));await Promise.resolve();
  api(el);assert.equal(calls,2);resolve();await Promise.resolve();el.paused=false;api(el);assert.equal(calls,2);
 });
-test("main and layered video use new synchronization without changing exact offline frame seek",()=>{
+test("main and layered video use new synchronization without changing exact offline frame seek",async()=>{
  assert.ok(html.includes("else seekMedia(t,playing?.22:.035)"));
  assert.ok(html.includes("requestVideoSeek(el,t,playing?.22:.035)"));
  assert.ok(html.includes('extraMediaNodes.get(c.id)===node)show()'));
- assert.ok(html.includes("el.currentTime=target;await seeking;"));
  assert.ok(html.includes("videoSeeks:0,seekDeferred:0,videoPlays:0"));
+ // Execute the actual fixed-frame helper, rather than requiring its old
+ // one-line spelling. The interactive .035s tolerance must not leak here.
+ const start=html.indexOf(" async function confirmVideo("),end=html.indexOf(" async function init(doc,w,h)",start);
+ assert.ok(start>=0&&end>start);
+ const offline=html.slice(html.indexOf(" async function frameAt(at)"),html.indexOf('Object.defineProperty(globalThis,"TokieOfflineFrames"'));
+ assert.ok(offline.includes("await confirmVideo(el,c.offset+at-c.start);"));
+ const events=[];let time=1;
+ const el={readyState:2,duration:3,seeking:false,error:null,pause(){},
+  get currentTime(){return time;},set currentTime(value){time=value;this.seeking=true;events.push(["seek",value]);}};
+ const confirm=new Function("wait","bounded",html.slice(start,end)+"\nreturn confirmVideo;")(async(node,event)=>{
+  assert.equal(event,"seeked");events.push(event);await Promise.resolve();node.seeking=false;
+ },(v,a,b)=>Math.max(a,Math.min(b,v)));
+ await confirm(el,1.001);
+ assert.equal(time,1.001);assert.deepEqual(events,["seeked",["seek",1.001]]);
+ await confirm(el,1.001);assert.equal(events.length,2);
+ await confirm(el,99);assert.equal(time,3-.000001);assert.equal(el.seeking,false);
 });
 
 test("paused hidden interactive preview is deferred, offline and active playback are not",()=>{

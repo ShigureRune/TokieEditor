@@ -149,8 +149,8 @@ function scopedCameraCandidates(items,targetLayer,time,isHidden=()=>false){
   Number.isFinite(c.start)&&Number.isFinite(c.length)&&c.length>0&&time>=c.start&&time<c.start+c.length&&
   c.props?.visible!==false&&!isHidden(c.layer));
 }
-const itemLimits=Object.freeze({x:[-1000000000000,1000000000000],y:[-1000000000000,1000000000000],z:[-1000000000000,1000000000000],rotationX:[-1000000000000,1000000000000],rotationY:[-1000000000000,1000000000000],rotationZ:[-1000000000000,1000000000000],zoom:[10,400],fov:[15,90],near:[0.01,1000000000000],far:[0.02,1000000000000],focusDistance:[0,1000000000000],focusRange:[0,1000000000000],dofBlur:[0,50],motionShutter:[0,360],motionSamples:[2,8],motionMax:[0,100]});
-function defaultItem(){return {projection:"orthographic",x:0,y:0,z:2000,rotationX:0,rotationY:0,rotationZ:0,zoom:100,fov:45,near:1,far:10000,focusDistance:2000,focusRange:500,dofBlur:0,motionShutter:0,motionSamples:5,motionMax:80};}
+const itemLimits=Object.freeze({x:[-1000000000000,1000000000000],y:[-1000000000000,1000000000000],z:[-1000000000000,1000000000000],rotationX:[-1000000000000,1000000000000],rotationY:[-1000000000000,1000000000000],rotationZ:[-1000000000000,1000000000000],zoom:[10,400],fov:[15,90],near:[0.01,1000000000000],far:[0.02,1000000000000],focusDistance:[0,1000000000000],focusRange:[0,1000000000000],dofBlur:[0,50],motionShutter:[0,360],motionSamples:[2,8],motionMax:[0,100],bloomStrength:[0,400],bloomRadius:[4,400],bloomThreshold:[0,100],bloomExposure:[100,1600]});
+function defaultItem(){return {projection:"orthographic",x:0,y:0,z:2000,rotationX:0,rotationY:0,rotationZ:0,zoom:100,fov:45,near:1,far:10000,focusDistance:2000,focusRange:500,dofBlur:0,motionShutter:0,motionSamples:5,motionMax:80,bloomStrength:0,bloomRadius:96,bloomThreshold:25,bloomExposure:100};}
 // Project-height calibration: at world Z=0, one world unit is one output pixel.
 function projectItem(height,projection="perspective"){
  if(!Number.isFinite(height)||height<=0||!["orthographic","perspective"].includes(projection))throw Error("画面サイズまたは投影方式が不正です。");
@@ -173,7 +173,7 @@ function itemPose(v){
  if(v&&compressedRenderItems.has(v))return v;
  if(!v||typeof v!=="object"||Array.isArray(v)||!["orthographic","perspective"].includes(v.projection)||Object.keys(v).some(k=>k!=="projection"&&k!=="telescope"&&!Object.hasOwn(itemLimits,k)))throw Error("カメラアイテム設定が不正です。");
  const result={projection:v.projection};
- const defaults={near:1,far:10000,focusDistance:2000,focusRange:500,dofBlur:0,motionShutter:0,motionSamples:5,motionMax:80};
+ const defaults={near:1,far:10000,focusDistance:2000,focusRange:500,dofBlur:0,motionShutter:0,motionSamples:5,motionMax:80,bloomStrength:0,bloomRadius:96,bloomThreshold:25,bloomExposure:100};
  for(const [key,range] of Object.entries(itemLimits)){
   const value=Object.hasOwn(v,key)?v[key]:defaults[key];
   result[key]=checked(value,key,range);

@@ -112,6 +112,37 @@
       return available();
     }
 
+    // Dedicated linear emission pass; never read the clipped default framebuffer.
+    // A bounded temporary RGBA32F target avoids dependence on half-float readback.
+    function captureEmission(scene,camera,w,h){
+      if(!available()||!renderer.extensions.has("EXT_color_buffer_float")||
+         !Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||Math.max(w,h)>256)return null;
+      const previousTarget=renderer.getRenderTarget(),face=renderer.getActiveCubeFace(),mip=renderer.getActiveMipmapLevel();
+      const color=renderer.getClearColor(new THREE.Color()),alpha=renderer.getClearAlpha(),auto=renderer.autoClear,shadow=renderer.shadowMap.enabled;
+      let target=null;
+      try{
+        target=new THREE.WebGLRenderTarget(w,h,{type:THREE.FloatType,format:THREE.RGBAFormat,depthBuffer:true,stencilBuffer:false,
+          minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter,generateMipmaps:false});
+        target.texture.colorSpace=THREE.LinearSRGBColorSpace;
+        renderer.setRenderTarget(target);
+        if(context.checkFramebufferStatus(context.FRAMEBUFFER)!==context.FRAMEBUFFER_COMPLETE)return null;
+        renderer.setClearColor(0,0);renderer.autoClear=false;renderer.shadowMap.enabled=false;
+        renderer.clear(true,true,true);renderer.render(scene,camera);
+        if(!available())return null;
+        const bottomUp=new Float32Array(w*h*4);bottomUp.fill(NaN);
+        renderer.readRenderTargetPixels(target,0,0,w,h,bottomUp);
+        if(!available()||!bottomUp.every(Number.isFinite))return null;
+        const data=new Float32Array(bottomUp.length),stride=w*4;
+        for(let y=0;y<h;y++)data.set(bottomUp.subarray((h-1-y)*stride,(h-y)*stride),y*stride);
+        return {width:w,height:h,data};
+      }catch(error){return null;}
+      finally{
+        renderer.shadowMap.enabled=shadow;renderer.autoClear=auto;
+        renderer.setRenderTarget(previousTarget,face,mip);renderer.setClearColor(color,alpha);
+        target?.dispose();
+      }
+    }
+
     // Preserve original material alpha tests, skinning and displacement in
     // a depth-only prepass, then render color with the original light scope.
     function renderWithOpaqueDepth(scene,depthScene,camera,w,h,alphaPair=null){
@@ -720,7 +751,7 @@
       canvas.remove();
     }
 
-    return {canvas, available, render, renderWithOpaqueDepth, renderSSGI, captureSSGIBuffers, releaseSSGIBuffers, renderTransmission, renderVolumeDepth, volumeSampleCount:()=>lastVolumeSamples, resetDynamicVolumeHistory:()=>{dynamicHistory=null;}, dispose};
+    return {canvas, available, render, captureEmission, renderWithOpaqueDepth, renderSSGI, captureSSGIBuffers, releaseSSGIBuffers, renderTransmission, renderVolumeDepth, volumeSampleCount:()=>lastVolumeSamples, resetDynamicVolumeHistory:()=>{dynamicHistory=null;}, dispose};
   }
 
   root.TokieRendererCore = {create,lowVolumeSize,volumeHistorySchedule,canReprojectVolume,ssgiBufferSize,ssgiCaptureMeshes,SSGI_TRACE_SHADER,SSGI_COMPOSITE_SHADER};

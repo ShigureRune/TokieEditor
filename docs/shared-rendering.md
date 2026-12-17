@@ -149,3 +149,93 @@ Canvasローカル照射について、非対称照射マップ・素材回転�
 ### 4E13 CI修正（機能追加なし）
 
 CI #49711207050 はNode 896/897。旧必須ID文字列テストを実際の固定描画分岐の実行テストに置換し、GLB/V6/通常PBRは必須、任意画像屈折のみフォールバック可能、固定品質維持を確認。固定書き出しで必須IDが揃った後も任意候補の読み込みを上限付きで処理し、未完了なら既存の準備エラーを使用。描画機能拡張停止。実CI再検証待ち。
+
+## Camera-controlled emitter bloom Phase 1
+
+共通 `cameraBloomSamples` を Canvas発光面とWebGL発光ノードで使用。下位レイヤーの既存評価済みカメラを参照し、強度0なら従来の光源ブルーム、強度>0なら対象光源の旧ハローを置換する。固定フレームも同じ paintLightEmitters / drawModels の経路。カメラ値は時間評価、素材の値は既存の光源時間評価を維持。HDR合成バッファ、発光マテリアル抽出、深度を跨ぐポスト処理、品質段階は未実装。ブラウザ内実コンテナと実機は別途検証が必要。
+
+## Camera-controlled emitter bloom Phase 2A
+
+短い管を中心サンプルにまとめ、長さ/半径の正規化で少なくとも点光源1個分の層エネルギーを確保する。各層16の範囲で位置サンプルを優先し、残りの予算で上限超過の不透明度を複数の加算サンプルへ分配する。Canvas/WebGLの既存共通関数・固定描画経路を使用。霧、直接照射、旧光源ブルーム、設定スキーマ、JSON、時間評価は変更しない。長い管では余剰予算がなく飽和することがあり、HDRや正確な遮蔽は未対応。Nodeと既存Chromium固定出力テストに強度差を追加。対象SHAのCIおよび実機は未確認。
+
+## Camera-controlled emitter bloom Phase 2B
+
+通常Skyの太陽/月を既存 paintCelestials 内で共通二層カーネルに接続。出力px半径を天空Canvasの解像度に換算し、背景ディスク描画に先立って加算描画する。天体の表示強度・月相近似・光源強度・寄与率・カメラ時刻評価に連動。従来の天空光暈、霧、照射を維持。共通プレビュー/ブラウザ内固定/PC固定経路を使用。方向光源の寄与率を既存スキーマに追加。実物大天体/望遠鏡、画面外判定の拡張、前景遮蔽の光学的評価は対象外。Node/JSONとPC固定出力回帰を追加、正式CI未確認。
+
+## Camera-controlled material bloom Phase 2C
+
+均一な不透明V6発光材質を、評価済み既存 emission/emissionColor とカメラ設定で判定し、既存の独立 WebGL パスの描画面を最大256pxに縮小してalphaを二層ぼかし、色をつけて背面合成する。プレビュー/PC固定/ブラウザ内固定で共通 paintSolidEffects を使用。元描画面は変更しない。設定追加なし（既存JSON/キーを利用）。材質の混合発光、透過、装飾、付着/光沢/燃焼との組合せは対象外。独立描画による共有深度の制限と低解像度近似がある。HDR、GLB/2D/粒子、FFmpeg単独は対象外。Nodeと既存JSONプランナー、PC固定動画回帰を追加。正式CI未確認。
+
+## Camera-controlled material bloom Phase 2D1
+
+Phase 2Cの材質強度計算と paintSolidEffects のシルエット合成を既存ネイティブPBR静止画像に再利用。材質opacity100、transmission0、reflectionなし、影スコープ・影露出なしに限定。画像alphaを保持して光源マスクとする。既存のuseThreePlanes、対象件数、描画準備・必須面、時間評価、JSON、固定フレーム経路を変更しない。対象外は元描画。動画/PSD/立ち絵/2D字幕/CSS、完全遮蔽、HDR、FFmpeg単独は対象外。既存の独立パスによる深度制限と作業面256px上限。Node/JSON/PC固定動画回帰を追加、正式CI未確認。
+
+## Camera-controlled material bloom Phase 2D2
+
+ネイティブ画像/動画/平面字幕の共通ガード nativePlaneBloomPlan を使用し、既存の動画準備済みフレーム・単行字幕描画面をPhase 2Cの alpha二層合成へ接続。動画の画素輝度抽出ではなく材質全体の均一発光。動画フレームのキー・シーク、平面字幕のフォント条件、描画数、影/透過/鏡像の既存制限を変更しない。共有プレビュー/ブラウザ内固定/PC固定を使用。既存JSON・材質キーのみ。PSD/立ち絵/CSS、複雑字幕、コーデック依存alpha、完全遮蔽、HDR、FFmpeg単独は対象外。Node/JSONとPC固定動画の2素材回帰を追加、正式CI未確認。
+
+### Phase 2D2 CI動画準備修正
+
+#837/#838 の固定動画試験は loadeddata タイムアウト。通常プレビューの metadata preload は維持し、PC確定描画に限り主/副動画の preload を auto にする。先に metadata と目標時刻の seeked を確定し、最後に loadeddata を待つ。既に同時刻でシーク中なら重複シークしない。タイムアウトを延長せずエラーを維持し、実時間録画への退避なし。回帰ハーネス追加。正式CI再検証待ち。
+
+## Camera-controlled material bloom Phase 2D3
+
+既存のネイティブPSD/立ち絵の合成Canvas（通常PSD、画像立ち絵、PSD差分立ち絵）を nativePlaneBloomPlan("canvas", ...) に接続。元のアトラスや非表示レイヤーではなく、時刻・表情・口パク・レイヤー表示が確定したシルエットに二層ブルームを適用。プレビュー・PC確定描画は既存の合成面、ブラウザ内固定描画は既存の出力専用合成面を再利用。材質・カメラのJSON/キー、元のCanvas更新番号・件数制限・影/鏡像/透過の排他・OFF時の旧経路を維持。256px作業面と独立描画による共有深度制約は前工程と同じ。旧CSS/特殊PSD合成、画素輝度抽出/HDR、GLB、粒子、FFmpeg単独は対象外。Node/JSON/共有行回帰と実PSD・アトラスのPC固定動画画素回帰を追加。正式CI・ブラウザ内実コンテナ・実機は未確認。
+
+## Camera-controlled material bloom Phase 2E
+
+GLB内蔵のemissive/emissiveIntensity/emissiveMapのみを同一WebGLコンテキストで最大256pxの別マスクへ描画。非発光不透明部品は黒で深度を保持、beauty面を退避、材質はfinallyで復元・一時材質のみ破棄。RGB線形化・最大成分閾値・二層ぼかし・screen合成。既存カメラ設定/JSON/キー、共通timelineRenderer/paintSolidEffectsを利用。通常静的な不透明PBR（最大256メッシュ/128材質）に限定。透過/カットアウト/スキン/モーフ/インスタンス/特殊材質・影/GI/霧/既存後処理・内蔵光源編集は対象外。独立描画の共有深度制約と8bit飽和、追加描画負荷あり。HDR/FFmpeg単独非対応。Node/JSON/実GLB固定動画回帰を追加、正式CI・実機・ブラウザ内実コンテナ未確認。
+
+## Camera-controlled particle bloom Phase 2F
+
+発光意図のある単独粒子（爆発・炎・電撃・キラキラ・星・オーラ・魔法陣・光柱、glow>0の蛍・光/デジタル/再集合粒子、Minecraftビルボードのflame/spark/portal）を既存粒子Canvasから最大256pxのRGBマスクへ縮小し、Phase 2E共通の線形RGB・閾値・二層ぼかし・screen合成を適用。粒子数/シード/時刻/風/投影/レイヤー・フェードの既存評価を維持。プレビューのキャッシュキーに評価済みブルームを含め、ブラウザ内固定のsampleParticlesにも同じ関数を接続。既存カメラJSON/キーのみ、追加設定なし。旧グローは維持（追加ブルーム）。非発光粒子、霧、燃焼/破砕混在、連鎖・素材付着、一般ビルボードは対象外。色付き粒子面のLDR近似でありHDR/真の深度遮蔽ではない。ローカル粒子面は変形前に合成されるため拡大/遠近で半径も変化。FFmpeg単独非対応。Node/JSON/PC固定画素テストを追加、正式CI/実機/ブラウザ内実コンテナ未確認。
+
+## Camera bloom Phase 3A — GLB linear HDR emission
+
+Phase 3AはGLB発光専用マスクを線形RGBA32F WebGLターゲット（最大256px、深度あり）で描画し、Float32Arrayで読み出して上下反転。既存RGB二層ぼかしへ1.0超の値を保持したまま渡し、最後の画面用合成で圧縮。EXT_color_buffer_float/フレームバッファ/読み出し非対応時は従来LDRを維持（HDR成功扱いしない）。ターゲット破棄と描画状態復元をfinallyで実行。既存カメラJSON/キー、GLB材質・適格条件、プレビュー/固定共通経路、版0.65.0を維持。追加設定なし。線形発光専用HDRであり、beauty面・シーン全体のHDR合成、深度横断、他の発光種類のHDR化、HDR動画ファイルは未対応。Nodeの超白/色比・HDR/LDRコールバック回帰、実Chromiumのfloat値・上下・復元、実GLB固定動画の1倍/8倍発光差を追加。正式CI・実機/ブラウザ内実コンテナ未確認。
+
+## Camera bloom Phase 3B — authored emission exposure
+
+カメラの bloomExposure（100〜1600%、既定100%）を追加。旧プロジェクト/旧キーは100%で補完し従来結果を維持。共通カメラUI/JSON/キー/保存/履歴経路を使用。100%超では均一発光材質（V6・適格な画像/動画/2D字幕/PSD/立ち絵）の線形発光エネルギーをalphaへ乗算しfloat二層ぼかし。GLBの線形RGBA32Fマスクと発光粒子のsRGB→線形変換後のRGBにも閾値前に倍率を適用。光源/太陽/月は既存解析的サンプルのエネルギーへ倍率を適用、最大32サンプルを維持。照射/美観面/乱数/材質の設定は変更しない。強度0・閾値100・非適格素材は従来通り。JSON例: [{"addCameras":[{"start":0,"length":3,"layer":2,"cameraItem":{"bloomStrength":100,"bloomExposure":800}}]}]。粒子元Canvas/非対応GPUのGLBマスクはLDR由来で重なり飽和を復元できない。光源の解析的表示は真のfloatシーン合成ではなく長管等の飽和制限あり。シーン全体のHDR/深度横断/トーンマッピング・HDR動画出力は後工程。Node/JSON/PC固定画素比較（静止画像・発光粒子/非発光紙吹雪）追加。正式CI・実機・ブラウザ内実コンテナ未確認。
+
+## Camera bloom Phase 3C — analytical HDR halo roll-off
+
+既存 bloomExposure が100%を超え、光源のサンプル数上限で不透明度1を超えるエネルギーが失われる場合のみ、共通のソフトニー径方向プロファイルへ変換する。1/4オクターブ、0〜28段、最大32スプライト、元の半径・位置・色・照射・旧発光を維持。Canvas光源/天体とWebGL光源スプライトで同じカーネルを使用し、WebGLは必要な64×64テクスチャを光源ごと最大29枚キャッシュして破棄時に解放。既存カメラJSON・キー（bloomExposure、bloomStrength、bloomRadius、bloomThreshold）を使用、新規設定なし。100%時は従来プロファイルを厳密に維持。段階化による小さな変化、LDR加算合成/深度共有・全画面HDR・FFmpeg単独は引き続き制約。実機性能と固定フレーム画素結果は検証対象であり未確認時は完了扱いしない。
+
+## Camera bloom Phase 3D1 — shared linear emission accumulation foundation
+
+同一画面座標・寸法・カメラスコープが保証された発光マスクを、sRGB→線形RGB変換・露出・素材別閾値・alpha・寄与率を適用してFloat32 RGBに加算し、その後一度だけ二層ぼかしと画面用マッピングを実行する共通関数を追加。最大256×256、32入力、寄与率0〜4、入力ごとの有限エネルギー上限65504。GLBのHDR/LDRと発光粒子の既存実経路は単一入力の互換ラッパーを利用。複数マスクの加算・色混合・透明度・入力順の限定的な対称性を回帰検証する。新規UI/JSONなし、既存カメラ値を保持。独立素材のレイヤー順・カメラ・遮蔽・変換を壊さないため、実シーンでの複数素材の一括合成にはまだ接続しない。次段階は適格グループの同一座標化と深度/レイヤースコープの定義、固定フレーム実画素検証。均一材質の旧合成、全シーンHDR、HDR動画、FFmpeg単独は未対応。v0.65.0維持。
+
+## Camera bloom Phase 3D2 — shared uniform material frame group
+
+既存カメラの bloomExposure >100% のとき、同一の明示カメラID・投影・出力寸法・半径/強度で連続する2〜4件の独立ネイティブ均一発光面（画像/動画/単行2D字幕/V6/PSD・立ち絵合成面）を共通化。各確定beautyのalphaを同一画面座標の最大256pxへ縮小し、手前のalphaで奥の発光を減衰、発光色を線形RGBに変換しFloat32加算・一回の二層ぼかし・表示変換。共通ハローをグループの背面に置き、beautyは元の順で合成。連続した描画順の先頭の既存postCanvasを使い、他のグループ出力は非表示。プレビュー/PC固定/ブラウザ内固定のdrawModelsから同じ処理を呼ぶ。素材準備中や非適格なグループは既存個別描画を維持。露出100%、異なるカメラ、途中の非対象素材、透過・フェード、影、霧、粒子/燃焼・付着、クリップ効果、DOF・残像は対象外。既存JSON/キーの露出・半径・強度のみ使用。個別postprocessを先に実行する保守的実装のため追加CPU負荷あり。グループ内のalpha遮蔽は画面上のレイヤー近似で真の共有Zではない。GLB・粒子・光源との混合、全シーンHDR、HDR出力、FFmpeg単独は未対応。実シーン固定フレーム回帰を追加、正式検証前は完了扱いしない。
+
+## Camera bloom Phase 3D3 — GLB HDR masks in the shared material group
+
+3D2の同一明示カメラ・連続レイヤー・高露出・独立描画2〜4件のグループに、既存glbBloomPlanが適格と判定した静的な不透明GLBを追加。実際の線形RGBA32F発光マスクをフレームローカル参照で保持し、均一発光の線形RGBと同じ蓄積へ渡す。GLBの素材別閾値・露出を維持し、自己深度を反映した発光マスクalphaは二重乗算しない。前景beauty alphaで下位発光を減衰し、非発光GLB面も遮蔽する。サイズ不一致・float非対応・捕捉失敗は既存の個別出力（LDRを含む）を維持し、共通合成成功とは扱わない。グループの背面ハローと元のbeauty順、既存JSON/キー、プレビュー/PC固定/ブラウザ内固定を共用。GLB内部の深度は実マスク、異素材間はレイヤーalpha近似であり真の共有Zではない。粒子・光源・天体、全シーンHDR、HDR動画、FFmpeg単独、実機性能は未対応または未検証。Node回帰2件・実GLB+画像の固定シーン回帰を追加。v0.65.0維持。
+
+### Phase 3D3 regression correction
+
+CI #864 (55d5f51) は Node 965件中964成功、V6/GLB postprocess 抽出ハーネスの引数不足で1件失敗。製品 draw の sharedBloom と groupEmissions をハーネスに渡すよう修正し、HDR捕捉・LDR・捕捉失敗・スコープなし・共有無効・V6の6経路を検証する。既存raw保存/合成/フォールバックのアサーションは維持。正式再検証まで3D3完了としない。3D4の製品変更は3D3再検証後に分離する。
+
+## Camera bloom Phase 3D4A1 — adjacent projected luminous billboards
+
+同一の明示カメラID、露出100%超、同じ画面寸法・半径・強度・連続描画順の発光Minecraft 3Dビルボード（flame/spark/portal）2〜4件を共通合成。既存描画で確定済みの画面座標の未ブルームRGBA8を線形RGBに変換し、素材別閾値/露出、前景alphaによる減衰を適用し、Float32合成後に共通ハローを背面へ描画。別スクラッチで確定してから先頭の既存粒子面にコピー、残りは非表示/出力行から除外。プレビューとPC固定はdrawParticles、ブラウザ内固定はsampleParticlesで個別ブルームを遅延し共通paintSharedParticleGroupsへ接続。非適格/単独では従来個別ブルーム、露出100%は従来通り。対象は不透明なクリップ（粒子alphaは保持）、フェード・材質・エフェクト・燃焼/付着・DOF/残像なし。素材間統合は粒子同士のみ、GLB/V6/画像グループと混ぜない。ローカル2D粒子、光源/天体、真の共有Z、粒子内部のHDR飽和回復、全シーンHDR/FFmpeg単独は未対応。再描画が必要でCPU負荷は未計測。既存JSON/キーを使用、新設定なし。v0.65.0維持。
+
+## Camera bloom Phase 3D4A2 — first mixed material/billboard group
+
+同一明示カメラ・同一出力寸法・半径/強度・露出100%超の適格な独立均一材質/V6/GLBの直上に連続する発光Minecraftビルボード1〜3件を追加。既存材質同士グループを優先し、下位粒子・交互配置・解像度不一致（通常960px超の固定出力）・GLB float失敗等は混合対象外。既存postCanvasをグループの最下位の位置で使用し、フレームローカル未ブルームbeautyとHDR/粒子RGBA8マスクを同一Float32計算へ渡す。別スクラッチで合成成功したときのみ粒子を非表示/出力行から除外。粒子の元面は変更せず、固定素材準備の再試行でも未合成を保つ。プレビュー/PC固定drawModels、ブラウザ内sampleSolidの双方から同じdrawを使用。非混合粒子は従来の単独/粒子同士ブルーム。新規JSONなし、既存露出・粒子コマンドを使用。真の共有Z・2D粒子・光源/天体・全シーンHDR・FFmpeg単独は未対応。実機性能・ブラウザ内実コンテナ未検証。v0.65.0維持。
+
+### Phase 3D4A2 regression correction
+
+CI #870（fffbcdd）はNode 968件中964成功・4失敗。プレビュー/固定描画dispatchの追加引数に既存文字列アサーション3件と固定描画抽出ハーネス1件が追従していなかった。プレビューと固定サンプルの実コード抽出を実行し、順序Map・素材面・required/rendered・粒子入力・フレームローカル消費ID集合の参照と再試行独立性を検証。固定drawオプションの既存検証に共有コールバックと新規引数を追加。製品描画は変更しない。Python/Chromiumは失敗により未実行のため新SHAの正式結果まで3D4A2完了扱いにしない。3D4Bは分離する。
+
+## Camera bloom Phase 3D4B — analytic light/sky pass accumulation
+
+同一明示カメラ・露出100%超の通常太陽/月の可視ディスク2〜4件（旧celestialHalo=0、各発光あり）を、従来の大気・星の後かつディスクの前の共通ハローへまとめる。光源のCanvasフォールバックは霧なし・同一明示カメラの発光point/area/正面spot 2〜4件の加算専用パスに限り共通化。既存cameraBloomSamplesの分割前エネルギーと解析カーネルの光学密度を線形Float32 RGBに蓄積し、材質/GLB/粒子と同じ表示マッピングを使用（解析済みなので追加ぼかしなし）。最大256px・128サンプル。個別経路、露出100%、混合不可条件、天体の位相/照明、旧ハロー、native WebGL光源の深度テストは維持。プレビュー/PC固定/ブラウザ内固定から既存paintCelestials/paintLightEmittersを共用。新設定・JSONなし。空・前景光源・材質は別パスのままで、相互の全シーンHDR蓄積、native光源の共有バッファ、天体3D/望遠鏡、真の共有Z、HDR動画、FFmpeg単独は対象外。v0.65.0の区切り候補はこの限定的統合と既存機能の総合検証・出力確認（未検証を成功扱いしない）。全シーンHDR等は将来の別PR候補とする。main未変更。
+
+## v0.65.0 final verification / 機能追加凍結候補
+
+対象: 3D4B head 1decf9b、main 3de5756（27 commits ahead / 0 behind、22変更ファイル）。CI #874 (49939535148) verify success: Node 970/970 skip0、Python通常120件中79 skip、Chromium 87件中1 skip（MP4 AACエンコード非対応環境）、日本語V6成功。build/releaseはv1.0.0タグ条件によりskip。既存版整合テストとJSON生成/編集/キー/不正入力の回帰は成功。実機・OS固有コーデックは未検証。
+
+追加検証: 実エディタのブラウザ内フレーム確定書き出しを利用し、通常太陽/月、V6+発光ビルボードの各OFF→ON→OFFシーンを実WebCodecs WebMへ出力する回帰を追加。既存固定レンダーのプロジェクト初期化で素材準備を行い、実renderStart/サンプリング/Canvas/WebGL/エンコーダーを使用。ffprobeで解像度・長さ・ストリーム、ffmpegでフレーム数と画素を検証。実時間録画や合成モックを使用しない。最新SHAのCI結果は未確定。Canvasフォールバック光源同士の実シーン、全組合せのブラウザ内動画、実機性能、実操作Undo/Redoは未確認。mainは変更しない。機能追加はPhase 3D4Bを区切りとして扱い、以降は確認・不具合修正のみ。全シーンHDR/共有Z/トーンマッピングは別PR候補。

@@ -214,6 +214,24 @@ test("camera inspector auto-applies without storing draft values in snapshots",(
  assert.ok(html.includes('cameraItemPreview=null;const before=beginNormalHistory();c.cameraItem=value'));
  assert.ok(html.includes('scoped?cameraRenderSettings(scoped):projectDefaultCamera()'));
  assert.ok(html.includes('const scoped=TokieCamera.itemFor(clips,row.layer,position'));
- assert.ok(html.includes('rig=billboard?(scoped?cameraRenderSettings(scoped):projectDefaultCamera()):null'));
+ const start=html.indexOf("  const t=Math.max(0,position-c.start)+(c.offset||0),billboard=",html.indexOf("function drawParticles("));
+ const end=html.indexOf("  const sharedScope=",start);
+ assert.ok(start>=0&&end>start);
+ const C=require("../engine/tokie-camera.js"),R=require("../engine/tokie-light-render.js"),defaults=C.defaultItem();
+ const run=new Function("c","p","n","position","clips","EnvironmentParticles","TokieCamera","TokieLightRender","readLayerSettings","cameraRenderSettings","projectDefaultCamera","spatialGroupLook","renderSpatialZ","cameraView",html.slice(start,end)+"return {rig,bloom,key,origin};");
+ function sample(p,selected=null){
+  const item={id:8,start:0,layer:3},look={x:2,y:4,scale:100},view={enabled:false};
+  return run(item,p,10,1,[],{billboardType:"minecraftBillboard"},{itemFor(clips,layer,at,hidden){assert.equal(layer,3);assert.equal(at,1);assert.equal(hidden(3),false);return selected;}},R,()=>({hidden:false}),c=>c,()=>defaults,()=>look,()=>6,view);
+ }
+ const bright={type:"sparkle",opacity:100},rig={...defaults,bloomStrength:200,bloomRadius:40,bloomThreshold:20};
+ const off=sample(bright),on=sample(bright,rig);
+ assert.equal(off.rig,null);assert.equal(off.bloom,null);assert.equal(on.rig,rig);
+ assert.deepEqual(on.bloom,{radius:40,gain:2,threshold:.2});assert.notEqual(off.key,on.key);
+ assert.notEqual(on.key,sample(bright,{...rig,bloomStrength:300}).key);
+ assert.equal(sample({type:"snow",opacity:100},rig).bloom,null);
+ const billboard={type:"minecraftBillboard",motion:"spark",opacity:100};
+ const legacy=sample(billboard),scoped=sample(billboard,rig);
+ assert.equal(legacy.rig,defaults);assert.equal(legacy.bloom,null);assert.equal(scoped.rig,rig);
+ assert.deepEqual(scoped.origin,{x:2,y:4,z:6,scale:1});assert.ok(scoped.bloom);
  assert.ok(html.includes('function cameraItemSettings(c){return TokieCamera.cameraItem(c.cameraItem);}'));
 });

@@ -582,6 +582,653 @@ class LightBrowserTests(unittest.TestCase):
             self.assertLess(abs(near[2]-near[0]),400)
             self.assertLess(abs(far[1]-far[0]),400)
 
+    def test_video_and_flat_caption_camera_bloom_fixed_frames(self):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        for kind in ("video","text"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp)
+                assets=[]
+                def clip(i,kind,layer,start,length,asset=None,**extra):
+                    return dict(id=i,kind=kind,text=kind,name=kind,asset=asset,start=start,length=length,
+                        layer=layer,offset=0,fadeIn=0,fadeOut=0,props={"visible":True,"x":0,"y":0},animation={},effects={},**extra)
+                material={"emission":100,"emissionColor":"#55aaff","color":"#ffffff","receiveLight":False,"castShadow":False}
+                if kind=="video":
+                    subprocess.run(["ffmpeg","-v","error","-f","lavfi","-i","color=c=0x4466AA:s=160x90:r=4:d=3",
+                        "-c:v","libvpx","-threads","1",str(root/"source.webm")],check=True)
+                    assets=[{"id":101,"kind":"video","name":"source.webm","duration":3}]
+                    source=clip(1,"video",0,0,3,101,material=material)
+                    source["props"]["scale"]=25
+                    source["props"]["muted"]=True
+                else:
+                    source=clip(1,"text",0,0,3,material=material)
+                    source["text"]="I"
+                    source["props"].update(fontSize=48,color="#55aaff")
+                camera=clip(2,"camera",1,1,1,cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,
+                    "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":400,
+                    "bloomRadius":40,"bloomThreshold":0})
+                doc={"schema":"tokie-project/1","name":"Planar material bloom "+kind,"width":160,"height":90,"fps":1,
+                    "initialProjection":"orthographic","layerCount":2,"position":0,"assets":assets,"items":[source,camera]}
+                project=browser.audio_project(doc,root,root,1)
+                path=browser.capture(doc,browser.media_paths(doc,root),project,root)
+                raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+                size=160*90*3
+                self.assertEqual(len(raw),3*size)
+                def energy(frame):
+                    return sum(raw[frame*size+2:(frame+1)*size:3])
+                self.assertGreater(energy(0),1000)
+                self.assertGreater(energy(2),1000)
+                self.assertGreater(energy(1),energy(0)+500)
+                self.assertGreater(energy(1),energy(2)+500)
+                halo=sum(raw[size+i+2] for i in range(0,size,3)
+                    if max(raw[i:i+3])<=2 and max(raw[2*size+i:2*size+i+3])<=2)
+                self.assertGreater(halo,500)
+
+
+    def test_composed_psd_and_atlas_camera_bloom_fixed_frames(self):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        import hashlib
+        import struct
+        import urllib.request
+        from PIL import Image,ImageDraw
+        for kind in ("atlas","psd"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp)
+                ag_psd=None
+                def clip(i,kind,layer,start,length,asset=None,**extra):
+                    return dict(id=i,kind=kind,text=kind,name=kind,asset=asset,start=start,length=length,
+                        layer=layer,offset=0,fadeIn=0,fadeOut=0,props={"visible":True,"x":0,"y":0},animation={},effects={},**extra)
+                material={"emission":100,"emissionColor":"#55aaff","color":"#ffffff","receiveLight":False,"castShadow":False}
+                if kind=="atlas":
+                    # A six-column atlas: only the selected body/closed mouth/eyes are composed.
+                    img=Image.new("RGBA",(160*6,90),(0,0,0,0))
+                    draw=ImageDraw.Draw(img)
+                    draw.rectangle((72,37,87,52),fill=(85,170,255,255))
+                    draw.rectangle((160+76,43,160+82,45),fill=(85,170,255,255))
+                    draw.rectangle((160*4+75,39,160*4+84,41),fill=(85,170,255,255))
+                    # Unselected open mouth must not become an emission source.
+                    draw.rectangle((160*3+4,4,160*3+15,15),fill=(255,255,255,255))
+                    img.save(root/"portrait.png")
+                    asset={"id":101,"kind":"image","name":"portrait.png","duration":3}
+                    source=clip(1,"image",0,0,3,101,material=material,characterId="char-"+"0"*32,
+                        portrait={"mode":"atlas","width":160,"height":90,"expressions":["normal"],"expression":0,
+                                  "controls":{"blink":False,"mouth":"closed"}})
+                else:
+                    # Minimal real 8-bit RGB PSD with one small, opaque RGBA layer on a transparent document.
+                    # Use the same pinned decoder as the production application, not a mocked layer painter.
+                    ag_psd=root/"bundle.js"
+                    try:
+                        with urllib.request.urlopen(browser.PSD_URL,timeout=20) as response:
+                            bundle=response.read(8*1024*1024+1)
+                        if len(bundle)>8*1024*1024: raise ValueError("PSD bundle size")
+                        ag_psd.write_bytes(bundle)
+                    except (OSError,ValueError) as error:
+                        if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                            self.fail("Pinned PSD decoder unavailable: "+str(error))
+                        self.skipTest("Pinned PSD decoder unavailable: "+str(error))
+                    def u32(n): return struct.pack(">I",n)
+                    channels=[(0,85),(1,170),(2,255),(-1,255)]
+                    pixels=[b"\x00\x00"+bytes([value])*256 for _,value in channels]
+                    extra=u32(0)+u32(0)+b"\x07Emitter"
+                    record=struct.pack(">iiiiH",37,72,53,88,len(channels))
+                    record+=b"".join(struct.pack(">hI",channel,len(data)) for (channel,_),data in zip(channels,pixels))
+                    record+=b"8BIMnorm"+bytes([255,0,0,0])+u32(len(extra))+extra
+                    layer_info=struct.pack(">h",1)+record+b"".join(pixels)
+                    if len(layer_info)%2: layer_info+=b"\x00"
+                    layer_mask=u32(len(layer_info))+layer_info+u32(0)
+                    header=b"8BPS"+struct.pack(">H6xHIIHH",1,3,90,160,8,3)
+                    psd=header+u32(0)+u32(0)+u32(len(layer_mask))+layer_mask+b"\x00\x00"+bytes(160*90*3)
+                    (root/"source.psd").write_bytes(psd)
+                    asset={"id":101,"kind":"psd","name":"source.psd","duration":3,
+                        "psdMeta":{"hash":hashlib.sha256(psd).hexdigest(),"width":160,"height":90,
+                                   "layers":[{"id":"0","name":"Emitter","visible":True}]}}
+                    source=clip(1,"psd",0,0,3,101,material=material,psdLayers={})
+                camera=clip(2,"camera",1,1,1,cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,
+                    "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":400,
+                    "bloomRadius":40,"bloomThreshold":0})
+                doc={"schema":"tokie-project/1","name":"Composed material bloom "+kind,"width":160,"height":90,"fps":1,
+                    "initialProjection":"orthographic","layerCount":2,"position":0,"assets":[asset],"items":[source,camera]}
+                project=browser.audio_project(doc,root,root,1)
+                path=browser.capture(doc,browser.media_paths(doc,root),project,root,ag_psd=ag_psd)
+                raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+                size=160*90*3
+                self.assertEqual(len(raw),3*size)
+                def energy(frame): return sum(raw[frame*size+2:(frame+1)*size:3])
+                self.assertGreater(energy(0),1000)
+                self.assertGreater(energy(2),1000)
+                self.assertGreater(energy(1),energy(0)+500)
+                self.assertGreater(energy(1),energy(2)+500)
+                halo=sum(raw[size+i+2] for i in range(0,size,3)
+                    if max(raw[i:i+3])<=2 and max(raw[2*size+i:2*size+i+3])<=2)
+                self.assertGreater(halo,500)
+                # A distant corner (including the unselected atlas mouth) stays dark.
+                for frame in range(3):
+                    self.assertLess(sum(raw[frame*size+(y*160+x)*3+2] for y in range(4,16) for x in range(4,16)),200)
+
+
+    def test_glb_emissive_material_camera_bloom_fixed_frames(self,emissive_strength=1):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        import hashlib
+        import json
+        import struct
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            positions=[-2,-.5,0,-1,-.5,0,-1,.5,0,-2,.5,0,1,-.5,0,2,-.5,0,2,.5,0,1,.5,0]
+            binary=struct.pack("<24f",*positions)+struct.pack("<6H",0,1,2,0,2,3)
+            gltf={"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+                "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":2,"material":0},
+                                         {"attributes":{"POSITION":1},"indices":2,"material":1}]}],
+                "materials":[{"pbrMetallicRoughness":{"baseColorFactor":[0,0,0,1],"metallicFactor":0,"roughnessFactor":1},
+                              "emissiveFactor":[0,0,1]},
+                             {"pbrMetallicRoughness":{"baseColorFactor":[1,1,1,1],"metallicFactor":0,"roughnessFactor":1}}],
+                "buffers":[{"byteLength":len(binary)}],
+                "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48,"target":34962},
+                               {"buffer":0,"byteOffset":48,"byteLength":48,"target":34962},
+                               {"buffer":0,"byteOffset":96,"byteLength":12,"target":34963}],
+                "accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-2,-.5,0],"max":[-1,.5,0]},
+                             {"bufferView":1,"componentType":5126,"count":4,"type":"VEC3","min":[1,-.5,0],"max":[2,.5,0]},
+                             {"bufferView":2,"componentType":5123,"count":6,"type":"SCALAR"}]}
+            if emissive_strength>1:
+                gltf["extensionsUsed"]=["KHR_materials_emissive_strength"]
+                gltf["materials"][0]["extensions"]={"KHR_materials_emissive_strength":{"emissiveStrength":emissive_strength}}
+            raw_json=json.dumps(gltf,separators=(",",":")).encode()
+            raw_json+=b" "*((-len(raw_json))%4)
+            glb=struct.pack("<4sII",b"glTF",2,12+8+len(raw_json)+8+len(binary))+struct.pack("<I4s",len(raw_json),b"JSON")+raw_json+struct.pack("<I4s",len(binary),b"BIN\0")+binary
+            (root/"mixed.glb").write_bytes(glb)
+            asset={"id":101,"kind":"model","name":"mixed.glb","duration":3,
+                   "modelMeta":{"min":[-2,-.5,0],"max":[2,.5,0],"dimensions":[4,1,0],"size":len(glb),"hash":hashlib.sha256(glb).hexdigest()}}
+            def clip(i,kind,layer,start,length,asset=None,**extra):
+                return dict(id=i,kind=kind,text=kind,name=kind,asset=asset,start=start,length=length,
+                    layer=layer,offset=0,fadeIn=0,fadeOut=0,props={"visible":True,"x":0,"y":0},animation={},effects={},**extra)
+            source=clip(1,"model",0,0,3,101)
+            source["props"]["scale"]=35
+            camera=clip(2,"camera",1,1,1,cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,
+                "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":400,
+                "bloomRadius":24,"bloomThreshold":10})
+            doc={"schema":"tokie-project/1","name":"Mixed GLB emission bloom","width":160,"height":90,"fps":1,
+                "initialProjection":"orthographic","layerCount":2,"position":0,"assets":[asset],"items":[source,camera]}
+            project=browser.audio_project(doc,root,root,1)
+            path=browser.capture(doc,browser.media_paths(doc,root),project,root)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            size=160*90*3
+            self.assertEqual(len(raw),size*3)
+            def pixel(frame,x,y): return raw[frame*size+(y*160+x)*3:frame*size+(y*160+x)*3+3]
+            self.assertGreater(sum(pixel(0,x,y)[2] for x in range(36,58) for y in range(38,52)),1000)
+            self.assertGreater(sum(sum(pixel(0,x,y)) for x in range(104,125) for y in range(38,52)),1000)
+            def halo(frame,xs):
+                return sum(pixel(frame,x,y)[2] for x in xs for y in range(20,70)
+                           if max(pixel(0,x,y))<=2 and max(pixel(2,x,y))<=2)
+            self.assertGreater(halo(1,range(12,80)),500)
+            self.assertLess(halo(1,range(94,150)),100)
+            self.assertLess(sum(abs(a-b) for a,b in zip(raw[:size],raw[2*size:])),500)
+            return halo(1,range(12,80))
+
+    def test_glb_hdr_emission_intensity_survives_fixed_export(self):
+        low=self.test_glb_emissive_material_camera_bloom_fixed_frames(1)
+        high=self.test_glb_emissive_material_camera_bloom_fixed_frames(8)
+        self.assertGreater(high,low+500)
+
+    def test_glb_hdr_float_capture_preserves_radiance_and_orientation(self):
+        if not find_spec("playwright"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Playwright is required for HDR emission regression")
+            self.skipTest("optional Chromium HDR regression")
+        from playwright.sync_api import sync_playwright
+        prefix="http://tokie.test/TokieEditor/"
+        def route_static(route):
+            if not route.request.url.startswith(prefix):route.abort();return
+            path=browser.local_static(route.request.url[len(prefix):].split("?",1)[0])
+            if path is None:route.abort();return
+            route.fulfill(path=str(path))
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path);executable=shutil.which("chromium") if not bundled.is_file() else None
+            instance=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            try:
+                page=instance.new_page(viewport={"width":640,"height":480},service_workers="block")
+                page.route("**/*",route_static);page.goto(prefix,wait_until="load")
+                result=page.evaluate("""async()=>{
+                    const T=await import('three'),core=TokieRendererCore.create(T,()=>{});
+                    const scene=new T.Scene(),camera=new T.OrthographicCamera(-4,4,4,-4,.1,100);
+                    camera.position.z=10;camera.updateMatrixWorld();
+                    const material=new T.MeshBasicMaterial({color:new T.Color().setRGB(2,0,8),toneMapped:false});
+                    const mesh=new T.Mesh(new T.PlaneGeometry(2,2),material);mesh.position.y=2;scene.add(mesh);
+                    try{
+                        core.render(scene,camera,80,80);
+                        const hdr=core.captureEmission(scene,camera,32,32);
+                        if(!hdr)return {available:false};
+                        const at=(x,y)=>Array.from(hdr.data.slice((y*32+x)*4,(y*32+x)*4+4));
+                        const dimensions=[core.canvas.width,core.canvas.height];
+                        const rendered=core.render(scene,camera,80,80);
+                        return {available:true,top:at(16,8),bottom:at(16,24),dimensions,rendered};
+                    }finally{material.dispose();mesh.geometry.dispose();core.dispose();}
+                }""")
+                self.assertTrue(result["available"],result)
+                self.assertAlmostEqual(result["top"][0],2,places=2)
+                self.assertAlmostEqual(result["top"][2],8,places=2)
+                self.assertAlmostEqual(result["top"][3],1,places=2)
+                self.assertEqual(result["bottom"],[0,0,0,0])
+                self.assertEqual(result["dimensions"],[80,80])
+                self.assertTrue(result["rendered"])
+            finally:instance.close()
+
+
+    def test_shared_linear_emission_accumulator_browser(self):
+        if not find_spec("playwright"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Playwright is required for shared emission regression")
+            self.skipTest("optional Chromium emission regression")
+        from playwright.sync_api import sync_playwright
+        prefix="http://tokie.test/TokieEditor/"
+        def route_static(route):
+            if not route.request.url.startswith(prefix):route.abort();return
+            path=browser.local_static(route.request.url[len(prefix):].split("?",1)[0])
+            if path is None:route.abort();return
+            route.fulfill(path=str(path))
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path);executable=shutil.which("chromium") if not bundled.is_file() else None
+            instance=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            try:
+                page=instance.new_page(viewport={"width":640,"height":480},service_workers="block")
+                page.route("**/*",route_static);page.goto(prefix,wait_until="load")
+                result=page.evaluate("""()=>{
+                    const w=17,h=9,i=4*w+8,k=i*4;
+                    const canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;
+                    const ctx=canvas.getContext("2d");ctx.fillStyle="#0000ff";ctx.fillRect(8,4,1,1);
+                    const ldr=ctx.getImageData(0,0,w,h).data,hdr=new Float32Array(w*h*4);
+                    hdr.set([8,0,0,.5],k);
+                    const a={data:hdr,linearInput:true},b={data:ldr,exposure:4};
+                    const api=TokieMobileExport,channels=api.accumulateBloomSources([a,b],w,h);
+                    const pixels=api.bloomEmissionPixels([a,b],w,h,8,1);
+                    const reverse=api.bloomEmissionPixels([b,a],w,h,8,1);
+                    const single=api.glbBloomPixels(hdr,w,h,8,1,0,true);
+                    const mixed=Array.from(pixels.slice(k+8,k+12));
+                    const one=Array.from(single.slice(k+8,k+12));
+                    return {energy:channels.map(c=>c[i]),mixed,one,same:pixels.every((v,i)=>v===reverse[i]),off:api.bloomEmissionPixels([a,b],w,h,8,0).every((v,i)=>i%4!==3||v===0)};
+                }""")
+                self.assertEqual(result["energy"],[4,0,4])
+                self.assertEqual(result["mixed"][:3],[255,0,255])
+                self.assertEqual(result["one"][:3],[255,0,0])
+                self.assertGreater(result["mixed"][3],0)
+                self.assertEqual(result["mixed"][3],result["one"][3])
+                self.assertTrue(result["same"])
+                self.assertTrue(result["off"])
+            finally:instance.close()
+
+    def test_luminous_particle_camera_bloom_fixed_frames(self,exposure=100):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        halos={}
+        for kind in ("sparkle","confetti"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as tmp:
+                root=Path(tmp)
+                def clip(i,kind,layer,start,length,**extra):
+                    return dict(id=i,kind=kind,text=kind,name=kind,asset=None,start=start,length=length,layer=layer,
+                        offset=0,fadeIn=0,fadeOut=0,props={"visible":True,"x":0,"y":0},animation={},effects={},**extra)
+                source=clip(1,"particle",0,0,3,particle={"type":kind,"count":12,"size":100,"opacity":100,
+                    "color":"#55aaff","spread":180,"lifetime":1,"loop":1,"sourceX":50,"sourceY":50,"seed":1})
+                camera=clip(2,"camera",1,1,1,cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,
+                    "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":400,
+                    "bloomRadius":24,"bloomThreshold":0,"bloomExposure":exposure})
+                doc={"schema":"tokie-project/1","name":"Particle bloom "+kind,"width":160,"height":90,"fps":1,
+                    "initialProjection":"orthographic","layerCount":2,"position":0,"assets":[],"items":[source,camera]}
+                project=browser.audio_project(doc,root,root,1)
+                result=browser.capture(doc,{},project,root)
+                raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(result),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+                size=160*90*3
+                self.assertEqual(len(raw),3*size)
+                def energy(frame): return sum(raw[frame*size+2:(frame+1)*size:3])
+                self.assertGreater(energy(0),1000)
+                self.assertLess(sum(abs(a-b) for a,b in zip(raw[:size],raw[2*size:])),1000)
+                halo=sum(raw[size+i+2] for i in range(0,size,3) if max(raw[i:i+3])<=2 and max(raw[2*size+i:2*size+i+3])<=2)
+                if kind=="sparkle":
+                    self.assertGreater(energy(1),energy(0)+500)
+                    self.assertGreater(halo,500)
+                else:
+                    self.assertLess(abs(energy(1)-energy(0)),1000)
+                    self.assertLess(halo,500)
+                halos[kind]=halo
+        return halos
+
+    def test_shared_luminous_billboards_actual_fixed_scene(self,with_material=False):
+        if not find_spec("playwright"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Playwright is required for shared particle bloom")
+            self.skipTest("optional Chromium shared particle bloom")
+        import io
+        from PIL import Image
+        from playwright.sync_api import sync_playwright
+        def clip(i,kind,layer,start,length,**extra):
+            return dict(id=i,kind=kind,text=kind,name=kind,asset=None,start=start,length=length,layer=layer,
+                offset=0,fadeIn=0,fadeOut=0,props={"visible":True,"x":0,"y":0},animation={},effects={},**extra)
+        p={"type":"minecraftBillboard","motion":"spark","count":1,"size":24,"opacity":100,
+            "spread":0,"depth":0,"speed":0,"gravity":0,"wind":0,"lifetime":1,"loop":1,"seed":1,"sprite":"1x1:ffffffff"}
+        a=clip(1,"particle",0,0,3,particle={**p,"color":"#ff0000"})
+        b=clip(2,"particle",1,0,3,particle={**p,"color":"#0000ff"})
+        if with_material:
+            a=clip(1,"text",0,0,3,material={"text3D":True,"emission":100,"emissionColor":"#ff0000",
+                "faceMaterialMode":"common","color":"#ff0000","receiveLight":False,"castShadow":False})
+            a["text"]="I"
+            a["props"]["fontSize"]=32
+        a["props"]["x"]=-12
+        b["props"]["x"]=12
+        camera=clip(3,"camera",2,1,1,cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,
+            "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":400,
+            "bloomRadius":40,"bloomThreshold":0,"bloomExposure":800})
+        doc={"schema":"tokie-project/1","name":"Shared billboard bloom","width":160,"height":90,"fps":1,
+            "initialProjection":"orthographic","layerCount":3,"position":0,"assets":[],"items":[a,b,camera]}
+        def route_static(route):
+            if not route.request.url.startswith(browser.ORIGIN+"/"):route.abort();return
+            path=browser.local_static(route.request.url[len(browser.ORIGIN):].split("?",1)[0])
+            if path is None:route.abort();return
+            route.fulfill(path=str(path))
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path);executable=shutil.which("chromium") if not bundled.is_file() else None
+            instance=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            try:
+                page=instance.new_page(viewport={"width":160,"height":90},device_scale_factor=1,service_workers="block")
+                page.route("**/*",route_static);page.goto(browser.render_url("v6"),wait_until="load")
+                page.evaluate("doc=>TokieOfflineFrames.init(doc,160,90)",doc)
+                frames=[]
+                for t in (0,1,2,1):
+                    page.evaluate("t=>TokieOfflineFrames.frameAt(t)",t)
+                    groups=page.evaluate("()=>[...document.querySelectorAll('canvas[data-shared-particle-bloom],canvas[data-shared-bloom]')].filter(c=>!c.hidden).map(c=>c.dataset.sharedParticleBloom||c.dataset.sharedBloom)")
+                    self.assertEqual(groups,["1,2"] if t==1 else [])
+                    frames.append(Image.open(io.BytesIO(page.locator("#tlPreview").screenshot(type="png",animations="allow"))).convert("RGB").tobytes())
+                self.assertEqual(frames[1],frames[3])
+                self.assertEqual(frames[0],frames[2])
+                self.assertGreater(sum(1 for i in range(0,len(frames[1]),3)
+                    if max(frames[0][i:i+3])<=2 and frames[1][i]>8 and frames[1][i+2]>8),10)
+            finally:instance.close()
+
+    def test_shared_v6_and_billboard_actual_fixed_scene(self):
+        self.test_shared_luminous_billboards_actual_fixed_scene(with_material=True)
+
+    def test_hdr_particle_exposure_fixed_frames(self):
+        low=self.test_luminous_particle_camera_bloom_fixed_frames(100)
+        high=self.test_luminous_particle_camera_bloom_fixed_frames(800)
+        self.assertGreater(high["sparkle"],low["sparkle"]+500)
+        self.assertLess(abs(high["confetti"]-low["confetti"]),500)
+
+    def test_static_image_material_camera_bloom_fixed_frames(self,exposure=100):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        from PIL import Image,ImageDraw
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            img=Image.new("RGBA",(160,90),(0,0,0,0))
+            ImageDraw.Draw(img).rectangle((72,37,87,52),fill=(85,170,255,255))
+            img.save(root/"emitter.png")
+            def clip(i,kind,layer,start,length,asset=None,**extra):
+                return dict(id=i,kind=kind,text=kind,name=kind,asset=asset,start=start,length=length,
+                    layer=layer,offset=0,fadeIn=0,fadeOut=0,props={"visible":True,"x":0,"y":0},animation={},effects={},**extra)
+            image=clip(1,"image",0,0,3,101,material={"emission":100,"emissionColor":"#55aaff",
+                "color":"#ffffff","receiveLight":False,"castShadow":False})
+            camera=clip(2,"camera",1,1,1,cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,
+                "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":400,
+                "bloomRadius":40,"bloomThreshold":0,"bloomExposure":exposure})
+            doc={"schema":"tokie-project/1","name":"Static image material bloom","width":160,"height":90,"fps":1,
+                "initialProjection":"orthographic","layerCount":2,"position":0,
+                "assets":[{"id":101,"kind":"image","name":"emitter.png","duration":3}],"items":[image,camera]}
+            project=browser.audio_project(doc,root,root,1)
+            path=browser.capture(doc,browser.media_paths(doc,root),project,root)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            size=160*90*3
+            self.assertEqual(len(raw),3*size)
+            def energy(frame):
+                return sum(raw[frame*size+2:(frame+1)*size:3])
+            self.assertGreater(energy(0),1000)
+            self.assertGreater(energy(2),1000)
+            self.assertGreater(energy(1),energy(0)+500)
+            self.assertGreater(energy(1),energy(2)+500)
+            halo=sum(raw[size+i+2] for i in range(0,size,3)
+                if max(raw[i:i+3])<=2 and max(raw[2*size+i:2*size+i+3])<=2)
+            self.assertGreater(halo,500)
+            return halo
+
+    def test_shared_uniform_bloom_actual_fixed_scene(self, with_glb=False):
+        if not find_spec("playwright"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Playwright is required for shared material bloom")
+            self.skipTest("optional Chromium shared bloom regression")
+        import io
+        from PIL import Image,ImageDraw
+        from playwright.sync_api import sync_playwright
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            img=Image.new("RGBA",(160,90),(0,0,0,0))
+            ImageDraw.Draw(img).rectangle((74,39,85,50),fill=(255,0,0,255))
+            img.save(root/"red.png")
+            def clip(i,kind,layer,start,length,asset=None,**extra):
+                return dict(id=i,kind=kind,text=kind,name=kind,asset=asset,start=start,length=length,
+                    layer=layer,offset=0,fadeIn=0,fadeOut=0,props={"visible":True,"x":0,"y":0},animation={},effects={},**extra)
+            image=clip(1,"image",0,0,3,101,material={"emission":100,"emissionColor":"#ff0000","color":"#ffffff","receiveLight":False,"castShadow":False})
+            image["props"]["x"]=-12
+            caption=clip(2,"text",1,0,3,material={"text3D":True,"emission":100,"emissionColor":"#0000ff",
+                "faceMaterialMode":"common","color":"#0000ff","receiveLight":False,"castShadow":False})
+            caption["text"]="I"
+            caption["props"].update(x=12,y=0,fontSize=32)
+            assets=[{"id":101,"kind":"image","name":"red.png","duration":3}]
+            if with_glb:
+                import hashlib,json,struct
+                binary=struct.pack("<12f6H",-1,-1,0,1,-1,0,1,1,0,-1,1,0,0,1,2,0,2,3)
+                gltf={"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+                    "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0}]}],
+                    "materials":[{"pbrMetallicRoughness":{"baseColorFactor":[0,0,0,1],"metallicFactor":0,"roughnessFactor":1},
+                                  "emissiveFactor":[0,0,1]}],
+                    "buffers":[{"byteLength":len(binary)}],
+                    "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48,"target":34962},
+                                   {"buffer":0,"byteOffset":48,"byteLength":12,"target":34963}],
+                    "accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-1,-1,0],"max":[1,1,0]},
+                                 {"bufferView":1,"componentType":5123,"count":6,"type":"SCALAR"}]}
+                raw=json.dumps(gltf,separators=(",",":")).encode()
+                raw+=b" "*((-len(raw))%4)
+                glb=struct.pack("<4sII",b"glTF",2,12+8+len(raw)+8+len(binary))+struct.pack("<I4s",len(raw),b"JSON")+raw+struct.pack("<I4s",len(binary),b"BIN\0")+binary
+                (root/"blue.glb").write_bytes(glb)
+                assets.append({"id":102,"kind":"model","name":"blue.glb","duration":3,
+                    "modelMeta":{"min":[-1,-1,0],"max":[1,1,0],"dimensions":[2,2,0],"size":len(glb),"hash":hashlib.sha256(glb).hexdigest()}})
+                caption=clip(2,"model",1,0,3,102)
+                caption["props"].update(x=12,y=0,scale=8)
+            camera=clip(3,"camera",2,1,1,cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,
+                "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":400,
+                "bloomRadius":40,"bloomThreshold":0,"bloomExposure":800})
+            doc={"schema":"tokie-project/1","name":"Shared uniform bloom","width":160,"height":90,"fps":1,
+                "initialProjection":"orthographic","layerCount":3,"position":0,
+                "assets":assets,"items":[image,caption,camera]}
+            paths=browser.media_paths(doc,root)
+            def route_static(route):
+                if not route.request.url.startswith(browser.ORIGIN+"/"):route.abort();return
+                relative=route.request.url[len(browser.ORIGIN):].split("?",1)[0]
+                if relative.startswith("/__render_media/"):
+                    path=paths.get(int(relative.rsplit("/",1)[-1]))
+                else:path=browser.local_static(relative)
+                if path is None:route.abort();return
+                route.fulfill(path=str(path))
+            with sync_playwright() as pw:
+                bundled=Path(pw.chromium.executable_path);executable=shutil.which("chromium") if not bundled.is_file() else None
+                instance=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+                try:
+                    page=instance.new_page(viewport={"width":160,"height":90},device_scale_factor=1,service_workers="block")
+                    page.route("**/*",route_static);page.goto(browser.render_url("v6"),wait_until="load")
+                    page.evaluate("doc=>TokieOfflineFrames.init(doc,160,90)",doc)
+                    frames=[]
+                    for t in (0,1,2,1):
+                        page.evaluate("t=>TokieOfflineFrames.frameAt(t)",t)
+                        groups=page.evaluate("()=>[...document.querySelectorAll('canvas[data-shared-bloom]')].filter(c=>!c.hidden).map(c=>c.dataset.sharedBloom)")
+                        self.assertEqual(len(groups),1 if t==1 else 0,groups)
+                        if t==1:self.assertEqual(set(groups[0].split(",")),{"1","2"})
+                        frames.append(Image.open(io.BytesIO(page.locator("#tlPreview").screenshot(type="png",animations="allow"))).convert("RGB").tobytes())
+                    self.assertEqual(frames[1],frames[3])
+                    self.assertEqual(frames[0],frames[2])
+                    mixed=sum(1 for i in range(0,len(frames[1]),3)
+                        if max(frames[0][i:i+3])<=2 and frames[1][i]>8 and frames[1][i+2]>8)
+                    self.assertGreater(mixed,10)
+                finally:instance.close()
+
+    def test_shared_glb_and_uniform_bloom_actual_fixed_scene(self):
+        self.test_shared_uniform_bloom_actual_fixed_scene(with_glb=True)
+
+    def test_hdr_uniform_material_exposure_fixed_frames(self):
+        low=self.test_static_image_material_camera_bloom_fixed_frames(100)
+        high=self.test_static_image_material_camera_bloom_fixed_frames(800)
+        self.assertGreater(high,low+500)
+
+    def test_v6_material_camera_bloom_fixed_frames(self):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            def clip(i,kind,layer,start,length,**extra):
+                return dict(id=i,kind=kind,text=kind,name=kind,asset=None,start=start,length=length,
+                    layer=layer,offset=0,fadeIn=0,fadeOut=0,props={"visible":True},animation={},effects={},**extra)
+            caption=clip(1,"text",0,0,3,material={"text3D":True,"emission":100,"emissionColor":"#55aaff",
+                "faceMaterialMode":"common","color":"#55aaff"})
+            caption["text"]="I"
+            # Native text defaults to y=400, which is outside this 90px project.
+            # Center the actual V6 mesh so OFF frames provide a valid baseline.
+            caption["props"].update(x=0,y=0,fontSize=48)
+            camera=clip(2,"camera",1,1,1,cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,
+                "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":400,
+                "bloomRadius":40,"bloomThreshold":0})
+            doc={"schema":"tokie-project/1","name":"V6 material bloom","width":160,"height":90,"fps":1,
+                "initialProjection":"orthographic","layerCount":2,"position":0,"assets":[],"items":[caption,camera]}
+            project=browser.audio_project(doc,root,root,1)
+            path=browser.capture(doc,{},project,root)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            size=160*90*3
+            self.assertEqual(len(raw),3*size)
+            def energy(frame):
+                return sum(raw[frame*size+2:(frame+1)*size:3])
+            self.assertGreater(energy(0),1000)
+            self.assertGreater(energy(1),energy(0)+500)
+            self.assertGreater(energy(1),energy(2)+500)
+            # The added energy must reach pixels outside the unlit silhouette,
+            # not merely brighten the material itself.
+            halo=sum(raw[size+i+2] for i in range(0,size,3)
+                if max(raw[i:i+3])<=2 and max(raw[2*size+i:2*size+i+3])<=2)
+            self.assertGreater(halo,500)
+
+    def test_celestial_camera_bloom_fixed_frames(self):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            def clip(i,kind,layer,start,length,**extra):
+                return dict(id=i,kind=kind,text=kind,name=kind,asset=None,start=start,length=length,
+                    layer=layer,offset=0,fadeIn=0,fadeOut=0,props={"visible":True},animation={},effects={},**extra)
+            sun=clip(1,"light",0,0,3,light={"lightType":"directional","props":{
+                "directionalMode":"sun","rotationX":90,"celestialSize":3,"celestialHalo":0,
+                "intensity":1000,"bloomContribution":100},"keys":[]})
+            camera=clip(2,"camera",1,1,1,cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,
+                "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":200,
+                "bloomRadius":40,"bloomThreshold":0})
+            doc={"schema":"tokie-project/1","name":"Sun camera bloom","width":160,"height":90,"fps":1,
+                "initialProjection":"orthographic","layerCount":2,"position":0,"assets":[],"items":[sun,camera]}
+            project=browser.audio_project(doc,root,root,1)
+            path=browser.capture(doc,{},project,root)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            size=160*90*3
+            self.assertEqual(len(raw),3*size)
+            def energy(frame):
+                return sum(raw[frame*size+(y*160+x)*3] for y in range(50,58) for x in range(73,88))
+            self.assertGreater(energy(1),energy(0)+500)
+            self.assertGreater(energy(1),energy(2)+500)
+
+    def test_shared_sun_moon_analytic_bloom_fixed_scene(self):
+        if not find_spec("playwright"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Playwright is required for shared sky bloom")
+            self.skipTest("optional Chromium shared sky bloom")
+        import io
+        from PIL import Image
+        from playwright.sync_api import sync_playwright
+        def clip(i,kind,layer,start,length,**extra):
+            return dict(id=i,kind=kind,text=kind,name=kind,asset=None,start=start,length=length,layer=layer,
+                offset=0,fadeIn=0,fadeOut=0,props={"visible":True},animation={},effects={},**extra)
+        p={"rotationX":90,"celestialSize":3,"celestialHalo":0,"intensity":1000,"bloomContribution":100}
+        sun=clip(1,"light",0,0,3,light={"lightType":"directional","props":{**p,"directionalMode":"sun","rotationY":-8},"keys":[]})
+        moon=clip(2,"light",1,0,3,light={"lightType":"directional","props":{**p,"directionalMode":"moon","rotationY":8,"moonPhase":50},"keys":[]})
+        camera=clip(3,"camera",2,1,1,cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,
+            "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":200,
+            "bloomRadius":40,"bloomThreshold":0,"bloomExposure":800})
+        doc={"schema":"tokie-project/1","name":"Shared sky bloom","width":160,"height":90,"fps":1,
+            "initialProjection":"orthographic","layerCount":3,"position":0,"assets":[],"items":[sun,moon,camera]}
+        def route_static(route):
+            if not route.request.url.startswith(browser.ORIGIN+"/"):route.abort();return
+            path=browser.local_static(route.request.url[len(browser.ORIGIN):].split("?",1)[0])
+            if path is None:route.abort();return
+            route.fulfill(path=str(path))
+        with sync_playwright() as pw:
+            bundled=Path(pw.chromium.executable_path);executable=shutil.which("chromium") if not bundled.is_file() else None
+            instance=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            try:
+                page=instance.new_page(viewport={"width":160,"height":90},device_scale_factor=1,service_workers="block")
+                page.route("**/*",route_static);page.goto(browser.render_url("v6"),wait_until="load")
+                page.evaluate("doc=>TokieOfflineFrames.init(doc,160,90)",doc)
+                frames=[]
+                for at in (0,1,2,1):
+                    page.evaluate("t=>TokieOfflineFrames.frameAt(t)",at)
+                    groups=page.evaluate("()=>[...document.querySelectorAll('canvas[data-shared-analytic-bloom]')].map(c=>c.dataset.sharedAnalyticBloom)")
+                    self.assertEqual(len(groups),1 if at==1 else 0,groups)
+                    if at==1:self.assertEqual(set(groups[0].split(",")),{"1","2"})
+                    frames.append(Image.open(io.BytesIO(page.locator("#tlPreview").screenshot(type="png",animations="allow"))).convert("RGB").tobytes())
+                self.assertEqual(frames[1],frames[3])
+                self.assertEqual(frames[0],frames[2])
+                self.assertGreater(sum(frames[1]),sum(frames[0])+500)
+            finally:instance.close()
+
+    def test_camera_bloom_fixed_frames(self, hdr=False):
+        if not find_spec("playwright") or not shutil.which("ffmpeg"):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Chromium smoke test dependencies are required")
+            self.skipTest("optional Playwright/FFmpeg integration test")
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            def clip(i,kind,layer,start,length,**extra):
+                return dict(id=i,kind=kind,text=kind,name=kind,asset=None,start=start,length=length,
+                    layer=layer,offset=0,fadeIn=0,fadeOut=0,props={"visible":True},animation={},effects={},**extra)
+            lamp=clip(1,"light",0,0,4,light={"lightType":"fluorescent","props":{
+                "x":0,"y":0,"z":0,"tubeLength":70,"emitterSize":6,"rotationZ":90,"intensity":1000,
+                "emitterStrength":45,"glassMaterial":False,"tubeBloomStrength":0},"keys":[]})
+            camera=clip(2,"camera",1,1,1,cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,
+                "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":100,
+                "bloomRadius":40,"bloomThreshold":10})
+            strong=clip(3,"camera",1,2,1,cameraItem={**camera["cameraItem"],"bloomStrength":400})
+            if hdr:
+                camera["cameraItem"].update(bloomStrength=400,bloomExposure=800,bloomThreshold=0)
+                strong["cameraItem"].update(bloomExposure=1600,bloomThreshold=0)
+            doc={"schema":"tokie-project/1","name":"Camera bloom","width":160,"height":90,"fps":1,
+                "initialProjection":"orthographic","layerCount":2,"position":0,"assets":[],"items":[lamp,camera,strong]}
+            project=browser.audio_project(doc,root,root,1)
+            path=browser.capture(doc,{},project,root)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            size=160*90*3
+            self.assertEqual(len(raw),4*size)
+            def energy(frame):
+                yr=range(72,82) if hdr else range(58,69)
+                return sum(raw[frame*size+(y*160+x)*3+2] for y in yr for x in range(55,106))
+            self.assertGreater(energy(1),energy(0)+100)
+            self.assertGreater(energy(2),energy(1)+100)
+            self.assertGreater(energy(2),energy(3)+(100 if hdr else 500))
+
+    def test_hdr_analytical_lamp_bloom_fixed_frames(self):
+        self.test_camera_bloom_fixed_frames(hdr=True)
+
     def test_fluorescent_bloom_fixed_frames(self):
         if not find_spec("playwright") or not shutil.which("ffmpeg"):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":

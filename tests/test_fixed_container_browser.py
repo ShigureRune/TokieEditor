@@ -5,6 +5,7 @@ import os
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import unittest
 import urllib.error
@@ -121,6 +122,107 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 self.assertAlmostEqual(onset, .25, delta=.05)
                 self.assertLess(max(rms[:15]), maximum * .1)
                 self.assertLess(max(rms[45:]), maximum * .1)
+
+    def check_editor_bloom(self, sky):
+        # Exercise the actual editor's fixed Canvas/WebGL sampling and pinned
+        # WebCodecs encoder, not a synthetic render callback or screen recording.
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import render_browser as renderer
+        def clip(i,kind,layer,start,length,**extra):
+            return dict(id=i,kind=kind,text=kind,name=kind,asset=None,start=start,length=length,layer=layer,
+                offset=0,fadeIn=0,fadeOut=0,props={"visible":True,"x":0,"y":0},animation={},effects={},**extra)
+        if sky:
+            p={"rotationX":90,"celestialSize":3,"celestialHalo":0,"intensity":1000,"bloomContribution":100}
+            a=clip(1,"light",0,0,3,light={"lightType":"directional","props":{**p,"directionalMode":"sun","rotationY":-8},"keys":[]})
+            b=clip(2,"light",1,0,3,light={"lightType":"directional","props":{**p,"directionalMode":"moon","rotationY":8,"moonPhase":50},"keys":[]})
+        else:
+            a=clip(1,"text",0,0,3,material={"text3D":True,"emission":100,"emissionColor":"#ff0000",
+                "faceMaterialMode":"common","color":"#ff0000","receiveLight":False,"castShadow":False})
+            a["text"]="I"
+            a["props"].update(x=-12,fontSize=32)
+            b=clip(2,"particle",1,0,3,particle={"type":"minecraftBillboard","motion":"spark","count":1,
+                "size":24,"opacity":100,"spread":0,"depth":0,"speed":0,"gravity":0,"wind":0,
+                "lifetime":1,"loop":1,"seed":1,"sprite":"1x1:ffffffff","color":"#0000ff"})
+            b["props"]["x"]=12
+        camera=clip(3,"camera",2,1,1,cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,
+            "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":400,
+            "bloomRadius":40,"bloomThreshold":0,"bloomExposure":800})
+        doc={"schema":"tokie-project/1","name":"Fixed bloom WebM regression","width":160,"height":90,"fps":1,
+            "initialProjection":"orthographic","layerCount":3,"position":0,"assets":[],"items":[a,b,camera]}
+        def route_static(route):
+            url=route.request.url
+            if url==MODULE_URL:
+                route.fulfill(status=200,body=self.bundle,content_type="application/javascript",
+                    headers={"Access-Control-Allow-Origin":"*"})
+                return
+            if not url.startswith(renderer.ORIGIN+"/"):route.abort();return
+            path=renderer.local_static(url[len(renderer.ORIGIN):].split("?",1)[0])
+            if path is None:route.abort();return
+            if path.suffix in (".js",".mjs"):
+                route.fulfill(path=str(path),content_type="application/javascript")
+            else:route.fulfill(path=str(path))
+        with self.sync_playwright() as pw:
+            instance=pw.chromium.launch(headless=True,args=["--enable-unsafe-swiftshader"])
+            try:
+                page=instance.new_page(viewport={"width":800,"height":600},device_scale_factor=1,service_workers="block")
+                page.route("**/*",route_static)
+                page.goto(renderer.render_url("v6"),wait_until="load")
+                self.assertTrue(page.evaluate("isSecureContext && typeof VideoEncoder === 'function' && typeof VideoFrame === 'function'"))
+                awaitable="doc=>TokieOfflineFrames.init(doc,160,90)"
+                page.evaluate(awaitable,doc)
+                page.evaluate("""()=>{
+                    document.getElementById("renderOpen").click();
+                    const format=document.getElementById("renderFormat");
+                    format.value="webm";format.dispatchEvent(new Event("change"));
+                    const audio=document.getElementById("renderWebAudio");
+                    audio.checked=false;audio.dispatchEvent(new Event("change"));
+                    const fps=document.getElementById("renderFps");
+                    fps.value="1";fps.dispatchEvent(new Event("input"));
+                }""")
+                self.assertFalse(page.locator("#renderStart").is_disabled(),page.locator("#renderLocalHint").inner_text())
+                page.evaluate("()=>document.getElementById('renderStart').click()")
+                page.wait_for_function("""()=>{
+                    const status=document.getElementById("renderJobStatus").textContent;
+                    const link=document.getElementById("renderDownload");
+                    return (!link.hidden&&link.href.startsWith("blob:"))||status.startsWith("フレーム確定描画停止:");
+                }""",timeout=90000)
+                status=page.locator("#renderJobStatus").inner_text()
+                self.assertTrue(status.startswith("書き出し完了"),status)
+                result=page.evaluate("""async()=>{
+                    const link=document.getElementById("renderDownload");
+                    const blob=await (await fetch(link.href)).blob();
+                    return {bytes:Array.from(new Uint8Array(await blob.arrayBuffer())),type:blob.type};
+                }""")
+                self.assertEqual(result["type"],"video/webm")
+            finally:instance.close()
+        with tempfile.TemporaryDirectory() as folder:
+            path=Path(folder)/"bloom.webm"
+            path.write_bytes(bytes(result["bytes"]))
+            self.assertGreater(path.stat().st_size,100)
+            probe=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_streams","-show_format","-of","json",str(path)],timeout=30))
+            video=[s for s in probe["streams"] if s["codec_type"]=="video"]
+            self.assertEqual(len(video),1)
+            self.assertEqual((video[0]["width"],video[0]["height"]),(160,90))
+            self.assertFalse(any(s["codec_type"]=="audio" for s in probe["streams"]))
+            self.assertAlmostEqual(float(probe["format"]["duration"]),3,delta=.15)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-map","0:v:0","-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"],timeout=30)
+            size=160*90*3
+            self.assertEqual(len(raw),3*size)
+            off,on,again=(raw[n*size:(n+1)*size] for n in range(3))
+            # Inspect encoded pixels outside the unbloomed geometry; allow
+            # lossy-codec drift, but require a visible increase only on frame 1.
+            lit=sum(1 for i in range(0,size,3) if max(off[i:i+3])<=8 and max(again[i:i+3])<=8 and max(on[i:i+3])>24)
+            self.assertGreater(lit,40)
+            self.assertGreater(sum(on),max(sum(off),sum(again))+1000)
+            if not sky:
+                mixed=sum(1 for i in range(0,size,3) if max(off[i:i+3])<=8 and on[i]>12 and on[i+2]>12)
+                self.assertGreater(mixed,10)
+
+    def test_editor_fixed_webm_material_billboard_bloom(self):
+        self.check_editor_bloom(sky=False)
+
+    def test_editor_fixed_webm_shared_sky_bloom(self):
+        self.check_editor_bloom(sky=True)
 
     def test_real_fixed_webm_with_audio(self):
         self.check_container("webm", True)
