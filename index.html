@@ -3279,8 +3279,8 @@ function drawScreens(active,order,index){
 }
 function showFrame(){
  let scene;
- const worldIndex=screenProject()?TokieTimelineWorlds.frameIndex(clips,timelineWorldStarts,layerCount,position,(c,l)=>props(c).visible&&!readLayerSettings(l).hidden):null;
- const visibleClips=worldIndex?worldIndex.byWorld.get(1):clips;
+ const worldIndex=timelineWorldUI()&&clips.some(c=>c.kind==="screen")?TokieTimelineWorlds.frameIndex(clips,timelineWorldStarts,layerCount,position,(c,l)=>props(c).visible&&!readLayerSettings(l).hidden):null;
+ const visibleClips=worldIndex&&screenProject()?worldIndex.byWorld.get(1):clips;
  try{scene=TokieRenderFrame.sampleScene({clips:visibleClips,at:position,include:c=>props(c).visible,mediaReady:c=>!!assets.get(c.asset)?.url,compile:at=>TokieCompression.compile(visibleClips,at,l=>readLayerSettings(l).hidden)});compressionFrame=scene.compression;}catch(e){compressionFrame=null;if(offlinePreview)throw e;stopClock();note("圧縮演算失敗: "+e.message);return;}
  refreshProjectCamera();
  const {active}=scene;
