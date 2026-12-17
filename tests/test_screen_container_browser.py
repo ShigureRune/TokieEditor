@@ -1,4 +1,4 @@
-"""A2: real PC fixed-frame screen exports decoded from the final containers."""
+"""A2–A4b: real PC fixed-frame screen exports decoded from the final containers."""
 import copy
 import json
 import os
@@ -62,18 +62,42 @@ def video_fixture(root):
                     "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]",
                     "-map", "[v]", "-map", "2:a", "-c:v", "libvpx-vp9", "-threads", "1",
                     "-c:a", "libopus", "-t", "1", str(path)], check=True, timeout=30)
+    pts = video_frame_pts(path)
+    if len(pts) != FPS or any(abs(t-i/FPS) > .02 for i,t in enumerate(pts)):
+        raise AssertionError(f"unexpected source video timestamps: {pts}")
+    print(f"screen source frame PTS: {pts}", flush=True)
+    return path
+
+
+def video_frame_pts(path):
     # Older ffprobe releases may omit pts_time; request decoded frames
     # explicitly and read their best-effort presentation timestamps.
     probe = json.loads(subprocess.check_output([
         "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_frames",
         "-show_entries", "frame=best_effort_timestamp_time,pts_time", "-of", "json",
         str(path)], timeout=30, text=True))
-    pts = [float(frame.get("best_effort_timestamp_time") or frame["pts_time"])
-           for frame in probe["frames"]]
-    if len(pts) != FPS or any(abs(t-i/FPS) > .02 for i,t in enumerate(pts)):
-        raise AssertionError(f"unexpected source video timestamps: {pts}")
-    print(f"screen source frame PTS: {pts}", flush=True)
-    return path
+    return [float(frame.get("best_effort_timestamp_time") or frame["pts_time"])
+            for frame in probe["frames"]]
+
+
+def boundary_video_project(path, mode):
+    """Test the container PTS hypothesis without biasing production seeks."""
+    doc = video_project()
+    transition = video_frame_pts(path)[FPS // 2]
+    if mode not in ("nominal", "pts"):
+        raise ValueError(mode)
+    doc["items"][5]["offset"] = .25 if mode == "nominal" else round(transition - .25, 9)
+    return doc, transition
+
+
+def expected_video_yellow(doc, n, transition):
+    item = doc["items"][5]
+    at = n / FPS
+    if not item["start"] <= at < item["start"] + item["length"]:
+        return False
+    # Decimal fixture timestamps are exact to ms; avoid binary float noise
+    # in the test oracle only. This does not alter the renderer timestamps.
+    return round(item["offset"] + at - item["start"], 9) >= round(transition, 9)
 
 
 class ScreenContainerBrowserTests(unittest.TestCase):
@@ -87,13 +111,17 @@ class ScreenContainerBrowserTests(unittest.TestCase):
         from PIL import Image
         cls.Image = Image
 
-    def check_container(self, fmt, start=None, end=None, video=False):
+    def check_container(self, fmt, start=None, end=None, video=False, boundary=None):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self.Image.new("RGB", (W, H), (255, 0, 0)).save(root / "red.png")
             self.Image.new("RGB", (W, H), (0, 255, 0)).save(root / "green.png")
             doc = video_project() if video else project()
-            if video: video_fixture(root)
+            transition = None
+            if video:
+                source = video_fixture(root)
+                if boundary:
+                    doc, transition = boundary_video_project(source, boundary)
             original = copy.deepcopy(doc)
             output = root / ("screen." + fmt)
             self.assertEqual(render_browser.render(doc, root, output, fps=FPS,
@@ -135,7 +163,9 @@ class ScreenContainerBrowserTests(unittest.TestCase):
                     yellow += r > 120 and g > 120 and bl < 80
                 counts.append((red, green, blue, yellow))
                 with self.subTest(frame=a + k):
-                    if video and 4 <= a + k < 6:
+                    yellow_expected = video and (expected_video_yellow(doc, a + k, transition)
+                                                 if boundary else 4 <= a + k < 6)
+                    if yellow_expected:
                         self.assertGreater(yellow, 2000, "offset video second color")
                         self.assertLess(red, 10)
                     elif 2 <= a + k < 6:
@@ -166,6 +196,12 @@ class ScreenContainerBrowserTests(unittest.TestCase):
 
     def test_screen_video_webm(self):
         self.check_container("webm", start=.125, end=.875, video=True)
+
+    def test_screen_video_nominal_boundary_webm(self):
+        self.check_container("webm", video=True, boundary="nominal")
+
+    def test_screen_video_exact_pts_boundary_webm(self):
+        self.check_container("webm", video=True, boundary="pts")
 
     def test_corrupt_source_does_not_create_output(self):
         with tempfile.TemporaryDirectory() as tmp:
