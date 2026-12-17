@@ -29,7 +29,7 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                 html=path.read_text(encoding="utf-8")
                 marker="setupOfflineFrames();\nsetupPerformance();"
                 assert html.count(marker)==1
-                bridge="globalThis.__worldTest={load:d=>nativeInstall(nativeValidate(d)),apply:s=>applyCodeText(s,false),snapshot:()=>nativeSnapshot(),query:()=>clips.map(tokieQueryItem),nav:()=>({layer,position,selected}),validate:d=>nativeValidate(d),history:d=>applyCodeHistory(d),portalPixels:()=>{refreshWorldPortalProjection();const c=document.getElementById('worldPortalCanvas'),g=c.getContext('webgl');if(c.hidden||!g)return null;const bytes=new Uint8Array(c.width*c.height*4);g.readPixels(0,0,c.width,c.height,g.RGBA,g.UNSIGNED_BYTE,bytes);let red=0,blue=0,hash=0;for(let i=0;i<bytes.length;i+=4){if(bytes[i+3]){if(bytes[i]>bytes[i+2])red++;if(bytes[i+2]>bytes[i])blue++;hash=(Math.imul(hash,31)+i+bytes[i+3])>>>0;}}return {red,blue,hash,error:g.getError()};}};\n"
+                bridge="globalThis.__worldTest={load:d=>nativeInstall(nativeValidate(d)),apply:s=>applyCodeText(s,false),snapshot:()=>nativeSnapshot(),query:()=>clips.map(tokieQueryItem),nav:()=>({layer,position,selected}),validate:d=>nativeValidate(d),history:d=>applyCodeHistory(d),portalPixels:(t=0)=>{worldPortalLightDirty=true;refreshWorldPortalProjection(t);const c=document.getElementById('worldPortalCanvas'),g=c.getContext('2d');if(c.hidden||!g)return null;const bytes=g.getImageData(0,0,c.width,c.height).data;let red=0,blue=0,hash=0;for(let i=0;i<bytes.length;i+=4){if(bytes[i+3]){if(bytes[i]>bytes[i+2])red++;if(bytes[i+2]>bytes[i])blue++;hash=(Math.imul(hash,31)+i+bytes[i+3])>>>0;}}return {red,blue,hash};}};\n"
                 route.fulfill(content_type="text/html; charset=utf-8",body=html.replace(marker,bridge+marker))
             else:route.fulfill(path=str(path))
         doc={"schema":"tokie-project/1","name":"World test","width":320,"height":180,"fps":30,"layerCount":12,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"W1","name":"W1","asset":None,"start":0,"length":2,"offset":0,"fadeIn":0,"fadeOut":0,"layer":1,"props":{"x":-60},"animation":{},"effects":{}},{"id":2,"kind":"text","text":"W2","name":"W2","asset":None,"start":0,"length":2,"offset":0,"fadeIn":0,"fadeOut":0,"layer":6,"props":{"x":60},"animation":{},"effects":{}}]}
@@ -97,20 +97,22 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                     portal=page.locator('.tlclip[data-id="1"] .portalOut')
                     entry=page.locator('.tlclip[data-id="1"] .portalIn')
                     nav=page.evaluate("()=>__worldTest.nav()")
-                    # Real WebGL pixels, not an SVG or extrusion. Reveal the source before reading.
+                    # Light-only Canvas 2D pixels. Reveal the source before reading.
                     portal.scroll_into_view_if_needed()
                     page.evaluate("()=>{document.getElementById('tlScroll').scrollLeft=0;}")
-                    page.wait_for_function("()=>{const p=__worldTest.portalPixels();return p&&p.red>0&&p.error===0;}")
+                    page.wait_for_function("()=>{const p=__worldTest.portalPixels();return p&&p.red>0;}")
                     first=page.evaluate("()=>__worldTest.portalPixels()")
                     self.assertEqual(page.locator(".worldPortal svg").count(),0)
                     self.assertEqual(page.locator("#worldPortalCanvas").count(),1)
                     self.assertEqual(portal.evaluate("e=>getComputedStyle(e).backgroundColor"),"rgba(0, 0, 0, 0)")
                     self.assertEqual(portal.locator(".worldPortalLabel").evaluate("e=>getComputedStyle(e).color"),"rgb(255, 228, 235)")
                     self.assertEqual(entry.locator(".worldPortalLabel").evaluate("e=>getComputedStyle(e).color"),"rgb(214, 247, 255)")
-                    page.evaluate("()=>{document.getElementById('tlScroll').scrollLeft=24;}")
-                    page.wait_for_function("old=>{const p=__worldTest.portalPixels();return p&&p.red>0&&p.hash!==old&&p.error===0;}",arg=first["hash"])
+                    second=page.evaluate("()=>__worldTest.portalPixels(.31)")
+                    self.assertNotEqual(first["hash"],second["hash"])
+                    self.assertGreater(second["red"],0)
+                    self.assertFalse(page.evaluate("()=>!!document.getElementById('worldPortalCanvas').getContext('webgl')"))
                     entry.scroll_into_view_if_needed()
-                    page.wait_for_function("()=>{const p=__worldTest.portalPixels();return p&&p.blue>0&&p.error===0;}")
+                    page.wait_for_function("()=>{const p=__worldTest.portalPixels();return p&&p.blue>0;}")
                     self.assertEqual(page.evaluate("()=>__worldTest.snapshot()"),split)
                     page.evaluate("()=>{document.getElementById('tlScroll').scrollLeft=0;}")
                     if mobile:entry.tap()
