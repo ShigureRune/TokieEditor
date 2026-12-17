@@ -48,6 +48,26 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                     self.assertEqual(page.evaluate("()=>__worldTest.snapshot().items.map(c=>c.worldId)"),[1,1])
                     self.assertTrue(page.evaluate("()=>__worldTest.apply(JSON.stringify([{setTimelineWorlds:{starts:[0,4]}}]))"))
                     self.assertEqual(page.locator(".tlworld").count(),2)
+                    # The overlay host must not expand to the full stage height.
+                    scroll=page.locator("#tlScroll")
+                    metrics=scroll.evaluate("""e=>({height:e.clientHeight,content:e.scrollHeight,
+                        bottom:e.getBoundingClientRect().bottom,
+                        timelineBottom:e.closest('.timeline').getBoundingClientRect().bottom})""")
+                    self.assertGreater(metrics["height"],0)
+                    self.assertGreater(metrics["content"],metrics["height"])
+                    self.assertLessEqual(metrics["bottom"],metrics["timelineBottom"]+1)
+                    scroll.evaluate("e=>{e.scrollTop=e.scrollHeight;}")
+                    self.assertGreater(scroll.evaluate("e=>e.scrollTop"),0)
+                    scroll.evaluate("e=>{e.scrollTop=0;}")
+                    if not mobile:
+                        scroll.hover()
+                        page.keyboard.down("Shift")
+                        try:
+                            page.mouse.wheel(0,120)
+                            page.wait_for_function("document.getElementById('tlScroll').scrollTop>0")
+                        finally:
+                            page.keyboard.up("Shift")
+                        scroll.evaluate("e=>{e.scrollTop=0;}")
                     before=page.evaluate("()=>__worldTest.snapshot()")
                     self.assertEqual([c["worldId"] for c in before["items"]],[1,2])
                     self.assertEqual(page.evaluate("()=>__worldTest.query().map(c=>c.worldId)"),[1,2])
