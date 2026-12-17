@@ -1,5 +1,8 @@
 """A2–A4b: real PC fixed-frame screen exports decoded from the final containers."""
 import copy
+import hashlib
+import urllib.request
+from functools import lru_cache
 import json
 import os
 import shutil
@@ -61,6 +64,61 @@ def portrait_fixture():
         image.paste((0,255,0,255),(0,i*H,W,(i+1)*H))
         image.paste(color,(W*3,i*H,W*4,(i+1)*H))
     return image
+
+
+@lru_cache(maxsize=1)
+def psd_bundle():
+    # Exactly the decoder used by the editor, not a test compositor.
+    with urllib.request.urlopen(render_browser.PSD_URL, timeout=20) as response:
+        content = response.read(8 * 1024 * 1024 + 1)
+    if not content or len(content) > 8 * 1024 * 1024:
+        raise AssertionError("unexpected ag-psd bundle size")
+    return content
+
+
+def psd_fixture():
+    """Real uncompressed 8-bit RGB PSD with independent RGBA layers."""
+    w,h = 64,36
+    specs = [("Yellow",(255,255,0),True),("Red",(255,0,0),False),
+             ("Green",(0,255,0),True)]
+    records, channels = [], []
+    for name,color,hidden in specs:
+        encoded = name.encode("ascii")
+        pascal = bytes([len(encoded)]) + encoded
+        pascal += b"\0" * (-len(pascal) % 4)
+        extra = struct.pack(">II",0,0) + pascal
+        values = [(-1,255),*enumerate(color)]
+        records.append(struct.pack(">iiiiH",0,0,h,w,len(values))
+            + b"".join(struct.pack(">hI",k,2+w*h) for k,v in values)
+            + b"8BIMnorm" + bytes([255,0,2 if hidden else 0,0])
+            + struct.pack(">I",len(extra)) + extra)
+        channels.extend(b"\0\0"+bytes([v])*(w*h) for k,v in values)
+    layer_info = struct.pack(">h",len(records)) + b"".join(records+channels)
+    layer_info += b"\0" * (len(layer_info) % 2)
+    section = struct.pack(">I",len(layer_info)) + layer_info + struct.pack(">I",0)
+    # Composite is always red; a correct result must read the actual layers.
+    content = (struct.pack(">4sH6sHIIHH",b"8BPS",1,b"\0"*6,3,h,w,8,3)
+               + struct.pack(">III",0,0,len(section)) + section
+               + b"\0\0" + b"\xff"*(w*h) + b"\0"*(2*w*h))
+    meta = dict(hash=hashlib.sha256(content).hexdigest(),width=w,height=h,
+                layers=[dict(id=str(i),name=name,visible=not hidden)
+                        for i,(name,color,hidden) in enumerate(specs)])
+    return content,meta
+
+
+def psd_project(mode):
+    content,meta = psd_fixture()
+    doc = project()
+    doc["assets"][0].update(kind="psd",name="layers.psd",psdMeta=meta)
+    item = doc["items"][5]
+    item.update(kind="psd",psdLayers={"0":dict(blink="show",period=.5,closed=.25)})
+    if mode == "portrait":
+        item.update(characterId="char-"+"2"*32,
+                    portrait=dict(mode="psd",mouthClosed="2",mouthOpen="1",
+                                  controls=dict(blink=False,mouth="open")))
+    elif mode != "layers":
+        raise ValueError(mode)
+    return doc,content
 
 
 def video_project():
@@ -131,7 +189,7 @@ class ScreenContainerBrowserTests(unittest.TestCase):
         from PIL import Image
         cls.Image = Image
 
-    def check_container(self, fmt, start=None, end=None, video=False, boundary=None, portrait=False):
+    def check_container(self, fmt, start=None, end=None, video=False, boundary=None, portrait=False, psd=None):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self.Image.new("RGB", (W, H), (255, 0, 0)).save(root / "red.png")
@@ -140,6 +198,12 @@ class ScreenContainerBrowserTests(unittest.TestCase):
             if portrait:
                 doc = portrait_project()
                 portrait_fixture().save(root / "red.png")
+            ag_psd = None
+            if psd:
+                doc,content = psd_project(psd)
+                (root / "layers.psd").write_bytes(content)
+                ag_psd = root / "ag-psd.js"
+                ag_psd.write_bytes(psd_bundle())
             transition = None
             if video:
                 source = video_fixture(root)
@@ -148,7 +212,7 @@ class ScreenContainerBrowserTests(unittest.TestCase):
             original = copy.deepcopy(doc)
             output = root / ("screen." + fmt)
             self.assertEqual(render_browser.render(doc, root, output, fps=FPS,
-                                                  start=start, end=end), output)
+                                                  start=start, end=end, ag_psd=ag_psd), output)
             self.assertEqual(doc, original)
             self.assertGreater(output.stat().st_size, 100)
             info = json.loads(subprocess.check_output([
@@ -188,7 +252,7 @@ class ScreenContainerBrowserTests(unittest.TestCase):
                 with self.subTest(frame=a + k):
                     yellow_expected = video and (expected_video_yellow(doc, a + k, transition)
                                                  if boundary else 4 <= a + k < 6)
-                    if yellow_expected or portrait and 4 <= a + k < 6:
+                    if yellow_expected or (portrait or psd) and 4 <= a + k < 6:
                         self.assertGreater(yellow, 2000, "offset video second color")
                         self.assertLess(red, 10)
                     elif 2 <= a + k < 6:
@@ -228,6 +292,27 @@ class ScreenContainerBrowserTests(unittest.TestCase):
 
     def test_screen_portrait_webm(self):
         self.check_container("webm", portrait=True)
+
+    def test_screen_psd_layers_webm(self):
+        self.check_container("webm", psd="layers")
+
+    def test_screen_psd_portrait_mp4(self):
+        self.check_container("mp4", psd="portrait")
+
+    def test_screen_psd_hash_mismatch_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            doc,content = psd_project("layers")
+            doc["assets"][0]["psdMeta"]["hash"] = "0"*64
+            (root / "layers.psd").write_bytes(content)
+            self.Image.new("RGB",(W,H),(0,255,0)).save(root / "green.png")
+            bundle = root / "ag-psd.js"
+            bundle.write_bytes(psd_bundle())
+            output = root / "failed.webm"
+            from playwright.sync_api import Error as PlaywrightError
+            with self.assertRaisesRegex(PlaywrightError,"PSD metadata mismatch"):
+                render_browser.render(doc,root,output,fps=FPS,ag_psd=bundle)
+            self.assertFalse(output.exists())
 
     def test_corrupt_source_does_not_create_output(self):
         with tempfile.TemporaryDirectory() as tmp:

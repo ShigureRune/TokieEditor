@@ -218,14 +218,14 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 mixed=sum(1 for i in range(0,size,3) if max(off[i:i+3])<=8 and on[i]>12 and on[i+2]>12)
                 self.assertGreater(mixed,10)
 
-    def check_editor_screen(self, fmt, invalid=None, video=False, boundary=None, portrait=False):
+    def check_editor_screen(self, fmt, invalid=None, video=False, boundary=None, portrait=False, psd=None):
         # Normal hosted editor (not offlineRender mode). Only fixture loading is
         # bridged; the UI, frame callback, pinned WebCodecs and download are real.
         from io import BytesIO
         from PIL import Image
         from test_screen_container_browser import (project, video_project, video_fixture,
                                                    boundary_video_project, expected_video_yellow,
-                                                   portrait_project, portrait_fixture, W, H, FPS)
+                                                   portrait_project, portrait_fixture, psd_project, psd_bundle, W, H, FPS)
         sys.path.insert(0, str(ROOT / "scripts"))
         import render_browser as renderer
         doc = project()
@@ -239,6 +239,11 @@ class FixedContainerBrowserTest(unittest.TestCase):
             stream = BytesIO()
             portrait_fixture().save(stream, format="PNG")
             media["20"] = list(stream.getvalue())
+        bundle = None
+        if psd:
+            doc,content = psd_project(psd)
+            media["20"] = list(content)
+            bundle = psd_bundle()
         transition = None
         if video:
             doc = video_project()
@@ -260,6 +265,9 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 route.fulfill(status=200, body=self.bundle, content_type="application/javascript",
                               headers={"Access-Control-Allow-Origin": "*"})
                 return
+            if url == renderer.PSD_URL and bundle is not None:
+                route.fulfill(status=200, body=bundle, content_type="application/javascript")
+                return
             if not url.startswith(origin):
                 route.abort()
                 return
@@ -271,9 +279,15 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 html = path.read_text(encoding="utf-8")
                 marker = "setupOfflineFrames();\nsetupPerformance();"
                 assert html.count(marker) == 1
-                bridge = """globalThis.__screenExportTest={load:(doc,media)=>{
+                bridge = """globalThis.__screenExportTest={load:async(doc,media)=>{
                     const state=nativeValidate(doc);
-                    for(const a of state.assets){a.file=new File([new Uint8Array(media[a.id])],a.path,{type:a.kind==="video"?"video/webm":"image/png"});a.url=URL.createObjectURL(a.file);}
+                    for(const a of state.assets){
+                        a.file=new File([new Uint8Array(media[a.id])],a.path,{type:a.kind==="video"?"video/webm":a.kind==="psd"?"image/vnd.adobe.photoshop":"image/png"});a.url=URL.createObjectURL(a.file);
+                        if(a.kind==="psd"){
+                            a.psd=await decodePsd(a.file);
+                            if(JSON.stringify(a.psd.meta)!==JSON.stringify(a.psdMeta)||a.psd.warnings.length)throw Error("PSD fixture metadata or warnings mismatch");
+                        }
+                    }
                     nativeInstall(state);
                 },snapshot:()=>nativeSnapshot(),seek:t=>{stopClock();position=t;show();}};\n"""
                 route.fulfill(body=html.replace(marker, bridge + marker), content_type="text/html; charset=utf-8")
@@ -289,7 +303,7 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 page.goto(origin, wait_until="load")
                 self.assertTrue(page.evaluate("isSecureContext && typeof VideoEncoder === 'function'"))
                 page.evaluate("([d,m])=>__screenExportTest.load(d,m)", [doc,media])
-                if (video or portrait) and not invalid:
+                if (video or portrait or psd) and not invalid:
                     samples = ((.375,False),(.625,True),(.375,False))
                     if boundary:
                         at = transition - doc["items"][5]["offset"] + doc["items"][5]["start"]
@@ -355,7 +369,7 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 with self.subTest(frame=n, source_video=video):
                     yellow_expected = video and (expected_video_yellow(doc, n, transition)
                                                  if boundary else 4<=n<6)
-                    if yellow_expected or portrait and 4<=n<6:
+                    if yellow_expected or (portrait or psd) and 4<=n<6:
                         self.assertGreater(yellow,2000)
                         self.assertLess(red,10)
                     else:
@@ -385,6 +399,12 @@ class FixedContainerBrowserTest(unittest.TestCase):
 
     def test_editor_screen_portrait_webm(self):
         self.check_editor_screen("webm", portrait=True)
+
+    def test_editor_screen_psd_layers_webm(self):
+        self.check_editor_screen("webm", psd="layers")
+
+    def test_editor_screen_psd_portrait_webm(self):
+        self.check_editor_screen("webm", psd="portrait")
 
     def test_editor_screen_video_unmuted_rejected(self):
         self.check_editor_screen("webm", video=True, invalid="unmuted")
