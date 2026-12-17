@@ -12,6 +12,93 @@ import render_browser as browser
 
 
 class ThreeDimensionalCaptionTests(unittest.TestCase):
+    def test_direct_screen_output_pixels_v6(self):
+        """A6c1: real V6 geometry in an isolated output viewport, no feed texture."""
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Playwright is required")
+            self.skipTest("optional direct screen integration")
+        prefix="http://tokie.test/TokieEditor/"
+        def route_static(route):
+            if not route.request.url.startswith(prefix):
+                route.abort(); return
+            path=browser.local_static(unquote(route.request.url[len(prefix):].split("?",1)[0]))
+            if path is None:
+                route.abort(); return
+            route.fulfill(path=str(path),content_type="application/javascript" if path.suffix in (".js",".mjs") else None)
+        with sync_playwright() as pw:
+            executable=shutil.which("chromium") if not Path(pw.chromium.executable_path).is_file() else None
+            chromium=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            try:
+                page=chromium.new_page(service_workers="block")
+                page.context.route("**/*",route_static)
+                page.goto(prefix,wait_until="load")
+                page.wait_for_function("typeof TokieRendererCore !== 'undefined' && typeof TokieCaption3DV6 !== 'undefined'")
+                result=page.evaluate("""async()=>{
+                    await document.fonts.ready;
+                    const T=await import('three'),renderer=TokieRendererCore.create(T,()=>{});
+                    const root=new T.Scene(),feed=new T.Scene();
+                    const camera=new T.OrthographicCamera(-160,160,90,-90,1,10000);
+                    camera.position.z=2000;camera.updateMatrixWorld(true);
+                    // Fill the root with blue at a depth nearer than the V6 mesh.
+                    // The direct screen must clear its own depth, but not outside.
+                    const backgroundGeometry=new T.PlaneGeometry(320,180);
+                    const backgroundMaterial=new T.MeshBasicMaterial({color:0x0000ff});
+                    const background=new T.Mesh(backgroundGeometry,backgroundMaterial);
+                    background.position.z=1900;root.add(background);
+                    const p=TokieMaterials.normalize({text3D:true,color:'#ff0000',sideColor:'#ff0000',
+                        bevelColor:'#ff0000',emissionColor:'#ff0000',emission:100,
+                        extrusionDepth:64,bevelEnabled:false});
+                    const spec={text:'O',size:112,lineHeight:1,stroke:0,font:'700 112px sans-serif',anchor:[50,50]};
+                    let caption;
+                    try{
+                        caption=await TokieCaption3DV6.load(spec,{extrusionDepth:64,bevelEnabled:false},p);
+                        caption.model.rotation.y=Math.PI/2;feed.add(caption.model);
+                        const read=()=>{
+                            // Only test readback uses a 2D copy; renderer writes directly.
+                            const c=document.createElement('canvas');
+                            c.width=renderer.canvas.width;c.height=renderer.canvas.height;
+                            const ctx=c.getContext('2d');ctx.drawImage(renderer.canvas,0,0);
+                            return ctx.getImageData(0,0,c.width,c.height).data;
+                        };
+                        function measure(s){
+                            const w=320*s,h=180*s,rect={x:40*s,y:10*s,w:240*s,h:135*s};
+                            if(!renderer.render(root,camera,w,h))throw Error('root render failed');
+                            const before=read();
+                            const rejected=!renderer.renderDirectScreen(feed,camera,{...rect,x:-1});
+                            const unchanged=read().every((v,i)=>v===before[i]);
+                            if(!renderer.renderDirectScreen(feed,camera,rect))throw Error('direct pass failed');
+                            const data=read();let red=0,outsideChanged=0;
+                            for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+                                const i=(y*w+x)*4,inside=x>=rect.x&&x<rect.x+rect.w&&y>=rect.y&&y<rect.y+rect.h;
+                                if(inside&&data[i]>120&&data[i]>data[i+1]+60&&data[i]>data[i+2]+60)red++;
+                                if(!inside&&(data[i]!==before[i]||data[i+1]!==before[i+1]||data[i+2]!==before[i+2]||data[i+3]!==before[i+3]))outsideChanged++;
+                            }
+                            const px=(x,y)=>Array.from(data.slice((y*w+x)*4,(y*w+x)*4+4));
+                            const insideBlack=px(rect.x+2*s,rect.y+2*s);
+                            const fullSize=renderer.canvas.width===w&&renderer.canvas.height===h;
+                            // A subsequent full root draw must not inherit clipping.
+                            if(!renderer.render(root,camera,w,h))throw Error('root redraw failed');
+                            const restored=read().every((v,i)=>v===before[i]);
+                            return {red,outsideChanged,insideBlack,fullSize,restored,rejected,unchanged};
+                        }
+                        return {small:measure(1),large:measure(6)};
+                    }finally{caption?.dispose();backgroundGeometry.dispose();backgroundMaterial.dispose();renderer.dispose();}
+                }""")
+                for sample in result.values():
+                    self.assertGreater(sample["red"],500,result)
+                    self.assertEqual(sample["outsideChanged"],0,result)
+                    self.assertEqual(sample["insideBlack"],[0,0,0,255],result)
+                    for key in ("fullSize","restored","rejected","unchanged"):
+                        self.assertTrue(sample[key],result)
+                # A 1440px-wide screen is rendered at output density, not 960px.
+                self.assertGreater(result["large"]["red"],result["small"]["red"]*30,result)
+                print("A6c1 direct screen pixel counts:",result,flush=True)
+            finally:
+                chromium.close()
+
     def test_fixed_single_surface_capture_v6_and_glb(self):
         try:
             from playwright.sync_api import sync_playwright

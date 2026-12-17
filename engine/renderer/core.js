@@ -112,6 +112,48 @@
       return available();
     }
 
+    // A6c1 proof: render one axis-aligned rectangular screen directly into
+    // the already-sized output framebuffer. Coordinates are top-left pixels.
+    // The screen is an opaque overlay; its depth is independent of the root.
+    // Call after root beauty, before readback. No subsequent root depth pass
+    // may reuse this rectangle without rebuilding depth. Partial offscreen,
+    // tilted/overlapping depth-aware screens and post effects are not wired yet.
+    function renderDirectScreen(scene,camera,rect){
+      if(!available()||!width||!height||renderer.getRenderTarget()!==null||
+         !scene?.isScene||!camera?.isCamera||!rect)return false;
+      const {x,y,w,h}=rect;
+      if(![x,y,w,h].every(Number.isInteger)||x<0||y<0||w<1||h<1||
+         x+w>width||y+h>height)return false;
+      // Only the final framebuffer is used; no screen-sized render target.
+      const viewport=renderer.getViewport(new THREE.Vector4());
+      const scissor=renderer.getScissor(new THREE.Vector4());
+      const scissorTest=renderer.getScissorTest();
+      const color=renderer.getClearColor(new THREE.Color()),alpha=renderer.getClearAlpha();
+      const auto=renderer.autoClear,autoColor=renderer.autoClearColor,
+        autoDepth=renderer.autoClearDepth,autoStencil=renderer.autoClearStencil,
+        shadows=renderer.shadowMap.enabled;
+      dynamicHistory=null;
+      try{
+        renderer.setViewport(x,height-y-h,w,h);
+        renderer.setScissor(x,height-y-h,w,h);
+        renderer.setScissorTest(true);
+        renderer.setClearColor(0,1);
+        renderer.autoClear=true;renderer.autoClearColor=true;
+        renderer.autoClearDepth=true;renderer.autoClearStencil=false;
+        // Minimal pass: no independent shadow/volume/refraction pipeline.
+        renderer.shadowMap.enabled=false;
+        renderer.render(scene,camera);
+        return available();
+      }finally{
+        renderer.setViewport(viewport);renderer.setScissor(scissor);
+        renderer.setScissorTest(scissorTest);
+        renderer.setClearColor(color,alpha);
+        renderer.autoClear=auto;renderer.autoClearColor=autoColor;
+        renderer.autoClearDepth=autoDepth;renderer.autoClearStencil=autoStencil;
+        renderer.shadowMap.enabled=shadows;
+      }
+    }
+
     // Dedicated linear emission pass; never read the clipped default framebuffer.
     // A bounded temporary RGBA32F target avoids dependence on half-float readback.
     function captureEmission(scene,camera,w,h){
@@ -751,7 +793,7 @@
       canvas.remove();
     }
 
-    return {canvas, available, render, captureEmission, renderWithOpaqueDepth, renderSSGI, captureSSGIBuffers, releaseSSGIBuffers, renderTransmission, renderVolumeDepth, volumeSampleCount:()=>lastVolumeSamples, resetDynamicVolumeHistory:()=>{dynamicHistory=null;}, dispose};
+    return {canvas, available, render, renderDirectScreen, captureEmission, renderWithOpaqueDepth, renderSSGI, captureSSGIBuffers, releaseSSGIBuffers, renderTransmission, renderVolumeDepth, volumeSampleCount:()=>lastVolumeSamples, resetDynamicVolumeHistory:()=>{dynamicHistory=null;}, dispose};
   }
 
   root.TokieRendererCore = {create,lowVolumeSize,volumeHistorySchedule,canReprojectVolume,ssgiBufferSize,ssgiCaptureMeshes,SSGI_TRACE_SHADER,SSGI_COMPOSITE_SHADER};
