@@ -167,7 +167,7 @@ function screenGlobeClip(center,radius,near,far){
 // homogeneous output coordinates the derivative numerator is affine on
 // each triangle, so its norm is bounded by its three vertex values.
 function screenSphereRasterPlan(pw,ph,point,minDepth=1,density=1){
- if(![pw,ph,minDepth,density].every(Number.isFinite)||pw<=0||ph<=0||minDepth<=0||density<1||density>1.8)throw Error("球面解像度計算の入力が不正です。");
+ if(![pw,ph,minDepth,density].every(Number.isFinite)||pw<=0||ph<=0||minDepth<=0||density<1)throw Error("球面解像度計算の入力が不正です。");
  const cols=SCREEN_CURVE_STEPS,rows=SCREEN_SPHERE_ROWS;
  const grid=Array.from({length:rows+1},(_,j)=>Array.from({length:cols+1},(_,i)=>point(i/cols,j/rows)));
  if(grid.some(row=>row.some(p=>!p||![p.x,p.y,p.w].every(Number.isFinite))))throw Error("球面投影座標が不正です。");
@@ -196,25 +196,43 @@ function screenCurveRasterPlan(pw,ph,point,minDepth=1,density=1){
  const width=pw/ph*height;
  return screenRasterPlan(pw,ph,[{x:0,y:0,w:1},{x:width,y:0,w:1},{x:width,y:height,w:1},{x:0,y:height,w:1}]);
 }
-// A key carries all three strengths; time follows clip source seconds
+// Inverse UV map on an inscribed normalized disk; outside it is identity.
+function screenRadialMap(fish=0,twist=0){
+ const k=screenWarpStrength(fish)/200,a=screenWarpStrength(twist)*Math.PI/180;
+ return (u,v)=>{
+  const x=2*u-1,y=2*v-1,r=Math.hypot(x,y);
+  if(r>=1||r===0||(!k&&!a))return {u,v};
+  const fall=(1-r)**2,s=1+k*fall,angle=a*fall,c=Math.cos(angle),d=Math.sin(angle);
+  return {u:.5+.5*s*(x*c-y*d),v:.5+.5*s*(x*d+y*c)};
+ };
+}
+// Conservative forward stretch of the inverse map: radial derivative
+// >= 1-|k|; twist shear <= |a|/2. Convert normalized UV to pixel aspect.
+function screenWarpDensity(v,pw,ph){
+ const xy=1+Math.max(Math.abs(v.warpX??0),Math.abs(v.warpY??0))/100;
+ const fish=Math.abs(v.fish??0)/200,a=Math.abs(v.twist??0)*Math.PI/180;
+ return xy*(fish||a?Math.max(pw/ph,ph/pw)*(1+a/2)/(1-fish):1);
+}
+// A key carries the strengths; time follows clip source seconds
 // (including trim offset). Keys are strictly ordered; no hidden sorting.
 function screenKeys(keys=[]){
  if(!Array.isArray(keys)||keys.length>256)throw Error("スクリーンキーは最大256件の配列です。");
  let previous=-1;
  return keys.map(k=>{
-  if(!k||typeof k!=="object"||Array.isArray(k)||Object.keys(k).some(s=>!["time","warpX","warpY","curveAngle","ease"].includes(s))||
+  if(!k||typeof k!=="object"||Array.isArray(k)||Object.keys(k).some(s=>!["time","warpX","warpY","curveAngle","fish","twist","ease"].includes(s))||
     !["time","warpX","warpY","curveAngle"].every(s=>Object.hasOwn(k,s))||!Number.isFinite(k.time)||k.time<0||k.time>86400||k.time<=previous||
     !["linear","smooth","hold"].includes(k.ease??"linear")||k.ease===null)throw Error("スクリーンキーの時刻・値・補間が不正です。");
   const time=k.time;previous=time;
-  return {time,warpX:screenWarpStrength(k.warpX),warpY:screenWarpStrength(k.warpY),curveAngle:screenCurveAngle(k.curveAngle),ease:k.ease??"linear"};
+  const fish=screenWarpStrength(Object.hasOwn(k,"fish")?k.fish:0),twist=screenWarpStrength(Object.hasOwn(k,"twist")?k.twist:0);
+  return {time,warpX:screenWarpStrength(k.warpX),warpY:screenWarpStrength(k.warpY),curveAngle:screenCurveAngle(k.curveAngle),...(fish?{fish}:{}),...(twist?{twist}:{}),ease:k.ease??"linear"};
  });
 }
 function screenSample(settings,time){
  if(!Number.isFinite(time))throw Error("スクリーン評価時刻が不正です。");
  const {keys=[],...base}=settings;
  if(!keys.length)return base;
- const fields=["warpX","warpY","curveAngle"];
- const initial={time:0,warpX:base.warpX??0,warpY:base.warpY??0,curveAngle:base.curveAngle??0,ease:"linear"};
+ const fields=["warpX","warpY","curveAngle","fish","twist"];
+ const initial={time:0,warpX:base.warpX??0,warpY:base.warpY??0,curveAngle:base.curveAngle??0,fish:base.fish??0,twist:base.twist??0,ease:"linear"};
  let a=initial,b=null;
  for(const key of keys){if(key.time<=time)a=key;else{b=key;break;}}
  let ratio=b&&b.time>a.time?Math.max(0,Math.min(1,(time-a.time)/(b.time-a.time))):0;
@@ -222,7 +240,7 @@ function screenSample(settings,time){
  if(a.ease==="hold")ratio=0;
  const result={...base};
  for(const field of fields){
-  const value=Math.round(a[field]+((b?.[field]??a[field])-a[field])*ratio)||0;
+  const from=a[field]??0,to=b?(b[field]??0):from,value=Math.round(from+(to-from)*ratio)||0;
   if(value)result[field]=value;else delete result[field];
  }
  return result;
@@ -233,7 +251,7 @@ function screenWarpU(u,strength=0){
  return u===0||u===1?u:u-s*Math.sin(2*Math.PI*u)/(2*Math.PI);
 }
 function screenRasterPlan(projectWidth,projectHeight,corners,minDepth=1,maxEdge=4096,maxPixels=16777216,density=1){
- if(![projectWidth,projectHeight,minDepth,maxEdge,maxPixels,density].every(Number.isFinite)||density<1||density>1.8||projectWidth<=0||projectHeight<=0||minDepth<=0||
+ if(![projectWidth,projectHeight,minDepth,maxEdge,maxPixels,density].every(Number.isFinite)||density<1||projectWidth<=0||projectHeight<=0||minDepth<=0||
     !Number.isSafeInteger(maxEdge)||!Number.isSafeInteger(maxPixels)||maxEdge<1||maxPixels<1||
     !Array.isArray(corners)||corners.length!==4||corners.some(p=>!p||![p.x,p.y,p.w].every(Number.isFinite)))throw Error("スクリーン解像度計算の入力が不正です。");
  // Corners are homogeneous OUTPUT pixel coordinates, ordered TL,TR,BR,BL.
@@ -381,6 +399,6 @@ function closestLayer(rows,origin,delta){
  const target=start.center+delta;
  return rows.reduce((best,r)=>Math.abs(r.center-target)<Math.abs(best.center-target)?r:best,start).layer;
 }
-return Object.freeze({MAX_WORLDS,defaultLayout,insertTracks,reserveTracks,normalize,sections,sectionFor,itemWorldId,validateItemWorld,layerAt,frameIndex,screenFeed,screenWarpStrength,screenShape,SCREEN_CURVE_STEPS,SCREEN_SPHERE_ROWS,screenCurveMode,screenCurveAngle,screenCurvePoint,screenSpherePoint,screenGlobeRadius,screenGlobePoint,screenGlobeInteriorBasis,screenGlobeInteriorUV,screenGlobeInteriorRasterPlan,screenGlobeClip,screenCurveRasterPlan,screenSphereRasterPlan,screenKeys,screenSample,screenWarpU,screenRasterPlan,screenRasterCrop,segments,validateMoves,validateProjectMoves,planWorldAssignment,planMove,append,command,portalGlow,portalParticle,portalColor,portalLightSpan,paintPortalLights,closestLayer});
+return Object.freeze({MAX_WORLDS,defaultLayout,insertTracks,reserveTracks,normalize,sections,sectionFor,itemWorldId,validateItemWorld,layerAt,frameIndex,screenFeed,screenWarpStrength,screenShape,SCREEN_CURVE_STEPS,SCREEN_SPHERE_ROWS,screenCurveMode,screenCurveAngle,screenCurvePoint,screenSpherePoint,screenGlobeRadius,screenGlobePoint,screenGlobeInteriorBasis,screenGlobeInteriorUV,screenGlobeInteriorRasterPlan,screenGlobeClip,screenCurveRasterPlan,screenSphereRasterPlan,screenKeys,screenSample,screenRadialMap,screenWarpDensity,screenWarpU,screenRasterPlan,screenRasterCrop,segments,validateMoves,validateProjectMoves,planWorldAssignment,planMove,append,command,portalGlow,portalParticle,portalColor,portalLightSpan,paintPortalLights,closestLayer});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieTimelineWorlds;

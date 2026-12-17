@@ -357,3 +357,11 @@ test("interior output uses destination pixel centres and crop offsets",()=>{
  m.paintGlobeInteriorPixels(src,2,1,part,1,1,2,2,rig,{},uv,{fullWidth:2,fullHeight:2,x:1,y:0});
  assert.deepEqual([...part],[0,0,255,255]);
 });
+
+test("radial pixels preserve identity and use clamped premultiplied sampling",()=>{
+ const src=new Uint8ClampedArray([255,0,0,255,0,0,255,0]),out=new Uint8ClampedArray(8);
+ m.screenRadialPixels(src,out,2,1,(u,v)=>({u,v}));assert.deepEqual([...out],[...src]);
+ m.screenRadialPixels(src,out,2,1,()=>({u:0,v:.5}));assert.deepEqual([...out],[255,0,0,255,255,0,0,255]);
+ m.screenRadialPixels(src,out,2,1,()=>({u:.5,v:.5}));assert.deepEqual([...out],[255,0,0,128,255,0,0,128]);
+ assert.throws(()=>m.screenRadialPixels(src,src,2,1,(u,v)=>({u,v})));
+});
