@@ -89,6 +89,25 @@ function screenRasterPlan(projectWidth,projectHeight,corners,minDepth=1,maxEdge=
  if(width*height>maxPixels){if(width>=height)width=Math.max(1,Math.floor(maxPixels/height));else height=Math.max(1,Math.floor(maxPixels/width));}
  return {width,height,requiredWidth,requiredHeight,limited:width<requiredWidth||height<requiredHeight};
 }
+function screenRasterCrop(raster,corners,viewport,maxEdge=4096,maxPixels=16777216){
+ // Only positive, axis-aligned, constant-depth projections are admitted.
+ // Preserve uncropped sampling density; pad by two source pixels.
+ if(!viewport||![viewport.x,viewport.y,viewport.w,viewport.h].every(Number.isFinite)||viewport.w<=0||viewport.h<=0)return raster;
+ if(!Array.isArray(corners)||corners.length!==4||corners.some(p=>!p||![p.x,p.y,p.w].every(Number.isFinite)||p.w<=0))return raster;
+ const a=corners[0];
+ if(corners.some(p=>Math.abs(p.w-a.w)>Math.abs(a.w)*1e-9))return raster;
+ const [tl,tr,br,bl]=corners.map(p=>({x:p.x/p.w,y:p.y/p.w}));
+ const dx=tr.x-tl.x,dy=bl.y-tl.y,eps=1e-7*Math.max(1,Math.abs(dx),Math.abs(dy));
+ if(dx<=eps||dy<=eps||Math.abs(tr.y-tl.y)>eps||Math.abs(bl.x-tl.x)>eps||Math.abs(br.x-tr.x)>eps||Math.abs(br.y-bl.y)>eps)return raster;
+ const left=Math.max(tl.x,viewport.x),top=Math.max(tl.y,viewport.y),right=Math.min(br.x,viewport.x+viewport.w),bottom=Math.min(br.y,viewport.y+viewport.h);
+ if(right<=left||bottom<=top)return raster;
+ const fw=raster.requiredWidth,fh=raster.requiredHeight;
+ const x=Math.max(0,Math.floor((left-tl.x)/dx*fw)-2),y=Math.max(0,Math.floor((top-tl.y)/dy*fh)-2);
+ const x1=Math.min(fw,Math.ceil((right-tl.x)/dx*fw)+2),y1=Math.min(fh,Math.ceil((bottom-tl.y)/dy*fh)+2);
+ const width=x1-x,height=y1-y;
+ if(width===fw&&height===fh||width<1||height<1||width>maxEdge||height>maxEdge||width*height>maxPixels)return raster;
+ return {...raster,width,height,limited:false,crop:{x,y,width,height,fullWidth:fw,fullHeight:fh}};
+}
 // Portal placement events reference the original item, never duplicate it.
 function segments(item){
  const out=[];let at=0,layer=item.layer;
@@ -194,6 +213,6 @@ function closestLayer(rows,origin,delta){
  const target=start.center+delta;
  return rows.reduce((best,r)=>Math.abs(r.center-target)<Math.abs(best.center-target)?r:best,start).layer;
 }
-return Object.freeze({MAX_WORLDS,defaultLayout,insertTracks,reserveTracks,normalize,sections,sectionFor,itemWorldId,validateItemWorld,layerAt,frameIndex,screenFeed,screenRasterPlan,segments,validateMoves,validateProjectMoves,planWorldAssignment,planMove,append,command,portalGlow,portalParticle,portalColor,portalLightSpan,paintPortalLights,closestLayer});
+return Object.freeze({MAX_WORLDS,defaultLayout,insertTracks,reserveTracks,normalize,sections,sectionFor,itemWorldId,validateItemWorld,layerAt,frameIndex,screenFeed,screenRasterPlan,screenRasterCrop,segments,validateMoves,validateProjectMoves,planWorldAssignment,planMove,append,command,portalGlow,portalParticle,portalColor,portalLightSpan,paintPortalLights,closestLayer});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieTimelineWorlds;

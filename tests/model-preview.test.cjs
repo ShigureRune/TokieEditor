@@ -364,3 +364,12 @@ test("single fixed screen raster can exceed the ordinary 1280px surface without 
  assert.equal(base.width,1280);assert.equal(large.width,3840);assert.equal(large.height,2160);assert.deepEqual(large.camera,base.camera);
  assert.throws(()=>timelinePose(pose,1920,1080,undefined,{width:8192,height:4608}));
 });
+
+
+test("cropped screen raster retains the full projection and validates the subrectangle",()=>{
+ const {timelinePose}=require("../engine/tokie-model-preview.js"),pose={x:0,y:0,z:0,rx:0,ry:90,rz:0,scale:1};
+ const crop={x:1918,y:1078,width:1924,height:1084,fullWidth:7680,fullHeight:4320};
+ const base=timelinePose(pose,1920,1080),v=timelinePose(pose,1920,1080,undefined,{width:crop.width,height:crop.height,crop});
+ const {rasterCrop,...rest}=v.camera;assert.deepEqual(rest,base.camera);assert.deepEqual(rasterCrop,crop);assert.equal(v.width,1924);assert.equal(v.height,1084);
+ assert.throws(()=>timelinePose(pose,1920,1080,undefined,{width:1924,height:1084,crop:{...crop,x:7680}}));
+});

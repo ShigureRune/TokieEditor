@@ -183,3 +183,14 @@ test("screen raster density follows output and projection rather than 960px",()=
  const tiny=W.screenRasterPlan(10000,1,rect(10000,1),1,4096,3);assert.ok(tiny.width*tiny.height<=3&&tiny.limited);
  assert.throws(()=>W.screenRasterPlan(0,1080,rect(10,10)));assert.throws(()=>W.screenRasterPlan(1920,1080,[]));
 });
+
+
+test("screen crop preserves full density and clips only an axis-aligned visible UV rectangle",()=>{
+ const q=[{x:-1920,y:-1080,w:1},{x:5760,y:-1080,w:1},{x:5760,y:3240,w:1},{x:-1920,y:3240,w:1}];
+ const r=W.screenRasterPlan(1920,1080,q),crop=W.screenRasterCrop(r,q,{x:0,y:0,w:1920,h:1080});
+ assert.equal(r.limited,true);assert.equal(crop.limited,false);assert.deepEqual(crop.crop,{x:1918,y:1078,width:1924,height:1084,fullWidth:7680,fullHeight:4320});
+ assert.equal(W.screenRasterCrop(r,q,{x:-1920,y:-1080,w:7680,h:4320}),r);
+ assert.equal(W.screenRasterCrop(r,q,{x:8000,y:0,w:100,h:100}),r);
+ const tilted=q.map((p,i)=>({...p,w:i===0?2:1}));assert.equal(W.screenRasterCrop(r,tilted,{x:0,y:0,w:1920,h:1080}),r);
+ assert.equal(W.screenRasterCrop(r,q,{x:0,y:0,w:1920,h:1080},512),r);
+});
