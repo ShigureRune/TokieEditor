@@ -95,35 +95,36 @@ test("transition light decays exponentially and directional sine particles stay 
  assert.notEqual(arcs[0][0],redArcs[0][0]);
 });
 
-test("standard layout contains common and four seven-track worlds; legacy is unchanged",()=>{
+test("standard layout contains exactly four seven-track worlds and rejects W0",()=>{
  const d=W.defaultLayout();
- assert.deepEqual(d,{starts:[10,17,24,31],layerCount:38});
- assert.deepEqual(W.sections(d.starts,d.layerCount).map(s=>[s.world,s.end-s.start]),[[0,10],[1,7],[2,7],[3,7],[4,7]]);
- assert.equal(W.validateItemWorld({layer:3,worldId:0},d.starts,d.layerCount),0);
- assert.equal(W.validateItemWorld({layer:10,worldId:1},d.starts,d.layerCount),1);
- assert.throws(()=>W.planMove([{id:1,layer:0,start:0,length:3}],{id:1,layer:0,start:0,length:3},d.starts,d.layerCount,1,1));
+ assert.deepEqual(d,{starts:[0,7,14,21],layerCount:28});
+ assert.deepEqual(W.sections(d.starts,d.layerCount).map(s=>[s.world,s.end-s.start]),[[1,7],[2,7],[3,7],[4,7]]);
+ assert.throws(()=>W.normalize([10,17,24,31],38));
+ assert.throws(()=>W.validateItemWorld({layer:3,worldId:0},d.starts,d.layerCount));
+ assert.equal(W.validateItemWorld({layer:3,worldId:1},d.starts,d.layerCount),1);
+ assert.equal(W.planMove([{id:1,layer:0,start:0,length:3}],{id:1,layer:0,start:0,length:3},d.starts,d.layerCount,1,2).layer,7);
 });
 test("reserve two trailing rows per section, preserving every existing world and portal segment",()=>{
- const d=W.defaultLayout(),items=[{id:1,layer:9,start:0,length:1},{id:2,layer:15,start:0,length:2,worldMoves:[{at:1,layer:30,worldId:3}]}];
+ const d=W.defaultLayout(),items=[{id:1,layer:6,start:0,length:1},{id:2,layer:12,start:0,length:2,worldMoves:[{at:1,layer:20,worldId:3}]}];
  const p=W.reserveTracks(d.starts,d.layerCount,items);
- assert.deepEqual(p.starts,[12,20,27,36]);assert.equal(p.layerCount,43);
+ assert.deepEqual(p.starts,[0,9,17,26]);assert.equal(p.layerCount,33);
  for(let n=0;n<d.layerCount;n++)assert.equal(W.itemWorldId(d.starts,d.layerCount,n),W.itemWorldId(p.starts,p.layerCount,p.remap(n)));
  const moved=items.map(c=>({...c,layer:p.remap(c.layer),...(c.worldMoves?{worldMoves:c.worldMoves.map(m=>({...m,layer:p.remap(m.layer)}))}:{})}));
  W.validateProjectMoves(moved,p.starts,p.layerCount);
  assert.equal(W.reserveTracks(p.starts,p.layerCount,moved).layerCount,p.layerCount);
- assert.equal(W.reserveTracks([10,17,24,31],512,[{id:3,layer:511,start:0,length:1}]).layerCount,512);
+ assert.equal(W.reserveTracks([0,7,14,21],512,[{id:3,layer:511,start:0,length:1}]).layerCount,512);
 });
-
 test("W assignment moves an unsplit item to a free track or inserts in the target section",()=>{
  const d=W.defaultLayout(),item={id:1,layer:0,start:2,length:3};
- const other={id:2,layer:17,start:0,length:6};
- assert.deepEqual(W.planWorldAssignment([item,other],item,d.starts,d.layerCount,2),{layer:18,insert:null});
- assert.deepEqual(W.planWorldAssignment([item],item,d.starts,d.layerCount,0),{layer:0,insert:null});
- const filled=Array.from({length:7},(_,i)=>({id:i+2,layer:10+i,start:0,length:6}));
- const p=W.planWorldAssignment([item,...filled,other],item,d.starts,d.layerCount,1);
- assert.equal(p.layer,17);assert.equal(p.insert.layerCount,39);assert.deepEqual(p.insert.starts,[10,18,25,32]);
- assert.equal(p.insert.remap(other.layer),18);assert.equal(item.layer,0);
+ const other={id:2,layer:7,start:0,length:6};
+ assert.deepEqual(W.planWorldAssignment([item,other],item,d.starts,d.layerCount,2),{layer:8,insert:null});
+ assert.deepEqual(W.planWorldAssignment([item],item,d.starts,d.layerCount,1),{layer:0,insert:null});
+ const filled=Array.from({length:7},(_,i)=>({id:i+3,layer:14+i,start:0,length:6}));
+ const p=W.planWorldAssignment([item,...filled,other],item,d.starts,d.layerCount,3);
+ assert.equal(p.layer,21);assert.equal(p.insert.layerCount,29);assert.deepEqual(p.insert.starts,[0,7,14,22]);
+ assert.equal(p.insert.remap(21),22);assert.equal(item.layer,0);
+ assert.throws(()=>W.planWorldAssignment([item],item,d.starts,d.layerCount,0));
  assert.throws(()=>W.planWorldAssignment([item],item,d.starts,d.layerCount,1.5));
- assert.throws(()=>W.planWorldAssignment([item],{...item,worldMoves:[{at:1,layer:10,worldId:1}]},d.starts,d.layerCount,2));
+ assert.throws(()=>W.planWorldAssignment([item],{...item,worldMoves:[{at:1,layer:7,worldId:2}]},d.starts,d.layerCount,3));
  assert.throws(()=>W.planWorldAssignment([item],item,d.starts,d.layerCount,2,n=>n===0));
 });

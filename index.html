@@ -491,7 +491,7 @@ let projectCamera=TokieCamera.defaultFrame(),cameraKeys=[],cameraView=TokieCamer
 function hasProjectCamera(){return cameraEffects.length>0||cameraView.enabled||cameraKeys.length>0||TokieCamera.frameActive(projectCamera);}
 function refreshProjectCamera(){const transform=TokieCamera.frameTransform(TokieCamera.compositeEffects(TokieCamera.sample(projectCamera,cameraKeys,position),cameraEffects,position),projectWidth,projectHeight);if(overlay.style.transform!==transform)overlay.style.transform=transform;}
 const clips=[], assets=new Map(), lanes=[],groupSelection=new Set(),layerSettings=new Map(),timelineMarkers=[];
-let timelineWorldStarts=TokieTimelineWorlds.defaultLayout().starts;const collapsedTimelineWorlds=new Set(timelineWorldStarts);
+let timelineWorldStarts=TokieTimelineWorlds.defaultLayout().starts;const collapsedTimelineWorlds=new Set(timelineWorldStarts.slice(1));
 let timelineRuler=null,timelineTicks=null,timelineEntries=[],cameraLaneEntries=[],worldPortalEntries=[],portalProjectionFrame=0,worldPortalLightContext=null,worldPortalLightLayout=null,worldPortalLightDirty=true,worldPortalLightLast=-Infinity;let groupFocus=null,groupClipboard=null;
 const audioNodes=new Map(),extraMediaNodes=new Map(),scopeWrappers=new Map(),attachedBurnNodes=new Map();
 const audioRouter=TokieAudio.router(globalThis.AudioContext||globalThis.webkitAudioContext);let audioWaves=new WeakMap(),waveWindows=new WeakMap(),audioWaveBusy=false;
@@ -1056,7 +1056,7 @@ const worldPositionGrid=transformGrid.querySelector(".ipAxisGroup .ipGrid"),worl
 const worldField=document.createElement("label");worldField.className="ipField";worldField.id="ipWorldRow";
 worldField.append("W（次元）");const worldSelect=document.createElement("select");worldSelect.id="ipWorld";worldSelect.title="所属次元を変更し、タイムラインも移動する（補間なし）";worldField.append(worldSelect);worldPositionGrid.append(worldField);
 const worldReadOnly=document.createElement("p");worldReadOnly.id="ipWorldReadOnly";worldReadOnly.className="ipHint";by("wsGroupInspector").append(worldReadOnly);
-function worldDisplay(w){return w===0?"共通 (W0)":"W"+w;}
+function worldDisplay(w){return "W"+w;}
 function refreshWorldInspector(c,hide){
  const enabled=!!c&&timelineWorldUI();
  worldField.hidden=!enabled;worldReadOnly.hidden=true;
@@ -3255,7 +3255,7 @@ function setPosition(t){
 }
 function timelineWorldUI(){return !ymDocument&&!presetEdit;}
 function timelineWorldSections(){return TokieTimelineWorlds.sections(timelineWorldStarts,layerCount);}
-function standardWorldLayout(){return timelineWorldUI()&&timelineWorldStarts[0]>0;}
+function standardWorldLayout(){return timelineWorldUI()&&timelineWorldStarts.length===TokieTimelineWorlds.MAX_WORLDS;}
 function remapTimelineTracks(plan){
  if(plan.layerCount===layerCount)return false;
  for(const c of clips){c.layer=plan.remap(c.layer);if(c.worldMoves)c.worldMoves=c.worldMoves.map(m=>({...m,layer:plan.remap(m.layer)}));}
@@ -3271,7 +3271,7 @@ function itemWorldId(c){return TokieTimelineWorlds.itemWorldId(ymDocument?[0]:ti
 function updateTimelineWorldVisibility(){
  if(!timelineWorldUI())return;
  for(const s of timelineWorldSections()){
-  const collapsed=s.world!==0&&collapsedTimelineWorlds.has(s.start);
+  const collapsed=collapsedTimelineWorlds.has(s.start);
   for(let n=s.start;n<s.end;n++)lanes[n]?.parentElement.classList.toggle("worldCollapsed",collapsed);
   const b=stage.querySelector('[data-world-action="toggle"][data-world-start="'+s.start+'"]');
   if(b){b.textContent=(collapsed?"▸ ":"▾ ")+"W"+s.world;b.setAttribute("aria-expanded",String(!collapsed));}
@@ -3320,7 +3320,7 @@ function timelineWorldAction(action,start){
   }
  }catch(e){note(e.message);}
 }
-function canWorldSplit(c){return !!c&&timelineWorldUI()&&!layerManagementBlocked()&&!groupFocus&&!c.groupPath?.length&&!GroupCore.locked(c)&&!layerLocked(c.layer)&&!(c.worldMoves||[]).some(m=>layerLocked(m.layer))&&c.kind!=="unsupported"&&itemWorldId(c)!==0&&groupSelection.size===1&&timelineWorldStarts.length>1;}
+function canWorldSplit(c){return !!c&&timelineWorldUI()&&!layerManagementBlocked()&&!groupFocus&&!c.groupPath?.length&&!GroupCore.locked(c)&&!layerLocked(c.layer)&&!(c.worldMoves||[]).some(m=>layerLocked(m.layer))&&c.kind!=="unsupported"&&groupSelection.size===1&&timelineWorldStarts.length>1;}
 function planWorldSplit(value){
  nativeObject(value,["id","time","worldId"],"splitWorld");const c=clips.find(x=>x.id===value.id);
  if(!c||!timelineWorldUI()||layerManagementBlocked()||groupFocus||c.groupPath?.length||GroupCore.locked(c)||layerLocked(c.layer)||(c.worldMoves||[]).some(m=>layerLocked(m.layer))||c.kind==="unsupported")throw Error("通常の未グループ化アイテムを選択してください。");
@@ -3409,10 +3409,10 @@ function drawWorldSegments(c){
 }
 function renderTimelineWorld(s){
  const row=document.createElement("div"),label=document.createElement("div"),lane=document.createElement("div"),actions=document.createElement("div");
- row.className="tlworld";row.style.setProperty("--world-color",s.world===0?"#9299a6":["#81b5e7","#e78a9f","#a996e4","#83c7ac"][(s.world-1)%4]);
+ row.className="tlworld";row.style.setProperty("--world-color",["#81b5e7","#e78a9f","#a996e4","#83c7ac"][(s.world-1)%4]);
  row.style.setProperty("--world-row-height",rowH+"px");label.className="tllabel";lane.className="tllane";actions.className="worldActions";
  const button=(action,text,title)=>{const b=document.createElement("button");b.type="button";b.dataset.worldAction=action;b.dataset.worldStart=String(s.start);b.textContent=text;b.title=title;b.setAttribute("aria-label",title);b.onclick=()=>timelineWorldAction(action,s.start);return b;};
- if(s.world===0){label.textContent="共通";label.title="次元非依存レイヤー";}else label.append(button("toggle","▾ W"+s.world,"次元 W"+s.world+" を展開・収納"));
+ label.append(button("toggle","▾ W"+s.world,"次元 W"+s.world+" を展開・収納"));
  const count=document.createElement("span");count.className="worldCount";count.textContent=(s.end-s.start)+"レイヤー";actions.append(count);
  if(s.start===0&&!standardWorldLayout()){const full=timelineWorldStarts.length>=TokieTimelineWorlds.MAX_WORLDS,add=button("add",full?"4 / 4":"＋ 次元",full?"次元数の上限（4）に到達":"次元レイヤー欄を追加");add.disabled=full||layerCount>=512;actions.append(add,button("configure","区切り設定","既存レイヤーの次元境界を設定（最大4つ）"));}
  lane.append(actions);makeHead(lane);row.append(label,lane);stage.append(row);
@@ -3585,7 +3585,7 @@ function render(){
  for(let n=0;n<layerCount;n++){
   if(worldByStart.has(n)){worldSection=worldByStart.get(n);renderTimelineWorld(worldSection);}
   const row=document.createElement("div");row.className="tlrow";
-  const lab=document.createElement("div");lab.className="tllabel";const trackName=document.createElement("span"),trackNo=document.createElement("small"),trackCount=document.createElement("span");trackNo.className="wsTrackNo";trackNo.textContent=String(worldSection?n-worldSection.start:n).padStart(2,"0");if(worldSection)trackNo.title=(worldSection.world===0?"共通":"W"+worldSection.world)+" / 内部レイヤー "+n;const config=readLayerSettings(n);trackName.textContent=(config.locked?"🔒 ":"")+(config.name||"レイヤー")+(config.hidden?" [非表示]":"");trackName.title=trackName.textContent;row.classList.toggle("layerLocked",config.locked);row.classList.toggle("layerHidden",config.hidden);trackCount.className="wsTrackCount";trackCount.textContent=String(trackCounts.get(n)||0);lab.append(trackNo,trackName,trackCount);
+  const lab=document.createElement("div");lab.className="tllabel";const trackName=document.createElement("span"),trackNo=document.createElement("small"),trackCount=document.createElement("span");trackNo.className="wsTrackNo";trackNo.textContent=String(worldSection?n-worldSection.start:n).padStart(2,"0");if(worldSection)trackNo.title=("W"+worldSection.world)+" / 内部レイヤー "+n;const config=readLayerSettings(n);trackName.textContent=(config.locked?"🔒 ":"")+(config.name||"レイヤー")+(config.hidden?" [非表示]":"");trackName.title=trackName.textContent;row.classList.toggle("layerLocked",config.locked);row.classList.toggle("layerHidden",config.hidden);trackCount.className="wsTrackCount";trackCount.textContent=String(trackCounts.get(n)||0);lab.append(trackNo,trackName,trackCount);
   const lane=document.createElement("div");lane.className="tllane";row.append(lab,lane);stage.append(row);lanes.push(lane);
   lab.onclick=()=>{setLayer(n);select(null);};
   lab.addEventListener("dblclick",()=>{setLayer(n);by("tlLayerManage").click();});
@@ -3744,7 +3744,7 @@ function nextTimelineEditPoint(points,position,dir,rate){
 }
 function editPoint(dir){stopClock();const points=[0,total(),...timelineMarkers.map(m=>m.time),...clips.flatMap(c=>[c.start,c.start+c.length])].sort((a,b)=>a-b);setPosition(nextTimelineEditPoint(points,position,dir,fps));const left=position*px;if(left<scroller.scrollLeft||left>scroller.scrollLeft+scroller.clientWidth-labelW)scroller.scrollLeft=Math.max(0,left-(scroller.clientWidth-labelW)/2);}
 by("tlCopy").onclick=copyClip;by("tlPaste").onclick=pasteClip;by("tlSplit").onclick=splitClip;
-by("tlWorldSplit").onclick=()=>{const c=find();if(!canWorldSplit(c))return;const at=frame(position),from=c.worldMoves?.at(-1)?.worldId??itemWorldId(c),choices=timelineWorldSections().filter(w=>w.world!==0&&w.world!==from).map(w=>w.world);const raw=prompt("移動先次元（"+choices.map(w=>"W"+w).join(" / ")+"）",String(choices[0]));if(raw===null)return;try{applyWorldSplit({id:c.id,time:at,worldId:Number(raw.replace(/^W/i,""))});note("次元分割: 時間を維持して移動しました。");}catch(e){note(e.message);}};
+by("tlWorldSplit").onclick=()=>{const c=find();if(!canWorldSplit(c))return;const at=frame(position),from=c.worldMoves?.at(-1)?.worldId??itemWorldId(c),choices=timelineWorldSections().filter(w=>w.world!==from).map(w=>w.world);const raw=prompt("移動先次元（"+choices.map(w=>"W"+w).join(" / ")+"）",String(choices[0]));if(raw===null)return;try{applyWorldSplit({id:c.id,time:at,worldId:Number(raw.replace(/^W/i,""))});note("次元分割: 時間を維持して移動しました。");}catch(e){note(e.message);}};
 by("tlWorldUnsplit").onclick=removeWorldMove;
 by("tlPrev").onclick=()=>editPoint(-1);by("tlNext").onclick=()=>editPoint(1);
 by("tlFit").onclick=()=>{const z=bounded(Math.floor((scroller.clientWidth-labelW-10)/Math.max(total(),1)/12)*12,12,240);by("tlZoom").value=String(z);px=z;zoomTimeline();scroller.scrollLeft=0;if(total()*px>scroller.clientWidth-labelW)note("最小倍率で表示中・長いプロジェクトは横スクロール");};
@@ -3926,7 +3926,7 @@ function nativeSnapshot(){
   for(const [k,a] of Object.entries(c.ymAnim||{})){if(animation[k])continue;animation[k]={easing:"linear",values:a.Values.map(v=>v.Value)};}
   return {id:c.id,kind:c.kind,...(c.portrait?{portrait:effectCopy(c.portrait)}:{}),...(c.characterId?{characterId:c.characterId}:{}),text:String(c.text??""),name:String(c.name||c.text||""),asset:c.asset??null,start:c.start,length:c.length,offset:c.offset||0,fadeIn:c.fadeIn||0,fadeOut:c.fadeOut||0,layer:c.layer,worldId:TokieTimelineWorlds.itemWorldId(ymDocument?[0]:timelineWorldStarts,layerCount,c.layer),...(c.worldMoves?.length?{worldMoves:effectCopy(c.worldMoves)}:{}),props:{...props(c)},animation,effects:effectCopy(c.workspaceEffects||{}),...(c.groupPath?.length?{groupPath:effectCopy(c.groupPath)}:{}),...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{}),...(c.kind==="light"?{light:lightSettings(c)}:{}),...(c.kind==="camera"?{cameraItem:cameraItemSettings(c)}:{}),...(c.kind==="camera"&&c.lookAt?{lookAt:lookAtSettings(c)}:{}),...(c.kind==="compression"?{compression:compressionSettings(c)}:{}),...(c.material?{material:TokieMaterials.normalize(c.material)}:{})};
  })};
- if(!ymDocument&&(timelineWorldStarts.length>1||timelineWorldStarts[0]>0))doc.timelineWorldStarts=timelineWorldStarts.slice();
+ if(!ymDocument&&timelineWorldStarts.length>1)doc.timelineWorldStarts=timelineWorldStarts.slice();
  if(!ymDocument&&initialOrthographic)doc.initialProjection=initialPerspective?"perspective":"orthographic";
  if(!ymDocument&&TokieCamera.frameActive(projectCamera))doc.camera=TokieCamera.frame(projectCamera);
  if(!ymDocument&&cameraKeys.length)doc.cameraKeys=TokieCamera.keyframes(cameraKeys);
@@ -3937,7 +3937,7 @@ function nativeSnapshot(){
 function nativeInstall(state){
  resetRecoverySession();
  if(pythonWorker)finishPython();resetPythonResult();
- releaseAll();timelineWorldStarts=TokieTimelineWorlds.normalize(state.timelineWorldStarts,state.layerCount);if(timelineWorldStarts[0]>0)for(const n of timelineWorldStarts)collapsedTimelineWorlds.add(n);initialOrthographic=state.initialOrthographic===true;initialPerspective=initialOrthographic&&state.initialPerspective===true;ymDocument=null;sceneIndex=0;nativeName=state.name||"Untitled";fps=state.fps;projectWidth=state.width;projectHeight=state.height;layerCount=state.layerCount;position=state.position;id=state.maxId;selected=null;layer=0;motionClipId=null;
+ releaseAll();timelineWorldStarts=TokieTimelineWorlds.normalize(state.timelineWorldStarts,state.layerCount);if(timelineWorldStarts.length===TokieTimelineWorlds.MAX_WORLDS)for(const n of timelineWorldStarts.slice(1))collapsedTimelineWorlds.add(n);initialOrthographic=state.initialOrthographic===true;initialPerspective=initialOrthographic&&state.initialPerspective===true;ymDocument=null;sceneIndex=0;nativeName=state.name||"Untitled";fps=state.fps;projectWidth=state.width;projectHeight=state.height;layerCount=state.layerCount;position=state.position;id=state.maxId;selected=null;layer=0;motionClipId=null;
  projectCamera=state.camera===undefined?TokieCamera.defaultFrame():TokieCamera.frame(state.camera);cameraKeys=state.cameraKeys===undefined?[]:TokieCamera.keyframes(state.cameraKeys);cameraView=state.cameraView===undefined?TokieCamera.defaultView():TokieCamera.view(state.cameraView);cameraEffects=state.cameraEffects===undefined?[]:TokieCamera.effects(state.cameraEffects);refreshProjectCamera();
  for(const a of state.assets)assets.set(a.id,a);clips.push(...state.items);
  by("ymScene").hidden=true;by("ymSave").disabled=true;by("codeOpen").disabled=false;by("analysisYmmp").checked=false;
