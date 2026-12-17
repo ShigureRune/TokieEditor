@@ -135,6 +135,39 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                     self.assertEqual(page.evaluate("()=>__worldTest.snapshot()"),before_warp)
                     page.evaluate("d=>__worldTest.load(d)",before_warp)
                     self.assertEqual(canvas.get_attribute("data-screen-mode"),"buffer-warp")
+                    # Independent vertical warp and combined axes must persist,
+                    # use the buffer path, and alter fixed pixels deterministically.
+                    both=dict(direct_doc,items=[
+                        dict(direct_doc["items"][0],screenItem={"cameraId":3,"width":160,"height":90,"warpX":80,"warpY":-80}),
+                        *direct_doc["items"][1:]])
+                    page.evaluate("d=>__worldTest.load(d)",both)
+                    self.assertEqual(canvas.get_attribute("data-screen-mode"),"buffer-warp")
+                    both_pixels=page.evaluate("()=>__worldTest.fixedScreen(true)")
+                    self.assertGreater(both_pixels["inside"],0)
+                    self.assertEqual(both_pixels["outside"],0)
+                    self.assertNotEqual(both_pixels["hash"],warp_hashes[1])
+                    self.assertEqual(page.evaluate("()=>__worldTest.fixedScreen(true)"),both_pixels)
+                    page.evaluate("()=>__worldTest.select(1)")
+                    self.assertEqual(page.locator("#screenWarpY").input_value(),"-80")
+                    before_both=page.evaluate("()=>__worldTest.snapshot()")
+                    self.assertFalse(page.evaluate("()=>__worldTest.apply(JSON.stringify([{match:{id:1},set:{screenItem:{warpY:81}}}]))"))
+                    self.assertEqual(page.evaluate("()=>__worldTest.snapshot()"),before_both)
+                    self.assertTrue(page.evaluate("()=>__worldTest.apply(JSON.stringify([{match:{id:1},set:{screenItem:{warpX:0,warpY:0,shape:'ellipse'}}}]))"))
+                    self.assertEqual(canvas.get_attribute("data-screen-mode"),"buffer-shape")
+                    self.assertEqual(page.locator("#screenShape").input_value(),"ellipse")
+                    # Actual Canvas alpha: corners disappear, centre remains opaque.
+                    alpha=canvas.evaluate("""c=>{const g=c.getContext('2d'),a=(x,y)=>g.getImageData(x,y,1,1).data[3];return [a(0,0),a(c.width-1,c.height-1),a(Math.floor(c.width/2),Math.floor(c.height/2))];}""")
+                    self.assertEqual(alpha,[0,0,255])
+                    ellipse_pixels=page.evaluate("()=>__worldTest.fixedScreen(true)")
+                    self.assertGreater(ellipse_pixels["inside"],0)
+                    self.assertEqual(ellipse_pixels["outside"],0)
+                    saved_ellipse=page.evaluate("()=>__worldTest.snapshot()")
+                    self.assertFalse(page.evaluate("()=>__worldTest.apply(JSON.stringify([{match:{id:1},set:{screenItem:{shape:'sphere'}}}]))"))
+                    self.assertEqual(page.evaluate("()=>__worldTest.snapshot()"),saved_ellipse)
+                    page.evaluate("d=>__worldTest.load(d)",saved_ellipse)
+                    self.assertEqual(canvas.get_attribute("data-screen-mode"),"buffer-shape")
+                    self.assertTrue(page.evaluate("()=>__worldTest.apply(JSON.stringify([{match:{id:1},set:{screenItem:{shape:'rect'}}}]))"))
+                    self.assertEqual(canvas.get_attribute("data-screen-mode"),"direct-planar")
                     page.evaluate("d=>__worldTest.load(d)",screen_doc)
                     # Same camera, different projected densities: do not reuse
                     # one fixed-resolution cache entry for both screen items.

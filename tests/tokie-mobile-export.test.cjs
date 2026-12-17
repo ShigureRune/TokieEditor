@@ -307,3 +307,27 @@ test("screen warp tiles the destination exactly and rejects aliased buffers",()=
   assert.throws(()=>m.paintScreenWarp(ctx,ctx.canvas,strength,W.screenWarpU));
  }
 });
+
+test("vertical screen warp preserves the full rectangle and axis-specific strips",()=>{
+ const W=require("../engine/tokie-timeline-worlds.js");
+ for(const height of [1,7,180,4096])for(const strength of [-80,0,80]){
+  const width=320,source={width,height},calls=[],ctx={canvas:{width,height},save(){},restore(){},setTransform(){},clearRect(){},drawImage(...args){calls.push(args);}};
+  m.paintScreenWarp(ctx,source,strength,W.screenWarpU,"y");
+  let y=0;
+  for(const [s,sx,sy,sw,sh,dx,dy,dw,dh] of calls){
+   assert.equal(s,source);assert.equal(dy,y);assert.deepEqual([sx,sw,dx,dw],[0,width,0,width]);
+   assert.ok(sh>0&&dh>0&&sy>=0&&sy+sh<=height);y+=dh;
+  }
+  assert.equal(y,height);assert.ok(calls.length<=256);
+  assert.throws(()=>m.paintScreenWarp(ctx,source,strength,W.screenWarpU,"z"));
+ }
+});
+test("screen ellipse mask uses alpha intersection without allocating a surface",()=>{
+ const W=require("../engine/tokie-timeline-worlds.js");
+ assert.equal(W.screenShape(),"rect");assert.equal(W.screenShape("ellipse"),"ellipse");
+ for(const invalid of [null,"sphere",0,{}])assert.throws(()=>W.screenShape(invalid));
+ const calls=[],ctx={canvas:{width:320,height:180},globalAlpha:.5,globalCompositeOperation:"source-over",
+  save(){calls.push("save");},restore(){calls.push("restore");},setTransform(...v){calls.push(v);},beginPath(){calls.push("begin");},ellipse(...v){calls.push(v);},fill(){calls.push([this.globalCompositeOperation,this.globalAlpha]);}};
+ m.maskScreenEllipse(ctx);
+ assert.deepEqual(calls,["save",[1,0,0,1,0,0],"begin",[160,90,160,90,0,0,Math.PI*2],["destination-in",1],"restore"]);
+});
