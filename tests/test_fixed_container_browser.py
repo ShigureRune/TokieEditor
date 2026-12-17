@@ -218,12 +218,12 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 mixed=sum(1 for i in range(0,size,3) if max(off[i:i+3])<=8 and on[i]>12 and on[i+2]>12)
                 self.assertGreater(mixed,10)
 
-    def check_editor_screen(self, fmt, invalid=None):
+    def check_editor_screen(self, fmt, invalid=None, video=False):
         # Normal hosted editor (not offlineRender mode). Only fixture loading is
         # bridged; the UI, frame callback, pinned WebCodecs and download are real.
         from io import BytesIO
         from PIL import Image
-        from test_screen_container_browser import project, W, H, FPS
+        from test_screen_container_browser import project, video_project, video_fixture, W, H, FPS
         sys.path.insert(0, str(ROOT / "scripts"))
         import render_browser as renderer
         doc = project()
@@ -232,8 +232,14 @@ class FixedContainerBrowserTest(unittest.TestCase):
             stream = BytesIO()
             Image.new("RGB", (W, H), color).save(stream, format="PNG")
             media[str(aid)] = list(stream.getvalue())
+        if video:
+            doc = video_project()
+            with tempfile.TemporaryDirectory() as folder:
+                media["20"] = list(video_fixture(Path(folder)).read_bytes())
         if invalid == "image":
             media["20"] = [0, 1, 2, 3]
+        if invalid == "unmuted":
+            doc["items"][5]["props"]["muted"] = False
         if invalid == "camera":
             next(c for c in doc["items"] if c["id"] == 3)["cameraItem"]["dofBlur"] = 10
         origin = "https://tokie.test/"
@@ -256,9 +262,9 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 assert html.count(marker) == 1
                 bridge = """globalThis.__screenExportTest={load:(doc,media)=>{
                     const state=nativeValidate(doc);
-                    for(const a of state.assets){a.file=new File([new Uint8Array(media[a.id])],a.path,{type:"image/png"});a.url=URL.createObjectURL(a.file);}
+                    for(const a of state.assets){a.file=new File([new Uint8Array(media[a.id])],a.path,{type:a.kind==="video"?"video/webm":"image/png"});a.url=URL.createObjectURL(a.file);}
                     nativeInstall(state);
-                },snapshot:()=>nativeSnapshot()};\n"""
+                },snapshot:()=>nativeSnapshot(),seek:t=>{stopClock();position=t;show();}};\n"""
                 route.fulfill(body=html.replace(marker, bridge + marker), content_type="text/html; charset=utf-8")
             elif path.suffix in (".js", ".mjs"):
                 route.fulfill(path=str(path), content_type="application/javascript")
@@ -272,6 +278,11 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 page.goto(origin, wait_until="load")
                 self.assertTrue(page.evaluate("isSecureContext && typeof VideoEncoder === 'function'"))
                 page.evaluate("([d,m])=>__screenExportTest.load(d,m)", [doc,media])
+                if video and not invalid:
+                    for at, yellow in ((.375,False),(.625,True),(.375,False)):
+                        page.evaluate("t=>__screenExportTest.seek(t)",at)
+                        page.wait_for_function("""yellow=>{const c=document.querySelector("canvas[data-screen-id=\'1\']");if(!c)return false;const [r,g,b]=c.getContext("2d").getImageData(c.width/2,c.height/2,1,1).data;return r>150&&b<80&&(yellow?g>150:g<80);}""",arg=yellow,timeout=15000)
+                    page.evaluate("()=>__screenExportTest.seek(0)")
                 before = page.evaluate("()=>__screenExportTest.snapshot()")
                 page.evaluate("""({fmt,fps})=>{
                     document.getElementById("renderOpen").click();
@@ -291,7 +302,7 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 self.assertEqual(page.evaluate("()=>__screenExportTest.snapshot()"), before)
                 if invalid:
                     self.assertTrue(status.startswith("フレーム確定描画停止:"), status)
-                    self.assertIn("未対応カメラ設定" if invalid == "camera" else "素材", status)
+                    self.assertIn("未対応カメラ設定" if invalid == "camera" else "ミュート素材" if invalid == "unmuted" else "素材", status)
                     self.assertTrue(page.locator("#renderDownload").is_hidden())
                     return
                 if fmt == "mp4" and "WebCodecsエンコーダーに非対応" in status:
@@ -319,13 +330,19 @@ class FixedContainerBrowserTest(unittest.TestCase):
             counts = []
             for n in range(FPS):
                 pixels = Image.frombytes("RGB",(W,H),raw[n*size:(n+1)*size]).getdata()
-                red = green = blue = 0
+                red = green = blue = yellow = 0
                 for r,g,b in pixels:
                     red += r>120 and r>g+60 and r>b+60
                     green += g>120 and g>r+60 and g>b+60
                     blue += b>120 and b>r+60 and b>g+60
-                counts.append((red,green,blue))
-                self.assertGreater(red,2000) if 2<=n<6 else self.assertLess(red,10)
+                    yellow += r>120 and g>120 and b<80
+                counts.append((red,green,blue,yellow))
+                if video and 4<=n<6:
+                    self.assertGreater(yellow,2000)
+                    self.assertLess(red,10)
+                else:
+                    self.assertGreater(red,2000) if 2<=n<6 else self.assertLess(red,10)
+                    self.assertLess(yellow,10)
                 self.assertLess(green,10)
                 self.assertGreater(blue,20)
             print(f"browser screen {fmt}: RGB counts={counts}",flush=True)
@@ -335,6 +352,15 @@ class FixedContainerBrowserTest(unittest.TestCase):
 
     def test_editor_screen_mp4(self):
         self.check_editor_screen("mp4")
+
+    def test_editor_screen_video_webm(self):
+        self.check_editor_screen("webm", video=True)
+
+    def test_editor_screen_video_mp4(self):
+        self.check_editor_screen("mp4", video=True)
+
+    def test_editor_screen_video_unmuted_rejected(self):
+        self.check_editor_screen("webm", video=True, invalid="unmuted")
 
     def test_editor_screen_unsupported_camera(self):
         self.check_editor_screen("webm", invalid="camera")
