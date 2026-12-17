@@ -67,7 +67,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                             const w=320*s,h=180*s,rect={x:40*s,y:10*s,w:240*s,h:135*s};
                             if(!renderer.render(root,camera,w,h))throw Error('root render failed');
                             const before=read();
-                            const rejected=!renderer.renderDirectScreen(feed,camera,{...rect,x:-1});
+                            const rejected=!renderer.renderDirectScreen(feed,camera,{...rect,w:0});
                             const unchanged=read().every((v,i)=>v===before[i]);
                             if(!renderer.renderDirectScreen(feed,camera,rect))throw Error('direct pass failed');
                             const data=read();let red=0,outsideChanged=0;
@@ -84,10 +84,41 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                             const restored=read().every((v,i)=>v===before[i]);
                             return {red,outsideChanged,insideBlack,fullSize,restored,rejected,unchanged};
                         }
-                        return {small:measure(1),large:measure(6)};
+                        function compareCrop(cam,rect){
+                            const {x,y,w,h}=rect,ow=320,oh=180;
+                            // Ground truth: draw the complete screen at the same pixel
+                            // density, then compare only the region that should be visible.
+                            renderer.render(root,camera,w,h);
+                            if(!renderer.renderDirectScreen(feed,cam,{x:0,y:0,w,h}))throw Error('reference failed');
+                            const reference=read();
+                            renderer.render(root,camera,ow,oh);
+                            const before=read(),projection=cam.projectionMatrix.elements.slice();
+                            if(!renderer.renderDirectScreen(feed,cam,rect))throw Error('cropped pass failed');
+                            const data=read();let red=0,expectedRed=0,mismatch=0,outsideChanged=0;
+                            const isRed=(d,i)=>d[i]>120&&d[i]>d[i+1]+60&&d[i]>d[i+2]+60;
+                            for(let py=0;py<oh;py++)for(let px=0;px<ow;px++){
+                                const i=(py*ow+px)*4,u=px-x,v=py-y;
+                                if(u>=0&&u<w&&v>=0&&v<h){
+                                    const j=(v*w+u)*4,actual=isRed(data,i),expected=isRed(reference,j);
+                                    red+=actual;expectedRed+=expected;mismatch+=actual!==expected;
+                                }else if(data.slice(i,i+4).some((value,k)=>value!==before[i+k]))outsideChanged++;
+                            }
+                            const noOp=renderer.renderDirectScreen(feed,cam,{x:-1000,y:-1000,w:100,h:100})&&read().every((v,i)=>v===data[i]);
+                            return {red,expectedRed,mismatch,outsideChanged,noOp,fullSize:renderer.canvas.width===ow&&renderer.canvas.height===oh,
+                                cameraUnchanged:cam.projectionMatrix.elements.every((v,i)=>v===projection[i])};
+                        }
+                        const perspective=new T.PerspectiveCamera(6,16/9,1,10000);
+                        perspective.position.z=2000;perspective.updateMatrixWorld(true);
+                        const small=measure(1),large=measure(6);
+                        const crops=[
+                            compareCrop(camera,{x:-220,y:-120,w:640,h:360}),
+                            compareCrop(camera,{x:-80,y:20,w:400,h:225}),
+                            compareCrop(perspective,{x:40,y:-90,w:640,h:360})
+                        ];
+                        return {small,large,crops};
                     }finally{caption?.dispose();backgroundGeometry.dispose();backgroundMaterial.dispose();renderer.dispose();}
                 }""")
-                for sample in result.values():
+                for sample in (result["small"],result["large"]):
                     self.assertGreater(sample["red"],500,result)
                     self.assertEqual(sample["outsideChanged"],0,result)
                     self.assertEqual(sample["insideBlack"],[0,0,0,255],result)
@@ -95,6 +126,13 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                         self.assertTrue(sample[key],result)
                 # A 1440px-wide screen is rendered at output density, not 960px.
                 self.assertGreater(result["large"]["red"],result["small"]["red"]*30,result)
+                for crop in result["crops"]:
+                    self.assertGreater(crop["expectedRed"],500,result)
+                    self.assertGreater(crop["red"],500,result)
+                    self.assertLess(crop["mismatch"],max(50,crop["expectedRed"]*.03),result)
+                    self.assertEqual(crop["outsideChanged"],0,result)
+                    for key in ("noOp","fullSize","cameraUnchanged"):
+                        self.assertTrue(crop[key],result)
                 print("A6c1 direct screen pixel counts:",result,flush=True)
             finally:
                 chromium.close()
