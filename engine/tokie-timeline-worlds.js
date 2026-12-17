@@ -3,14 +3,13 @@ const TokieTimelineWorlds=(()=>{
 "use strict";
 const MAX_WORLDS=4;
 function normalize(starts=[0],count){
- if(!Number.isInteger(count)||count<1||count>512||!Array.isArray(starts)||!starts.length||starts.length>count||(starts[0]!==0&&starts.length!==MAX_WORLDS)||starts.some((n,i)=>!Number.isInteger(n)||n<0||n>=count||(i>0&&n<=starts[i-1])))throw Error("次元境界は昇順で指定してください（共通領域付きの場合はW1〜W4の4境界）。");
+ if(!Number.isInteger(count)||count<1||count>512||!Array.isArray(starts)||!starts.length||starts.length>count||starts[0]!==0||starts.some((n,i)=>!Number.isInteger(n)||n<0||n>=count||(i>0&&n<=starts[i-1])))throw Error("次元境界は0から始まる昇順のレイヤー番号で指定してください。");
  if(starts.length>MAX_WORLDS)throw Error("次元は最大4つ（W1〜W4）です。");
  return starts.slice();
 }
-function defaultLayout(){return {starts:[10,17,24,31],layerCount:38};}
+function defaultLayout(){return {starts:[0,7,14,21],layerCount:28};}
 function sections(starts,count){
- const a=normalize(starts,count),worlds=a.map((start,i)=>({world:i+1,start,end:a[i+1]??count}));
- return a[0]>0?[{world:0,start:0,end:a[0]},...worlds]:worlds;
+ const a=normalize(starts,count);return a.map((start,i)=>({world:i+1,start,end:a[i+1]??count}));
 }
 // Insert tracks at section boundaries; remap every old absolute layer in one pass.
 function insertTracks(starts,count,additions){
@@ -37,7 +36,7 @@ function itemWorldId(starts,count,layer){
 }
 function validateItemWorld(item,starts,count){
  const expected=itemWorldId(starts,count,item.layer);
- if(Object.hasOwn(item,"worldId")&&(!Number.isInteger(item.worldId)||item.worldId<0||item.worldId>MAX_WORLDS||item.worldId!==expected))throw Error("アイテムの次元ID (worldId) がレイヤーの所属次元と一致しません。");
+ if(Object.hasOwn(item,"worldId")&&(!Number.isInteger(item.worldId)||item.worldId<1||item.worldId>MAX_WORLDS||item.worldId!==expected))throw Error("アイテムの次元ID (worldId) がレイヤーの所属次元と一致しません。");
  return expected;
 }
 // Portal placement events reference the original item, never duplicate it.
@@ -49,11 +48,11 @@ function segments(item){
 function validateMoves(item,starts,count){
  if(item.worldMoves===undefined)return [];
  const moves=item.worldMoves;if(!Array.isArray(moves)||!moves.length||moves.length>128||item.groupPath?.length)throw Error("次元分割情報が不正です。");
- let at=0,world=itemWorldId(starts,count,item.layer);if(world===0)throw Error("共通レイヤーは次元分割できません。");
+ let at=0,world=itemWorldId(starts,count,item.layer);
  return moves.map(m=>{
   if(!m||typeof m!=="object"||Array.isArray(m)||Object.keys(m).sort().join(",")!=="at,layer,worldId"||typeof m.at!=="number"||!Number.isFinite(m.at)||m.at<=at+1e-8||m.at>=item.length-1e-8)throw Error("次元分割時刻が不正です。");
   const next=itemWorldId(starts,count,m.layer);
-  if(next===0||m.worldId!==next||next===world)throw Error("次元分割の移動先が不正です。");
+  if(m.worldId!==next||next===world)throw Error("次元分割の移動先が不正です。");
   at=m.at;world=next;return {at:m.at,layer:m.layer,worldId:next};
  });
 }
@@ -77,7 +76,7 @@ function planWorldAssignment(items,item,starts,count,targetWorld,locked=()=>fals
 }
 function planMove(items,item,starts,count,time,targetWorld,locked=()=>false){
  const bounds=sections(starts,count),target=bounds.find(s=>s.world===targetWorld),moves=validateMoves(item,starts,count),last=moves.at(-1),at=time-item.start;
- if(!target||target.world===0||itemWorldId(starts,count,item.layer)===0||target.world===(last?.worldId??itemWorldId(starts,count,item.layer)))throw Error("別の既存次元を選択してください。");
+ if(!target||target.world===(last?.worldId??itemWorldId(starts,count,item.layer)))throw Error("別の既存次元を選択してください。");
  if(!Number.isFinite(at)||at<=(last?.at??0)+1e-8||at>=item.length-1e-8||moves.length>=128)throw Error("最後の次元区間の内部で分割してください。");
  const others=items.filter(c=>c.id!==item.id).flatMap(segments),end=item.start+item.length;let layer=target.start;
  for(;layer<target.end;layer++){if(!locked(layer)&&!others.some(b=>overlap({layer,start:time,length:end-time},b)))break;}
