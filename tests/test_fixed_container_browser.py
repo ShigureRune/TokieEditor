@@ -292,6 +292,44 @@ class FixedContainerBrowserTest(unittest.TestCase):
                     }
                     nativeInstall(state);
                 },snapshot:()=>nativeSnapshot(),seek:t=>{stopClock();position=t;show();}};\n"""
+                if caption:
+                    # Test-only instrumentation: keep actual rendering rows unchanged.
+                    bridge += """{
+                        const trace=[];
+                        function stats(c){
+                            if(!c)return null;
+                            const d=c.getContext("2d").getImageData(0,0,c.width,c.height).data;
+                            let visible=0,red=0,nonblack=0,maxR=0,maxG=0,maxB=0;
+                            for(let i=0;i<d.length;i+=4){
+                                const [r,g,b,a]=[d[i],d[i+1],d[i+2],d[i+3]];
+                                if(a>0){visible++;if(r||g||b)nonblack++;
+                                    if(r>120&&r>g+60&&r>b+60)red++;
+                                    maxR=Math.max(maxR,r);maxG=Math.max(maxG,g);maxB=Math.max(maxB,b);}
+                            }
+                            return {width:c.width,height:c.height,visible,red,nonblack,maxR,maxG,maxB};
+                        }
+                        function record(stage,details,canvas){
+                            try{trace.push({stage,time:position,...details,pixels:stats(canvas)});}
+                            catch(e){trace.push({stage,time:position,probeError:String(e)});}
+                            if(trace.length>36)trace.shift();
+                        }
+                        const captionRow=screenCaptionRow;
+                        screenCaptionRow=function(c,camera,rig,frame){
+                            const row=captionRow(c,camera,rig,frame);
+                            record("capture",{id:c.id,camera:camera.id,opacity:row?.opacity??null,
+                                scale:row?.scale??null,rotationY:evaluated(c,"rotationY"),
+                                material:materialRenderSettings(c),error:String(frame.solids.get(camera.id+":"+c.id)?.error||""),
+                                pending:screenSolidsPending(frame.solids)},row?.surface);
+                            return row;
+                        };
+                        const feed=renderScreenFeed;
+                        renderScreenFeed=function(c,frame,ancestry=[]){
+                            const result=feed(c,frame,ancestry);
+                            record("feed",{id:c.id,ancestry,status:result.status},result.canvas);
+                            return result;
+                        };
+                        __screenExportTest.trace=()=>({trace:trace.slice(),screens:[...document.querySelectorAll("canvas[data-screen-id]")].map(c=>({id:c.dataset.screenId,status:c.dataset.screenStatus,pixels:stats(c)}))});
+                    }\n"""
                 route.fulfill(body=html.replace(marker, bridge + marker), content_type="text/html; charset=utf-8")
             elif path.suffix in (".js", ".mjs"):
                 route.fulfill(path=str(path), content_type="application/javascript")
@@ -317,7 +355,10 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 if caption:
                     for at,active in ((.375,True),(.875,False),(.625,True)):
                         page.evaluate("t=>__screenExportTest.seek(t)",at)
-                        page.wait_for_function("""active=>{const c=document.querySelector("canvas[data-screen-id='1']");if(!c)return false;const d=c.getContext("2d").getImageData(0,0,c.width,c.height).data;let n=0;for(let i=0;i<d.length;i+=4)if(d[i]>120&&d[i]>d[i+1]+60&&d[i]>d[i+2]+60)n++;return active?n>500:n===0;}""",arg=active,timeout=15000)
+                        try:
+                            page.wait_for_function("""active=>{const c=document.querySelector("canvas[data-screen-id='1']");if(!c)return false;const d=c.getContext("2d").getImageData(0,0,c.width,c.height).data;let n=0;for(let i=0;i<d.length;i+=4)if(d[i]>120&&d[i]>d[i+1]+60&&d[i]>d[i+2]+60)n++;return active?n>500:n===0;}""",arg=active,timeout=15000)
+                        finally:
+                            print("A6b1 screen trace at "+str(at)+": "+json.dumps(page.evaluate("()=>__screenExportTest.trace()"),ensure_ascii=False),flush=True)
                     page.evaluate("()=>__screenExportTest.seek(0)")
                 before = page.evaluate("()=>__screenExportTest.snapshot()")
                 page.evaluate("""({fmt,fps})=>{
