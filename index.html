@@ -1056,7 +1056,7 @@ const worldPositionGrid=transformGrid.querySelector(".ipAxisGroup .ipGrid"),worl
 const worldField=document.createElement("label");worldField.className="ipField";worldField.id="ipWorldRow";
 worldField.append("W（次元）");const worldSelect=document.createElement("select");worldSelect.id="ipWorld";worldSelect.title="所属次元を変更し、タイムラインも移動する（補間なし）";worldField.append(worldSelect);worldPositionGrid.append(worldField);
 const screenItemGroup=document.createElement("details");screenItemGroup.className="ipGroup";screenItemGroup.open=true;screenItemGroup.hidden=true;
-screenItemGroup.innerHTML='<summary>スクリーン設定（試験版）</summary><div class="ipGrid"><label class="ipField ipWide">リンクするカメラ<select id="screenCamera"></select></label><label class="ipField">幅 (px)<input id="screenWidth" type="number" min="1" max="16384"></label><label class="ipField">高さ (px)<input id="screenHeight" type="number" min="1" max="16384"></label><label class="ipField ipWide">横歪曲（-80〜80 / 0=なし）<input id="screenWarpX" type="number" min="-80" max="80" step="1" value="0"></label><label class="ipField ipWide">縦歪曲（-80〜80 / 0=なし）<input id="screenWarpY" type="number" min="-80" max="80" step="1" value="0"></label><label class="ipField ipWide">形状<select id="screenShape"><option value="rect">長方形</option><option value="ellipse">円形・楕円形</option></select></label><label class="ipField ipWide">湾曲角（-120〜120° / 0=平面）<input id="screenCurveAngle" type="number" min="-120" max="120" step="1" value="0"></label><label class="ipField ipWide">曲面方式<select id="screenCurveMode"><option value="cylinder">円筒面（横方向）</option><option value="sphere">球面パッチ（対角角度）</option></select></label><label class="ipField ipWide">キー：横歪曲<input id="screenKeyX" type="number" min="-80" max="80" step="1"></label><label class="ipField ipWide">キー：縦歪曲<input id="screenKeyY" type="number" min="-80" max="80" step="1"></label><label class="ipField ipWide">キー：湾曲角<input id="screenKeyCurve" type="number" min="-120" max="120" step="1"></label><label class="ipField">次のキーへの補間<select id="screenKeyEase"><option value="linear">直線</option><option value="smooth">滑らか</option><option value="hold">保持</option></select></label><button type="button" id="screenPutKey">現在位置にキーを設定</button><button type="button" id="screenDeleteKey">現在位置のキーを削除</button><label class="ipField ipWide">登録済みキー<select id="screenKeys"></select></label><p id="screenStatus" class="ipHint ipWide">別次元のカメラを指定してください。</p></div>';
+screenItemGroup.innerHTML='<summary>スクリーン設定（試験版）</summary><div class="ipGrid"><label class="ipField ipWide">リンクするカメラ<select id="screenCamera"></select></label><label class="ipField">幅 (px)<input id="screenWidth" type="number" min="1" max="16384"></label><label class="ipField">高さ (px)<input id="screenHeight" type="number" min="1" max="16384"></label><label class="ipField ipWide">横歪曲（-80〜80 / 0=なし）<input id="screenWarpX" type="number" min="-80" max="80" step="1" value="0"></label><label class="ipField ipWide">縦歪曲（-80〜80 / 0=なし）<input id="screenWarpY" type="number" min="-80" max="80" step="1" value="0"></label><label class="ipField ipWide">形状<select id="screenShape"><option value="rect">長方形</option><option value="ellipse">円形・楕円形</option></select></label><label class="ipField ipWide">湾曲角（-120〜120° / 0=平面）<input id="screenCurveAngle" type="number" min="-120" max="120" step="1" value="0"></label><label class="ipField ipWide">曲面方式<select id="screenCurveMode"><option value="cylinder">円筒面（横方向）</option><option value="sphere">球面パッチ（対角角度）</option><option value="globe">全球360°（外面、湾曲角無効）</option></select></label><label class="ipField ipWide">キー：横歪曲<input id="screenKeyX" type="number" min="-80" max="80" step="1"></label><label class="ipField ipWide">キー：縦歪曲<input id="screenKeyY" type="number" min="-80" max="80" step="1"></label><label class="ipField ipWide">キー：湾曲角<input id="screenKeyCurve" type="number" min="-120" max="120" step="1"></label><label class="ipField">次のキーへの補間<select id="screenKeyEase"><option value="linear">直線</option><option value="smooth">滑らか</option><option value="hold">保持</option></select></label><button type="button" id="screenPutKey">現在位置にキーを設定</button><button type="button" id="screenDeleteKey">現在位置のキーを削除</button><label class="ipField ipWide">登録済みキー<select id="screenKeys"></select></label><p id="screenStatus" class="ipHint ipWide">別次元のカメラを指定してください。</p></div>';
 transformGroup.after(screenItemGroup);
 function screenSettings(c){
  const v=c.screenItem??{cameraId:null,width:1920,height:1080};
@@ -1086,7 +1086,7 @@ function changeScreenKey(remove){
  try{
   const v=screenSettings(c),time=screenKeyTime(c),keys=(v.keys||[]).filter(k=>k.time!==time);
   const read=id=>by(id).value.trim()===""?NaN:Number(by(id).value);
-  if(!remove)keys.push({time,warpX:read("screenKeyX"),warpY:read("screenKeyY"),curveAngle:read("screenKeyCurve"),ease:by("screenKeyEase").value});
+  if(!remove)keys.push({time,warpX:read("screenKeyX"),warpY:read("screenKeyY"),curveAngle:v.curveMode==="globe"?(screenRenderSettings(c).curveAngle??0):read("screenKeyCurve"),ease:by("screenKeyEase").value});
   keys.sort((a,b)=>a.time-b.time);
   const next=screenSettings({screenItem:{...v,keys}}),before=beginNormalHistory();stopClock();c.screenItem=next;finishNormalHistory(before,"スクリーンキー変更");refreshInspector(c);show();
  }catch(e){note(e.message);}
@@ -1098,8 +1098,8 @@ function refreshScreenItem(c,hide){
  const v=screenSettings(c),select=by("screenCamera"),candidates=clips.filter(x=>x.kind==="camera"&&itemWorldId(x)!==itemWorldId(c));
  select.replaceChildren(new Option("未接続",""),...candidates.map(x=>new Option("W"+itemWorldId(x)+" / "+(x.name||x.text)+" #"+x.id,String(x.id))));
  if(v.cameraId!==null&&!candidates.some(x=>x.id===v.cameraId))select.append(new Option("無効・未接続 #"+v.cameraId,String(v.cameraId)));
- select.value=v.cameraId===null?"":String(v.cameraId);by("screenWidth").value=v.width;by("screenHeight").value=v.height;by("screenWarpX").value=v.warpX??0;by("screenWarpY").value=v.warpY??0;by("screenShape").value=v.shape??"rect";by("screenCurveAngle").value=v.curveAngle??0;by("screenCurveMode").value=v.curveMode??"cylinder";refreshScreenKeys(c);
- by("screenStatus").textContent="別次元のテキスト・通常画像・ミュート動画・スクリーンを描画。循環参照は黒画面。PC・ブラウザ内固定描画は平面・無音構成のみ試験対応（動画はW2〜W4・8件まで）。立体メッシュ・光源・音声・ポータルは後工程。";
+ select.value=v.cameraId===null?"":String(v.cameraId);by("screenWidth").value=v.width;by("screenHeight").value=v.height;by("screenWarpX").value=v.warpX??0;by("screenWarpY").value=v.warpY??0;by("screenShape").value=v.shape??"rect";by("screenCurveAngle").value=v.curveAngle??0;by("screenCurveMode").value=v.curveMode??"cylinder";by("screenCurveAngle").disabled=v.curveMode==="globe";by("screenKeyCurve").disabled=v.curveMode==="globe";refreshScreenKeys(c);
+ by("screenStatus").textContent="別次元のカメラ映像を描画。全球は幅・高さの小さい方を直径とし、映像全体を360°×180°に割り当てます。外面のみ・湾曲角は無効（保存値は維持）。内部投影・近遠クリップ・音声・ポータルは未対応。";
 }
 for(const k of ["screenCamera","screenWidth","screenHeight","screenWarpX","screenWarpY","screenShape","screenCurveAngle","screenCurveMode"])by(k).addEventListener("change",()=>{
  const c=find();if(c?.kind!=="screen"||layerClipLocked(c)||groupSelection.size!==1)return;
@@ -3294,13 +3294,12 @@ function createScreenFrame(index,w,h,imageFor=screenImage,solids=screenPreviewSo
 function screenPlanarRow(c,rig=null){
  const p=props(c),g=spatialGroupLook(c),fade=Math.min(c.fadeIn?bounded((position-c.start)/c.fadeIn,0,1):1,c.fadeOut?bounded((c.start+c.length-position)/c.fadeOut,0,1):1);
  const row={...g,opacity:g.opacity*fade};
- const settings=c.kind==="screen"?screenRenderSettings(c):null,curve=settings?.curveAngle;
- if(curve){
+ const settings=c.kind==="screen"?screenRenderSettings(c):null,curve=settings?.curveAngle,mode=settings?.curveMode??"cylinder";
+ if(curve||mode==="globe"){
   if(c.material||c.groupPath?.length||c.worldMoves?.length||Object.keys(c.workspaceEffects||{}).length||!rig&&(!initialOrthographic||cameraView.enabled))throw Error("曲面スクリーンは標準カメラ・通常素材設定専用です: #"+c.id);
   rig??=projectDefaultCamera();
   if(rig.telescope||rig.dofBlur>0||rig.motionShutter>0||rig.bloomStrength>0)throw Error("曲面スクリーンは特殊カメラ効果未対応です: #"+c.id);
-  const mode=settings.curveMode??"cylinder";
-  row.curve={angle:curve,mode,steps:TokieTimelineWorlds.SCREEN_CURVE_STEPS,...(mode==="sphere"?{rows:TokieTimelineWorlds.SCREEN_SPHERE_ROWS,point:TokieTimelineWorlds.screenSpherePoint}:{point:TokieTimelineWorlds.screenCurvePoint})};
+  row.curve={angle:curve??0,mode,steps:TokieTimelineWorlds.SCREEN_CURVE_STEPS,...(mode==="cylinder"?{point:TokieTimelineWorlds.screenCurvePoint}:{rows:TokieTimelineWorlds.SCREEN_SPHERE_ROWS,point:mode==="globe"?TokieTimelineWorlds.screenGlobePoint:TokieTimelineWorlds.screenSpherePoint})};
  }
  if(rig){const pose={x:g.x,y:g.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100};row.camera={rig,pose,viewPoint:TokieCamera.itemViewPoint,surfacePoint:TokieLightRender.surfacePoint};}
  if(c.kind==="text"){row.text=c.text;row.style={...p,fontSize:evaluated(c,"fontSize"),fontFamily:fontFamily(p),anchor:anchor(p.basePoint)};}
@@ -3326,7 +3325,9 @@ function screenRasterFor(c,target,row){
  const plane={...pose,width,height,ax:.5,ay:.5},near=rig?.near??1,far=rig?.far??10000;
  if(rig){
   const center=TokieCamera.itemViewPoint(pose,rig);
-  if(center.distance<near||center.distance>far)return {width:1,height:1,requiredWidth:1,requiredHeight:1,limited:false};
+  if(row.curve?.mode==="globe"){
+   if(TokieTimelineWorlds.screenGlobeClip(center.distance,TokieTimelineWorlds.screenGlobeRadius(plane),near,far)==="outside")return {width:1,height:1,requiredWidth:1,requiredHeight:1,limited:false,outside:true};
+  }else if(center.distance<near||center.distance>far)return {width:1,height:1,requiredWidth:1,requiredHeight:1,limited:false};
  }
  const perspective=rig?.projection==="perspective",zoom=(rig?.zoom??100)/100;
  const focal=perspective?projectHeight/(2*Math.tan(rig.fov*Math.PI/360))*zoom:zoom;
@@ -3339,7 +3340,7 @@ function screenRasterFor(c,target,row){
   // use the linear crop until a curved visible-UV solver is available.
   const pixels=(target.crop?.width??target.w)*(target.crop?.height??target.h);
   if(pixels>16777216||Math.max(target.crop?.width??target.w,target.crop?.height??target.h)>4096)throw Error("曲面スクリーン投影面の解像度上限");
-  const plan=row.curve.mode==="sphere"?TokieTimelineWorlds.screenSphereRasterPlan:TokieTimelineWorlds.screenCurveRasterPlan;
+  const plan=row.curve.mode==="cylinder"?TokieTimelineWorlds.screenCurveRasterPlan:TokieTimelineWorlds.screenSphereRasterPlan;
   return plan(projectWidth,projectHeight,projected,perspective?near:1,1+Math.max(Math.abs(warpX),Math.abs(warpY))/100);
  }
  const points=[[0,0],[1,0],[1,1],[0,1]].map(([u,v])=>projected(u,v));
@@ -3519,7 +3520,7 @@ function prepareDirectScreen(c,frame,placement){
 }
 function paintScreenFeed(canvas,c,frame){
  const placement=screenPlanarRow(c,screenRootRig(c)),raster=screenRasterFor(c,frame,placement);
- if(placement.curve){
+ if(placement.curve&&!raster.outside){
   const pixels=frame.w*frame.h;
   if(pixels>16777216||Math.max(frame.w,frame.h)>4096||pixels>frame.remainingPixels)throw Error("曲面スクリーンプレビューの画素予算上限");
   frame.remainingPixels-=pixels;
@@ -3527,7 +3528,7 @@ function paintScreenFeed(canvas,c,frame){
   assignScreenFeed(placement,result,screenRenderSettings(c));
   if(canvas.width!==frame.w||canvas.height!==frame.h){canvas.width=frame.w;canvas.height=frame.h;}
   TokieMobileExport.paintCurvedScreen(canvas.getContext("2d"),projectWidth,projectHeight,placement);
-  canvas.dataset.screenMode=placement.curve.mode==="sphere"?"buffer-sphere":"buffer-curve";canvas.dataset.screenCrop="";
+  canvas.dataset.screenMode=placement.curve.mode==="globe"?"buffer-globe":placement.curve.mode==="sphere"?"buffer-sphere":"buffer-curve";canvas.dataset.screenCrop="";
   Object.assign(canvas.style,{left:"0",top:"0",width:"100%",height:"100%"});
   return result.status;
  }
@@ -3577,7 +3578,7 @@ function drawScreens(active,order,index){
   host.style.width=(v.width/projectWidth*100)+"%";host.style.height=(v.height/projectHeight*100)+"%";host.style.zIndex=String(order?.get(c.id)||1);
   try{el.dataset.screenStatus=paintScreenFeed(el,c,frame);}catch(e){el.getContext("2d")?.clearRect(0,0,el.width,el.height);el.dataset.screenStatus="描画失敗: "+e.message;frame.errors.add("#"+c.id+" "+el.dataset.screenStatus);}
   el.title=el.dataset.screenStatus;
-  if(v.curveAngle){
+  if(v.curveAngle||v.curveMode==="globe"){
    Object.assign(host.style,{left:"0",top:"0",width:"100%",height:"100%",transform:"none",transformOrigin:"50% 50%",opacity:"1",filter:"none",clipPath:"none"});
    host.style.removeProperty("-webkit-box-reflect");
   }else applyLook(host,c);

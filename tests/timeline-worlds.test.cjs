@@ -316,3 +316,33 @@ test("sphere triangle density accounts for interior depth and both UV axes",()=>
  assert.ok(warped.requiredWidth>=574&&warped.requiredWidth<=576);
  assert.throws(()=>W.screenSphereRasterPlan(320,180,()=>({x:NaN,y:0,w:1})));
 });
+
+test("full globe has exact UV seam and poles, common radius and rotation",()=>{
+ const p={x:0,y:0,z:0,rx:0,ry:0,rz:0,scale:1,width:320,height:180};
+ const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-8);
+ assert.equal(W.screenCurveMode("globe"),"globe");assert.equal(W.screenGlobeRadius(p),90);
+ assert.equal(W.screenGlobeRadius({...p,scale:2}),180);
+ for(let j=0;j<=16;j++){
+  assert.deepEqual(W.screenGlobePoint(p,0,j/16),W.screenGlobePoint(p,1,j/16));
+  for(let i=0;i<=32;i++){
+   const q=W.screenGlobePoint(p,i/32,j/16);close(Math.hypot(q.x,q.y,q.z),90);
+   if(j===0||j===16)assert.deepEqual(q,W.screenGlobePoint(p,.5,j/16));
+  }
+ }
+ const front=W.screenGlobePoint(p,.5,.5),back=W.screenGlobePoint(p,0,.5),rot=W.screenGlobePoint({...p,ry:90,x:5,z:7},.5,.5);
+ close(front.z,90);close(back.z,-90);close(rot.x,95);close(rot.z,7);
+ const sample=W.screenSample({curveMode:"globe",keys:W.screenKeys([{time:0,warpX:0,warpY:0,curveAngle:0},{time:1,warpX:80,warpY:0,curveAngle:120}])},.5);
+ assert.deepEqual(sample,{curveMode:"globe",warpX:40,curveAngle:60});
+});
+test("globe projection bounds and clip rejection are explicit",()=>{
+ const p={x:0,y:0,z:0,rx:0,ry:0,rz:0,scale:1,width:320,height:180};
+ const point=(u,v)=>({...W.screenGlobePoint(p,u,v),w:1});
+ const a=W.screenSphereRasterPlan(320,180,point);
+ assert.ok(a.requiredWidth>=560&&a.requiredWidth<=570);
+ assert.ok(a.requiredHeight>=315);
+ assert.equal(W.screenGlobeClip(2000,90,1,10000),"visible");
+ assert.equal(W.screenGlobeClip(-100,90,1,10000),"outside");
+ assert.equal(W.screenGlobeClip(10100,90,1,10000),"outside");
+ for(const center of [0,50,90,10000])assert.throws(()=>W.screenGlobeClip(center,90,1,10000));
+ assert.throws(()=>W.screenGlobeClip(NaN,90,1,10000));
+});
