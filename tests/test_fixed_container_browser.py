@@ -218,14 +218,14 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 mixed=sum(1 for i in range(0,size,3) if max(off[i:i+3])<=8 and on[i]>12 and on[i+2]>12)
                 self.assertGreater(mixed,10)
 
-    def check_editor_screen(self, fmt, invalid=None, video=False, boundary=None, portrait=False, psd=None):
+    def check_editor_screen(self, fmt, invalid=None, video=False, boundary=None, portrait=False, psd=None, caption=False):
         # Normal hosted editor (not offlineRender mode). Only fixture loading is
         # bridged; the UI, frame callback, pinned WebCodecs and download are real.
         from io import BytesIO
         from PIL import Image
         from test_screen_container_browser import (project, video_project, video_fixture,
                                                    boundary_video_project, expected_video_yellow,
-                                                   portrait_project, portrait_fixture, psd_project, psd_bundle, W, H, FPS)
+                                                   portrait_project, portrait_fixture, psd_project, psd_bundle, caption_project, W, H, FPS)
         sys.path.insert(0, str(ROOT / "scripts"))
         import render_browser as renderer
         doc = project()
@@ -239,6 +239,8 @@ class FixedContainerBrowserTest(unittest.TestCase):
             stream = BytesIO()
             portrait_fixture().save(stream, format="PNG")
             media["20"] = list(stream.getvalue())
+        if caption:
+            doc = caption_project()
         bundle = None
         if psd:
             doc,content = psd_project(psd)
@@ -312,6 +314,11 @@ class FixedContainerBrowserTest(unittest.TestCase):
                         page.evaluate("t=>__screenExportTest.seek(t)",at)
                         page.wait_for_function("""yellow=>{const c=document.querySelector("canvas[data-screen-id=\'1\']");if(!c)return false;const [r,g,b]=c.getContext("2d").getImageData(c.width/2,c.height/2,1,1).data;return r>150&&b<80&&(yellow?g>150:g<80);}""",arg=yellow,timeout=15000)
                     page.evaluate("()=>__screenExportTest.seek(0)")
+                if caption:
+                    for at,active in ((.375,True),(.875,False),(.625,True)):
+                        page.evaluate("t=>__screenExportTest.seek(t)",at)
+                        page.wait_for_function("""active=>{const c=document.querySelector("canvas[data-screen-id='1']");if(!c)return false;const d=c.getContext("2d").getImageData(0,0,c.width,c.height).data;let n=0;for(let i=0;i<d.length;i+=4)if(d[i]>120&&d[i]>d[i+1]+60&&d[i]>d[i+2]+60)n++;return active?n>500:n===0;}""",arg=active,timeout=15000)
+                    page.evaluate("()=>__screenExportTest.seek(0)")
                 before = page.evaluate("()=>__screenExportTest.snapshot()")
                 page.evaluate("""({fmt,fps})=>{
                     document.getElementById("renderOpen").click();
@@ -373,7 +380,7 @@ class FixedContainerBrowserTest(unittest.TestCase):
                         self.assertGreater(yellow,2000)
                         self.assertLess(red,10)
                     else:
-                        self.assertGreater(red,2000) if 2<=n<6 else self.assertLess(red,10)
+                        self.assertGreater(red,500 if caption else 2000) if 2<=n<6 else self.assertLess(red,10)
                         self.assertLess(yellow,10)
                     self.assertLess(green,10)
                     self.assertGreater(blue,20)
@@ -399,6 +406,9 @@ class FixedContainerBrowserTest(unittest.TestCase):
 
     def test_editor_screen_portrait_webm(self):
         self.check_editor_screen("webm", portrait=True)
+
+    def test_editor_screen_v6_side_webm(self):
+        self.check_editor_screen("webm", caption=True)
 
     def test_editor_screen_psd_layers_webm(self):
         self.check_editor_screen("webm", psd="layers")

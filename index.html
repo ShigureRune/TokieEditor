@@ -3045,6 +3045,12 @@ function modelFrameEffects(c,fixed){
  const glint=fixed?frameGlint(c,position):null;
  return {glint:[fixed?"":minecraftGlintCSS(c),filter==="none"?"":filter].filter(Boolean).join(" "),postEffects:glint?{glint}:null};
 }
+function solidCaptionParts(q,p,text,size,ax,ay){
+  const spec={text,size,lineHeight:q.lineHeight/100,stroke:q.strokeWidth,strokeColor:q.strokeColor,font:(q.italic?"italic ":"normal ")+(q.bold?"700 ":"400 ")+size+"px "+fontFamily(q),anchor:[ax,ay]};
+  if(caption3DV2Enabled()){const exact=fontRegistry.get(fontKey(q.font,variantOf(q)));if(exact)spec.vectorFont=exact.alias;}
+  const geometry={extrusionDepth:p.extrusionDepth,bevelEnabled:p.bevelEnabled,bevelSize:p.bevelSize,bevelThickness:p.bevelThickness,bevelSegments:p.bevelSegments,sectionSpacing:p.sectionSpacing??1,outline1Width:p.outline1Width,outline2Width:p.outline2Width,outline3Width:p.outline3Width,outline4Width:p.outline4Width};
+ return {spec,geometry};
+}
 function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRequired=null,exportAssetPlanes=null,particleBloomEntries=[],mixedParticleIds=null){
  const list=active.filter(c=>c.kind==="model"&&!readLayerSettings(c.layer).hidden&&assets.get(c.asset)?.file&&assets.get(c.asset)?.url);
  // Bound memory/CPU during the experimental renderer. Highest layers take priority.
@@ -3066,9 +3072,7 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
  for(const c of text3D){
   const q=props(c),p=materialRenderSettings(c),g=spatialGroupLook(c),text=String(c.text),[ax,ay]=anchor(q.basePoint),size=evaluated(c,"fontSize");
   if(q.wrap||q.underline||q.strike||q.letterSpacing!==0||!text.trim()||text.length>600||/[\r\n\t]/.test(text)||(!caption3DV2Enabled()&&!fontState(q).good)||document.fonts?.status==="loading")continue;
-  const spec={text,size,lineHeight:q.lineHeight/100,stroke:q.strokeWidth,strokeColor:q.strokeColor,font:(q.italic?"italic ":"normal ")+(q.bold?"700 ":"400 ")+size+"px "+fontFamily(q),anchor:[ax,ay]};
-  if(caption3DV2Enabled()){const exact=fontRegistry.get(fontKey(q.font,variantOf(q)));if(exact)spec.vectorFont=exact.alias;}
-  const geometry={extrusionDepth:p.extrusionDepth,bevelEnabled:p.bevelEnabled,bevelSize:p.bevelSize,bevelThickness:p.bevelThickness,bevelSegments:p.bevelSegments,sectionSpacing:p.sectionSpacing??1,outline1Width:p.outline1Width,outline2Width:p.outline2Width,outline3Width:p.outline3Width,outline4Width:p.outline4Width};
+  const {spec,geometry}=solidCaptionParts(q,p,text,size,ax,ay);
   const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:renderSpatialZ(c),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
   const scoped=screenScopedCamera(c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):projectDefaultCamera(),exposure=p.receiveLight?planeExposure(c):[];
   const fade=Math.min(c.fadeIn?bounded((position-c.start)/c.fadeIn,0,1):1,c.fadeOut?bounded((c.start+c.length-position)/c.fadeOut,0,1):1),extra=workspaceVisual(c.workspaceEffects,Math.max(0,position-c.start));
@@ -3197,7 +3201,7 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
  return modelTimeline.draw(rows,projectWidth,projectHeight,{motion,temporal:offlinePreview?"fixed":playing&&!scrub&&!dragging?"dynamic":motion?"off":"progressive",timelineTime:position,postprocess:TokieMobileExport.paintSolidEffects,sharedBloom:TokieMobileExport.paintSharedUniformBloom,particleBloomEntries,mixedParticleIds});
 }
 // First screen milestone: independent planar camera feed, not a second WebGL renderer.
-const screenNodes=new Map(),screenImages=new Map(),screenVideos=new Map();
+const screenNodes=new Map(),screenImages=new Map(),screenVideos=new Map(),screenPreviewSolids=new Map();
 let screenFrameErrors=[];
 function screenWorldAt(c,at){
  return TokieTimelineWorlds.itemWorldId(timelineWorldStarts,layerCount,TokieTimelineWorlds.layerAt(c,at));
@@ -3209,6 +3213,7 @@ function screenScopedCamera(itemsLayer,at,hidden){
 }
 function disposeScreenVideo(node){const el=node.el;el.onloadedmetadata=el.onloadeddata=el.onseeked=el.onerror=null;el.pause();pendingVideoPlays.delete(el);el.removeAttribute("src");el.load();}
 function clearScreenPreview(){
+ clearScreenSolids(screenPreviewSolids);
  for(const node of screenVideos.values())disposeScreenVideo(node);screenVideos.clear();
  for(const el of screenNodes.values())disposePreviewCanvas(el);screenNodes.clear();
  for(const el of screenImages.values()){el.onload=el.onerror=null;el.removeAttribute("src");}screenImages.clear();
@@ -3251,10 +3256,10 @@ function screenVideo(c,used){
 }
 // All requested feeds share a per-showFrame budget and cache. No stale pixels
 // are reused across seeks, edits or asynchronous image readiness changes.
-function createScreenFrame(index,w,h,imageFor=screenImage){
+function createScreenFrame(index,w,h,imageFor=screenImage,solids=screenPreviewSolids){
  const blank=document.createElement("canvas");blank.width=w;blank.height=h;
  TokieMobileExport.paint(blank.getContext("2d"),projectWidth,projectHeight,[]);
- return {index,w,h,blank,cache:new Map(),assetPlanes:new Map(),remaining:12,errors:new Set(),imageFor};
+ return {index,w,h,blank,cache:new Map(),assetPlanes:new Map(),solidCopies:[],solids,usedSolids:new Set(),remaining:12,errors:new Set(),imageFor};
 }
 // Shared planar row for a camera feed and the browser's final W1 composition.
 function screenPlanarRow(c,rig=null){
@@ -3290,10 +3295,52 @@ function screenAssetRow(c,frame,row){
  }
  Object.assign(row,plane);return true;
 }
+// A6b1: one independent opaque V6 caption per referenced camera feed.
+function screenCaption(c){return c.kind==="text"&&c.material?.text3D===true;}
+function screenCaptionSupported(c){
+ if(!screenCaption(c)||TokieModelPreview.caption3DVersion()!=="v6")return false;
+ const q=props(c),p=c.material,text=String(c.text);
+ return !q.wrap&&!q.underline&&!q.strike&&!q.letterSpacing&&!!text.trim()&&text.length<=600&&!/[\r\n\t]/.test(text)&&
+  !p.transmission&&!p.reflectionStrength&&!p.sidePbrOverride&&!p.bevelPbrOverride&&p.opacity===100&&!c.workspaceAnimation?.material;
+}
+function clearScreenSolids(pool,keep=new Set()){
+ for(const [key,node] of pool)if(!keep.has(key)){pool.delete(key);node.timeline.clear();}
+}
+function screenSolidsPending(pool){return [...pool.values()].some(n=>n.timeline.hasPending());}
+async function settleScreenSolids(pool){await Promise.all([...pool.values()].map(n=>n.timeline.settle()));}
+function screenCaptionRow(c,camera,rig,frame){
+ if(!screenCaptionSupported(c)||rig.telescope||rig.dofBlur>0||rig.motionShutter>0||rig.bloomStrength>0)return null;
+ if(document.fonts?.status==="loading")return null;
+ const key=camera.id+":"+c.id;
+ if(!frame.usedSolids.has(key)&&frame.usedSolids.size>=4)throw Error("スクリーン立体描画は同時4面までです。");
+ frame.usedSolids.add(key);
+ let node=frame.solids.get(key);
+ if(!node){
+  if(frame.solids.size>=4){const old=[...frame.solids.keys()].find(k=>!frame.usedSolids.has(k));if(old!==undefined){const stale=frame.solids.get(old);frame.solids.delete(old);stale.timeline.clear();}}
+  node={error:null};
+  const pool=frame.solids;
+  node.timeline=TokieModelPreview.timelineRenderer({host:document.createElement("div"),onChange:()=>{if(pool===screenPreviewSolids&&pool.get(key)===node&&!offlinePreview&&!webExportCapturing&&projectMode&&!playing)show();},onError:(id,e)=>{node.error=e;}});
+  pool.set(key,node);
+ }
+ const q=props(c),p=materialRenderSettings(c),g=spatialGroupLook(c),text=String(c.text),[ax,ay]=anchor(q.basePoint),size=evaluated(c,"fontSize");
+ const {spec,geometry}=solidCaptionParts(q,p,text,size,ax,ay);
+ const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
+ const fade=Math.min(c.fadeIn?bounded((position-c.start)/c.fadeIn,0,1):1,c.fadeOut?bounded((c.start+c.length-position)/c.fadeOut,0,1):1);
+ if(g.opacity<=0||g.scale<=0||fade<=0)return {opacity:0,scale:0};
+ const row={id:c.id,kind:"caption3d",caption:spec,captionKey:JSON.stringify(spec),geometry,geometryKey:JSON.stringify(geometry),captionTime:Math.max(0,position-c.start),pose,rig,opacity:bounded(g.opacity,0,100)/100*fade,lights:[],exposure:[],pbr:p,hasTimelineLights:false,disableStudio:false,shadowCaster:false,shadowScope:[],order:1};
+ node.error=null;
+ const rendered=node.timeline.draw([row],projectWidth,projectHeight,{motion:false,temporal:"fixed"});
+ if(!rendered.has(c.id))return null;
+ const copy=node.timeline.captureSingleSurface(c.id);
+ if(copy)frame.solidCopies.push(copy.surface);
+ return copy;
+}
 function releaseScreenFrame(frame){
  if(!frame)return;
  for(const {canvas} of frame.cache.values())canvas.width=canvas.height=1;
  for(const {source} of frame.assetPlanes.values())source.width=source.height=1;
+ for(const surface of frame.solidCopies)surface.width=surface.height=1;
+ clearScreenSolids(frame.solids,frame.usedSolids);
  frame.blank.width=frame.blank.height=1;
 }
 function renderScreenFeed(c,frame,ancestry=[]){
@@ -3308,7 +3355,13 @@ function renderScreenFeed(c,frame,ancestry=[]){
  const {camera,world,path,items}=plan,rows=[],skipped=new Set(),rig=rawCameraRenderSettings(camera);
  for(const x of items){
   if(x.kind==="camera")continue;
-  if(!["text","image","video","screen","psd"].includes(x.kind)||x.kind==="video"&&!props(x).muted||x.ymType==="VoiceItem"||x.material||x.groupPath?.length||x.worldMoves?.length||Object.keys(x.workspaceEffects||{}).length){skipped.add(x.kind);frame.errors.add("未対応素材 #"+x.id+" ("+x.kind+")");continue;}
+  if(!["text","image","video","screen","psd"].includes(x.kind)||x.kind==="video"&&!props(x).muted||x.ymType==="VoiceItem"||x.material&&!screenCaptionSupported(x)||x.groupPath?.length||x.worldMoves?.length||Object.keys(x.workspaceEffects||{}).length){skipped.add(x.kind);frame.errors.add("未対応素材 #"+x.id+" ("+x.kind+")");continue;}
+  if(screenCaption(x)){
+   if(items.filter(screenCaption).length>1){skipped.add("立体字幕複数");frame.errors.add("スクリーン内の同時立体字幕は1件までです");continue;}
+   const solid=screenCaptionRow(x,camera,rig,frame);
+   if(!solid){skipped.add("V6描画未確定 #"+x.id);frame.errors.add("V6描画未確定 #"+x.id);continue;}
+   rows.push(solid);continue;
+  }
   const row=screenPlanarRow(x,rig);
   if(x.kind==="screen"){
    const nested=renderScreenFeed(x,frame,path),size=screenSettings(x);
@@ -3347,7 +3400,7 @@ function drawScreens(active,order,index){
  for(const [id,el] of screenNodes)if(!keep.has(id)){disposePreviewCanvas(el);screenNodes.delete(id);}
  for(const [id,node] of screenVideos)if(!usedVideos.has(id)){disposeScreenVideo(node);screenVideos.delete(id);}
  screenFrameErrors=frame?[...frame.errors]:[];
- releaseScreenFrame(frame);
+ if(frame)releaseScreenFrame(frame);else clearScreenSolids(screenPreviewSolids);
 }
 function showFrame(){
  let scene;
@@ -7570,7 +7623,7 @@ function validateOfflineScreenProject(state){
  if(state.timelineWorldStarts.length!==TokieTimelineWorlds.MAX_WORLDS)throw Error("スクリーン固定描画は標準4次元構成専用です。");
  if(state.cameraView.enabled||state.cameraKeys.length||state.cameraEffects.length||TokieCamera.frameActive(state.camera))throw Error("スクリーン固定描画は旧プロジェクト全体カメラ未対応です。");
  for(const c of state.items){
-  if(!["text","image","video","screen","camera","psd"].includes(c.kind)||c.material||c.groupPath?.length||c.worldMoves?.length||Object.keys(c.workspaceEffects||{}).length||c.lookAt)throw Error("スクリーン固定描画の未対応アイテム: #"+c.id+" ("+c.kind+")");
+  if(!["text","image","video","screen","camera","psd"].includes(c.kind)||c.material&&(!screenCaptionSupported(c)||TokieTimelineWorlds.itemWorldId(state.timelineWorldStarts,state.layerCount,c.layer)===1)||c.groupPath?.length||c.worldMoves?.length||Object.keys(c.workspaceEffects||{}).length||c.lookAt)throw Error("スクリーン固定描画の未対応アイテム: #"+c.id+" ("+c.kind+")");
   if(c.kind==="video"&&(!props(c).muted||TokieTimelineWorlds.itemWorldId(state.timelineWorldStarts,state.layerCount,c.layer)===1))throw Error("スクリーン固定描画の動画はW2〜W4のミュート素材専用です: #"+c.id);
   if(c.kind==="camera"){
    const rig=cameraItemSettings(c);
@@ -7583,7 +7636,7 @@ function validateOfflineScreenProject(state){
 }
 // Browser fixed frames borrow only their own prepared image elements and
 // frame-local screen textures. Do not seek the editor or sample slider drafts.
-function paintFixedScreenFrame(ctx,list,entries,at){
+function paintFixedScreenFrame(ctx,list,entries,at,solids){
  const saved=[position,compressionFrame];let frame;
  try{
   position=at;compressionFrame=null;
@@ -7593,7 +7646,7 @@ function paintFixedScreenFrame(ctx,list,entries,at){
   const order=TokieSpatial.depthRows(visuals,depthMode&&!scopedCameraActive,cameraDepth);
   const byId=new Map(visuals.map(c=>[c.id,c])),rows=[],ratio=Math.min(1,960/Math.max(projectWidth,projectHeight));
   const imageFor=c=>{const el=entries.get(c.id)?.el;return c.kind==="video"?el?.readyState>=2&&!el.seeking&&el.videoWidth?el:null:el?.complete&&el.naturalWidth?el:null;};
-  frame=createScreenFrame(index,Math.max(1,Math.round(projectWidth*ratio)),Math.max(1,Math.round(projectHeight*ratio)),imageFor);
+  frame=createScreenFrame(index,Math.max(1,Math.round(projectWidth*ratio)),Math.max(1,Math.round(projectHeight*ratio)),imageFor,solids);
   for(const {id} of order){
    const c=byId.get(id),scoped=TokieCamera.itemFor(active,c.layer,at,l=>readLayerSettings(l).hidden);
    if(!scoped&&!initialOrthographic&&workspace3D(c))throw Error("スクリーン固定描画は旧投影の3D変形未対応です: #"+id);
@@ -7606,8 +7659,9 @@ function paintFixedScreenFrame(ctx,list,entries,at){
    }
    rows.push(row);
   }
+  if(screenSolidsPending(solids))return false;
   if(frame.errors.size)throw Error("スクリーン描画を確定できません: "+[...frame.errors].join(", "));
-  TokieMobileExport.paint(ctx,projectWidth,projectHeight,rows);
+  TokieMobileExport.paint(ctx,projectWidth,projectHeight,rows);return true;
  }finally{
   [position,compressionFrame]=saved;
   releaseScreenFrame(frame);
@@ -7706,15 +7760,15 @@ function setupOfflineFrames(){
    settle:async()=>{
     // The timeline loader starts at most four resources per draw.
     // Draining one batch is not enough when more resources are eligible.
-    for(let batch=0;modelTimeline?.hasPending()&&batch<64;batch++){await modelTimeline.settle();show();}
-    if(modelTimeline?.hasPending())throw Error("WebGL描画面の準備が完了しませんでした。");
+    for(let batch=0;(modelTimeline?.hasPending()||screenSolidsPending(screenPreviewSolids))&&batch<64;batch++){await modelTimeline?.settle();await settleScreenSolids(screenPreviewSolids);show();}
+    if(modelTimeline?.hasPending()||screenSolidsPending(screenPreviewSolids))throw Error("WebGL描画面の準備が完了しませんでした。");
    },
    present:async()=>{
    show();pvideo.muted=true;
    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
    if(document.fonts)await document.fonts.ready;
-   for(let batch=0;modelTimeline?.hasPending()&&batch<64;batch++){await modelTimeline.settle();show();}
-   if(modelTimeline?.hasPending())throw Error("WebGL描画面の準備が完了しませんでした。");
+   for(let batch=0;(modelTimeline?.hasPending()||screenSolidsPending(screenPreviewSolids))&&batch<64;batch++){await modelTimeline?.settle();await settleScreenSolids(screenPreviewSolids);show();}
+   if(modelTimeline?.hasPending()||screenSolidsPending(screenPreviewSolids))throw Error("WebGL描画面の準備が完了しませんでした。");
    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
    },
    validate:()=>{
@@ -7842,7 +7896,7 @@ function setupRenderExport(){
  }
  async function startFrameExport(){
   if(webController||webUrl||job||uploading)return;
-  const controller=new AbortController(),signal=controller.signal;let entries,host,solidHost,solidTimeline,lightCanvas,celestialExportCanvas,volumeExportCanvas,completed=false;const particleSurfaces=new Map(),assetSurfaces=new Map();
+  const controller=new AbortController(),signal=controller.signal;let entries,host,solidHost,solidTimeline,lightCanvas,celestialExportCanvas,volumeExportCanvas,completed=false;const particleSurfaces=new Map(),assetSurfaces=new Map(),screenExportSolids=new Map();
   const fail=e=>{if(!signal.aborted)controller.abort(e instanceof Error?e:Error(String(e)));};
   const hidden=()=>{if(document.hidden)fail(Error("書き出し中は時描を前面にしてください。"));};
   try{
@@ -7969,7 +8023,11 @@ function setupRenderExport(){
      if(signal.aborted)throw signal.reason;
      const levels=new Map(list.filter(c=>c.kind==="video"&&at>=c.start&&at<c.start+c.length).map(c=>[c.id,{level:0,pan:0}]));
      await TokieMobileExport.seekVideos(entries,at,levels,signal);
-     paintFixedScreenFrame(ctx,list,entries,at);return;
+     for(let batch=0;batch<64;batch++){
+      if(paintFixedScreenFrame(ctx,list,entries,at,screenExportSolids))return;
+      await settleScreenSolids(screenExportSolids);if(signal.aborted)throw signal.reason;
+     }
+     throw Error("スクリーンV6描画面の準備が完了しませんでした。");
     }
     const scene=TokieRenderFrame.sampleScene({clips:list,at,compile:time=>TokieCompression.compile(clips,time,l=>readLayerSettings(l).hidden)}),{active,primary:top,compression:comp}=scene,levels=new Map();
     for(const c of active.filter(c=>["audio","video"].includes(c.kind))){
@@ -8080,7 +8138,7 @@ function setupRenderExport(){
    webUrl=URL.createObjectURL(blob);by("renderDownload").download="TokieEditor."+format;progress.value=1;jobStatus.textContent="書き出し完了 ("+w+"×"+h+" / "+(blob.size/1048576).toFixed(1)+" MiB)";completed=true;
    }
   }catch(e){jobStatus.textContent="フレーム確定描画停止: "+(signal.reason?.message||e.message||e);}
-  finally{controller.abort();document.removeEventListener("visibilitychange",hidden);webExportCapturing=false;solidTimeline?.clear();for(const surface of assetSurfaces.values())surface.width=surface.height=1;assetSurfaces.clear();for(const surface of particleSurfaces.values())surface.width=surface.height=1;particleSurfaces.clear();if(lightCanvas)lightCanvas.width=lightCanvas.height=1;if(celestialExportCanvas)celestialExportCanvas.width=celestialExportCanvas.height=1;if(volumeExportCanvas)volumeExportCanvas.width=volumeExportCanvas.height=1;TokieMobileExport.dispose(entries);host?.remove();webController=null;if(!completed)progress.value=0;controls();}
+  finally{controller.abort();document.removeEventListener("visibilitychange",hidden);webExportCapturing=false;solidTimeline?.clear();clearScreenSolids(screenExportSolids);for(const surface of assetSurfaces.values())surface.width=surface.height=1;assetSurfaces.clear();for(const surface of particleSurfaces.values())surface.width=surface.height=1;particleSurfaces.clear();if(lightCanvas)lightCanvas.width=lightCanvas.height=1;if(celestialExportCanvas)celestialExportCanvas.width=celestialExportCanvas.height=1;if(volumeExportCanvas)volumeExportCanvas.width=volumeExportCanvas.height=1;TokieMobileExport.dispose(entries);host?.remove();webController=null;if(!completed)progress.value=0;controls();}
  }
  by("renderStart").onclick=async()=>{
   if(webMode()){await startFrameExport();return;}

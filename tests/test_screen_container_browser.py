@@ -46,6 +46,17 @@ def project():
                 ])
 
 
+def caption_project():
+    doc = project()
+    doc["assets"] = [a for a in doc["assets"] if a["id"] != 20]
+    doc["items"][5].update(kind="text",asset=None,text="O",name="V6 side",
+        props=dict(fontSize=112,rotationY=90,strokeWidth=0),
+        material=dict(text3D=True,extrusionDepth=64,bevelEnabled=False,
+                      color="#ff0000",sideColor="#ff0000",bevelColor="#ff0000",
+                      emissionColor="#ff0000",emission=100))
+    return doc
+
+
 def portrait_project():
     doc = project()
     doc["items"][5].update(characterId="char-"+"1"*32,
@@ -189,7 +200,7 @@ class ScreenContainerBrowserTests(unittest.TestCase):
         from PIL import Image
         cls.Image = Image
 
-    def check_container(self, fmt, start=None, end=None, video=False, boundary=None, portrait=False, psd=None):
+    def check_container(self, fmt, start=None, end=None, video=False, boundary=None, portrait=False, psd=None, caption=False):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self.Image.new("RGB", (W, H), (255, 0, 0)).save(root / "red.png")
@@ -198,6 +209,8 @@ class ScreenContainerBrowserTests(unittest.TestCase):
             if portrait:
                 doc = portrait_project()
                 portrait_fixture().save(root / "red.png")
+            if caption:
+                doc = caption_project()
             ag_psd = None
             if psd:
                 doc,content = psd_project(psd)
@@ -256,7 +269,7 @@ class ScreenContainerBrowserTests(unittest.TestCase):
                         self.assertGreater(yellow, 2000, "offset video second color")
                         self.assertLess(red, 10)
                     elif 2 <= a + k < 6:
-                        self.assertGreater(red, 2000, "W3 media through both screens")
+                        self.assertGreater(red, 500 if caption else 2000, "W3 media through both screens")
                         self.assertLess(yellow, 10)
                     else:
                         self.assertLess(red, 10, "inactive media must disappear")
@@ -292,6 +305,9 @@ class ScreenContainerBrowserTests(unittest.TestCase):
 
     def test_screen_portrait_webm(self):
         self.check_container("webm", portrait=True)
+
+    def test_screen_v6_side_webm(self):
+        self.check_container("webm", caption=True)
 
     def test_screen_psd_layers_webm(self):
         self.check_container("webm", psd="layers")
