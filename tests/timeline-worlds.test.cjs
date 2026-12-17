@@ -60,23 +60,23 @@ test("world split skips whole-interval collisions without changing time or ident
  assert.throws(()=>W.validateProjectMoves([{...item,worldMoves:[{at:2,layer:3,worldId:2}]},items[1]],[0,3],6),/重な/);
 });
 
-test("perspective half-disc is perpendicular to flat timeline, with one camera",()=>{
- const L=W.portalProjection(100,150,20,300,150,300),C=W.portalProjection(300,150,20,300,150,300),R=W.portalProjection(500,150,20,300,150,300);
- for(const p of [L,C,R]){assert.deepEqual(p.arc[0],[0,-20]);assert.deepEqual(p.arc.at(-1),[0,20]);assert.equal(p.arc.length,33);}
- assert.ok(L.arc[16][0]<0&&R.arc[16][0]>0);assert.equal(C.arc[16][0],0);
- assert.ok(Math.abs(L.arc[16][0]+R.arc[16][0])<1e-9);
- assert.ok(Math.abs(R.arc[16][0]-200*20/280)<1e-9);
- assert.ok(Math.abs(W.portalProjection(500,150,20,300,150,600).arc[16][0])<Math.abs(R.arc[16][0]));
- // The UI compensates vertical perspective so neither end of the semicircle bulges beyond its lane.
- const high=W.portalProjection(500,100,20,300,150,300),low=W.portalProjection(500,900,20,300,150,300);
- assert.deepEqual(high,R);assert.deepEqual(low,R);
- for(const x of [-300,300,900])for(const d of [120,300,600]){
-  const p=W.portalProjection(x,100,30,300,150,d);
-  for(let i=0;i<p.arc.length;i++){
-   const [a,b]=p.arc[i],other=p.arc[p.arc.length-1-i];
-   assert.ok(Math.abs(b)<=30);assert.ok(Math.abs(a-other[0])<1e-9);assert.ok(Math.abs(b+other[1])<1e-9);
+test("solid portal has two caps, a curved wall and nonzero depth, mirrored at either end",()=>{
+ for(const radius of [2,12,24,48]) {
+  const out=W.portalMesh(radius,1),entry=W.portalMesh(radius,-1);
+  assert.ok(out.depth>0&&out.depth<=12);
+  assert.equal(out.walls.length,24);assert.equal(out.front.length,25);assert.equal(out.diameter.length,4);
+  assert.deepEqual(out.back3[0],[0,-radius,0]);assert.deepEqual(out.front3.at(-1),[0,radius,out.depth]);
+  for(let i=0;i<out.front.length;i++){
+   const a=out.back3[i],b=out.front3[i];
+   assert.ok(Math.abs(Math.hypot(a[0],a[1])-radius)<1e-8);
+   assert.deepEqual(b,[a[0],a[1],out.depth]);
+   assert.ok(Math.abs(out.front[i][1])<=radius);
+   assert.ok(out.back[i][0]>out.front[i][0]);
+   assert.ok(Math.abs(out.front[i][0]+entry.front[i][0])<1e-9);
+   assert.equal(out.front[i][1],entry.front[i][1]);
   }
-  assert.ok(p.particles.every(([,v])=>Math.abs(v)<=30));
+  for(const w of out.walls){assert.equal(w.vertices.length,4);assert.equal(w.points.length,4);assert.ok(w.light>=.3&&w.light<=.86);}
+  assert.ok(out.front[12][0]>0);
  }
- assert.throws(()=>W.portalProjection(0,0,20,0,0,20));
+ assert.throws(()=>W.portalMesh(0,1));assert.throws(()=>W.portalMesh(20,0));
 });
