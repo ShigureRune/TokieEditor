@@ -65,12 +65,23 @@ function command(value,count){
  if(!Number.isInteger(next)||next<count||next>512)throw Error("既存のレイヤー数は減らせません（最大512）。");
  return {starts:normalize(value.starts,next),layerCount:next};
 }
+// Camera faces the XY timeline; a portal is a zero-thickness YZ half-disc at x.
+ // Return local screen coordinates, using one perspective camera for the entire visible viewport.
+function portalProjection(x,y,r,cx,cy,d){
+ if(![x,y,r,cx,cy,d].every(Number.isFinite)||r<=0||d<=r)throw Error("ポータル投影の設定が不正です。");
+ const project=(v,z)=>{const k=d/(d-z);return [(x-cx)*(k-1),(y+v-cy)*k+cy-y];};
+ const arc=Array.from({length:33},(_,i)=>{const a=Math.PI*i/32;return project(-r*Math.cos(a),r*Math.sin(a));});
+ // Pin both diameter endpoints exactly to the clip boundary (Z=0).
+ arc[0]=[0,-r];arc[32]=[0,r];
+ const particles=[[-.45,.35],[.22,.72],[.55,.31],[-.05,.85]].map(([v,z])=>project(v*r,z*r));
+ return {arc,particles};
+}
 function closestLayer(rows,origin,delta){
  const start=rows.find(r=>r.layer===origin);
  if(!start||!Number.isFinite(delta))return origin;
  const target=start.center+delta;
  return rows.reduce((best,r)=>Math.abs(r.center-target)<Math.abs(best.center-target)?r:best,start).layer;
 }
-return Object.freeze({MAX_WORLDS,normalize,sections,sectionFor,itemWorldId,validateItemWorld,segments,validateMoves,validateProjectMoves,planMove,append,command,closestLayer});
+return Object.freeze({MAX_WORLDS,normalize,sections,sectionFor,itemWorldId,validateItemWorld,segments,validateMoves,validateProjectMoves,planMove,append,command,portalProjection,closestLayer});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieTimelineWorlds;

@@ -59,3 +59,14 @@ test("world split skips whole-interval collisions without changing time or ident
  assert.throws(()=>W.validateMoves({...item,worldMoves:[{at:2,layer:5,worldId:1}]},[0,3],6));
  assert.throws(()=>W.validateProjectMoves([{...item,worldMoves:[{at:2,layer:3,worldId:2}]},items[1]],[0,3],6),/重な/);
 });
+
+test("perspective half-disc is perpendicular to flat timeline, with one camera",()=>{
+ const L=W.portalProjection(100,150,20,300,150,300),C=W.portalProjection(300,150,20,300,150,300),R=W.portalProjection(500,150,20,300,150,300);
+ for(const p of [L,C,R]){assert.deepEqual(p.arc[0],[0,-20]);assert.deepEqual(p.arc.at(-1),[0,20]);assert.equal(p.arc.length,33);}
+ assert.ok(L.arc[16][0]<0&&R.arc[16][0]>0);assert.equal(C.arc[16][0],0);
+ assert.ok(Math.abs(L.arc[16][0]+R.arc[16][0])<1e-9);
+ assert.ok(Math.abs(R.arc[16][0]-200*20/280)<1e-9);
+ assert.ok(Math.abs(W.portalProjection(500,150,20,300,150,600).arc[16][0])<Math.abs(R.arc[16][0]));
+ const high=W.portalProjection(500,100,20,300,150,300);assert.ok(high.arc[16][1]<0);
+ assert.throws(()=>W.portalProjection(0,0,20,0,0,20));
+});
