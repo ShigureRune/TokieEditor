@@ -429,3 +429,17 @@ test("analytical bloom sums colored optical density before common display mappin
  assert.equal(analyticBloomPixels([r],17,9,257,9,R.fluorescentBloomAlpha),null);
  assert.ok(calc([{...r,energy:0}]).every(x=>x===0));
 });
+
+test("bare fluorescent surface plan reuses camera controls and retains legacy exclusions",()=>{
+ const p=L.create("fluorescent",{intensity:300,tubeLength:480,glassMaterial:true}).props;
+ const rig={...C.defaultItem(),bloomStrength:250,bloomRadius:160,bloomThreshold:15,bloomExposure:800};
+ const plan=R.tubeSurfaceBloomPlan(p,rig);
+ assert.ok(plan&&plan.radiance>0&&plan.radiance<=1);
+ assert.equal(plan.radius,160);assert.equal(plan.gain,2.5);assert.equal(plan.exposure,8);assert.equal(plan.threshold,.15);
+ assert.deepEqual(R.tubeSurfaceBloomPlan({...p,emitterStrength:45},rig),plan);
+ assert.equal(R.tubeSurfaceBloomPlan({...p,bloomContribution:200},rig).gain,5);
+ for(const props of [{enabled:false},{emitterVisible:false},{intensity:0},{bloomContribution:0},{fixtureType:"trough"},{glassOpacity:50}])
+  assert.equal(R.tubeSurfaceBloomPlan({...p,...props},rig),null);
+ assert.equal(R.tubeSurfaceBloomPlan(p,{...rig,bloomStrength:0}),null);
+ assert.equal(R.tubeSurfaceBloomPlan(p,{...rig,bloomThreshold:100}),null);
+});
