@@ -42,6 +42,18 @@ def audio_project(doc, media, directory, fps):
     d.pop("cameraEffects",None)
     d.pop("initialProjection",None)  # Visual projection is handled by Chromium.
     d.pop("planarCoordinates",None)  # Visual coordinates are decoded in the actual browser preview.
+    screen_mode=any(c.get("kind")=="screen" for c in d["items"])
+    if screen_mode:
+        # Phase A1 has no audio routing. Do not allow FFmpeg to silently mux
+        # audio from a different world (the JS renderer also rejects these).
+        if any(c.get("kind") not in ("text","image","screen","camera") for c in d["items"]):
+            raise ValueError("screen export currently supports silent planar projects only")
+        for c in d["items"]:
+            c["kind"]="text";c["asset"]=None;c["props"]={"visible":False}
+            c["animation"]={};c["effects"]={}
+            for key in ("screenItem","cameraItem","portrait","material","groupPath","lookAt","worldMoves"):
+                c.pop(key,None)
+        return load_project(d,media,fps=fps)
     for c in d["items"]:
         c.pop("material",None)  # Chromium renders material appearance.
         k=c["kind"];visible=c["props"].get("visible",True)

@@ -46,6 +46,7 @@ def validate(payload):
     if set(sizes)!=set(files) or sum(v[1] for v in files.values())>MAX_MEDIA:raise ValueError("media size limit")
     end=0
     for c in doc["items"]:
+        if c.get("kind")=="screen" and payload["backend"]!="browser":raise ValueError("screen requires Chromium browser renderer")
         if c.get("kind")=="model" and payload["backend"]!="browser":raise ValueError("GLB requires Chromium browser renderer")
         if (c.get("kind")=="light" or c.get("material") is not None) and payload["backend"]!="browser":raise ValueError("lights and materials require Chromium browser renderer")
         start,length=c["start"],c["length"]
