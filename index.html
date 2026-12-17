@@ -359,7 +359,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/minecraft-ui-importer.js?rev=9"></script>
 <script src="engine/tokie-minecraft-glint.js?rev=3"></script>
 <script src="engine/tokie-spatial.js?rev=0.65.3"></script>
-<script src="engine/tokie-timeline-worlds.js?rev=0.65.3-world-light-lanes"></script>
+<script src="engine/tokie-timeline-worlds.js?rev=0.65.3-screen-raster-a6c2"></script>
 <script src="engine/tokie-preview-coordinates.js?rev=0.65.3-coordinate-copy"></script>
 <script type="importmap">{"imports":{"three":"./engine/vendor/three-r170/build/three.module.min.js?rev=0.34.8","three/addons/":"./engine/vendor/three-r170/examples/jsm/"}}</script>
 <script src="engine/renderer/core.js?rev=0.65.3-bloom3a"></script>
@@ -377,7 +377,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/vendor/poly2tri-v6.js?rev=1.5.0"></script>
 <script src="engine/tokie-caption3d-v6.js?rev=12-topology-band"></script>
 <script src="engine/tokie-physics.js?rev=0.65.3"></script>
-<script src="engine/tokie-model-preview.js?rev=0.65.3-bloom3d4a2"></script>
+<script src="engine/tokie-model-preview.js?rev=0.65.3-screen-raster-a6c2"></script>
 <script src="engine/tokie-modeling.js?rev=0.65.3"></script>
 <script src="engine/tokie-camera.js?rev=0.65.3-bloom3b"></script>
 <script src="engine/tokie-compression.js?rev=0.65.3"></script>
@@ -3202,6 +3202,7 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
 }
 // First screen milestone: independent planar camera feed, not a second WebGL renderer.
 const screenNodes=new Map(),screenImages=new Map(),screenVideos=new Map(),screenPreviewSolids=new Map();
+let offlineScreenSize=null;
 let screenFrameErrors=[];
 function screenWorldAt(c,at){
  return TokieTimelineWorlds.itemWorldId(timelineWorldStarts,layerCount,TokieTimelineWorlds.layerAt(c,at));
@@ -3257,9 +3258,9 @@ function screenVideo(c,used){
 // All requested feeds share a per-showFrame budget and cache. No stale pixels
 // are reused across seeks, edits or asynchronous image readiness changes.
 function createScreenFrame(index,w,h,imageFor=screenImage,solids=screenPreviewSolids){
- const blank=document.createElement("canvas");blank.width=w;blank.height=h;
+ const blank=document.createElement("canvas");blank.width=blank.height=1;
  TokieMobileExport.paint(blank.getContext("2d"),projectWidth,projectHeight,[]);
- return {index,w,h,blank,cache:new Map(),assetPlanes:new Map(),solidCopies:[],solids,usedSolids:new Set(),remaining:12,errors:new Set(),imageFor};
+ return {index,w,h,blank,cache:new Map(),assetPlanes:new Map(),solidCopies:[],solids,usedSolids:new Set(),remaining:12,remainingPixels:33554432,errors:new Set(),imageFor};
 }
 // Shared planar row for a camera feed and the browser's final W1 composition.
 function screenPlanarRow(c,rig=null){
@@ -3268,6 +3269,36 @@ function screenPlanarRow(c,rig=null){
  if(rig){const pose={x:g.x,y:g.y,z:evaluated(c,"z"),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100};row.camera={rig,pose,viewPoint:TokieCamera.itemViewPoint,surfacePoint:TokieLightRender.surfacePoint};}
  if(c.kind==="text"){row.text=c.text;row.style={...p,fontSize:evaluated(c,"fontSize"),fontFamily:fontFamily(p),anchor:anchor(p.basePoint)};}
  return row;
+}
+// Output density belongs to the destination, not to the linked camera.
+// PC uses the requested render dimensions; interactive preview uses its
+// actual CSS size (up to 2x DPR, with a small preview floor).
+function screenOutputSize(){
+ if(offlineScreenSize)return offlineScreenSize;
+ const w=Math.max(1,Math.round(Math.max(overlay.clientWidth||projectWidth,Math.min(projectWidth,320))*Math.min(2,window.devicePixelRatio||1)));
+ return {w,h:Math.max(1,Math.round(w*projectHeight/projectWidth))};
+}
+function screenRootRig(c){
+ const scoped=screenScopedCamera(c.layer,position,l=>readLayerSettings(l).hidden);
+ return scoped?cameraRenderSettings(scoped):!ymDocument&&initialOrthographic&&!cameraView.enabled&&(initialPerspective||workspace3D(c))?projectDefaultCamera():null;
+}
+// Same surface/camera mapping as the existing fixed Canvas compositor.
+// Homogeneous coordinates avoid dividing by a corner on the near plane.
+function screenRasterFor(c,target,row){
+ const {width,height}=screenSettings(c),sx=target.w/projectWidth,sy=target.h/projectHeight;
+ const rig=row.camera?.rig,pose=row.camera?.pose??{x:row.x,y:row.y,z:0,rx:0,ry:0,rz:row.rotation,scale:row.scale/100};
+ const plane={...pose,width,height,ax:.5,ay:.5},near=rig?.near??1,far=rig?.far??10000;
+ if(rig){
+  const center=TokieCamera.itemViewPoint(pose,rig);
+  if(center.distance<near||center.distance>far)return {width:1,height:1,requiredWidth:1,requiredHeight:1,limited:false};
+ }
+ const perspective=rig?.projection==="perspective",zoom=(rig?.zoom??100)/100;
+ const focal=perspective?projectHeight/(2*Math.tan(rig.fov*Math.PI/360))*zoom:zoom;
+ const points=[[0,0],[1,0],[1,1],[0,1]].map(([u,v])=>{
+  const p=TokieLightRender.surfacePoint(plane,u,v),q=rig?TokieCamera.itemViewPoint(p,rig):p,d=perspective?q.distance:1;
+  return {x:(projectWidth/2*d+q.x*focal)*sx,y:(projectHeight/2*d+q.y*focal)*sy,w:d};
+ });
+ return TokieTimelineWorlds.screenRasterPlan(projectWidth,projectHeight,points,perspective?near:1);
 }
 // Flat PSD and portrait surfaces reuse the existing compositors. The screen
 // frame owns these temporary canvases; no editor DOM or cross-frame cache.
@@ -3308,7 +3339,7 @@ function clearScreenSolids(pool,keep=new Set()){
 }
 function screenSolidsPending(pool){return [...pool.values()].some(n=>n.timeline.hasPending());}
 async function settleScreenSolids(pool){await Promise.all([...pool.values()].map(n=>n.timeline.settle()));}
-function screenCaptionRow(c,camera,rig,frame){
+function screenCaptionRow(c,camera,rig,frame,raster){
  if(!screenCaptionSupported(c)||rig.telescope||rig.dofBlur>0||rig.motionShutter>0||rig.bloomStrength>0)return null;
  if(document.fonts?.status==="loading")return null;
  const key=camera.id+":"+c.id;
@@ -3329,10 +3360,15 @@ function screenCaptionRow(c,camera,rig,frame){
  if(g.opacity<=0||g.scale<=0||fade<=0)return {opacity:0,scale:0};
  const row={id:c.id,kind:"caption3d",caption:spec,captionKey:JSON.stringify(spec),geometry,geometryKey:JSON.stringify(geometry),captionTime:Math.max(0,position-c.start),pose,rig,opacity:bounded(g.opacity,0,100)/100*fade,lights:[],exposure:[],pbr:p,hasTimelineLights:false,disableStudio:false,shadowCaster:false,shadowScope:[],order:1};
  node.error=null;
- const rendered=node.timeline.draw([row],projectWidth,projectHeight,{motion:false,temporal:"fixed"});
+ const pixels=raster.width*raster.height;
+ if(pixels>frame.remainingPixels)throw Error("スクリーン立体描画の画素予算上限");
+ const rendered=node.timeline.draw([row],projectWidth,projectHeight,{motion:false,temporal:"fixed",rasterSize:raster});
  if(!rendered.has(c.id))return null;
  const copy=node.timeline.captureSingleSurface(c.id);
- if(copy)frame.solidCopies.push(copy.surface);
+ if(copy){
+  if(copy.surface.width!==raster.width||copy.surface.height!==raster.height){copy.surface.width=copy.surface.height=1;throw Error("スクリーン立体描画の要求解像度を確保できません。");}
+  frame.remainingPixels-=pixels;frame.solidCopies.push(copy.surface);
+ }
  return copy;
 }
 function releaseScreenFrame(frame){
@@ -3343,28 +3379,32 @@ function releaseScreenFrame(frame){
  clearScreenSolids(frame.solids,frame.usedSolids);
  frame.blank.width=frame.blank.height=1;
 }
-function renderScreenFeed(c,frame,ancestry=[]){
+function renderScreenFeed(c,frame,ancestry=[],target=frame,placement=screenPlanarRow(c,screenRootRig(c))){
  const v=screenSettings(c),plan=TokieTimelineWorlds.screenFeed(frame.index,c,v.cameraId,ancestry);
  const blank=status=>({canvas:frame.blank,status});
  if(plan.reason)return blank(plan.reason);
- if(frame.cache.has(plan.key))return frame.cache.get(plan.key);
- if(frame.remaining<=0){frame.errors.add("スクリーン描画予算上限");return blank("スクリーン描画予算上限");}
- frame.remaining--;
- const canvas=document.createElement("canvas");canvas.width=frame.w;canvas.height=frame.h;
+ const raster=screenRasterFor(c,target,placement),pixels=raster.width*raster.height;
+ const key=plan.key+"@"+raster.width+"x"+raster.height+":"+raster.requiredWidth+"x"+raster.requiredHeight;
+ const limit=raster.limited?"解像度上限 #"+c.id+" ("+raster.requiredWidth+"×"+raster.requiredHeight+" → "+raster.width+"×"+raster.height+")":null;
+ if(limit)frame.errors.add(limit);
+ if(frame.cache.has(key))return frame.cache.get(key);
+ if(frame.remaining<=0||pixels>frame.remainingPixels){frame.errors.add("スクリーン描画予算上限");return blank("スクリーン描画予算上限");}
+ frame.remaining--;frame.remainingPixels-=pixels;
+ const canvas=document.createElement("canvas");canvas.width=raster.width;canvas.height=raster.height;
  const ctx=canvas.getContext("2d");if(!ctx){frame.errors.add("Canvas未対応");return blank("Canvas未対応");}
- const {camera,world,path,items}=plan,rows=[],skipped=new Set(),rig=rawCameraRenderSettings(camera);
+ const {camera,world,path,items}=plan,rows=[],skipped=new Set(limit?[limit]:[]),rig=rawCameraRenderSettings(camera);
  for(const x of items){
   if(x.kind==="camera")continue;
   if(!["text","image","video","screen","psd"].includes(x.kind)||x.kind==="video"&&!props(x).muted||x.ymType==="VoiceItem"||x.material&&!screenCaptionSupported(x)||x.groupPath?.length||x.worldMoves?.length||Object.keys(x.workspaceEffects||{}).length){skipped.add(x.kind);frame.errors.add("未対応素材 #"+x.id+" ("+x.kind+")");continue;}
   if(screenCaption(x)){
    if(items.filter(screenCaption).length>1){skipped.add("立体字幕複数");frame.errors.add("スクリーン内の同時立体字幕は1件までです");continue;}
-   const solid=screenCaptionRow(x,camera,rig,frame);
+   const solid=screenCaptionRow(x,camera,rig,frame,raster);
    if(!solid){skipped.add("V6描画未確定 #"+x.id);frame.errors.add("V6描画未確定 #"+x.id);continue;}
    rows.push(solid);continue;
   }
   const row=screenPlanarRow(x,rig);
   if(x.kind==="screen"){
-   const nested=renderScreenFeed(x,frame,path),size=screenSettings(x);
+   const nested=renderScreenFeed(x,frame,path,{w:raster.width,h:raster.height},row),size=screenSettings(x);
    row.source=nested.canvas;row.sourceWidth=size.width;row.sourceHeight=size.height;
    if(!nested.status.startsWith("W")||nested.status.includes(" / 未対応: "))skipped.add("#"+x.id+" "+nested.status);
   }else if(["image","video","psd"].includes(x.kind)){if(!screenAssetRow(x,frame,row)){const label=x.kind==="video"?"動画":x.kind==="psd"?"PSD":"画像";skipped.add(label+"読込中・未対応");frame.errors.add(label+"描画未確定 #"+x.id);continue;}}
@@ -3372,16 +3412,17 @@ function renderScreenFeed(c,frame,ancestry=[]){
  }
  TokieMobileExport.paint(ctx,projectWidth,projectHeight,rows);
  const result={canvas,status:"W"+world+" / camera #"+camera.id+(skipped.size?" / 未対応: "+[...skipped].join(", "):"")};
- frame.cache.set(plan.key,result);return result;
+ frame.cache.set(key,result);return result;
 }
 function paintScreenFeed(canvas,c,frame){
- const ctx=canvas.getContext("2d");if(!ctx)return "Canvas未対応";
  const result=renderScreenFeed(c,frame);
+ if(canvas.width!==result.canvas.width||canvas.height!==result.canvas.height){canvas.width=result.canvas.width;canvas.height=result.canvas.height;}
+ const ctx=canvas.getContext("2d");if(!ctx)throw Error("Canvas未対応");
  ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(result.canvas,0,0,canvas.width,canvas.height);
  return result.status;
 }
 function drawScreens(active,order,index){
- const ratio=Math.min(1,960/Math.max(projectWidth,projectHeight)),w=Math.max(1,Math.round(projectWidth*ratio)),h=Math.max(1,Math.round(projectHeight*ratio));
+ const {w,h}=screenOutputSize();
  const usedVideos=new Set();
  const frame=index&&active.some(c=>c.kind==="screen")?createScreenFrame(index,w,h,c=>c.kind==="video"?screenVideo(c,usedVideos):screenImage(c)):null;
  screenFrameErrors=[];
@@ -3391,9 +3432,8 @@ function drawScreens(active,order,index){
   keep.add(c.id);let el=screenNodes.get(c.id);
   if(!el){el=document.createElement("canvas");el.dataset.screenId=String(c.id);el.style.cssText="position:absolute;pointer-events:none;max-width:none;max-height:none;";overlay.append(el);screenNodes.set(c.id,el);}
   const v=screenSettings(c);
-  if(el.width!==w||el.height!==h){el.width=w;el.height=h;}
   el.style.width=(v.width/projectWidth*100)+"%";el.style.height=(v.height/projectHeight*100)+"%";el.style.zIndex=String(order?.get(c.id)||1);
-  try{el.dataset.screenStatus=paintScreenFeed(el,c,frame);}catch(e){el.getContext("2d")?.clearRect(0,0,w,h);el.dataset.screenStatus="描画失敗: "+e.message;frame.errors.add("#"+c.id+" "+el.dataset.screenStatus);}
+  try{el.dataset.screenStatus=paintScreenFeed(el,c,frame);}catch(e){el.getContext("2d")?.clearRect(0,0,el.width,el.height);el.dataset.screenStatus="描画失敗: "+e.message;frame.errors.add("#"+c.id+" "+el.dataset.screenStatus);}
   el.title=el.dataset.screenStatus;applyLook(el,c);
   if(find()?.id===c.id&&!screenItemGroup.hidden)by("screenStatus").textContent=el.dataset.screenStatus+"（平面スクリーン試験版）";
  }
@@ -7644,16 +7684,16 @@ function paintFixedScreenFrame(ctx,list,entries,at,solids){
   const active=index.active.get(1),visuals=active.filter(c=>["text","image","screen","psd"].includes(c.kind));
   const scopedCameraActive=active.some(c=>c.kind==="camera"),depthMode=visuals.some(workspace3D);
   const order=TokieSpatial.depthRows(visuals,depthMode&&!scopedCameraActive,cameraDepth);
-  const byId=new Map(visuals.map(c=>[c.id,c])),rows=[],ratio=Math.min(1,960/Math.max(projectWidth,projectHeight));
+  const byId=new Map(visuals.map(c=>[c.id,c])),rows=[];
   const imageFor=c=>{const el=entries.get(c.id)?.el;return c.kind==="video"?el?.readyState>=2&&!el.seeking&&el.videoWidth?el:null:el?.complete&&el.naturalWidth?el:null;};
-  frame=createScreenFrame(index,Math.max(1,Math.round(projectWidth*ratio)),Math.max(1,Math.round(projectHeight*ratio)),imageFor,solids);
+  frame=createScreenFrame(index,ctx.canvas.width,ctx.canvas.height,imageFor,solids);
   for(const {id} of order){
    const c=byId.get(id),scoped=TokieCamera.itemFor(active,c.layer,at,l=>readLayerSettings(l).hidden);
    if(!scoped&&!initialOrthographic&&workspace3D(c))throw Error("スクリーン固定描画は旧投影の3D変形未対応です: #"+id);
    const rig=scoped?rawCameraRenderSettings(scoped):initialOrthographic&&(initialPerspective||workspace3D(c))?projectDefaultCamera():null;
    const row=screenPlanarRow(c,rig);
    if(c.kind==="screen"){
-    const v=screenSettings(c),feed=renderScreenFeed(c,frame);row.source=feed.canvas;row.sourceWidth=v.width;row.sourceHeight=v.height;
+    const v=screenSettings(c),feed=renderScreenFeed(c,frame,[],frame,row);row.source=feed.canvas;row.sourceWidth=v.width;row.sourceHeight=v.height;
    }else if(c.kind==="image"||c.kind==="psd"){
     if(!screenAssetRow(c,frame,row))throw Error("画像・PSD描画未確定 #"+id);
    }
@@ -7699,6 +7739,7 @@ function setupOfflineFrames(){
    const state=nativeValidate(doc);
    screenMode=validateOfflineScreenProject(state);
    if(!Number.isInteger(w)||!Number.isInteger(h)||w<2||h<2||w>4096||h>4096||w*state.height!==h*state.width)throw Error("invalid output size");
+   offlineScreenSize={w,h};
    for(const a of state.assets){
     const res=await fetch("/__render_media/"+a.id,{cache:"no-store",redirect:"error"});
     if(!res.ok)throw Error("missing asset "+a.path);

@@ -69,6 +69,24 @@ function screenFeed(index,screen,cameraId,ancestry=[]){
  if(path.length>=MAX_WORLDS)return {reason:"参照深度上限"};
  return {camera,world,path:[...path,world],key:[...path,world,cameraId].join(":"),items:index.active.get(world)};
 }
+function screenRasterPlan(projectWidth,projectHeight,corners,minDepth=1,maxEdge=4096,maxPixels=16777216){
+ if(![projectWidth,projectHeight,minDepth,maxEdge,maxPixels].every(Number.isFinite)||projectWidth<=0||projectHeight<=0||minDepth<=0||
+    !Number.isSafeInteger(maxEdge)||!Number.isSafeInteger(maxPixels)||maxEdge<1||maxPixels<1||
+    !Array.isArray(corners)||corners.length!==4||corners.some(p=>!p||![p.x,p.y,p.w].every(Number.isFinite)))throw Error("スクリーン解像度計算の入力が不正です。");
+ // Corners are homogeneous OUTPUT pixel coordinates, ordered TL,TR,BR,BL.
+ // For a planar perspective projection, the numerator of each UV derivative
+ // is affine in the opposite UV coordinate. Bound its norm at both endpoints,
+ // then divide by the smallest visible squared depth. Orthographic uses w=1.
+ const depth=Math.max(minDepth,Math.min(...corners.map(p=>p.w))),[a,b,c,d]=corners;
+ const edge=(p,q)=>Math.hypot(q.x*p.w-p.x*q.w,q.y*p.w-p.y*q.w)/(depth*depth);
+ const du=Math.max(edge(a,b),edge(d,c)),dv=Math.max(edge(a,d),edge(b,c));
+ const scale=Math.max(du/projectWidth,dv/projectHeight);
+ const requiredWidth=Math.max(1,Math.ceil(projectWidth*scale-1e-8)),requiredHeight=Math.max(1,Math.ceil(projectHeight*scale-1e-8));
+ if(!Number.isSafeInteger(requiredWidth)||!Number.isSafeInteger(requiredHeight))throw Error("スクリーンの必要解像度が計算上限を超えました。");
+ const ratio=Math.min(1,maxEdge/requiredWidth,maxEdge/requiredHeight,Math.sqrt(maxPixels/requiredWidth/requiredHeight));
+ const width=Math.max(1,Math.floor(requiredWidth*ratio)),height=Math.max(1,Math.floor(requiredHeight*ratio));
+ return {width,height,requiredWidth,requiredHeight,limited:width<requiredWidth||height<requiredHeight};
+}
 // Portal placement events reference the original item, never duplicate it.
 function segments(item){
  const out=[];let at=0,layer=item.layer;
@@ -174,6 +192,6 @@ function closestLayer(rows,origin,delta){
  const target=start.center+delta;
  return rows.reduce((best,r)=>Math.abs(r.center-target)<Math.abs(best.center-target)?r:best,start).layer;
 }
-return Object.freeze({MAX_WORLDS,defaultLayout,insertTracks,reserveTracks,normalize,sections,sectionFor,itemWorldId,validateItemWorld,layerAt,frameIndex,screenFeed,segments,validateMoves,validateProjectMoves,planWorldAssignment,planMove,append,command,portalGlow,portalParticle,portalColor,portalLightSpan,paintPortalLights,closestLayer});
+return Object.freeze({MAX_WORLDS,defaultLayout,insertTracks,reserveTracks,normalize,sections,sectionFor,itemWorldId,validateItemWorld,layerAt,frameIndex,screenFeed,screenRasterPlan,segments,validateMoves,validateProjectMoves,planWorldAssignment,planMove,append,command,portalGlow,portalParticle,portalColor,portalLightSpan,paintPortalLights,closestLayer});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieTimelineWorlds;

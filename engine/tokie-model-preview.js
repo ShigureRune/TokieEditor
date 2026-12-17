@@ -146,14 +146,15 @@ function setup({dialog,open,close,file,host,status,capture,onCapture,canOpen}){
 }
 // Experimental scoped-camera timeline renderer: one WebGL context, separate
 // transparent surfaces for the existing timeline composition, not shared depth.
-function timelinePose(p,width,height,rig={projection:"orthographic",x:0,y:0,z:2000,rotationX:0,rotationY:0,rotationZ:0,zoom:100,fov:45}){
+function timelinePose(p,width,height,rig={projection:"orthographic",x:0,y:0,z:2000,rotationX:0,rotationY:0,rotationZ:0,zoom:100,fov:45},rasterSize=null){
  if(!p||![p.x,p.y,p.z,p.rx,p.ry,p.rz,p.scale,width,height].every(Number.isFinite)||p.scale<=0||width<=0||height<=0)throw Error("モデル変形が不正です。");
  if(!rig||!["orthographic","perspective"].includes(rig.projection)||![rig.x,rig.y,rig.z,rig.rotationX,rig.rotationY,rig.rotationZ,rig.zoom,rig.fov].every(Number.isFinite)||((rig.zoom<10||rig.zoom>400)&&!(typeof TokieCamera!=="undefined"&&TokieCamera.isCompressedRenderItem(rig)))||rig.fov<15||rig.fov>90)throw Error("モデルカメラ設定が不正です。");
  const {near=1,far=10000}=rig;
  if(![near,far].every(Number.isFinite)||near<=0||far<=near)throw Error("カメラの描画範囲が不正です。");
+ if(rasterSize&&(![rasterSize.width,rasterSize.height].every(Number.isInteger)||rasterSize.width<1||rasterSize.height<1||Math.max(rasterSize.width,rasterSize.height)>4096||rasterSize.width*rasterSize.height>16777216))throw Error("スクリーン立体描画解像度が不正です。");
  const rad=Math.PI/180,ratio=Math.min(1,1280/Math.max(width,height));
  return {position:[p.x,p.y,p.z],rotation:[(p.rx%360)*rad,(p.ry%360)*rad,(p.rz%360)*rad],scale:p.scale,
-  width:Math.max(1,Math.round(width*ratio)),height:Math.max(1,Math.round(height*ratio)),extent:256,
+  width:rasterSize?.width??Math.max(1,Math.round(width*ratio)),height:rasterSize?.height??Math.max(1,Math.round(height*ratio)),extent:256,
   camera:{left:-width/2,right:width/2,top:height/2,bottom:-height/2,near,far,z:rig.z,projection:rig.projection,position:[rig.x,rig.y,rig.z],rotation:[(rig.rotationX%360)*rad,(rig.rotationY%360)*rad,(rig.rotationZ%360)*rad],zoom:rig.zoom/100,fov:rig.fov,aspect:width/height}};
 }
 // Conservative batching: a DOM layer between models, a different camera or
@@ -1438,8 +1439,9 @@ function timelineRenderer({host,onChange,onError}){
   loading.add(task);
   task.then(()=>loading.delete(task),()=>loading.delete(task));
  }
- function draw(rows,width,height,{motion=false,temporal="off",timelineTime=null,postprocess=null,sharedBloom=null,particleBloomEntries=[],mixedParticleIds=null}={}){
+ function draw(rows,width,height,{motion=false,temporal="off",timelineTime=null,postprocess=null,sharedBloom=null,particleBloomEntries=[],mixedParticleIds=null,rasterSize=null}={}){
   singleCapture=null;
+  if(rasterSize&&(motion||temporal!=="fixed"||rows.length!==1))throw Error("スクリーン立体描画解像度は単一の確定面専用です。");
   for(const n of nodes.values())if(n.postCanvas){n.postCanvas.hidden=true;delete n.postCanvas.dataset.sharedBloom;if(!rows.some(r=>r.id===n.id&&(r.postEffects||((!r.kind||r.kind==="model")&&r.rig?.bloomStrength>0)))){n.postCanvas.width=n.postCanvas.height=1;n.postCanvas.remove();n.postCanvas=null;}}
   if(temporal!=="progressive"||motion||!rows.length)cancelVolumeRefine();
   else if(!refining)refineBudget=3;
@@ -1467,7 +1469,7 @@ function timelineRenderer({host,onChange,onError}){
     if(row.kind==="caption3d"&&n.pbrKey!==JSON.stringify(row.pbr)){n.loaded.updatePBR(row.pbr);n.pbrKey=JSON.stringify(row.pbr);n.highlightTick=null;n.transmissive=hasTransmission(n.loaded.model);n.opaque=shareableModel(n.loaded.model,n.loaded.T);n.key=null;directKey=null;}
     const highlightTick=row.kind==="caption3d"&&row.pbr?.highlightStrength>0?Math.floor((row.captionTime||0)*highlightFPS)*30/highlightFPS:-1;
     if(row.kind==="caption3d"&&n.highlightTick!==highlightTick){n.loaded.updateTime(highlightTick<0?row.captionTime||0:highlightTick/30+1e-7,row.pbr);n.highlightTick=highlightTick;}
-    const v=timelinePose(row.pose,width,height,row.rig),lights=row.lights||[];
+    const v=timelinePose(row.pose,width,height,row.rig,rasterSize),lights=row.lights||[];
     const shadows=root.TokieRendererLighting.selectShadows(row.pbr?(row.pbr.receiveLight?row.exposure||[]:[]):lights,rows),shadowIds=shadows.map(s=>s.id);
     const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadows,width,height]),key=JSON.stringify([v,lights,shadowIds,row.distanceFog,!!row.hasTimelineLights,!!row.disableStudio,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope,highlightTick,row.shatter,row.shatter?row.shatterTime:0,row.geometryKey,row.opacity]);
     if(!renderer){
