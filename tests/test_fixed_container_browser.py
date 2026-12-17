@@ -218,6 +218,130 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 mixed=sum(1 for i in range(0,size,3) if max(off[i:i+3])<=8 and on[i]>12 and on[i+2]>12)
                 self.assertGreater(mixed,10)
 
+    def check_editor_screen(self, fmt, invalid=None):
+        # Normal hosted editor (not offlineRender mode). Only fixture loading is
+        # bridged; the UI, frame callback, pinned WebCodecs and download are real.
+        from io import BytesIO
+        from PIL import Image
+        from test_screen_container_browser import project, W, H, FPS
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import render_browser as renderer
+        doc = project()
+        media = {}
+        for aid, color in ((20, (255, 0, 0)), (21, (0, 255, 0))):
+            stream = BytesIO()
+            Image.new("RGB", (W, H), color).save(stream, format="PNG")
+            media[str(aid)] = list(stream.getvalue())
+        if invalid == "image":
+            media["20"] = [0, 1, 2, 3]
+        if invalid == "camera":
+            next(c for c in doc["items"] if c["id"] == 3)["cameraItem"]["dofBlur"] = 10
+        origin = "https://tokie.test/"
+        def route_static(route):
+            url = route.request.url
+            if url == MODULE_URL:
+                route.fulfill(status=200, body=self.bundle, content_type="application/javascript",
+                              headers={"Access-Control-Allow-Origin": "*"})
+                return
+            if not url.startswith(origin):
+                route.abort()
+                return
+            path = renderer.local_static(url[len(origin):].split("?", 1)[0])
+            if path is None:
+                route.abort()
+                return
+            if path.name == "index.html":
+                html = path.read_text(encoding="utf-8")
+                marker = "setupOfflineFrames();\nsetupPerformance();"
+                assert html.count(marker) == 1
+                bridge = """globalThis.__screenExportTest={load:(doc,media)=>{
+                    const state=nativeValidate(doc);
+                    for(const a of state.assets){a.file=new File([new Uint8Array(media[a.id])],a.path,{type:"image/png"});a.url=URL.createObjectURL(a.file);}
+                    nativeInstall(state);
+                },snapshot:()=>nativeSnapshot()};\n"""
+                route.fulfill(body=html.replace(marker, bridge + marker), content_type="text/html; charset=utf-8")
+            elif path.suffix in (".js", ".mjs"):
+                route.fulfill(path=str(path), content_type="application/javascript")
+            else:
+                route.fulfill(path=str(path))
+        with self.sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True, args=["--enable-unsafe-swiftshader"])
+            try:
+                page = browser.new_page(viewport={"width":800,"height":600}, service_workers="block")
+                page.route("**/*", route_static)
+                page.goto(origin, wait_until="load")
+                self.assertTrue(page.evaluate("isSecureContext && typeof VideoEncoder === 'function'"))
+                page.evaluate("([d,m])=>__screenExportTest.load(d,m)", [doc,media])
+                before = page.evaluate("()=>__screenExportTest.snapshot()")
+                page.evaluate("""({fmt,fps})=>{
+                    document.getElementById("renderOpen").click();
+                    const format=document.getElementById("renderFormat");
+                    format.value=fmt;format.dispatchEvent(new Event("change"));
+                    const audio=document.getElementById("renderWebAudio");
+                    audio.checked=false;audio.dispatchEvent(new Event("change"));
+                    const rate=document.getElementById("renderFps");rate.value=String(fps);rate.dispatchEvent(new Event("input"));
+                }""", {"fmt":fmt,"fps":FPS})
+                self.assertFalse(page.locator("#renderStart").is_disabled(), page.locator("#renderLocalHint").inner_text())
+                page.evaluate("()=>document.getElementById('renderStart').click()")
+                page.wait_for_function("""()=>{
+                    const status=document.getElementById("renderJobStatus").textContent,link=document.getElementById("renderDownload");
+                    return (!link.hidden&&link.href.startsWith("blob:"))||status.startsWith("フレーム確定描画停止:");
+                }""", timeout=90000)
+                status = page.locator("#renderJobStatus").inner_text()
+                self.assertEqual(page.evaluate("()=>__screenExportTest.snapshot()"), before)
+                if invalid:
+                    self.assertTrue(status.startswith("フレーム確定描画停止:"), status)
+                    self.assertIn("未対応カメラ設定" if invalid == "camera" else "素材", status)
+                    self.assertTrue(page.locator("#renderDownload").is_hidden())
+                    return
+                if fmt == "mp4" and "WebCodecsエンコーダーに非対応" in status:
+                    self.skipTest(status)
+                self.assertTrue(status.startswith("書き出し完了"), status)
+                result = page.evaluate("""async()=>{
+                    const blob=await (await fetch(document.getElementById("renderDownload").href)).blob();
+                    return {bytes:Array.from(new Uint8Array(await blob.arrayBuffer())),type:blob.type};
+                }""")
+                self.assertEqual(result["type"], "video/" + fmt)
+            finally:
+                browser.close()
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / ("screen." + fmt)
+            output.write_bytes(bytes(result["bytes"]))
+            probe = json.loads(subprocess.check_output(["ffprobe","-v","error","-show_streams","-show_format","-of","json",str(output)],timeout=30))
+            self.assertEqual(len(probe["streams"]), 1)
+            v = probe["streams"][0]
+            self.assertEqual((v["codec_type"],v["width"],v["height"]), ("video",W,H))
+            self.assertIn(v["codec_name"], ["h264"] if fmt == "mp4" else ["vp9","vp8"])
+            self.assertAlmostEqual(float(probe["format"]["duration"]), 1, delta=.10)
+            raw = subprocess.check_output(["ffmpeg","-v","error","-i",str(output),"-map","0:v:0","-vsync","0","-pix_fmt","rgb24","-threads","1","-f","rawvideo","pipe:1"], timeout=30)
+            size = W*H*3
+            self.assertEqual(len(raw), FPS*size)
+            counts = []
+            for n in range(FPS):
+                pixels = Image.frombytes("RGB",(W,H),raw[n*size:(n+1)*size]).getdata()
+                red = green = blue = 0
+                for r,g,b in pixels:
+                    red += r>120 and r>g+60 and r>b+60
+                    green += g>120 and g>r+60 and g>b+60
+                    blue += b>120 and b>r+60 and b>g+60
+                counts.append((red,green,blue))
+                self.assertGreater(red,2000) if 2<=n<6 else self.assertLess(red,10)
+                self.assertLess(green,10)
+                self.assertGreater(blue,20)
+            print(f"browser screen {fmt}: RGB counts={counts}",flush=True)
+
+    def test_editor_screen_webm(self):
+        self.check_editor_screen("webm")
+
+    def test_editor_screen_mp4(self):
+        self.check_editor_screen("mp4")
+
+    def test_editor_screen_unsupported_camera(self):
+        self.check_editor_screen("webm", invalid="camera")
+
+    def test_editor_screen_corrupt_image(self):
+        self.check_editor_screen("webm", invalid="image")
+
     def test_editor_fixed_webm_material_billboard_bloom(self):
         self.check_editor_bloom(sky=False)
 
