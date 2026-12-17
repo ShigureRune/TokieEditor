@@ -267,6 +267,44 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                     page.close()
                 self.assertEqual(frames[0],frames[1])
                 self.assertEqual(frames[0],frames[2])
+                # Real offline frame endpoint, nested text feed, deterministic seek.
+                page=browser.new_page(viewport={"width":800,"height":600},service_workers="block")
+                page.route("**/*",route_static)
+                page.goto(prefix+"?offlineRender=1",wait_until="domcontentloaded")
+                fixed=dict(nested_doc,items=[dict(c) for c in nested_doc["items"]])
+                # Source text ends before the linked screens/cameras.
+                next(c for c in fixed["items"] if c["id"]==6)["length"]=1
+                page.evaluate("d=>TokieOfflineFrames.init(d,320,180)",fixed)
+                def capture_at(at):
+                    page.evaluate("t=>TokieOfflineFrames.frameAt(t)",at)
+                    return page.locator("#tlPreview").screenshot(animations="disabled")
+                from PIL import Image
+                from io import BytesIO
+                def red_pixels(data):
+                    return sum(r>g+20 and r>b+20 for r,g,b in Image.open(BytesIO(data)).convert("RGB").getdata())
+                first=capture_at(.5)
+                self.assertGreater(red_pixels(first),0)
+                self.assertEqual(red_pixels(capture_at(1.5)),0)
+                self.assertEqual(first,capture_at(.5))
+                page.close()
+                # Explicit cycle fallback is allowed, unlike unavailable pixels.
+                page=browser.new_page(viewport={"width":800,"height":600},service_workers="block")
+                page.route("**/*",route_static)
+                page.goto(prefix+"?offlineRender=1",wait_until="domcontentloaded")
+                page.evaluate("d=>TokieOfflineFrames.init(d,320,180)",cycle_doc)
+                page.evaluate("()=>TokieOfflineFrames.frameAt(.5)")
+                self.assertIn("循環参照",page.locator("canvas[data-screen-id='1']").get_attribute("data-screen-status"))
+                page.close()
+                # Unsupported effects must fail before frame capture.
+                page=browser.new_page(viewport={"width":800,"height":600},service_workers="block")
+                page.route("**/*",route_static)
+                page.goto(prefix+"?offlineRender=1",wait_until="domcontentloaded")
+                invalid=dict(fixed,items=[dict(c) for c in fixed["items"]])
+                next(c for c in invalid["items"] if c["kind"]=="camera")["cameraItem"]={"projection":"orthographic","x":0,"y":0,"z":2000,"dofBlur":10}
+                from playwright.sync_api import Error as PlaywrightError
+                with self.assertRaisesRegex(PlaywrightError,"未対応カメラ設定"):
+                    page.evaluate("d=>TokieOfflineFrames.init(d,320,180)",invalid)
+                page.close()
             finally:
                 browser.close()
 
