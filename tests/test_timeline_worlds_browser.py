@@ -99,6 +99,29 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                     saved=page.evaluate("()=>__worldTest.snapshot()")
                     page.evaluate("d=>__worldTest.load(d)",saved)
                     self.assertIn("W2 / camera #3",canvas.get_attribute("data-screen-status"))
+                    # W1 -> W2 -> W3: nested screen must show W3 pixels; W4 is unused.
+                    nested_doc=dict(screen_doc,items=[
+                        dict(screen_doc["items"][0]),
+                        dict(screen_doc["items"][2]),
+                        dict(base,id=4,layer=8,worldId=2,kind="screen",text="Nested",name="Nested",props={},screenItem={"cameraId":5,"width":320,"height":180}),
+                        dict(base,id=5,layer=14,worldId=3,kind="camera",text="W3 camera",name="W3 camera",props={},cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000}),
+                        dict(base,id=6,layer=15,worldId=3,text="NESTED FEED",props={"x":0,"y":0,"fontSize":28,"color":"#ff0000"}),
+                        dict(base,id=7,layer=21,worldId=4,text="UNUSED",props={"x":0,"y":0,"fontSize":28,"color":"#00ff00"})])
+                    page.evaluate("d=>__worldTest.load(d)",nested_doc)
+                    def feed_colors():
+                        return canvas.evaluate("c=>{const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let red=0,green=0;for(let i=0;i<d.length;i+=4){if(d[i]>d[i+1]+20)red++;if(d[i+1]>d[i]+20)green++;}return {red,green};}")
+                    colors=feed_colors()
+                    self.assertGreater(colors["red"],0)
+                    self.assertEqual(colors["green"],0)
+                    self.assertEqual(page.locator("canvas[data-screen-id]").count(),1)
+                    # W1 -> W2 -> W1: black fallback, without recursion.
+                    cycle_doc=dict(nested_doc,items=[c for c in nested_doc["items"] if c["id"] not in (5,6,7)])
+                    cycle_doc["items"]=[dict(c,screenItem={"cameraId":8,"width":320,"height":180}) if c["id"]==4 else c for c in cycle_doc["items"]]
+                    cycle_doc["items"].append(dict(base,id=8,layer=1,worldId=1,kind="camera",text="W1 camera",name="W1 camera",props={},cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000}))
+                    page.evaluate("d=>__worldTest.load(d)",cycle_doc)
+                    self.assertIn("循環参照",canvas.get_attribute("data-screen-status"))
+                    self.assertEqual(feed_colors(),{"red":0,"green":0})
+                    page.evaluate("d=>__worldTest.load(d)",saved)
                     # JSON editing uses the same native data and history as the inspector.
                     before=page.evaluate("()=>__worldTest.snapshot()")
                     self.assertTrue(page.evaluate("()=>__worldTest.apply(JSON.stringify([{match:{kind:'screen',id:1},set:{screenItem:{cameraId:null,width:160}}}]))"))
