@@ -1,0 +1,96 @@
+const test=require("node:test"),assert=require("node:assert/strict");
+const W=require("../engine/tokie-timeline-worlds.js");
+test("old project stays single section and explicit boundaries retain global IDs",()=>{
+ assert.deepEqual(W.sections(undefined,12),[{world:1,start:0,end:12}]);
+ assert.deepEqual(W.sections([0,4],12),[{world:1,start:0,end:4},{world:2,start:4,end:12}]);
+ assert.equal(W.sectionFor([0,4],12,6).world,2);
+});
+test("validate strictly and append without moving existing tracks",()=>{
+ assert.deepEqual(W.append([0,4],12,4),{starts:[0,4,12],layerCount:16});
+ assert.deepEqual(W.command({starts:[0,4]},12),{starts:[0,4],layerCount:12});
+ for(const x of [[],[1],[0,0],[0,12],[0,2.5],null])assert.throws(()=>W.normalize(x,12));
+ assert.throws(()=>W.append([0],512,1));assert.throws(()=>W.command({starts:[0],layerCount:3},12));
+ assert.throws(()=>W.command({starts:[0],unknown:1},12));
+});
+test("vertical target accounts for inserted headers and collapsed rows",()=>{
+ const rows=[{layer:0,center:20},{layer:1,center:54},{layer:6,center:122}];
+ assert.equal(W.closestLayer(rows,1,68),6);
+ assert.equal(W.closestLayer(rows,6,-102),0);
+ assert.equal(W.closestLayer(rows,1,0),1);
+});
+
+test("four worlds are the maximum across append, command and save validation",()=>{
+ assert.equal(W.MAX_WORLDS,4);
+ let state={starts:[0],layerCount:12};
+ for(let i=0;i<3;i++)state=W.append(state.starts,state.layerCount,4);
+ assert.deepEqual(state,{starts:[0,12,16,20],layerCount:24});
+ assert.throws(()=>W.append(state.starts,state.layerCount,4),/最大4/);
+ assert.deepEqual(W.command({starts:[0,3,6,9]},12),{starts:[0,3,6,9],layerCount:12});
+ assert.throws(()=>W.normalize([0,2,4,6,8],12),/最大4/);
+ assert.throws(()=>W.command({starts:[0,2,4,6,8]},12),/最大4/);
+ assert.deepEqual(state,{starts:[0,12,16,20],layerCount:24});
+});
+
+test("item world metadata is derived for legacy files and validated for explicit files",()=>{
+ const starts=[0,3,6,9];
+ for(let layer=0;layer<12;layer++){
+  const worldId=Math.floor(layer/3)+1;
+  assert.equal(W.itemWorldId(starts,12,layer),worldId);
+  assert.equal(W.validateItemWorld({layer},starts,12),worldId);
+  assert.equal(W.validateItemWorld({layer,worldId},starts,12),worldId);
+ }
+ assert.equal(W.validateItemWorld({layer:11},undefined,12),1);
+ for(const worldId of [0,5,1.5,"2",null,undefined,1,3,4])assert.throws(()=>W.validateItemWorld({layer:4,worldId},starts,12),/worldId/);
+ for(const layer of [-1,12,1.5,"2"])assert.throws(()=>W.itemWorldId(starts,12,layer));
+ assert.equal(W.itemWorldId([0,4],12,3),1);
+ assert.equal(W.itemWorldId([0,3],12,3),2);
+});
+
+test("world split skips whole-interval collisions without changing time or identity",()=>{
+ const item={id:1,start:0,length:5,layer:0},items=[item,{id:2,start:3,length:1,layer:3},{id:3,start:4,length:1,layer:4}];
+ const p=W.planMove(items,item,[0,3],6,2,2);
+ assert.equal(p.layer,5);assert.equal(p.time,2);assert.deepEqual(p.worldMoves,[{at:2,layer:5,worldId:2}]);assert.deepEqual(item,{id:1,start:0,length:5,layer:0});
+ assert.deepEqual(W.segments({...item,worldMoves:p.worldMoves}),[{id:1,start:0,length:2,layer:0},{id:1,start:2,length:3,layer:5}]);
+ const moved={...item,worldMoves:p.worldMoves},back=W.planMove([moved,...items.slice(1)],moved,[0,3],6,4,1);
+ assert.deepEqual(back.worldMoves,[{at:2,layer:5,worldId:2},{at:4,layer:0,worldId:1}]);
+ assert.throws(()=>W.planMove(items,item,[0,3],6,2,1));assert.throws(()=>W.planMove(items,item,[0,3],6,5,2));
+ assert.equal(W.planMove(items,item,[0,3],6,2,2,n=>n===5).layerCount,7);
+ assert.throws(()=>W.planMove(items,item,[0,3,6],8,2,2,n=>n===5),/空きレイヤー/);
+ assert.throws(()=>W.validateMoves({...item,worldMoves:[{at:2,layer:5,worldId:1}]},[0,3],6));
+ assert.throws(()=>W.validateProjectMoves([{...item,worldMoves:[{at:2,layer:3,worldId:2}]},items[1]],[0,3],6),/重な/);
+});
+
+test("transition light decays exponentially and directional sine particles stay in evenly spaced lanes",()=>{
+ assert.equal(W.portalGlow(0),1);assert.equal(W.portalGlow(1),0);
+ assert.ok(W.portalGlow(.25)>W.portalGlow(.5)&&W.portalGlow(.5)>W.portalGlow(.75));
+ assert.ok(Math.abs(W.portalGlow(.5)-(Math.exp(-2.4)-Math.exp(-4.8))/(1-Math.exp(-4.8)))<1e-10);
+ const a=W.portalParticle(0,0),b=W.portalParticle(.3,0),c=W.portalParticle(.6,0),d=W.portalParticle(1.149999,0);
+ assert.equal(a.distance,1);assert.equal(a.alpha,0);assert.ok(a.distance>b.distance&&b.distance>c.distance&&c.distance>d.distance);
+ assert.ok(b.wave>0&&c.wave<0);assert.ok(d.alpha<.001);
+ const blue=[0,.3,.6,1.149999].map(t=>W.portalParticle(t,0,0,-1));
+ assert.equal(blue[0].distance,0);assert.equal(blue[0].alpha,0);
+ assert.ok(blue[0].distance<blue[1].distance&&blue[1].distance<blue[2].distance&&blue[2].distance<blue[3].distance);
+ assert.ok(blue[3].alpha<.001);
+ for(const direction of [-1,1])for(let t=0;t<5;t+=.025){
+  const positions=[];
+  for(let i=0;i<12;i++){
+   const p=W.portalParticle(t,i,3,direction),v=p.lane+p.wave;
+   assert.equal(p.lane,(i+.5)/12);
+   assert.ok(p.distance>=0&&p.distance<=1&&Math.abs(p.wave)<=.38/12&&p.alpha>=0&&p.alpha<=1);
+   assert.ok(v>i/12&&v<(i+1)/12);
+   positions.push(v);
+  }
+  assert.ok(positions[0]<.08&&positions[11]>.92);
+ }
+ assert.equal(W.portalLightSpan(10,40),10);assert.equal(W.portalLightSpan(300,80),96);
+ assert.deepEqual(W.portalColor(-1).glow,[94,220,255]);assert.deepEqual(W.portalColor(1).glow,[255,106,142]);
+ const stops=[],arcs=[],fills=[],clips=[];const ctx={clearRect(){},save(){},restore(){},beginPath(){},rect(...a){clips.push(a)},clip(){},createLinearGradient(){return {addColorStop(...a){stops.push(a)}}},createRadialGradient(){return {addColorStop(){}}},fillRect(...a){fills.push(a)},arc(...a){arcs.push(a)},fill(){}};
+ W.paintPortalLights(ctx,300,100,[{x:20,y:10,w:80,h:30,direction:1,seed:0}],.3);
+ assert.equal(stops.length,17);assert.equal(arcs.length,12);assert.deepEqual(clips[0],[20,10,80,30]);assert.equal(stops[16][1],"rgba(255,106,142,0)");
+ assert.ok(arcs.every(([x,y],i)=>x>=40&&x<=100&&y>10+30*i/12&&y<10+30*(i+1)/12));
+ const redArcs=arcs.splice(0);
+ W.paintPortalLights(ctx,300,100,[{x:20,y:10,w:80,h:30,direction:-1,seed:0}],.3);
+ assert.equal(arcs.length,12);
+ assert.ok(arcs.every(([x,y],i)=>x>=20&&x<=80&&y>10+30*i/12&&y<10+30*(i+1)/12));
+ assert.notEqual(arcs[0][0],redArcs[0][0]);
+});

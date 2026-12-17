@@ -127,6 +127,9 @@ button,input,select,textarea{font-family:var(--ws-ui-font);font-weight:400}
 .tlbar.tlTools{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden}
 .wsToolLabel{display:inline}
 .tlscroll,.timeline .tlscroll{height:auto;flex:1;min-height:0}
+/* Keep the portal overlay host inside the timeline's bounded flex viewport. */
+.timeline>.worldPortalViewport{display:flex;flex-direction:column;flex:1 1 0;min-height:0;min-width:0;overflow:hidden}
+.timeline>.worldPortalViewport>.tlscroll{flex:1 1 0;min-width:0}
 .wsMenubar{flex-wrap:nowrap;gap:5px}
 .wsMenubar>button,.wsMenu>summary{font-size:12px;padding:5px 9px}
 .wsMenubar>button svg{display:block}
