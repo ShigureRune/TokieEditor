@@ -67,13 +67,18 @@ function command(value,count){
 }
 // Timeline-only light effects. Distance u=0 is the transition, u=1 is the far end.
 function portalGlow(u){const tail=Math.exp(-4.8);return (Math.exp(-4.8*Math.max(0,Math.min(1,u)))-tail)/(1-tail);}
-function portalParticle(seconds,index,seed=0){
+const PORTAL_PARTICLE_COUNT=12;
+function portalParticle(seconds,index,seed=0,direction=1){
  const lifetime=1.15+(index%5)*.14;
  const phase=((seconds/lifetime+index*.61803398875+seed*.137)%1+1)%1;
- const distance=Math.pow(1-phase,1.25);
- const wave=Math.sin(phase*Math.PI*(3+index%3)+index*2.399963+seed)*(.12+.20*distance)*distance;
+ // Blue traverses the very same path in reverse, from the boundary into its clip.
+ const pathPhase=direction<0?1-phase:phase;
+ const distance=Math.pow(1-pathPhase,1.25);
+ // Fixed, evenly spaced vertical lanes; each sine stays inside its own lane.
+ const lane=(index+.5)/PORTAL_PARTICLE_COUNT;
+ const wave=Math.sin(pathPhase*Math.PI*(3+index%3)+index*2.399963+seed)*(.38/PORTAL_PARTICLE_COUNT);
  const alpha=Math.min(1,phase*8,(1-phase)*10)*(.48+.52*(1-distance));
- return {distance,wave,alpha,radius:.65+(index%4)*.23};
+ return {distance,lane,wave,alpha,radius:.65+(index%4)*.23};
 }
 function portalColor(direction){
  return direction<0?{glow:[94,220,255],particle:[224,250,255]}:{glow:[255,106,142],particle:[255,224,232]};
@@ -89,10 +94,10 @@ function paintPortalLights(ctx,width,height,entries,seconds){
   const grad=ctx.createLinearGradient(edge,y,edge+sign*span,y);
   for(let i=0;i<=16;i++){const u=i/16;grad.addColorStop(u,rgba(palette.glow,.66*portalGlow(u)));}
   ctx.fillStyle=grad;ctx.fillRect(Math.min(edge,edge+sign*span),y,span,h);
-  // Twelve small emissive particles drift along sine paths, converging on the edge.
+  // Pink is absorbed; cyan is emitted. All particles keep their own vertical lane.
   // Each lifetime wraps with zero alpha at both ends; never draw outside the clip.
-  for(let i=0;i<12;i++){
-   const p=portalParticle(seconds,i,seed),px=edge+sign*span*p.distance,py=y+h*(.5+p.wave),r=p.radius;
+  for(let i=0;i<PORTAL_PARTICLE_COUNT;i++){
+   const p=portalParticle(seconds,i,seed,direction),px=edge+sign*span*p.distance,py=y+h*(p.lane+p.wave),r=p.radius;
    const halo=ctx.createRadialGradient(px,py,0,px,py,r*3.2);
    halo.addColorStop(0,rgba(palette.glow,.75*p.alpha));halo.addColorStop(.35,rgba(palette.glow,.32*p.alpha));halo.addColorStop(1,rgba(palette.glow,0));
    ctx.fillStyle=halo;ctx.fillRect(px-r*3.2,py-r*3.2,r*6.4,r*6.4);

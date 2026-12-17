@@ -60,20 +60,37 @@ test("world split skips whole-interval collisions without changing time or ident
  assert.throws(()=>W.validateProjectMoves([{...item,worldMoves:[{at:2,layer:3,worldId:2}]},items[1]],[0,3],6),/重な/);
 });
 
-test("transition light decays exponentially and sine particles converge without a visible reset",()=>{
+test("transition light decays exponentially and directional sine particles stay in evenly spaced lanes",()=>{
  assert.equal(W.portalGlow(0),1);assert.equal(W.portalGlow(1),0);
  assert.ok(W.portalGlow(.25)>W.portalGlow(.5)&&W.portalGlow(.5)>W.portalGlow(.75));
  assert.ok(Math.abs(W.portalGlow(.5)-(Math.exp(-2.4)-Math.exp(-4.8))/(1-Math.exp(-4.8)))<1e-10);
  const a=W.portalParticle(0,0),b=W.portalParticle(.3,0),c=W.portalParticle(.6,0),d=W.portalParticle(1.149999,0);
  assert.equal(a.distance,1);assert.equal(a.alpha,0);assert.ok(a.distance>b.distance&&b.distance>c.distance&&c.distance>d.distance);
  assert.ok(b.wave>0&&c.wave<0);assert.ok(d.alpha<.001);
- for(let i=0;i<12;i++)for(let t=0;t<5;t+=.025){
-  const p=W.portalParticle(t,i,3);assert.ok(p.distance>=0&&p.distance<=1&&Math.abs(p.wave)<=.32&&p.alpha>=0&&p.alpha<=1);
+ const blue=[0,.3,.6,1.149999].map(t=>W.portalParticle(t,0,0,-1));
+ assert.equal(blue[0].distance,0);assert.equal(blue[0].alpha,0);
+ assert.ok(blue[0].distance<blue[1].distance&&blue[1].distance<blue[2].distance&&blue[2].distance<blue[3].distance);
+ assert.ok(blue[3].alpha<.001);
+ for(const direction of [-1,1])for(let t=0;t<5;t+=.025){
+  const positions=[];
+  for(let i=0;i<12;i++){
+   const p=W.portalParticle(t,i,3,direction),v=p.lane+p.wave;
+   assert.equal(p.lane,(i+.5)/12);
+   assert.ok(p.distance>=0&&p.distance<=1&&Math.abs(p.wave)<=.38/12&&p.alpha>=0&&p.alpha<=1);
+   assert.ok(v>i/12&&v<(i+1)/12);
+   positions.push(v);
+  }
+  assert.ok(positions[0]<.08&&positions[11]>.92);
  }
  assert.equal(W.portalLightSpan(10,40),10);assert.equal(W.portalLightSpan(300,80),96);
  assert.deepEqual(W.portalColor(-1).glow,[94,220,255]);assert.deepEqual(W.portalColor(1).glow,[255,106,142]);
  const stops=[],arcs=[],fills=[],clips=[];const ctx={clearRect(){},save(){},restore(){},beginPath(){},rect(...a){clips.push(a)},clip(){},createLinearGradient(){return {addColorStop(...a){stops.push(a)}}},createRadialGradient(){return {addColorStop(){}}},fillRect(...a){fills.push(a)},arc(...a){arcs.push(a)},fill(){}};
  W.paintPortalLights(ctx,300,100,[{x:20,y:10,w:80,h:30,direction:1,seed:0}],.3);
  assert.equal(stops.length,17);assert.equal(arcs.length,12);assert.deepEqual(clips[0],[20,10,80,30]);assert.equal(stops[16][1],"rgba(255,106,142,0)");
- assert.ok(arcs.every(([x,y])=>x>=40&&x<=100&&y>=10&&y<=40));
+ assert.ok(arcs.every(([x,y],i)=>x>=40&&x<=100&&y>10+30*i/12&&y<10+30*(i+1)/12));
+ const redArcs=arcs.splice(0);
+ W.paintPortalLights(ctx,300,100,[{x:20,y:10,w:80,h:30,direction:-1,seed:0}],.3);
+ assert.equal(arcs.length,12);
+ assert.ok(arcs.every(([x,y],i)=>x>=20&&x<=80&&y>10+30*i/12&&y<10+30*(i+1)/12));
+ assert.notEqual(arcs[0][0],redArcs[0][0]);
 });
