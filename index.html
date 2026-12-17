@@ -69,10 +69,12 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 .worldPortal:focus-visible{outline:1px solid #ffd5de;outline-offset:-1px}
 .worldPortalVisual{position:absolute;top:50%;width:1px;height:1px;overflow:visible;pointer-events:none}
 .portalIn .worldPortalVisual{left:0}.portalOut .worldPortalVisual{left:100%}
-.worldPortalFace{fill:#fa638a;fill-opacity:.24;stroke:#ff98b0;stroke-width:1.1;stroke-linejoin:round;pointer-events:visiblePainted}
-.worldPortalGlow{fill:none;stroke:#ff5484;stroke-width:3;stroke-opacity:.26;pointer-events:none}
-.worldPortalParticles{fill:#ffe0e8;fill-opacity:.8;pointer-events:none}
-.worldPortalLabel{position:relative;pointer-events:none;color:#fff;text-shadow:0 1px 3px #421021,0 0 3px #421021}
+.worldPortal.portalIn{--portal-face:#5edcff;--portal-edge:#b8f1ff;--portal-glow:#3bb8ff;--portal-particle:#e0faff;--portal-label:#d6f7ff;--portal-shadow:#103b52}
+.worldPortal.portalOut{--portal-face:#ff6a8e;--portal-edge:#ffb3c4;--portal-glow:#ff4f7a;--portal-particle:#ffe0e8;--portal-label:#ffe4eb;--portal-shadow:#421021}
+.worldPortalFace{fill:var(--portal-face);fill-opacity:.24;stroke:var(--portal-edge);stroke-width:1.1;stroke-linejoin:round;pointer-events:visiblePainted}
+.worldPortalGlow{fill:none;stroke:var(--portal-glow);stroke-width:3;stroke-opacity:.26;pointer-events:none}
+.worldPortalParticles{fill:var(--portal-particle);fill-opacity:.8;pointer-events:none}
+.worldPortalLabel{position:relative;pointer-events:none;color:var(--portal-label);text-shadow:0 1px 3px var(--portal-shadow),0 0 3px var(--portal-shadow)}
 .worldJumpFlash{outline:2px solid #ffb3b3!important;z-index:5!important}
 
 .tlrow.active .tllabel{background:#414b58;border-left:3px solid #a8c9ff;padding-left:5px}
