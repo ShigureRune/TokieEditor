@@ -107,6 +107,37 @@ function screenCurveRasterPlan(pw,ph,point,minDepth=1,density=1){
  const width=pw/ph*height;
  return screenRasterPlan(pw,ph,[{x:0,y:0,w:1},{x:width,y:0,w:1},{x:width,y:height,w:1},{x:0,y:height,w:1}]);
 }
+// A key carries all three strengths; time follows clip source seconds
+// (including trim offset). Keys are strictly ordered; no hidden sorting.
+function screenKeys(keys=[]){
+ if(!Array.isArray(keys)||keys.length>256)throw Error("スクリーンキーは最大256件の配列です。");
+ let previous=-1;
+ return keys.map(k=>{
+  if(!k||typeof k!=="object"||Array.isArray(k)||Object.keys(k).some(s=>!["time","warpX","warpY","curveAngle","ease"].includes(s))||
+    !["time","warpX","warpY","curveAngle"].every(s=>Object.hasOwn(k,s))||!Number.isFinite(k.time)||k.time<0||k.time>86400||k.time<=previous||
+    !["linear","smooth","hold"].includes(k.ease??"linear")||k.ease===null)throw Error("スクリーンキーの時刻・値・補間が不正です。");
+  const time=k.time;previous=time;
+  return {time,warpX:screenWarpStrength(k.warpX),warpY:screenWarpStrength(k.warpY),curveAngle:screenCurveAngle(k.curveAngle),ease:k.ease??"linear"};
+ });
+}
+function screenSample(settings,time){
+ if(!Number.isFinite(time))throw Error("スクリーン評価時刻が不正です。");
+ const {keys=[],...base}=settings;
+ if(!keys.length)return base;
+ const fields=["warpX","warpY","curveAngle"];
+ const initial={time:0,warpX:base.warpX??0,warpY:base.warpY??0,curveAngle:base.curveAngle??0,ease:"linear"};
+ let a=initial,b=null;
+ for(const key of keys){if(key.time<=time)a=key;else{b=key;break;}}
+ let ratio=b&&b.time>a.time?Math.max(0,Math.min(1,(time-a.time)/(b.time-a.time))):0;
+ if(a.ease==="smooth")ratio=ratio*ratio*(3-2*ratio);
+ if(a.ease==="hold")ratio=0;
+ const result={...base};
+ for(const field of fields){
+  const value=Math.round(a[field]+((b?.[field]??a[field])-a[field])*ratio)||0;
+  if(value)result[field]=value;else delete result[field];
+ }
+ return result;
+}
 function screenWarpU(u,strength=0){
  const s=screenWarpStrength(strength)/100;
  if(!Number.isFinite(u)||u<0||u>1)throw Error("スクリーンUVが不正です。");
@@ -261,6 +292,6 @@ function closestLayer(rows,origin,delta){
  const target=start.center+delta;
  return rows.reduce((best,r)=>Math.abs(r.center-target)<Math.abs(best.center-target)?r:best,start).layer;
 }
-return Object.freeze({MAX_WORLDS,defaultLayout,insertTracks,reserveTracks,normalize,sections,sectionFor,itemWorldId,validateItemWorld,layerAt,frameIndex,screenFeed,screenWarpStrength,screenShape,SCREEN_CURVE_STEPS,screenCurveAngle,screenCurvePoint,screenCurveRasterPlan,screenWarpU,screenRasterPlan,screenRasterCrop,segments,validateMoves,validateProjectMoves,planWorldAssignment,planMove,append,command,portalGlow,portalParticle,portalColor,portalLightSpan,paintPortalLights,closestLayer});
+return Object.freeze({MAX_WORLDS,defaultLayout,insertTracks,reserveTracks,normalize,sections,sectionFor,itemWorldId,validateItemWorld,layerAt,frameIndex,screenFeed,screenWarpStrength,screenShape,SCREEN_CURVE_STEPS,screenCurveAngle,screenCurvePoint,screenCurveRasterPlan,screenKeys,screenSample,screenWarpU,screenRasterPlan,screenRasterCrop,segments,validateMoves,validateProjectMoves,planWorldAssignment,planMove,append,command,portalGlow,portalParticle,portalColor,portalLightSpan,paintPortalLights,closestLayer});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieTimelineWorlds;

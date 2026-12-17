@@ -256,3 +256,25 @@ test("curve density samples the interior rather than the narrowed outer chord",(
  assert.ok(doubled.requiredWidth>=1278&&doubled.requiredWidth<=1288);
  assert.equal(W.screenCurveRasterPlan(640,180,point,1,1.8).requiredWidth,1152);
 });
+
+test("screen keys evaluate source-time strengths with deterministic interpolation and preserve base",()=>{
+ const base={width:320,height:180,cameraId:3,warpX:20,shape:"ellipse"};
+ const keys=W.screenKeys([{time:1,warpX:-80,warpY:80,curveAngle:120,ease:"smooth"},{time:3,warpX:80,warpY:-80,curveAngle:-120,ease:"hold"},{time:4,warpX:0,warpY:0,curveAngle:0}]);
+ const s={...base,keys},original=JSON.stringify(s);
+ assert.deepEqual(W.screenSample(s,0),base);
+ assert.deepEqual(W.screenSample(s,.5),{...base,warpX:-30,warpY:40,curveAngle:60});
+ assert.deepEqual(W.screenSample(s,2),{width:320,height:180,cameraId:3,shape:"ellipse"});
+ assert.deepEqual(W.screenSample(s,1.5),{...base,warpX:-55,warpY:55,curveAngle:83});
+ assert.deepEqual(W.screenSample(s,3.5),{...base,warpX:80,warpY:-80,curveAngle:-120});
+ assert.deepEqual(W.screenSample(s,4),{width:320,height:180,cameraId:3,shape:"ellipse"});
+ assert.deepEqual(W.screenSample(s,100),W.screenSample(s,4));
+ assert.deepEqual(W.screenSample(s,.5),W.screenSample(s,.5));
+ assert.equal(JSON.stringify(s),original);
+ assert.deepEqual(W.screenSample(base,1),base);
+});
+test("screen key schema rejects duplicates, bad values and invalid easing atomically",()=>{
+ const k={time:0,warpX:0,warpY:0,curveAngle:0};
+ assert.deepEqual(W.screenKeys([k]),[{...k,ease:"linear"}]);
+ assert.deepEqual(W.screenKeys([]),[]);
+ for(const invalid of [null,{},[{}],[k,k],[{...k,time:2},k],[{...k,time:-1}],[{...k,time:Infinity}],[{...k,time:86401}],[{...k,warpX:81}],[{...k,warpY:"0"}],[{...k,curveAngle:121}],[{...k,ease:"bad"}],[{...k,ease:null}],[{...k,extra:true}],Array.from({length:257},(_,i)=>({...k,time:i}))])assert.throws(()=>W.screenKeys(invalid));
+});

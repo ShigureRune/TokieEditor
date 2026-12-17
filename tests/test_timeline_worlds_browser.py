@@ -30,7 +30,7 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                 marker="setupOfflineFrames();\nsetupPerformance();"
                 assert html.count(marker)==1
                 bridge="globalThis.__worldTest={load:d=>nativeInstall(nativeValidate(d)),apply:s=>applyCodeText(s,false),snapshot:()=>nativeSnapshot(),select:id=>select(clips.find(c=>c.id===id),true),query:()=>clips.map(tokieQueryItem),nav:()=>({layer,position,selected}),validate:d=>nativeValidate(d),history:d=>applyCodeHistory(d),portalPixels:(t=0)=>{worldPortalLightDirty=true;refreshWorldPortalProjection(t);const c=document.getElementById('worldPortalCanvas'),g=c.getContext('2d');if(c.hidden||!g)return null;const bytes=g.getImageData(0,0,c.width,c.height).data;let red=0,blue=0,hash=0;for(let i=0;i<bytes.length;i+=4){if(bytes[i+3]){if(bytes[i]>bytes[i+2])red++;if(bytes[i+2]>bytes[i])blue++;hash=(Math.imul(hash,31)+i+bytes[i+3])>>>0;}}return {red,blue,hash};}};\n"
-                bridge+="__worldTest.fixedScreen=(detail=false)=>{const c=document.createElement('canvas');c.width=320;c.height=180;const g=c.getContext('2d'),pool=new Map();try{if(!paintFixedScreenFrame(g,clips,new Map(),position,pool))throw Error('pending');const data=g.getImageData(0,0,320,180).data;let inside=0,outside=0;for(let y=0;y<180;y++)for(let x=0;x<320;x++){const i=(y*320+x)*4;if(data[i]||data[i+1]||data[i+2]){if(x>=80&&x<240&&y>=45&&y<135)inside++;else outside++;}}if(detail){let hash=0;for(const v of data)hash=(Math.imul(hash,31)+v)>>>0;return {inside,outside,hash};}return {inside,outside};}finally{clearScreenSolids(pool);}};\n"
+                bridge+="__worldTest.seek=t=>setPosition(t);__worldTest.fixedScreen=(detail=false,at=position)=>{const c=document.createElement('canvas');c.width=320;c.height=180;const g=c.getContext('2d'),pool=new Map();try{if(!paintFixedScreenFrame(g,clips,new Map(),at,pool))throw Error('pending');const data=g.getImageData(0,0,320,180).data;let inside=0,outside=0;for(let y=0;y<180;y++)for(let x=0;x<320;x++){const i=(y*320+x)*4;if(data[i]||data[i+1]||data[i+2]){if(x>=80&&x<240&&y>=45&&y<135)inside++;else outside++;}}if(detail){let hash=0;for(const v of data)hash=(Math.imul(hash,31)+v)>>>0;return {inside,outside,hash};}return {inside,outside};}finally{clearScreenSolids(pool);}};\n"
                 route.fulfill(content_type="text/html; charset=utf-8",body=html.replace(marker,bridge+marker))
             else:route.fulfill(path=str(path))
         doc={"schema":"tokie-project/1","name":"World test","width":320,"height":180,"fps":30,"layerCount":12,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"W1","name":"W1","asset":None,"start":0,"length":2,"offset":0,"fadeIn":0,"fadeOut":0,"layer":1,"props":{"x":-60},"animation":{},"effects":{}},{"id":2,"kind":"text","text":"W2","name":"W2","asset":None,"start":0,"length":2,"offset":0,"fadeIn":0,"fadeOut":0,"layer":6,"props":{"x":60},"animation":{},"effects":{}}]}
@@ -192,6 +192,42 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                     self.assertEqual(page.evaluate("()=>__worldTest.snapshot()"),saved_curve)
                     page.evaluate("d=>__worldTest.load(d)",saved_curve)
                     self.assertEqual(canvas.get_attribute("data-screen-mode"),"buffer-curve")
+                    page.evaluate("d=>__worldTest.load(d)",screen_doc)
+                    # Keyed screen: direct -> warped -> curved and back, sampled
+                    # independently of editor position and in reverse order.
+                    keyed=dict(direct_doc,items=[
+                        dict(direct_doc["items"][0],start=0,length=2,screenItem={"cameraId":3,"width":160,"height":90,"keys":[
+                            {"time":0,"warpX":0,"warpY":0,"curveAngle":0,"ease":"linear"},
+                            {"time":0.5,"warpX":60,"warpY":-40,"curveAngle":0,"ease":"linear"},
+                            {"time":1,"warpX":0,"warpY":0,"curveAngle":90,"ease":"linear"},
+                            {"time":1.5,"warpX":0,"warpY":0,"curveAngle":0,"ease":"hold"}]}),
+                        *[dict(c,start=0,length=2) for c in direct_doc["items"][1:]]])
+                    page.evaluate("d=>__worldTest.load(d)",keyed)
+                    modes=["direct-planar","buffer-warp","buffer-curve","direct-planar"]
+                    samples=[]
+                    for at,mode in zip((0,.5,1,1.5),modes):
+                        page.evaluate("t=>__worldTest.seek(t)",at)
+                        self.assertEqual(canvas.get_attribute("data-screen-mode"),mode)
+                        result=page.evaluate("t=>__worldTest.fixedScreen(true,t)",at)
+                        self.assertGreater(result["inside"],0)
+                        samples.append(result)
+                    self.assertEqual(samples[0],samples[3])
+                    self.assertNotEqual(samples[0]["hash"],samples[1]["hash"])
+                    self.assertNotEqual(samples[0]["hash"],samples[2]["hash"])
+                    for i,at in reversed(list(enumerate((0,.5,1,1.5)))):
+                        self.assertEqual(page.evaluate("t=>__worldTest.fixedScreen(true,t)",at),samples[i])
+                    page.evaluate("()=>__worldTest.seek(.5)")
+                    page.evaluate("()=>__worldTest.select(1)")
+                    self.assertEqual(page.locator("#screenKeyX").input_value(),"60")
+                    before_keys=page.evaluate("()=>__worldTest.snapshot()")
+                    self.assertFalse(page.evaluate("()=>__worldTest.apply(JSON.stringify([{match:{id:1},set:{screenItem:{keys:[{time:0,warpX:81,warpY:0,curveAngle:0}]}}}]))"))
+                    self.assertEqual(page.evaluate("()=>__worldTest.snapshot()"),before_keys)
+                    self.assertTrue(page.evaluate("()=>__worldTest.apply(JSON.stringify([{match:{id:1},set:{screenItem:{keys:[]}}}]))"))
+                    self.assertEqual(canvas.get_attribute("data-screen-mode"),"direct-planar")
+                    page.evaluate("()=>__worldTest.history('undo')")
+                    self.assertEqual(page.evaluate("()=>__worldTest.snapshot()"),before_keys)
+                    page.evaluate("d=>__worldTest.load(d)",before_keys)
+                    self.assertEqual(page.evaluate("()=>__worldTest.fixedScreen(true,.5)"),samples[1])
                     page.evaluate("d=>__worldTest.load(d)",screen_doc)
                     # Same camera, different projected densities: do not reuse
                     # one fixed-resolution cache entry for both screen items.
