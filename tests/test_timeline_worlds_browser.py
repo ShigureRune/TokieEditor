@@ -82,7 +82,7 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                     screen_doc=dict(standard,initialProjection="orthographic",items=[
                         dict(base,id=1,layer=0,worldId=1,kind="screen",text="Screen",name="Screen",props={},screenItem={"cameraId":3,"width":320,"height":180}),
                         dict(base,id=2,layer=8,worldId=2,text="CAMERA FEED",props={"x":0,"y":0,"fontSize":28}),
-                        dict(base,id=3,layer=7,worldId=2,kind="camera",text="Camera",name="Camera",props={},cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000})])
+                        dict(base,id=3,layer=7,worldId=2,kind="camera",text="Camera",name="Camera",props={},cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,"rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45})])
                     page.evaluate("d=>__worldTest.load(d)",screen_doc)
                     canvas=page.locator("canvas[data-screen-id='1']")
                     self.assertEqual(canvas.count(),1)
@@ -104,7 +104,7 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                         dict(screen_doc["items"][0]),
                         dict(screen_doc["items"][2]),
                         dict(base,id=4,layer=8,worldId=2,kind="screen",text="Nested",name="Nested",props={},screenItem={"cameraId":5,"width":320,"height":180}),
-                        dict(base,id=5,layer=14,worldId=3,kind="camera",text="W3 camera",name="W3 camera",props={},cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000}),
+                        dict(base,id=5,layer=14,worldId=3,kind="camera",text="W3 camera",name="W3 camera",props={},cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,"rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45}),
                         dict(base,id=6,layer=15,worldId=3,text="NESTED FEED",props={"x":0,"y":0,"fontSize":28,"color":"#ff0000"}),
                         dict(base,id=7,layer=21,worldId=4,text="UNUSED",props={"x":0,"y":0,"fontSize":28,"color":"#00ff00"})])
                     page.evaluate("d=>__worldTest.load(d)",nested_doc)
@@ -117,7 +117,7 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                     # W1 -> W2 -> W1: black fallback, without recursion.
                     cycle_doc=dict(nested_doc,items=[c for c in nested_doc["items"] if c["id"] not in (5,6,7)])
                     cycle_doc["items"]=[dict(c,screenItem={"cameraId":8,"width":320,"height":180}) if c["id"]==4 else c for c in cycle_doc["items"]]
-                    cycle_doc["items"].append(dict(base,id=8,layer=1,worldId=1,kind="camera",text="W1 camera",name="W1 camera",props={},cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000}))
+                    cycle_doc["items"].append(dict(base,id=8,layer=1,worldId=1,kind="camera",text="W1 camera",name="W1 camera",props={},cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,"rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45}))
                     page.evaluate("d=>__worldTest.load(d)",cycle_doc)
                     self.assertIn("循環参照",canvas.get_attribute("data-screen-status"))
                     self.assertEqual(feed_colors(),{"red":0,"green":0})
@@ -300,7 +300,7 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                 page.route("**/*",route_static)
                 page.goto(prefix+"?offlineRender=1",wait_until="domcontentloaded")
                 invalid=dict(fixed,items=[dict(c) for c in fixed["items"]])
-                next(c for c in invalid["items"] if c["kind"]=="camera")["cameraItem"]={"projection":"orthographic","x":0,"y":0,"z":2000,"dofBlur":10}
+                next(c for c in invalid["items"] if c["kind"]=="camera")["cameraItem"]={"projection":"orthographic","x":0,"y":0,"z":2000,"rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"dofBlur":10}
                 from playwright.sync_api import Error as PlaywrightError
                 with self.assertRaisesRegex(PlaywrightError,"未対応カメラ設定"):
                     page.evaluate("d=>TokieOfflineFrames.init(d,320,180)",invalid)
