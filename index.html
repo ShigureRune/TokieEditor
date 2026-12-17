@@ -3247,7 +3247,7 @@ function toggleTimelineWorld(start){
 }
 function timelineWorldCommand(value){
  if(layerManagementBlocked()||groupFocus)throw Error("通常の本編タイムラインで次元欄を設定してください。");
- const next=TokieTimelineWorlds.command(value,layerCount);if(clips.some(c=>c.worldMoves?.length)&&timelineWorldStarts.some((v,i)=>next.starts[i]!==v))throw Error("次元分割を解除してから境界を変更してください。");return next;
+ const next=TokieTimelineWorlds.command(value,layerCount);if(clips.some(c=>c.worldMoves?.length)){if(timelineWorldStarts.some((v,i)=>next.starts[i]!==v))throw Error("次元分割を解除してから境界を変更してください。");TokieTimelineWorlds.validateProjectMoves(clips,next.starts,next.layerCount);}return next;
 }
 function setTimelineWorlds(value){
  const next=timelineWorldCommand(value);
