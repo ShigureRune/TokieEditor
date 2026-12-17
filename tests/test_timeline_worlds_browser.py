@@ -283,6 +283,28 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                     self.assertTrue(page.evaluate("()=>__worldTest.apply(JSON.stringify([{match:{id:1},set:{screenItem:{curveMode:'cylinder'}}}]))"))
                     self.assertEqual(canvas.get_attribute("data-screen-mode"),"direct-planar")
                     page.evaluate("d=>__worldTest.load(d)",screen_doc)
+                    # A perspective camera at the sphere centre sees its
+                    # inward surface. The exterior geometry and old settings remain.
+                    inside=dict(globe,items=[
+                        dict(globe["items"][0],screenItem={"cameraId":3,"width":320,"height":320,"curveMode":"globeInside"}),
+                        *globe["items"][1:],
+                        dict(base,id=9,layer=1,worldId=1,kind="camera",text="Inside camera",name="Inside camera",props={},cameraItem={"projection":"perspective","x":0,"y":0,"z":0,"rotationX":0,"rotationY":180,"rotationZ":0,"zoom":100,"fov":90})])
+                    page.evaluate("d=>__worldTest.load(d)",inside)
+                    self.assertEqual(canvas.get_attribute("data-screen-mode"),"buffer-globe-inside")
+                    inside_pixels=page.evaluate("()=>__worldTest.fixedScreen(true,0)")
+                    self.assertGreater(inside_pixels["inside"],0)
+                    self.assertEqual(page.evaluate("()=>__worldTest.fixedScreen(true,0)"),inside_pixels)
+                    page.evaluate("()=>__worldTest.select(1)")
+                    self.assertEqual(page.locator("#screenCurveMode").input_value(),"globeInside")
+                    self.assertTrue(page.locator("#screenCurveAngle").is_disabled())
+                    saved_inside=page.evaluate("()=>__worldTest.snapshot()")
+                    self.assertTrue(page.evaluate("()=>__worldTest.apply(JSON.stringify([{match:{id:9},set:{cameraItem:{rotationY:0}}}]))"))
+                    self.assertNotEqual(page.evaluate("()=>__worldTest.fixedScreen(true,0)")["hash"],inside_pixels["hash"])
+                    page.evaluate("()=>__worldTest.history('undo')")
+                    self.assertEqual(page.evaluate("()=>__worldTest.snapshot()"),saved_inside)
+                    page.evaluate("d=>__worldTest.load(d)",saved_inside)
+                    self.assertEqual(page.evaluate("()=>__worldTest.fixedScreen(true,0)"),inside_pixels)
+                    page.evaluate("d=>__worldTest.load(d)",screen_doc)
                     # Same camera, different projected densities: do not reuse
                     # one fixed-resolution cache entry for both screen items.
                     dual_doc=dict(screen_doc,items=screen_doc["items"]+[

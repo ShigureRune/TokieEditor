@@ -346,3 +346,24 @@ test("globe projection bounds and clip rejection are explicit",()=>{
  for(const center of [0,50,90,10000])assert.throws(()=>W.screenGlobeClip(center,90,1,10000));
  assert.throws(()=>W.screenGlobeClip(NaN,90,1,10000));
 });
+
+test("globe interior rays hit signed local longitude, latitude and clip correctly",()=>{
+ const p={x:0,y:0,z:0,rx:0,ry:0,rz:0,scale:1,width:200,height:200};
+ const rig={projection:"perspective",fov:90,zoom:100},view=q=>({x:q.x,y:q.y,distance:-q.z});
+ const b=W.screenGlobeInteriorBasis(p,rig,view),close=(a,b)=>assert.ok(Math.abs(a-b)<1e-8);
+ assert.equal(W.screenCurveMode("globeInside"),"globeInside");
+ close(b.margin,100);
+ const front=W.screenGlobeInteriorUV(b,0,0,1,1000);close(front.u,0);close(front.v,.5);
+ const right=W.screenGlobeInteriorUV(b,1,0,1,1000);close(right.u,.875);close(right.v,.5);
+ const down=W.screenGlobeInteriorUV(b,0,1,1,1000);close(down.v,.75);
+ const turned=W.screenGlobeInteriorBasis({...p,ry:180},rig,view);close(W.screenGlobeInteriorUV(turned,0,0,1,1000).u,.5);
+ const offset=W.screenGlobeInteriorBasis(p,rig,q=>({x:q.x-30,y:q.y,distance:-q.z}));
+ close(offset.margin,70);close(W.screenGlobeInteriorUV(offset,0,0,1,1000).u,.5+Math.atan2(.3,-Math.sqrt(.91))/(2*Math.PI));
+ assert.equal(W.screenGlobeInteriorUV(b,0,0,101,1000),null);
+ assert.equal(W.screenGlobeInteriorUV(b,0,0,1,99),null);
+ assert.throws(()=>W.screenGlobeInteriorBasis(p,{...rig,projection:"orthographic"},view));
+ assert.throws(()=>W.screenGlobeInteriorBasis(p,rig,q=>({x:q.x-100,y:q.y,distance:-q.z})));
+ const normal=W.screenGlobeInteriorRasterPlan(320,180,320,180,rig,b),near=W.screenGlobeInteriorRasterPlan(320,180,320,180,rig,offset);
+ assert.ok(normal.requiredWidth>320);assert.ok(near.requiredWidth>normal.requiredWidth);
+ assert.ok(W.screenGlobeInteriorRasterPlan(320,180,3840,2160,rig,b).limited);
+});

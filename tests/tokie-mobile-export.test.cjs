@@ -342,3 +342,18 @@ test("globe front face winding rejects rear faces and degenerate triangles",()=>
  const back=[W.screenGlobePoint(p,0,.5),W.screenGlobePoint(p,.03,.5),W.screenGlobePoint(p,0,.53)];
  assert.equal(m.screenFrontFacing(...front),true);assert.equal(m.screenFrontFacing(...back),false);
 });
+
+test("interior globe bilinear samples wrap seam and preserve premultiplied alpha",()=>{
+ const src=new Uint8ClampedArray([255,0,0,255,0,0,255,0]),out=new Uint8ClampedArray(4);
+ m.globeSamplePixel(src,2,1,0,.5,out,0);assert.deepEqual([...out],[255,0,0,128]);
+ m.globeSamplePixel(src,2,1,1,.5,out,0);assert.deepEqual([...out],[255,0,0,128]);
+ m.globeSamplePixel(src,2,1,.75,.5,out,0);assert.deepEqual([...out],[0,0,0,0]);
+});
+test("interior output uses destination pixel centres and crop offsets",()=>{
+ const src=new Uint8ClampedArray([255,0,0,255,0,0,255,255]),all=new Uint8ClampedArray(16),part=new Uint8ClampedArray(4);
+ const rig={fov:90,zoom:100,near:1,far:1000},uv=(_,x,y)=>y>0?null:{u:x<0?.25:.75,v:.5};
+ m.paintGlobeInteriorPixels(src,2,1,all,2,2,2,2,rig,{},uv);
+ assert.deepEqual([...all],[255,0,0,255,0,0,255,255,0,0,0,0,0,0,0,0]);
+ m.paintGlobeInteriorPixels(src,2,1,part,1,1,2,2,rig,{},uv,{fullWidth:2,fullHeight:2,x:1,y:0});
+ assert.deepEqual([...part],[0,0,255,255]);
+});

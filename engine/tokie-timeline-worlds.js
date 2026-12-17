@@ -80,7 +80,7 @@ function screenShape(value="rect"){
 }
 const SCREEN_CURVE_STEPS=32,SCREEN_SPHERE_ROWS=16;
 function screenCurveMode(value="cylinder"){
- if(value!=="cylinder"&&value!=="sphere"&&value!=="globe")throw Error("スクリーン曲面はcylinder、sphere、globeのいずれかです。");
+ if(!["cylinder","sphere","globe","globeInside"].includes(value))throw Error("スクリーン曲面はcylinder、sphere、globe、globeInsideのいずれかです。");
  return value;
 }
 function screenCurveAngle(value=0){
@@ -120,6 +120,42 @@ function screenGlobePoint(p,u,v){
  const r=screenGlobeRadius(p),lon=(u===1?0:u)*2*Math.PI-Math.PI,lat=(v-.5)*Math.PI;
  const c=v===0||v===1?0:Math.cos(lat);
  return rotateScreenPoint(p,r*c*Math.sin(lon),r*Math.sin(lat),r*c*Math.cos(lon));
+}
+function screenGlobeInteriorBasis(p,rig,viewPoint){
+ if(rig.projection!=="perspective")throw Error("全球内面は透視カメラ専用です。");
+ const radius=screenGlobeRadius(p),center=viewPoint(p,rig),c=[center.x,center.y,center.distance];
+ const axes=[[.75,.5],[.5,1],[.5,.5]].map(([u,v])=>{
+  const q=viewPoint(screenGlobePoint(p,u,v),rig);
+  return [(q.x-c[0])/radius,(q.y-c[1])/radius,(q.distance-c[2])/radius];
+ });
+ const distance=Math.hypot(...c),margin=radius-distance;
+ if(!Number.isFinite(radius)||radius<=0||!Number.isFinite(distance)||margin<=Math.max(radius*1e-8,1e-8))throw Error("全球内面のカメラは球体内部に配置してください。");
+ if(axes.some(a=>a.some(x=>!Number.isFinite(x))||Math.abs(Math.hypot(...a)-1)>1e-5))throw Error("全球内面の座標精度上限");
+ return {radius,center:c,axes,margin};
+}
+// Unnormalised camera ray (x,y,1); the intersection parameter is
+// camera depth, not radial distance. Use the stable positive root.
+function screenGlobeInteriorUV(b,x,y,near,far){
+ const [cx,cy,cz]=b.center,A=x*x+y*y+1,B=x*cx+y*cy+cz,K=b.margin*(b.radius+Math.hypot(cx,cy,cz)),D=Math.sqrt(B*B+A*K);
+ const t=B>=0?(B+D)/A:K/(D-B);
+ if(t<near||t>far||!Number.isFinite(t))return null;
+ const X=(t*x-cx)/b.radius,Y=(t*y-cy)/b.radius,Z=(t-cz)/b.radius;
+ const ax=b.axes[0],ay=b.axes[1],az=b.axes[2];
+ const lx=X*ax[0]+Y*ax[1]+Z*ax[2],ly=X*ay[0]+Y*ay[1]+Z*ay[2],lz=X*az[0]+Y*az[1]+Z*az[2];
+ // Same physical UV orientation as the exterior; the inside view is
+ // naturally reversed. At the seam the texture wraps horizontally.
+ return {u:((Math.atan2(lx,lz)/(2*Math.PI)+.5)%1+1)%1,v:Math.asin(Math.max(-1,Math.min(1,ly)))/Math.PI+.5};
+}
+function screenGlobeInteriorRasterPlan(pw,ph,tw,th,rig,b,density=1){
+ const focal=ph/(2*Math.tan(rig.fov*Math.PI/360))*rig.zoom/100;
+ const slope2=(pw*pw+ph*ph)/(4*focal*focal);
+ // For visible rays, depth >= margin/sqrt(1+slope2). The projection
+ // derivative norm is <= focal*sqrt(1+slope2)/depth. Bound both
+ // full angular UV derivatives, including off-centre cameras.
+ const factor=focal*Math.max(tw/pw,th/ph)*(1+slope2)*b.radius/b.margin;
+ const scale=Math.max(2*Math.PI*factor/pw,Math.PI*factor/ph);
+ const width=pw*scale,height=ph*scale;
+ return screenRasterPlan(pw,ph,[{x:0,y:0,w:1},{x:width,y:0,w:1},{x:width,y:height,w:1},{x:0,y:height,w:1}],1,4096,16777216,density);
 }
 function screenGlobeClip(center,radius,near,far){
  if(![center,radius,near,far].every(Number.isFinite)||radius<0||near<=0||far<=near)throw Error("全球スクリーンの投影範囲が不正です。");
@@ -345,6 +381,6 @@ function closestLayer(rows,origin,delta){
  const target=start.center+delta;
  return rows.reduce((best,r)=>Math.abs(r.center-target)<Math.abs(best.center-target)?r:best,start).layer;
 }
-return Object.freeze({MAX_WORLDS,defaultLayout,insertTracks,reserveTracks,normalize,sections,sectionFor,itemWorldId,validateItemWorld,layerAt,frameIndex,screenFeed,screenWarpStrength,screenShape,SCREEN_CURVE_STEPS,SCREEN_SPHERE_ROWS,screenCurveMode,screenCurveAngle,screenCurvePoint,screenSpherePoint,screenGlobeRadius,screenGlobePoint,screenGlobeClip,screenCurveRasterPlan,screenSphereRasterPlan,screenKeys,screenSample,screenWarpU,screenRasterPlan,screenRasterCrop,segments,validateMoves,validateProjectMoves,planWorldAssignment,planMove,append,command,portalGlow,portalParticle,portalColor,portalLightSpan,paintPortalLights,closestLayer});
+return Object.freeze({MAX_WORLDS,defaultLayout,insertTracks,reserveTracks,normalize,sections,sectionFor,itemWorldId,validateItemWorld,layerAt,frameIndex,screenFeed,screenWarpStrength,screenShape,SCREEN_CURVE_STEPS,SCREEN_SPHERE_ROWS,screenCurveMode,screenCurveAngle,screenCurvePoint,screenSpherePoint,screenGlobeRadius,screenGlobePoint,screenGlobeInteriorBasis,screenGlobeInteriorUV,screenGlobeInteriorRasterPlan,screenGlobeClip,screenCurveRasterPlan,screenSphereRasterPlan,screenKeys,screenSample,screenWarpU,screenRasterPlan,screenRasterCrop,segments,validateMoves,validateProjectMoves,planWorldAssignment,planMove,append,command,portalGlow,portalParticle,portalColor,portalLightSpan,paintPortalLights,closestLayer});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieTimelineWorlds;
