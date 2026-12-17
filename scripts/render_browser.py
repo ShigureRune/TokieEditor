@@ -38,6 +38,7 @@ def audio_project(doc, media, directory, fps):
     d=copy.deepcopy(doc)
     d.pop("camera",None)  # Visual camera is handled by Chromium.
     d.pop("cameraKeys",None)
+    d.pop("renderOrderMode",None)  # Visual ordering is evaluated by Chromium.
     d.pop("cameraView",None)
     d.pop("cameraEffects",None)
     d.pop("initialProjection",None)  # Visual projection is handled by Chromium.

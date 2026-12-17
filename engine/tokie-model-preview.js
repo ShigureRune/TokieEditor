@@ -1436,7 +1436,7 @@ function timelineRenderer({host,onChange,onError}){
   loading.add(task);
   task.then(()=>loading.delete(task),()=>loading.delete(task));
  }
- function draw(rows,width,height,{motion=false,temporal="off",timelineTime=null,postprocess=null,sharedBloom=null,particleBloomEntries=[],mixedParticleIds=null}={}){
+ function draw(rows,width,height,{motion=false,layerPriority=false,temporal="off",timelineTime=null,postprocess=null,sharedBloom=null,particleBloomEntries=[],mixedParticleIds=null}={}){
   for(const n of nodes.values())if(n.postCanvas){n.postCanvas.hidden=true;delete n.postCanvas.dataset.sharedBloom;if(!rows.some(r=>r.id===n.id&&(r.postEffects||((!r.kind||r.kind==="model")&&r.rig?.bloomStrength>0)))){n.postCanvas.width=n.postCanvas.height=1;n.postCanvas.remove();n.postCanvas=null;}}
   if(temporal!=="progressive"||motion||!rows.length)cancelVolumeRefine();
   else if(!refining)refineBudget=3;
@@ -1585,7 +1585,7 @@ function timelineRenderer({host,onChange,onError}){
   pickWidth=width;pickHeight=height;
   renderer.canvas.hidden=true;
   if(!renderer.available())return rendered;
-  let passes=retainNativePlanePasses(splitDepthMixedPasses(sharedModelPasses(ready.filter(row=>!row.emitter))));
+  let passes=layerPriority?retainNativePlanePasses(ready.filter(row=>!row.emitter).sort((a,b)=>a.order-b.order).map(row=>[row])):retainNativePlanePasses(splitDepthMixedPasses(sharedModelPasses(ready.filter(row=>!row.emitter))));
   const opaquePass=passes.length===1&&passes[0].every(row=>row.opaque&&row.opacity===1&&!row.pbr)?passes[0]:null;
   const transmissionPasses=passes.filter(pass=>pass.some(row=>row.transmissive)&&!pass.some(row=>row.nativePlaneRefraction)),transmissionPass=transmissionPasses.length===1?transmissionPasses[0]:null;
   const emitterPasses=new Map();
@@ -1599,7 +1599,7 @@ function timelineRenderer({host,onChange,onError}){
    }
   }
   passes.push(...emitterPasses.values());
-  const depthGroups=opaqueDepthGroups(passes),alphaPlan=planAlphaPairs(passes,depthPrepassOccluders(passes,depthGroups));
+  const depthGroups=layerPriority?new Map():opaqueDepthGroups(passes),alphaPlan=layerPriority?{passes,pairs:new Map(),occluders:new Map()}:planAlphaPairs(passes,depthPrepassOccluders(passes,depthGroups));
   passes=alphaPlan.passes;const depthOccluders=alphaPlan.occluders;
   const direct=passes.length===1;
   const dynamicEnabled=direct&&motion&&temporal==="dynamic"&&Number.isFinite(timelineTime)&&ready.length===rows.length&&ready.every(r=>r.kind!=="video");

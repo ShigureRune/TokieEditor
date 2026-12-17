@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.65.0 — Camera-controlled bloom / Phase 1–3D4B (development)**
+**v0.65.2 — Render order policy foundation (development draft)**
 
 現時点の機能範囲：光源・通常太陽/月、適格なV6/画像/動画/単行2D字幕/PSD/立ち絵・静的不透明GLB・発光粒子のカメラブルーム。GLBは対応GPUで線形RGBA32F、発光露出 `bloomExposure`（100〜1600%、既定100%）と限定的な素材横断Float32合成に対応。旧100%経路・照射は維持。適格な連続素材と前景Minecraft発光ビルボードの混合、同一カメラの通常天体およびCanvasフォールバック光源の個別パス内合成を含む。全シーンHDR・共有Z・HDR動画・native光源共有バッファ・FFmpeg単独は非対象。旧フェーズ記述は経緯として以下に残す。現行の条件・検証状況は [共有描画仕様](docs/shared-rendering.md) と [PR #262](https://github.com/ShigureRune/TokieEditor/pull/262) を参照。
 
@@ -1657,3 +1657,7 @@ Phase 3AはGLB発光専用マスクを線形RGBA32F WebGLターゲット（最�
 ### HDRブルーム Phase 3B
 
 カメラの bloomExposure（100〜1600%、既定100%）を追加。旧プロジェクト/旧キーは100%で補完し従来結果を維持。共通カメラUI/JSON/キー/保存/履歴経路を使用。100%超では均一発光材質（V6・適格な画像/動画/2D字幕/PSD/立ち絵）の線形発光エネルギーをalphaへ乗算しfloat二層ぼかし。GLBの線形RGBA32Fマスクと発光粒子のsRGB→線形変換後のRGBにも閾値前に倍率を適用。光源/太陽/月は既存解析的サンプルのエネルギーへ倍率を適用、最大32サンプルを維持。照射/美観面/乱数/材質の設定は変更しない。強度0・閾値100・非適格素材は従来通り。JSON例: [{"addCameras":[{"start":0,"length":3,"layer":2,"cameraItem":{"bloomStrength":100,"bloomExposure":800}}]}]。粒子元Canvas/非対応GPUのGLBマスクはLDR由来で重なり飽和を復元できない。光源の解析的表示は真のfloatシーン合成ではなく長管等の飽和制限あり。シーン全体のHDR/深度横断/トーンマッピング・HDR動画出力は後工程。Node/JSON/PC固定画素比較（静止画像・発光粒子/非発光紙吹雪）追加。正式CI・実機・ブラウザ内実コンテナ未確認。
+
+
+## v0.65.2 — レイヤー描画方式の基礎（試験実装）
+新規プロジェクトは自動（カメラ配置で奥行き優先）、既存の設定なしプロジェクトは従来互換。3D・カメラ → 3D視点・FOV で自動／レイヤー／奥行き／従来を選択。レイヤー優先では上の行（小さいレイヤー番号）が手前。奥行き優先の平面中心が同値なら上の行が優先。JSON: `[{"setRenderOrder":"layer"}]`（単独、auto/depth/legacy も可）。設定保存・履歴・プレビュー・固定フレーム共通の順序計算を追加。FFmpeg単独は新方式を明示的に拒否。異なるカメラ・DOM境界のピクセル単位共有深度、ネイティブ屈折のレイヤーモード、同一深度3D面の画素優先、実ブラウザ検証は未完了。main未変更。
