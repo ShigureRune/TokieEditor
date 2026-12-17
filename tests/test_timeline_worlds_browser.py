@@ -108,7 +108,8 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                     zoom_doc=dict(screen_doc,items=[
                         dict(screen_doc["items"][0],props={"x":0,"y":0,"scale":100},
                              screenItem={"cameraId":3,"width":6400,"height":3600}),
-                        *screen_doc["items"][1:]])
+                        dict(screen_doc["items"][1],text="H",props={"x":0,"y":0,"fontSize":12}),
+                        *screen_doc["items"][2:]])
                     page.evaluate("d=>__worldTest.load(d)",zoom_doc)
                     crop=canvas.evaluate("""c=>({crop:JSON.parse(c.dataset.screenCrop||"null"),
                         width:c.width,height:c.height,status:c.dataset.screenStatus})""")

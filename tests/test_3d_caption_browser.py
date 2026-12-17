@@ -184,13 +184,32 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                         draw({...caption,pose:pose(40,55)});const shifted=timeline.captureSingleSurface(1);
                         if(!shifted)throw Error('shifted capture unavailable');
                         const changed=pixels(shifted).some((v,i)=>v!==before[i]);
+                        // Compare a non-central projection crop against pixels
+                        // of the full V6 capture at the very same sample density.
+                        const crop={x:110,y:70,width:320,height:180,fullWidth:640,fullHeight:360};
+                        function cropCheck(row){
+                            if(!timeline.draw([row],320,180,{...opts,rasterSize:{width:640,height:360}}).has(row.id))throw Error('full raster failed');
+                            const full=timeline.captureSingleSurface(row.id);
+                            if(!full)throw Error('full capture failed');
+                            if(!timeline.draw([row],320,180,{...opts,rasterSize:{width:crop.width,height:crop.height,crop}}).has(row.id))throw Error('crop raster failed');
+                            const part=timeline.captureSingleSurface(row.id);
+                            if(!part)throw Error('crop capture failed');
+                            const a=full.surface.getContext('2d').getImageData(crop.x,crop.y,crop.width,crop.height).data,b=pixels(part);
+                            let mismatch=0,visible=0;
+                            for(let i=3;i<a.length;i+=4){const on=a[i]>127;visible+=on;mismatch+=on!==(b[i]>127);}
+                            const result={visible,mismatch,width:part.surface.width,height:part.surface.height};
+                            full.surface.width=full.surface.height=1;part.surface.width=part.surface.height=1;
+                            return result;
+                        }
+                        const captionCrop=cropCheck({...caption,pose:pose(12,55)});
                         draw(model);await timeline.settle();const modelReady=draw(model).has(2),mesh=timeline.captureSingleSurface(2);
                         if(!mesh)throw Error('GLB capture unavailable: '+errors.join(','));
                         const modelAlpha=count(pixels(mesh)),wrong=timeline.captureSingleSurface(1)===null;
+                        const modelCrop=cropCheck(model);
                         timeline.draw([model,caption],320,180,opts);const multi=timeline.captureSingleSurface(2)===null;
                         timeline.clear();const cleared=timeline.captureSingleSurface(2)===null;
                         const owned=pixels(first).every((v,i)=>v===before[i]);
-                        return {version:TokieModelPreview.caption3DVersion(),pending,ready,modelReady,alpha,modelAlpha,changed,wrong,multi,cleared,owned,opacity:first.opacity,order:first.order,errors};
+                        return {version:TokieModelPreview.caption3DVersion(),pending,ready,modelReady,alpha,modelAlpha,changed,wrong,multi,cleared,owned,captionCrop,modelCrop,opacity:first.opacity,order:first.order,errors};
                     }finally{timeline.clear();}
                 }""")
                 self.assertEqual(result["version"],"v6",result)
@@ -200,6 +219,11 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 for key in ("alpha","modelAlpha"):
                     self.assertGreater(result[key]["visible"],100,result)
                     self.assertGreater(result[key]["transparent"],100,result)
+                for key in ("captionCrop","modelCrop"):
+                    sample=result[key]
+                    self.assertEqual((sample["width"],sample["height"]),(320,180),result)
+                    self.assertGreater(sample["visible"],100,result)
+                    self.assertLessEqual(sample["mismatch"],max(40,sample["visible"]*.03),result)
                 self.assertAlmostEqual(result["opacity"],60)
                 self.assertEqual(result["order"],2)
             finally: chromium.close()
