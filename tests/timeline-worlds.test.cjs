@@ -229,3 +229,30 @@ test("screen warp is monotonic, bounded and increases source density",()=>{
  const rect=[{x:0,y:0,w:1},{x:320,y:0,w:1},{x:320,y:180,w:1},{x:0,y:180,w:1}];
  assert.deepEqual(W.screenRasterPlan(320,180,rect,1,4096,16777216,1.8),{width:576,height:324,requiredWidth:576,requiredHeight:324,limited:false});
 });
+
+test("cylindrical screen has real depth, symmetric arc length and rotates in 3D",()=>{
+ const p={x:0,y:0,z:0,rx:0,ry:0,rz:0,scale:1,width:320,height:180};
+ const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-8);
+ for(const angle of [-120,-60,0,60,120]){
+  assert.deepEqual(W.screenCurvePoint(p,.5,.5,angle),{x:0,y:0,z:0});
+  const l=W.screenCurvePoint(p,0,0,angle),r=W.screenCurvePoint(p,1,1,angle);
+  near(l.x,-r.x);near(l.z,r.z);near(l.y,-90);near(r.y,90);
+  if(angle){assert.ok(Math.sign(l.z)===Math.sign(angle));assert.ok(Math.abs(l.x)<160);}
+  else {near(l.x,-160);near(l.z,0);}
+  const turned=W.screenCurvePoint({...p,ry:90,x:12,z:5},0,0,angle);
+  near(turned.x,12+l.z);near(turned.z,5-l.x);
+  let length=0;
+  for(let i=0;i<100;i++){const a=W.screenCurvePoint(p,i/100,.5,angle),b=W.screenCurvePoint(p,(i+1)/100,.5,angle);length+=Math.hypot(a.x-b.x,a.z-b.z);}
+  assert.ok(Math.abs(length-320)<.01);
+ }
+ for(const invalid of [121,-121,.5,null,"90"])assert.throws(()=>W.screenCurveAngle(invalid));
+});
+test("curve density samples the interior rather than the narrowed outer chord",()=>{
+ const p={x:0,y:0,z:0,rx:0,ry:0,rz:0,scale:1,width:640,height:180};
+ const point=(u,v)=>({...W.screenCurvePoint(p,u,v,120),w:1});
+ const raster=W.screenCurveRasterPlan(640,180,point);
+ assert.ok(raster.requiredWidth>=639&&raster.requiredWidth<=644);
+ const doubled=W.screenCurveRasterPlan(640,180,(u,v)=>{const q=point(u,v);return {x:q.x*2,y:q.y*2,w:1};});
+ assert.ok(doubled.requiredWidth>=1278&&doubled.requiredWidth<=1288);
+ assert.equal(W.screenCurveRasterPlan(640,180,point,1,1.8).requiredWidth,1152);
+});

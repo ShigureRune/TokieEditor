@@ -78,6 +78,35 @@ function screenShape(value="rect"){
  if(value!=="rect"&&value!=="ellipse")throw Error("スクリーン形状はrectまたはellipseです。");
  return value;
 }
+const SCREEN_CURVE_STEPS=32;
+function screenCurveAngle(value=0){
+ if(!Number.isInteger(value)||value< -120||value>120)throw Error("スクリーン湾曲角は-120〜120度の整数です。");
+ return value;
+}
+// Cylindrical surface: width is arc length, centre remains at the item origin.
+// Rotate the local 3D point in the same X,Y,Z order as surfacePoint.
+function screenCurvePoint(p,u,v,angle){
+ const theta=screenCurveAngle(angle)*Math.PI/180,t=u-.5;
+ const x=(theta?Math.sin(theta*t)/theta:t)*p.width*p.scale;
+ const z=(theta?2*Math.sin(theta*t/2)**2/theta:0)*p.width*p.scale;
+ const y=(v-.5)*p.height*p.scale;
+ const rx=(p.rx||0)%360*Math.PI/180,ry=(p.ry||0)%360*Math.PI/180,rz=(p.rz||0)%360*Math.PI/180;
+ const y1=y*Math.cos(rx)-z*Math.sin(rx),z1=y*Math.sin(rx)+z*Math.cos(rx);
+ const x2=x*Math.cos(ry)+z1*Math.sin(ry),z2=-x*Math.sin(ry)+z1*Math.cos(ry);
+ return {x:p.x+x2*Math.cos(rz)-y1*Math.sin(rz),y:p.y+x2*Math.sin(rz)+y1*Math.cos(rz),z:p.z+z2};
+}
+// Each strip is planar. Bound the projected UV derivative over each strip
+// of the SAME tessellation used by the compositor, not the four outer corners.
+function screenCurveRasterPlan(pw,ph,point,minDepth=1,density=1){
+ let height=1;
+ for(let i=0;i<SCREEN_CURVE_STEPS;i++){
+  const a=i/SCREEN_CURVE_STEPS,b=(i+1)/SCREEN_CURVE_STEPS;
+  const strip=screenRasterPlan(pw/SCREEN_CURVE_STEPS,ph,[point(a,0),point(b,0),point(b,1),point(a,1)],minDepth,4096,16777216,density);
+  height=Math.max(height,strip.requiredHeight);
+ }
+ const width=pw/ph*height;
+ return screenRasterPlan(pw,ph,[{x:0,y:0,w:1},{x:width,y:0,w:1},{x:width,y:height,w:1},{x:0,y:height,w:1}]);
+}
 function screenWarpU(u,strength=0){
  const s=screenWarpStrength(strength)/100;
  if(!Number.isFinite(u)||u<0||u>1)throw Error("スクリーンUVが不正です。");
@@ -232,6 +261,6 @@ function closestLayer(rows,origin,delta){
  const target=start.center+delta;
  return rows.reduce((best,r)=>Math.abs(r.center-target)<Math.abs(best.center-target)?r:best,start).layer;
 }
-return Object.freeze({MAX_WORLDS,defaultLayout,insertTracks,reserveTracks,normalize,sections,sectionFor,itemWorldId,validateItemWorld,layerAt,frameIndex,screenFeed,screenWarpStrength,screenShape,screenWarpU,screenRasterPlan,screenRasterCrop,segments,validateMoves,validateProjectMoves,planWorldAssignment,planMove,append,command,portalGlow,portalParticle,portalColor,portalLightSpan,paintPortalLights,closestLayer});
+return Object.freeze({MAX_WORLDS,defaultLayout,insertTracks,reserveTracks,normalize,sections,sectionFor,itemWorldId,validateItemWorld,layerAt,frameIndex,screenFeed,screenWarpStrength,screenShape,SCREEN_CURVE_STEPS,screenCurveAngle,screenCurvePoint,screenCurveRasterPlan,screenWarpU,screenRasterPlan,screenRasterCrop,segments,validateMoves,validateProjectMoves,planWorldAssignment,planMove,append,command,portalGlow,portalParticle,portalColor,portalLightSpan,paintPortalLights,closestLayer});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieTimelineWorlds;
