@@ -80,6 +80,12 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                     saved=page.evaluate("()=>__worldTest.snapshot()")
                     page.evaluate("d=>__worldTest.load(d)",saved)
                     self.assertEqual(page.evaluate("()=>__worldTest.snapshot().items.map(c=>c.worldId)"),[1,2])
+                    self.assertTrue(page.evaluate("()=>__worldTest.apply(JSON.stringify([{match:{id:1},set:{layer:5}}]))"))
+                    self.assertEqual(page.evaluate("()=>__worldTest.snapshot().items.map(c=>c.worldId)"),[2,2])
+                    page.evaluate("()=>__worldTest.history('undo')")
+                    self.assertEqual(page.evaluate("()=>__worldTest.snapshot().items.map(c=>c.worldId)"),[1,2])
+                    page.evaluate("()=>__worldTest.history('redo')")
+                    self.assertEqual(page.evaluate("()=>__worldTest.snapshot().items.map(c=>c.worldId)"),[2,2])
                     context.close()
                 # Compare actual fixed Chromium output of the same scene with/without metadata.
                 frames=[]
