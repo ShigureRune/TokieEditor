@@ -43,6 +43,26 @@ def project():
                 ])
 
 
+def portrait_project():
+    doc = project()
+    doc["items"][5].update(characterId="char-"+"1"*32,
+        portrait=dict(mode="atlas", width=W, height=H, expressions=["red","yellow"],
+                      expression=0, cues=[dict(time=.25, expression=1)],
+                      controls=dict(blink=False, mouth="open")))
+    return doc
+
+
+def portrait_fixture():
+    from PIL import Image
+    image = Image.new("RGBA", (W*6,H*2))
+    # Body alone is deliberately green; only the selected mouth cell covers
+    # it. Wrong expression, wrong mouth, or drawing the atlas whole fails.
+    for i,color in enumerate(((255,0,0,255),(255,255,0,255))):
+        image.paste((0,255,0,255),(0,i*H,W,(i+1)*H))
+        image.paste(color,(W*3,i*H,W*4,(i+1)*H))
+    return image
+
+
 def video_project():
     doc = project()
     doc["assets"][0].update(kind="video", name="red-yellow.webm")
@@ -111,12 +131,15 @@ class ScreenContainerBrowserTests(unittest.TestCase):
         from PIL import Image
         cls.Image = Image
 
-    def check_container(self, fmt, start=None, end=None, video=False, boundary=None):
+    def check_container(self, fmt, start=None, end=None, video=False, boundary=None, portrait=False):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self.Image.new("RGB", (W, H), (255, 0, 0)).save(root / "red.png")
             self.Image.new("RGB", (W, H), (0, 255, 0)).save(root / "green.png")
             doc = video_project() if video else project()
+            if portrait:
+                doc = portrait_project()
+                portrait_fixture().save(root / "red.png")
             transition = None
             if video:
                 source = video_fixture(root)
@@ -165,7 +188,7 @@ class ScreenContainerBrowserTests(unittest.TestCase):
                 with self.subTest(frame=a + k):
                     yellow_expected = video and (expected_video_yellow(doc, a + k, transition)
                                                  if boundary else 4 <= a + k < 6)
-                    if yellow_expected:
+                    if yellow_expected or portrait and 4 <= a + k < 6:
                         self.assertGreater(yellow, 2000, "offset video second color")
                         self.assertLess(red, 10)
                     elif 2 <= a + k < 6:
@@ -202,6 +225,9 @@ class ScreenContainerBrowserTests(unittest.TestCase):
 
     def test_screen_video_exact_pts_boundary_webm(self):
         self.check_container("webm", video=True, boundary="pts")
+
+    def test_screen_portrait_webm(self):
+        self.check_container("webm", portrait=True)
 
     def test_corrupt_source_does_not_create_output(self):
         with tempfile.TemporaryDirectory() as tmp:
