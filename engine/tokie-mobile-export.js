@@ -615,9 +615,9 @@ function screenFrontFacing(a,b,c){
 }
 // Bilinear equirectangular lookup: wrap longitude, clamp latitude,
 // interpolate premultiplied alpha so transparent mask edges do not fringe.
-function globeSamplePixel(src,sw,sh,u,v,dst,i){
- const x=u*sw-.5,y=Math.max(0,Math.min(sh-1,v*sh-.5)),ix=Math.floor(x),iy=Math.floor(y),fx=x-ix,fy=y-iy;
- const x0=(ix%sw+sw)%sw,x1=(x0+1)%sw,y1=Math.min(sh-1,iy+1);
+function globeSamplePixel(src,sw,sh,u,v,dst,i,wrapX=true){
+ const x=wrapX?u*sw-.5:Math.max(0,Math.min(sw-1,u*sw-.5)),y=Math.max(0,Math.min(sh-1,v*sh-.5)),ix=Math.floor(x),iy=Math.floor(y),fx=x-ix,fy=y-iy;
+ const x0=(ix%sw+sw)%sw,x1=wrapX?(x0+1)%sw:Math.min(sw-1,x0+1),y1=Math.min(sh-1,iy+1);
  let a=0,r=0,g=0,b=0;
  for(let j=0;j<4;j++){
   const q=((j>=2?y1:iy)*sw+(j%2?x1:x0))*4,k=(j%2?fx:1-fx)*(j>=2?fy:1-fy)*src[q+3];
@@ -760,6 +760,20 @@ function paintScreenWarp(ctx,source,strength,mapU,axis="x"){
 }
 // A full-frame destination-in mask preserves the feed's internal alpha
 // and reveals the lower scene outside the ellipse.
+function screenRadialPixels(src,dst,w,h,map){
+ if(src===dst||src.length!==w*h*4||dst.length!==src.length)throw Error("スクリーン歪曲画素の寸法が不正です。");
+ for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+  const at=(j*w+i)*4,u=(i+.5)/w,v=(j+.5)/h,q=map(u,v);
+  if(q.u===u&&q.v===v){dst[at]=src[at];dst[at+1]=src[at+1];dst[at+2]=src[at+2];dst[at+3]=src[at+3];}
+  else globeSamplePixel(src,w,h,q.u,q.v,dst,at,false);
+ }
+}
+function paintScreenRadial(ctx,source,map){
+ const w=source.width,h=source.height;
+ if(ctx.canvas===source||ctx.canvas.width!==w||ctx.canvas.height!==h)throw Error("スクリーン歪曲Canvas寸法不一致");
+ const src=source.getContext("2d").getImageData(0,0,w,h),out=ctx.createImageData(w,h);
+ screenRadialPixels(src.data,out.data,w,h,map);ctx.putImageData(out,0,0);
+}
 function maskScreenEllipse(ctx){
  const {width:w,height:h}=ctx.canvas;
  if(!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1)throw Error("スクリーン形状の描画面が不正です。");
@@ -870,6 +884,6 @@ function sync(entries,at,levels,onError){
   if(!e.playing){e.playing=true;try{e.pending=Promise.resolve(e.el.play()).catch(error=>onError(Error("素材再生失敗: "+(error.message||error))));}catch(error){onError(error);}}
  }
 }
-return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,paintScreenRows,paintCurvedScreen,screenFrontFacing,globeSamplePixel,paintGlobeInteriorPixels,directAffineRow,directFeedEligible,paintScreenWarp,maskScreenEllipse,paintDirectFeed,alphaBounds,bloomBlur,accumulateBloomSources,bloomEmissionPixels,analyticBloomPixels,paintAnalyticBloom,uniformBloomSources,paintSharedUniformBloom,particleSharedScope,sharedParticleGroups,paintSharedParticleGroups,glbBloomPixels,paintParticleBloom,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
+return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,paintScreenRows,paintCurvedScreen,screenFrontFacing,globeSamplePixel,paintGlobeInteriorPixels,directAffineRow,directFeedEligible,paintScreenWarp,screenRadialPixels,paintScreenRadial,maskScreenEllipse,paintDirectFeed,alphaBounds,bloomBlur,accumulateBloomSources,bloomEmissionPixels,analyticBloomPixels,paintAnalyticBloom,uniformBloomSources,paintSharedUniformBloom,particleSharedScope,sharedParticleGroups,paintSharedParticleGroups,glbBloomPixels,paintParticleBloom,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMobileExport;

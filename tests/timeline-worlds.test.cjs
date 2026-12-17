@@ -367,3 +367,31 @@ test("globe interior rays hit signed local longitude, latitude and clip correctl
  assert.ok(normal.requiredWidth>320);assert.ok(near.requiredWidth>normal.requiredWidth);
  assert.ok(W.screenGlobeInteriorRasterPlan(320,180,3840,2160,rig,b).limited);
 });
+
+test("radial screen maps fix the boundary and centre, stay monotonic in radius, and preserve old keys",()=>{
+ const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-9);
+ for(const fish of [-80,0,80])for(const twist of [-80,0,80]){
+  const map=W.screenRadialMap(fish,twist);
+  assert.deepEqual(map(.5,.5),{u:.5,v:.5});
+  assert.deepEqual(map(0,0),{u:0,v:0});assert.deepEqual(map(1,.5),{u:1,v:.5});
+  let last=0;
+  for(let i=1;i<=100;i++){
+   const r=i/100,q=map(.5+.5*r,.5),R=2*Math.hypot(q.u-.5,q.v-.5);
+   assert.ok(R>last&&R<=1+1e-9);last=R;
+   near(R,r*(1+fish/200*(1-r)**2));
+   assert.ok(q.u>=0&&q.u<=1&&q.v>=0&&q.v<=1);
+  }
+ }
+ assert.throws(()=>W.screenRadialMap(81,0));assert.throws(()=>W.screenRadialMap(0,-81));
+ const k={time:0,warpX:0,warpY:0,curveAngle:0};
+ const keys=W.screenKeys([{...k,fish:80,twist:-80},{...k,time:1}]);
+ assert.deepEqual(W.screenSample({keys},.5),{fish:40,twist:-40});
+ assert.deepEqual(W.screenSample({keys},1),{});
+ assert.deepEqual(W.screenKeys([k]),[{...k,ease:"linear"}]);
+ assert.throws(()=>W.screenKeys([{...k,fish:null}]));assert.throws(()=>W.screenKeys([{...k,twist:81}]));
+ assert.equal(W.screenWarpDensity({warpX:80},320,180),1.8);
+ const density=W.screenWarpDensity({fish:80,twist:80},320,180);
+ assert.ok(density>1.8);
+ const plan=W.screenRasterPlan(320,180,[{x:0,y:0,w:1},{x:320,y:0,w:1},{x:320,y:180,w:1},{x:0,y:180,w:1}],1,4096,16777216,density);
+ assert.ok(plan.requiredWidth>576);
+});
