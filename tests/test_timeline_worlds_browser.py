@@ -24,7 +24,14 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
             path=render_browser.local_static(route.request.url[len(prefix):].split("?",1)[0])
             if path is None:
                 route.abort();return
-            route.fulfill(path=str(path))
+            if path.name=="index.html" and "offlineRender=1" not in route.request.url:
+                # Test-only bridge into the editor closure; no production globals added.
+                html=path.read_text(encoding="utf-8")
+                marker="setupOfflineFrames();\nsetupPerformance();"
+                assert html.count(marker)==1
+                bridge="globalThis.__worldTest={load:d=>nativeInstall(nativeValidate(d)),apply:s=>applyCodeText(s,false),snapshot:()=>nativeSnapshot(),validate:d=>nativeValidate(d),history:d=>applyCodeHistory(d)};\n"
+                route.fulfill(content_type="text/html; charset=utf-8",body=html.replace(marker,bridge+marker))
+            else:route.fulfill(path=str(path))
         doc={"schema":"tokie-project/1","name":"World test","width":320,"height":180,"fps":30,"layerCount":12,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"W1","name":"W1","asset":None,"start":0,"length":2,"offset":0,"fadeIn":0,"fadeOut":0,"layer":1,"props":{"x":-60},"animation":{},"effects":{}},{"id":2,"kind":"text","text":"W2","name":"W2","asset":None,"start":0,"length":2,"offset":0,"fadeIn":0,"fadeOut":0,"layer":6,"props":{"x":60},"animation":{},"effects":{}}]}
         with sync_playwright() as pw:
             bundled=Path(pw.chromium.executable_path)
@@ -36,25 +43,35 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                     page=context.new_page()
                     page.route("**/*",route_static)
                     page.goto(prefix,wait_until="domcontentloaded")
-                    page.evaluate("d=>nativeInstall(nativeValidate(d))",doc)
+                    page.evaluate("d=>__worldTest.load(d)",doc)
                     self.assertEqual(page.locator(".tlworld").count(),1)
-                    self.assertTrue(page.evaluate("()=>applyCodeText(JSON.stringify([{setTimelineWorlds:{starts:[0,4]}}]),false)"))
+                    self.assertTrue(page.evaluate("()=>__worldTest.apply(JSON.stringify([{setTimelineWorlds:{starts:[0,4]}}]))"))
                     self.assertEqual(page.locator(".tlworld").count(),2)
-                    before=page.evaluate("()=>nativeSnapshot()")
+                    before=page.evaluate("()=>__worldTest.snapshot()")
                     button=page.locator('[data-world-action="toggle"][data-world-start="0"]')
                     if mobile:button.tap()
                     else:button.click()
+                    page.wait_for_function("document.querySelectorAll('.tlrow.worldCollapsed').length===4")
                     self.assertEqual(page.locator(".tlrow.worldCollapsed").count(),4)
                     self.assertEqual(button.get_attribute("aria-expanded"),"false")
-                    self.assertEqual(page.evaluate("()=>nativeSnapshot()"),before)
+                    self.assertEqual(page.evaluate("()=>__worldTest.snapshot()"),before)
                     if mobile:button.tap()
                     else:button.click()
+                    page.wait_for_function("document.querySelectorAll('.tlrow.worldCollapsed').length===0")
                     self.assertEqual(page.locator(".tlrow.worldCollapsed").count(),0)
-                    self.assertEqual(page.evaluate("()=>nativeValidate(nativeSnapshot()).timelineWorldStarts"),[0,4])
-                    page.evaluate("()=>applyCodeHistory('undo')")
+                    self.assertEqual(page.evaluate("()=>__worldTest.validate(__worldTest.snapshot()).timelineWorldStarts"),[0,4])
+                    page.evaluate("()=>__worldTest.history('undo')")
                     self.assertEqual(page.locator(".tlworld").count(),1)
-                    page.evaluate("()=>applyCodeHistory('redo')")
+                    page.evaluate("()=>__worldTest.history('redo')")
                     self.assertEqual(page.locator(".tlworld").count(),2)
+                    self.assertTrue(page.evaluate("()=>__worldTest.apply(JSON.stringify([{setTimelineWorlds:{starts:[0,3,6,9]}}]))"))
+                    self.assertEqual(page.locator(".tlworld").count(),4)
+                    self.assertTrue(page.locator('[data-world-action="add"]').is_disabled())
+                    before=page.evaluate("()=>__worldTest.snapshot()")
+                    self.assertFalse(page.evaluate("()=>__worldTest.apply(JSON.stringify([{setTimelineWorlds:{starts:[0,2,4,6,8]}}]))"))
+                    self.assertEqual(page.evaluate("()=>__worldTest.snapshot()"),before)
+                    page.evaluate("()=>__worldTest.history('undo')")
+                    self.assertFalse(page.locator('[data-world-action="add"]').is_disabled())
                     context.close()
                 # Compare actual fixed Chromium output of the same scene with/without metadata.
                 frames=[]

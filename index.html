@@ -3250,11 +3250,12 @@ function timelineWorldAction(action,start){
   if(action==="toggle"){toggleTimelineWorld(start);return;}
   if(layerManagementBlocked()||groupFocus)throw Error("現在は次元欄を変更できません。");
   if(action==="add"){
+   if(timelineWorldStarts.length>=TokieTimelineWorlds.MAX_WORLDS)throw Error("次元は最大4つ（W1〜W4）です。");
    const input=prompt("新しい次元に追加するレイヤー数（合計512まで）","4");if(input===null)return;
    const next=TokieTimelineWorlds.append(timelineWorldStarts,layerCount,Number(input));
    setTimelineWorlds(next);setLayer(next.starts.at(-1));select(null);scrollToTimelineLayer(layer);
   }else if(action==="configure"){
-   const input=prompt("次元境界の開始レイヤー番号（0から昇順、カンマ区切り）",timelineWorldStarts.join(","));if(input===null)return;
+   const input=prompt("次元境界の開始レイヤー番号（0から昇順、最大4つ、カンマ区切り）",timelineWorldStarts.join(","));if(input===null)return;
    if(!/^\s*\d+(\s*,\s*\d+)*\s*$/.test(input))throw Error("0から始まる整数の一覧を指定してください。");
    setTimelineWorlds({starts:input.split(",").map(Number)});
   }
@@ -3267,7 +3268,7 @@ function renderTimelineWorld(s){
  const button=(action,text,title)=>{const b=document.createElement("button");b.type="button";b.dataset.worldAction=action;b.dataset.worldStart=String(s.start);b.textContent=text;b.title=title;b.setAttribute("aria-label",title);b.onclick=()=>timelineWorldAction(action,s.start);return b;};
  label.append(button("toggle","▾ W"+s.world,"次元 W"+s.world+" を展開・収納"));
  const count=document.createElement("span");count.className="worldCount";count.textContent=(s.end-s.start)+"レイヤー";actions.append(count);
- if(s.start===0)actions.append(button("add","＋ 次元","次元レイヤー欄を追加"),button("configure","区切り設定","既存レイヤーの次元境界を設定"));
+ if(s.start===0){const full=timelineWorldStarts.length>=TokieTimelineWorlds.MAX_WORLDS,add=button("add",full?"4 / 4":"＋ 次元",full?"次元数の上限（4）に到達":"次元レイヤー欄を追加");add.disabled=full||layerCount>=512;actions.append(add,button("configure","区切り設定","既存レイヤーの次元境界を設定（最大4つ）"));}
  lane.append(actions);makeHead(lane);row.append(label,lane);stage.append(row);
 }
 function timelineLayerDragDelta(origin,dy){
@@ -6490,7 +6491,7 @@ function setupTimelineTouch(){
  const localTime=x=>(scroller.scrollLeft+localX(x))/px;
  const clipFor=t=>clips.find(c=>c.id===t.id);
  function hit(e){
-  const world=e.target.closest("[data-world-action]");if(world)return {kind:"worldButton",action:world.dataset.worldAction,start:Number(world.dataset.worldStart)};
+  const world=e.target.closest("[data-world-action]");if(world)return world.disabled?{kind:"empty"}:{kind:"worldButton",action:world.dataset.worldAction,start:Number(world.dataset.worldStart)};
   const camera=e.target.closest("[data-camera-kind]");
   if(camera){const button=e.target.closest("button");return {kind:button?"cameraButton":"cameraLane",cameraKind:camera.dataset.cameraKind,index:camera.dataset.cameraIndex===undefined?-1:Number(camera.dataset.cameraIndex)};}
   const el=e.target.closest(".tlclip");
