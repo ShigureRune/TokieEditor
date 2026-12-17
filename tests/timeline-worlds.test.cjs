@@ -194,3 +194,25 @@ test("screen crop preserves full density and clips only an axis-aligned visible 
  const tilted=q.map((p,i)=>({...p,w:i===0?2:1}));assert.equal(W.screenRasterCrop(r,tilted,{x:0,y:0,w:1920,h:1080}),r);
  assert.equal(W.screenRasterCrop(r,q,{x:0,y:0,w:1920,h:1080},512),r);
 });
+
+
+test("screen culling skips only opted-in separated axis-aligned planes",()=>{
+ const rect=(x,y,w,h)=>[{x,y,w:1},{x:x+w,y,w:1},{x:x+w,y:y+h,w:1},{x,y:y+h,w:1}];
+ const viewport={x:0,y:0,w:320,h:180};
+ for(const q of [rect(5000,0,6400,3600),rect(-7000,0,6400,3600),rect(0,200,6400,3600),rect(0,-4000,6400,3600)]){
+  const r=W.screenRasterPlan(320,180,q);
+  assert.equal(r.limited,true);
+  const c=W.screenRasterCrop(r,q,viewport,4096,16777216,true);
+  assert.deepEqual(c,{...r,width:1,height:1,limited:false,outside:true});
+  assert.equal(W.screenRasterCrop(r,q,viewport),r);
+ }
+ const q=rect(321,0,6400,3600),r=W.screenRasterPlan(320,180,q);
+ assert.equal(W.screenRasterCrop(r,q,viewport,4096,16777216,true),r,"keep antialias margin");
+ const tilted=rect(5000,0,6400,3600).map((p,i)=>({...p,w:i===0?2:1}));
+ assert.equal(W.screenRasterCrop(r,tilted,viewport,4096,16777216,true),r,"do not cull varying depth");
+ const turned=rect(5000,0,6400,3600);turned[1].y+=20;turned[2].y+=20;
+ assert.equal(W.screenRasterCrop(r,turned,viewport,4096,16777216,true),r,"do not cull tilted planes");
+ const croppedViewport={x:6000,y:100,w:320,h:180};
+ const nested=rect(0,0,320,180),nr=W.screenRasterPlan(320,180,nested);
+ assert.equal(W.screenRasterCrop(nr,nested,croppedViewport,4096,16777216,true).outside,true);
+});

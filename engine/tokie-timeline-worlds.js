@@ -89,7 +89,7 @@ function screenRasterPlan(projectWidth,projectHeight,corners,minDepth=1,maxEdge=
  if(width*height>maxPixels){if(width>=height)width=Math.max(1,Math.floor(maxPixels/height));else height=Math.max(1,Math.floor(maxPixels/width));}
  return {width,height,requiredWidth,requiredHeight,limited:width<requiredWidth||height<requiredHeight};
 }
-function screenRasterCrop(raster,corners,viewport,maxEdge=4096,maxPixels=16777216){
+function screenRasterCrop(raster,corners,viewport,maxEdge=4096,maxPixels=16777216,allowCull=false){
  // Only positive, axis-aligned, constant-depth projections are admitted.
  // Preserve uncropped sampling density; pad by two source pixels.
  if(!viewport||![viewport.x,viewport.y,viewport.w,viewport.h].every(Number.isFinite)||viewport.w<=0||viewport.h<=0)return raster;
@@ -100,7 +100,12 @@ function screenRasterCrop(raster,corners,viewport,maxEdge=4096,maxPixels=1677721
  const dx=tr.x-tl.x,dy=bl.y-tl.y,eps=1e-7*Math.max(1,Math.abs(dx),Math.abs(dy));
  if(dx<=eps||dy<=eps||Math.abs(tr.y-tl.y)>eps||Math.abs(bl.x-tl.x)>eps||Math.abs(br.x-tr.x)>eps||Math.abs(br.y-bl.y)>eps)return raster;
  const left=Math.max(tl.x,viewport.x),top=Math.max(tl.y,viewport.y),right=Math.min(br.x,viewport.x+viewport.w),bottom=Math.min(br.y,viewport.y+viewport.h);
- if(right<=left||bottom<=top)return raster;
+ // Cull only separated rectangles, keeping a two-output-pixel safety margin.
+ // The caller opts in only when projection and effects cannot extend the plane.
+ if(right<=left||bottom<=top){
+  if(allowCull&&(br.x<viewport.x-2||tl.x>viewport.x+viewport.w+2||br.y<viewport.y-2||tl.y>viewport.y+viewport.h+2))return {...raster,width:1,height:1,limited:false,outside:true};
+  return raster;
+ }
  const fw=raster.requiredWidth,fh=raster.requiredHeight;
  const x=Math.max(0,Math.floor((left-tl.x)/dx*fw)-2),y=Math.max(0,Math.floor((top-tl.y)/dy*fh)-2);
  const x1=Math.min(fw,Math.ceil((right-tl.x)/dx*fw)+2),y1=Math.min(fh,Math.ceil((bottom-tl.y)/dy*fh)+2);

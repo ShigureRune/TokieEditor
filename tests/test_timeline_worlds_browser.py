@@ -142,6 +142,20 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                     self.assertTrue(canvas.evaluate("c=>{const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;return d.some((v,i)=>i%4!==3&&v>0)}"))
                     page.evaluate("d=>__worldTest.load(d)",screen_doc)
                     self.assertEqual(canvas.get_attribute("data-screen-crop"),"")
+                    # A huge offscreen plane must not consume a feed buffer or
+                    # reject fixed output; moving it back must restore pixels.
+                    for opacity in (50,100):
+                        offscreen=dict(zoom_doc,items=[
+                            dict(zoom_doc["items"][0],props={"x":10000,"y":0,"scale":100,"opacity":opacity}),
+                            *zoom_doc["items"][1:]])
+                        page.evaluate("d=>__worldTest.load(d)",offscreen)
+                        self.assertEqual(canvas.get_attribute("data-screen-mode"),"culled")
+                        self.assertEqual(canvas.evaluate("c=>[c.width,c.height]"),[1,1])
+                        self.assertEqual(page.evaluate("()=>__worldTest.fixedScreen()"),{"inside":0,"outside":0})
+                    page.evaluate("d=>__worldTest.load(d)",direct_doc)
+                    self.assertEqual(canvas.get_attribute("data-screen-mode"),"direct-planar")
+                    self.assertGreater(page.evaluate("()=>__worldTest.fixedScreen()")["inside"],0)
+                    page.evaluate("d=>__worldTest.load(d)",screen_doc)
                     page.evaluate("()=>__worldTest.select(1)")
                     self.assertEqual(page.locator("#screenCamera").input_value(),"3")
                     page.evaluate("()=>{const e=document.getElementById('screenCamera');e.value='';e.dispatchEvent(new Event('change'));}")
@@ -167,6 +181,16 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                     self.assertGreater(colors["red"],0)
                     self.assertEqual(colors["green"],0)
                     self.assertEqual(page.locator("canvas[data-screen-id]").count(),1)
+                    # The same conservative culling also applies to nested feeds.
+                    nested_off=dict(nested_doc,items=[
+                        dict(c,props={"x":10000,"y":0,"scale":100},screenItem={"cameraId":5,"width":6400,"height":3600}) if c["id"]==4 else c
+                        for c in nested_doc["items"]])
+                    page.evaluate("d=>__worldTest.load(d)",nested_off)
+                    self.assertNotIn("未対応",canvas.get_attribute("data-screen-status"))
+                    self.assertEqual(feed_colors(),{"red":0,"green":0})
+                    self.assertEqual(page.evaluate("()=>__worldTest.fixedScreen()"),{"inside":0,"outside":0})
+                    page.evaluate("d=>__worldTest.load(d)",nested_doc)
+                    self.assertGreater(feed_colors()["red"],0)
                     # W1 -> W2 -> W1: black fallback, without recursion.
                     cycle_doc=dict(nested_doc,items=[c for c in nested_doc["items"] if c["id"] not in (5,6,7)])
                     cycle_doc["items"]=[dict(c,screenItem={"cameraId":8,"width":320,"height":180}) if c["id"]==4 else c for c in cycle_doc["items"]]

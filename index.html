@@ -3302,7 +3302,12 @@ function screenRasterFor(c,target,row){
  const safe=!rig||[[0,0],[1,0],[1,1],[0,1]].every(([u,v])=>{const q=TokieCamera.itemViewPoint(TokieLightRender.surfacePoint(plane,u,v),rig);return q.distance>=near&&q.distance<=far;});
  if(!safe||target.legacyPreview&&!rig&&(cameraView.enabled||workspace3D(c)))return raster;
  const viewport=target.crop?{x:target.crop.x,y:target.crop.y,w:target.crop.width,h:target.crop.height}:{x:0,y:0,w:target.w,h:target.h};
- return TokieTimelineWorlds.screenRasterCrop(raster,points,viewport);
+ // A legacy preview camera, motion/DOF, material, or visual effect may
+ // extend or reposition the visible plane; keep those cases conservative.
+ const allowCull=!c.material&&!Object.keys(c.workspaceEffects||{}).length&&
+  !(rig?.motionShutter>0||rig?.dofBlur>0||rig?.bloomStrength>0)&&
+  (!target.legacyPreview||!rig&&!objectLightTargets.has(c.id));
+ return TokieTimelineWorlds.screenRasterCrop(raster,points,viewport,4096,16777216,allowCull);
 }
 // Flat PSD and portrait surfaces reuse the existing compositors. The screen
 // frame owns these temporary canvases; no editor DOM or cross-frame cache.
@@ -3383,11 +3388,12 @@ function releaseScreenFrame(frame){
  clearScreenSolids(frame.solids,frame.usedSolids);
  frame.blank.width=frame.blank.height=1;
 }
-function renderScreenFeed(c,frame,ancestry=[],target=frame,placement=screenPlanarRow(c,screenRootRig(c))){
+function renderScreenFeed(c,frame,ancestry=[],target=frame,placement=screenPlanarRow(c,screenRootRig(c)),plannedRaster=null){
  const v=screenSettings(c),plan=TokieTimelineWorlds.screenFeed(frame.index,c,v.cameraId,ancestry);
  const blank=status=>({canvas:frame.blank,status});
  if(plan.reason)return blank(plan.reason);
- const raster=screenRasterFor(c,target,placement),pixels=raster.width*raster.height;
+ const raster=plannedRaster??screenRasterFor(c,target,placement),pixels=raster.width*raster.height;
+ if(raster.outside)return {...blank("W"+plan.world+" / camera #"+plan.camera.id+" / 画面外"),outside:true};
  const key=plan.key+"@"+raster.width+"x"+raster.height+":"+raster.requiredWidth+"x"+raster.requiredHeight+":"+JSON.stringify(raster.crop??null);
  const limit=raster.limited?"解像度上限 #"+c.id+" ("+raster.requiredWidth+"×"+raster.requiredHeight+" → "+raster.width+"×"+raster.height+")":null;
  if(limit)frame.errors.add(limit);
@@ -3420,6 +3426,7 @@ function renderScreenFeed(c,frame,ancestry=[],target=frame,placement=screenPlana
 }
 // Place a cropped buffer at its original UV subrectangle on the plane.
 function assignScreenFeed(row,feed,size){
+ if(feed.outside){row.opacity=0;return;}
  row.source=feed.canvas;row.sourceWidth=size.width;row.sourceHeight=size.height;
  if(feed.crop){
   const q=feed.crop,u=q.x/q.fullWidth,v=q.y/q.fullHeight,uw=q.width/q.fullWidth,vh=q.height/q.fullHeight;
@@ -3452,8 +3459,13 @@ function prepareDirectScreen(c,frame,placement){
  return {width:v.width,height:v.height,rows,status:"W"+world+" / camera #"+camera.id};
 }
 function paintScreenFeed(canvas,c,frame){
- const placement=screenPlanarRow(c,screenRootRig(c)),direct=prepareDirectScreen(c,frame,placement);
- const raster=direct?screenRasterFor(c,frame,placement):null;
+ const placement=screenPlanarRow(c,screenRootRig(c)),raster=screenRasterFor(c,frame,placement);
+ if(raster.outside){
+  canvas.width=canvas.height=1;canvas.getContext("2d")?.clearRect(0,0,1,1);
+  canvas.dataset.screenMode="culled";canvas.dataset.screenCrop="";
+  return "画面外（描画省略）";
+ }
+ const direct=prepareDirectScreen(c,frame,placement);
  // The persistent preview layer exists in either path. Do not charge
  // a temporary feed-cache budget for a direct paint with no feed buffer.
  const useDirect=!!direct&&!raster.limited;
@@ -3462,7 +3474,7 @@ function paintScreenFeed(canvas,c,frame){
   if(canvas.width!==raster.width||canvas.height!==raster.height){canvas.width=raster.width;canvas.height=raster.height;}
   TokieMobileExport.paintDirectFeed(canvas.getContext("2d"),projectWidth,projectHeight,direct.rows,raster.crop);
   result={canvas,crop:raster.crop??null,status:direct.status};
- }else result=renderScreenFeed(c,frame);
+ }else result=renderScreenFeed(c,frame,[],frame,placement,raster);
  canvas.dataset.screenMode=useDirect?"direct-planar":"buffer";
  if(canvas.width!==result.canvas.width||canvas.height!==result.canvas.height){canvas.width=result.canvas.width;canvas.height=result.canvas.height;}
  const ctx=canvas.getContext("2d");if(!ctx)throw Error("Canvas未対応");
@@ -7752,9 +7764,11 @@ function paintFixedScreenFrame(ctx,list,entries,at,solids){
    const rig=scoped?rawCameraRenderSettings(scoped):initialOrthographic&&(initialPerspective||workspace3D(c))?projectDefaultCamera():null;
    const row=screenPlanarRow(c,rig);
    if(c.kind==="screen"){
+    const raster=screenRasterFor(c,frame,row);
+    if(raster.outside)continue;
     const direct=prepareDirectScreen(c,frame,row);
     if(direct)row.directScreen=direct;
-    else{const v=screenSettings(c),feed=renderScreenFeed(c,frame,[],frame,row);assignScreenFeed(row,feed,v);}
+    else{const v=screenSettings(c),feed=renderScreenFeed(c,frame,[],frame,row,raster);assignScreenFeed(row,feed,v);}
    }else if(c.kind==="image"||c.kind==="psd"){
     if(!screenAssetRow(c,frame,row))throw Error("画像・PSD描画未確定 #"+id);
    }
