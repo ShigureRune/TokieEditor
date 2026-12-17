@@ -615,18 +615,19 @@ function paintCameraRow(ctx,w,h,row,crop=null){
  const tex=cameraTexture(ctx,w,h,row),cw=ctx.canvas.width,ch=ctx.canvas.height,doc=ctx.canvas.ownerDocument||document;
  const transform=out=>{if(crop)out.translate(-crop.x,-crop.y);out.scale((crop?.fullWidth??cw)/w,(crop?.fullHeight??ch)/h);};
  const plane={...pose,width:tex.width,height:tex.height,ax:tex.ax,ay:tex.ay};
- const point=(u,v)=>({...viewPoint(surfacePoint(plane,u,v),rig),u:u*tex.sw,v:v*tex.sh});
+ const point=(u,v)=>({...viewPoint(row.curve?row.curve.point(plane,u,v,row.curve.angle):surfacePoint(plane,u,v),rig),u:u*tex.sw,v:v*tex.sh});
  const corners=[point(0,0),point(1,0),point(1,1),point(0,1)];
  const project=p=>projectCameraPoint(p,rig,w,h);
  const fullyVisible=corners.every(p=>p.distance>=rig.near&&p.distance<=rig.far);
  const flat=rig.projection==="orthographic"||corners.every(p=>Math.abs(p.distance-center.distance)<=Math.abs(center.distance)*1e-8);
- if(fullyVisible&&flat){
+ if(!row.curve&&fullyVisible&&flat){
   const [a,b,,d]=corners,M=triangleTransform(a,b,d,project(a),project(b),project(d));if(!M)return;
   transform(ctx);ctx.transform(...M);ctx.globalAlpha=Math.min(1,row.opacity/100);ctx.drawImage(tex.source,0,0,tex.sw,tex.sh);return;
  }
  projectedPlane??=doc.createElement("canvas");const layer=scratch(projectedPlane,cw,ch),steps=rig.projection==="perspective"?8:1;
  transform(layer);
- const grid=Array.from({length:steps+1},(_,y)=>Array.from({length:steps+1},(_,x)=>point(x/steps,y/steps)));
+ const columns=row.curve?row.curve.steps:steps;
+ const grid=Array.from({length:steps+1},(_,y)=>Array.from({length:columns+1},(_,x)=>point(x/columns,y/steps)));
  function drawTriangle(a,b,c){
   const A=project(a),B=project(b),C=project(c),M=triangleTransform(a,b,c,A,B,C);
   if(!M||![A.x,A.y,B.x,B.y,C.x,C.y].every(Number.isFinite))return;
@@ -636,8 +637,17 @@ function paintCameraRow(ctx,w,h,row,crop=null){
   const v=clipDepth(clipDepth(poly,rig.near,true),rig.far,false);
   for(let i=1;i<v.length-1;i++)drawTriangle(v[0],v[i],v[i+1]);
  }
- for(let y=0;y<steps;y++)for(let x=0;x<steps;x++){
-  const a=grid[y][x],b=grid[y][x+1],c=grid[y+1][x+1],d=grid[y+1][x];drawPoly([a,b,c,d]);
+ const polygons=[];
+ for(let y=0;y<steps;y++)for(let x=0;x<columns;x++){
+  const a=grid[y][x],b=grid[y][x+1],c=grid[y+1][x+1],d=grid[y+1][x],poly=[a,b,c,d];
+  if(row.curve)polygons.push(poly);else drawPoly(poly);
+ }
+ // Curved strips may overlap at oblique angles. Painter order is an
+ // approximation; do not advertise a shared per-pixel scene depth buffer.
+ if(row.curve){
+  const depth=p=>p.reduce((s,q)=>s+q.distance,0);
+  polygons.sort((a,b)=>depth(b)-depth(a));
+  for(const poly of polygons)drawPoly(poly);
  }
  ctx.globalAlpha=Math.min(1,row.opacity/100);ctx.drawImage(projectedPlane,0,0);
 }
@@ -645,6 +655,7 @@ function paintCameraRow(ctx,w,h,row,crop=null){
 // No feed-sized texture is needed. Source glyphs are rasterized by Canvas
 // at the destination transform; raster media retain their original pixels.
 function directAffineRow(row){
+ if(row.curve)return false;
  const cam=row.camera;
  if(!cam)return true;
  const {rig,pose}=cam;
@@ -736,6 +747,13 @@ function paintDirectScreen(ctx,w,h,row,crop=null){
  ctx.scale(width/w,height/h);
  paintDirectFeedContent(ctx,w,h,rows);
 }
+function paintCurvedScreen(ctx,w,h,row){
+ if(!row.curve||!row.camera)throw Error("曲面スクリーンのカメラがありません。");
+ ctx.save();try{
+  ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
+  if(row.opacity>0&&row.scale>0)paintCameraRow(ctx,w,h,row);
+ }finally{ctx.restore();}
+}
 function paintRow(ctx,w,h,row,crop=null){
   ctx.save();try{
    if(row.directScreen){paintDirectScreen(ctx,w,h,row,crop);return;}
@@ -813,6 +831,6 @@ function sync(entries,at,levels,onError){
   if(!e.playing){e.playing=true;try{e.pending=Promise.resolve(e.el.play()).catch(error=>onError(Error("素材再生失敗: "+(error.message||error))));}catch(error){onError(error);}}
  }
 }
-return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,paintScreenRows,directAffineRow,directFeedEligible,paintScreenWarp,maskScreenEllipse,paintDirectFeed,alphaBounds,bloomBlur,accumulateBloomSources,bloomEmissionPixels,analyticBloomPixels,paintAnalyticBloom,uniformBloomSources,paintSharedUniformBloom,particleSharedScope,sharedParticleGroups,paintSharedParticleGroups,glbBloomPixels,paintParticleBloom,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
+return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,paintScreenRows,paintCurvedScreen,directAffineRow,directFeedEligible,paintScreenWarp,maskScreenEllipse,paintDirectFeed,alphaBounds,bloomBlur,accumulateBloomSources,bloomEmissionPixels,analyticBloomPixels,paintAnalyticBloom,uniformBloomSources,paintSharedUniformBloom,particleSharedScope,sharedParticleGroups,paintSharedParticleGroups,glbBloomPixels,paintParticleBloom,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMobileExport;

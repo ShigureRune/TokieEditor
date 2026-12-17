@@ -169,6 +169,30 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                     self.assertTrue(page.evaluate("()=>__worldTest.apply(JSON.stringify([{match:{id:1},set:{screenItem:{shape:'rect'}}}]))"))
                     self.assertEqual(canvas.get_attribute("data-screen-mode"),"direct-planar")
                     page.evaluate("d=>__worldTest.load(d)",screen_doc)
+                    # A genuine cylinder uses the same projected Canvas for
+                    # preview and fixed frames; reset returns to the planar route.
+                    curved=dict(direct_doc,items=[
+                        dict(direct_doc["items"][0],props={"x":0,"y":0,"scale":100,"rotationY":35},
+                             screenItem={"cameraId":3,"width":160,"height":90,"curveAngle":90}),
+                        *direct_doc["items"][1:]])
+                    page.evaluate("d=>__worldTest.load(d)",curved)
+                    self.assertEqual(canvas.get_attribute("data-screen-mode"),"buffer-curve")
+                    curved_pixels=page.evaluate("()=>__worldTest.fixedScreen(true)")
+                    self.assertGreater(curved_pixels["inside"],0)
+                    self.assertEqual(page.evaluate("()=>__worldTest.fixedScreen(true)"),curved_pixels)
+                    page.evaluate("()=>__worldTest.select(1)")
+                    self.assertEqual(page.locator("#screenCurveAngle").input_value(),"90")
+                    saved_curve=page.evaluate("()=>__worldTest.snapshot()")
+                    self.assertFalse(page.evaluate("()=>__worldTest.apply(JSON.stringify([{match:{id:1},set:{screenItem:{curveAngle:121}}}]))"))
+                    self.assertEqual(page.evaluate("()=>__worldTest.snapshot()"),saved_curve)
+                    self.assertTrue(page.evaluate("()=>__worldTest.apply(JSON.stringify([{match:{id:1},set:{screenItem:{curveAngle:0}}}]))"))
+                    self.assertNotEqual(canvas.get_attribute("data-screen-mode"),"buffer-curve")
+                    self.assertNotEqual(page.evaluate("()=>__worldTest.fixedScreen(true)")["hash"],curved_pixels["hash"])
+                    page.evaluate("()=>__worldTest.history('undo')")
+                    self.assertEqual(page.evaluate("()=>__worldTest.snapshot()"),saved_curve)
+                    page.evaluate("d=>__worldTest.load(d)",saved_curve)
+                    self.assertEqual(canvas.get_attribute("data-screen-mode"),"buffer-curve")
+                    page.evaluate("d=>__worldTest.load(d)",screen_doc)
                     # Same camera, different projected densities: do not reuse
                     # one fixed-resolution cache entry for both screen items.
                     dual_doc=dict(screen_doc,items=screen_doc["items"]+[
