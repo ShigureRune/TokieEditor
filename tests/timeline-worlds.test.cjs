@@ -18,3 +18,15 @@ test("vertical target accounts for inserted headers and collapsed rows",()=>{
  assert.equal(W.closestLayer(rows,6,-102),0);
  assert.equal(W.closestLayer(rows,1,0),1);
 });
+
+test("four worlds are the maximum across append, command and save validation",()=>{
+ assert.equal(W.MAX_WORLDS,4);
+ let state={starts:[0],layerCount:12};
+ for(let i=0;i<3;i++)state=W.append(state.starts,state.layerCount,4);
+ assert.deepEqual(state,{starts:[0,12,16,20],layerCount:24});
+ assert.throws(()=>W.append(state.starts,state.layerCount,4),/最大4/);
+ assert.deepEqual(W.command({starts:[0,3,6,9]},12),{starts:[0,3,6,9],layerCount:12});
+ assert.throws(()=>W.normalize([0,2,4,6,8],12),/最大4/);
+ assert.throws(()=>W.command({starts:[0,2,4,6,8]},12),/最大4/);
+ assert.deepEqual(state,{starts:[0,12,16,20],layerCount:24});
+});

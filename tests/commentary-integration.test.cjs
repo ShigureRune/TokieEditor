@@ -33,3 +33,5 @@ test("3D view is validated and restored with native project",()=>{const doc=docu
 test("camera effects survive native validation and whole template",()=>{const doc=document();doc.cameraEffects=[Camera.effectPreset("shake",0)];assert.deepEqual(validate(doc).cameraEffects,doc.cameraEffects);assert.deepEqual(T.validate(T.manifest("template_test","test",doc,C.encode([profile]),media()),validate,C.decode).state.cameraEffects,doc.cameraEffects);doc.cameraEffects[0].seed=-1;assert.throws(()=>validate(doc));});
 
 test("native world boundaries are validated without changing item placement",()=>{const doc=document(),old=validate(doc);doc.timelineWorldStarts=[0,3];const next=validate(doc);assert.deepEqual(old.timelineWorldStarts,[0]);assert.deepEqual(next.timelineWorldStarts,[0,3]);assert.deepEqual(next.items,old.items);doc.timelineWorldStarts=[0,12];assert.throws(()=>validate(doc));});
+
+test("native project rejects a fifth timeline world",()=>{const doc=document();doc.timelineWorldStarts=[0,3,6,9];assert.deepEqual(validate(doc).timelineWorldStarts,[0,3,6,9]);doc.timelineWorldStarts=[0,2,4,6,8];assert.throws(()=>validate(doc),/最大4/);});
