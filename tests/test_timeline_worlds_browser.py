@@ -29,7 +29,7 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                 html=path.read_text(encoding="utf-8")
                 marker="setupOfflineFrames();\nsetupPerformance();"
                 assert html.count(marker)==1
-                bridge="globalThis.__worldTest={load:d=>nativeInstall(nativeValidate(d)),apply:s=>applyCodeText(s,false),snapshot:()=>nativeSnapshot(),query:()=>clips.map(tokieQueryItem),validate:d=>nativeValidate(d),history:d=>applyCodeHistory(d)};\n"
+                bridge="globalThis.__worldTest={load:d=>nativeInstall(nativeValidate(d)),apply:s=>applyCodeText(s,false),snapshot:()=>nativeSnapshot(),query:()=>clips.map(tokieQueryItem),nav:()=>({layer,position,selected}),validate:d=>nativeValidate(d),history:d=>applyCodeHistory(d)};\n"
                 route.fulfill(content_type="text/html; charset=utf-8",body=html.replace(marker,bridge+marker))
             else:route.fulfill(path=str(path))
         doc={"schema":"tokie-project/1","name":"World test","width":320,"height":180,"fps":30,"layerCount":12,"position":0,"assets":[],"items":[{"id":1,"kind":"text","text":"W1","name":"W1","asset":None,"start":0,"length":2,"offset":0,"fadeIn":0,"fadeOut":0,"layer":1,"props":{"x":-60},"animation":{},"effects":{}},{"id":2,"kind":"text","text":"W2","name":"W2","asset":None,"start":0,"length":2,"offset":0,"fadeIn":0,"fadeOut":0,"layer":6,"props":{"x":60},"animation":{},"effects":{}}]}
@@ -95,8 +95,15 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                     self.assertEqual((split["items"][0]["start"],split["items"][0]["length"]),(0,2))
                     self.assertEqual(page.locator('.tlclip[data-id="1"][data-world-segment]').count(),2)
                     portal=page.locator('.tlclip[data-id="1"] .portalOut')
+                    entry=page.locator('.tlclip[data-id="1"] .portalIn')
+                    nav=page.evaluate("()=>__worldTest.nav()")
+                    if mobile:entry.tap()
+                    else:entry.click()
+                    self.assertEqual(page.evaluate("()=>__worldTest.nav().layer"),1)
                     if mobile:portal.tap()
                     else:portal.click()
+                    self.assertEqual(page.evaluate("()=>__worldTest.nav().layer"),4)
+                    self.assertEqual(page.evaluate("()=>__worldTest.nav().position"),nav["position"])
                     page.evaluate("()=>__worldTest.history('undo')")
                     self.assertNotIn("worldMoves",page.evaluate("()=>__worldTest.snapshot()")["items"][0])
                     page.evaluate("()=>__worldTest.history('redo')")
@@ -106,19 +113,21 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                     context.close()
                 # Compare actual fixed Chromium output of the same scene with/without metadata.
                 frames=[]
-                for starts in (None,[0,4]):
+                for starts in (None,[0,4],"portal"):
                     page=browser.new_page(viewport={"width":800,"height":600},service_workers="block")
                     page.route("**/*",route_static)
                     page.goto(prefix+"?offlineRender=1",wait_until="domcontentloaded")
                     project=dict(doc)
                     if starts is not None:
-                        project["timelineWorldStarts"]=starts
+                        project["timelineWorldStarts"]=[0,4] if starts=="portal" else starts
                         project["items"]=[dict(c,worldId=1 if c["layer"]<4 else 2) for c in doc["items"]]
+                        if starts=="portal":project["items"][0]["worldMoves"]=[{"at":1,"layer":4,"worldId":2}]
                     page.evaluate("d=>TokieOfflineFrames.init(d,320,180)",project)
                     page.evaluate("()=>TokieOfflineFrames.frameAt(.5)")
                     frames.append(page.screenshot(clip={"x":0,"y":0,"width":320,"height":180},animations="disabled"))
                     page.close()
                 self.assertEqual(frames[0],frames[1])
+                self.assertEqual(frames[0],frames[2])
             finally:
                 browser.close()
 
