@@ -16,6 +16,7 @@ function validate(m,validateProject){
  return state;
 }
 function insertPlan(state,existing,{mode,position,layerCount,nextId,fps,maxTime}){
+ if(state.items.some(c=>c.worldMoves?.length))throw Error("次元分割を解除してからプリセットを挿入してください。");
  const span=duration(state),end=duration({items:existing}),frame=x=>Math.round(x*fps)/fps;
  if(!["end","start","cursor"].includes(mode)||span<=0)throw Error("空のプリセットは挿入できません。");
  const at=mode==="end"?Math.ceil((end-1e-9)*fps)/fps:mode==="start"?0:frame(position),shift=mode==="start"?Math.ceil(span*fps-1e-9)/fps:0;
