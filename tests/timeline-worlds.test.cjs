@@ -128,3 +128,42 @@ test("W assignment moves an unsplit item to a free track or inserts in the targe
  assert.throws(()=>W.planWorldAssignment([item],{...item,worldMoves:[{at:1,layer:7,worldId:2}]},d.starts,d.layerCount,3));
  assert.throws(()=>W.planWorldAssignment([item],item,d.starts,d.layerCount,2,n=>n===0));
 });
+
+test("frame world index follows exact transition times and filters inactive or hidden sources",()=>{
+ const {starts,layerCount}=W.defaultLayout(),items=[
+  {id:1,kind:"screen",layer:0,start:0,length:3},
+  {id:2,kind:"camera",layer:7,start:0,length:3},
+  {id:3,kind:"text",layer:8,start:0,length:3,worldMoves:[{at:1,layer:15,worldId:3}]},
+  {id:4,kind:"camera",layer:14,start:0,length:1},
+  {id:5,kind:"text",layer:9,start:0,length:3}];
+ const at=t=>W.frameIndex(items,starts,layerCount,t,(_,l)=>l!==9);
+ assert.deepEqual(at(.999).active.get(2).map(c=>c.id),[2,3]);
+ assert.deepEqual(at(1).active.get(2).map(c=>c.id),[2]);
+ assert.deepEqual(at(1).active.get(3).map(c=>c.id),[3]);
+ assert.equal(at(1).layerById.get(3),15);
+ assert.equal(at(1).worldById.get(3),3);
+ assert.deepEqual(at(.5).active.get(2).map(c=>c.id),[2,3]);
+ assert.equal(items[2].layer,8);
+ assert.equal(at(3).activeById.size,0);
+});
+test("screen feed references are demand-driven, ancestry-sensitive and cycle bounded",()=>{
+ const {starts,layerCount}=W.defaultLayout(),items=[
+  {id:1,kind:"screen",layer:0,start:0,length:5},
+  {id:2,kind:"camera",layer:7,start:0,length:5},
+  {id:3,kind:"screen",layer:8,start:0,length:5},
+  {id:4,kind:"camera",layer:14,start:0,length:5},
+  {id:5,kind:"screen",layer:15,start:0,length:5},
+  {id:6,kind:"camera",layer:1,start:0,length:5},
+  {id:7,kind:"screen",layer:2,start:0,length:5},
+  {id:8,kind:"camera",layer:21,start:0,length:5}];
+ const index=W.frameIndex(items,starts,layerCount,1);
+ const a=W.screenFeed(index,items[0],2),b=W.screenFeed(index,items[2],4,a.path);
+ assert.deepEqual(a.path,[1,2]);assert.deepEqual(a.items.map(c=>c.id),[2,3]);
+ assert.equal(W.screenFeed(index,items[6],2).key,a.key);
+ assert.deepEqual(b.path,[1,2,3]);
+ assert.equal(W.screenFeed(index,items[4],6,b.path).reason,"循環参照");
+ assert.equal(W.screenFeed(index,items[2],2,a.path).reason,"同一次元参照は未対応");
+ assert.equal(W.screenFeed(index,items[0],99).reason,"カメラ未接続・範囲外");
+ assert.notEqual(W.screenFeed(index,items[0],4).key,b.key);
+ assert.deepEqual(W.screenFeed(index,items[4],8,b.path).path,[1,2,3,4]);
+});

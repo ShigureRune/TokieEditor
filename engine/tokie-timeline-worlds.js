@@ -39,6 +39,36 @@ function validateItemWorld(item,starts,count){
  if(Object.hasOwn(item,"worldId")&&(!Number.isInteger(item.worldId)||item.worldId<1||item.worldId>MAX_WORLDS||item.worldId!==expected))throw Error("アイテムの次元ID (worldId) がレイヤーの所属次元と一致しません。");
  return expected;
 }
+// Frame-local membership. A portal transition takes effect at its exact time.
+function layerAt(item,at){
+ let layer=item.layer;
+ for(const m of item.worldMoves||[]){if(at<item.start+m.at)break;layer=m.layer;}
+ return layer;
+}
+function frameIndex(items,starts,count,at,visible=()=>true){
+ if(!Number.isFinite(at))throw Error("描画時刻が不正です。");
+ const bounds=sections(starts,count),worldById=new Map(),layerById=new Map(),byWorld=new Map(bounds.map(s=>[s.world,[]])),active=new Map(bounds.map(s=>[s.world,[]])),activeById=new Map();
+ for(const c of items){
+  const layer=layerAt(c,at),section=bounds.find(s=>layer>=s.start&&layer<s.end);
+  if(!section)throw Error("描画レイヤーが不正です。");
+  const world=section.world;worldById.set(c.id,world);layerById.set(c.id,layer);byWorld.get(world).push(c);
+  if(c.start<=at&&at<c.start+c.length&&visible(c,layer)){active.get(world).push(c);activeById.set(c.id,c);}
+ }
+ for(const rows of active.values())rows.sort((a,b)=>layerById.get(a.id)-layerById.get(b.id)||a.id-b.id);
+ return {worldById,layerById,byWorld,active,activeById};
+}
+// Resolve only requested cameras; repeated worlds are deliberately blocked.
+// Cache keys include the ancestry because cycle cutoffs depend on the path.
+function screenFeed(index,screen,cameraId,ancestry=[]){
+ const camera=index.activeById.get(cameraId);
+ if(!camera||camera.kind!=="camera")return {reason:"カメラ未接続・範囲外"};
+ const destination=index.worldById.get(screen.id),world=index.worldById.get(cameraId);
+ if(world===destination)return {reason:"同一次元参照は未対応"};
+ const path=ancestry.length?ancestry:[destination];
+ if(path.includes(world))return {reason:"循環参照"};
+ if(path.length>=MAX_WORLDS)return {reason:"参照深度上限"};
+ return {camera,world,path:[...path,world],key:[...path,world,cameraId].join(":"),items:index.active.get(world)};
+}
 // Portal placement events reference the original item, never duplicate it.
 function segments(item){
  const out=[];let at=0,layer=item.layer;
@@ -144,6 +174,6 @@ function closestLayer(rows,origin,delta){
  const target=start.center+delta;
  return rows.reduce((best,r)=>Math.abs(r.center-target)<Math.abs(best.center-target)?r:best,start).layer;
 }
-return Object.freeze({MAX_WORLDS,defaultLayout,insertTracks,reserveTracks,normalize,sections,sectionFor,itemWorldId,validateItemWorld,segments,validateMoves,validateProjectMoves,planWorldAssignment,planMove,append,command,portalGlow,portalParticle,portalColor,portalLightSpan,paintPortalLights,closestLayer});
+return Object.freeze({MAX_WORLDS,defaultLayout,insertTracks,reserveTracks,normalize,sections,sectionFor,itemWorldId,validateItemWorld,layerAt,frameIndex,screenFeed,segments,validateMoves,validateProjectMoves,planWorldAssignment,planMove,append,command,portalGlow,portalParticle,portalColor,portalLightSpan,paintPortalLights,closestLayer});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieTimelineWorlds;
