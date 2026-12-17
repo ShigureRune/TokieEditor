@@ -103,6 +103,24 @@ class TimelineWorldsBrowserTests(unittest.TestCase):
                         self.assertLessEqual(abs(2*half-full),2,dimensions)
                     page.evaluate("d=>__worldTest.load(d)",screen_doc)
                     self.assertEqual(page.locator("canvas[data-screen-id]").count(),1)
+                    # Screen far larger than the viewport: retain visible UVs,
+                    # not a downscaled image of the entire linked camera.
+                    zoom_doc=dict(screen_doc,items=[
+                        dict(screen_doc["items"][0],props={"x":0,"y":0,"scale":100},
+                             screenItem={"cameraId":3,"width":6400,"height":3600}),
+                        *screen_doc["items"][1:]])
+                    page.evaluate("d=>__worldTest.load(d)",zoom_doc)
+                    crop=canvas.evaluate("""c=>({crop:JSON.parse(c.dataset.screenCrop||"null"),
+                        width:c.width,height:c.height,status:c.dataset.screenStatus})""")
+                    self.assertIsNotNone(crop["crop"],crop)
+                    self.assertEqual(crop["width"],crop["crop"]["width"],crop)
+                    self.assertEqual(crop["height"],crop["crop"]["height"],crop)
+                    self.assertGreater(crop["crop"]["fullWidth"],4096,crop)
+                    self.assertLess(crop["width"],crop["crop"]["fullWidth"],crop)
+                    self.assertNotIn("解像度上限",crop["status"],crop)
+                    self.assertTrue(canvas.evaluate("c=>{const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;return d.some((v,i)=>i%4!==3&&v>0)}"))
+                    page.evaluate("d=>__worldTest.load(d)",screen_doc)
+                    self.assertEqual(canvas.get_attribute("data-screen-crop"),"")
                     page.evaluate("()=>__worldTest.select(1)")
                     self.assertEqual(page.locator("#screenCamera").input_value(),"3")
                     page.evaluate("()=>{const e=document.getElementById('screenCamera');e.value='';e.dispatchEvent(new Event('change'));}")
