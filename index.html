@@ -3454,10 +3454,11 @@ function prepareDirectScreen(c,frame,placement){
 function paintScreenFeed(canvas,c,frame){
  const placement=screenPlanarRow(c,screenRootRig(c)),direct=prepareDirectScreen(c,frame,placement);
  const raster=direct?screenRasterFor(c,frame,placement):null;
- const useDirect=!!direct&&!raster.limited&&frame.remaining>0&&raster.width*raster.height<=frame.remainingPixels;
+ // The persistent preview layer exists in either path. Do not charge
+ // a temporary feed-cache budget for a direct paint with no feed buffer.
+ const useDirect=!!direct&&!raster.limited;
  let result;
  if(useDirect){
-  frame.remaining--;frame.remainingPixels-=raster.width*raster.height;
   if(canvas.width!==raster.width||canvas.height!==raster.height){canvas.width=raster.width;canvas.height=raster.height;}
   TokieMobileExport.paintDirectFeed(canvas.getContext("2d"),projectWidth,projectHeight,direct.rows,raster.crop);
   result={canvas,crop:raster.crop??null,status:direct.status};
