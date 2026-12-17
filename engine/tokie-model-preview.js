@@ -1389,7 +1389,7 @@ function timelineRenderer({host,onChange,onError}){
  const MAX_INACTIVE_CAPTIONS=3,MAX_INACTIVE_VERTICES=120000;
  const planeStyle="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";
  let renderer=null,scene=null,directKey=null,pending=0,revision=0,serial=0,frameSerial=0,pickRows=[],pickPasses=[],pickWidth=0,pickHeight=0;
- let volumeScratch=null,emissionScratch=null,refineRequest=null,refining=false,refineBudget=0;
+ let volumeScratch=null,emissionScratch=null,refineRequest=null,refining=false,refineBudget=0,singleCapture=null;
  function cancelVolumeRefine(){if(refineRequest!==null){cancelAnimationFrame(refineRequest);refineRequest=null;}refineBudget=0;}
  function remove(id,node){clearMeshShatter(node);nodes.delete(id);if(node.extraLights)root.TokieRendererLighting.clearLights(node.extraLights);node.pbrMaterial?.dispose();node.loaded?.dispose();node.canvas.width=node.canvas.height=1;node.canvas.remove();if(node.postCanvas){node.postCanvas.width=node.postCanvas.height=1;node.postCanvas.remove();}}
  function pruneInactive(keep){
@@ -1400,6 +1400,7 @@ function timelineRenderer({host,onChange,onError}){
   }
  }
  function clear(){
+  singleCapture=null;
   cancelVolumeRefine();if(volumeScratch){volumeScratch.width=volumeScratch.height=1;volumeScratch=null;}
   if(emissionScratch){emissionScratch.width=emissionScratch.height=1;emissionScratch=null;}
   revision++;
@@ -1408,6 +1409,7 @@ function timelineRenderer({host,onChange,onError}){
   pickRows=[];pickPasses=[];pickWidth=pickHeight=0;
  }
  function invalidateSurface(){
+  singleCapture=null;
   cancelVolumeRefine();
   directKey=null;
   renderer.canvas.hidden=true;
@@ -1437,6 +1439,7 @@ function timelineRenderer({host,onChange,onError}){
   task.then(()=>loading.delete(task),()=>loading.delete(task));
  }
  function draw(rows,width,height,{motion=false,temporal="off",timelineTime=null,postprocess=null,sharedBloom=null,particleBloomEntries=[],mixedParticleIds=null}={}){
+  singleCapture=null;
   for(const n of nodes.values())if(n.postCanvas){n.postCanvas.hidden=true;delete n.postCanvas.dataset.sharedBloom;if(!rows.some(r=>r.id===n.id&&(r.postEffects||((!r.kind||r.kind==="model")&&r.rig?.bloomStrength>0)))){n.postCanvas.width=n.postCanvas.height=1;n.postCanvas.remove();n.postCanvas=null;}}
   if(temporal!=="progressive"||motion||!rows.length)cancelVolumeRefine();
   else if(!refining)refineBudget=3;
@@ -1741,7 +1744,26 @@ function timelineRenderer({host,onChange,onError}){
   const pickIds=new Set(pickRows.map(row=>row.id));
   const seenDepthGroups=new Set();pickPasses=[];
   for(const pass of passes){const group=depthGroups.get(pass)||pass;if(seenDepthGroups.has(group))continue;seenDepthGroups.add(group);const selected=group.filter(row=>pickIds.has(row.id));if(selected.length)pickPasses.push(selected);}
+  // Capture only a confirmed independent pass. A shared depth/bloom surface
+  // cannot be attributed to a single item or inserted into a planar stack.
+  if(rows.length===1&&rendered.has(rows[0].id)&&!motion&&temporal==="fixed"){
+   const row=rows[0],n=nodes.get(row.id);
+   if((!row.kind||row.kind==="model"||row.kind==="caption3d")&&!row.glint?.replace(/^none$/,"")&&!row.motionTrail&&!row.dofBlur&&!row.postEffects&&!n?.transmissive){
+    const source=[n?.postCanvas,renderer?.canvas,n?.canvas].find(c=>c&&!c.hidden&&c.width>1&&c.height>1);
+    if(source&&!source.dataset.motionTrail&&!(Number(source.dataset.dofBlur)>0)&&(!source.style.filter||source.style.filter==="none"))singleCapture={id:row.id,source,opacity:Number(source.style.opacity||1)*100,order:row.order};
+   }
+  }
   return rendered;
+ }
+ // The caller owns the copy, never the WebGL backing canvas. A later draw,
+ // clear or context invalidation cannot overwrite a previously captured row.
+ function captureSingleSurface(id){
+  if(!singleCapture||singleCapture.id!==id)return null;
+  const {source,opacity,order}=singleCapture,surface=document.createElement("canvas");
+  surface.width=source.width;surface.height=source.height;
+  const ctx=surface.getContext("2d");if(!ctx)throw Error("3D描画面をコピーできません。");
+  ctx.drawImage(source,0,0);
+  return {surface,opacity,order,scale:100};
  }
  function pickWorldAt(clientX,clientY,rect){
   if(!renderer?.available()||!pickRows.length||!rect||![clientX,clientY,rect.left,rect.top,rect.width,rect.height,pickWidth,pickHeight].every(Number.isFinite)||rect.width<=0||rect.height<=0)return null;
@@ -1781,7 +1803,7 @@ function timelineRenderer({host,onChange,onError}){
   while(loading.size)await Promise.all(loading);
  }
  function captionBevelReport(id){const n=nodes.get(id);if(!n||n.inactive||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource,outlineIoU:data.outlineIoU,outlineAttempts:data.outlineAttempts?.length||0}))||null;}
- return {draw,clear,settle,hasPending:()=>loading.size>0,captionBevelReport,pickWorldAt};
+ return {draw,clear,settle,hasPending:()=>loading.size>0,captionBevelReport,pickWorldAt,captureSingleSurface};
 }
 const api={volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,alphaSplitPlane,alphaGroupDraws,planAlphaPairs,pbrAlphaPlaneSafe,nativeRefractionSafe,nativePlaneRefractionSettings,nativePlaneRefractionSafe,retainNativePlanePasses,splitDepthMixedPasses,opaqueDepthGroups,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,nativePBRLightKey,orderedDepthRanges,singleDepthBlendPlane,hasTransmission,shareableModel,glbBloomPlan,withGlbEmissionMaterials,sharedUniformBloomGroups,sharedMixedBloomGroups,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentPhysicsCache,fragmentPhysicsSample,glyphInkBounds,assignGlyphRegions,glyphRegionIndices,buildGlyphShatter,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);
