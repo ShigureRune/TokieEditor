@@ -71,7 +71,11 @@ function screenFeed(index,screen,cameraId,ancestry=[]){
 }
 // Monotonic UV distortion, fixed endpoints and minimum derivative 0.2.
 function screenWarpStrength(value=0){
- if(!Number.isInteger(value)||value< -80||value>80)throw Error("スクリーン横歪曲は-80〜80の整数です。");
+ if(!Number.isInteger(value)||value< -80||value>80)throw Error("スクリーン歪曲は-80〜80の整数です。");
+ return value;
+}
+function screenShape(value="rect"){
+ if(value!=="rect"&&value!=="ellipse")throw Error("スクリーン形状はrectまたはellipseです。");
  return value;
 }
 function screenWarpU(u,strength=0){
@@ -228,6 +232,6 @@ function closestLayer(rows,origin,delta){
  const target=start.center+delta;
  return rows.reduce((best,r)=>Math.abs(r.center-target)<Math.abs(best.center-target)?r:best,start).layer;
 }
-return Object.freeze({MAX_WORLDS,defaultLayout,insertTracks,reserveTracks,normalize,sections,sectionFor,itemWorldId,validateItemWorld,layerAt,frameIndex,screenFeed,screenWarpStrength,screenWarpU,screenRasterPlan,screenRasterCrop,segments,validateMoves,validateProjectMoves,planWorldAssignment,planMove,append,command,portalGlow,portalParticle,portalColor,portalLightSpan,paintPortalLights,closestLayer});
+return Object.freeze({MAX_WORLDS,defaultLayout,insertTracks,reserveTracks,normalize,sections,sectionFor,itemWorldId,validateItemWorld,layerAt,frameIndex,screenFeed,screenWarpStrength,screenShape,screenWarpU,screenRasterPlan,screenRasterCrop,segments,validateMoves,validateProjectMoves,planWorldAssignment,planMove,append,command,portalGlow,portalParticle,portalColor,portalLightSpan,paintPortalLights,closestLayer});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieTimelineWorlds;
