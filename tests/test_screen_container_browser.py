@@ -46,7 +46,9 @@ def project():
 def video_project():
     doc = project()
     doc["assets"][0].update(kind="video", name="red-yellow.webm")
-    doc["items"][5].update(kind="video", offset=.25, props={"muted": True})
+    # Test points lie 1/4 source frame inside each frame, not at a PTS boundary.
+    # Opus pre-skip / container timestamp origins can shift a boundary by ms.
+    doc["items"][5].update(kind="video", offset=.28125, props={"muted": True})
     return doc
 
 
@@ -60,6 +62,11 @@ def video_fixture(root):
                     "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0[v]",
                     "-map", "[v]", "-map", "2:a", "-c:v", "libvpx-vp9", "-threads", "1",
                     "-c:a", "libopus", "-t", "1", str(path)], check=True, timeout=30)
+    probe = subprocess.check_output(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "frame=pts_time", "-of", "csv=p=0", str(path)], timeout=30, text=True)
+    pts = [float(line.split(",")[0]) for line in probe.splitlines() if line.strip()]
+    if len(pts) != FPS or any(abs(t-i/FPS) > .02 for i,t in enumerate(pts)):
+        raise AssertionError(f"unexpected source video timestamps: {pts}")
+    print(f"screen source frame PTS: {pts}", flush=True)
     return path
 
 
@@ -92,17 +99,17 @@ class ScreenContainerBrowserTests(unittest.TestCase):
                 "-show_format", "-of", "json", str(output)], timeout=30))
             streams = info["streams"]
             self.assertEqual(sorted(s["codec_type"] for s in streams), ["audio", "video"])
-            video = next(s for s in streams if s["codec_type"] == "video")
+            video_stream = next(s for s in streams if s["codec_type"] == "video")
             audio = next(s for s in streams if s["codec_type"] == "audio")
-            self.assertEqual(video["codec_name"], "h264" if fmt == "mp4" else "vp9")
+            self.assertEqual(video_stream["codec_name"], "h264" if fmt == "mp4" else "vp9")
             self.assertEqual(audio["codec_name"], "aac" if fmt == "mp4" else "opus")
             self.assertIn(fmt, info["format"]["format_name"].split(","))
-            self.assertEqual((video["width"], video["height"]), (W, H))
-            self.assertEqual(Fraction(video["avg_frame_rate"]), FPS)
+            self.assertEqual((video_stream["width"], video_stream["height"]), (W, H))
+            self.assertEqual(Fraction(video_stream["avg_frame_rate"]), FPS)
             a = round((start or 0) * FPS)
             b = round((end if end is not None else 1) * FPS)
             n = b - a
-            self.assertEqual(int(video["nb_read_frames"]), n)
+            self.assertEqual(int(video_stream["nb_read_frames"]), n)
             self.assertAlmostEqual(float(info["format"]["duration"]), n / FPS, delta=.10)
 
             pixels = subprocess.check_output([
