@@ -2,7 +2,9 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.65.3 — Expandable timeline world sections / Phase 2 item world metadata (development draft)**
+**v0.65.3 — Expandable timeline world sections / Phase 3 timeline portal (development draft)**
+
+Phase 3: 次元分割は同一アイテムの `worldMoves:[{at,layer,worldId}]`（atは元アイテムからの相対秒）を保存する。`[{"splitWorld":{"id":1,"time":2,"worldId":2}}]`、timeは絶対秒・フレーム境界。移動先次元の先頭から区間全体が空いているレイヤーへ下方向探索し時刻は変更しない。末尾次元は512未満なら1レイヤー拡張。他の次元に空きがない場合は無変更エラー（途中挿入は後工程）。半円の往復ジャンプは編集画面だけを移動し、時間・描画を変えない。最後の通過を追加・解除可能。保存、読込、Undo/Redo対応。次元分割中の元アイテムは編集保護し、通常移動・伸縮・複製・コピー・グループ化等は解除後に行う。描画次元の分離は未実装。
 
 Phase 2: `.tkie` の各アイテム（テキスト・映像・音声・カメラ・光源等）に整数 `worldId`（1〜4）を保存し、アイテム照会にも返す。現段階では既存のグローバルレイヤーと次元境界が正規の所属情報で、保存・照会時に再計算するため移動・Undo/Redo後も不一致を持ち越さない。旧ファイルは `worldId` 省略可、区切り未指定ならW1。明示IDが境界と矛盾する場合は読み込み拒否。グループプリセットのレイヤー再配置時はW1へ正規化する。描画・音声・次元間移動の評価は未変更。新形式は旧版の厳格なローダーで拒否され得る。
 

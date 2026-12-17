@@ -61,6 +61,12 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid 
 .tlworld .worldActions{position:sticky;left:var(--label);z-index:2;display:flex;align-items:center;gap:6px;padding:0 6px}
 .tlworld .worldCount{color:#c6d1df;font-size:11px;white-space:nowrap}
 .tlrow.worldCollapsed{display:none!important}
+.tlclip.worldSegment{background:#8a6e36;border-color:#d4b77a;padding:2px 3px;cursor:pointer;overflow:visible}
+.worldSegmentName{display:block;overflow:hidden;text-overflow:ellipsis;padding:0 22px;white-space:nowrap}
+.worldPortal{position:absolute;top:0;height:100%;width:24px;min-width:18px;border:1px solid #ff9090;color:white;font-size:10px;font-weight:bold;padding:0;z-index:4;cursor:pointer;background:radial-gradient(ellipse at center,#ffdbb0 0%,#ed5b63 35%,#922645 78%);box-shadow:0 0 5px #ff6477;text-shadow:0 1px 2px #3d0a19;touch-action:none}
+.worldPortal.portalIn{left:0;border-radius:100% 0 0 100%}.worldPortal.portalOut{right:0;border-radius:0 100% 100% 0}
+.worldPortal::after{content:"";position:absolute;inset:2px;pointer-events:none;background:radial-gradient(circle at 20% 20%,#fff8 0 1px,transparent 2px),radial-gradient(circle at 70% 70%,#fff9 0 1px,transparent 2px)}
+.worldJumpFlash{outline:2px solid #ffb3b3!important;z-index:5!important}
 
 .tlrow.active .tllabel{background:#414b58;border-left:3px solid #a8c9ff;padding-left:5px}
 .tllane{position:relative;flex:1;min-width:0;background:repeating-linear-gradient(90deg,#484848 0 1px,transparent 1px var(--step)),#303030;touch-action:none}
@@ -304,7 +310,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <div class="tlbar tlTools" role="toolbar" aria-label="タイムラインツール"><div class="tlGroup wsHistory"><span class="wsToolLabel">履歴</span><button id="wsUndo" class="tlIcon" type="button" title="直前の一括操作を取り消す" aria-label="直前の一括操作を取り消す" disabled>↶</button><button id="wsRedo" class="tlIcon" type="button" title="一括操作をやり直す" aria-label="一括操作をやり直す" disabled>↷</button><button id="wsHistoryOpen" class="tlIcon" type="button" title="編集履歴" aria-label="編集履歴">履歴</button></div>
 <div class="tlGroup"><span class="wsToolLabel">表示</span><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><circle cx="10" cy="10" r="6"/><path d="m14.5 14.5 5 5M7 10h6"/></svg><span id="tlZoomValue" class="tlZoomValue">100%</span><input id="tlZoom" type="range" min="12" max="240" step="12" value="60" aria-label="タイムライン倍率" title="タイムライン倍率"><button type="button" class="tlIcon" id="tlFit" title="全体表示" aria-label="全体表示"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4M8 12h8m-8 0 2-2m-2 2 2 2m6-2-2-2m2 2-2 2"/></svg></button></div>
 <div class="tlGroup"><span class="wsToolLabel">追加</span><button type="button" class="tlIcon" id="tlText" title="テキストを追加" aria-label="テキストを追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 5h16M12 5v14M8 19h8"/></svg></button><button type="button" class="tlIcon" id="tlVideoAdd" title="動画を追加" aria-label="動画を追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="5" width="12" height="14" rx="1"/><path d="m15 10 6-4v12l-6-4"/></svg></button><button type="button" class="tlIcon" id="tlImageAdd" title="画像を追加" aria-label="画像を追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="1"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 6-6 4 4 3-3 5 5"/></svg></button><button type="button" class="tlIcon" id="tlMedia" title="動画・画像を追加" aria-label="動画・画像を追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M3 6h7l2 2h9v12H3zM3 6V4h7l2 2"/></svg></button><button id="tlAudioAdd" type="button" class="tlIcon" aria-label="BGM・音声を追加" title="BGM・音声を追加">♫</button><input id="tlFiles" type="file" accept="video/*,image/*,audio/*,.psd" multiple hidden><button type="button" class="tlIcon" id="tlEffects" title="エフェクトアイテムを追加" aria-label="エフェクトアイテムを追加">✦</button><button type="button" class="tlIcon" id="tlCamera" title="カメラアイテムを追加" aria-label="カメラアイテムを追加">📷</button><button type="button" class="tlIcon" id="tlCompression" title="圧縮アイテムを追加" aria-label="圧縮アイテムを追加">縮</button><button type="button" class="tlIcon" id="tlLight" title="光源アイテムを追加" aria-label="光源アイテムを追加">💡</button><button type="button" class="tlIcon" id="tlSky" title="Skyアイテムを追加" aria-label="Skyアイテムを追加">🌤</button><button type="button" class="tlIcon" id="tlLayer" title="レイヤーを追加" aria-label="レイヤーを追加"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="m12 3 9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/><path d="M20 2v6m-3-3h6"/></svg></button></div>
-<div class="tlGroup"><span class="wsToolLabel">グループ</span><button type="button" class="tlIcon" id="tlGroupMake" aria-label="グループ化" title="グループ化 Ctrl+G">▣</button><button type="button" id="tlGroupEdit" title="グループ設定">設定</button><button type="button" id="tlGroupBack" hidden>親へ戻る</button></div><div class="tlGroup"><span class="wsToolLabel">編集</span><button type="button" class="tlIcon" id="tlCopy" title="コピー (Ctrl+C)" aria-label="コピー (Ctrl+C)" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 8V4H4v12h4"/></svg></button><button type="button" class="tlIcon" id="tlPaste" title="貼り付け (Ctrl+V)" aria-label="貼り付け (Ctrl+V)" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="5" y="5" width="14" height="16" rx="1"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6m-6 4h6"/></svg></button><button type="button" class="tlIcon" id="tlDuplicate" title="複製 (Ctrl+D)" aria-label="複製 (Ctrl+D)" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="7" y="7" width="14" height="14" rx="1"/><path d="M17 7V3H3v14h4m7-6v6m-3-3h6"/></svg></button><button type="button" class="tlIcon" id="tlSplit" title="再生位置で分割（静的アイテム）" aria-label="再生位置で分割（静的アイテム）" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="m8 8 12 12M8 16 20 4"/></svg></button><button type="button" id="tlKeyframes" title="選択アイテムのキーフレーム編集" aria-label="キーフレーム編集" disabled>◆</button><button type="button" class="tlIcon" id="tlDelete" title="削除 (Delete)" aria-label="削除 (Delete)" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg></button><button type="button" id="tlRippleDelete" title="リップル削除（全レイヤー / Shift+Delete）" disabled>詰めて削除</button><button type="button" id="tlBatchEdit" title="複数アイテム一括編集" disabled>一括編集</button><button type="button" id="tlLayerManage" title="レイヤー管理">レイヤー管理</button><button type="button" id="tlMarkers" title="タイムラインマーカー">マーカー</button></div>
+<div class="tlGroup"><span class="wsToolLabel">グループ</span><button type="button" class="tlIcon" id="tlGroupMake" aria-label="グループ化" title="グループ化 Ctrl+G">▣</button><button type="button" id="tlGroupEdit" title="グループ設定">設定</button><button type="button" id="tlGroupBack" hidden>親へ戻る</button></div><div class="tlGroup"><span class="wsToolLabel">編集</span><button type="button" class="tlIcon" id="tlCopy" title="コピー (Ctrl+C)" aria-label="コピー (Ctrl+C)" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="8" y="8" width="12" height="12" rx="1"/><path d="M16 8V4H4v12h4"/></svg></button><button type="button" class="tlIcon" id="tlPaste" title="貼り付け (Ctrl+V)" aria-label="貼り付け (Ctrl+V)" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="5" y="5" width="14" height="16" rx="1"/><rect x="9" y="3" width="6" height="4" rx="1"/><path d="M9 12h6m-6 4h6"/></svg></button><button type="button" class="tlIcon" id="tlDuplicate" title="複製 (Ctrl+D)" aria-label="複製 (Ctrl+D)" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="7" y="7" width="14" height="14" rx="1"/><path d="M17 7V3H3v14h4m7-6v6m-3-3h6"/></svg></button><button type="button" class="tlIcon" id="tlSplit" title="再生位置で分割（静的アイテム）" aria-label="再生位置で分割（静的アイテム）" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="m8 8 12 12M8 16 20 4"/></svg></button><button type="button" id="tlWorldSplit" title="再生位置で次元分割" disabled>次元分割</button><button type="button" id="tlWorldUnsplit" title="最後の次元分割を解除" disabled>次元解除</button><button type="button" id="tlKeyframes" title="選択アイテムのキーフレーム編集" aria-label="キーフレーム編集" disabled>◆</button><button type="button" class="tlIcon" id="tlDelete" title="削除 (Delete)" aria-label="削除 (Delete)" disabled><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg></button><button type="button" id="tlRippleDelete" title="リップル削除（全レイヤー / Shift+Delete）" disabled>詰めて削除</button><button type="button" id="tlBatchEdit" title="複数アイテム一括編集" disabled>一括編集</button><button type="button" id="tlLayerManage" title="レイヤー管理">レイヤー管理</button><button type="button" id="tlMarkers" title="タイムラインマーカー">マーカー</button></div>
 <div class="tlGroup"><span class="wsToolLabel">移動</span><label class="tlToggle" title="スナップ（アイテム端・再生ヘッド）"><input id="tlSnap" type="checkbox" checked aria-label="アイテム端と再生ヘッドへのスナップ"><span><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M4 4v10a8 8 0 0 0 16 0V4h-5v10a3 3 0 0 1-6 0V4zM4 8h5m6 0h5"/></svg></span></label><button type="button" class="tlIcon" id="tlPrev" title="前の編集点" aria-label="前の編集点"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M5 5v14m13-14-11 7 11 7z"/></svg></button><button type="button" class="tlIcon" id="tlNext" title="次の編集点" aria-label="次の編集点"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="M19 5v14M6 5l11 7-11 7z"/></svg></button></div>
 <div class="tlGroup"><span class="wsToolLabel">再生</span><button type="button" class="tlIcon" id="tlPlay" title="再生 / 一時停止 (Space)" aria-label="再生 / 一時停止 (Space)"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="m7 4 13 8-13 8z" fill="currentColor" stroke="none"/></svg></button><button type="button" class="tlIcon" id="tlStop" title="停止" aria-label="停止"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="5" y="5" width="14" height="14" fill="currentColor" stroke="none"/></svg></button><button type="button" class="tlIcon" id="tlSource" title="素材プレビューに戻る" aria-label="素材プレビューに戻る"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><rect x="3" y="4" width="18" height="14" rx="1"/><path d="M8 21h8m-4-3v3M7 11h10m-10 0 3-3m-3 3 3 3"/></svg></button></div>
 <span id="tlTime" class="time">00:00:00.00</span>
@@ -344,7 +350,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/minecraft-ui-importer.js?rev=9"></script>
 <script src="engine/tokie-minecraft-glint.js?rev=3"></script>
 <script src="engine/tokie-spatial.js?rev=0.65.3"></script>
-<script src="engine/tokie-timeline-worlds.js?rev=0.65.3-world-id"></script>
+<script src="engine/tokie-timeline-worlds.js?rev=0.65.3-world-moves"></script>
 <script src="engine/tokie-preview-coordinates.js?rev=0.65.3-coordinate-copy"></script>
 <script type="importmap">{"imports":{"three":"./engine/vendor/three-r170/build/three.module.min.js?rev=0.34.8","three/addons/":"./engine/vendor/three-r170/examples/jsm/"}}</script>
 <script src="engine/renderer/core.js?rev=0.65.3-bloom3a"></script>
@@ -546,7 +552,10 @@ function dragWithSnap(initial,edge,dx,dy,limit,media,targets){
  return mobileDragValues(initial,edge,dx,edge==="move"?timelineLayerDragDelta(initial.layer,dy)*rowH:dy,{px,rowH,layerCount,maxTime,fps,limit,media,quant});
 }
 // Half-open intervals: touching endpoints are legal. Preserve pre-existing overlaps on import.
-function timelineOverlap(a,b){return a.layer===b.layer?Math.max(0,Math.min(a.start+a.length,b.start+b.length)-Math.max(a.start,b.start)):0;}
+function timelineOverlap(a,b){
+ const parts=c=>{if(!c.worldMoves?.length)return [c];let at=0,layer=c.layer;const out=[];for(const m of c.worldMoves){out.push({layer,start:c.start+at,length:m.at-at});at=m.at;layer=m.layer;}out.push({layer,start:c.start+at,length:c.length-at});return out;};
+ let n=0;for(const x of parts(a))for(const y of parts(b))if(x.layer===y.layer)n+=Math.max(0,Math.min(x.start+x.length,y.start+y.length)-Math.max(x.start,y.start));return n;
+}
 function placementCollision(items,plans=[],additions=[]){
  const changes=new Map(plans.map(p=>[p.id,p])),old=new Map(items.map(c=>[c.id,c]));
  const projected=items.map(c=>({...c,...changes.get(c.id)}));
@@ -3238,7 +3247,7 @@ function toggleTimelineWorld(start){
 }
 function timelineWorldCommand(value){
  if(layerManagementBlocked()||groupFocus)throw Error("通常の本編タイムラインで次元欄を設定してください。");
- return TokieTimelineWorlds.command(value,layerCount);
+ const next=TokieTimelineWorlds.command(value,layerCount);if(clips.some(c=>c.worldMoves?.length)&&timelineWorldStarts.some((v,i)=>next.starts[i]!==v))throw Error("次元分割を解除してから境界を変更してください。");return next;
 }
 function setTimelineWorlds(value){
  const next=timelineWorldCommand(value);
@@ -3261,6 +3270,39 @@ function timelineWorldAction(action,start){
    setTimelineWorlds({starts:input.split(",").map(Number)});
   }
  }catch(e){note(e.message);}
+}
+function canWorldSplit(c){return !!c&&timelineWorldUI()&&!layerManagementBlocked()&&!groupFocus&&!c.groupPath?.length&&!GroupCore.locked(c)&&!layerLocked(c.layer)&&!(c.worldMoves||[]).some(m=>layerLocked(m.layer))&&c.kind!=="unsupported"&&groupSelection.size===1&&timelineWorldStarts.length>1;}
+function planWorldSplit(value){
+ nativeObject(value,["id","time","worldId"],"splitWorld");const c=clips.find(x=>x.id===value.id);
+ if(!c||!timelineWorldUI()||layerManagementBlocked()||groupFocus||c.groupPath?.length||GroupCore.locked(c)||layerLocked(c.layer)||(c.worldMoves||[]).some(m=>layerLocked(m.layer))||c.kind==="unsupported")throw Error("通常の未グループ化アイテムを選択してください。");
+ if(typeof value.time!=="number"||!Number.isFinite(value.time)||!Number.isInteger(value.worldId))throw Error("次元分割指定が不正です。");
+ const time=frame(value.time);if(Math.abs(time-value.time)>1e-7)throw Error("分割時刻はフレーム境界で指定してください。");
+ return {c,plan:TokieTimelineWorlds.planMove(clips,c,timelineWorldStarts,layerCount,time,value.worldId,layerLocked)};
+}
+function applyWorldSplit(value){
+ const {c,plan}=planWorldSplit(value),before=beginNormalHistory();stopClock();c.worldMoves=plan.worldMoves;layerCount=plan.layerCount;finishNormalHistory(before,"次元分割");render();jumpWorldSegment(c.id,plan.worldMoves.length);return plan;
+}
+function removeWorldMove(){
+ const c=find();if(!canWorldSplit(c)||!c.worldMoves?.length)return;
+ try{const next=c.worldMoves.slice(0,-1),replacement={...c,worldMoves:next};if(!next.length)delete replacement.worldMoves;
+ if(TokieTimelineWorlds.segments(replacement).some(a=>clips.some(b=>b!==c&&timelineOverlap(a,b)>1e-7)))throw Error("解除先のレイヤーに重なりがあります。");
+ const before=beginNormalHistory();if(next.length)c.worldMoves=next;else delete c.worldMoves;finishNormalHistory(before,"最後の次元分割を解除");render();show();
+ }catch(e){note(e.message);}
+}
+function jumpWorldSegment(id,index){
+ const c=clips.find(x=>x.id===id);if(!c?.worldMoves?.length)return;const segment=TokieTimelineWorlds.segments(c)[index];if(!segment)return;
+ stopClock();select(c,true);revealTimelineLayer(segment.layer);setLayer(segment.layer);scrollToTimelineLayer(segment.layer);scroller.scrollLeft=Math.max(0,segment.start*px-(scroller.clientWidth-labelW)/2);
+ const el=stage.querySelector('.tlclip[data-id="'+id+'"][data-world-segment="'+index+'"]');if(el){el.classList.add("worldJumpFlash");setTimeout(()=>el.classList.remove("worldJumpFlash"),750);}
+}
+function drawWorldSegments(c){
+ const parts=TokieTimelineWorlds.segments(c);
+ for(let i=0;i<parts.length;i++){
+  const part=parts[i],el=document.createElement("div");el.className="tlclip "+c.kind+" worldSegment";el.dataset.id=c.id;el.dataset.worldSegment=String(i);el.tabIndex=0;el.title=(c.name||c.text)+" / W"+TokieTimelineWorlds.itemWorldId(timelineWorldStarts,layerCount,part.layer);
+  el.style.left=part.start*px+"px";el.style.width=part.length*px+"px";const name=document.createElement("span");name.className="worldSegmentName";name.textContent=c.name||c.text||c.kind;el.append(name);
+  for(const direction of [-1,1]){const target=parts[i+direction];if(!target)continue;const b=document.createElement("button");b.type="button";b.className="worldPortal "+(direction<0?"portalIn":"portalOut");b.dataset.portalIndex=String(i+direction);b.dataset.portalId=String(c.id);b.textContent="W"+TokieTimelineWorlds.itemWorldId(timelineWorldStarts,layerCount,target.layer);b.title="接続先 "+b.textContent+" に移動";b.setAttribute("aria-label",b.title);b.onpointerdown=e=>e.stopPropagation();b.onclick=e=>{e.stopPropagation();jumpWorldSegment(c.id,i+direction);};el.append(b);}
+  el.addEventListener("click",e=>{if(!e.target.closest(".worldPortal"))jumpWorldSegment(c.id,i);});el.addEventListener("keydown",e=>{if(e.target===el&&(e.key==="Enter"||e.key===" ")){e.preventDefault();jumpWorldSegment(c.id,i);}});
+  lanes[part.layer].append(el);timelineEntries.push({el,clip:part});
+ }
 }
 function renderTimelineWorld(s){
  const row=document.createElement("div"),label=document.createElement("div"),lane=document.createElement("div"),actions=document.createElement("div");
@@ -3401,7 +3443,7 @@ function normalizeLayerSettings(raw){
 }
 function readLayerSettings(index){return layerSettings.get(index)||{name:"",locked:false,hidden:false};}
 function layerLocked(index){return !ymDocument&&readLayerSettings(index).locked;}
-function layerClipLocked(c){return !!c&&(layerLocked(c.layer)||GroupCore.locked(c));}
+function layerClipLocked(c){return !!c&&(layerLocked(c.layer)||GroupCore.locked(c)||!!c.worldMoves?.length);}
 function anyLayerLocked(){return !ymDocument&&[...layerSettings].some(([n,v])=>n<layerCount&&v.locked);}
 function lockedLayerMove(plans){return plans.some(p=>layerLocked(p.layer));}
 function layerManagementBlocked(){return !!ymDocument||!!presetEdit||nativeBusy||presetBusy||mediaLoading||pauseBusy||recoveryBusy||dragging;}
@@ -3435,7 +3477,7 @@ function render(){
  rl.addEventListener("pointerdown",e=>{if(e.button!==0)return;stopClock();scrub=true;rl.setPointerCapture(e.pointerId);scrubAt(e);});
  rl.addEventListener("pointermove",e=>{if(scrub&&rl.hasPointerCapture(e.pointerId))scrubAt(e);});
  rl.addEventListener("lostpointercapture",()=>{scrub=false;if(projectMode&&!playing&&performance.now()>=captionPreviewSeekUntil)show();});
- const trackCounts=new Map();for(const c of clips)trackCounts.set(c.layer,(trackCounts.get(c.layer)||0)+1);
+ const trackCounts=new Map();for(const c of clips)for(const p of c.worldMoves?.length?TokieTimelineWorlds.segments(c):[c])trackCounts.set(p.layer,(trackCounts.get(p.layer)||0)+1);
  const worldSections=timelineWorldUI()?timelineWorldSections():[],worldByStart=new Map(worldSections.map(s=>[s.start,s]));let worldSection=null;
  for(let n=0;n<layerCount;n++){
   if(worldByStart.has(n)){worldSection=worldByStart.get(n);renderTimelineWorld(worldSection);}
@@ -3453,6 +3495,7 @@ function render(){
  }
  for(const c of groupTimelineItems()){
   if(c.groupProxy){timelineEntries.push({el:drawGroupProxy(c),clip:c});continue;}
+  if(timelineWorldUI()&&c.worldMoves?.length){drawWorldSegments(c);continue;}
   const el=document.createElement("div");el.className="tlclip "+c.kind+(c.kind==="text"&&c.ymType==="VoiceItem"?" voice":"")+(c.asset&&!assets.get(c.asset)?.url?" missing":"");el.dataset.id=c.id;const gp=GroupCore.path(c).at(-1);if(gp){el.classList.add("grouped");el.style.setProperty("--group-color",gp.color);if(layerClipLocked(c))el.classList.add("groupLocked");}el.tabIndex=0;el.title=(c.name||c.text)+(c.ymPath?"\n"+c.ymPath:"");
   el.style.left=c.start*px+"px";el.style.width=c.length*px+"px";decorateClip(el,c);decorateKeyframeMarkers(el,c);
   for(const side of ["left","right"]){const h=document.createElement("span");h.className="tlhandle "+side;el.append(h);}
@@ -3543,7 +3586,7 @@ function rippleDelete(){
  if(ymDocument||presetEdit||groupFocus||nativeBusy||presetBusy||mediaLoading||pauseBusy||recoveryBusy||dragging||groupSelection.size>1)return;
  const c=find();if(!c)return;
  try{
-  const plan=planRippleDelete(clips,c.id);if(layerLocked(c.layer)||plan.moves.some(m=>layerLocked(clips.find(x=>x.id===m.id).layer)))throw Error("ロックされたレイヤーがあります。");
+  if(clips.some(c=>c.worldMoves?.length))throw Error("次元分割を解除してからリップル削除してください。");const plan=planRippleDelete(clips,c.id);if(layerLocked(c.layer)||plan.moves.some(m=>layerLocked(clips.find(x=>x.id===m.id).layer)))throw Error("ロックされたレイヤーがあります。");
   if(!confirm("選択アイテムを削除し、全レイヤーの後続 "+plan.moves.length+" 件を "+plan.duration.toFixed(3)+" 秒前へ移動します。続けますか？"))return;
   const byId=new Map(clips.map(item=>[item.id,item])),before=groupState();stopClock();
   try{
@@ -3583,11 +3626,12 @@ function updateTools(){
  const c=find(),splitAt=frame(position);by("tlEffects").disabled=!!ymDocument||focusLocked()||position>=maxTime-1/fps;by("tlLight").disabled=!!ymDocument||focusLocked()||position>=maxTime-1/fps;by("tlSky").disabled=by("tlLight").disabled;by("tlCamera").disabled=by("tlLight").disabled||hasProjectCamera();by("tlCompression").disabled=by("tlLight").disabled;by("tlAudioAdd").disabled=!!ymDocument;
  by("tlRippleDelete").disabled=!c||!!ymDocument||!!presetEdit||!!groupFocus||groupSelection.size>1||!!c.groupPath?.length||layerClipLocked(c);by("tlCopy").disabled=!c;by("tlPaste").disabled=(!clipClipboard&&!groupClipboard)||position>=maxTime-1/fps;
  by("tlSplit").disabled=!c||groupSelection.size>1||layerClipLocked(c)||c.kind==="unsupported"||Object.keys(c.ymAnim||{}).length>0||Object.keys(c.workspaceAnimation||{}).length>0||Object.keys(c.workspaceEffects||{}).some(k=>k!=="captionStyle")||splitAt<=c.start+1/fps/2||splitAt>=c.start+c.length-1/fps/2;
+ by("tlWorldSplit").disabled=!canWorldSplit(c)||splitAt<=c.start+(c.worldMoves?.at(-1)?.at??0)+1e-8||splitAt>=c.start+c.length-1e-8;by("tlWorldUnsplit").disabled=!canWorldSplit(c)||!c.worldMoves?.length;
  by("srtSave").disabled=!clips.some(c=>c.kind==="text");by("ymLink").disabled=!clips.some(c=>c.asset&&!assets.get(c.asset)?.url);by("tlLayer").disabled=layerCount>=512;
  by("tlZoomValue").textContent=Math.round(px/60*100)+"%";refreshGroupTools();by("tlKeyframes").disabled=!keyframeEditable(c);mobileQuickRefresh();
 }
 function cloneItem(c){return {...c,...(c.portrait?{portrait:effectCopy(c.portrait)}:{}),...(c.groupPath?.length?{groupPath:effectCopy(c.groupPath)}:{}),...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{}),...(c.kind==="light"?{light:lightSettings(c)}:{}),...(c.kind==="camera"?{cameraItem:cameraItemSettings(c)}:{}),...(c.kind==="camera"&&c.lookAt?{lookAt:lookAtSettings(c)}:{}),...(c.kind==="compression"?{compression:compressionSettings(c)}:{}),...(c.material?{material:TokieMaterials.normalize(c.material)}:{}),props:{...props(c)},ymAnim:{...c.ymAnim},workspaceAnimation:effectCopy(c.workspaceAnimation||{}),workspaceEffects:effectCopy(c.workspaceEffects||{})};}
-function copyClip(){const c=find();if(!c)return;if(groupSelection.size>1){copyGroupSelection();return;}groupClipboard=null;clipClipboard=cloneItem(c);delete clipClipboard.groupPath;/* Keep source assets available for history restoration. */updateTools();note("コピー: "+(c.name||c.text));}
+function copyClip(){const c=find();if(!c)return;if(groupSelected().some(x=>x.worldMoves?.length)||c.worldMoves?.length){note("次元分割を解除してからコピーしてください。");return;}if(groupSelection.size>1){copyGroupSelection();return;}groupClipboard=null;clipClipboard=cloneItem(c);delete clipClipboard.groupPath;/* Keep source assets available for history restoration. */updateTools();note("コピー: "+(c.name||c.text));}
 function pasteClip(){if(focusLocked())return;if(groupClipboard){pasteGroupSelection(false);return;}if(!clipClipboard||position>=maxTime-1/fps)return;const c=clipClipboard;if(!minecraftParticleAllowed(c.particle)){note("Minecraftプラグインを有効にしてください。");return;}if(c.asset&&!assets.has(c.asset)){note("コピー元の素材は利用できません");return;}const target=spawnLayer(position,c.length,layer);if(target===null){note("下方向に空いているレイヤーがありません。");return;}const before=beginNormalHistory();stopClock();const d={...cloneItem(c),...focusMembership()};d.id=++id;d.start=bounded(frame(position),0,maxTime-1/fps);d.length=Math.min(c.length,maxTime-d.start);d.layer=target;layerCount=Math.max(layerCount,target+1);clips.push(d);selected=d.id;finishNormalHistory(before,"アイテム貼り付け");enter();render();show();}
 function splitClip(){const c=find();if(!c||by("tlSplit").disabled||!minecraftParticleAllowed(c.particle))return;const before=beginNormalHistory();stopClock();const at=frame(position),left=at-c.start,right=c.length-left,d=cloneItem(c);d.id=++id;d.start=at;d.length=right;if(["video","audio","particle","light","compression"].includes(d.kind)||d.kind==="camera"&&(d.cameraItem.keys?.length||d.lookAt?.keys?.length))d.offset+=left;c.length=left;clips.push(d);selected=d.id;finishNormalHistory(before,"アイテム分割");render();show();}
 function nextTimelineEditPoint(points,position,dir,rate){
@@ -3597,6 +3641,8 @@ function nextTimelineEditPoint(points,position,dir,rate){
 }
 function editPoint(dir){stopClock();const points=[0,total(),...timelineMarkers.map(m=>m.time),...clips.flatMap(c=>[c.start,c.start+c.length])].sort((a,b)=>a-b);setPosition(nextTimelineEditPoint(points,position,dir,fps));const left=position*px;if(left<scroller.scrollLeft||left>scroller.scrollLeft+scroller.clientWidth-labelW)scroller.scrollLeft=Math.max(0,left-(scroller.clientWidth-labelW)/2);}
 by("tlCopy").onclick=copyClip;by("tlPaste").onclick=pasteClip;by("tlSplit").onclick=splitClip;
+by("tlWorldSplit").onclick=()=>{const c=find();if(!canWorldSplit(c))return;const at=frame(position),from=c.worldMoves?.at(-1)?.worldId??itemWorldId(c),choices=timelineWorldSections().filter(w=>w.world!==from).map(w=>w.world);const raw=prompt("移動先次元（"+choices.map(w=>"W"+w).join(" / ")+"）",String(choices[0]));if(raw===null)return;try{applyWorldSplit({id:c.id,time:at,worldId:Number(raw.replace(/^W/i,""))});note("次元分割: 時間を維持して移動しました。");}catch(e){note(e.message);}};
+by("tlWorldUnsplit").onclick=removeWorldMove;
 by("tlPrev").onclick=()=>editPoint(-1);by("tlNext").onclick=()=>editPoint(1);
 by("tlFit").onclick=()=>{const z=bounded(Math.floor((scroller.clientWidth-labelW-10)/Math.max(total(),1)/12)*12,12,240);by("tlZoom").value=String(z);px=z;zoomTimeline();scroller.scrollLeft=0;if(total()*px>scroller.clientWidth-labelW)note("最小倍率で表示中・長いプロジェクトは横スクロール");};
 by("tlLayer").onclick=()=>{if(layerCount>=512)return;const before=beginNormalHistory();layerCount++;layer=layerCount-1;selected=null;finishNormalHistory(before,"レイヤー追加");render();scroller.scrollTop=scroller.scrollHeight;};
@@ -3749,11 +3795,11 @@ function nativeValidate(doc){
  if(nativeAssets.filter(a=>a.kind==="model").reduce((n,a)=>n+a.modelMeta.size,0)>128*1024*1024)throw Error("GLB素材総容量上限128MiB");
  const worldStarts=TokieTimelineWorlds.normalize(doc.timelineWorldStarts,doc.layerCount);
  const nativeItems=doc.items.map(c=>{
-  nativeObject(c,["id","kind","text","name","asset","start","length","offset","fadeIn","fadeOut","layer","props","animation","effects","psdLayers","particle","light","cameraItem","compression","material","groupPath","characterId","portrait","lookAt","worldId"],"item");unique(c.id);
+  nativeObject(c,["id","kind","text","name","asset","start","length","offset","fadeIn","fadeOut","layer","props","animation","effects","psdLayers","particle","light","cameraItem","compression","material","groupPath","characterId","portrait","lookAt","worldId","worldMoves"],"item");unique(c.id);
   if(!["text","image","video","psd","particle","audio","light","camera","model","compression"].includes(c.kind))throw Error("未対応アイテムは独自形式に変換できません。");
   if(c.characterId!==undefined&&!TokieCharacters.validId(c.characterId))throw Error("キャラクターID不正");
   nativeString(c.text,5000,"text");nativeString(c.name,1024,"name");validateCodeNumber(c.start,"start",0,maxTime);validateCodeNumber(c.length,"length",1/doc.fps-1e-9,maxTime);if(c.start+c.length>maxTime+1e-8)throw Error("アイテムが最大時間を超えています。");
-  validateCodeNumber(c.layer,"layer",0,doc.layerCount-1,true);TokieTimelineWorlds.validateItemWorld(c,worldStarts,doc.layerCount);validateCodeNumber(c.offset,"offset",0,1e7);for(const k of ["fadeIn","fadeOut"])validateCodeNumber(c[k],k,0,c.length);
+  validateCodeNumber(c.layer,"layer",0,doc.layerCount-1,true);TokieTimelineWorlds.validateItemWorld(c,worldStarts,doc.layerCount);const worldMoves=TokieTimelineWorlds.validateMoves(c,worldStarts,doc.layerCount);validateCodeNumber(c.offset,"offset",0,1e7);for(const k of ["fadeIn","fadeOut"])validateCodeNumber(c[k],k,0,c.length);
   const a=byAsset.get(c.asset);if(["text","particle","light","camera","compression"].includes(c.kind)?c.asset!==null:!a||a.kind!==c.kind)throw Error("素材参照が不正です。");if(["video","audio"].includes(c.kind)&&c.offset+c.length>a.duration+.05)throw Error("素材の長さを超えています。");
   const portrait=c.portrait!==undefined?TokiePortrait.validate(c.portrait,c.kind,a?.psdMeta):null;if(portrait&&!c.characterId)throw Error("立ち絵にはキャラクターIDが必要");
   if(c.kind==="psd")psdValidateSettings(c.psdLayers||{},a.psdMeta);else if(c.psdLayers!==undefined)throw Error("psdLayers はPSD専用です。");if(c.kind==="particle")EnvironmentParticles.normalize(c.particle);else if(c.particle!==undefined)throw Error("particle はパーティクル専用です。");if(c.kind==="light"){nativeObject(c.light,["lightType","props","keys"],"light");nativeObject(c.light.props,Object.keys(TokieLights.schema(c.light.lightType)),"light.props");lightSettings(c);}else if(c.light!==undefined)throw Error("light は光源専用です。");if(c.kind==="camera"){cameraItemSettings(c);}else if(c.cameraItem!==undefined)throw Error("cameraItem はカメラ専用です。");if(c.lookAt!==undefined){if(c.kind!=="camera")throw Error("lookAt はカメラ専用です。");lookAtSettings(c);}if(c.kind==="compression"){compressionSettings(c);}else if(c.compression!==undefined)throw Error("compression は圧縮専用です。");if(c.material!==undefined){if(!TokieMaterials.supported(c.kind))throw Error("材質は映像素材専用です。");TokieMaterials.normalize(c.material);}const d=defaults(c.kind);nativeObject(c.props,Object.keys(d),"props");
@@ -3764,8 +3810,9 @@ function nativeValidate(doc){
   if(c.kind!=="text"&&c.animation.fontSize)throw Error("fontSizeはテキスト専用です。");
    if(!["audio","video"].includes(c.kind)&&(c.animation.volume||c.animation.pan||p.pan!==0))throw Error("音声設定は音声・動画専用です。");
    if(c.kind==="audio"&&(Object.keys(c.animation).some(k=>!["volume","pan"].includes(k))))throw Error("音声アイテムは音量・パンのみアニメーション対応です。");
-  return {id:c.id,kind:c.kind,...(portrait?{portrait}:{}),...(c.characterId?{characterId:c.characterId}:{}),text:c.text,name:c.name,asset:c.asset,start:c.start,length:c.length,offset:c.offset,fadeIn:c.fadeIn,fadeOut:c.fadeOut,layer:c.layer,props:p,workspaceAnimation:effectCopy(c.animation),workspaceEffects:effectCopy(c.effects),...(c.groupPath!==undefined?{groupPath:GroupCore.validatePath(c.groupPath)}:{}),...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{}),...(c.kind==="light"?{light:lightSettings(c)}:{}),...(c.kind==="camera"?{cameraItem:cameraItemSettings(c)}:{}),...(c.kind==="camera"&&c.lookAt?{lookAt:lookAtSettings(c)}:{}),...(c.kind==="compression"?{compression:compressionSettings(c)}:{}),...(c.material?{material:TokieMaterials.normalize(c.material)}:{}),ymType:({text:"TextItem",image:"ImageItem",video:"VideoItem"})[c.kind],ymNew:false,ymAnim:{}};
+  return {id:c.id,kind:c.kind,...(worldMoves.length?{worldMoves}:{}),...(portrait?{portrait}:{}),...(c.characterId?{characterId:c.characterId}:{}),text:c.text,name:c.name,asset:c.asset,start:c.start,length:c.length,offset:c.offset,fadeIn:c.fadeIn,fadeOut:c.fadeOut,layer:c.layer,props:p,workspaceAnimation:effectCopy(c.animation),workspaceEffects:effectCopy(c.effects),...(c.groupPath!==undefined?{groupPath:GroupCore.validatePath(c.groupPath)}:{}),...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{}),...(c.kind==="light"?{light:lightSettings(c)}:{}),...(c.kind==="camera"?{cameraItem:cameraItemSettings(c)}:{}),...(c.kind==="camera"&&c.lookAt?{lookAt:lookAtSettings(c)}:{}),...(c.kind==="compression"?{compression:compressionSettings(c)}:{}),...(c.material?{material:TokieMaterials.normalize(c.material)}:{}),ymType:({text:"TextItem",image:"ImageItem",video:"VideoItem"})[c.kind],ymNew:false,ymAnim:{}};
  });
+ if(nativeItems.some(c=>c.worldMoves?.length))TokieTimelineWorlds.validateProjectMoves(nativeItems,worldStarts,doc.layerCount);
  if(nativeItems.some(c=>c.groupPath?.length))GroupCore.validate(nativeItems);
  return {name:doc.name,fps:doc.fps,width:doc.width,height:doc.height,layerCount:doc.layerCount,position:doc.position,assets:nativeAssets,items:nativeItems,maxId:Math.max(0,...ids),timelineWorldStarts:worldStarts,camera,cameraKeys,cameraView,cameraEffects,initialOrthographic:["orthographic","perspective"].includes(doc.initialProjection),initialPerspective:doc.initialProjection==="perspective"};
 }
@@ -3774,7 +3821,7 @@ function nativeSnapshot(){
  const doc={schema:nativeSchema,name:ymDocument?basename(ymDocument.name).replace(/\.ymmp$/i,""):nativeName,fps,width:projectWidth,height:projectHeight,layerCount,position,assets:list.map(a=>({id:a.id,kind:a.kind,name:basename(a.path||clips.find(c=>c.asset===a.id)?.name||clips.find(c=>c.asset===a.id)?.text||"素材"),duration:a.duration,...(a.mediaRef?{mediaRef:a.mediaRef}:{}),...(a.mouthEnvelope?{mouthEnvelope:[...a.mouthEnvelope]}:{}),...(a.kind==="psd"?{psdMeta:effectCopy(a.psdMeta)}:{}),...(a.kind==="model"?{modelMeta:TokieModelPreview.assetMeta(a.modelMeta)}:{})})),items:clips.map(c=>{
   const animation=effectCopy(c.workspaceAnimation||{});
   for(const [k,a] of Object.entries(c.ymAnim||{})){if(animation[k])continue;animation[k]={easing:"linear",values:a.Values.map(v=>v.Value)};}
-  return {id:c.id,kind:c.kind,...(c.portrait?{portrait:effectCopy(c.portrait)}:{}),...(c.characterId?{characterId:c.characterId}:{}),text:String(c.text??""),name:String(c.name||c.text||""),asset:c.asset??null,start:c.start,length:c.length,offset:c.offset||0,fadeIn:c.fadeIn||0,fadeOut:c.fadeOut||0,layer:c.layer,worldId:TokieTimelineWorlds.itemWorldId(ymDocument?[0]:timelineWorldStarts,layerCount,c.layer),props:{...props(c)},animation,effects:effectCopy(c.workspaceEffects||{}),...(c.groupPath?.length?{groupPath:effectCopy(c.groupPath)}:{}),...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{}),...(c.kind==="light"?{light:lightSettings(c)}:{}),...(c.kind==="camera"?{cameraItem:cameraItemSettings(c)}:{}),...(c.kind==="camera"&&c.lookAt?{lookAt:lookAtSettings(c)}:{}),...(c.kind==="compression"?{compression:compressionSettings(c)}:{}),...(c.material?{material:TokieMaterials.normalize(c.material)}:{})};
+  return {id:c.id,kind:c.kind,...(c.portrait?{portrait:effectCopy(c.portrait)}:{}),...(c.characterId?{characterId:c.characterId}:{}),text:String(c.text??""),name:String(c.name||c.text||""),asset:c.asset??null,start:c.start,length:c.length,offset:c.offset||0,fadeIn:c.fadeIn||0,fadeOut:c.fadeOut||0,layer:c.layer,worldId:TokieTimelineWorlds.itemWorldId(ymDocument?[0]:timelineWorldStarts,layerCount,c.layer),...(c.worldMoves?.length?{worldMoves:effectCopy(c.worldMoves)}:{}),props:{...props(c)},animation,effects:effectCopy(c.workspaceEffects||{}),...(c.groupPath?.length?{groupPath:effectCopy(c.groupPath)}:{}),...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{}),...(c.kind==="light"?{light:lightSettings(c)}:{}),...(c.kind==="camera"?{cameraItem:cameraItemSettings(c)}:{}),...(c.kind==="camera"&&c.lookAt?{lookAt:lookAtSettings(c)}:{}),...(c.kind==="compression"?{compression:compressionSettings(c)}:{}),...(c.material?{material:TokieMaterials.normalize(c.material)}:{})};
  })};
  if(!ymDocument&&timelineWorldStarts.length>1)doc.timelineWorldStarts=timelineWorldStarts.slice();
  if(!ymDocument&&initialOrthographic)doc.initialProjection=initialPerspective?"perspective":"orthographic";
@@ -4441,8 +4488,8 @@ function countSubtitleOverlaps(items){
  return overlaps;
 }
 const codeHistoryFields=["id","kind","text","name","asset","start","length","layer","offset","fadeIn","fadeOut","characterId"];
-function snapshotCodeClip(c){const state={};if(c.groupPath?.length)state.groupPath=effectCopy(c.groupPath);for(const k of codeHistoryFields)state[k]=c[k];if(c.portrait)state.portrait=effectCopy(c.portrait);state.props=c.props?{...c.props}:c.props;state.workspaceAnimation=effectCopy(c.workspaceAnimation||{});state.workspaceEffects=effectCopy(c.workspaceEffects||{});if(c.kind==="psd")state.psdLayers=effectCopy(c.psdLayers||{});if(c.kind==="particle")state.particle=particleSettings(c);if(c.kind==="light")state.light=lightSettings(c);if(c.kind==="camera"){state.cameraItem=cameraItemSettings(c);if(c.lookAt)state.lookAt=lookAtSettings(c);}if(c.kind==="compression")state.compression=compressionSettings(c);if(c.material)state.material=TokieMaterials.normalize(c.material);return state;}
-function restoreCodeClip(c,state){if(state.groupPath?.length)c.groupPath=effectCopy(state.groupPath);else delete c.groupPath;for(const k of codeHistoryFields)c[k]=state[k];if(state.portrait)c.portrait=effectCopy(state.portrait);else delete c.portrait;c.props=state.props?{...state.props}:state.props;c.workspaceAnimation=effectCopy(state.workspaceAnimation||{});c.workspaceEffects=effectCopy(state.workspaceEffects||{});if(c.kind==="psd")c.psdLayers=effectCopy(state.psdLayers||{});if(c.kind==="particle")c.particle=EnvironmentParticles.normalize(state.particle);if(c.kind==="light")c.light=lightSettings(state);else delete c.light;if(c.kind==="camera")c.cameraItem=cameraItemSettings(state);else delete c.cameraItem;if(c.kind==="camera"&&state.lookAt)c.lookAt=lookAtSettings(state);else delete c.lookAt;if(c.kind==="compression")c.compression=compressionSettings(state);else delete c.compression;if(state.material)c.material=TokieMaterials.normalize(state.material);else delete c.material;psdSelection=null;}
+function snapshotCodeClip(c){const state={};if(c.worldMoves?.length)state.worldMoves=effectCopy(c.worldMoves);if(c.groupPath?.length)state.groupPath=effectCopy(c.groupPath);for(const k of codeHistoryFields)state[k]=c[k];if(c.portrait)state.portrait=effectCopy(c.portrait);state.props=c.props?{...c.props}:c.props;state.workspaceAnimation=effectCopy(c.workspaceAnimation||{});state.workspaceEffects=effectCopy(c.workspaceEffects||{});if(c.kind==="psd")state.psdLayers=effectCopy(c.psdLayers||{});if(c.kind==="particle")state.particle=particleSettings(c);if(c.kind==="light")state.light=lightSettings(c);if(c.kind==="camera"){state.cameraItem=cameraItemSettings(c);if(c.lookAt)state.lookAt=lookAtSettings(c);}if(c.kind==="compression")state.compression=compressionSettings(c);if(c.material)state.material=TokieMaterials.normalize(c.material);return state;}
+function restoreCodeClip(c,state){if(state.worldMoves?.length)c.worldMoves=effectCopy(state.worldMoves);else delete c.worldMoves;if(state.groupPath?.length)c.groupPath=effectCopy(state.groupPath);else delete c.groupPath;for(const k of codeHistoryFields)c[k]=state[k];if(state.portrait)c.portrait=effectCopy(state.portrait);else delete c.portrait;c.props=state.props?{...state.props}:state.props;c.workspaceAnimation=effectCopy(state.workspaceAnimation||{});c.workspaceEffects=effectCopy(state.workspaceEffects||{});if(c.kind==="psd")c.psdLayers=effectCopy(state.psdLayers||{});if(c.kind==="particle")c.particle=EnvironmentParticles.normalize(state.particle);if(c.kind==="light")c.light=lightSettings(state);else delete c.light;if(c.kind==="camera")c.cameraItem=cameraItemSettings(state);else delete c.cameraItem;if(c.kind==="camera"&&state.lookAt)c.lookAt=lookAtSettings(state);else delete c.lookAt;if(c.kind==="compression")c.compression=compressionSettings(state);else delete c.compression;if(state.material)c.material=TokieMaterials.normalize(state.material);else delete c.material;psdSelection=null;}
 function sameCodeClip(c,state){return JSON.stringify(snapshotCodeClip(c))===JSON.stringify(state);}
 function sameCodeClipOrder(ids){return clips.length===ids.length&&clips.every((c,i)=>c.id===ids[i]);}
 const CODE_HISTORY_LIMIT=20,CODE_HISTORY_BYTES=16*1024*1024;
@@ -4588,7 +4635,8 @@ by("codeUndo").onclick=()=>applyCodeHistory("undo");
 by("codeRedo").onclick=()=>applyCodeHistory("redo");
 function applyCodeText(source,ask=true,preparedModels=null){
  try{
-  const worlds=timelineWorldJSON(source);if(worlds){if(ask&&!confirm("次元レイヤー欄を変更しますか？"))return false;setTimelineWorlds(worlds);by("codeStatus").classList.remove("error");by("codeStatus").textContent="次元レイヤー欄を設定しました。";return true;}
+  const move=worldMoveJSON(source);if(move){if(ask&&!confirm("次元分割を実行しますか？"))return false;applyWorldSplit(move);by("codeStatus").classList.remove("error");by("codeStatus").textContent="次元分割を適用しました。";return true;}
+   const worlds=timelineWorldJSON(source);if(worlds){if(ask&&!confirm("次元レイヤー欄を変更しますか？"))return false;setTimelineWorlds(worlds);by("codeStatus").classList.remove("error");by("codeStatus").textContent="次元レイヤー欄を設定しました。";return true;}
   const result=planCodeEdits(source),{plans,additions}=result,summary=[];let {maxLayer,overlaps}=result,relocated=0;
   const models=additions.filter(item=>item.kind==="model");
   if(models.length&&(!preparedModels||preparedModels.length!==models.length))throw Error("addModels はJSON入力欄から実行してください。");
@@ -6273,7 +6321,7 @@ function startGroupDrag(e,c,el,snapHead=position){
  function finish(ev){for(const [k,f] of [["pointermove",move],["pointerup",finish],["pointercancel",finish],["lostpointercapture",finish]])el.removeEventListener(k,f);dragging=false;showSnapGuide(null);for(const n of previews)n.style.transform="";if(ev.type==="pointerup"&&next&&!lockedLayerMove(next)&&!timelineCollision(next)&&!items.some(layerClipLocked))groupTransaction(()=>{for(const n of next){const c=clips.find(x=>x.id===n.id);c.start=n.start;c.layer=n.layer;}},"グループを移動しました");else render();}
  el.addEventListener("pointermove",move);for(const k of ["pointerup","pointercancel","lostpointercapture"])el.addEventListener(k,finish);
 }
-function copyGroupSelection(){const list=groupSelected();if(list.length<2)return;groupClipboard=list.map(cloneItem);clipClipboard=null;updateTools();note(list.length+"アイテムをコピーしました");}
+function copyGroupSelection(){const list=groupSelected();if(list.length<2||list.some(c=>c.worldMoves?.length))return;groupClipboard=list.map(cloneItem);clipClipboard=null;updateTools();note(list.length+"アイテムをコピーしました");}
 function pasteGroupSelection(duplicate){
  if(focusLocked())return;const src=duplicate?groupSelected():groupClipboard;if(src?.some(c=>!minecraftParticleAllowed(c.particle))){note("Minecraftプラグインを有効にしてください。");return;}if(!src?.length||src.some(c=>c.asset&&!assets.has(c.asset))||duplicate&&src.some(layerClipLocked)){note("素材未接続またはロック中");return;}
  const b=GroupCore.bounds(src),at=duplicate?b.end:frame(position),dt=at-b.start;
@@ -6493,6 +6541,8 @@ function setupTimelineTouch(){
  const localTime=x=>(scroller.scrollLeft+localX(x))/px;
  const clipFor=t=>clips.find(c=>c.id===t.id);
  function hit(e){
+  const portal=e.target.closest("[data-portal-index]");if(portal)return {kind:"portal",id:Number(portal.dataset.portalId),index:Number(portal.dataset.portalIndex)};
+  const segment=e.target.closest("[data-world-segment]");if(segment)return {kind:"portal",id:Number(segment.dataset.id),index:Number(segment.dataset.worldSegment)};
   const world=e.target.closest("[data-world-action]");if(world)return world.disabled?{kind:"empty"}:{kind:"worldButton",action:world.dataset.worldAction,start:Number(world.dataset.worldStart)};
   const camera=e.target.closest("[data-camera-kind]");
   if(camera){const button=e.target.closest("button");return {kind:button?"cameraButton":"cameraLane",cameraKind:camera.dataset.cameraKind,index:camera.dataset.cameraIndex===undefined?-1:Number(camera.dataset.cameraIndex)};}
@@ -6508,7 +6558,8 @@ function setupTimelineTouch(){
   return {kind:label?"label":"lane",track};
  }
  function tap(t,p){
-  if(t.kind==="worldButton"){timelineWorldAction(t.action,t.start);}
+  if(t.kind==="portal"){jumpWorldSegment(t.id,t.index);}
+  else if(t.kind==="worldButton"){timelineWorldAction(t.action,t.start);}
   else if(t.kind==="clip"){const c=clipFor(t);if(c)mobileSelectClip(c);}
   else if(t.kind==="ruler"||t.kind==="cameraLane"){stopClock();setPosition(localTime(p.x));}
   else if(t.kind==="cameraButton"){cameraLaneOpen(t.cameraKind,t.index);}
@@ -6551,7 +6602,7 @@ function setupTimelineTouch(){
  }
  const controller=createTimelineTouch({
   singleStart:()=>{scrollStart={x:scroller.scrollLeft,y:scroller.scrollTop};},
-  tap,doubleTap:(t,p)=>{if(t.kind==="worldButton"||t.kind==="cameraButton"||t.kind==="cameraLane"||mobileMode==="multi"){tap(t,p);return;}const c=clipFor(t);if(!c)return;mobileSelectClip(c);if(mobilePanel!=="settings")by("mobSettings").click();},
+  tap,doubleTap:(t,p)=>{if(t.kind==="portal"||t.kind==="worldButton"||t.kind==="cameraButton"||t.kind==="cameraLane"||mobileMode==="multi"){tap(t,p);return;}const c=clipFor(t);if(!c)return;mobileSelectClip(c);if(mobilePanel!=="settings")by("mobSettings").click();},
   pan:(p,first)=>{scroller.scrollLeft=scrollStart.x+first.x-p.x;scroller.scrollTop=scrollStart.y+first.y-p.y;},
   scrub:p=>{stopClock();setPosition(localTime(p.x));},
   dragStart:start,dragMove,dragEnd,
@@ -6706,7 +6757,7 @@ function setupMobileQuickAccess(bar,openPanel){
  for(const [id,label,icon,long] of defs){const b=document.createElement("button");b.type="button";b.title=long;b.setAttribute("aria-label",long);const a=document.createElement("strong");a.setAttribute("aria-hidden","true");a.textContent=icon;const t=document.createElement("span");t.textContent=label;b.append(a,t);mirror(b,id);quickButtons.set(id,b);}
  function showQuick(){quick.replaceChildren(...saved.map(id=>quickButtons.get(id)));quick.hidden=!saved.length;}
  const sections=[
-  ["編集",[["mobSettings","アイテム設定"],["tlCopy","コピー"],["tlPaste","貼り付け"],["tlSplit","分割"],["tlKeyframes","キーフレーム"],["tlDuplicate","複製"],["tlDelete","削除"],["tlRippleDelete","リップル削除"],["tlBatchEdit","複数アイテム一括編集"],["tlLayerManage","レイヤー管理"],["tlMarkers","タイムラインマーカー"],["mobMulti","複数選択"],["mobMove","移動・伸縮"],["tlGroupMake","グループ化"],["tlGroupEdit","グループ設定"],["tlGroupBack","親へ戻る"]]],
+  ["編集",[["mobSettings","アイテム設定"],["tlCopy","コピー"],["tlPaste","貼り付け"],["tlSplit","分割"],["tlWorldSplit","次元分割"],["tlWorldUnsplit","次元解除"],["tlKeyframes","キーフレーム"],["tlDuplicate","複製"],["tlDelete","削除"],["tlRippleDelete","リップル削除"],["tlBatchEdit","複数アイテム一括編集"],["tlLayerManage","レイヤー管理"],["tlMarkers","タイムラインマーカー"],["mobMulti","複数選択"],["mobMove","移動・伸縮"],["tlGroupMake","グループ化"],["tlGroupEdit","グループ設定"],["tlGroupBack","親へ戻る"]]],
   ["追加・素材",[["mobAdd","アイテム追加"],["mobAssets","素材一覧"],["tlText","字幕追加"],["tlMedia","素材追加"],["tlEffects","エフェクト追加"],["tlSky","Sky追加"],["tlLayer","レイヤー追加"],["presetOpen","プリセット管理"],["templateOpen","テンプレート管理"],["pluginManagerOpen","プラグイン管理"]]],
   ["3D・カメラ",[["cameraBakeOpen","3Dカメラ（静的変換）"],["cameraFrameOpen","独立カメラ"],["cameraViewOpen","3D視点・FOV"],["modelPreviewOpen","GLBモデルプレビュー"],["cameraFxOpen","カメラエフェクト"]]],
   ["分析・履歴",[["characterOpen","キャラクター設定"],["portraitOpen","立ち絵設定"],["audioMixerOpen","音声ミキサー"],["commentaryOpen","実況編集支援"],["pauseOpen","見どころ・余韻検索"],["analysisOpen","AI編集相談"],["codeOpen","コードで一括編集"],["wsUndo","一括操作を取り消す"],["wsRedo","一括操作をやり直す"],["wsHistoryOpen","編集履歴"]]],
@@ -6801,7 +6852,7 @@ function createTokieConsole(){
 const tokieConsole=createTokieConsole();
 function tokieQueryItem(c){
  const a=assets.get(c.asset);
- return {id:c.id,kind:c.kind,type:c.ymType||null,name:String(c.name||c.text||""),text:c.kind==="text"?String(c.text??""):undefined,assetId:c.asset??null,assetName:a?basename(a.file?.name||a.name||a.path||"素材"):null,linked:!!a?.url,start:c.start,length:c.length,layer:c.layer,worldId:itemWorldId(c),offset:c.offset||0,fadeIn:c.fadeIn||0,fadeOut:c.fadeOut||0,props:{...props(c)},animation:effectCopy(c.workspaceAnimation||{}),legacyAnimation:effectCopy(c.ymAnim||{}),effects:effectCopy(c.workspaceEffects||{}),groupPath:effectCopy(c.groupPath||[]),...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{}),...(c.kind==="light"?{light:lightSettings(c)}:{}),...(c.kind==="camera"?{cameraItem:cameraItemSettings(c)}:{}),...(c.kind==="camera"&&c.lookAt?{lookAt:lookAtSettings(c)}:{}),...(c.kind==="compression"?{compression:compressionSettings(c)}:{}),...(c.material?{material:TokieMaterials.normalize(c.material)}:{})};
+ return {id:c.id,kind:c.kind,type:c.ymType||null,name:String(c.name||c.text||""),text:c.kind==="text"?String(c.text??""):undefined,assetId:c.asset??null,assetName:a?basename(a.file?.name||a.name||a.path||"素材"):null,linked:!!a?.url,start:c.start,length:c.length,layer:c.layer,worldId:itemWorldId(c),...(c.worldMoves?.length?{worldMoves:effectCopy(c.worldMoves)}:{}),offset:c.offset||0,fadeIn:c.fadeIn||0,fadeOut:c.fadeOut||0,props:{...props(c)},animation:effectCopy(c.workspaceAnimation||{}),legacyAnimation:effectCopy(c.ymAnim||{}),effects:effectCopy(c.workspaceEffects||{}),groupPath:effectCopy(c.groupPath||[]),...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{}),...(c.kind==="light"?{light:lightSettings(c)}:{}),...(c.kind==="camera"?{cameraItem:cameraItemSettings(c)}:{}),...(c.kind==="camera"&&c.lookAt?{lookAt:lookAtSettings(c)}:{}),...(c.kind==="compression"?{compression:compressionSettings(c)}:{}),...(c.material?{material:TokieMaterials.normalize(c.material)}:{})};
 }
 function tokieQueryProject(){return {schema:"tokie-project-info/1",name:ymDocument?basename(ymDocument.name):nativeName,mode:ymDocument?"ymmp":presetEdit?"preset":"native",sceneIndex,fps,width:projectWidth,height:projectHeight,layerCount,position,duration:total(),itemCount:clips.length,selectedId:selected??null};}
 function timelineWorldJSON(source){
@@ -6810,7 +6861,9 @@ function timelineWorldJSON(source){
  if(rows.length!==1||Object.keys(rows[0]).length!==1)throw Error("setTimelineWorlds は単独で指定してください。");
  return timelineWorldCommand(rows[0].setTimelineWorlds);
 }
+function worldMoveJSON(source){if(typeof source!=="string"||source.length>1000000)return null;const rows=JSON.parse(source);if(!Array.isArray(rows)||!rows.some(c=>c&&Object.hasOwn(c,"splitWorld")))return null;if(rows.length!==1||Object.keys(rows[0]).length!==1)throw Error("splitWorld は単独指定してください。");planWorldSplit(rows[0].splitWorld);return rows[0].splitWorld;}
 function tokiePreviewEdit(source){
+ const move=worldMoveJSON(source);if(move)return {splitWorld:planWorldSplit(move).plan};
  const worlds=timelineWorldJSON(source);if(worlds)return {setTimelineWorlds:worlds};
  const plan=planCodeEdits(source);
  if(plan.additions.length&&focusLocked())throw Error("ロック中のグループに追加できません。");
