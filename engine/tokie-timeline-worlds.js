@@ -65,66 +65,41 @@ function command(value,count){
  if(!Number.isInteger(next)||next<count||next>512)throw Error("既存のレイヤー数は減らせません（最大512）。");
  return {starts:normalize(value.starts,next),layerCount:next};
 }
-// Zero-thickness semicircle in the YZ plane. Every vertex has the same X.
-function portalMesh(x,y,r){
- if(![x,y,r].every(Number.isFinite)||r<=0)throw Error("ポータル形状の設定が不正です。");
- const center=[x,y,0],arc=Array.from({length:49},(_,i)=>{
-  if(i===0)return [x,y-r,0];if(i===48)return [x,y+r,0];
-  const a=Math.PI*i/48;return [x,y-r*Math.cos(a),r*Math.sin(a)];
- });
- const face=[],rim=[];
- const inner=arc.map(([a,b,z])=>[a,y+(b-y)*Math.max(0,1-1.25/r),z*Math.max(0,1-1.25/r)]);
- for(let i=0;i<48;i++){face.push(center,arc[i],arc[i+1]);rim.push(arc[i],arc[i+1],inner[i],inner[i],arc[i+1],inner[i+1]);}
- const particles=[[-.45,.35],[.22,.72],[.55,.31],[-.05,.85]].map(([v,z])=>[x,y+v*r,z*r]);
- return {arc,face,rim,diameter:[arc[0],arc[48]],particles};
-}
-// CPU counterpart of the GPU homogeneous projection, solely for the invisible hit region/tests.
-function projectPortalPoint([x,y,z],width,height,distance){
- const k=1-z/distance;
- return [width/2+(x-width/2)/k,height/2+(y-height/2)/k];
+// Timeline-only light effects. Distance u=0 is the transition, u=1 is the far end.
+function portalGlow(u){const tail=Math.exp(-4.8);return (Math.exp(-4.8*Math.max(0,Math.min(1,u)))-tail)/(1-tail);}
+function portalParticle(seconds,index,seed=0){
+ const lifetime=1.15+(index%5)*.14;
+ const phase=((seconds/lifetime+index*.61803398875+seed*.137)%1+1)%1;
+ const distance=Math.pow(1-phase,1.25);
+ const wave=Math.sin(phase*Math.PI*(3+index%3)+index*2.399963+seed)*(.12+.20*distance)*distance;
+ const alpha=Math.min(1,phase*8,(1-phase)*10)*(.48+.52*(1-distance));
+ return {distance,wave,alpha,radius:.65+(index%4)*.23};
 }
 function portalColor(direction){
- return direction<0?{face:[94,220,255],edge:[184,241,255],glow:[59,184,255],particle:[224,250,255]}:{face:[255,106,142],edge:[255,179,196],glow:[255,79,122],particle:[255,224,232]};
+ return direction<0?{glow:[94,220,255],particle:[224,250,255]}:{glow:[255,106,142],particle:[255,224,232]};
 }
-// One WebGL context and batched draw calls for all visible portal planes.
-function createPortalRenderer(canvas){
- const gl=canvas.getContext("webgl",{alpha:true,antialias:true,depth:false,stencil:false,premultipliedAlpha:true});
- if(!gl)return null;
- let vs,fs,program,buffer;
- const compile=(kind,src)=>{const shader=gl.createShader(kind);gl.shaderSource(shader,src);gl.compileShader(shader);if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS)){const err=gl.getShaderInfoLog(shader);gl.deleteShader(shader);throw Error(err);}return shader;};
- try{
-  vs=compile(gl.VERTEX_SHADER,"attribute vec3 aPosition;attribute vec4 aColor;uniform vec2 uViewport;uniform float uDistance;uniform float uPointSize;varying vec4 vColor;void main(){vec2 ndc=vec2(2.0*aPosition.x/uViewport.x-1.0,1.0-2.0*aPosition.y/uViewport.y);gl_Position=vec4(ndc,0.0,1.0-aPosition.z/uDistance);gl_PointSize=uPointSize;vColor=aColor;}");
-  fs=compile(gl.FRAGMENT_SHADER,"precision mediump float;varying vec4 vColor;uniform float uPoints;void main(){float a=vColor.a;if(uPoints>0.5){a*=1.0-smoothstep(0.30,0.50,length(gl_PointCoord-vec2(0.5)));}gl_FragColor=vec4(vColor.rgb,a);}");
-  program=gl.createProgram();gl.attachShader(program,vs);gl.attachShader(program,fs);gl.linkProgram(program);
-  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(program));
-  buffer=gl.createBuffer();
- }catch(e){if(program)gl.deleteProgram(program);if(buffer)gl.deleteBuffer(buffer);return null;}
- finally{if(vs)gl.deleteShader(vs);if(fs)gl.deleteShader(fs);}
- const pos=gl.getAttribLocation(program,"aPosition"),color=gl.getAttribLocation(program,"aColor"),viewport=gl.getUniformLocation(program,"uViewport"),distance=gl.getUniformLocation(program,"uDistance"),pointSize=gl.getUniformLocation(program,"uPointSize"),points=gl.getUniformLocation(program,"uPoints");
- function draw(width,height,dpr,d,entries){
-  if(gl.isContextLost())return false;
-  const w=Math.max(1,Math.round(width*dpr)),h=Math.max(1,Math.round(height*dpr));
-  if(canvas.width!==w)canvas.width=w;if(canvas.height!==h)canvas.height=h;
-  gl.viewport(0,0,w,h);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);
-  gl.useProgram(program);gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
-  gl.enableVertexAttribArray(pos);gl.vertexAttribPointer(pos,3,gl.FLOAT,false,28,0);
-  gl.enableVertexAttribArray(color);gl.vertexAttribPointer(color,4,gl.FLOAT,false,28,12);
-  gl.disable(gl.CULL_FACE);gl.disable(gl.DEPTH_TEST);gl.enable(gl.BLEND);
-  gl.blendFuncSeparate(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA,gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
-  gl.uniform2f(viewport,width,height);gl.uniform1f(distance,d);gl.uniform1f(pointSize,Math.max(2,2.5*dpr));
-  const triangles=[],lines=[],dots=[];
-  const add=(out,vertices,rgb,alpha)=>{for(const p of vertices)out.push(...p,rgb[0]/255,rgb[1]/255,rgb[2]/255,alpha);};
-  for(const {x,y,r,direction} of entries){
-   const mesh=portalMesh(x,y,r),palette=portalColor(direction);
-   add(triangles,mesh.face,palette.face,.24);add(triangles,mesh.rim,palette.glow,.42);
-   for(let i=0;i<mesh.arc.length-1;i++)add(lines,[mesh.arc[i],mesh.arc[i+1]],palette.edge,.94);
-   add(lines,mesh.diameter,palette.edge,.96);add(dots,mesh.particles,palette.particle,.82);
+function portalLightSpan(width,height){return Math.max(0,Math.min(width,96,Math.max(36,height*2)));}
+function paintPortalLights(ctx,width,height,entries,seconds){
+ ctx.clearRect(0,0,width,height);
+ for(const {x,y,w,h,direction,seed} of entries){
+  const span=portalLightSpan(w,h);if(span<=0||h<=0)continue;
+  const edge=direction<0?x:x+w,sign=direction<0?1:-1,palette=portalColor(direction);
+  const rgba=(rgb,a)=>"rgba("+rgb.join(",")+","+a+")";
+  ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();
+  const grad=ctx.createLinearGradient(edge,y,edge+sign*span,y);
+  for(let i=0;i<=16;i++){const u=i/16;grad.addColorStop(u,rgba(palette.glow,.66*portalGlow(u)));}
+  ctx.fillStyle=grad;ctx.fillRect(Math.min(edge,edge+sign*span),y,span,h);
+  // Twelve small emissive particles drift along sine paths, converging on the edge.
+  // Each lifetime wraps with zero alpha at both ends; never draw outside the clip.
+  for(let i=0;i<12;i++){
+   const p=portalParticle(seconds,i,seed),px=edge+sign*span*p.distance,py=y+h*(.5+p.wave),r=p.radius;
+   const halo=ctx.createRadialGradient(px,py,0,px,py,r*3.2);
+   halo.addColorStop(0,rgba(palette.glow,.75*p.alpha));halo.addColorStop(.35,rgba(palette.glow,.32*p.alpha));halo.addColorStop(1,rgba(palette.glow,0));
+   ctx.fillStyle=halo;ctx.fillRect(px-r*3.2,py-r*3.2,r*6.4,r*6.4);
+   ctx.fillStyle=rgba(palette.particle,p.alpha);ctx.beginPath();ctx.arc(px,py,r,0,Math.PI*2);ctx.fill();
   }
-  const batch=(data,mode,isPoints)=>{if(!data.length)return;gl.uniform1f(points,isPoints?1:0);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.DYNAMIC_DRAW);gl.drawArrays(mode,0,data.length/7);};
-  batch(triangles,gl.TRIANGLES,false);batch(lines,gl.LINES,false);batch(dots,gl.POINTS,true);
-  return true;
+  ctx.restore();
  }
- return {draw};
 }
 function closestLayer(rows,origin,delta){
  const start=rows.find(r=>r.layer===origin);
@@ -132,6 +107,6 @@ function closestLayer(rows,origin,delta){
  const target=start.center+delta;
  return rows.reduce((best,r)=>Math.abs(r.center-target)<Math.abs(best.center-target)?r:best,start).layer;
 }
-return Object.freeze({MAX_WORLDS,normalize,sections,sectionFor,itemWorldId,validateItemWorld,segments,validateMoves,validateProjectMoves,planMove,append,command,portalMesh,projectPortalPoint,portalColor,createPortalRenderer,closestLayer});
+return Object.freeze({MAX_WORLDS,normalize,sections,sectionFor,itemWorldId,validateItemWorld,segments,validateMoves,validateProjectMoves,planMove,append,command,portalGlow,portalParticle,portalColor,portalLightSpan,paintPortalLights,closestLayer});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieTimelineWorlds;
