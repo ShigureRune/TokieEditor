@@ -141,3 +141,15 @@ require("node:test")("screen JSON preview includes settings and additions",()=>{
  assert.deepEqual(p.changes[0].changes.screenItem,{before:before.screenItem,after:after.screenItem});
  assert.deepEqual(p.additions[0].screenItem,after.screenItem);
 });
+
+test("AI JSON preview preserves spatial material, light, camera, compression and look-at fields",()=>{
+ const before={id:4,kind:"model",material:{emission:0},light:{props:{intensity:10}},cameraItem:{fov:45},compression:{rate:100},lookAt:{mode:"point",x:0}};
+ const after=JSON.parse(JSON.stringify(before));
+ after.material.emission=75;after.light.props.intensity=30;after.cameraItem.fov=70;after.compression.rate=150;after.lookAt.x=22;
+ const addition={kind:"camera",start:0,length:2,layer:1,material:{emission:20},light:{props:{intensity:40}},cameraItem:{fov:60},compression:{rate:125},lookAt:{mode:"point",x:5}};
+ const p=api.previewPlan({plans:[[before,after]],additions:[addition],overlaps:0,maxLayer:1},c=>c);
+ for(const key of ["material","light","cameraItem","compression","lookAt"]){
+  assert.deepEqual(p.changes[0].changes[key],{before:before[key],after:after[key]});
+  assert.deepEqual(p.additions[0][key],addition[key]);
+ }
+});
