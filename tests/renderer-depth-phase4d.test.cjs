@@ -47,7 +47,7 @@ test("both fixed routes keep high quality and queue draining",()=>{
  // not fall through to a flat substitute or accept an unfinished surface.
  assert.ok(html.includes('if(screenSolidsPending(solids))return false;'));
  assert.ok(html.includes('for(let batch=0;batch<64;batch++){\n      if(paintFixedScreenFrame(ctx,list,entries,at,screenExportSolids))return;\n      await settleScreenSolids(screenExportSolids);if(signal.aborted)throw signal.reason;\n     }'));
- assert.ok(html.includes('throw Error("スクリーンV6描画面の準備が完了しませんでした。");'));
+ assert.ok(html.includes('throw Error("スクリーン3D描画面の準備が完了しませんでした。");'));
  assert.ok(html.includes("missingEmitters.length"));
  assert.ok(!html.includes("function emitterKey(row,pass){if(!exportTimeline)"));
 });
