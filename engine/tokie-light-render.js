@@ -186,6 +186,18 @@ function fluorescentBloom(p,opacity){
 // Camera-only emission multiplier; direct illumination is unchanged.
 function bloomExposure(rig){return Number.isFinite(rig?.bloomExposure)?clamp(rig.bloomExposure/100,1,16):1;}
 function cameraBloomActive(type,rig){return ["point","spot","area","fluorescent"].includes(type)&&rig.bloomStrength>0;}
+// Bare tube surface bloom uses the actual projected cylinder. Keep the
+// legacy analytic samples for unsupported scenes; radius remains output px.
+function tubeSurfaceBloomPlan(p,rig){
+ if(!rig||!cameraBloomActive("fluorescent",rig)||!p.enabled||!p.emitterVisible||
+    !(p.intensity>0)||!(p.emitterStrength>0)||!(p.tubeLength>0)||!(p.emitterSize>0)||
+    p.fixtureType!=="none"||p.glassMaterial&&p.glassOpacity<100||
+    ![rig.bloomStrength,rig.bloomRadius,rig.bloomThreshold].every(Number.isFinite))return null;
+ const threshold=clamp(rig.bloomThreshold/100,0,1),exposure=bloomExposure(rig);
+ const radiance=strength(p.intensity),gain=clamp(rig.bloomStrength/100,0,4)*clamp((p.bloomContribution??100)/100,0,2);
+ if(threshold>=1||!(gain>0)||!(radiance*exposure>threshold))return null;
+ return {radius:clamp(rig.bloomRadius,4,400),gain,threshold,exposure,radiance,color:p.color};
+}
 function cameraBloomSamples(type,p,rig,scale,linear=false){
  if(!cameraBloomActive(type,rig)||!p.enabled||!p.emitterVisible||!(p.intensity>0)||!(scale>0&&Number.isFinite(scale)))return [];
  const luminance=strength(p.intensity)*bloomExposure(rig),threshold=clamp(rig.bloomThreshold/100,0,1);
@@ -1035,6 +1047,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({cameraBloomActive,cameraBloomSamples,cameraBloomAlpha,celestialBloomSamples,particleBloomPlan,captionBloomPlan,imageBloomPlan,nativePlaneBloomPlan,fluorescentVolume,fluorescentFogRows,fluorescentBloom,fluorescentBloomAlpha,fluorescentSamples,effectiveRange,fogEffectRow,skyFogRows,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,clockSceneLights,skyAmbientEstimate,twilightStrength,twilightState,solarTint,atmosphereSun,tintAtmosphereLights,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,materialResponse,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({cameraBloomActive,tubeSurfaceBloomPlan,cameraBloomSamples,cameraBloomAlpha,celestialBloomSamples,particleBloomPlan,captionBloomPlan,imageBloomPlan,nativePlaneBloomPlan,fluorescentVolume,fluorescentFogRows,fluorescentBloom,fluorescentBloomAlpha,fluorescentSamples,effectiveRange,fogEffectRow,skyFogRows,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,clockSceneLights,skyAmbientEstimate,twilightStrength,twilightState,solarTint,atmosphereSun,tintAtmosphereLights,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,materialResponse,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;

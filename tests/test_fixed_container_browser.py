@@ -123,7 +123,7 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 self.assertLess(max(rms[:15]), maximum * .1)
                 self.assertLess(max(rms[45:]), maximum * .1)
 
-    def check_editor_bloom(self, sky):
+    def check_editor_bloom(self, sky, tube=False):
         # Exercise the actual editor's fixed Canvas/WebGL sampling and pinned
         # WebCodecs encoder, not a synthetic render callback or screen recording.
         sys.path.insert(0, str(ROOT / "scripts"))
@@ -131,7 +131,12 @@ class FixedContainerBrowserTest(unittest.TestCase):
         def clip(i,kind,layer,start,length,**extra):
             return dict(id=i,kind=kind,text=kind,name=kind,asset=None,start=start,length=length,layer=layer,
                 offset=0,fadeIn=0,fadeOut=0,props={"visible":True,"x":0,"y":0},animation={},effects={},**extra)
-        if sky:
+        if tube:
+            a=clip(1,"light",0,0,3,light={"lightType":"fluorescent","props":{
+                "tubeLength":100,"emitterSize":8,"rotationZ":90,"intensity":1000,"glassMaterial":True,
+                "tubeBloomStrength":0,"color":"#e0f5ff"},"keys":[]})
+            b=None
+        elif sky:
             p={"rotationX":90,"celestialSize":3,"celestialHalo":0,"intensity":1000,"bloomContribution":100}
             a=clip(1,"light",0,0,3,light={"lightType":"directional","props":{**p,"directionalMode":"sun","rotationY":-8},"keys":[]})
             b=clip(2,"light",1,0,3,light={"lightType":"directional","props":{**p,"directionalMode":"moon","rotationY":8,"moonPhase":50},"keys":[]})
@@ -148,7 +153,7 @@ class FixedContainerBrowserTest(unittest.TestCase):
             "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":400,
             "bloomRadius":40,"bloomThreshold":0,"bloomExposure":800})
         doc={"schema":"tokie-project/1","name":"Fixed bloom WebM regression","width":160,"height":90,"fps":1,
-            "initialProjection":"orthographic","layerCount":3,"position":0,"assets":[],"items":[a,b,camera]}
+            "initialProjection":"orthographic","layerCount":3,"position":0,"assets":[],"items":[a,camera] if tube else [a,b,camera]}
         def route_static(route):
             url=route.request.url
             if url==MODULE_URL:
@@ -214,9 +219,12 @@ class FixedContainerBrowserTest(unittest.TestCase):
             lit=sum(1 for i in range(0,size,3) if max(off[i:i+3])<=8 and max(again[i:i+3])<=8 and max(on[i:i+3])>24)
             self.assertGreater(lit,40)
             self.assertGreater(sum(on),max(sum(off),sum(again))+1000)
-            if not sky:
+            if not sky and not tube:
                 mixed=sum(1 for i in range(0,size,3) if max(off[i:i+3])<=8 and on[i]>12 and on[i+2]>12)
                 self.assertGreater(mixed,10)
+
+    def test_editor_fixed_webm_fluorescent_surface_bloom(self):
+        self.check_editor_bloom(sky=False,tube=True)
 
     def test_editor_fixed_webm_material_billboard_bloom(self):
         self.check_editor_bloom(sky=False)

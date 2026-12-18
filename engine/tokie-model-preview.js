@@ -1437,7 +1437,7 @@ function timelineRenderer({host,onChange,onError}){
   task.then(()=>loading.delete(task),()=>loading.delete(task));
  }
  function draw(rows,width,height,{motion=false,temporal="off",timelineTime=null,postprocess=null,sharedBloom=null,particleBloomEntries=[],mixedParticleIds=null}={}){
-  for(const n of nodes.values())if(n.postCanvas){n.postCanvas.hidden=true;delete n.postCanvas.dataset.sharedBloom;if(!rows.some(r=>r.id===n.id&&(r.postEffects||((!r.kind||r.kind==="model")&&r.rig?.bloomStrength>0)))){n.postCanvas.width=n.postCanvas.height=1;n.postCanvas.remove();n.postCanvas=null;}}
+  for(const n of nodes.values())if(n.postCanvas){n.postCanvas.hidden=true;delete n.postCanvas.dataset.sharedBloom;delete n.postCanvas.dataset.tubeSurfaceBloom;if(!rows.some(r=>r.id===n.id&&(r.postEffects||((!r.kind||r.kind==="model"||r.kind==="emitter"&&r.emitter?.tubeLength)&&r.rig?.bloomStrength>0)))){n.postCanvas.width=n.postCanvas.height=1;n.postCanvas.remove();n.postCanvas=null;}}
   if(temporal!=="progressive"||motion||!rows.length)cancelVolumeRefine();
   else if(!refining)refineBudget=3;
   let needsRefine=false;
@@ -1477,10 +1477,13 @@ function timelineRenderer({host,onChange,onError}){
     }
     const {pivot}=n;
     pivot.position.set(...v.position);pivot.rotation.set(...v.rotation,"ZYX");pivot.scale.setScalar(v.scale);
+    // Start with a single native emitter; do not change shared depth passes.
+    const tubeSurfaceBloom=postprocess&&rows.length===1&&n.loaded.emitter&&row.emitter?.visible&&row.emitter?.tubeLength?
+     TokieLightRender.tubeSurfaceBloomPlan(row.emitter,row.rig):null;
     if(n.loaded.emitter){
      const e=row.emitter,sourceOpacity=e.opacity||0;
      const beam=e.beam||{},sourceVisible=!!e.visible&&!e.mirrorBall&&!e.tubeLength&&beam.cameraFacing!==false;
-     n.loaded.updateTubeBloom(e);
+     n.loaded.updateTubeBloom(tubeSurfaceBloom?{...e,cameraBloomRows:[]}:e);
      n.loaded.updateTube(e.tubeLength?e:null);
      n.loaded.ball.update(e.mirrorBall?e:null);
      const haloSize=(e.haloSize??65)/100,haloStrength=(e.haloStrength??70)/100,flareLength=(e.flareLength??75)/100,flareStrength=(e.flareStrength??35)/100;
@@ -1559,7 +1562,7 @@ function timelineRenderer({host,onChange,onError}){
     const shatterOpacity=updateMeshShatter(n,row);n.canvas.style.opacity=String(row.opacity*shatterOpacity);
     if(row.shatter&&n.shatterCache&&!n.shatterCache.effect&&!n.shatterCache.warned){n.shatterCache.warned=true;onError(n.id,Error(row.shatter.glyphMode===1?"この字幕は文字境界を安全に分離できません。V6・単一行の対応文字を使用してください。元の字幕を表示します。":"このメッシュは立体破砕の試験版では未対応です。元の形状を表示します。"));}
     const modelBloom=postprocess&&(!row.kind||row.kind==="model")?glbBloomPlan(n.loaded.model,n.loaded.T,row.rig,{...row,shadowIds}):null;
-    const postEffects=modelBloom?{modelBloom}:row.postEffects;
+    const postEffects=modelBloom?{modelBloom}:tubeSurfaceBloom?{modelBloom:tubeSurfaceBloom}:row.postEffects;
     const independent=!!(row.isolate||row.glint&&row.glint!=="none"||row.shatter||row.motionTrail||postEffects||row.dofBlur>0);
     const flatOpacity=row.pbr?.opacity??100;
     const flatPBR=!!row.pbr&&!!n.imagePlane&&!captionLighting&&Number.isFinite(flatOpacity)&&flatOpacity>=0&&flatOpacity<=100&&!row.pbr.transmission;
@@ -1578,7 +1581,7 @@ function timelineRenderer({host,onChange,onError}){
     const receiverSafe=depthBlend&&depthReceiverSafe(n.loaded.model,n.loaded.T,flatPBR);
     const pbrAlphaSafe=flatPBR&&receiverSafe&&pbrAlphaPlaneSafe(n.loaded.model,n.loaded.T);
     const alphaPlane=receiverSafe&&depthRange&&(!row.pbr||pbrAlphaSafe)?alphaPlaneInfo(n,v.camera):null;
-    ready.push({id:row.id,lightId:row.lightId,kind:row.kind,bloomGroupScope:row.bloomGroupScope,sharedLightKey,depthBlend,depthRange,alphaPlane,pbrAlphaSafe,nativePlaneRefraction:!!row.nativePlaneRefraction,nativeRefractionSafe:refractivePBR,depthSafe,depthReceiverSafe:receiverSafe,giModel:(!row.kind||row.kind==="model")&&!row.shatter&&!row.motionTrail&&!row.glint&&n.opaque&&!n.transmissive,order:row.order,opacity:row.opacity*shatterOpacity,opaque,transmissive:actualTransmission&&!independent,postEffects,glint:row.glint==="none"?"":row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,volumeBeam:!!row.emitter?.beam?.volume,distanceFog:row.distanceFog,shadowId:shadowIds[0],shadowIds,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
+    ready.push({id:row.id,lightId:row.lightId,kind:row.kind,tubeSurfaceBloom,bloomGroupScope:row.bloomGroupScope,sharedLightKey,depthBlend,depthRange,alphaPlane,pbrAlphaSafe,nativePlaneRefraction:!!row.nativePlaneRefraction,nativeRefractionSafe:refractivePBR,depthSafe,depthReceiverSafe:receiverSafe,giModel:(!row.kind||row.kind==="model")&&!row.shatter&&!row.motionTrail&&!row.glint&&n.opaque&&!n.transmissive,order:row.order,opacity:row.opacity*shatterOpacity,opaque,transmissive:actualTransmission&&!independent,postEffects,glint:row.glint==="none"?"":row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,volumeBeam:!!row.emitter?.beam?.volume,distanceFog:row.distanceFog,shadowId:shadowIds[0],shadowIds,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
    }catch(e){n.error=true;n.canvas.width=n.canvas.height=1;onError(n.id,e);}
   }
   if(!renderer){pickRows=[];pickPasses=[];return rendered;}
@@ -1670,15 +1673,17 @@ function timelineRenderer({host,onChange,onError}){
       // Try an actual linear float target first. Unsupported devices retain
       // the previous LDR mask, never silently omit the requested glow.
       let linearEmission=null;
-      const ok=withGlbEmissionMaterials(n.loaded.model,n.loaded.T,()=>{
+      const captureMask=()=>{
        if(renderer.captureEmission){
         const hdrSurface={...renderer,render:(world,camera,w,h)=>!!(linearEmission=renderer.captureEmission(world,camera,w,h))};
         if(scene.render(hdrSurface,[maskRow],[],maskScale)&&linearEmission)return true;
         linearEmission=null;
        }
        return scene.render(renderer,[maskRow],[],maskScale);
-      });
-      if(!ok)throw Error("GLB発光面を確定できません。");
+      };
+      const ok=first.tubeSurfaceBloom?n.loaded.withTubeEmissionMaterials(first.tubeSurfaceBloom,captureMask):
+       withGlbEmissionMaterials(n.loaded.model,n.loaded.T,captureMask);
+      if(!ok)throw Error(first.tubeSurfaceBloom?"蛍光管発光面を確定できません。":"GLB発光面を確定できません。");
       if(linearEmission){post={...post,linearEmission};if(sharedBloom&&first.bloomGroupScope!=null)groupEmissions.set(first.id,linearEmission);}
       else{
        emissionScratch??=document.createElement("canvas");
@@ -1690,6 +1695,7 @@ function timelineRenderer({host,onChange,onError}){
      if(!n.postCanvas){n.postCanvas=document.createElement("canvas");n.postCanvas.className="tokieModelPostPlane";host.append(n.postCanvas);}
      const out=n.postCanvas;out.style.cssText=planeStyle;out.style.zIndex=raw.style.zIndex;out.style.opacity=raw.style.opacity;out.style.filter=raw.style.filter;out.dataset.dofBlur=raw.dataset.dofBlur||"";out.dataset.motionTrail=raw.dataset.motionTrail||"";
      postprocess(out,raw,width,height,post);
+     if(first.tubeSurfaceBloom)out.dataset.tubeSurfaceBloom=post.linearEmission?"float":"ldr";
      if(mixedMaterialIds.has(first.id))groupBeauty.set(first.id,raw);
      out.hidden=false;raw.hidden=true;
     }

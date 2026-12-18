@@ -548,6 +548,25 @@ function paintSharedParticleGroups(entries,w,h){
  for(const e of entries)if(!merged.has(e.id))paintParticleBloom(e.source.getContext("2d"),w,h,e.plan);
  return hidden;
 }
+// Canvas fallback: rasterize the projected tube into a continuous mask.
+let tubeSurfaceMask=null;
+function paintTubeSurfaceBloom(ctx,width,height,ends,diameter,plan){
+ if(!plan||!Array.isArray(ends)||ends.length!==2||!ends.every(v=>v&&[v.x,v.y,v.scale].every(Number.isFinite)&&v.scale>0)||
+    ![width,height,diameter].every(v=>Number.isFinite(v)&&v>0)||!/^#[0-9a-f]{6}$/i.test(plan.color))return false;
+ const scale=Math.min(1,256/Math.max(width,height)),w=Math.max(1,Math.round(width*scale)),h=Math.max(1,Math.round(height*scale));
+ const doc=ctx.canvas.ownerDocument||document;
+ tubeSurfaceMask??=doc.createElement("canvas");
+ const mask=scratch(tubeSurfaceMask,w,h),[a,b]=ends;
+ const lineWidth=diameter*(a.scale+b.scale)*.5*scale;
+ mask.fillStyle=mask.strokeStyle="#fff";mask.lineWidth=lineWidth;mask.lineCap="butt";mask.beginPath();
+ if(Math.hypot(a.x-b.x,a.y-b.y)*scale<.01){mask.arc(a.x*scale,a.y*scale,lineWidth/2,0,Math.PI*2);mask.fill();}
+ else{mask.moveTo(a.x*scale,a.y*scale);mask.lineTo(b.x*scale,b.y*scale);mask.stroke();}
+ const rgba=mask.getImageData(0,0,w,h).data,data=new Float32Array(rgba.length);
+ const rgb=[1,3,5].map(i=>bloomLinear[parseInt(plan.color.slice(i,i+2),16)]*plan.radiance);
+ for(let i=0;i<rgba.length;i+=4){if(!rgba[i+3])continue;data[i]=rgb[0];data[i+1]=rgb[1];data[i+2]=rgb[2];data[i+3]=rgba[i+3]/255;}
+ paintLinearEmissionBloom(ctx,width,height,plan,{width:w,height:h,data});
+ return true;
+}
 function paintLinearEmissionBloom(ctx,w,h,plan,source){
  const sw=ctx.canvas.width,sh=ctx.canvas.height,doc=ctx.canvas.ownerDocument||document,mw=source.width,mh=source.height;
  solidBloomMask??=doc.createElement("canvas");
@@ -695,6 +714,6 @@ function sync(entries,at,levels,onError){
   if(!e.playing){e.playing=true;try{e.pending=Promise.resolve(e.el.play()).catch(error=>onError(Error("素材再生失敗: "+(error.message||error))));}catch(error){onError(error);}}
  }
 }
-return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,alphaBounds,bloomBlur,accumulateBloomSources,bloomEmissionPixels,analyticBloomPixels,paintAnalyticBloom,uniformBloomSources,paintSharedUniformBloom,particleSharedScope,sharedParticleGroups,paintSharedParticleGroups,glbBloomPixels,paintParticleBloom,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
+return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,alphaBounds,bloomBlur,accumulateBloomSources,bloomEmissionPixels,analyticBloomPixels,paintAnalyticBloom,paintTubeSurfaceBloom,uniformBloomSources,paintSharedUniformBloom,particleSharedScope,sharedParticleGroups,paintSharedParticleGroups,glbBloomPixels,paintParticleBloom,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMobileExport;

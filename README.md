@@ -2,6 +2,10 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
+**v0.65.1 — Fluorescent surface bloom / Phase 1 (development)**
+
+単独の裸管（不透明ガラス管または旧円柱）を対象に、カメラブルームの発光元を実際の円柱面へ変更する。GLBと同じFloat32発光マスク・RGB二層ぼかしを再利用し、対応外GPUはLDRマスク、Canvasは投影した管シルエットを使用する。光源の照射・影・GI・フォグ、ブルーム無効時の旧表示、JSONとキーは変更しない。複数native素材・器具・半透明管の混在は既存サンプルを維持。半径は引き続き出力px。全シーン共有深度・距離連動半径・FFmpeg単独は対象外。実CI・実機検証はPRで記録する。
+
 **v0.65.0 — Camera-controlled bloom / Phase 1–3D4B (development)**
 
 現時点の機能範囲：光源・通常太陽/月、適格なV6/画像/動画/単行2D字幕/PSD/立ち絵・静的不透明GLB・発光粒子のカメラブルーム。GLBは対応GPUで線形RGBA32F、発光露出 `bloomExposure`（100〜1600%、既定100%）と限定的な素材横断Float32合成に対応。旧100%経路・照射は維持。適格な連続素材と前景Minecraft発光ビルボードの混合、同一カメラの通常天体およびCanvasフォールバック光源の個別パス内合成を含む。全シーンHDR・共有Z・HDR動画・native光源共有バッファ・FFmpeg単独は非対象。旧フェーズ記述は経緯として以下に残す。現行の条件・検証状況は [共有描画仕様](docs/shared-rendering.md) と [PR #262](https://github.com/ShigureRune/TokieEditor/pull/262) を参照。
