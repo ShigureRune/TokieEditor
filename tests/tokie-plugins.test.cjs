@@ -66,6 +66,8 @@ test("ZIP file imports only root declarative manifest and does not execute scrip
  assert.deepEqual(await plugins.readFile(fakeFile("plugin.tkplugin",Buffer.from(JSON.stringify(def))),api),def);
  await assert.rejects(plugins.readFile(fakeFile("bundle.zip",zipFixture([["nested.zip","data"]])),api),/ZIP直下/);
  await assert.rejects(plugins.readFile(fakeFile("duplicate.zip",zipFixture([entries[0],entries[0]])),api));
+ await assert.rejects(plugins.readFile(fakeFile("traversal.zip",zipFixture([["manifest.json",JSON.stringify(def)],["assets/../../evil.js","x"]])),api));
+ await assert.rejects(plugins.readFile(fakeFile("absolute.zip",zipFixture([["/manifest.json",JSON.stringify(def)]])),api));
  const bad=zipFixture(entries);bad[30+"manifest.json".length]^=1;await assert.rejects(plugins.readFile(fakeFile("bad.zip",bad),api));
  await assert.rejects(plugins.readFile(fakeFile("bad.zip",Buffer.from("not a ZIP")),api));
  await assert.rejects(plugins.readFile(fakeFile("bad.js",Buffer.from(JSON.stringify(def))),api));

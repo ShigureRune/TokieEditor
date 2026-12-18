@@ -2,8 +2,8 @@
   "schema": "tokie-plugin/1",
   "id": "minecraft-ui-importer",
   "name": "Minecraft UI / Audio / Particle / Item / Block / Entity Importer",
-  "version": "0.12.0",
-  "description": "ローカルJAR/ZIPからGUI・音源・粒子・アイテム・ブロック・対応エンティティを安全に読み込みます。MinecraftエンティティモデルJavaクラスは許可リスト内の命令だけを静的解析し、対応GLBの名前付き部位ポーズを編集できます。",
+  "version": "0.13.0",
+  "description": "ローカルJAR/ZIPからGUI・音源・粒子・アイテム・ブロック・対応エンティティを安全に読み込みます。MinecraftエンティティモデルJavaクラスは許可リスト内の命令だけを静的解析し、対応GLBの名前付き部位の回転・移動・拡縮と部位別モーションキーを編集できます。",
   "commands": [],
   "builtin": "minecraft-ui-importer"
 }

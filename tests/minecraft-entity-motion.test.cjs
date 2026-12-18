@@ -20,3 +20,7 @@ test("archive path opt-in and JSON extraction",async()=>{
  const b=Buffer.concat([l,name,raw,c,name,e]),buffer=b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength);
  assert.deepEqual(mc.index(buffer),[]);const rows=mc.entityMotionRows(buffer);assert.equal(rows.length,1);assert.deepEqual(await mc.readEntityMotion(buffer,rows[0]),model.newEntityMotion(1));
 });
+
+test("interpolated entity frame participates in the render cache key and fixed timeline handoff",()=>{
+ const renderer=require("fs").readFileSync(require("path").join(__dirname,"../engine/tokie-model-preview.js"),"utf8"),html=require("fs").readFileSync(require("path").join(__dirname,"../index.html"),"utf8");assert.ok(renderer.includes("row.entityMotion??null,animation,row.shatter"));assert.ok(html.includes("entityMotion:c.workspaceEffects?.minecraftEntityMotion,start:c.start"));assert.ok(html.includes("timelineTime:position,rasterSize:raster"));
+});

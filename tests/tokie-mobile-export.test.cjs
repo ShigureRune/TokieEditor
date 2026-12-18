@@ -188,7 +188,7 @@ test("Fixed GLB export bakes glint once before visual filters without touching p
  assert.deepEqual(build(c,true),{glint:"brightness(0)",postEffects:{glint}});
  assert.deepEqual(build({...c,workspaceEffects:{}},true),{glint:"",postEffects:null});
  assert.equal(cssCalls,1);assert.equal(frameCalls,2);
- assert.ok(html.includes("pose,rig,...effects,entityPose:minecraftFeatureEnabled(\"entityPose\")?c.workspaceEffects?.minecraftEntityPose:undefined,isolate:"));
+ assert.ok(html.includes("pose,rig,...effects,entityPose:minecraftFeatureEnabled(\"entityPose\")?c.workspaceEffects?.minecraftEntityPose:undefined,entityMotion:minecraftFeatureEnabled(\"entityMotion\")?c.workspaceEffects?.minecraftEntityMotion:undefined,start:c.start,isolate:"));
  assert.ok(!html.includes('if(c.kind==="model")surface.glintEffect=frameGlint'));
  for(const workspaceEffects of [{minecraftGlint:{}},{shake:{},blink:{}},{meshShatter:{},visualChain:[{type:"blur",value:2},{type:"meshShatter",value:{}}]}])assert.equal(m.unsupportedReason({kind:"model",workspaceEffects},{},true,true,true),null);
  assert.equal(m.unsupportedReason({kind:"model",workspaceEffects:{attached:{}}},{},true,true,true),"エフェクト: attached");
