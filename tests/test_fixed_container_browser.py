@@ -218,14 +218,14 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 mixed=sum(1 for i in range(0,size,3) if max(off[i:i+3])<=8 and on[i]>12 and on[i+2]>12)
                 self.assertGreater(mixed,10)
 
-    def check_editor_screen(self, fmt, invalid=None, video=False, boundary=None, portrait=False, psd=None, caption=False):
+    def check_editor_screen(self, fmt, invalid=None, video=False, boundary=None, portrait=False, psd=None, caption=False, glb=False):
         # Normal hosted editor (not offlineRender mode). Only fixture loading is
         # bridged; the UI, frame callback, pinned WebCodecs and download are real.
         from io import BytesIO
         from PIL import Image
         from test_screen_container_browser import (project, video_project, video_fixture,
                                                    boundary_video_project, expected_video_yellow,
-                                                   portrait_project, portrait_fixture, psd_project, psd_bundle, caption_project, W, H, FPS)
+                                                   portrait_project, portrait_fixture, psd_project, psd_bundle, caption_project, glb_fixture, glb_project, W, H, FPS)
         sys.path.insert(0, str(ROOT / "scripts"))
         import render_browser as renderer
         doc = project()
@@ -241,6 +241,10 @@ class FixedContainerBrowserTest(unittest.TestCase):
             media["20"] = list(stream.getvalue())
         if caption:
             doc = caption_project()
+        if glb:
+            content = glb_fixture()
+            doc = glb_project(content)
+            media["22"] = list(content)
         bundle = None
         if psd:
             doc,content = psd_project(psd)
@@ -284,7 +288,8 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 bridge = """globalThis.__screenExportTest={load:async(doc,media)=>{
                     const state=nativeValidate(doc);
                     for(const a of state.assets){
-                        a.file=new File([new Uint8Array(media[a.id])],a.path,{type:a.kind==="video"?"video/webm":a.kind==="psd"?"image/vnd.adobe.photoshop":"image/png"});a.url=URL.createObjectURL(a.file);
+                        a.file=new File([new Uint8Array(media[a.id])],a.path,{type:a.kind==="video"?"video/webm":a.kind==="psd"?"image/vnd.adobe.photoshop":a.kind==="model"?"model/gltf-binary":"image/png"});a.url=URL.createObjectURL(a.file);
+                        if(a.kind==="model")await TokieModelPreview.verifyAsset(a.file,a.modelMeta);
                         if(a.kind==="psd"){
                             a.psd=await decodePsd(a.file);
                             if(JSON.stringify(a.psd.meta)!==JSON.stringify(a.psdMeta)||a.psd.warnings.length)throw Error("PSD fixture metadata or warnings mismatch");
@@ -417,6 +422,13 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 with self.subTest(frame=n, source_video=video):
                     yellow_expected = video and (expected_video_yellow(doc, n, transition)
                                                  if boundary else 4<=n<6)
+                    if glb:
+                        if 2<=n<6:
+                            self.assertGreater(red,100)
+                        else:
+                            self.assertLess(red,10)
+                        self.assertLess(green,10)
+                        continue
                     if yellow_expected or (portrait or psd) and 4<=n<6:
                         self.assertGreater(yellow,2000)
                         self.assertLess(red,10)
@@ -426,6 +438,12 @@ class FixedContainerBrowserTest(unittest.TestCase):
                     self.assertLess(green,10)
                     self.assertGreater(blue,20)
             print(f"browser screen {fmt}, source_video={video}: RGB counts={counts}",flush=True)
+
+    def test_editor_screen_glb_webm(self):
+        self.check_editor_screen("webm", glb=True)
+
+    def test_editor_screen_glb_mp4(self):
+        self.check_editor_screen("mp4", glb=True)
 
     def test_editor_screen_webm(self):
         self.check_editor_screen("webm")
