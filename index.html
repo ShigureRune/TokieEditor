@@ -3134,7 +3134,7 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
    if(bloom)row.postEffects={bloom};
    if(c.kind==="video"){
     const el=exportEntries?exportEntries.get(c.id)?.el:activeClip===c&&activeAsset===a?pvideo:extraMediaNodes.get(c.id)?.el;
-    if(!TokieModelPreview.videoFrameReady(el,a.url,(c.offset||0)+position-c.start,exportTimeline?.035:playing?.22:.035))continue;
+    const state=TokieModelPreview.videoPlaneState(el,a.url,(c.offset||0)+position-c.start,exportTimeline?.035:playing?.22:.035,!!exportTimeline);if(state==="unavailable")continue;row.videoPending=state==="pending";
     row.video=el;row.videoSize=el.videoWidth+"x"+el.videoHeight;
    }
    rows.push(row);

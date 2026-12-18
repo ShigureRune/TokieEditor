@@ -564,13 +564,23 @@ async function loadImagePlane(file,url){
  return {T,model,imageSize:[w,h],alphaMode,setExposure,dispose(){geometry.dispose();material.dispose();texture.dispose();source.width=source.height=1;}};
 }
 // Reuse the editor's media element; never create another decoder or audio stream.
+function videoPlaneSourceReady(video,url){
+ return !!video&&video.tagName==="VIDEO"&&typeof url==="string"&&url.startsWith("blob:")&&video.currentSrc===url&&
+  Number.isFinite(video.duration)&&video.duration>0&&
+  [video.videoWidth,video.videoHeight].every(n=>Number.isInteger(n)&&n>0&&n<=4096)&&
+  video.videoWidth*video.videoHeight<=4194304;
+}
 function videoFrameReady(video,url,time,tolerance){
- if(!video||video.tagName!=="VIDEO"||typeof url!=="string"||!url.startsWith("blob:")||video.currentSrc!==url||
-  video.readyState<2||video.seeking||!Number.isFinite(video.duration)||video.duration<=0||
-  ![video.videoWidth,video.videoHeight].every(n=>Number.isInteger(n)&&n>0&&n<=4096)||
-  video.videoWidth*video.videoHeight>4194304||
+ if(!videoPlaneSourceReady(video,url)||video.readyState<2||video.seeking||
   ![time,tolerance,video.currentTime].every(Number.isFinite)||tolerance<0)return false;
  return Math.abs(video.currentTime-Math.max(0,Math.min(video.duration,time)))<=tolerance+1e-7;
+}
+// During an interactive seek, keep the last presented video texture until a
+// decoded frame reaches the requested time. Offline export never accepts it.
+function videoPlaneState(video,url,time,tolerance,offline=false){
+ if(videoFrameReady(video,url,time,tolerance))return "ready";
+ if(!offline&&videoPlaneSourceReady(video,url)&&Number.isFinite(time)&&Number.isFinite(tolerance)&&tolerance>=0)return "pending";
+ return "unavailable";
 }
 async function loadVideoPlane(video){
  const T=await import("three"),texture=new T.VideoTexture(video);
@@ -1418,7 +1428,7 @@ function timelineRenderer({host,onChange,onError}){
   cancelVolumeRefine();
   directKey=null;
   renderer.canvas.hidden=true;
-  for(const n of nodes.values())n.key=null;
+  for(const n of nodes.values()){n.key=null;n.videoPresented=false;}
   onChange();
  }
  function start(n,row){
@@ -1467,7 +1477,11 @@ function timelineRenderer({host,onChange,onError}){
    if(!n){const canvas=document.createElement("canvas");canvas.className="tokieModelPlane";canvas.style.cssText=planeStyle;host.append(canvas);n={id:row.id,file:row.file,kind:row.kind,url:row.url,video:row.video,videoSize:row.videoSize,captionKey:row.captionKey,geometryKey:row.geometryKey||null,pbrKey:row.pbr?JSON.stringify(row.pbr):null,source:row.source,sourceKey:row.sourceKey,canvas,serial:++serial};nodes.set(row.id,n);}
    n.inactive=false;
    n.canvas.style.zIndex=String(row.order);n.canvas.style.opacity=String(row.opacity);n.canvas.style.filter=row.glint||"";n.canvas.dataset.dofBlur=String(row.dofBlur||0);n.canvas.dataset.motionTrail=row.motionTrail?JSON.stringify(row.motionTrail):"";n.canvas.hidden=true;
-   start(n,row);if(!n.loaded||n.error)continue;
+   // Keep an already-presented texture during interactive seeks; do not upload
+   // an undecoded frame or allocate a decoder before the first valid frame.
+   if(row.videoPending){if(!n.loaded||!n.videoPresented||n.error)continue;}
+   else start(n,row);
+   if(!n.loaded||n.error)continue;
    try{
     if(row.kind==="caption3d"&&n.geometryKey!==row.geometryKey){clearMeshShatter(n);n.loaded.updateGeometry(row.geometry);n.geometryKey=row.geometryKey;n.key=null;directKey=null;}
     if(row.kind==="caption3d"&&n.pbrKey!==JSON.stringify(row.pbr)){n.loaded.updatePBR(row.pbr);n.pbrKey=JSON.stringify(row.pbr);n.highlightTick=null;n.transmissive=hasTransmission(n.loaded.model);n.opaque=shareableModel(n.loaded.model,n.loaded.T);n.key=null;directKey=null;}
@@ -1539,7 +1553,7 @@ function timelineRenderer({host,onChange,onError}){
       for(const update of n.mirrorUpdates.values())update(mirrorRows);
      }
     }
-    if(n.loaded.videoTexture)n.loaded.videoTexture.needsUpdate=true;
+    if(n.loaded.videoTexture&&!row.videoPending)n.loaded.videoTexture.needsUpdate=true;
     if(n.loaded.canvasTexture&&n.sourceRevision!==row.sourceRevision){n.loaded.canvasTexture.needsUpdate=true;n.sourceRevision=row.sourceRevision;}
     const captionLighting=typeof n.loaded.setTimelineLighting==="function";
     if(captionLighting)n.loaded.setTimelineLighting(row.disableStudio??(row.exposure||[]).some(e=>e.gain>0));
@@ -1708,7 +1722,7 @@ function timelineRenderer({host,onChange,onError}){
      if(mixedMaterialIds.has(first.id))groupBeauty.set(first.id,raw);
      out.hidden=false;raw.hidden=true;
     }
-    for(const r of pass)rendered.add(r.id);
+    for(const r of pass){rendered.add(r.id);if(r.node.loaded.videoTexture)r.node.videoPresented=true;}
    }catch(e){
     for(const r of pass){r.node.error=true;r.node.key=null;r.node.canvas.width=r.node.canvas.height=1;onError(r.id,e);}
    }
@@ -1835,5 +1849,5 @@ function timelineRenderer({host,onChange,onError}){
  function captionBevelReport(id){const n=nodes.get(id);if(!n||n.inactive||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource,outlineIoU:data.outlineIoU,outlineAttempts:data.outlineAttempts?.length||0}))||null;}
  return {draw,clear,settle,hasPending:()=>loading.size>0,captionBevelReport,pickWorldAt,captureSingleSurface,captureOpaqueGroup};
 }
-const api={volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,alphaSplitPlane,alphaGroupDraws,planAlphaPairs,pbrAlphaPlaneSafe,nativeRefractionSafe,nativePlaneRefractionSettings,nativePlaneRefractionSafe,retainNativePlanePasses,splitDepthMixedPasses,opaqueDepthGroups,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,nativePBRLightKey,orderedDepthRanges,singleDepthBlendPlane,hasTransmission,shareableModel,glbBloomPlan,withGlbEmissionMaterials,sharedUniformBloomGroups,sharedMixedBloomGroups,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentPhysicsCache,fragmentPhysicsSample,glyphInkBounds,assignGlyphRegions,glyphRegionIndices,buildGlyphShatter,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,alphaSplitPlane,alphaGroupDraws,planAlphaPairs,pbrAlphaPlaneSafe,nativeRefractionSafe,nativePlaneRefractionSettings,nativePlaneRefractionSafe,retainNativePlanePasses,splitDepthMixedPasses,opaqueDepthGroups,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,nativePBRLightKey,orderedDepthRanges,singleDepthBlendPlane,hasTransmission,shareableModel,glbBloomPlan,withGlbEmissionMaterials,sharedUniformBloomGroups,sharedMixedBloomGroups,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,videoPlaneState,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentPhysicsCache,fragmentPhysicsSample,glyphInkBounds,assignGlyphRegions,glyphRegionIndices,buildGlyphShatter,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);
