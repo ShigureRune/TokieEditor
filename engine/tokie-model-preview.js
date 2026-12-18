@@ -16,6 +16,28 @@ function validate(buffer){
  while(offset<buffer.byteLength){if(offset+8>buffer.byteLength)throw Error("GLBチャンクが不正です。");const size=v.getUint32(offset,true);if(size%4||offset+8+size>buffer.byteLength)throw Error("GLBチャンク長が不正です。");offset+=8+size;}
  return j;
 }
+function entityPartsFromDoc(j){
+ if(j?.asset?.generator!=="Tokie Entity Cuboids"||!Array.isArray(j.nodes)||!j.nodes.length||j.nodes.length>64)return [];
+ const names=new Set(),parts=[];for(let i=0;i<j.nodes.length;i++){const name=j.nodes[i]?.name;if(typeof name!=="string"||! /^[a-zA-Z0-9_-]{1,64}$/.test(name)||names.has(name))return [];names.add(name);parts.push({name,index:i});}return parts;
+}
+function entityParts(buffer){return entityPartsFromDoc(validate(buffer)).map(p=>p.name);}
+function normalizeEntityPose(value){
+ if(!Array.isArray(value)||value.length>64)throw Error("部位ポーズは最大64部位です。");const names=new Set();
+ return value.map(p=>{if(!p||typeof p!=="object"||Array.isArray(p)||Object.keys(p).length!==2||typeof p.part!=="string"||! /^[a-zA-Z0-9_-]{1,64}$/.test(p.part)||names.has(p.part)||!Array.isArray(p.rotation)||p.rotation.length!==3||!p.rotation.every(v=>Number.isFinite(v)&&v>=-180&&v<=180))throw Error("エンティティ部位の回転が不正です。");names.add(p.part);return {part:p.part,rotation:[...p.rotation]};}).sort((a,b)=>a.part.localeCompare(b.part,"en"));
+}
+function normalizeEntityMotion(raw){
+ const obj=(v,keys)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).every(k=>keys.includes(k)),num=(v,lo,hi)=>Number.isFinite(v)&&v>=lo&&v<=hi,vec=(v,limit)=>Array.isArray(v)&&v.length===3&&v.every(n=>num(n,-limit,limit));
+ if(!obj(raw,["schema","name","source","duration","speed","loop","tracks","order"])||raw.schema!=="tokie-entity-animation/1"||typeof raw.name!=="string"||!raw.name.trim()||raw.name.length>100||!["custom","archive"].includes(raw.source)||!num(raw.duration,.01,3600)||!num(raw.speed,0,300)||typeof raw.loop!=="boolean"||raw.order!==undefined&&!['XYZ','ZYX'].includes(raw.order)||!Array.isArray(raw.tracks)||raw.tracks.length>64)throw Error("エンティティアニメーションの定義が不正です。");
+ const parts=new Set();let total=0;const tracks=raw.tracks.map(track=>{if(!obj(track,["part","keys"])||typeof track.part!=="string"||! /^[a-zA-Z0-9_-]{1,64}$/.test(track.part)||parts.has(track.part)||!Array.isArray(track.keys)||!track.keys.length||track.keys.length>128)throw Error("部位トラックが不正です。");parts.add(track.part);let last=-1;const keys=track.keys.map(k=>{if(!obj(k,["time","rotation","translation","scale","easing"])||++total>512||!num(k.time,0,raw.duration)||k.time<=last||!vec(k.rotation,720)||!vec(k.translation,256)||k.scale!==undefined&&!vec(k.scale,16)||!["linear","smooth","hold"].includes(k.easing))throw Error("キーフレームが不正です。");last=k.time;return {time:k.time,rotation:[...k.rotation],translation:[...k.translation],...(k.scale?{scale:[...k.scale]}:{}),easing:k.easing};});return {part:track.part,keys};});return {schema:raw.schema,name:raw.name,source:raw.source,duration:raw.duration,speed:raw.speed,loop:raw.loop,...(raw.order?{order:raw.order}:{}),tracks};
+}
+function newEntityMotion(duration=1){return normalizeEntityMotion({schema:"tokie-entity-animation/1",name:"カスタム",source:"custom",duration,speed:100,loop:true,tracks:[]});}
+function motionTime(m,local){const t=Math.max(0,Number.isFinite(local)?local:0)*m.speed/100;return m.loop?t%m.duration:Math.min(t,m.duration);}
+const motionCache=new WeakMap();
+function sampleEntityMotion(raw,local){if(!raw)return [];let m=motionCache.get(raw);if(!m){m=normalizeEntityMotion(raw);motionCache.set(raw,m);}const t=motionTime(m,local),mix=(a,b,f)=>a.map((v,i)=>v+(b[i]-v)*f);return m.tracks.map(track=>{const keys=track.keys;let a=keys[0],b=a;if(t>=keys.at(-1).time)a=b=keys.at(-1);else if(t>a.time){let i=1;while(keys[i].time<t)i++;a=keys[i-1];b=keys[i];}let f=a===b?0:(t-a.time)/(b.time-a.time);if(a.easing==="hold"&&f<1)f=0;else if(a.easing==="smooth")f=f*f*(3-2*f);return {part:track.part,rotation:mix(a.rotation,b.rotation,f),translation:mix(a.translation,b.translation,f),...(a.scale||b.scale?{scale:mix(a.scale??[1,1,1],b.scale??[1,1,1],f)}:{}),...(m.order?{order:m.order}:{})};});}
+function editEntityMotion(raw,part,key,remove=false){const m=normalizeEntityMotion(raw);if(m.source!=="custom")throw Error("カスタムに変換してから編集してください。");if(typeof part!=="string"||! /^[a-zA-Z0-9_-]{1,64}$/.test(part)||!Number.isFinite(key.time))throw Error("部位または時刻が不正です。");const tracks=m.tracks.filter(t=>t.part!==part),previous=m.tracks.find(t=>t.part===part),keys=(previous?.keys??[]).filter(k=>Math.abs(k.time-key.time)>1e-7);if(!remove)keys.push(key);keys.sort((a,b)=>a.time-b.time);if(keys.length)tracks.push({part,keys});return normalizeEntityMotion({...m,tracks});}
+function entityMotionForParts(raw,parts){const m=normalizeEntityMotion(raw),names=new Set(parts);if(m.tracks.some(t=>!names.has(t.part)))throw Error("選択モデルにない部位が含まれています。");return m;}
+function entityJoints(doc,associations,model){const indices=new Map(entityPartsFromDoc(doc).map(p=>[p.index,p.name])),joints=new Map();if(!indices.size)return joints;model.traverse(obj=>{const name=indices.get(associations?.get(obj)?.nodes);if(name!==undefined&&!joints.has(name))joints.set(name,{object:obj,rest:obj.quaternion.clone(),restPosition:obj.position?.clone?.(),restScale:obj.scale?.clone?.()});});return joints;}
+function applyEntityPose(joints,value,T,motion=[]){if(!joints?.size)return;const angles=new Map(normalizeEntityPose(value??[]).map(p=>[p.part,p.rotation])),animated=new Map(motion.map(p=>[p.part,p])),euler=new T.Euler(0,0,0,"XYZ"),delta=new T.Quaternion();for(const [name,{object,rest,restPosition,restScale}] of joints){object.quaternion.copy(rest);const frame=animated.get(name);if(restScale){object.scale.copy(restScale);if(frame?.scale){object.scale.x*=frame.scale[0];object.scale.y*=frame.scale[1];object.scale.z*=frame.scale[2];}}if(restPosition){object.position.copy(restPosition);if(frame){const [x,y,z]=frame.translation;object.position.x+=x;object.position.y+=y;object.position.z+=z;}}const r=frame?.rotation??angles.get(name);if(r){euler.set(...r.map(v=>v*Math.PI/180),frame?.order??"XYZ");object.quaternion.multiply(delta.setFromEuler(euler));}}}
 function disposeModels(objects){
  const geometries=new Set(),materials=new Set(),textures=new Set(),skeletons=new Set();
  for(const obj of objects)obj?.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.skeleton)skeletons.add(o.skeleton);for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m){materials.add(m);for(const t of Object.values(m))if(t?.isTexture)textures.add(t);}});
@@ -34,7 +56,7 @@ function modelFit(min,max,extent=2){
 }
 async function loadModel(f){
  if(!f||!/\.glb$/i.test(f.name)||!Number.isFinite(f.size)||f.size>LIMIT||f.size<20)throw Error("32MiB以下の.glbを選んでください。");
- const bytes=await f.arrayBuffer();validate(bytes);
+ const bytes=await f.arrayBuffer(),doc=validate(bytes);
  const [T,{GLTFLoader}]=await Promise.all([import("three"),import("three/addons/loaders/GLTFLoader.js")]);
  const manager=new T.LoadingManager();
  manager.setURLModifier(u=>{if(!/^(data:|blob:)/i.test(u))throw Error("外部リソースの読み込みを拒否しました。");return u;});
@@ -48,7 +70,7 @@ async function loadModel(f){
   const box=new T.Box3().setFromObject(loaded.scene);
   if(box.isEmpty())throw Error("モデルのサイズが不正です。");
   const min=box.min.toArray(),max=box.max.toArray();modelFit(min,max);
-  return {T,model:loaded.scene,min,max,dispose};
+  return {T,model:loaded.scene,min,max,dispose,entityJoints:entityJoints(doc,loaded.parser?.associations,loaded.scene)};
  }catch(e){dispose();throw e;}
 }
 
@@ -1496,8 +1518,9 @@ function timelineRenderer({host,onChange,onError}){
     const highlightTick=row.kind==="caption3d"&&row.pbr?.highlightStrength>0?Math.floor((row.captionTime||0)*highlightFPS)*30/highlightFPS:-1;
     if(row.kind==="caption3d"&&n.highlightTick!==highlightTick){n.loaded.updateTime(highlightTick<0?row.captionTime||0:highlightTick/30+1e-7,row.pbr);n.highlightTick=highlightTick;}
     const v=timelinePose(row.pose,width,height,row.rig,rasterSize),lights=row.lights||[];
+    const animation=row.entityMotion?sampleEntityMotion(row.entityMotion,Math.max(0,(timelineTime??row.start)-row.start)):[];applyEntityPose(n.loaded.entityJoints,row.entityPose,n.loaded.T,animation??[]);
     const shadows=root.TokieRendererLighting.selectShadows(row.pbr?(row.pbr.receiveLight?row.exposure||[]:[]):lights,rows),shadowIds=shadows.map(s=>s.id);
-    const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadows,width,height]),key=JSON.stringify([v,lights,shadowIds,row.distanceFog,!!row.hasTimelineLights,!!row.disableStudio,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope,highlightTick,row.shatter,row.shatter?row.shatterTime:0,row.geometryKey,row.opacity]);
+    const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadows,width,height]),key=JSON.stringify([v,lights,shadowIds,row.distanceFog,!!row.hasTimelineLights,!!row.disableStudio,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope,highlightTick,row.entityPose??null,row.entityMotion??null,row.shatter,row.shatter?row.shatterTime:0,row.geometryKey,row.opacity]);
     if(!renderer){
      scene=root.TokieRendererScene.create(n.loaded.T);
      renderer=root.TokieRendererCore.create(n.loaded.T,invalidateSurface);
@@ -1858,5 +1881,5 @@ function timelineRenderer({host,onChange,onError}){
  function captionBevelReport(id){const n=nodes.get(id);if(!n||n.inactive||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource,outlineIoU:data.outlineIoU,outlineAttempts:data.outlineAttempts?.length||0}))||null;}
  return {draw,clear,settle,hasPending:()=>loading.size>0,captionBevelReport,pickWorldAt,captureSingleSurface,captureOpaqueGroup};
 }
-const api={mediaSolidGeometry,mediaSolidMaterials,volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,alphaSplitPlane,alphaGroupDraws,planAlphaPairs,pbrAlphaPlaneSafe,nativeRefractionSafe,nativePlaneRefractionSettings,nativePlaneRefractionSafe,retainNativePlanePasses,splitDepthMixedPasses,opaqueDepthGroups,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,sameDepthScope,nativePBRLightKey,orderedDepthRanges,singleDepthBlendPlane,hasTransmission,shareableModel,glbBloomPlan,withGlbEmissionMaterials,sharedUniformBloomGroups,sharedMixedBloomGroups,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,videoPlaneState,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentPhysicsCache,fragmentPhysicsSample,glyphInkBounds,assignGlyphRegions,glyphRegionIndices,buildGlyphShatter,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={entityParts,normalizeEntityPose,normalizeEntityMotion,newEntityMotion,motionTime,sampleEntityMotion,editEntityMotion,entityMotionForParts,entityJoints,applyEntityPose,mediaSolidGeometry,mediaSolidMaterials,volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,alphaSplitPlane,alphaGroupDraws,planAlphaPairs,pbrAlphaPlaneSafe,nativeRefractionSafe,nativePlaneRefractionSettings,nativePlaneRefractionSafe,retainNativePlanePasses,splitDepthMixedPasses,opaqueDepthGroups,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,sameDepthScope,nativePBRLightKey,orderedDepthRanges,singleDepthBlendPlane,hasTransmission,shareableModel,glbBloomPlan,withGlbEmissionMaterials,sharedUniformBloomGroups,sharedMixedBloomGroups,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,videoPlaneState,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentPhysicsCache,fragmentPhysicsSample,glyphInkBounds,assignGlyphRegions,glyphRegionIndices,buildGlyphShatter,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);
