@@ -113,3 +113,9 @@
 - Reused the saved PR #181 diff; no network request or repeated patch-id work.
 - Compared its playback-rate/source-clock edits with current media seek, compression, screen-key, portrait, subtitle, camera/light, mobile and fixed-export time calculations.
 - Decision: defer until one shared item-local clock and its serialization/default behavior are designed across the current pipeline. No source changes or tests were needed.
+
+## Continuation review: PR #91
+
+- Reused the saved PR #91 diff and current camera API. No GitHub request or full-tree read was performed.
+- The change introduces a new timeline-backed project property and global postprocess across UI, workflow capture, preflight, preview and browser export. It is not equivalent to current camera frame/view/effects.
+- Decision: defer until the global optical track can be wired and tested end-to-end; no source code was changed.

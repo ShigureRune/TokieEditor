@@ -24395,8 +24395,8 @@
       "machine_review": "stable patch-id/ancestry coverage recorded in PATCH_ID_RESULTS.json; feature-level result stored in feature_review when applicable",
       "patch_id_status": "no_main_patch_match_commit_level_reviewed",
       "feature_review": {
-        "status": "unique candidate deferred",
-        "evidence": "Camera lens timeline API absent; preview/export/mobile composition order needs compatibility tests."
+        "status": "unique camera-postprocessing feature deferred after pipeline compatibility review",
+        "evidence": "The saved PR adds a separate cameraLenses timeline/schema with defocus, vignette, exposure, saturation and motion blur, and wires it through UI, workflow capture, render preflight, preview and browser export. Current TokieCamera supports camera frame/view/effects, but not this separate global optical track. The patch is based on old camera UI and touches render options/export; its tests are helper-level plus source-string assertions, with browser validation required for actual image parity. No source code was applied."
       }
     }
   ],

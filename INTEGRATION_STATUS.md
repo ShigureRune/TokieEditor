@@ -58,3 +58,9 @@ See `PR_INVENTORY.json` for per-PR rationale, `TEST_RESULTS.json` for command re
 - No item playback-rate property exists in the current runtime/native schema. The saved patch changes source sampling, local animation/compression clocks, fades, portrait timing, interactive/mobile playback, fixed WebCodecs export and FFmpeg guard behavior.
 - Current screen-key timing, W1-W4 world moves, V5.1/V6 subtitle clocks, camera/light sampling and fixed-frame paths also need a defined rate scope. The older patch cannot be safely applied as isolated timing substitutions.
 - #181 remains a unique deferred feature; no code was integrated. Existing audio/video behavior remains unchanged.
+
+## PR #91 camera-lens review
+
+- #91 adds a separate cameraLenses timeline and global postprocessing (defocus, vignette, exposure, saturation and motion blur) across project serialization, UI, workflow capture, render preflight and browser export.
+- Current TokieCamera has frame/view/effects but no matching global optical track. Safe integration needs project-state and export wiring plus preview/browser parity; the saved tests mostly exercise helpers and wiring assertions.
+- #91 remains a unique deferred feature; no source change was made.
