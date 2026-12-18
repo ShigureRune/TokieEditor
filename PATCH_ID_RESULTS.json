@@ -2660,20 +2660,21 @@
     "main_untouched": true,
     "remote_untouched": true
   },
-  "next_action": "Resolve the 8 preserved conflicts between PR #264 and the #268→#272 stack without dropping either feature set; then resume per-commit checks for the 18 aggregate-only PRs in 6-PR batches.",
+  "next_action": "Continue from #266 function-level render-order port. #189 saved patch apply-check failed on current contexts; no code integrated. Do not redo Phase 1/patch-id classification.",
   "latest_integration": {
     "branch": "codex/integration-main-migration",
-    "head_sha": "3a13ec1cf07747f24ca598f4183b1d2b8392eedb",
+    "head_sha": "5867d0508b6c6780844e66fbd717ec628aa43d1f",
     "new_feature_commits": {
       "#102": "38bc84a",
-      " #182": "934b576",
-      "#99": "9186edda9523cf2d1bb436ac8a5a491a41e38b4b"
+      "#182": "934b576",
+      "#99": "9186edd"
     },
     "test_followup_commit": "3a13ec1",
     "main_modified": false,
-    "pushed": false
+    "pushed": false,
+    "latest_documentation_commit": "5867d05"
   },
-  "updated_at_utc": "2026-12-18T09:15:00Z",
+  "updated_at_utc": "2026-12-18T09:25:00Z",
   "per_commit_coverage": {
     "classified_prs": 62,
     "inventory_prs": 62,

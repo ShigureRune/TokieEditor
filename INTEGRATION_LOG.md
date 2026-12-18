@@ -84,3 +84,12 @@
 - Applied saved #190 aggregate on exact historical base `a3a3159`; visual-filter/effect/text tests passed. Applied #191 after it; outline-extrusion/filter/effect tests passed.
 - Attempted a local merge into the current integration branch; conflicts affected 7 files, including `engine/visual-filters.js`, `index.html`, generated version docs, and effect tests. Aborted without retaining any source changes.
 - #190 → #191 dependency recorded; #192/#193 remain superseded by current fog systems.
+
+- Progress checkpoint commits: `2a4461a` and `5867d05`; latest local branch head for resume is `5867d0508b6c6780844e66fbd717ec628aa43d1f`.
+
+## Continuation review: PR #189
+
+- Reused saved `/workspace/integration-progress/pr-189-aggregate.diff`; no GitHub request or Phase 1 rescan.
+- `git apply --check` against the integration branch failed in README, model preview, index, manifest, and build metadata contexts. The PR changes a textured solid-media path that does not exist in the current PBR/GLB plane flow.
+- No source changes were applied. Keep #189 as a unique deferred feature pending a function-level shared-depth port and focused tests.
+- Integration branch remained at `5867d0508b6c6780844e66fbd717ec628aa43d1f` during this review.

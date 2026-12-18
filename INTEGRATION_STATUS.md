@@ -1,7 +1,7 @@
 # Integration status
 
 - Latest verified main: `acf80fd18460bc8464be710cbcb4bf62694f4c61`.
-- Reused integration branch: `codex/integration-main-migration`; latest local HEAD `3a13ec1cf07747f24ca598f4183b1d2b8392eedb`.
+- Reused integration branch: `codex/integration-main-migration`; latest local HEAD `5867d0508b6c6780844e66fbd717ec628aa43d1f`.
 - No push, main write, or GitHub-side write.
 - Saved Phase 1/38-PR classification retained. All 62 PRs still have patch-id/ancestry coverage; no duplicate Phase 1 scan was run.
 

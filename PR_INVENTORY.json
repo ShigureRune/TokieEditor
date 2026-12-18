@@ -17336,8 +17336,8 @@
       "machine_review": "stable patch-id/ancestry coverage recorded in PATCH_ID_RESULTS.json; feature-level result stored in feature_review when applicable",
       "patch_id_status": "no_main_patch_match_commit_level_reviewed",
       "feature_review": {
-        "status": "unique candidate deferred",
-        "evidence": "Textured solid-media slabs are absent and differ from current PBR/GLB plane paths; shared-depth compatibility needed."
+        "status": "unique candidate deferred after compatibility check",
+        "evidence": "Textured solid-media slabs are absent and differ from current PBR/GLB plane paths; shared-depth compatibility is required. Saved PR patch apply-check failed against current branch contexts in README.md, engine/tokie-model-preview.js, index.html, manifest.webmanifest, and scripts/build_info.py. No PR code was applied; no source files changed."
       }
     },
     {
@@ -24491,5 +24491,5 @@
       159
     ]
   },
-  "feature_review_updated_at": "2026-12-18T09:15:00Z"
+  "feature_review_updated_at": "2026-12-18T00:00:00Z"
 }
