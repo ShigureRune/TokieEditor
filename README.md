@@ -6,6 +6,8 @@
 
 Minecraftの名前付き部位を階層選択し、回転・移動・拡縮のポーズと部位別キーフレームを編集できます。キーはクリップ開始からの時間で、既存の線形・滑らか・保持補間、通常プレビュー、固定フレーム書き出し、Undo/Redo、プロジェクト保存を利用します。
 
+テクスチャ付き立体画像は既存のアルファモード（カットアウト/半透明）とPBR不透明度を引き継ぎます。半透明と透過（transmission）・旧反射設定を組み合わせた描画は共通深度パスで未対応のため、現行設定では同時利用を拒否/従来経路に残します。
+
 **v0.65.3 — Expandable timeline world sections / Phase 3 timeline portal (development draft)**
 
 Phase 3: 次元分割は同一アイテムの `worldMoves:[{at,layer,worldId}]`（atは元アイテムからの相対秒）を保存する。`[{"splitWorld":{"id":1,"time":2,"worldId":2}}]`、timeは絶対秒・フレーム境界。移動先次元の先頭から区間全体が空いているレイヤーへ下方向探索し時刻は変更しない。末尾次元は512未満なら1レイヤー拡張。他の次元に空きがない場合は無変更エラー（途中挿入は後工程）。Wボタンの往復ジャンプは編集画面だけを移動し、時間・描画を変えない。半円・トンネル・3Dメッシュ・WebGLは廃止。クリップ端から内側に指数関数減衰（exp(-4.8u)、終端を0に正規化）の光を描き、12粒子を高さ方向の12等分レーンに均等配置し、各レーン内でsin波を描く。入口（移動先の左端）はシアンで端からクリップ内へ放出、出口（移動元の右端）はピンクで端へ吸い込まれる。単一Canvas 2D、最大30fps目安、可視区間のみ描画、非表示タブ停止、動きを減らす設定では静止。Wボタンと時刻・保存形式は維持。最後の通過を追加・解除可能。保存、読込、Undo/Redo対応。次元分割中の元アイテムは編集保護し、通常移動・伸縮・複製・コピー・グループ化等は解除後に行う。描画次元の分離は未実装。
@@ -303,7 +305,7 @@ PBR第1段階：新規平行投影プロジェクトで画像・動画・単行�
 
 変更の大小を問わず、mainへ反映する更新ごとにアプリのバージョンを必ず上げます。小規模修正はパッチ番号（例: 0.40.1 → 0.40.2）、新機能等は必要に応じてマイナー番号以上を更新します。バージョン表記は index.html、README.md、manifest.webmanifest、scripts/build_info.py で同期し、PRのCI検証を維持します。Web版へ随時反映し、デスクトップ版の公開Release・タグは従来どおり複数の変更をまとめて作成します。詳細は [AGENTS.md](AGENTS.md)。
 
-GitHub Actions の「Build desktop app」では Windows 用 `TokieEditor.exe` のみをビルド・配布します。成果物は Actions の実行ページからダウンロードできます。Linux の自動ビルド・新規リリース配布は停止し、Linux は引き続き CI の検証環境として使用します。既存の Linux 互換コードと手動ビルド手順は維持します。Windows版は標準で WebView2 の専用ウィンドウを開きます（ブラウザのタブ・アドレスバーなし）。WebView2 Runtime が必要です。ウィンドウを閉じると内蔵のローカルサーバーも終了します。既存のブラウザ方式に戻す場合は `TokieEditor.exe --browser`、サーバーのみの場合は `--no-browser` を指定してください。Linux版は従来通りブラウザで開きます。
+Cloud上でGitHubへpushせずに検証する場合は、`scripts/windows/README-ja.txt` と `scripts/windows/` のPowerShellを使います。Node/Python/Chromium検証ログを `windows-results/latest.zip` に集約し、`Build-PortableZip.ps1` でWindows上の配布ZIPを予行演習できます。これは検証キットと区別されるローカル生成物です。GitHub Actions の「Build desktop app」では Windows 用 `TokieEditor.exe` のみをビルド・配布します。成果物は Actions の実行ページからダウンロードできます。Linux の自動ビルド・新規リリース配布は停止し、Linux は引き続き CI の検証環境として使用します。既存の Linux 互換コードと手動ビルド手順は維持します。Windows版は標準で WebView2 の専用ウィンドウを開きます（ブラウザのタブ・アドレスバーなし）。WebView2 Runtime が必要です。ウィンドウを閉じると内蔵のローカルサーバーも終了します。既存のブラウザ方式に戻す場合は `TokieEditor.exe --browser`、サーバーのみの場合は `--no-browser` を指定してください。Linux版は従来通りブラウザで開きます。
 
 Windows専用ウィンドウのWebデータは `%LOCALAPPDATA%\\TokieEditor\\WebView2` に保存し、再起動後も同じプロファイルを使用します。従来ブラウザのIndexedDBとは別のため、既存プロジェクトを開いた際は素材の再リンクが必要な場合があります。移行試験中は元のブラウザデータを保持してください。ログは `%LOCALAPPDATA%\\TokieEditor\\desktop.log` に出力します。ソース実行では `python scripts/speech_bridge.py --desktop` で専用ウィンドウを選択できます。Windows実機でのWebGL、素材入出力、音声、動画書き出し、更新時の再起動は要検証です。
 

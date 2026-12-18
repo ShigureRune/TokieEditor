@@ -111,8 +111,8 @@ test("Phase 4A: fallback material response preserves preview gain and emission",
 });
 test("Phase 4A: plain GLB passes may share depth; effect-bearing rows remain isolated",()=>{
  const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
- assert.ok(html.includes("isolate:!!exportTimeline&&(!useThreePlanes(active)||Object.keys(c.workspaceEffects||{}).length>0)"));
- assert.ok(html.includes("postEffects,isolate:!!exportTimeline&&(!useThreePlanes(active)||Object.keys(c.workspaceEffects||{}).length>0),caption:spec"));
+ assert.ok(html.includes("isolate:!!exportTimeline&&(!useThreePlanes(active)||Object.keys(c.workspaceEffects||{}).some(k=>![\"minecraftEntityPose\",\"minecraftEntityMotion\"].includes(k)))"));
+ assert.ok(html.includes("postEffects,isolate:!!exportTimeline&&(!useThreePlanes(active)||Object.keys(c.workspaceEffects||{}).some(k=>![\"minecraftEntityPose\",\"minecraftEntityMotion\"].includes(k))),caption:spec"));
 });
 
 test("Phase 4B: fixed portraits share the same PBR builder and one prepared surface per frame",()=>{
