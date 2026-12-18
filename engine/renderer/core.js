@@ -112,6 +112,69 @@
       return available();
     }
 
+    // A6c1 proof: render one axis-aligned rectangular screen directly into
+    // the already-sized output framebuffer. Coordinates are top-left pixels.
+    // The screen is an opaque overlay; its depth is independent of the root.
+    // Call after root beauty, before readback. No subsequent root depth pass
+    // may reuse this rectangle without rebuilding depth. Offscreen portions
+    // are cropped in clip space; tilted/depth-aware screens and effects are not wired.
+    function renderDirectScreen(scene,camera,rect){
+      if(!available()||!width||!height||renderer.getRenderTarget()!==null||
+         !scene?.isScene||!camera?.isCamera||!rect)return false;
+      const {x,y,w,h}=rect;
+      if(![x,y,w,h,x+w,y+h].every(Number.isSafeInteger)||w<1||h<1)return false;
+      const left=Math.max(0,x),top=Math.max(0,y),right=Math.min(width,x+w),bottom=Math.min(height,y+h);
+      const visibleW=right-left,visibleH=bottom-top;
+      if(visibleW<=0||visibleH<=0)return true;
+      let view=camera;
+      if(left!==x||top!==y||visibleW!==w||visibleH!==h){
+        if(!camera.isOrthographicCamera&&!camera.isPerspectiveCamera)return false;
+        // Remap the original screen NDC into the visible viewport. Keep Z and
+        // homogeneous W unchanged, so perspective and near/far stay intact.
+        const sx=w/visibleW,sy=h/visibleH;
+        const tx=(2*(x-left)+w)/visibleW-1,ty=1-(2*(y-top)+h)/visibleH;
+        const crop=new THREE.Matrix4().set(sx,0,0,tx,0,sy,0,ty,0,0,1,0,0,0,0,1);
+        camera.updateWorldMatrix(true,false);
+        view=camera.clone(false);
+        view.matrixAutoUpdate=false;
+        view.matrix.copy(camera.matrixWorld);
+        view.matrixWorld.copy(camera.matrixWorld);
+        view.matrixWorldInverse.copy(camera.matrixWorldInverse);
+        view.matrixWorldNeedsUpdate=true;
+        view.projectionMatrix.premultiply(crop);
+        view.projectionMatrixInverse.copy(view.projectionMatrix).invert();
+      }
+      // Only the visible output pixels are drawn; no screen-sized render target
+      // or oversized GPU viewport is allocated when the screen fills the view.
+      const viewport=renderer.getViewport(new THREE.Vector4());
+      const scissor=renderer.getScissor(new THREE.Vector4());
+      const scissorTest=renderer.getScissorTest();
+      const color=renderer.getClearColor(new THREE.Color()),alpha=renderer.getClearAlpha();
+      const auto=renderer.autoClear,autoColor=renderer.autoClearColor,
+        autoDepth=renderer.autoClearDepth,autoStencil=renderer.autoClearStencil,
+        shadows=renderer.shadowMap.enabled;
+      dynamicHistory=null;
+      try{
+        renderer.setViewport(left,height-bottom,visibleW,visibleH);
+        renderer.setScissor(left,height-bottom,visibleW,visibleH);
+        renderer.setScissorTest(true);
+        renderer.setClearColor(0,1);
+        renderer.autoClear=true;renderer.autoClearColor=true;
+        renderer.autoClearDepth=true;renderer.autoClearStencil=false;
+        // Minimal pass: no independent shadow/volume/refraction pipeline.
+        renderer.shadowMap.enabled=false;
+        renderer.render(scene,view);
+        return available();
+      }finally{
+        renderer.setViewport(viewport);renderer.setScissor(scissor);
+        renderer.setScissorTest(scissorTest);
+        renderer.setClearColor(color,alpha);
+        renderer.autoClear=auto;renderer.autoClearColor=autoColor;
+        renderer.autoClearDepth=autoDepth;renderer.autoClearStencil=autoStencil;
+        renderer.shadowMap.enabled=shadows;
+      }
+    }
+
     // Dedicated linear emission pass; never read the clipped default framebuffer.
     // A bounded temporary RGBA32F target avoids dependence on half-float readback.
     function captureEmission(scene,camera,w,h){
@@ -751,7 +814,7 @@
       canvas.remove();
     }
 
-    return {canvas, available, render, captureEmission, renderWithOpaqueDepth, renderSSGI, captureSSGIBuffers, releaseSSGIBuffers, renderTransmission, renderVolumeDepth, volumeSampleCount:()=>lastVolumeSamples, resetDynamicVolumeHistory:()=>{dynamicHistory=null;}, dispose};
+    return {canvas, available, render, renderDirectScreen, captureEmission, renderWithOpaqueDepth, renderSSGI, captureSSGIBuffers, releaseSSGIBuffers, renderTransmission, renderVolumeDepth, volumeSampleCount:()=>lastVolumeSamples, resetDynamicVolumeHistory:()=>{dynamicHistory=null;}, dispose};
   }
 
   root.TokieRendererCore = {create,lowVolumeSize,volumeHistorySchedule,canReprojectVolume,ssgiBufferSize,ssgiCaptureMeshes,SSGI_TRACE_SHADER,SSGI_COMPOSITE_SHADER};

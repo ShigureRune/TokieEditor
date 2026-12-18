@@ -146,15 +146,20 @@ function setup({dialog,open,close,file,host,status,capture,onCapture,canOpen}){
 }
 // Experimental scoped-camera timeline renderer: one WebGL context, separate
 // transparent surfaces for the existing timeline composition, not shared depth.
-function timelinePose(p,width,height,rig={projection:"orthographic",x:0,y:0,z:2000,rotationX:0,rotationY:0,rotationZ:0,zoom:100,fov:45}){
+function timelinePose(p,width,height,rig={projection:"orthographic",x:0,y:0,z:2000,rotationX:0,rotationY:0,rotationZ:0,zoom:100,fov:45},rasterSize=null){
  if(!p||![p.x,p.y,p.z,p.rx,p.ry,p.rz,p.scale,width,height].every(Number.isFinite)||p.scale<=0||width<=0||height<=0)throw Error("モデル変形が不正です。");
  if(!rig||!["orthographic","perspective"].includes(rig.projection)||![rig.x,rig.y,rig.z,rig.rotationX,rig.rotationY,rig.rotationZ,rig.zoom,rig.fov].every(Number.isFinite)||((rig.zoom<10||rig.zoom>400)&&!(typeof TokieCamera!=="undefined"&&TokieCamera.isCompressedRenderItem(rig)))||rig.fov<15||rig.fov>90)throw Error("モデルカメラ設定が不正です。");
  const {near=1,far=10000}=rig;
  if(![near,far].every(Number.isFinite)||near<=0||far<=near)throw Error("カメラの描画範囲が不正です。");
+ if(rasterSize&&(![rasterSize.width,rasterSize.height].every(Number.isInteger)||rasterSize.width<1||rasterSize.height<1||Math.max(rasterSize.width,rasterSize.height)>4096||rasterSize.width*rasterSize.height>16777216))throw Error("スクリーン立体描画解像度が不正です。");
+ const crop=rasterSize?.crop;
+ if(crop&&(![crop.x,crop.y,crop.width,crop.height,crop.fullWidth,crop.fullHeight].every(Number.isSafeInteger)||
+  crop.x<0||crop.y<0||crop.width!==rasterSize.width||crop.height!==rasterSize.height||
+  crop.x+crop.width>crop.fullWidth||crop.y+crop.height>crop.fullHeight))throw Error("スクリーン立体描画クロップが不正です。");
  const rad=Math.PI/180,ratio=Math.min(1,1280/Math.max(width,height));
  return {position:[p.x,p.y,p.z],rotation:[(p.rx%360)*rad,(p.ry%360)*rad,(p.rz%360)*rad],scale:p.scale,
-  width:Math.max(1,Math.round(width*ratio)),height:Math.max(1,Math.round(height*ratio)),extent:256,
-  camera:{left:-width/2,right:width/2,top:height/2,bottom:-height/2,near,far,z:rig.z,projection:rig.projection,position:[rig.x,rig.y,rig.z],rotation:[(rig.rotationX%360)*rad,(rig.rotationY%360)*rad,(rig.rotationZ%360)*rad],zoom:rig.zoom/100,fov:rig.fov,aspect:width/height}};
+  width:rasterSize?.width??Math.max(1,Math.round(width*ratio)),height:rasterSize?.height??Math.max(1,Math.round(height*ratio)),extent:256,
+  camera:{left:-width/2,right:width/2,top:height/2,bottom:-height/2,near,far,z:rig.z,projection:rig.projection,position:[rig.x,rig.y,rig.z],rotation:[(rig.rotationX%360)*rad,(rig.rotationY%360)*rad,(rig.rotationZ%360)*rad],zoom:rig.zoom/100,fov:rig.fov,aspect:width/height,...(crop?{rasterCrop:{...crop}}:{})}};
 }
 // Conservative batching: a DOM layer between models, a different camera or
 // lighting, or compositing opacity must never be swallowed by a shared pass.
@@ -1389,7 +1394,7 @@ function timelineRenderer({host,onChange,onError}){
  const MAX_INACTIVE_CAPTIONS=3,MAX_INACTIVE_VERTICES=120000;
  const planeStyle="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";
  let renderer=null,scene=null,directKey=null,pending=0,revision=0,serial=0,frameSerial=0,pickRows=[],pickPasses=[],pickWidth=0,pickHeight=0;
- let volumeScratch=null,emissionScratch=null,refineRequest=null,refining=false,refineBudget=0;
+ let volumeScratch=null,emissionScratch=null,refineRequest=null,refining=false,refineBudget=0,singleCapture=null,opaqueGroupCapture=null;
  function cancelVolumeRefine(){if(refineRequest!==null){cancelAnimationFrame(refineRequest);refineRequest=null;}refineBudget=0;}
  function remove(id,node){clearMeshShatter(node);nodes.delete(id);if(node.extraLights)root.TokieRendererLighting.clearLights(node.extraLights);node.pbrMaterial?.dispose();node.loaded?.dispose();node.canvas.width=node.canvas.height=1;node.canvas.remove();if(node.postCanvas){node.postCanvas.width=node.postCanvas.height=1;node.postCanvas.remove();}}
  function pruneInactive(keep){
@@ -1400,6 +1405,7 @@ function timelineRenderer({host,onChange,onError}){
   }
  }
  function clear(){
+  singleCapture=null;opaqueGroupCapture=null;
   cancelVolumeRefine();if(volumeScratch){volumeScratch.width=volumeScratch.height=1;volumeScratch=null;}
   if(emissionScratch){emissionScratch.width=emissionScratch.height=1;emissionScratch=null;}
   revision++;
@@ -1408,6 +1414,7 @@ function timelineRenderer({host,onChange,onError}){
   pickRows=[];pickPasses=[];pickWidth=pickHeight=0;
  }
  function invalidateSurface(){
+  singleCapture=null;opaqueGroupCapture=null;
   cancelVolumeRefine();
   directKey=null;
   renderer.canvas.hidden=true;
@@ -1436,7 +1443,9 @@ function timelineRenderer({host,onChange,onError}){
   loading.add(task);
   task.then(()=>loading.delete(task),()=>loading.delete(task));
  }
- function draw(rows,width,height,{motion=false,temporal="off",timelineTime=null,postprocess=null,sharedBloom=null,particleBloomEntries=[],mixedParticleIds=null}={}){
+ function draw(rows,width,height,{motion=false,temporal="off",timelineTime=null,postprocess=null,sharedBloom=null,particleBloomEntries=[],mixedParticleIds=null,rasterSize=null}={}){
+  singleCapture=null;opaqueGroupCapture=null;
+  if(rasterSize&&(motion||temporal!=="fixed"||!rows.length||rows.length>4))throw Error("スクリーン立体描画解像度は最大4面の確定描画専用です。");
   for(const n of nodes.values())if(n.postCanvas){n.postCanvas.hidden=true;delete n.postCanvas.dataset.sharedBloom;delete n.postCanvas.dataset.tubeSurfaceBloom;if(!rows.some(r=>r.id===n.id&&(r.postEffects||((!r.kind||r.kind==="model"||r.kind==="emitter"&&r.emitter?.tubeLength)&&r.rig?.bloomStrength>0)))){n.postCanvas.width=n.postCanvas.height=1;n.postCanvas.remove();n.postCanvas=null;}}
   if(temporal!=="progressive"||motion||!rows.length)cancelVolumeRefine();
   else if(!refining)refineBudget=3;
@@ -1464,7 +1473,7 @@ function timelineRenderer({host,onChange,onError}){
     if(row.kind==="caption3d"&&n.pbrKey!==JSON.stringify(row.pbr)){n.loaded.updatePBR(row.pbr);n.pbrKey=JSON.stringify(row.pbr);n.highlightTick=null;n.transmissive=hasTransmission(n.loaded.model);n.opaque=shareableModel(n.loaded.model,n.loaded.T);n.key=null;directKey=null;}
     const highlightTick=row.kind==="caption3d"&&row.pbr?.highlightStrength>0?Math.floor((row.captionTime||0)*highlightFPS)*30/highlightFPS:-1;
     if(row.kind==="caption3d"&&n.highlightTick!==highlightTick){n.loaded.updateTime(highlightTick<0?row.captionTime||0:highlightTick/30+1e-7,row.pbr);n.highlightTick=highlightTick;}
-    const v=timelinePose(row.pose,width,height,row.rig),lights=row.lights||[];
+    const v=timelinePose(row.pose,width,height,row.rig,rasterSize),lights=row.lights||[];
     const shadows=root.TokieRendererLighting.selectShadows(row.pbr?(row.pbr.receiveLight?row.exposure||[]:[]):lights,rows),shadowIds=shadows.map(s=>s.id);
     const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadows,width,height]),key=JSON.stringify([v,lights,shadowIds,row.distanceFog,!!row.hasTimelineLights,!!row.disableStudio,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope,highlightTick,row.shatter,row.shatter?row.shatterTime:0,row.geometryKey,row.opacity]);
     if(!renderer){
@@ -1747,7 +1756,44 @@ function timelineRenderer({host,onChange,onError}){
   const pickIds=new Set(pickRows.map(row=>row.id));
   const seenDepthGroups=new Set();pickPasses=[];
   for(const pass of passes){const group=depthGroups.get(pass)||pass;if(seenDepthGroups.has(group))continue;seenDepthGroups.add(group);const selected=group.filter(row=>pickIds.has(row.id));if(selected.length)pickPasses.push(selected);}
+  // A6d: copy only a complete, shared-depth opaque pass. Never flatten
+  // separate GLB passes and pretend their overlap has a common Z-buffer.
+  if(rows.length>1&&ready.length===rows.length&&rendered.size===rows.length&&passes.length===1&&
+     passes[0].length===rows.length&&safeOpaquePass(passes[0])&&
+     rows.every((row,i)=>row.id===passes[0][i].id&&row.kind==="model"&&row.opacity===1&&!row.pbr&&!row.shatter&&!row.postEffects&&!row.motionTrail&&!row.glint)&&
+     renderer.canvas&&!renderer.canvas.hidden&&!renderer.canvas.dataset.motionTrail&&
+     (!renderer.canvas.style.filter||renderer.canvas.style.filter==="none")){
+    opaqueGroupCapture={ids:rows.map(r=>r.id).join(":"),source:renderer.canvas};
+  }
+  // Capture only a confirmed independent pass. A shared depth/bloom surface
+  // cannot be attributed to a single item or inserted into a planar stack.
+  if(rows.length===1&&rendered.has(rows[0].id)&&!motion&&temporal==="fixed"){
+   const row=rows[0],n=nodes.get(row.id);
+   if((!row.kind||row.kind==="model"||row.kind==="caption3d")&&!row.glint?.replace(/^none$/,"")&&!row.motionTrail&&!row.dofBlur&&!row.postEffects&&!n?.transmissive){
+    const source=[n?.postCanvas,renderer?.canvas,n?.canvas].find(c=>c&&!c.hidden&&c.width>1&&c.height>1);
+    if(source&&!source.dataset.motionTrail&&!(Number(source.dataset.dofBlur)>0)&&(!source.style.filter||source.style.filter==="none"))singleCapture={id:row.id,source,opacity:Number(source.style.opacity||1)*100,order:row.order};
+   }
+  }
   return rendered;
+ }
+ // The caller owns the copy, never the WebGL backing canvas. A later draw,
+ // clear or context invalidation cannot overwrite a previously captured row.
+ function captureSingleSurface(id){
+  if(!singleCapture||singleCapture.id!==id)return null;
+  const {source,opacity,order}=singleCapture,surface=document.createElement("canvas");
+  surface.width=source.width;surface.height=source.height;
+  const ctx=surface.getContext("2d");if(!ctx)throw Error("3D描画面をコピーできません。");
+  ctx.drawImage(source,0,0);
+  return {surface,opacity,order,scale:100};
+ }
+ // Copy the frame-local validated opaque group, not the WebGL backing.
+ function captureOpaqueGroup(ids){
+  if(!Array.isArray(ids)||ids.length<2||ids.length>4||!opaqueGroupCapture||opaqueGroupCapture.ids!==ids.join(":"))return null;
+  const source=opaqueGroupCapture.source,surface=document.createElement("canvas");
+  surface.width=source.width;surface.height=source.height;
+  const ctx=surface.getContext("2d");if(!ctx)throw Error("共有深度3D描画面をコピーできません。");
+  ctx.drawImage(source,0,0);
+  return {surface,opacity:100,order:1,scale:100};
  }
  function pickWorldAt(clientX,clientY,rect){
   if(!renderer?.available()||!pickRows.length||!rect||![clientX,clientY,rect.left,rect.top,rect.width,rect.height,pickWidth,pickHeight].every(Number.isFinite)||rect.width<=0||rect.height<=0)return null;
@@ -1787,7 +1833,7 @@ function timelineRenderer({host,onChange,onError}){
   while(loading.size)await Promise.all(loading);
  }
  function captionBevelReport(id){const n=nodes.get(id);if(!n||n.inactive||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource,outlineIoU:data.outlineIoU,outlineAttempts:data.outlineAttempts?.length||0}))||null;}
- return {draw,clear,settle,hasPending:()=>loading.size>0,captionBevelReport,pickWorldAt};
+ return {draw,clear,settle,hasPending:()=>loading.size>0,captionBevelReport,pickWorldAt,captureSingleSurface,captureOpaqueGroup};
 }
 const api={volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,alphaSplitPlane,alphaGroupDraws,planAlphaPairs,pbrAlphaPlaneSafe,nativeRefractionSafe,nativePlaneRefractionSettings,nativePlaneRefractionSafe,retainNativePlanePasses,splitDepthMixedPasses,opaqueDepthGroups,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,nativePBRLightKey,orderedDepthRanges,singleDepthBlendPlane,hasTransmission,shareableModel,glbBloomPlan,withGlbEmissionMaterials,sharedUniformBloomGroups,sharedMixedBloomGroups,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentPhysicsCache,fragmentPhysicsSample,glyphInkBounds,assignGlyphRegions,glyphRegionIndices,buildGlyphShatter,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);

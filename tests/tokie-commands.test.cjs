@@ -131,3 +131,13 @@ test("preview parser and differences never apply mutations",()=>{
  assert.equal(preview.applied,false);assert.deepEqual(preview.changes[0].changes.start,{before:2,after:10});assert.equal(before.start,2);
  assert.ok(html.includes("const plan=planCodeEdits(source);"));assert.ok(html.includes("tokieConsole.result(source,tokiePreviewEdit(json))"));
 });
+
+// Screen JSON preview must expose the link and dimensions, not silently omit them.
+require("node:test")("screen JSON preview includes settings and additions",()=>{
+ const api=require("../engine/tokie-commands.js"), assert=require("node:assert/strict");
+ const before={id:1,kind:"screen",screenItem:{cameraId:null,width:320,height:180}};
+ const after={...before,screenItem:{cameraId:3,width:160,height:90}};
+ const p=api.previewPlan({plans:[[before,after]],additions:[after],overlaps:0,maxLayer:3},c=>c);
+ assert.deepEqual(p.changes[0].changes.screenItem,{before:before.screenItem,after:after.screenItem});
+ assert.deepEqual(p.additions[0].screenItem,after.screenItem);
+});
