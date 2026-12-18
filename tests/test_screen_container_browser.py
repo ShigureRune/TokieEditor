@@ -74,7 +74,7 @@ def glb_fixture():
 def glb_project(content):
     doc = project()
     doc["assets"] = [a for a in doc["assets"] if a["id"] != 20]
-    doc["assets"].append(dict(id=22,kind="model",name="red.glb",
+    doc["assets"].append(dict(id=22,kind="model",name="red.glb",duration=1,
         modelMeta=dict(size=len(content),hash=hashlib.sha256(content).hexdigest(),
             min=[-1,-1,0],max=[1,1,0],dimensions=[2,2,0])))
     doc["items"][5].update(kind="model",asset=22,name="GLB triangle",
