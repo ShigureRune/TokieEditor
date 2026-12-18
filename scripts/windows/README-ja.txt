@@ -10,7 +10,7 @@ TokieEditor Windows 検証キット
 
 結果は windows-results\latest.zip に集約されます。中には個別ログとTEST_RESULTS.jsonがあります。
 検証キットのルートにある tokieeditor-integration.bundle は、GitHubへpushせずに統合ブランチの履歴を復元するためのGit bundleです。
-Gitで復元する場合: git clone tokieeditor-integration.bundle TokieEditor
+Gitで復元する場合: git clone -b codex/integration-main-migration tokieeditor-integration.bundle TokieEditor
 
 Build-PortableZip.ps1 は Windows 上で PyInstaller を実行し、dist\TokieEditor-Windows-Portable-Rehearsal.zip を作成します。
 現状のデスクトップ版は WebView2 Runtime を必要とし、これはZIPに含めません。Windows側で未確認のまま「完全オフライン」とは扱いません。
