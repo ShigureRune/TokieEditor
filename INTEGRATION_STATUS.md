@@ -1,0 +1,38 @@
+# Integration status
+
+- Latest verified main: `acf80fd18460bc8464be710cbcb4bf62694f4c61`.
+- Reused integration branch: `codex/integration-main-migration`; latest local HEAD `3a13ec1cf07747f24ca598f4183b1d2b8392eedb`.
+- No push, main write, or GitHub-side write.
+- Saved Phase 1/38-PR classification retained. All 62 PRs still have patch-id/ancestry coverage; no duplicate Phase 1 scan was run.
+
+## Progress measures
+
+- Patch-id classification: **62/62 (100%)**.
+- Remaining-23 functional dispositions: **23/23 recorded**: 10 present/superseded, 2 integrated locally, 1 implemented with browser validation pending, 10 unique candidates deferred/blocked.
+- Fully reflected PR heads: 34 already in main + 7 locally integrated PRs (#264/#268/#269/#270/#272/#99/#182) = **41/62 (66.1%)**. This is PR-level reflection/integration.
+- New local feature code from the original 62: **7/62 (11.3%)**; PR #102 is tracked separately as implemented with browser validation pending.
+- PRs #158/#159 have partial exact commit overlap, but feature review found their useful behavior present or superseded. They are not counted as full PR merges.
+
+## This continuation
+
+- PR #102 video seek retention: interactive preview keeps its last decoded WebGL texture during seeking; fixed-frame export still rejects stale frames. Local commits `38bc84a` and test-boundary follow-up `3a13ec1`.
+- PR #182: AI edit preview JSON preserves material/light/camera/compression/look-at data. Commit `934b576`.
+- PR #99: added `/duplicate` and `/delete` TCL commands with group/lock guards, no ripple deletion, confirmation, and ordinary undo/redo. Commit `9186edd`.
+- PR #266 render-order policy: isolated unit test passed on latest-main scratch worktree. Integration attempt was aborted after conflicts in 5 files (19 conflict blocks) affecting index/model preview/version files; no #266 code remains in the branch.
+
+## Functional classification of the remaining 23
+
+- Present or replaced by later/current implementation: #158, #159, #245, #193, #192, #185, #138, #127, #125, #123.
+- Integrated locally: #99, #182.
+- Implemented; browser validation pending: #102.
+- Unique/deferred or license hold: #149, #266, #191, #190, #189, #181, #114, #107, #103, #91.
+- Dependency chain recorded: #190 → #191 → #192 → #193. The old fog implementation (#192/#193) is replaced by current fog systems; do not reapply it.
+
+## Tests
+
+- Full Node: **160 passed, 0 failed, 0 skipped** after updating one brittle source-boundary assertion for the new video-presented flag.
+- Focused Node: model-preview/frame renderer/V6 postprocessing and TCL/AI-preview tests passed.
+- Browser/Chromium suites remain unverified after the known environment launch failure (`setsockopt: Operation not permitted`, Chromium SIGTRAP). No repeated launch attempt.
+- Windows offline runtime redistribution remains on hold: PR #149 includes GPL FFmpeg and incomplete dependency/notice audit.
+
+See `PR_INVENTORY.json` for per-PR rationale, `TEST_RESULTS.json` for command results, and `NEXT_ACTION.md` for the precise next steps.

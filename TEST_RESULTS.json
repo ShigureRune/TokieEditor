@@ -1,0 +1,133 @@
+{
+  "main_sha": "acf80fd18460bc8464be710cbcb4bf62694f4c61",
+  "updated_at": "2026-12-18T09:15:00Z",
+  "results": [
+    {
+      "name": "PR #264 relevant Node regression",
+      "command": "node --test --test-reporter=spec tests/camera-bloom.test.cjs tests/renderer-assets.test.cjs tests/tokie-mobile-export.test.cjs tests/unified-camera.test.cjs tests/tokie-caption3d-v2.test.cjs tests/tokie-caption3d-v6.test.cjs",
+      "result": "passed",
+      "summary": "6 test files passed, 0 failures, 0 skips; includes 3D caption V5.1/V6, camera bloom, renderer assets, mobile export, and unified camera."
+    },
+    {
+      "name": "PR #264 browser light regression",
+      "command": "python tests/test_light_browser.py",
+      "result": "environment_blocked",
+      "summary": "45 tests, 48 browser-launch errors, 4 skipped; Chromium logged setsockopt Operation not permitted and SIGTRAP. Not counted as a pass."
+    },
+    {
+      "name": "PR #264 fixed-container browser regression",
+      "command": "python -m unittest discover -s tests -p 'test_fixed_container_browser.py' -v",
+      "result": "skipped_environment",
+      "summary": "0 tests run; setup skipped because pinned encoder download failed with urlopen Operation not permitted."
+    },
+    {
+      "name": "Phase 7 3D caption browser regression",
+      "command": "python tests/test_3d_caption_browser.py -v",
+      "result": "skipped_environment",
+      "summary": "9 tests skipped; Chromium exits with SIGTRAP after setsockopt Operation not permitted."
+    },
+    {
+      "name": "Whitespace/conflict check on PR #264 commit",
+      "command": "git diff --check",
+      "result": "passed",
+      "summary": "No whitespace errors."
+    },
+    {
+      "name": "Merged branch full Node suite",
+      "command": "node --test --test-reporter=spec tests/*.test.cjs",
+      "result": "passed",
+      "summary": "160 test files passed, 0 failed, 0 skipped."
+    },
+    {
+      "name": "Merged branch screen export Python suite",
+      "command": "python -m unittest discover -s tests -p 'test_screen_export.py' -v",
+      "result": "passed",
+      "summary": "3 tests passed."
+    },
+    {
+      "name": "Merged branch timeline worlds browser",
+      "command": "python tests/test_timeline_worlds_browser.py -v",
+      "result": "environment_blocked",
+      "summary": "Chromium could not launch: setsockopt Operation not permitted, process SIGTRAP."
+    },
+    {
+      "name": "Merged branch screen container browser",
+      "command": "python tests/test_screen_container_browser.py -v",
+      "result": "environment_blocked",
+      "summary": "15 tests discovered; 14 browser launch errors from Chromium SIGTRAP/permissions."
+    },
+    {
+      "name": "Merge source and syntax checks",
+      "command": "git diff --cached --check; py_compile; json.tool; node --check",
+      "result": "passed",
+      "summary": "Before local merge commit: no whitespace errors, no unmerged paths; Python/JSON/JavaScript syntax checks passed; no deleted paths."
+    },
+    {
+      "name": "Full Node suite after feature integrations",
+      "command": "node --test --test-reporter=spec tests/*.test.cjs",
+      "result": "passed",
+      "summary": "160 tests passed, 0 failed, 0 skipped. First run had one brittle source-boundary assertion; updated test boundary for videoPresented tracking, then full run passed."
+    },
+    {
+      "name": "Video seek/renderer targeted regressions",
+      "command": "node --test tests/model-preview.test.cjs tests/renderer-frame.test.cjs tests/renderer-effects.test.cjs",
+      "result": "passed",
+      "summary": "Model preview, frame renderer and V6 postprocessing behavior passed after adapting source-boundary assertion."
+    },
+    {
+      "name": "TCL duplicate/delete and AI preview JSON",
+      "command": "node --test tests/tokie-commands.test.cjs tests/code-material-json.test.cjs",
+      "result": "passed",
+      "summary": "Command parser/preview and material JSON tests passed; full suite includes the added fields."
+    },
+    {
+      "name": "PR #266 isolated policy test on exact latest-main base",
+      "command": "node --test /tmp/tokie-pr266/tests/render-order-policy.test.cjs",
+      "result": "passed_isolated_only",
+      "summary": "The one new policy unit test passed on a temporary worktree at acf80fd. Merge into the integration branch was aborted after five files/19 hunks conflicted; no PR #266 code reached the integration branch."
+    },
+    {
+      "name": "Chromium/browser integration",
+      "command": "not rerun",
+      "result": "unverified_environment_blocked",
+      "summary": "Prior attempts failed at Chromium launch with setsockopt Operation not permitted/SIGTRAP. PR #102 browser test and existing screen/timeline/browser checks remain unverified."
+    }
+  ],
+  "notes": [
+    "Previous #272 CI #924: Node 1014/1014; Python 43 passed, 83 skipped; Chromium 122 passed, 1 skipped; Japanese V6 passed.",
+    "Earlier local Chromium run failed to start due environment permissions.",
+    "No Phase 7 or PR code was integrated because its source ref and latest main were unavailable; no post-integration regression suite was run.",
+    "PR #272 stack (#268/#269/#270/#272) is now included in local integration commit 54f22f7; conflicts resolved without dropping PR #264 changes.",
+    "The full local Node suite and Python screen-export tests passed after merge. Chromium browser suites remain environment-blocked and are not treated as successful.",
+    "V5.1 code/tests remain in the merged branch; Phase 7 is superseded by current main #134 and later refinements.",
+    "Cloud-only feature review: PR #99 and #182 locally integrated; PR #102 video seek retention implemented locally with browser validation pending.",
+    "No browser retries were made after the known Chromium permission/SIGTRAP failure.",
+    "Feature alternatives/replacements and the 10 unique/deferred candidates are recorded per PR in PR_INVENTORY.json."
+  ],
+  "inventory": {
+    "open_prs": 62,
+    "pr_main_reflected": 34,
+    "pr_ahead_only": 6,
+    "pr_diverged": 22,
+    "branches": 277,
+    "branch_status": {
+      "behind": 153,
+      "diverged": 112,
+      "ahead_only": 8,
+      "identical": 1,
+      "errors": 3
+    },
+    "orphan_ahead_branches": 90
+  },
+  "integration_branch": {
+    "name": "codex/integration-main-migration",
+    "head": "3a13ec1cf07747f24ca598f4183b1d2b8392eedb",
+    "main_sha": "acf80fd18460bc8464be710cbcb4bf62694f4c61",
+    "pushed": false,
+    "main_modified": false
+  },
+  "license_review": {
+    "status": "incomplete",
+    "document": "WINDOWS_DEPENDENCY_REVIEW.md"
+  }
+}
