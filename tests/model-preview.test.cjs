@@ -322,6 +322,14 @@ test("PBR passes isolate scoped native lights from other materials",()=>{
  assert.deepEqual(sharedModelPasses([row(1),row(2,true),row(3)]).map(p=>p.map(r=>r.id)),[[1],[2],[3]]);
 });
 
+test("render-order depth scopes share depth within a track but not across layer-priority tracks",()=>{
+ const {sharedModelPasses}=require("../engine/tokie-model-preview.js");
+ const row=(id,order,depthScope)=>({id,order,depthScope,opaque:true,opacity:1,camera:{projection:"orthographic"},lights:[]});
+ const ids=rows=>sharedModelPasses(rows).map(p=>p.map(r=>r.id));
+ assert.deepEqual(ids([row(1,1,"W1:0"),row(2,2,"W1:0")]),[[1,2]]);
+ assert.deepEqual(ids([row(1,1,"W1:0"),row(2,2,"W1:1")]),[[1],[2]]);
+});
+
 test("shadow receivers are isolated while other geometry remains available as casters",()=>{
  const {sharedModelPasses}=require("../engine/tokie-model-preview.js");
  const row=id=>({id,order:id,opacity:1,opaque:true,camera:{projection:"orthographic"},lights:[]});

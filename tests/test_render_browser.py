@@ -31,7 +31,7 @@ class BrowserTests(unittest.TestCase):
             doc={"schema":"tokie-project/1","width":160,"height":90,"fps":10,"assets":[],
                  "items":[{"id":1,"kind":"particle","start":0,"length":1,"layer":0,"props":{"visible":True},"animation":{},"effects":{}}],
                  "camera":frame,"cameraKeys":[{"time":0,"frame":frame,"ease":"linear"}],
-                 "cameraView":{"enabled":True,"yaw":0,"pitch":0,"fov":45}}
+                 "cameraView":{"enabled":True,"yaw":0,"pitch":0,"fov":45},"renderOrderMode":"layer"}
             import copy
             original=copy.deepcopy(doc)
             b.validate_camera_fields(doc)

@@ -16,6 +16,6 @@ test("spatial controls share validated edit and depth order",()=>{
  const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
  assert.ok(html.includes('id="spatialPreset"'));assert.ok(html.includes('id="spatialDepthOpen"'));
  assert.ok(html.includes("set:TokieSpatial.reset()"));assert.ok(html.includes("const set=TokieSpatial.preset"));
- assert.ok(html.includes("TokieSpatial.depthRows(visible,depthMode"));assert.ok(html.includes("TokieSpatial.depthRows(visible,depth,"));
+ assert.ok(html.includes('mode==="legacy"?TokieSpatial.depthRows(items,legacyDepth'));assert.ok(html.includes("TokieSpatial.depthRows(visible,depth,"));
  assert.ok(html.includes("!layerClipLocked(c)&&!nativeBusy"));assert.ok(html.includes('既存アニメーションを上書き'));
 });

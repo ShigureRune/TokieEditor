@@ -219,7 +219,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <dialog id="cameraFxDialog" class="codeDialog" aria-labelledby="cameraFxTitle"><div class="codeHead"><strong id="cameraFxTitle">カメラ専用エフェクト</strong><button type="button" id="cameraFxClose">閉じる</button></div><div class="codeBody wsHistoryBody"><p>映像全体に適用。素材座標は変更しません。重複区間は振幅を加算します。シード固定で同じ時刻の揺れを再現します。大きい揺れでは画面端に黒が出ることがあります。</p><label class="ipField">登録済み<select id="cameraFxList" size="5"></select></label><label class="ipField">種類<select id="cameraFxType"></select></label><label class="ipField"><input type="checkbox" id="cameraFxEnabled" checked>有効</label><div class="ipGrid"><label class="ipField">開始（秒）<input type="number" id="cameraFx_start" min="0" max="14400" step="any"></label><label class="ipField">長さ（秒）<input type="number" id="cameraFx_duration" min="0.001" max="14400" step="any"></label><label class="ipField">横振幅（px）<input type="number" id="cameraFx_x" min="0" max="1000" step="any"></label><label class="ipField">縦振幅（px）<input type="number" id="cameraFx_y" min="0" max="1000" step="any"></label><label class="ipField">回転振幅（度）<input type="number" id="cameraFx_roll" min="0" max="45" step="any"></label><label class="ipField">ズーム振幅（%ポイント）<input type="number" id="cameraFx_zoom" min="0" max="100" step="any"></label><label class="ipField">周波数（Hz）<input type="number" id="cameraFx_frequency" min="0.1" max="30" step="any"></label><label class="ipField">フェードイン（秒）<input type="number" id="cameraFx_fadeIn" min="0" max="14400" step="any"></label><label class="ipField">フェードアウト（秒）<input type="number" id="cameraFx_fadeOut" min="0" max="14400" step="any"></label><label class="ipField">シード<input type="number" id="cameraFx_seed" min="0" max="2147483647" step="1"></label></div><div class="codeActions"><button type="button" id="cameraFxPreset">種類の初期値</button><button type="button" id="cameraFxNow">開始を再生位置に</button><button type="button" id="cameraFxAdd">追加</button><button type="button" id="cameraFxUpdate">選択を更新</button><button type="button" id="cameraFxJump">開始へ移動</button><button type="button" id="cameraFxDelete">削除</button></div><p id="cameraFxStatus" role="status" aria-live="polite"></p></div></dialog>
 
 <dialog id="modelPreviewDialog" class="codeDialog" aria-labelledby="modelPreviewTitle"><div class="codeHead"><strong id="modelPreviewTitle">GLBモデルプレビュー（試験版）</strong><button type="button" id="modelPreviewClose">閉じる</button></div><div class="codeBody"><p>ローカルGLB 2.0をWebGLで表示します。初回はThree.jsの取得にネット接続が必要です。タイムライン追加は静止PNGのみです。</p><label>GLB（32MiB以下） <input type="file" id="modelPreviewFile" accept=".glb,model/gltf-binary"></label><div id="modelPreviewHost" style="width:min(100%,420px);aspect-ratio:1;margin:8px auto;background:#30343b;overflow:hidden"></div><p id="modelPreviewStatus" role="status">GLBを選択してください。</p><button type="button" id="modelPreviewCapture" disabled>現在の視点を透過PNGで追加</button></div></dialog>
-<dialog id="cameraViewDialog" class="codeDialog" aria-labelledby="cameraViewTitle"><div class="codeHead"><strong id="cameraViewTitle">3D視点・FOV（試験版）</strong><button type="button" id="cameraViewClose">閉じる</button></div><div class="codeBody wsHistoryBody"><p>各平面素材を固定位置カメラから再投影します。画面カメラはこの後に合成されます。Chromium書き出し専用。水平FOVを指定します。</p><label class="ipField"><input type="checkbox" id="cameraViewEnabled"> 3D視点を使用</label><div class="ipGrid"><label class="ipField">Yaw（度）<input type="number" id="cameraViewYaw" min="-30" max="30" step="any"></label><label class="ipField">Pitch（度）<input type="number" id="cameraViewPitch" min="-30" max="30" step="any"></label><label class="ipField">水平FOV（度）<input type="number" id="cameraViewFov" min="15" max="90" step="any"></label></div><p>平面中心での奥行き順、パーティクル混在時はレイヤー順。中心がカメラに近すぎる素材は非表示。画面全体の燃焼マスクなどは従来方式です。視点は静的でキーフレーム・Undo対象外です。</p><div class="codeActions"><button type="button" id="cameraViewReset">初期化</button><button type="button" id="cameraViewApply" class="wsPrimary">適用</button></div><p id="cameraViewStatus" role="status" aria-live="polite"></p></div></dialog>
+<dialog id="cameraViewDialog" class="codeDialog" aria-labelledby="cameraViewTitle"><div class="codeHead"><strong id="cameraViewTitle">3D視点・FOV（試験版）</strong><button type="button" id="cameraViewClose">閉じる</button></div><div class="codeBody wsHistoryBody"><p>各平面素材を固定位置カメラから再投影します。画面カメラはこの後に合成されます。Chromium書き出し専用。水平FOVを指定します。</p><label class="ipField">描画優先方式<select id="renderOrderModeSelect"><option value="auto">自動（カメラで奥行き優先）</option><option value="layer">レイヤー優先</option><option value="depth">奥行き優先</option><option value="legacy">従来互換</option></select></label><label class="ipField"><input type="checkbox" id="cameraViewEnabled"> 3D視点を使用</label><div class="ipGrid"><label class="ipField">Yaw（度）<input type="number" id="cameraViewYaw" min="-30" max="30" step="any"></label><label class="ipField">Pitch（度）<input type="number" id="cameraViewPitch" min="-30" max="30" step="any"></label><label class="ipField">水平FOV（度）<input type="number" id="cameraViewFov" min="15" max="90" step="any"></label></div><p>自動はカメラ使用時に奥行き優先、それ以外はレイヤー優先です。レイヤー優先ではレイヤー間のタイムライン順を守り、互換なWebGLパス内だけ深度を共有します。奥行き優先は現行の共有深度・透明合成条件を引き継ぎます。画面全体の燃焼マスクなどは従来方式です。中心がカメラに近すぎる素材は非表示。視点は静的でキーフレーム・Undo対象外です。</p><div class="codeActions"><button type="button" id="cameraViewReset">初期化</button><button type="button" id="cameraViewApply" class="wsPrimary">適用</button></div><p id="cameraViewStatus" role="status" aria-live="polite"></p></div></dialog>
 <dialog id="cameraFrameDialog" class="codeDialog" aria-labelledby="cameraFrameTitle"><div class="codeHead"><strong id="cameraFrameTitle">独立カメラ / 画面フレーミング</strong><button type="button" id="cameraFrameClose">閉じる</button></div><div class="codeBody wsHistoryBody"><p>素材の座標を変えず合成映像を移動・拡大・回転します。書き出しはChromium方式。アイテム編集履歴とは独立しています。</p><div class="ipGrid"><label class="ipField">X（px）<input type="number" id="cameraFrameX" min="-1000000000000" max="1000000000000" step="1"></label><label class="ipField">Y（px）<input type="number" id="cameraFrameY" min="-1000000000000" max="1000000000000" step="1"></label><label class="ipField">ズーム（%）<input type="number" id="cameraFrameZoom" min="10" max="400" step="1"></label><label class="ipField">Roll（度）<input type="number" id="cameraFrameRoll" min="-1000000000000" max="1000000000000" step="1"></label></div><p>キーがある場合は最初と最後の値を範囲外でも保持します。補間は選択キーから次のキーまで。自由視点・Z移動は未対応。</p><label class="ipField">キーフレーム<select id="cameraKeyList" size="5"></select></label><div class="ipGrid"><label class="ipField">時刻（秒）<input id="cameraKeyTime" type="number" min="0" max="14400" step="any"></label><label class="ipField">補間<select id="cameraKeyEase"><option value="linear">直線</option><option value="smooth">滑らか</option><option value="hold">保持</option></select></label></div><div class="codeActions"><button type="button" id="cameraKeyNow">再生位置を使用</button><button type="button" id="cameraKeyPut">キー追加・更新</button><button type="button" id="cameraKeyJump">移動</button><button type="button" id="cameraKeyDelete">削除</button><button type="button" id="cameraKeyClear">全キー解除</button></div><div class="codeActions"><button type="button" id="cameraFrameReset">初期化</button><button type="button" id="cameraFrameApply" class="wsPrimary">適用</button></div><p id="cameraFrameStatus" role="status" aria-live="polite"></p></div></dialog>
 <dialog id="cameraBakeDialog" class="codeDialog" aria-labelledby="cameraBakeTitle"><div class="codeHead"><strong id="cameraBakeTitle">3Dカメラ / 静的変換</strong><button type="button" id="cameraBakeClose">閉じる</button></div><div class="codeBody wsHistoryBody"><p>現在のシーン全体の静的な画像・動画・字幕を、カメラの逆変換で配置し直します。音声は変更しません。独立したカメラではなくアイテム座標に焼き込みます。固定焦点距離、Y下向き・Z手前向きが正。実行は累積します。</p><div class="ipGrid"><label class="ipField">カメラ X<input id="cameraBakeX" type="number" min="-1000000000000" max="1000000000000" step="1" value="0"></label><label class="ipField">カメラ Y<input id="cameraBakeY" type="number" min="-1000000000000" max="1000000000000" step="1" value="0"></label><label class="ipField">カメラ Z<input id="cameraBakeZ" type="number" min="-1000000000000" max="1000000000000" step="1" value="0"></label><label class="ipField">Roll（度）<input id="cameraBakeRoll" type="number" min="-1000000000000" max="1000000000000" step="1" value="0"></label></div><p>グループ、ロック、既存アニメーション、エフェクト、PSD、立ち絵、パーティクル等がある場合は全件中止します。適用前に差分を確認してください。</p><div class="codeActions"><button type="button" id="cameraBakeReset">入力初期化</button><button type="button" id="cameraBakePreview">差分確認</button><button type="button" id="cameraBakeApply" class="wsPrimary">座標へ焼き込み</button></div><pre id="cameraBakeDiff" hidden style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:35dvh;overflow:auto"></pre><p id="cameraBakeStatus" role="status" aria-live="polite"></p></div></dialog>
 <dialog id="pluginManagerDialog" class="codeDialog" aria-labelledby="pluginManagerTitle"><div class="codeHead"><strong id="pluginManagerTitle">プラグイン管理</strong><button type="button" id="pluginManagerClose">閉じる</button></div><div class="codeBody wsHistoryBody"><p>プラグインは編集コマンドまたは許可済み組み込みツールです。登録・更新直後は無効で、自動実行しません。</p><label class="ipField">登録済み<select id="pluginManagerList" size="5"></select></label><pre id="pluginManagerDetails" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:20dvh;overflow:auto"></pre><div class="codeActions"><button type="button" id="pluginManagerEnable">有効化</button><button type="button" id="pluginManagerPreview">差分確認</button><button type="button" id="pluginManagerRun" class="wsPrimary">実行</button><button type="button" id="pluginManagerExport">定義保存</button><button type="button" id="pluginManagerRemove">削除</button></div><label class="ipField">定義ファイルを開く<input type="file" id="pluginManagerFile" accept=".json,.tkplugin,application/json"></label><label class="ipField">サンプル<select id="pluginManagerExample"><option value="">選択…</option></select></label><label class="ipField">JSON定義<textarea id="pluginManagerDraft" rows="7" maxlength="65536" spellcheck="false" style="width:100%;box-sizing:border-box;resize:vertical;font-family:monospace"></textarea></label><div class="codeActions"><button type="button" id="pluginManagerInstall">登録・更新</button></div><pre id="pluginManagerDiff" aria-label="変更予定" style="white-space:pre-wrap;overflow-wrap:anywhere;max-height:35dvh;overflow:auto" hidden></pre><p id="pluginManagerStatus" role="status" aria-live="polite"></p></div></dialog>
@@ -484,7 +484,7 @@ new ResizeObserver(resize).observe(viewport);resize();
 "use strict";
 const by=id=>document.getElementById(id), stage=by("tlStage"), scroller=by("tlScroll");
 const pvideo=by("tlVideo"), pimage=by("tlImage"), caption=by("tlCaption"), overlay=by("cameraStage"), previewFrame=by("tlPreview");
-let projectCamera=TokieCamera.defaultFrame(),cameraKeys=[],cameraView=TokieCamera.defaultView(),cameraEffects=[];
+let projectCamera=TokieCamera.defaultFrame(),cameraKeys=[],cameraView=TokieCamera.defaultView(),cameraEffects=[],renderOrderMode="legacy";
 function hasProjectCamera(){return cameraEffects.length>0||cameraView.enabled||cameraKeys.length>0||TokieCamera.frameActive(projectCamera);}
 function refreshProjectCamera(){const transform=TokieCamera.frameTransform(TokieCamera.compositeEffects(TokieCamera.sample(projectCamera,cameraKeys,position),cameraEffects,position),projectWidth,projectHeight);if(overlay.style.transform!==transform)overlay.style.transform=transform;}
 const clips=[], assets=new Map(), lanes=[],groupSelection=new Set(),layerSettings=new Map(),timelineMarkers=[];
@@ -2093,6 +2093,22 @@ function cameraDepth(c){
  if(!cameraView.enabled||!supportedSpatial(c))return renderSpatialZ(c);
  const g=spatialGroupLook(c);return TokieCamera.viewPoint({x:g.x,y:g.y,z:renderSpatialZ(c)},cameraView,projectWidth).z;
 }
+function resolvedRenderOrder(){return TokieSpatial.resolveRenderOrder(renderOrderMode,cameraView.enabled||clips.some(c=>c.kind==="camera"));}
+function policyCameraDepth(c){
+ if(cameraView.enabled)return cameraDepth(c);
+ if(!supportedSpatial(c))return renderSpatialZ(c);
+ const g=spatialGroupLook(c),scoped=TokieCamera.itemFor(clips,c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):projectDefaultCamera();
+ return -TokieCamera.itemViewPoint({x:g.x,y:g.y,z:renderSpatialZ(c)},rig).distance;
+}
+function sceneOrder(items,legacyDepth){
+ const mode=resolvedRenderOrder(),rows=mode==="legacy"?TokieSpatial.depthRows(items,legacyDepth,cameraDepth,!cameraView.enabled):TokieSpatial.policyRows(items,mode,policyCameraDepth);
+ return new Map(rows.map((row,i)=>[row.id,i+1]));
+}
+function sceneDepthScope(c){if(resolvedRenderOrder()!=="layer")return undefined;return TokieTimelineWorlds.itemWorldId(timelineWorldStarts,layerCount,c.layer)+":"+c.layer;}
+function assignDepthScopes(rows,items){
+ if(resolvedRenderOrder()!=="layer")return rows;const byId=new Map(items.map(c=>[c.id,c]));
+ for(const row of rows){const c=byId.get(row.id)||byId.get(row.clipId)||byId.get(row.lightId);const scope=c&&sceneDepthScope(c);if(scope!==undefined)row.depthScope=scope;}return rows;
+}
 function cameraDOFCSS(blur){return blur>0?"blur("+(blur*100/projectWidth)+"cqw)":"";}
 function appendCameraDOF(el,blur){const f=cameraDOFCSS(blur);if(f){const old=el.style.filter;el.style.filter=(old&&old!=="none"?old+" ":"")+f;}}
 function motionReferenceRadius(c){
@@ -3221,6 +3237,7 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
    if(scoped)row.bloomGroupScope=scoped.id;
   }
  }
+ assignDepthScopes(rows,active);assignDepthScopes(particleBloomEntries,active);
  if(exportTimeline){for(const row of rows)if(!row.nativePlaneRefraction)exportRequired?.add(row.id);return exportTimeline.draw(rows,projectWidth,projectHeight,{motion:false,temporal:"fixed",postprocess:TokieMobileExport.paintSolidEffects,sharedBloom:TokieMobileExport.paintSharedUniformBloom,particleBloomEntries,mixedParticleIds});}
  lastRequiredEmitterIds=new Set(rows.filter(row=>row.kind==="emitter").map(row=>row.id));
  refreshCaptionDebug(rows,active);
@@ -3287,6 +3304,11 @@ function screenVideo(c,used){
 }
 // All requested feeds share a per-showFrame budget and cache. No stale pixels
 // are reused across seeks, edits or asynchronous image readiness changes.
+function screenFeedItems(items,mode,rig){
+ if(mode==="legacy")return items;
+ const rows=TokieSpatial.policyRows(items,mode,c=>{if(mode==="layer")return 0;const g=spatialGroupLook(c);return -TokieCamera.itemViewPoint({x:g.x,y:g.y,z:renderSpatialZ(c)},rig).distance;}),byId=new Map(items.map(c=>[c.id,c]));
+ return rows.map(row=>byId.get(row.id));
+}
 function createScreenFrame(index,w,h,imageFor=screenImage,solids=screenPreviewSolids){
  const blank=document.createElement("canvas");blank.width=blank.height=1;
  TokieMobileExport.paint(blank.getContext("2d"),projectWidth,projectHeight,[]);
@@ -3529,7 +3551,7 @@ function renderScreenFeed(c,frame,ancestry=[],target=frame,placement=screenPlana
   if(extra>frame.remainingPixels)throw Error("全球内面描画の画素予算上限");
   frame.remainingPixels-=extra;
  }
- const key=plan.key+"@"+raster.width+"x"+raster.height+":"+raster.requiredWidth+"x"+raster.requiredHeight+":"+JSON.stringify(raster.crop??null)+":warp:"+(v.warpX??0)+":"+(v.warpY??0)+":"+(v.fish??0)+":"+(v.twist??0)+":"+(v.shape??"rect");
+ const key=plan.key+"@order:"+resolvedRenderOrder()+"@"+raster.width+"x"+raster.height+":"+raster.requiredWidth+"x"+raster.requiredHeight+":"+JSON.stringify(raster.crop??null)+":warp:"+(v.warpX??0)+":"+(v.warpY??0)+":"+(v.fish??0)+":"+(v.twist??0)+":"+(v.shape??"rect");
  const limit=raster.limited?"解像度上限 #"+c.id+" ("+raster.requiredWidth+"×"+raster.requiredHeight+" → "+raster.width+"×"+raster.height+")":null;
  if(limit)frame.errors.add(limit);
  if(frame.cache.has(key))return frame.cache.get(key);
@@ -3539,7 +3561,7 @@ function renderScreenFeed(c,frame,ancestry=[],target=frame,placement=screenPlana
  let canvas=document.createElement("canvas");canvas.width=raster.width;canvas.height=raster.height;
  if(v.warpX||v.warpY||radial||v.shape)frame.solidCopies.push(canvas);
  const ctx=canvas.getContext("2d");if(!ctx){frame.errors.add("Canvas未対応");return blank("Canvas未対応");}
- const {camera,world,path,items}=plan,rows=[],skipped=new Set(limit?[limit]:[]),rig=rawCameraRenderSettings(camera);
+ const {camera,world,path}=plan,rig=rawCameraRenderSettings(camera),items=screenFeedItems(plan.items,resolvedRenderOrder(),rig),rows=[],skipped=new Set(limit?[limit]:[]);
  const solids=items.filter(screenSolid),multiModels=solids.length>1&&solids.every(x=>x.kind==="model");
  const visibleItems=items.filter(x=>x.kind!=="camera");
  const firstModel=visibleItems.findIndex(x=>x.kind==="model");
@@ -3548,13 +3570,13 @@ function renderScreenFeed(c,frame,ancestry=[],target=frame,placement=screenPlana
   if(x.kind==="camera")continue;
   if(!["text","image","video","screen","psd","model"].includes(x.kind)||x.kind==="video"&&!props(x).muted||x.ymType==="VoiceItem"||x.material&&!screenCaptionSupported(x)||x.groupPath?.length||x.worldMoves?.length||Object.keys(x.workspaceEffects||{}).length){skipped.add(x.kind);frame.errors.add("未対応素材 #"+x.id+" ("+x.kind+")");continue;}
   if(screenCaption(x)){
-   if(items.filter(screenSolid).length>1){skipped.add("3D素材複数");frame.errors.add("スクリーン内の同時3D素材は1件までです");continue;}
+   if(items.filter(screenSolid).length>1&&resolvedRenderOrder()!=="layer"){skipped.add("3D素材複数");frame.errors.add("スクリーン内の同時3D素材は1件までです");continue;}
    const solid=screenCaptionRow(x,camera,rig,frame,raster);
    if(!solid){skipped.add("V6描画未確定 #"+x.id);frame.errors.add("V6描画未確定 #"+x.id);continue;}
    rows.push(solid);continue;
   }
   if(x.kind==="model"){
-   if(solids.length>1){
+   if(solids.length>1&&resolvedRenderOrder()!=="layer"){
     if(!multiModels||!contiguousModels||solids.length>4){skipped.add("3D素材複数・レイヤー交差");frame.errors.add("スクリーン内の3D素材は不透明GLBの連続配置4件までです");continue;}
     if(x.id!==solids[0].id)continue;
     const group=screenModelGroup(solids,camera,rig,frame,raster);
@@ -3711,9 +3733,9 @@ function showFrame(){
  const scopes=lowerBurnScopes(active,position,particleRenderSettings);
  const scopedCameraActive=active.some(c=>c.kind==="camera"&&!readLayerSettings(c.layer).hidden);const depthMode=cameraView.enabled||active.some(c=>supportedSpatial(c)&&workspace3D(c))||active.some(c=>c.kind==="text"&&materialRenderSettings(c)?.text3D);
  // Center-depth sorting for planar objects, not a per-pixel Z buffer.
- const groups=active.some(c=>c.kind==="psd"&&assets.get(c.asset)?.psd),stackMode=active.some(c=>c.kind==="screen")||useThreePlanes(active)||depthMode||groups||active.some(c=>c.kind==="model")||active.some(c=>c.portrait)||media.length>1||active.some(c=>c.kind==="particle"||c.workspaceEffects?.burn||c.workspaceEffects?.attached);
+ const groups=active.some(c=>c.kind==="psd"&&assets.get(c.asset)?.psd),stackMode=resolvedRenderOrder()!=="legacy"||active.some(c=>c.kind==="screen")||useThreePlanes(active)||depthMode||groups||active.some(c=>c.kind==="model")||active.some(c=>c.portrait)||media.length>1||active.some(c=>c.kind==="particle"||c.workspaceEffects?.burn||c.workspaceEffects?.attached);
  const visible=active.filter(c=>c.kind==="screen"||c.kind==="text"||c.kind==="psd"||c.kind==="particle"&&c.particle?.type!=="fog"||c.kind==="model"||c.portrait||media.includes(c));
- const depthOrder=stackMode?new Map(TokieSpatial.depthRows(visible,depthMode&&!scopedCameraActive&&!active.some(c=>c.kind==="particle"&&c.particle?.type!=="fog"),cameraDepth,!cameraView.enabled).map((c,i)=>[c.id,i+1])):null;
+ const depthOrder=stackMode?sceneOrder(visible,depthMode&&!scopedCameraActive&&!active.some(c=>c.kind==="particle"&&c.particle?.type!=="fog")):null;
  caption.style.display=stackMode?"contents":"";pvideo.style.zIndex=stackMode&&visual?String(depthOrder.get(visual.id)||0):"";pimage.style.zIndex=pvideo.style.zIndex;
  drawScreens(active,depthOrder,worldIndex);drawText(active,depthOrder);drawPortraits(active,depthOrder||new Map());drawPsd(active,depthOrder||new Map());const pendingParticleBloom=drawParticles(active,depthOrder||new Map());drawExtraMedia(media,visual,depthOrder||new Map());
  // Render after the existing video source/seek/play operations, never before.
@@ -4395,7 +4417,7 @@ function releaseAll(){
  initialOrthographic=false;initialPerspective=false;
  modelTimeline?.clear();modelTimeline=null;pimage.style.visibility="";pvideo.style.visibility="";
  resetObjectLights();
- projectCamera=TokieCamera.defaultFrame();cameraKeys=[];cameraView=TokieCamera.defaultView();cameraEffects=[];refreshProjectCamera();
+ projectCamera=TokieCamera.defaultFrame();cameraKeys=[];cameraView=TokieCamera.defaultView();cameraEffects=[];renderOrderMode="legacy";refreshProjectCamera();
  wsAssetSelected=null;wsAssetPage=0;wsAssetCache="";pauseResult=null;pauseManual=[];groupSelection.clear();groupFocus=null;groupClipboard=null;resetAudio();resetExtraMedia();for(const el of textNodes.values())el.remove();textNodes.clear();for(const node of attachedBurnNodes.values())node.plane.remove();attachedBurnNodes.clear();for(const node of particleNodes.values())disposePreviewCanvas(node.canvas);particleNodes.clear();psdGeneration++;for(const node of portraitNodes.values())disposePreviewCanvas(node.canvas);portraitNodes.clear();for(const node of psdNodes.values())disposePreviewCanvas(node.canvas);psdNodes.clear();psdSelection=null;stopClock();pvideo.pause();pvideo.removeAttribute("src");pvideo.load();pimage.removeAttribute("src");activeAsset=null;activeClip=null;
  for(const a of assets.values())if(a.url)URL.revokeObjectURL(a.url);
  codeHistory=null;refreshCodeHistoryButtons();by("srtSave").disabled=true;
@@ -4409,10 +4431,10 @@ function nativeObject(value,keys,label){
 }
 function nativeString(value,max,label){if(typeof value!=="string"||value.length>max)throw Error(label+" の文字列が不正です。");return value;}
 function nativeValidate(doc){
- nativeObject(doc,["schema","name","fps","width","height","layerCount","position","assets","items","camera","cameraKeys","cameraView","cameraEffects","initialProjection","planarCoordinates","timelineWorldStarts"],"project");
+ nativeObject(doc,["schema","name","fps","width","height","layerCount","position","assets","items","camera","cameraKeys","cameraView","cameraEffects","renderOrderMode","initialProjection","planarCoordinates","timelineWorldStarts"],"project");
  if(doc.planarCoordinates!==undefined)doc=TokieCamera.decodePlanarProject(doc);
  if(doc.initialProjection!==undefined&&!["orthographic","perspective"].includes(doc.initialProjection))throw Error("初期投影方式が不正です。");
- const camera=doc.camera===undefined?TokieCamera.defaultFrame():TokieCamera.frame(doc.camera),cameraKeys=doc.cameraKeys===undefined?[]:TokieCamera.keyframes(doc.cameraKeys),cameraView=doc.cameraView===undefined?TokieCamera.defaultView():TokieCamera.view(doc.cameraView),cameraEffects=doc.cameraEffects===undefined?[]:TokieCamera.effects(doc.cameraEffects);
+ const camera=doc.camera===undefined?TokieCamera.defaultFrame():TokieCamera.frame(doc.camera),cameraKeys=doc.cameraKeys===undefined?[]:TokieCamera.keyframes(doc.cameraKeys),cameraView=doc.cameraView===undefined?TokieCamera.defaultView():TokieCamera.view(doc.cameraView),cameraEffects=doc.cameraEffects===undefined?[]:TokieCamera.effects(doc.cameraEffects),validatedRenderOrder=TokieSpatial.renderOrderMode(doc.renderOrderMode);
  if(doc.schema!==nativeSchema)throw Error("未対応プロジェクト形式です。");
  nativeString(doc.name,200,"name");validateCodeNumber(doc.fps,"fps",1,240);validateCodeNumber(doc.width,"width",1,16384,true);validateCodeNumber(doc.height,"height",1,16384,true);validateCodeNumber(doc.layerCount,"layerCount",1,512,true);validateCodeNumber(doc.position,"position",0,maxTime);
  if(!Array.isArray(doc.assets)||doc.assets.length>10000||!Array.isArray(doc.items)||doc.items.length>10000)throw Error("素材・アイテムは各10000件以内です。");
@@ -4446,7 +4468,7 @@ function nativeValidate(doc){
  });
  if(nativeItems.some(c=>c.worldMoves?.length))TokieTimelineWorlds.validateProjectMoves(nativeItems,worldStarts,doc.layerCount);
  if(nativeItems.some(c=>c.groupPath?.length))GroupCore.validate(nativeItems);
- return {name:doc.name,fps:doc.fps,width:doc.width,height:doc.height,layerCount:doc.layerCount,position:doc.position,assets:nativeAssets,items:nativeItems,maxId:Math.max(0,...ids),timelineWorldStarts:worldStarts,camera,cameraKeys,cameraView,cameraEffects,initialOrthographic:["orthographic","perspective"].includes(doc.initialProjection),initialPerspective:doc.initialProjection==="perspective"};
+ return {name:doc.name,fps:doc.fps,width:doc.width,height:doc.height,layerCount:doc.layerCount,position:doc.position,assets:nativeAssets,items:nativeItems,maxId:Math.max(0,...ids),timelineWorldStarts:worldStarts,camera,cameraKeys,cameraView,cameraEffects,renderOrderMode:validatedRenderOrder,initialOrthographic:["orthographic","perspective"].includes(doc.initialProjection),initialPerspective:doc.initialProjection==="perspective"};
 }
 function nativeSnapshot(){
  const used=new Set(clips.filter(c=>c.asset!=null).map(c=>c.asset)),list=[...assets.values()].filter(a=>used.has(a.id));
@@ -4461,13 +4483,14 @@ function nativeSnapshot(){
  if(!ymDocument&&cameraKeys.length)doc.cameraKeys=TokieCamera.keyframes(cameraKeys);
  if(!ymDocument&&cameraView.enabled)doc.cameraView=TokieCamera.view(cameraView);
  if(!ymDocument&&cameraEffects.length)doc.cameraEffects=TokieCamera.effects(cameraEffects);
+ if(!ymDocument&&renderOrderMode!=="legacy")doc.renderOrderMode=TokieSpatial.renderOrderMode(renderOrderMode);
  nativeValidate(doc);return doc;
 }
 function nativeInstall(state){
  resetRecoverySession();
  if(pythonWorker)finishPython();resetPythonResult();
  releaseAll();timelineWorldStarts=TokieTimelineWorlds.normalize(state.timelineWorldStarts,state.layerCount);if(timelineWorldStarts.length===TokieTimelineWorlds.MAX_WORLDS)for(const n of timelineWorldStarts.slice(1))collapsedTimelineWorlds.add(n);initialOrthographic=state.initialOrthographic===true;initialPerspective=initialOrthographic&&state.initialPerspective===true;ymDocument=null;sceneIndex=0;nativeName=state.name||"Untitled";fps=state.fps;projectWidth=state.width;projectHeight=state.height;layerCount=state.layerCount;position=state.position;id=state.maxId;selected=null;layer=0;motionClipId=null;
- projectCamera=state.camera===undefined?TokieCamera.defaultFrame():TokieCamera.frame(state.camera);cameraKeys=state.cameraKeys===undefined?[]:TokieCamera.keyframes(state.cameraKeys);cameraView=state.cameraView===undefined?TokieCamera.defaultView():TokieCamera.view(state.cameraView);cameraEffects=state.cameraEffects===undefined?[]:TokieCamera.effects(state.cameraEffects);refreshProjectCamera();
+ projectCamera=state.camera===undefined?TokieCamera.defaultFrame():TokieCamera.frame(state.camera);cameraKeys=state.cameraKeys===undefined?[]:TokieCamera.keyframes(state.cameraKeys);cameraView=state.cameraView===undefined?TokieCamera.defaultView():TokieCamera.view(state.cameraView);cameraEffects=state.cameraEffects===undefined?[]:TokieCamera.effects(state.cameraEffects);renderOrderMode=TokieSpatial.renderOrderMode(state.renderOrderMode);refreshProjectCamera();
  for(const a of state.assets)assets.set(a.id,a);clips.push(...state.items);
  by("ymScene").hidden=true;by("ymSave").disabled=true;by("codeOpen").disabled=false;by("analysisYmmp").checked=false;
  enter();render();setPosition(position);reportYm();
@@ -4532,7 +4555,7 @@ function setupProjectSize(){
   let size;try{size=projectSizeValues(w.value,h.value);}catch(e){status.textContent=e.message;return;}
   if(creating){
    if(clips.length&&!confirm("現在のタイムラインを置き換えます。未保存の編集は失われます。続けますか？"))return;
-   d.close();nativeInstall({name:"Untitled",initialOrthographic:true,fps:60,...size,layerCount:TokieTimelineWorlds.defaultLayout().layerCount,timelineWorldStarts:TokieTimelineWorlds.defaultLayout().starts,position:0,assets:[],items:[],maxId:0,initialPerspective:true});return;
+   d.close();nativeInstall({name:"Untitled",renderOrderMode:"auto",initialOrthographic:true,fps:60,...size,layerCount:TokieTimelineWorlds.defaultLayout().layerCount,timelineWorldStarts:TokieTimelineWorlds.defaultLayout().starts,position:0,assets:[],items:[],maxId:0,initialPerspective:true});return;
   }
   if(size.width===projectWidth&&size.height===projectHeight){d.close();return;}
   stopClock();projectWidth=size.width;projectHeight=size.height;pauseResult=null;pauseManual=[];d.close();enter();show();reportYm();note("画面サイズ: "+projectWidth+" × "+projectHeight);
@@ -6554,7 +6577,7 @@ async function hydratePreset(r){
   const mediaRef=await cacheMediaFile(localFile,cacheFailures);if(mediaRef)a.mediaRef=mediaRef;else delete a.mediaRef;
  }if(state.assets.reduce((n,a)=>n+(a.psd?.pixels||0),0)>48000000)throw Error("PSD総画素数上限");if(cacheFailures.length)note("テンプレート素材を端末へ保存できなかったため、再起動後に再リンクが必要です。");return state;}catch(e){for(const u of created)URL.revokeObjectURL(u);throw e;}
 }
-function snapshotMain(){return {initialOrthographic,initialPerspective,timelineWorldStarts:timelineWorldStarts.slice(),camera:TokieCamera.frame(projectCamera),name:nativeName,cameraKeys:TokieCamera.keyframes(cameraKeys),cameraView:TokieCamera.view(cameraView),cameraEffects:TokieCamera.effects(cameraEffects),fps,width:projectWidth,height:projectHeight,layerCount,position,assets:[...assets.values()],items:[...clips],maxId:id,selected,layer,codeHistory,layerSettings:[...layerSettings],timelineMarkers:timelineMarkers.map(m=>({...m})),recoverySession:recoverySession(),clipClipboard,groupClipboard,groupFocus,groupSelection:[...groupSelection],px,scroll:scroller.scrollLeft};}
+function snapshotMain(){return {initialOrthographic,initialPerspective,timelineWorldStarts:timelineWorldStarts.slice(),camera:TokieCamera.frame(projectCamera),name:nativeName,cameraKeys:TokieCamera.keyframes(cameraKeys),cameraView:TokieCamera.view(cameraView),cameraEffects:TokieCamera.effects(cameraEffects),renderOrderMode,fps,width:projectWidth,height:projectHeight,layerCount,position,assets:[...assets.values()],items:[...clips],maxId:id,selected,layer,codeHistory,layerSettings:[...layerSettings],timelineMarkers:timelineMarkers.map(m=>({...m})),recoverySession:recoverySession(),clipClipboard,groupClipboard,groupFocus,groupSelection:[...groupSelection],px,scroll:scroller.scrollLeft};}
 function setPresetMode(on){by("presetModeBar").hidden=!on;by("presetOpen").disabled=on;refreshWorkspaceContext();for(const key of ["nativeNew","nativeOpen","nativeSave","ymOpen"])by(key).disabled=on;}
 async function beginPresetEdit(r){
  if(ymDocument||presetEdit)throw Error("時描本編で開いてください。");
@@ -6878,9 +6901,9 @@ function drawGroupProxy(c){
 }
 function enterGroup(gid){const list=GroupCore.members(clips,gid);if(!list.length)return;groupFocus=gid;groupSelection.clear();selected=null;render();note("グループ内部編集（本編時間軸）: "+GroupCore.path(list[0]).find(g=>g.id===gid).name);}
 by("tlGroupBack").onclick=()=>{const c=GroupCore.members(clips,groupFocus)[0],a=c?GroupCore.path(c):[],i=a.findIndex(g=>g.id===groupFocus);groupFocus=i>0?a[i-1].id:null;groupSelection.clear();selected=null;render();};
-function groupState(){for(const c of clips)props(c);return {...pauseSnapshot(),timelineWorldStarts:timelineWorldStarts.slice(),layerCount,layerSettings:[...layerSettings],collapsedWorlds:[...collapsedTimelineWorlds],focus:groupFocus,selection:[...groupSelection]};}
+function groupState(){for(const c of clips)props(c);return {...pauseSnapshot(),renderOrderMode,timelineWorldStarts:timelineWorldStarts.slice(),layerCount,layerSettings:[...layerSettings],collapsedWorlds:[...collapsedTimelineWorlds],focus:groupFocus,selection:[...groupSelection]};}
 function beginNormalHistory(){return ymDocument?null:groupState();}
-function sameNormalHistory(a,b){return JSON.stringify(a.timelineWorldStarts)===JSON.stringify(b.timelineWorldStarts)&&a.layerCount===b.layerCount&&a.items.length===b.items.length&&a.items.every((x,i)=>x.clip===b.items[i].clip&&JSON.stringify(x.state)===JSON.stringify(b.items[i].state));}
+function sameNormalHistory(a,b){return a.renderOrderMode===b.renderOrderMode&&JSON.stringify(a.timelineWorldStarts)===JSON.stringify(b.timelineWorldStarts)&&a.layerCount===b.layerCount&&a.items.length===b.items.length&&a.items.every((x,i)=>x.clip===b.items[i].clip&&JSON.stringify(x.state)===JSON.stringify(b.items[i].state));}
 function finishNormalHistory(before,label){
  if(!before)return false;reserveTimelineTracks();const after=groupState();if(sameNormalHistory(before,after))return false;
  pushCodeHistory({groupEdit:true,before,after,label});refreshCodeHistoryButtons();return true;
@@ -6889,9 +6912,9 @@ function groupTransaction(fn,label){
  const before=groupState();stopClock();try{fn();GroupCore.validate(clips);reserveTimelineTracks();}catch(e){installGroupState(before);note(e.message);return;}
  const after=groupState();pushCodeHistory({groupEdit:true,before,after,label});refreshCodeHistoryButtons();render();show();reportYm();note(label);
 }
-function installGroupState(s){stopClock();for(const x of s.items)restoreCodeClip(x.clip,x.state);clips.splice(0,clips.length,...s.items.map(x=>x.clip));layerCount=s.layerCount??layerCount;if(s.timelineWorldStarts){timelineWorldStarts=TokieTimelineWorlds.normalize(s.timelineWorldStarts,layerCount);collapsedTimelineWorlds.clear();for(const n of s.collapsedWorlds||[])collapsedTimelineWorlds.add(n);}if(s.layerSettings){layerSettings.clear();for(const [n,v] of s.layerSettings)layerSettings.set(n,v);}groupFocus=s.focus;groupSelection.clear();for(const key of s.selection)groupSelection.add(key);selected=s.selected;layer=s.layer;activeClip=null;motionClipId=null;render();setPosition(Math.min(s.position,total()));reportYm();}
+function installGroupState(s){stopClock();if(s.renderOrderMode!==undefined)renderOrderMode=TokieSpatial.renderOrderMode(s.renderOrderMode);for(const x of s.items)restoreCodeClip(x.clip,x.state);clips.splice(0,clips.length,...s.items.map(x=>x.clip));layerCount=s.layerCount??layerCount;if(s.timelineWorldStarts){timelineWorldStarts=TokieTimelineWorlds.normalize(s.timelineWorldStarts,layerCount);collapsedTimelineWorlds.clear();for(const n of s.collapsedWorlds||[])collapsedTimelineWorlds.add(n);}if(s.layerSettings){layerSettings.clear();for(const [n,v] of s.layerSettings)layerSettings.set(n,v);}groupFocus=s.focus;groupSelection.clear();for(const key of s.selection)groupSelection.add(key);selected=s.selected;layer=s.layer;activeClip=null;motionClipId=null;render();setPosition(Math.min(s.position,total()));reportYm();}
 function applyGroupHistory(direction,entry){
- try{const undo=direction==="undo",current=undo?entry.after:entry.before,target=undo?entry.before:entry.after;if(!pauseMatches(current)||current.timelineWorldStarts&&JSON.stringify(current.timelineWorldStarts)!==JSON.stringify(timelineWorldStarts)||current.layerCount!==undefined&&current.layerCount!==layerCount||target.items.some(x=>x.state.asset!=null&&!assets.has(x.state.asset)))throw Error("状態または素材が変わったため履歴操作を中止しました。");installGroupState(target);advanceCodeHistory(codeHistory,direction,entry);refreshCodeHistoryButtons();note(undo?"グループ操作を取り消しました":"グループ操作をやり直しました");}catch(e){note(e.message);}
+ try{const undo=direction==="undo",current=undo?entry.after:entry.before,target=undo?entry.before:entry.after;if(!pauseMatches(current)||current.renderOrderMode!==undefined&&current.renderOrderMode!==renderOrderMode||current.timelineWorldStarts&&JSON.stringify(current.timelineWorldStarts)!==JSON.stringify(timelineWorldStarts)||current.layerCount!==undefined&&current.layerCount!==layerCount||target.items.some(x=>x.state.asset!=null&&!assets.has(x.state.asset)))throw Error("状態または素材が変わったため履歴操作を中止しました。");installGroupState(target);advanceCodeHistory(codeHistory,direction,entry);refreshCodeHistoryButtons();note(undo?"グループ操作を取り消しました":"グループ操作をやり直しました");}catch(e){note(e.message);}
 }
 // Pure planner: validate the complete selection before writing any item.
 function planBatchEdit(items,selectedIds,field,value,rate,timeLimit,tracks,world=false){
@@ -7684,14 +7707,18 @@ function setupCameraEffects(){
  by("cameraFxJump").onclick=()=>guard(()=>{if(index()<0)throw Error("エフェクトを選択してください。");stopClock();setPosition(cameraEffects[index()].start);status.textContent="開始位置へ移動しました。";});
  by("cameraFxDelete").onclick=()=>guard(()=>{const i=index();if(i<0||!confirm("選択中のカメラエフェクトを削除しますか？"))return;commit(cameraEffects.filter((v,n)=>n!==i),-1,"削除しました。");});
 }
+function setRenderOrderMode(value){
+ if(ymDocument||presetEdit||nativeBusy||presetBusy||mediaLoading||pauseBusy||dragging||recoveryBusy)throw Error("通常の時描プロジェクトで描画方式を変更してください。");
+ const next=TokieSpatial.renderOrderMode(value);if(next===renderOrderMode)return;const before=beginNormalHistory();stopClock();renderOrderMode=next;finishNormalHistory(before,"描画優先方式");render();show();
+}
 function setupCameraView(){
- const d=by("cameraViewDialog"),status=by("cameraViewStatus"),enabled=by("cameraViewEnabled"),fields={yaw:by("cameraViewYaw"),pitch:by("cameraViewPitch"),fov:by("cameraViewFov")};
+ const d=by("cameraViewDialog"),status=by("cameraViewStatus"),enabled=by("cameraViewEnabled"),order=by("renderOrderModeSelect"),fields={yaw:by("cameraViewYaw"),pitch:by("cameraViewPitch"),fov:by("cameraViewFov")};
  const blocked=()=>ymDocument||presetEdit||nativeBusy||presetBusy||mediaLoading||pauseBusy||dragging||!!analysisJob||!!pythonWorker;
- const fill=v=>{enabled.checked=v.enabled;for(const [k,el] of Object.entries(fields))el.value=String(v[k]);status.textContent="";};
+ const fill=v=>{order.value=renderOrderMode;enabled.checked=v.enabled;for(const [k,el] of Object.entries(fields))el.value=String(v[k]);status.textContent="";};
  by("cameraViewOpen").onclick=()=>{if(blocked()){note("通常の時描プロジェクトで利用してください。");return;}stopClock();fill(cameraView);if(!d.open)d.showModal();};
  by("cameraViewClose").onclick=()=>d.close();
  by("cameraViewReset").onclick=()=>fill(TokieCamera.defaultView());
- by("cameraViewApply").onclick=()=>{try{if(blocked())throw Error("現在は視点を変更できません。");const v=TokieCamera.view({enabled:enabled.checked,...Object.fromEntries(Object.entries(fields).map(([k,el])=>[k,el.value.trim()?Number(el.value):NaN]))});stopClock();cameraView=v.enabled?v:TokieCamera.defaultView();show();d.close();note("3D視点を適用しました。");}catch(e){status.textContent=String(e.message||e);}};
+ by("cameraViewApply").onclick=()=>{try{if(blocked())throw Error("現在は視点を変更できません。");const v=TokieCamera.view({enabled:enabled.checked,...Object.fromEntries(Object.entries(fields).map(([k,el])=>[k,el.value.trim()?Number(el.value):NaN]))}),next=TokieSpatial.renderOrderMode(order.value);stopClock();if(next!==renderOrderMode)setRenderOrderMode(next);cameraView=v.enabled?v:TokieCamera.defaultView();show();d.close();note("3D視点・描画優先方式を適用しました。");}catch(e){status.textContent=String(e.message||e);}};
 }
 function setupCameraFrame(){
  const d=by("cameraFrameDialog"),status=by("cameraFrameStatus"),list=by("cameraKeyList"),time=by("cameraKeyTime"),ease=by("cameraKeyEase"),fields={x:by("cameraFrameX"),y:by("cameraFrameY"),zoom:by("cameraFrameZoom"),roll:by("cameraFrameRoll")};
@@ -7948,7 +7975,7 @@ function paintFixedScreenFrame(ctx,list,entries,at,solids){
   const index=TokieTimelineWorlds.frameIndex(list,timelineWorldStarts,layerCount,at,(c,l)=>props(c).visible&&!readLayerSettings(l).hidden);
   const active=index.active.get(1),visuals=active.filter(c=>["text","image","screen","psd"].includes(c.kind));
   const scopedCameraActive=active.some(c=>c.kind==="camera"),depthMode=visuals.some(workspace3D);
-  const order=TokieSpatial.depthRows(visuals,depthMode&&!scopedCameraActive,cameraDepth);
+  const order=[...sceneOrder(visuals,depthMode&&!scopedCameraActive)].map(([id])=>({id}));
   const byId=new Map(visuals.map(c=>[c.id,c])),rows=[];
   const imageFor=c=>{const el=entries.get(c.id)?.el;return c.kind==="video"?el?.readyState>=2&&!el.seeking&&el.videoWidth?el:null:el?.complete&&el.naturalWidth?el:null;};
   frame=createScreenFrame(index,ctx.canvas.width,ctx.canvas.height,imageFor,solids);
@@ -8261,7 +8288,7 @@ function setupRenderExport(){
       cameras.set(c.id,{rig,pose,motionTrail:sampleMotionTrail(c,rig,pose)?.trail});
      }
      const depthMode=cameraView.enabled||active.some(c=>supportedSpatial(c)&&workspace3D(c))||active.some(c=>c.kind==="text"&&materialRenderSettings(c)?.text3D);
-     const order=particleOrder||new Map(TokieSpatial.depthRows(visuals,depthMode&&!scopedCameraActive,cameraDepth,!cameraView.enabled).map((c,i)=>[c.id,i+1]));
+     const order=particleOrder||sceneOrder(visuals,depthMode&&!scopedCameraActive);
      const celestials=!!(celestialExportCanvas&&!ymDocument&&TokieLightRender.paintCelestials(celestialExportCanvas,objectLightRows,fogCamera,projectWidth,projectHeight,TokieCamera.itemViewPoint,sharedAnalyticSky()));
      const volume=volumeExportCanvas&&TokieVolumeFog.paint(volumeExportCanvas,fog,fogCamera,projectWidth,projectHeight);
      const particleBloomEntries=particleRows.filter(row=>row.pendingBloom).map(row=>({...row.pendingBloom,order:order.get(row.clipId)}));

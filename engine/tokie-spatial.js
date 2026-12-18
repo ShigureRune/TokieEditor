@@ -20,6 +20,20 @@ function reset(){return {props:Object.fromEntries(axes.map(k=>[k,0])),animation:
 function depthRows(items,useDepth,getZ,clamp=true){
  return items.map(c=>{const raw=useDepth?getZ(c):0;if(!Number.isFinite(raw))throw Error("奥行き値が不正です。");return {id:c.id,layer:c.layer,z:raw};}).sort((a,b)=>a.z-b.z||a.layer-b.layer||a.id-b.id);
 }
-return Object.freeze({axes,names,preset,reset,depthRows});
+function renderOrderMode(value="legacy"){
+ if(!["legacy","auto","layer","depth"].includes(value))throw Error("描画順設定が不正です。");
+ return value;
+}
+function resolveRenderOrder(mode,cameraPresent){
+ mode=renderOrderMode(mode);
+ return mode==="auto"?(cameraPresent?"depth":"layer"):mode;
+}
+// Paint back to front. Track zero is visually uppermost, so equal-depth
+// ties paint higher-numbered tracks first and the upper track last.
+function policyRows(items,mode,getZ){
+ if(!["layer","depth"].includes(mode)||typeof getZ!=="function")throw Error("描画順モードが不正です。");
+ return items.map(c=>{const z=mode==="depth"?getZ(c):0;if(!Number.isFinite(z))throw Error("奥行き値が不正です。");return {id:c.id,layer:c.layer,z};}).sort((a,b)=>a.z-b.z||b.layer-a.layer||a.id-b.id);
+}
+return Object.freeze({axes,names,preset,reset,depthRows,renderOrderMode,resolveRenderOrder,policyRows});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieSpatial;

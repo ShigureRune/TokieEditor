@@ -40,6 +40,7 @@ def audio_project(doc, media, directory, fps):
     d.pop("cameraKeys",None)
     d.pop("cameraView",None)
     d.pop("cameraEffects",None)
+    d.pop("renderOrderMode",None)  # Visual ordering is handled by Chromium.
     d.pop("initialProjection",None)  # Visual projection is handled by Chromium.
     d.pop("planarCoordinates",None)  # Visual coordinates are decoded in the actual browser preview.
     screen_mode=any(c.get("kind")=="screen" for c in d["items"])
