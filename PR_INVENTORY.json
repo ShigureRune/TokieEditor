@@ -16412,8 +16412,8 @@
       "machine_review": "stable patch-id/ancestry coverage recorded in PATCH_ID_RESULTS.json; feature-level result stored in feature_review when applicable",
       "patch_id_status": "no_main_patch_match_commit_level_reviewed",
       "feature_review": {
-        "status": "unique feature candidate; isolated tests pass; integration deferred",
-        "evidence": "After #190 on its exact historical base, outline-extrusion Node tests passed. Port depends on #190 lineage and conflicts on current integration branch in 7 files including visual-filters.js/index.html; whole patch merge was aborted to protect current features."
+        "status": "unique dependent feature deferred after current GLB pipeline review",
+        "evidence": "#191 adds a static-image contour-to-GLB generator and UI flow, based on #190 chroma for baked alpha. Current GLB/V5.1/V6 rendering already uses a shared WebGL/PBR pipeline, but the proposed image import, texture/alpha modes, generated-GLB limits, and export/reopen lifecycle need current-pipeline tests. Existing synthetic mesh tests passed only on a historical scratch tree; no current browser validation is available. No source code was applied."
       }
     },
     {
@@ -16879,8 +16879,8 @@
       "machine_review": "stable patch-id/ancestry coverage recorded in PATCH_ID_RESULTS.json; feature-level result stored in feature_review when applicable",
       "patch_id_status": "no_main_patch_match_commit_level_reviewed",
       "feature_review": {
-        "status": "unique feature candidate; isolated tests pass; integration deferred",
-        "evidence": "Applied saved aggregate patch to exact PR base a3a3159 in detached scratch worktree. Chroma/filter/effect tests passed there. On the current integration branch, merge conflicts in visual-filters.js, index.html, README/version, and effect/3D-text tests require feature-level porting; no code was retained."
+        "status": "unique feature deferred after current filter/export compatibility review",
+        "evidence": "The current engine has a generic visual-filter schema/chain and CSS filter path, but no chroma stage; offline raster rendering has a separate Pillow effect schema. #190 adds an SVG filter graph for interactive CSS plus a separate Pillow alpha-key implementation, changes source-effect targeting/validation in index.html, and explicitly limits some Canvas/export paths. Its tests passed only on the saved historical scratch tree. Integrating safely requires preserving chain order and original alpha across DOM, screen/mobile, and fixed export, plus current native-project validation; Chromium remains unavailable here, so the end-to-end path cannot be verified. No source code was applied."
       }
     },
     {

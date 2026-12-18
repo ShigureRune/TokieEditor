@@ -100,3 +100,10 @@
 - Compared `TokieSpatial.depthRows`, `showFrame` order assignment, `drawModels`/fixed-export calls, and `TokieModelPreview.timelineRenderer` shared depth/alpha pass planning.
 - The #266 setting requires state/schema/history changes and must flow through W1-W4, screens, DOM planes, GLB/V5.1/V6, PBR/lights/bloom, preview, and fixed export. Its `layerPriority` renderer path bypasses current shared-depth/alpha planner; its test only checks sort helpers.
 - Decision: no safe narrow port established; defer #266 and record the required render-policy design. No #266 code was integrated. Proceed with independently scoped #190 chroma review.
+
+## Continuation review: PRs #190 and #191
+
+- Reused `/workspace/integration-progress/pr-190-aggregate.diff` and `pr-191-aggregate.diff`; did not repeat historical scratch tests or the previously recorded conflicted merge attempt.
+- #190 requires matching SVG/CSS chroma and Pillow alpha behavior through current visual-chain, project validation, fixed export and mobile/screen paths. The browser-specific output cannot be checked after the known Chromium sandbox launch failure.
+- #191 builds a textured static-image GLB and depends on chroma for optional baked alpha; the new asset flow needs current shared-depth/PBR and save/reopen validation.
+- Decision: defer both without source changes; advance next action to #181 review. #192/#193 remain superseded by current fog systems.

@@ -45,3 +45,10 @@ See `PR_INVENTORY.json` for per-PR rationale, `TEST_RESULTS.json` for command re
 - Current `showFrame` assigns one order map to DOM overlays/screens and GLB/V5.1/V6 WebGL rows; the WebGL renderer also plans shared depth, alpha, PBR and bloom passes.
 - #266 adds persisted render-order modes and threads layer priority through preview/export, but its layer path bypasses current shared-depth/alpha planning. Its added unit test only checks sort helpers; it does not cover the requested renderer combinations.
 - Safe integration requires a policy threaded through W1-W4 world selection, screens, DOM and WebGL rows, shared pass planning, save/undo and fixed export. Marked as a unique deferred feature; no feature is counted integrated.
+
+## PR #190 and #191 compatibility review
+
+- Reused saved aggregate diffs and historical scratch-test results. No source code or test files were changed.
+- #190 introduces two distinct chroma paths (SVG/CSS for interactive preview and Pillow alpha processing for offline raster output), plus effect-target/schema changes. The current filter-chain abstractions can host a chroma stage, but end-to-end behavior across fixed export/mobile/screen paths is not established; browser validation is blocked by the known sandbox restriction.
+- #191 depends on #190 and creates textured GLBs from static images. It must be validated against current GLB/PBR/shared-depth loading, alpha modes, media relinking and export/reopen behavior. Historical synthetic geometry tests do not establish this compatibility.
+- Both remain unique deferred features; neither is counted integrated. #192/#193 fog remains superseded by the current fog implementation.
