@@ -1,25 +1,17 @@
 """FFmpeg helpers for browser integration tests."""
 from functools import lru_cache
-import shutil
 import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+from ffmpeg_compat import supports_option
 
 
 @lru_cache(maxsize=8)
 def supports_fps_mode(executable="ffmpeg"):
     """Probe the installed binary so FFmpeg before -fps_mode stays supported."""
-    path = shutil.which(executable) or executable
-    try:
-        result = subprocess.run(
-            [path, "-hide_banner", "-h", "full"],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            timeout=15,
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-    return "-fps_mode" in result.stdout
+    return supports_option("-fps_mode", executable)
 
 
 def frame_sync_args(args, has_fps_mode):
