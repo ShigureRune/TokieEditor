@@ -46,6 +46,42 @@ def project():
                 ])
 
 
+
+def glb_fixture():
+    """Minimal opaque red glTF 2.0 triangle, independent of downloaded assets."""
+    import base64
+    # A 3-vertex, non-indexed triangle (positions and float normals).
+    positions = struct.pack("<9f", -1., -1., 0., 1., -1., 0., 0., 1., 0.)
+    normals = struct.pack("<9f", *(0., 0., 1.) * 3)
+    data = positions + normals
+    data += b"\\0" * (-len(data) % 4)
+    scene = dict(asset=dict(version="2.0"), buffers=[dict(byteLength=len(data))],
+        bufferViews=[dict(buffer=0,byteOffset=0,byteLength=len(positions)),
+                     dict(buffer=0,byteOffset=len(positions),byteLength=len(normals))],
+        accessors=[dict(bufferView=0,componentType=5126,count=3,type="VEC3",
+                        min=[-1,-1,0],max=[1,1,0]),
+                   dict(bufferView=1,componentType=5126,count=3,type="VEC3")],
+        materials=[dict(doubleSided=True,pbrMetallicRoughness=dict(
+            baseColorFactor=[1.,0.,0.,1.],metallicFactor=0.,roughnessFactor=1.))],
+        meshes=[dict(primitives=[dict(attributes=dict(POSITION=0,NORMAL=1),material=0)])],
+        nodes=[dict(mesh=0)], scenes=[dict(nodes=[0])],scene=0)
+    encoded=json.dumps(scene,separators=(",",":")).encode()
+    encoded += b" " * (-len(encoded) % 4)
+    return (struct.pack("<III",0x46546c67,2,12+8+len(encoded)+8+len(data))
+            +struct.pack("<II",len(encoded),0x4e4f534a)+encoded
+            +struct.pack("<II",len(data),0x004e4942)+data)
+
+
+def glb_project(content):
+    doc = project()
+    doc["assets"] = [a for a in doc["assets"] if a["id"] != 20]
+    doc["assets"].append(dict(id=22,kind="model",name="red.glb",
+        modelMeta=dict(size=len(content),hash=hashlib.sha256(content).hexdigest(),
+            min=[-1,-1,0],max=[1,1,0],dimensions=[2,2,0])))
+    doc["items"][5].update(kind="model",asset=22,name="GLB triangle",
+        props=dict(x=0,y=0,z=0,scale=100))
+    return doc
+
 def caption_project():
     doc = project()
     doc["assets"] = [a for a in doc["assets"] if a["id"] != 20]
@@ -306,6 +342,30 @@ class ScreenContainerBrowserTests(unittest.TestCase):
 
     def test_screen_portrait_webm(self):
         self.check_container("webm", portrait=True)
+
+    def test_screen_glb_single_fixed_webm(self):
+        data=glb_fixture()
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            (root / "red.glb").write_bytes(data)
+            self.Image.new("RGB",(W,H),(0,255,0)).save(root / "green.png")
+            doc=glb_project(data)
+            original=copy.deepcopy(doc)
+            output=root / "glb.webm"
+            self.assertEqual(render_browser.render(doc,root,output,fps=FPS),output)
+            self.assertEqual(doc,original)
+            rgb=subprocess.check_output(["ffmpeg","-v","error","-i",str(output),
+                "-map","0:v:0","-pix_fmt","rgb24","-threads","1",
+                "-f","rawvideo","pipe:1"],timeout=30)
+            size=W*H*3
+            self.assertEqual(len(rgb),8*size)
+            reds=[]
+            for n in range(8):
+                pixels=self.Image.frombytes("RGB",(W,H),rgb[n*size:(n+1)*size])
+                reds.append(sum(a>120 and a>b+60 and a>c+60 for a,b,c in pixels.getdata()))
+            self.assertEqual(reds[:2],[0,0])
+            self.assertGreater(min(reds[2:6]),100)
+            self.assertEqual(reds[6:],[0,0])
 
     def test_screen_v6_side_webm(self):
         self.check_container("webm", caption=True)
