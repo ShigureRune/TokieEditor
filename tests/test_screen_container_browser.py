@@ -366,6 +366,27 @@ class ScreenContainerBrowserTests(unittest.TestCase):
             self.assertGreater(min(reds[2:6]),100)
             self.assertEqual(reds[6:],[0,0])
 
+    def test_screen_glb_single_fixed_mp4(self):
+        data=glb_fixture()
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            (root / "red.glb").write_bytes(data)
+            self.Image.new("RGB",(W,H),(0,255,0)).save(root / "green.png")
+            doc=glb_project(data)
+            output=root / "glb.mp4"
+            self.assertEqual(render_browser.render(doc,root,output,fps=FPS),output)
+            rgb=subprocess.check_output(["ffmpeg","-v","error","-i",str(output),
+                "-map","0:v:0","-pix_fmt","rgb24","-threads","1",
+                "-f","rawvideo","pipe:1"],timeout=30)
+            size=W*H*3
+            self.assertEqual(len(rgb),8*size)
+            reds=[sum(a>120 and a>b+60 and a>c+60
+                for a,b,c in self.Image.frombytes("RGB",(W,H),rgb[n*size:(n+1)*size]).getdata())
+                for n in range(8)]
+            self.assertEqual(reds[:2],[0,0])
+            self.assertGreater(min(reds[2:6]),100)
+            self.assertEqual(reds[6:],[0,0])
+
     def test_screen_v6_side_webm(self):
         self.check_container("webm", caption=True)
 
