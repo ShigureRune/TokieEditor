@@ -11,6 +11,7 @@ from importlib.util import find_spec
 
 sys.path.insert(0,str(Path(__file__).resolve().parent.parent/"scripts"))
 import render_browser as browser
+from ffmpeg_test_utils import decode_video_frames
 
 class LightBrowserTests(unittest.TestCase):
     def test_motion_blur_temporal_offsets_svg_and_canvas(self):
@@ -369,7 +370,7 @@ class LightBrowserTests(unittest.TestCase):
                 "initialProjection":"orthographic","layerCount":1,"position":0,"assets":[],"items":[light]}
             project=browser.audio_project(doc,root,root,1)
             path=browser.capture(doc,{},project,root)
-            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            raw=decode_video_frames(["ffmpeg","-v","error","-i",str(path),"-fps_mode","passthrough","-f","rawvideo","-pix_fmt","rgb24","-"])
             size=160*90*3
             self.assertEqual(len(raw),len(types)*size)
             bare=raw[:size]
@@ -397,7 +398,7 @@ class LightBrowserTests(unittest.TestCase):
                 "initialProjection":"orthographic","layerCount":1,"position":0,"assets":[],"items":[light]}
             project=browser.audio_project(doc,root,root,2)
             path=browser.capture(doc,{},project,root)
-            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            raw=decode_video_frames(["ffmpeg","-v","error","-i",str(path),"-fps_mode","passthrough","-f","rawvideo","-pix_fmt","rgb24","-"])
             size=160*90*3
             self.assertEqual(len(raw),4*size)
             center=(45*160+80)*3
@@ -422,7 +423,7 @@ class LightBrowserTests(unittest.TestCase):
                 "initialProjection":"orthographic","layerCount":2,"position":0,"assets":[],"items":[lamp(1,-20),lamp(2,20)]}
             project=browser.audio_project(doc,root,root,1)
             path=browser.capture(doc,{},project,root)
-            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            raw=decode_video_frames(["ffmpeg","-v","error","-i",str(path),"-fps_mode","passthrough","-f","rawvideo","-pix_fmt","rgb24","-"])
             size=160*90*3
             self.assertEqual(len(raw),2*size)
             def peak(frame,y):
@@ -459,7 +460,7 @@ class LightBrowserTests(unittest.TestCase):
                          clip(2,"image",1,102,{"z":30},material={"roughness":100,"castShadow":True}),lamp]}
             project=browser.audio_project(doc,root,root,1)
             path=browser.capture(doc,browser.media_paths(doc,root),project,root)
-            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            raw=decode_video_frames(["ffmpeg","-v","error","-i",str(path),"-fps_mode","passthrough","-f","rawvideo","-pix_fmt","rgb24","-"])
             size=160*90*3
             self.assertEqual(len(raw),3*size)
             def energy(frame):
@@ -537,7 +538,7 @@ class LightBrowserTests(unittest.TestCase):
                 "initialProjection":"orthographic","layerCount":2,"position":0,"assets":[],"items":[fog,lamp]}
             project=browser.audio_project(doc,root,root,1)
             path=browser.capture(doc,{},project,root)
-            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            raw=decode_video_frames(["ffmpeg","-v","error","-i",str(path),"-fps_mode","passthrough","-f","rawvideo","-pix_fmt","rgb24","-"])
             size=160*90*3
             self.assertEqual(len(raw),3*size)
             def energy(frame,xs,ys):
@@ -571,7 +572,7 @@ class LightBrowserTests(unittest.TestCase):
                 "initialProjection":"orthographic","layerCount":2,"position":0,"assets":[],"items":[fog,lamp]}
             project=browser.audio_project(doc,root,root,1)
             path=browser.capture(doc,{},project,root)
-            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            raw=decode_video_frames(["ffmpeg","-v","error","-i",str(path),"-fps_mode","passthrough","-f","rawvideo","-pix_fmt","rgb24","-"])
             size=160*90*3
             self.assertEqual(len(raw),3*size)
             def energy(frame,xs,ys):
@@ -613,7 +614,7 @@ class LightBrowserTests(unittest.TestCase):
                     "initialProjection":"orthographic","layerCount":2,"position":0,"assets":assets,"items":[source,camera]}
                 project=browser.audio_project(doc,root,root,1)
                 path=browser.capture(doc,browser.media_paths(doc,root),project,root)
-                raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+                raw=decode_video_frames(["ffmpeg","-v","error","-i",str(path),"-fps_mode","passthrough","-f","rawvideo","-pix_fmt","rgb24","-"])
                 size=160*90*3
                 self.assertEqual(len(raw),3*size)
                 def energy(frame):
@@ -695,7 +696,7 @@ class LightBrowserTests(unittest.TestCase):
                     "initialProjection":"orthographic","layerCount":2,"position":0,"assets":[asset],"items":[source,camera]}
                 project=browser.audio_project(doc,root,root,1)
                 path=browser.capture(doc,browser.media_paths(doc,root),project,root,ag_psd=ag_psd)
-                raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+                raw=decode_video_frames(["ffmpeg","-v","error","-i",str(path),"-fps_mode","passthrough","-f","rawvideo","-pix_fmt","rgb24","-"])
                 size=160*90*3
                 self.assertEqual(len(raw),3*size)
                 def energy(frame): return sum(raw[frame*size+2:(frame+1)*size:3])
@@ -757,7 +758,7 @@ class LightBrowserTests(unittest.TestCase):
                 "initialProjection":"orthographic","layerCount":2,"position":0,"assets":[asset],"items":[source,camera]}
             project=browser.audio_project(doc,root,root,1)
             path=browser.capture(doc,browser.media_paths(doc,root),project,root)
-            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            raw=decode_video_frames(["ffmpeg","-v","error","-i",str(path),"-fps_mode","passthrough","-f","rawvideo","-pix_fmt","rgb24","-"])
             size=160*90*3
             self.assertEqual(len(raw),size*3)
             def pixel(frame,x,y): return raw[frame*size+(y*160+x)*3:frame*size+(y*160+x)*3+3]
@@ -883,7 +884,7 @@ class LightBrowserTests(unittest.TestCase):
                     "initialProjection":"orthographic","layerCount":2,"position":0,"assets":[],"items":[source,camera]}
                 project=browser.audio_project(doc,root,root,1)
                 result=browser.capture(doc,{},project,root)
-                raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(result),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+                raw=decode_video_frames(["ffmpeg","-v","error","-i",str(result),"-fps_mode","passthrough","-f","rawvideo","-pix_fmt","rgb24","-"])
                 size=160*90*3
                 self.assertEqual(len(raw),3*size)
                 def energy(frame): return sum(raw[frame*size+2:(frame+1)*size:3])
@@ -983,7 +984,7 @@ class LightBrowserTests(unittest.TestCase):
                 "assets":[{"id":101,"kind":"image","name":"emitter.png","duration":3}],"items":[image,camera]}
             project=browser.audio_project(doc,root,root,1)
             path=browser.capture(doc,browser.media_paths(doc,root),project,root)
-            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            raw=decode_video_frames(["ffmpeg","-v","error","-i",str(path),"-fps_mode","passthrough","-f","rawvideo","-pix_fmt","rgb24","-"])
             size=160*90*3
             self.assertEqual(len(raw),3*size)
             def energy(frame):
@@ -1107,7 +1108,7 @@ class LightBrowserTests(unittest.TestCase):
                 "initialProjection":"orthographic","layerCount":2,"position":0,"assets":[],"items":[caption,camera]}
             project=browser.audio_project(doc,root,root,1)
             path=browser.capture(doc,{},project,root)
-            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            raw=decode_video_frames(["ffmpeg","-v","error","-i",str(path),"-fps_mode","passthrough","-f","rawvideo","-pix_fmt","rgb24","-"])
             size=160*90*3
             self.assertEqual(len(raw),3*size)
             def energy(frame):
@@ -1141,7 +1142,7 @@ class LightBrowserTests(unittest.TestCase):
                 "initialProjection":"orthographic","layerCount":2,"position":0,"assets":[],"items":[sun,camera]}
             project=browser.audio_project(doc,root,root,1)
             path=browser.capture(doc,{},project,root)
-            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            raw=decode_video_frames(["ffmpeg","-v","error","-i",str(path),"-fps_mode","passthrough","-f","rawvideo","-pix_fmt","rgb24","-"])
             size=160*90*3
             self.assertEqual(len(raw),3*size)
             def energy(frame):
@@ -1216,7 +1217,7 @@ class LightBrowserTests(unittest.TestCase):
                 "initialProjection":"orthographic","layerCount":2,"position":0,"assets":[],"items":[lamp,camera,strong]}
             project=browser.audio_project(doc,root,root,1)
             path=browser.capture(doc,{},project,root)
-            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            raw=decode_video_frames(["ffmpeg","-v","error","-i",str(path),"-fps_mode","passthrough","-f","rawvideo","-pix_fmt","rgb24","-"])
             size=160*90*3
             self.assertEqual(len(raw),4*size)
             def energy(frame):
@@ -1294,7 +1295,7 @@ class LightBrowserTests(unittest.TestCase):
                 "initialProjection":"orthographic","layerCount":1,"position":0,"assets":[],"items":[light]}
             project=browser.audio_project(doc,root,root,1)
             path=browser.capture(doc,{},project,root)
-            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"])
+            raw=decode_video_frames(["ffmpeg","-v","error","-i",str(path),"-fps_mode","passthrough","-f","rawvideo","-pix_fmt","rgb24","-"])
             size=160*90*3
             self.assertEqual(len(raw),3*size)
             def energy(frame):

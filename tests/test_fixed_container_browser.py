@@ -13,6 +13,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+from ffmpeg_test_utils import decode_video_frames
 MODULE_URL = "https://cdn.jsdelivr.net/npm/mediabunny@1.65.2/dist/bundles/mediabunny.min.mjs"
 
 
@@ -101,7 +102,7 @@ class FixedContainerBrowserTest(unittest.TestCase):
             self.assertEqual((video[0]["width"], video[0]["height"]), (64, 64))
             self.assertEqual(len(sound), int(audio))
             self.assertAlmostEqual(float(probe["format"]["duration"]), .6, delta=.09)
-            frames = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:v:0", "-vsync", "0", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], timeout=30)
+            frames = decode_video_frames(["ffmpeg", "-v", "error", "-i", str(path), "-map", "0:v:0", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], timeout=30)
             size = 64 * 64 * 3
             self.assertEqual(len(frames), 12 * size)
             for i in range(12):
@@ -210,7 +211,7 @@ class FixedContainerBrowserTest(unittest.TestCase):
             self.assertEqual((video[0]["width"],video[0]["height"]),(160,90))
             self.assertFalse(any(s["codec_type"]=="audio" for s in probe["streams"]))
             self.assertAlmostEqual(float(probe["format"]["duration"]),3,delta=.15)
-            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(path),"-map","0:v:0","-vsync","0","-f","rawvideo","-pix_fmt","rgb24","-"],timeout=30)
+            raw=decode_video_frames(["ffmpeg","-v","error","-i",str(path),"-map","0:v:0","-fps_mode","passthrough","-f","rawvideo","-pix_fmt","rgb24","-"],timeout=30)
             size=160*90*3
             self.assertEqual(len(raw),3*size)
             off,on,again=(raw[n*size:(n+1)*size] for n in range(3))
@@ -418,7 +419,7 @@ class FixedContainerBrowserTest(unittest.TestCase):
             self.assertEqual((v["codec_type"],v["width"],v["height"]), ("video",W,H))
             self.assertIn(v["codec_name"], ["h264"] if fmt == "mp4" else ["vp9","vp8"])
             self.assertAlmostEqual(float(probe["format"]["duration"]), 1, delta=.10)
-            raw = subprocess.check_output(["ffmpeg","-v","error","-i",str(output),"-map","0:v:0","-vsync","0","-pix_fmt","rgb24","-threads","1","-f","rawvideo","pipe:1"], timeout=30)
+            raw = decode_video_frames(["ffmpeg","-v","error","-i",str(output),"-map","0:v:0","-fps_mode","passthrough","-pix_fmt","rgb24","-threads","1","-f","rawvideo","pipe:1"], timeout=30)
             size = W*H*3
             self.assertEqual(len(raw), FPS*size)
             counts = []

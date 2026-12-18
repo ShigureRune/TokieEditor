@@ -328,10 +328,13 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                     function readMask(){render.render(scene,view);const gl=render.getContext(),data=new Uint8Array(320*180*4);gl.readPixels(0,0,320,180,gl.RGBA,gl.UNSIGNED_BYTE,data);return data;}
                     const faceCanvas=asym.model.material[0].map.image;
                     const clearCorner=faceCanvas.getContext("2d").getImageData(0,0,1,1).data[3];
-                    let intersection=0,union=0,solidPixels=0;
+                    const textureSize=[faceCanvas.width,faceCanvas.height];
+                    const fontProbe=document.createElement('canvas').getContext('2d');fontProbe.font='700 64px "Noto Sans CJK JP", sans-serif';
+                    const fontMetrics=fontProbe.measureText('上 F');
+                    let intersection=0,union=0,solidPixels=0,texturedPixels=0;
                     try{
                         const reference=readMask();mesh.material=[mapped,solid,solid];const actual=readMask();
-                        for(let i=3;i<reference.length;i+=4){const a=reference[i]>127,b=actual[i]>127;if(a)solidPixels++;if(a&&b)intersection++;if(a||b)union++;}
+                        for(let i=3;i<reference.length;i+=4){const a=reference[i]>127,b=actual[i]>127;if(a)solidPixels++;if(b)texturedPixels++;if(a&&b)intersection++;if(a||b)union++;}
                     }finally{solid.dispose();mapped.dispose();render.dispose();asym.dispose();}
                     const silhouetteIoU=union?intersection/union:0;
                     const ring=await TokieModelPreview.loadCaption3D({...spec,text:'O',font:'700 64px sans-serif'},shape,p),holes=ring.holeCount,contours=glyph.contourCount;
@@ -356,7 +359,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                     const gl=canvas?.getContext('webgl2'),pixels=new Uint8Array(320*180*4);if(gl)gl.readPixels(0,0,320,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
                     let lit=0;for(let i=3;i<pixels.length;i+=4)if(pixels[i]>0&&pixels[i-1]>8)lit++;
                     renderer.clear();host.remove();
-                    return {silhouetteIoU,solidPixels,clearCorner,contours,holes,bevelCount:bevel?.count||0,groups,beveledVertices,flatVertices,maps,gradientMaps,effectVisible,highlightVisible,highlightVersion,movingHighlightVersion,rendered:ids.has(1),lit,rendererErrors};
+                    return {silhouetteIoU,solidPixels,texturedPixels,clearCorner,textureSize,fontCheck:document.fonts.check('700 64px "Noto Sans CJK JP"','上'),fontMetrics:{width:fontMetrics.width,left:fontMetrics.actualBoundingBoxLeft,right:fontMetrics.actualBoundingBoxRight,ascent:fontMetrics.actualBoundingBoxAscent,descent:fontMetrics.actualBoundingBoxDescent},contours,holes,bevelCount:bevel?.count||0,groups,beveledVertices,flatVertices,maps,gradientMaps,effectVisible,highlightVisible,highlightVersion,movingHighlightVersion,rendered:ids.has(1),lit,rendererErrors};
                 }""")
                 self.assertGreater(result["solidPixels"],500,result)
                 self.assertGreater(result["silhouetteIoU"],.90,result)

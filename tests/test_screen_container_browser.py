@@ -18,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import render_browser
+from ffmpeg_test_utils import decode_video_frames
 
 W, H, FPS = 320, 180, 8
 
@@ -294,9 +295,9 @@ class ScreenContainerBrowserTests(unittest.TestCase):
             self.assertEqual(int(video_stream["nb_read_frames"]), n)
             self.assertAlmostEqual(float(info["format"]["duration"]), n / FPS, delta=.10)
 
-            pixels = subprocess.check_output([
+            pixels = decode_video_frames([
                 "ffmpeg", "-v", "error", "-i", str(output), "-map", "0:v:0",
-                "-vsync", "0", "-pix_fmt", "rgb24", "-threads", "1",
+                "-fps_mode", "passthrough", "-pix_fmt", "rgb24", "-threads", "1",
                 "-f", "rawvideo", "pipe:1"], timeout=30)
             size = W * H * 3
             self.assertEqual(len(pixels), size * n)
