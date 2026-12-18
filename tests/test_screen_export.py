@@ -27,6 +27,21 @@ class ScreenExportTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,"silent planar"):
                 render_browser.audio_project(doc,root,root,30)
 
+    def test_screen_glb_is_visual_only_and_ffmpeg_is_rejected(self):
+        doc={"schema":"tokie-project/1","width":320,"height":180,"fps":30,"assets":[],
+             "items":[
+                 {"id":1,"kind":"screen","start":0,"length":2,"layer":0,"props":{}},
+                 {"id":2,"kind":"model","start":0,"length":2,"layer":14,"asset":22,"props":{}}
+             ]}
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory)
+            plan=render_browser.audio_project(doc,root,root,30)
+            self.assertEqual(plan[3],2)
+            self.assertEqual(plan[-1],[])
+            self.assertEqual(doc["items"][1]["kind"],"model")
+            with self.assertRaisesRegex(ValueError,"screen requires Chromium"):
+                render_project.load_project(doc,root)
+
     def test_screen_muted_video_is_silent_and_unmuted_is_rejected(self):
         doc={"schema":"tokie-project/1","width":320,"height":180,"fps":30,"assets":[],"items":[
             {"id":1,"kind":"screen","start":0,"length":2,"layer":0,"props":{},"animation":{},"effects":{}},
