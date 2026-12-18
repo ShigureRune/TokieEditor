@@ -119,3 +119,9 @@
 - Reused the saved PR #91 diff and current camera API. No GitHub request or full-tree read was performed.
 - The change introduces a new timeline-backed project property and global postprocess across UI, workflow capture, preflight, preview and browser export. It is not equivalent to current camera frame/view/effects.
 - Decision: defer until the global optical track can be wired and tested end-to-end; no source code was changed.
+
+## Continuation review: PR #103
+
+- Reused the saved PR #103 aggregate diff and current seek-retention implementation; no GitHub request or patch-id rescan.
+- Proxy generation is optional and only for interactive preview. Its media-recording behavior needs browser validation and must preserve the #102 decoded-texture retention and fixed-export freshness checks.
+- Decision: defer without source changes. Exact next review is the saved Minecraft #107/#114 plugin/entity and ZIP-host candidates.

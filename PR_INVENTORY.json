@@ -23198,8 +23198,8 @@
       "machine_review": "stable patch-id/ancestry coverage recorded in PATCH_ID_RESULTS.json; feature-level result stored in feature_review when applicable",
       "patch_id_status": "no_main_patch_match_commit_level_reviewed",
       "feature_review": {
-        "status": "optional performance feature deferred",
-        "evidence": "720p proxy module absent; assess URL/blob lifetime, cancellation and source preservation."
+        "status": "optional preview-performance feature deferred after current media/seek review",
+        "evidence": "#103 generates short, downscaled MediaRecorder proxies and wires them into interactive project preview only, with original source retention, offline bypass, cancellation and object-URL cleanup. Current #102 changes deliberately retain the last decoded WebGL texture during interactive seeks, while fixed-frame export rejects stale frames. Proxy substitutions would have to preserve that seek behavior and never alter source audio or export paths. Saved tests cover the manager lifecycle and static wiring, but actual browser recording/seek behavior is unverified after the known Chromium sandbox failure. This is optional performance work; no source code was applied."
       }
     },
     {

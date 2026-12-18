@@ -1,12 +1,13 @@
 # Next action
 
-Resume on local `codex/integration-main-migration` at `aa9b0c81d5e335be85897f673e200b108837824d`, based on verified main `acf80fd18460bc8464be710cbcb4bf62694f4c61`.
+Resume on local branch `codex/integration-main-migration`; read the exact latest local HEAD from this file's matching `INTEGRATION_STATUS.md` and `git rev-parse HEAD`. Verified main baseline remains `acf80fd18460bc8464be710cbcb4bf62694f4c61`.
 
-1. #266 function-level compatibility review is complete. It remains deferred: the saved layer-priority path bypasses shared depth/alpha planning, and safe integration needs a new policy threaded through W1-W4, screen, DOM/WebGL, save/undo, and fixed export. Do not apply the whole patch.
-   - #189 remains deferred as recorded: the saved patch does not apply to current preview/index contexts and requires shared-depth design.
-2. #190 and dependent #191 remain deferred after compatibility review; #192/#193 fog is replaced by current fog systems. #181 has now been reviewed and remains deferred pending a shared item-local clock design spanning screen/world/subtitle, audio/video and export paths.  #91 camera-lens changes have now been reviewed and remain deferred pending full project/UI/export wiring and browser parity. Next assess optional #103 preview proxies; retain source URL/cancellation/cache guarantees. Then revisit #149 license hold and the Minecraft/plugin candidates only where current code and tests support a narrow safe port.
-3. Decide whether to integrate #189 textured solid media, #181 item playback speed, #91 camera lenses, #103 preview proxy, and #107/#114 Minecraft entity/ZIP host features. Their current code paths are absent or incomplete and require feature-specific compatibility tests.
-4. Keep #149 blocked pending a complete redistribution license/notice review; FFmpeg is marked GPL in its PR and other dependency versions/notices are incomplete.
-5. #102 browser seek regression and all existing Chromium-only screen/timeline/GLB tests remain unverified due the known sandbox launch failure. Do not retry Chromium here.
-6. Before final integration report, rerun the full Node/Python suites once after any further code changes, then record outcomes. Keep V5.1/V6 and the current Phase 7 successor.
-7. Never push, modify main, or write to GitHub.
+1. #266 function-level review is complete and deferred. Its `layerPriority` path bypasses current shared depth/alpha planning; safe integration requires a policy across W1-W4, screens, DOM/WebGL, save/undo, preview and fixed export. Do not apply the aggregate patch.
+2. #189 remains deferred. Reevaluate only after a compatible #266/shared-depth design exists.
+3. #190/#191 are deferred pending coordinated CSS/Pillow/WebGL chroma and textured-GLB integration plus current browser/render tests. #192/#193 fog is already replaced by current fog systems.
+4. #181 item playback rate is deferred until a shared item-local clock spans screen/world/subtitle, camera/light, audio/video and all export paths.
+5. #91 camera lenses are deferred until the separate optical timeline is wired through project state, UI, workflow and browser export.
+6. #103 preview proxies are optional and deferred; preserve #102 seek retention, source URLs, cancellation and export behavior. Chromium recording/seek tests are unverified.
+7. Continue with #107/#114 Minecraft entity and ZIP-host features only if their plugin/archive boundaries can be reviewed and current tests can be run. Keep #149 blocked pending dependency redistribution license/notice review.
+8. Preserve the saved 62-PR classifications and prior test results. After any code integration, run related tests, commit that work unit, update all progress files, then run full Node/Python suites at the end. Do not retry Chromium here.
+9. Never push, modify main, or write to GitHub. Preserve V5.1/V6 and independent Phase 7.

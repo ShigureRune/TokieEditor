@@ -64,3 +64,9 @@ See `PR_INVENTORY.json` for per-PR rationale, `TEST_RESULTS.json` for command re
 - #91 adds a separate cameraLenses timeline and global postprocessing (defocus, vignette, exposure, saturation and motion blur) across project serialization, UI, workflow capture, render preflight and browser export.
 - Current TokieCamera has frame/view/effects but no matching global optical track. Safe integration needs project-state and export wiring plus preview/browser parity; the saved tests mostly exercise helpers and wiring assertions.
 - #91 remains a unique deferred feature; no source change was made.
+
+## PR #103 preview-proxy review
+
+- #103 is an optional interactive-preview performance path. It creates short downscaled proxies while retaining original asset URLs, with cancellation, size caps and blob cleanup.
+- Current #102 intentionally preserves the last decoded WebGL texture during interactive seeks and rejects stale frames for fixed export. Proxy substitution must preserve those semantics and leave audio/offline/export sources untouched.
+- Existing tests cover manager cancellation and static integration wiring only; actual MediaRecorder and seek behavior remains unverified under the Chromium sandbox restriction. Deferred; no source changes made.
