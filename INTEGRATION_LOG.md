@@ -125,3 +125,10 @@
 - Reused the saved PR #103 aggregate diff and current seek-retention implementation; no GitHub request or patch-id rescan.
 - Proxy generation is optional and only for interactive preview. Its media-recording behavior needs browser validation and must preserve the #102 decoded-texture retention and fixed-export freshness checks.
 - Decision: defer without source changes. Exact next review is the saved Minecraft #107/#114 plugin/entity and ZIP-host candidates.
+
+## Continuation review: PRs #107 and #114
+
+- Reused saved #107/#114 aggregate diffs and current importer/plugin APIs; no API request or full-source dump.
+- #107 adds Java entity geometry/pose/motion extraction and GLB paths beyond the current bounded GUI/audio/particle/item/block importer.
+- #114 patch history begins with the #107 entity import and then adds a host for one SHA-256-pinned ZIP. The host dynamically loads package code and explicitly is not a sandbox; its exact package, license, archive bounds and rollback need review.
+- Decision: defer both; preserve dependency order #107 → #114. No source changes made.

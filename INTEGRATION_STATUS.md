@@ -1,7 +1,7 @@
 # Integration status
 
 - Latest verified main: `acf80fd18460bc8464be710cbcb4bf62694f4c61`.
-- Reused integration branch: `codex/integration-main-migration`; latest local HEAD `aa9b0c81d5e335be85897f673e200b108837824d`.
+- Reused integration branch: `codex/integration-main-migration`; latest local HEAD `26a02f726d44ab3704170c51dd725067dddcec1d`.
 - No push, main write, or GitHub-side write.
 - Saved Phase 1/38-PR classification retained. All 62 PRs still have patch-id/ancestry coverage; no duplicate Phase 1 scan was run.
 
@@ -70,3 +70,9 @@ See `PR_INVENTORY.json` for per-PR rationale, `TEST_RESULTS.json` for command re
 - #103 is an optional interactive-preview performance path. It creates short downscaled proxies while retaining original asset URLs, with cancellation, size caps and blob cleanup.
 - Current #102 intentionally preserves the last decoded WebGL texture during interactive seeks and rejects stale frames for fixed export. Proxy substitution must preserve those semantics and leave audio/offline/export sources untouched.
 - Existing tests cover manager cancellation and static integration wiring only; actual MediaRecorder and seek behavior remains unverified under the Chromium sandbox restriction. Deferred; no source changes made.
+
+## PR #107 and #114 Minecraft review
+
+- Current local ZIP importer is bounded and already supports GUI/audio/particle/item/block assets. #107 adds Java entity-model, pose and motion extraction plus generated GLB/model-preview paths; it is a broad new importer subsystem and remains deferred.
+- Saved #114 patch sequence starts with the #107 entity-importer commit, so dependency order is #107 then #114. #114 adds a host for one SHA-256-pinned ZIP and loads its modules through a Blob script; the host explicitly says it is not a sandbox.
+- Before integrating #114, review the exact pinned package and license, bounded archive parsing, runtime replacement/rollback and plugin lifecycle. Neither PR changed source code.

@@ -22384,8 +22384,8 @@
       "machine_review": "stable patch-id/ancestry coverage recorded in PATCH_ID_RESULTS.json; feature-level result stored in feature_review when applicable",
       "patch_id_status": "no_main_patch_match_commit_level_reviewed",
       "feature_review": {
-        "status": "unique candidate deferred",
-        "evidence": "Standalone ZIP host absent; verify semantic dependency on #107, plugin lifecycle and safe archive boundary."
+        "status": "stacked Minecraft host feature deferred; depends on #107",
+        "evidence": "Saved #114 patch sequence begins with the #107 entity-importer commit, then adds the standalone ZIP host. Thus process #107 first if ever integrated. Current TokiePlugins is a declarative command registry and the existing importer parses bounded local archives; #114 adds a boot host that accepts one pinned SHA-256 ZIP and loads its Java/UI/render-hook modules through a Blob script. The module itself states it is not a sandbox. Integration needs review of the exact pinned package contents, archive parser boundaries, runtime replacement/rollback, plugin lifecycle and distribution license. No source code was applied."
       }
     },
     {
@@ -22859,8 +22859,8 @@
       "machine_review": "stable patch-id/ancestry coverage recorded in PATCH_ID_RESULTS.json; feature-level result stored in feature_review when applicable",
       "patch_id_status": "no_main_patch_match_commit_level_reviewed",
       "feature_review": {
-        "status": "unique candidate deferred",
-        "evidence": "Current importer handles block/item/particle, but Java entity model/pose/motion extractor is not present."
+        "status": "unique Minecraft entity-import feature deferred after current importer/GLB review",
+        "evidence": "Current importer safely reads bounded JAR/ZIP assets and supports GUI/audio/particle/item/block paths, but it has no Java entity cuboid/pose/motion extractor. #107 adds that parser, multi-entity handling, generated GLB/model-preview behavior, and UI/schema wiring across several files. This is a new importer/rendering subsystem, not a small extension to the current item/block parser; current GLB/PBR/animation and browser tests would be needed. No source code was applied."
       }
     },
     {
@@ -24493,6 +24493,10 @@
     "partial_patch_matches": [
       158,
       159
+    ],
+    "dependency_chains": [
+      "#190 → #191 → #192 → #193",
+      "#107 → #114 (entity importer before ZIP host)"
     ]
   },
   "feature_review_updated_at": "2026-12-18T00:00:00Z"
