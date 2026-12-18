@@ -305,7 +305,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 page.context.route("**/*",route_static)
                 page.goto(prefixes[0]+"?caption3dv2=0",wait_until="load")
                 page.wait_for_function("typeof TokieModelPreview !== 'undefined' && typeof Tokie3DText !== 'undefined'")
-                result=page.evaluate("""async () => {
+                result=page.evaluate("""async capture => {
                     await document.fonts.ready;
                     const p={...TokieMaterials.preset('gold'),textureStyle:'facets',opacity:82,outline1Width:6,outline1Color:'#ff00cc',outline2Width:3,outline2Color:'#ffffff',outerGlowStrength:75,outerGlowBlur:8,shadowStrength:35,innerGlowStrength:30,innerShadowStrength:25,highlightStrength:70,highlightSpeed:160};
                     const spec={text:'日',size:64,lineHeight:1,stroke:0,font:'700 64px "Noto Sans CJK JP"',anchor:[50,50]};
@@ -335,10 +335,27 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                     const textureSize=[faceCanvas.width,faceCanvas.height];
                     const fontProbe=document.createElement('canvas').getContext('2d');fontProbe.font='700 64px "Noto Sans CJK JP", sans-serif';
                     const fontMetrics=fontProbe.measureText('上 F');
+                    const images={},face=asym.model.material[0];
+                    const describe=m=>({alphaTest:m.alphaTest,opacity:m.opacity,alphaMap:!!m.alphaMap,transparent:m.transparent,depthWrite:m.depthWrite,depthTest:m.depthTest,side:m.side});
+                    const diagnostics={face:describe(face),comparison:describe(mapped),groups:geo.groups,textureSize};
                     let intersection=0,union=0,solidPixels=0,texturedPixels=0;
                     try{
                         const reference=readMask();mesh.material=[mapped,solid,solid];const actual=readMask();
                         for(let i=3;i<reference.length;i+=4){const a=reference[i]>127,b=actual[i]>127;if(a)solidPixels++;if(b)texturedPixels++;if(a&&b)intersection++;if(a||b)union++;}
+                        if(intersection<=union*.90 || capture){
+                            for(const name of ['solid','textured','diff']){
+                                const c=document.createElement('canvas');c.width=320;c.height=180;
+                                const ctx=c.getContext('2d'),im=ctx.createImageData(320,180);
+                                for(let i=0;i<320*180;i++){
+                                    const k=i*4+3,a=reference[k]>127,b=actual[k]>127;
+                                    const value=name==='solid'?reference[k]:actual[k];
+                                    const rgb=name!=='diff'?[value,value,value]:a&&b?[150,150,150]:a?[255,40,40]:b?[0,200,255]:[0,0,0];
+                                    im.data.set([...rgb,255],4*((179-Math.floor(i/320))*320+i%320));
+                                }
+                                ctx.putImageData(im,0,0);images[name]=c.toDataURL();
+                            }
+                            images.face=faceCanvas.toDataURL();
+                        }
                     }finally{solid.dispose();mapped.dispose();render.dispose();asym.dispose();}
                     const silhouetteIoU=union?intersection/union:0;
                     const ring=await TokieModelPreview.loadCaption3D({...spec,text:'O',font:'700 64px sans-serif'},shape,p),holes=ring.holeCount,contours=glyph.contourCount;
@@ -363,8 +380,17 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                     const gl=canvas?.getContext('webgl2'),pixels=new Uint8Array(320*180*4);if(gl)gl.readPixels(0,0,320,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
                     let lit=0;for(let i=3;i<pixels.length;i+=4)if(pixels[i]>0&&pixels[i-1]>8)lit++;
                     renderer.clear();host.remove();
-                    return {silhouetteIoU,solidPixels,texturedPixels,productionAlphaTest,clearCorner,textureSize,fontCheck:document.fonts.check('700 64px "Noto Sans CJK JP"','上'),fontMetrics:{width:fontMetrics.width,left:fontMetrics.actualBoundingBoxLeft,right:fontMetrics.actualBoundingBoxRight,ascent:fontMetrics.actualBoundingBoxAscent,descent:fontMetrics.actualBoundingBoxDescent},contours,holes,bevelCount:bevel?.count||0,groups,beveledVertices,flatVertices,maps,gradientMaps,effectVisible,highlightVisible,highlightVersion,movingHighlightVersion,rendered:ids.has(1),lit,rendererErrors};
-                }""")
+                    return {images,diagnostics,silhouetteIoU,solidPixels,texturedPixels,productionAlphaTest,clearCorner,textureSize,fontCheck:document.fonts.check('700 64px "Noto Sans CJK JP"','上'),fontMetrics:{width:fontMetrics.width,left:fontMetrics.actualBoundingBoxLeft,right:fontMetrics.actualBoundingBoxRight,ascent:fontMetrics.actualBoundingBoxAscent,descent:fontMetrics.actualBoundingBoxDescent},contours,holes,bevelCount:bevel?.count||0,groups,beveledVertices,flatVertices,maps,gradientMaps,effectVisible,highlightVisible,highlightVersion,movingHighlightVersion,rendered:ids.has(1),lit,rendererErrors};
+                }""",bool(os.environ.get("TOKIE_GLYPH_DIR")))
+                images=result.pop("images")
+                if images:
+                    import base64, json
+                    out=Path(os.environ.get("TOKIE_GLYPH_DIR") or ROOT/"windows-results"/"v1-glyph")
+                    out.mkdir(parents=True,exist_ok=True)
+                    for name,url in images.items():
+                        (out/(name+".png")).write_bytes(base64.b64decode(url.split(",",1)[1]))
+                    (out/"metrics.json").write_text(json.dumps(result,indent=2),encoding="utf-8")
+                    print("V1 IoU",result["silhouetteIoU"],out)
                 self.assertGreater(result["solidPixels"],500,result)
                 self.assertGreater(result["silhouetteIoU"],.90,result)
                 self.assertEqual(result["clearCorner"],0,result)

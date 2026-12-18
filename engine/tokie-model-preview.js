@@ -714,7 +714,9 @@ function drawCaption3DMask(canvas,spec,settings,layout,scale){
 function traceLegacyCaptionMask(mask,options){
  const data=mask.getContext("2d").getImageData(0,0,mask.width,mask.height).data;
  const beveled=options.bevelEnabled&&options.bevelSize>0&&options.bevelThickness>0;
- const loops=root.Tokie3DText.traceAlpha(data,mask.width,mask.height,{threshold:beveled?96:128,tolerance:.35,minArea:.5});
+ // Simultaneous removal of near-collinear neighbors can erase entire flat
+ // strokes and bridge distant corners. Keep the sampled boundary for flat caps.
+ const loops=root.Tokie3DText.traceAlpha(data,mask.width,mask.height,{threshold:beveled?96:128,tolerance:beveled?.35:0,minArea:.5});
  return beveled?loops:loops.map(loop=>({...loop,points:loop.points.map(p=>({x:p.x+.5,y:p.y+.5}))}));
 }
 function caption3DTextures(T,mask,fillMask,settings,spec,layout,scale){
