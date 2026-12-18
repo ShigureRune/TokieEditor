@@ -37,7 +37,17 @@ test("both fixed routes keep high quality and queue draining",()=>{
  const fs=require("node:fs"),path=require("node:path"),html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
  assert.ok(html.includes('motion:false,temporal:"fixed"'));
  assert.ok(html.includes('temporal:offlinePreview?"fixed"'));
- assert.ok(html.includes("modelTimeline?.hasPending()&&batch<64"));
+ // The PC route must drain BOTH the root and referenced-camera renderers,
+ // in the bounded settle and present phases, before accepting a frame.
+ const pcLoop='for(let batch=0;(modelTimeline?.hasPending()||screenSolidsPending(screenPreviewSolids))&&batch<64;batch++){await modelTimeline?.settle();await settleScreenSolids(screenPreviewSolids);show();}';
+ assert.equal(html.split(pcLoop).length-1,2);
+ const pcGuard='if(modelTimeline?.hasPending()||screenSolidsPending(screenPreviewSolids))throw Error(';
+ assert.equal(html.split(pcGuard).length-1,2);
+ // Browser fixed screen capture must retry the same frame after loading,
+ // not fall through to a flat substitute or accept an unfinished surface.
+ assert.ok(html.includes('if(screenSolidsPending(solids))return false;'));
+ assert.ok(html.includes('for(let batch=0;batch<64;batch++){\n      if(paintFixedScreenFrame(ctx,list,entries,at,screenExportSolids))return;\n      await settleScreenSolids(screenExportSolids);if(signal.aborted)throw signal.reason;\n     }'));
+ assert.ok(html.includes('throw Error("スクリーン3D描画面の準備が完了しませんでした。");'));
  assert.ok(html.includes("missingEmitters.length"));
  assert.ok(!html.includes("function emitterKey(row,pass){if(!exportTimeline)"));
 });

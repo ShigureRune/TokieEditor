@@ -13,7 +13,8 @@ test("canvas dimensions validate the existing native format bounds",()=>{
 test("canvas size settings support creation and in-place resize without replacing media",()=>{
  for(const id of ["projectSizeOpen","wsProjectSize","projectSizeWidth","projectSizeHeight","projectSizeSwap","projectSizeApply"])assert.ok(html.includes('id="'+id+'"'));
  assert.ok(html.includes('by("nativeNew").onclick=()=>open(true)'));
- assert.ok(html.includes('fps:60,...size,layerCount:12'));
+ assert.ok(html.includes('fps:60,...size,layerCount:TokieTimelineWorlds.defaultLayout().layerCount,timelineWorldStarts:TokieTimelineWorlds.defaultLayout().starts'));
+ assert.deepEqual(require('../engine/tokie-timeline-worlds.js').defaultLayout(),{starts:[0,7,14,21],layerCount:28});
  assert.ok(html.includes('projectWidth=size.width;projectHeight=size.height;pauseResult=null;pauseManual=[];d.close();enter();show();reportYm()'));
  assert.ok(html.includes('width:projectWidth,height:projectHeight'));
  assert.ok(html.includes('projectWidth=state.width;projectHeight=state.height'));

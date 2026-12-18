@@ -32,10 +32,16 @@ test("direct creation, paste, effects and JSON addition use auto placement while
  assert.ok(html.includes("layerCount=Math.max(layerCount,timing.layer+1)"));
  assert.ok(html.includes("d.layer=target;layerCount=Math.max(layerCount,target+1)"));
  assert.ok(html.includes("emptyEffectCommand(position,target,maxTime,fps)"));
- assert.ok(html.includes("freeSpawnLayer(projected,item,layerLocked)"));
+ assert.ok(html.includes("freeSpawnLayer(projected,item,layerLocked,limit)"));
  assert.ok(html.includes("timelineCollision(plans.map"));
  assert.ok(html.includes("freeSpawnBlock(clips,src.map"));
  assert.doesNotMatch(html.match(/async function addFiles\(files,track,start\)\{[\s\S]*?\n\}/)[0],/layerLocked\(track\)/);
  assert.doesNotMatch(html.match(/function pasteClip\(\)\{[\s\S]*?\n/)[0],/layerLocked\(layer\)/);
  assert.doesNotMatch(html.match(/function insertDockAsset\(assetId\)\{[\s\S]*?\n[\s\S]*?\n\}/)[0],/layerLocked\(layer\)/);
+});
+
+test("auto placement cannot cross a world boundary",()=>{
+ assert.equal(freeSpawnLayer([clip(6)],clip(6),unlocked,7),null);
+ assert.equal(freeSpawnLayer([clip(5)],clip(5),unlocked,7),6);
+ assert.equal(freeSpawnLayer([],clip(7),unlocked,7),null);
 });

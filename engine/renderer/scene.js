@@ -283,6 +283,13 @@
       camera.position.set(...rig.position);
       camera.rotation.set(...rig.rotation, "ZYX");
       camera.updateProjectionMatrix();
+      // Keep the full camera's aspect/zoom; crop only clip-space XY.
+      if(rig.rasterCrop){
+        const {x,y,width:w,height:h,fullWidth:fw,fullHeight:fh}=rig.rasterCrop;
+        const crop=new THREE.Matrix4().set(fw/w,0,0,(fw-2*x)/w-1,0,fh/h,0,1-(fh-2*y)/h,0,0,1,0,0,0,0,1);
+        camera.projectionMatrix.premultiply(crop);
+        camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+      }
 
       // Use studio lights only as a fallback; otherwise they flatten scoped timeline lighting.
       const hasTimelineLights=pass.some(row=>row.hasTimelineLights||row.disableStudio);

@@ -21,8 +21,14 @@ test("shared PSD painter follows reversed stacking and portrait visibility",()=>
  assert.deepEqual(calls,["c","b"]);
 });
 test("preview and export use shared asset painters and explicitly validate missing models",()=>{
- assert.equal((html.match(/paintPortraitPixels\(/g)||[]).length,3);
- assert.equal((html.match(/paintPsdPixels\(/g)||[]).length,3);
+ // Definition plus preview, conventional fixed export and screen surfaces.
+ assert.equal((html.match(/paintPortraitPixels\(/g)||[]).length,4);
+ assert.equal((html.match(/paintPsdPixels\(/g)||[]).length,4);
+ const screen=html.slice(html.indexOf("function screenAssetRow("),html.indexOf("function releaseScreenFrame("));
+ assert.ok(screen.includes("paintPortraitPixels("));
+ assert.ok(screen.includes("paintPsdPixels("));
+ assert.ok(html.includes("screenAssetRow(x,frame,row)"));
+ assert.ok(html.includes("screenAssetRow(c,frame,row)"));
  assert.ok(html.includes("await TokieModelPreview.verifyAsset(file,a.modelMeta)"));
  assert.ok(html.includes("!lastRenderedPlaneIds.has(c.id)"));
  const branch=html.match(/const particleBloomEntries=particleRows\.filter[^\n]+\n     const mixedParticleIds=new Set\(\),required=new Set\(\),rendered=solidTimeline\?drawModels\([^\n]+;/)?.[0];
@@ -56,7 +62,7 @@ test("PSD and portrait draw rows share the same prepared canvas and optional blo
   const rows=[],clips=[],position=0,list=[],text3D=[],readLayerSettings=()=>({hidden:false}),
    spatialGroupLook=()=>({x:0,y:0,rotation:0,scale:100,opacity:100}),TokieModelPreview={canvasPlaneReady:(source,size,revision)=>!!source&&revision>0},
    planeExposure=()=>[],planePBRSettings=()=>pbr,renderSpatialZ=()=>0,evaluated=()=>0,
-   cameraRenderSettings=()=>rigValue,projectDefaultCamera=()=>rigValue,suppressNeutralLight=()=>false,
+   screenScopedCamera=(layer,at,hidden)=>TokieCamera.itemFor(clips,layer,at,hidden),cameraRenderSettings=()=>rigValue,projectDefaultCamera=()=>rigValue,suppressNeutralLight=()=>false,
    shadowParticipation=()=>({shadowCaster:false,shadowScope:[]});
   `+html.slice(start,end)+"return rows;");
  const items=[{id:1,kind:"psd",layer:0},{id:2,kind:"image",portrait:{mode:"atlas"},layer:1},{id:3,kind:"psd",portrait:{mode:"psd"},layer:2}];
