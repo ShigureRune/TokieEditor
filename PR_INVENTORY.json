@@ -2662,7 +2662,11 @@
       ],
       "classification": "未統合候補（mainからの直系ahead。依存・機能・CI審査が必要）",
       "machine_review": "stable patch-id/ancestry coverage recorded in PATCH_ID_RESULTS.json; feature-level result stored in feature_review when applicable",
-      "patch_id_status": "no_main_patch_match_commit_level_reviewed"
+      "patch_id_status": "no_main_patch_match_commit_level_reviewed",
+      "feature_review": {
+        "status": "unique rendering-policy feature deferred after function-level compatibility review",
+        "evidence": "Current showFrame already computes a shared scene order for DOM 2D/screen planes and GLB/V5.1/V6 WebGL rows; the current WebGL renderer retains sharedModelPasses, splitDepthMixedPasses, opaqueDepthGroups and planAlphaPairs for depth sharing, PBR and transparency. #266 adds project-persisted auto/layer/depth/legacy modes across UI, native schema/history, preview and fixed export, but its layerPriority branch bypasses shared depth/alpha planning. Its added unit test covers only pure sort order; it has no end-to-end coverage for transparent rows, PBR/GLB, V5.1/V6, lights/bloom, W1-W4, screens or preview/export parity. The saved diff is based on older main code and whole-patch application conflicts in five files. Safely porting it requires a new order policy threaded through world-scoped scene selection, DOM planes, WebGL pass planning, native save/undo and export; no portion is enabled in current projects."
+      }
     },
     {
       "number": 264,

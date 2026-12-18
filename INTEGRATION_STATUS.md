@@ -1,7 +1,7 @@
 # Integration status
 
 - Latest verified main: `acf80fd18460bc8464be710cbcb4bf62694f4c61`.
-- Reused integration branch: `codex/integration-main-migration`; latest local HEAD `5867d0508b6c6780844e66fbd717ec628aa43d1f`.
+- Reused integration branch: `codex/integration-main-migration`; latest local HEAD `aa9b0c81d5e335be85897f673e200b108837824d`.
 - No push, main write, or GitHub-side write.
 - Saved Phase 1/38-PR classification retained. All 62 PRs still have patch-id/ancestry coverage; no duplicate Phase 1 scan was run.
 
@@ -38,3 +38,10 @@
 - Windows offline runtime redistribution remains on hold: PR #149 includes GPL FFmpeg and incomplete dependency/notice audit.
 
 See `PR_INVENTORY.json` for per-PR rationale, `TEST_RESULTS.json` for command results, and `NEXT_ACTION.md` for the precise next steps.
+
+## PR #266 function-level review
+
+- No source changes were made for #266. Existing order calculation and shared render passes were compared with the saved PR diff.
+- Current `showFrame` assigns one order map to DOM overlays/screens and GLB/V5.1/V6 WebGL rows; the WebGL renderer also plans shared depth, alpha, PBR and bloom passes.
+- #266 adds persisted render-order modes and threads layer priority through preview/export, but its layer path bypasses current shared-depth/alpha planning. Its added unit test only checks sort helpers; it does not cover the requested renderer combinations.
+- Safe integration requires a policy threaded through W1-W4 world selection, screens, DOM and WebGL rows, shared pass planning, save/undo and fixed export. Marked as a unique deferred feature; no feature is counted integrated.

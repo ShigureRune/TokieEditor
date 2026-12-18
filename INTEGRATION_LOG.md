@@ -93,3 +93,10 @@
 - `git apply --check` against the integration branch failed in README, model preview, index, manifest, and build metadata contexts. The PR changes a textured solid-media path that does not exist in the current PBR/GLB plane flow.
 - No source changes were applied. Keep #189 as a unique deferred feature pending a function-level shared-depth port and focused tests.
 - Integration branch remained at `5867d0508b6c6780844e66fbd717ec628aa43d1f` during this review.
+
+## Continuation review: PR #266
+
+- Reused saved `/workspace/integration-progress/pr-266-aggregate.diff` and existing scratch-test result; no API request, patch-id scan, or whole-file retry.
+- Compared `TokieSpatial.depthRows`, `showFrame` order assignment, `drawModels`/fixed-export calls, and `TokieModelPreview.timelineRenderer` shared depth/alpha pass planning.
+- The #266 setting requires state/schema/history changes and must flow through W1-W4, screens, DOM planes, GLB/V5.1/V6, PBR/lights/bloom, preview, and fixed export. Its `layerPriority` renderer path bypasses current shared-depth/alpha planner; its test only checks sort helpers.
+- Decision: no safe narrow port established; defer #266 and record the required render-policy design. No #266 code was integrated. Proceed with independently scoped #190 chroma review.
