@@ -28,6 +28,8 @@
 - Unique/deferred or license hold: #149, #266, #191, #190, #189, #181, #114, #107, #103, #91.
 - Dependency chain recorded: #190 → #191 → #192 → #193. The old fog implementation (#192/#193) is replaced by current fog systems; do not reapply it.
 
+- #190/#191 tests pass only in a scratch tree on their historical base; their integration attempt into this branch conflicted in 7 files and was aborted.
+
 ## Tests
 
 - Full Node: **160 passed, 0 failed, 0 skipped** after updating one brittle source-boundary assertion for the new video-presented flag.

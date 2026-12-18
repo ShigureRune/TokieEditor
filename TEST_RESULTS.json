@@ -91,6 +91,18 @@
       "command": "not rerun",
       "result": "unverified_environment_blocked",
       "summary": "Prior attempts failed at Chromium launch with setsockopt Operation not permitted/SIGTRAP. PR #102 browser test and existing screen/timeline/browser checks remain unverified."
+    },
+    {
+      "name": "PR #190 chroma/filter tests on exact historical base",
+      "command": "node --test tests/visual-filters.test.cjs tests/effect-library.test.cjs tests/tokie-3d-text.test.cjs",
+      "result": "passed_isolated_only",
+      "summary": "Saved PR #190 aggregate applied on detached scratch at base a3a3159; 3 files passed. Not applied to integration branch."
+    },
+    {
+      "name": "PR #191 image-outline extrusion tests on stacked historical base",
+      "command": "node --test tests/outline-extrusion.test.cjs tests/visual-filters.test.cjs tests/effect-library.test.cjs",
+      "result": "passed_isolated_only",
+      "summary": "Saved #191 aggregate applied after #190 in detached scratch; tests passed. Merge to current branch conflicted in 7 files and was aborted."
     }
   ],
   "notes": [
@@ -102,7 +114,8 @@
     "V5.1 code/tests remain in the merged branch; Phase 7 is superseded by current main #134 and later refinements.",
     "Cloud-only feature review: PR #99 and #182 locally integrated; PR #102 video seek retention implemented locally with browser validation pending.",
     "No browser retries were made after the known Chromium permission/SIGTRAP failure.",
-    "Feature alternatives/replacements and the 10 unique/deferred candidates are recorded per PR in PR_INVENTORY.json."
+    "Feature alternatives/replacements and the 10 unique/deferred candidates are recorded per PR in PR_INVENTORY.json.",
+    "PR #190/#191 isolated patch tests pass on their historical base, but the pair is not integrated: current code has evolved, and the merge attempt had 7 conflicting files. No conflict state remains."
   ],
   "inventory": {
     "open_prs": 62,

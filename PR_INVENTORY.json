@@ -16408,8 +16408,8 @@
       "machine_review": "stable patch-id/ancestry coverage recorded in PATCH_ID_RESULTS.json; feature-level result stored in feature_review when applicable",
       "patch_id_status": "no_main_patch_match_commit_level_reviewed",
       "feature_review": {
-        "status": "unique candidate deferred",
-        "evidence": "Outline-extrusion module/test absent. PR base is #190 head; dependency chain #190→#191→#192→#193."
+        "status": "unique feature candidate; isolated tests pass; integration deferred",
+        "evidence": "After #190 on its exact historical base, outline-extrusion Node tests passed. Port depends on #190 lineage and conflicts on current integration branch in 7 files including visual-filters.js/index.html; whole patch merge was aborted to protect current features."
       }
     },
     {
@@ -16875,8 +16875,8 @@
       "machine_review": "stable patch-id/ancestry coverage recorded in PATCH_ID_RESULTS.json; feature-level result stored in feature_review when applicable",
       "patch_id_status": "no_main_patch_match_commit_level_reviewed",
       "feature_review": {
-        "status": "unique candidate deferred",
-        "evidence": "Chroma key is absent in current visual-filters schema; Canvas/Python/filter order compatibility needs review."
+        "status": "unique feature candidate; isolated tests pass; integration deferred",
+        "evidence": "Applied saved aggregate patch to exact PR base a3a3159 in detached scratch worktree. Chroma/filter/effect tests passed there. On the current integration branch, merge conflicts in visual-filters.js, index.html, README/version, and effect/3D-text tests require feature-level porting; no code was retained."
       }
     },
     {

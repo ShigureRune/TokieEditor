@@ -78,3 +78,9 @@
 - #266 exact-main scratch patch test passed, but its merge attempt conflicted in five files/19 blocks and was aborted; branch returned clean at HEAD before later feature commits.
 - Reviewed all remaining 23 feature candidates. Ten were present/replaced by later implementation, two integrated, #102 implemented with browser validation pending, and ten unique/license candidates deferred with reasons in PR_INVENTORY.json.
 - Browser/Chromium remains unverified after prior permission/SIGTRAP failures; no repeat. #149 license remains unresolved.
+
+## 2026-12-18 — isolated #190/#191 review
+
+- Applied saved #190 aggregate on exact historical base `a3a3159`; visual-filter/effect/text tests passed. Applied #191 after it; outline-extrusion/filter/effect tests passed.
+- Attempted a local merge into the current integration branch; conflicts affected 7 files, including `engine/visual-filters.js`, `index.html`, generated version docs, and effect tests. Aborted without retaining any source changes.
+- #190 → #191 dependency recorded; #192/#193 remain superseded by current fog systems.
