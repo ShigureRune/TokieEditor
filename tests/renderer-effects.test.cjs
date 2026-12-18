@@ -55,7 +55,7 @@ test("alpha bounds use visible pixels and reject an empty render surface",()=>{
 test("V6 postprocessing preserves cached raw WebGL surface and uses shared callback",()=>{
  const h=fs.readFileSync(path.join(root,"index.html"),"utf8"),model=fs.readFileSync(path.join(root,"engine/tokie-model-preview.js"),"utf8");
  assert.equal((h.match(/postprocess:TokieMobileExport\.paintSolidEffects/g)||[]).length,2);
- const start=model.indexOf("    if(first.postEffects&&postprocess){"),end=model.indexOf("    for(const r of pass)rendered.add(r.id);",start);
+ const start=model.indexOf("    if(first.postEffects&&postprocess){"),end=model.indexOf("    for(const r of pass){rendered.add(r.id)",start);
  assert.ok(start>=0&&end>start);
  const run=new Function("first","pass","n","canvas","renderer","direct","historyActive","v","renderScale","scene","withGlbEmissionMaterials","document","host","planeStyle","width","height","postprocess","sharedBloom","groupEmissions","mixedMaterialIds","groupBeauty",
   "let directKey='cached',emissionScratch=null;"+model.slice(start,end)+"return directKey;");
