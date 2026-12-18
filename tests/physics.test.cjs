@@ -189,7 +189,7 @@ test("2D glyph renderer allows only supported plain captions",()=>{
 test("2D physics preview and export share the texture renderer",()=>{
  const h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8"),m=fs.readFileSync(path.join(__dirname,"../engine/tokie-mobile-export.js"),"utf8");
  for(const s of ["glyph2DEnable","renderGlyph2DPreview","TokieMobileExport.glyph2DTexture","row.style=glyph2DStyle(c,at)"])assert.ok(h.includes(s),s);
- assert.ok(m.includes("if(row.style?.glyphPhysics)return glyph2DTexture(ctx,row)"));
+ assert.ok(m.includes('if(row.style?.glyphPhysics){if(place)throw Error("グリフ物理は直接描画未対応");return glyph2DTexture(ctx,row);}'));
 });
 
 test("capture fixed obstacle converts legacy coordinates and source scale",()=>{
