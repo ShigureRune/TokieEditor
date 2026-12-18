@@ -869,7 +869,7 @@ class LightBrowserTests(unittest.TestCase):
             self.skipTest("optional Playwright/FFmpeg integration test")
         halos={}
         for kind in ("sparkle","confetti"):
-            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as tmp:
+            with tempfile.TemporaryDirectory() as tmp:
                 root=Path(tmp)
                 def clip(i,kind,layer,start,length,**extra):
                     return dict(id=i,kind=kind,text=kind,name=kind,asset=None,start=start,length=length,layer=layer,

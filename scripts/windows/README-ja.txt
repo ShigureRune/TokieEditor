@@ -1,6 +1,6 @@
 TokieEditor Windows 検証キット
 
-前提: Windows 10/11 x64、Node.js 22 以降、Python 3.12、PowerShell 5.1 以降。
+前提: Windows 10/11 x64、Node.js 22 以降、Python 3.12、PowerShell 5.1 以降。ブラウザ書き出しテストには FFmpeg と ffprobe が PATH 上に必要です。検証スクリプトは両者の実行パスとバージョンをログへ記録しますが、自動インストールはしません。
 このキットは検証用ソースとスクリプトです。完成済みEXE配布物ではありません。
 
 1. フォルダー内で PowerShell を開く。

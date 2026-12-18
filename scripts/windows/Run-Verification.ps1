@@ -7,6 +7,18 @@ $out = Join-Path $repo "windows-results/$stamp"
 New-Item -ItemType Directory -Force -Path $out | Out-Null
 Set-Location $repo
 $results = [System.Collections.Generic.List[object]]::new()
+$ffmpegLog = Join-Path $out 'ffmpeg-info.log'
+foreach ($toolName in @('ffmpeg','ffprobe')) {
+  $tool = Get-Command $toolName -ErrorAction SilentlyContinue
+  if ($null -eq $tool) {
+    "${toolName}: not found in PATH" | Add-Content -Encoding utf8 $ffmpegLog
+    $results.Add([pscustomobject]@{name="${toolName}-diagnostic";status='not_found';log=(Split-Path $ffmpegLog -Leaf)})
+  } else {
+    "${toolName}: $($tool.Source)" | Add-Content -Encoding utf8 $ffmpegLog
+    & $tool.Source -version 2>&1 | Add-Content -Encoding utf8 $ffmpegLog
+    $results.Add([pscustomobject]@{name="${toolName}-diagnostic";status='found';path=$tool.Source;log=(Split-Path $ffmpegLog -Leaf)})
+  }
+}
 function Invoke-Logged([string]$Name,[string]$Exe,[string[]]$CommandArgs) {
   $log = Join-Path $out "$Name.log"
   & $Exe @CommandArgs *> $log
