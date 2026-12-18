@@ -11,7 +11,7 @@ from pathlib import Path
 from render_options import codec_options, range_options, frame_range, add_cli_options
 from motion_render import intervals, expression, max_scale
 from effects_render import validate as validate_effects, audio_filters, VISUAL
-from ffmpeg_compat import filter_complex_file_args, supports_option
+from ffmpeg_compat import filter_complex_file_args, filter_complex_file_mode
 
 def number(v, lo, hi, label):
     if type(v) not in (int, float) or not math.isfinite(v) or not lo <= v <= hi:
@@ -276,7 +276,7 @@ def plan(project, directory, font=None, bold_font=None, spatial_video=None, pref
     script=directory/"filters.txt"
     script.write_text(graph_text,encoding="utf-8")
     args += ["-filter_complex_script",str(script),"-map","[vout]","-map","[aout]","-t",f(duration)]
-    return filter_complex_file_args(args,script,supports_option("-/filter_complex"))
+    return filter_complex_file_args(args,script,filter_complex_file_mode())
 
 def render(project, output, font=None, bold_font=None, quality="standard", start=None, end=None):
     output=output.resolve()
