@@ -323,7 +323,11 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                     view.position.z=100;view.updateMatrixWorld();
                     const render=new T.WebGLRenderer({alpha:true,antialias:false,preserveDrawingBuffer:true});
                     render.setSize(320,180,false);render.setClearColor(0,0);
-                    const solid=new T.MeshBasicMaterial({color:0xffffff}),mapped=new T.MeshBasicMaterial({color:0xffffff,map:asym.model.material[0].map,alphaTest:.5});
+                    // Match the V1 production face material: its alphaTest is .01.
+                    // A .5 test-only cutoff discards antialiased CanvasTexture edge coverage
+                    // that the renderer intentionally preserves.
+                    const productionAlphaTest=asym.model.material[0].alphaTest;
+                    const solid=new T.MeshBasicMaterial({color:0xffffff}),mapped=new T.MeshBasicMaterial({color:0xffffff,map:asym.model.material[0].map,alphaTest:productionAlphaTest});
                     const scene=new T.Scene(),mesh=new T.Mesh(geo,[solid,solid,solid]);scene.add(mesh);
                     function readMask(){render.render(scene,view);const gl=render.getContext(),data=new Uint8Array(320*180*4);gl.readPixels(0,0,320,180,gl.RGBA,gl.UNSIGNED_BYTE,data);return data;}
                     const faceCanvas=asym.model.material[0].map.image;
@@ -359,7 +363,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                     const gl=canvas?.getContext('webgl2'),pixels=new Uint8Array(320*180*4);if(gl)gl.readPixels(0,0,320,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
                     let lit=0;for(let i=3;i<pixels.length;i+=4)if(pixels[i]>0&&pixels[i-1]>8)lit++;
                     renderer.clear();host.remove();
-                    return {silhouetteIoU,solidPixels,texturedPixels,clearCorner,textureSize,fontCheck:document.fonts.check('700 64px "Noto Sans CJK JP"','上'),fontMetrics:{width:fontMetrics.width,left:fontMetrics.actualBoundingBoxLeft,right:fontMetrics.actualBoundingBoxRight,ascent:fontMetrics.actualBoundingBoxAscent,descent:fontMetrics.actualBoundingBoxDescent},contours,holes,bevelCount:bevel?.count||0,groups,beveledVertices,flatVertices,maps,gradientMaps,effectVisible,highlightVisible,highlightVersion,movingHighlightVersion,rendered:ids.has(1),lit,rendererErrors};
+                    return {silhouetteIoU,solidPixels,texturedPixels,productionAlphaTest,clearCorner,textureSize,fontCheck:document.fonts.check('700 64px "Noto Sans CJK JP"','上'),fontMetrics:{width:fontMetrics.width,left:fontMetrics.actualBoundingBoxLeft,right:fontMetrics.actualBoundingBoxRight,ascent:fontMetrics.actualBoundingBoxAscent,descent:fontMetrics.actualBoundingBoxDescent},contours,holes,bevelCount:bevel?.count||0,groups,beveledVertices,flatVertices,maps,gradientMaps,effectVisible,highlightVisible,highlightVersion,movingHighlightVersion,rendered:ids.has(1),lit,rendererErrors};
                 }""")
                 self.assertGreater(result["solidPixels"],500,result)
                 self.assertGreater(result["silhouetteIoU"],.90,result)
