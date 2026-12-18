@@ -59,7 +59,7 @@ test("PSD and portrait draw rows share the same prepared canvas and optional blo
  const canvas={width:20,height:30},node={canvas,planeSize:[20,30],planeRevision:7};
  const pbr=M.normalize({emission:100}),rig={...C.defaultItem(),bloomStrength:200},emptyRig=C.defaultItem();
  const make=new Function("active","order","exportTimeline","exportAssetPlanes","psdNodes","portraitNodes","rigValue","pbr","TokieLightRender","TokieCamera",`
-  const rows=[],clips=[],position=0,list=[],text3D=[],readLayerSettings=()=>({hidden:false}),
+  const rows=[],clips=[],position=0,list=[],text3D=[],solidMediaEnabled=()=>false,readLayerSettings=()=>({hidden:false}),
    spatialGroupLook=()=>({x:0,y:0,rotation:0,scale:100,opacity:100}),TokieModelPreview={canvasPlaneReady:(source,size,revision)=>!!source&&revision>0},
    planeExposure=()=>[],planePBRSettings=()=>pbr,renderSpatialZ=()=>0,evaluated=()=>0,
    screenScopedCamera=(layer,at,hidden)=>TokieCamera.itemFor(clips,layer,at,hidden),cameraRenderSettings=()=>rigValue,projectDefaultCamera=()=>rigValue,suppressNeutralLight=()=>false,

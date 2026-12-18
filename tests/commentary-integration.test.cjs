@@ -44,3 +44,11 @@ test("explicit item world IDs validate and inconsistent data is rejected",()=>{
  for(const invalid of [0,3,5,1.5,"2",null,1]){doc.items[2].worldId=invalid;assert.throws(()=>validate(doc),/worldId/);}
  doc.items[2].worldId=2;delete doc.timelineWorldStarts;assert.throws(()=>validate(doc),/worldId/);
 });
+
+test("solid-media material survives native project and template validation",()=>{
+ const doc=document(),image=doc.items.find(c=>c.kind==="image");image.material=Materials.commandMaterial({media3D:true,mediaDepth:72,mediaSideColor:"#123456"},"image");
+ const value=validate(doc).items.find(c=>c.id===image.id).material;assert.equal(value.media3D,true);assert.equal(value.mediaDepth,72);assert.equal(value.mediaSideColor,"#123456");
+ const selected=W.capture(doc,[image.id],"selected");assert.deepEqual(selected.items[0].material,image.material);
+ const whole=T.validate(T.manifest("template_test","test",doc,C.encode([profile]),media()),validate,C.decode).state;assert.deepEqual(whole.items.find(c=>c.id===image.id).material,image.material);
+ const subtitle=doc.items.find(c=>c.kind==="text");subtitle.material=Materials.normalize({media3D:true});assert.throws(()=>validate(doc),/画像・動画・PSD専用/);
+});

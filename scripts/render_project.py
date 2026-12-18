@@ -59,6 +59,8 @@ def load_project(doc, root, width=None, height=None, fps=None):
     if any(c.get("kind")=="compression" for c in doc.get("items",[])):raise ValueError("compression requires Chromium browser renderer")
     if any(c.get("kind")=="model" for c in doc.get("items",[])):raise ValueError("GLB rendering is not implemented")
     if doc.get("renderOrderMode","legacy") != "legacy":raise ValueError("render order policy requires Chromium browser renderer")
+    if any(isinstance(c.get("material"),dict) and c["material"].get("media3D") is True for c in doc.get("items",[]) if isinstance(c,dict)):
+        raise ValueError("textured solid media requires Chromium browser renderer")
     doc=decode_planar_project(doc)
     if doc.get("schema") != "tokie-project/1":
         raise ValueError("unsupported project schema")

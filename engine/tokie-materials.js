@@ -62,6 +62,9 @@ const baseSchema={
  emission:{label:"発光強度 %",kind:"number",value:0,min:0,max:100},
  receiveLight:{label:"個別照射を受ける",kind:"boolean",value:true},
  castShadow:{label:"影を落とす",kind:"boolean",value:true},
+ media3D:{label:"素材を立体化（板状）",kind:"boolean",value:false,mediaOnly:true},
+ mediaDepth:{label:"素材の厚み px",kind:"number",value:32,min:.1,max:256,step:.1,mediaOnly:true},
+ mediaSideColor:{label:"素材側面カラー",kind:"color",value:"#707070",mediaOnly:true},
  text3D:{label:"字幕を3Dメッシュ化",kind:"boolean",value:false,textOnly:true},
  extrusionDepth:{label:"押し出し深さ px",kind:"number",value:16,min:.1,max:256,step:.1,textOnly:true},
  bevelEnabled:{label:"角を丸める（ベベル）",kind:"boolean",value:true,textOnly:true},
@@ -141,6 +144,7 @@ function commandMaterial(raw,kind="text"){
  for(const [key,value] of Object.entries(raw)){
   if(key==="preset")continue;
   if(!Object.hasOwn(schema,key))throw Error("未対応の材質設定: "+key);
+  if(kind==="text"&&schema[key].mediaOnly&&value!==schema[key].value)throw Error("素材立体化は画像・動画・PSD専用です。");
   if(kind!=="text"&&schema[key].textOnly)throw Error("3D字幕専用の材質設定「"+key+"」はテキストアイテムだけに使えます。");
   overrides[key]=value;
  }

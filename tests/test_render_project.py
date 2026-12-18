@@ -29,6 +29,11 @@ class RenderTests(unittest.TestCase):
             d=Path(t);doc=self.fixture(d);doc["renderOrderMode"]="layer"
             with self.assertRaisesRegex(ValueError,"Chromium"):
                 r.load_project(doc,d)
+    def test_textured_solid_media_requires_browser(self):
+        with tempfile.TemporaryDirectory() as t:
+            d=Path(t);doc=self.fixture(d);doc["items"].append({"id":3,"kind":"image","asset":2,"start":0,"length":.5,"layer":0,"material":{"media3D":True},"props":{},"animation":{},"effects":{}})
+            with self.assertRaisesRegex(ValueError,"Chromium"):
+                r.load_project(doc,d)
     @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"),"FFmpeg required")
     def test_mp4_and_webm(self):
         with tempfile.TemporaryDirectory() as t:
