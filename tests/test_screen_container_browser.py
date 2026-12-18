@@ -76,7 +76,7 @@ def glb_project(content):
     doc["assets"] = [a for a in doc["assets"] if a["id"] != 20]
     doc["assets"].append(dict(id=22,kind="model",name="red.glb",
         modelMeta=dict(size=len(content),hash=hashlib.sha256(content).hexdigest(),
-            min=[-1.0,-1.0,0.0],max=[1.0,1.0,0.0],dimensions=[2.0,2.0,0.0])))
+            min=[-1,-1,0],max=[1,1,0],dimensions=[2,2,0])))
     doc["items"][5].update(kind="model",asset=22,name="GLB triangle",
         props=dict(x=0,y=0,z=0,scale=100))
     return doc
