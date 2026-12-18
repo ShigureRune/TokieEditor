@@ -2,9 +2,12 @@ const test=require("node:test"),assert=require("node:assert/strict"),fs=require(
 const api=require("../engine/tokie-commands.js");
 const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
 const items=[{id:12,name:"画像 1",assetName:"IMG1942.mp4",kind:"video"},{id:13,name:"字幕",text:"hello",kind:"text"}];
-test("TCL parses all twenty-nine commands and quoted arguments without evaluation",()=>{
- assert.equal(Object.keys(api.specs).length,33);
+test("TCL parses all thirty-five commands and quoted arguments without evaluation",()=>{
+ assert.equal(Object.keys(api.specs).length,35);
  assert.deepEqual(api.parse('/set "画像 1" text "hello world"'),{name:"set",args:["画像 1","text","hello world"]});
+ assert.deepEqual(api.parse('/duplicate #12'),{name:"duplicate",args:["#12"]});
+ assert.deepEqual(api.parse('/delete #12'),{name:"delete",args:["#12"]});
+ assert.ok(api.itemCommands.has("duplicate")&&api.itemCommands.has("delete"));
  for(const source of ["/unknown","/seek","/help a b",'/set #1 text "bad',"/constructor","/seek 1 2"])assert.throws(()=>api.parse(source));
 });
 test("TCL item targeting rejects ambiguity and unknown IDs",()=>{
