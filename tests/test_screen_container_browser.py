@@ -47,8 +47,8 @@ def project():
 
 
 
-def glb_fixture():
-    """Minimal opaque red glTF 2.0 triangle, independent of downloaded assets."""
+def glb_fixture(color=(1., 0., 0.)):
+    """Minimal opaque colored glTF 2.0 triangle, independent of downloaded assets."""
     # A 3-vertex, non-indexed triangle (positions and float normals).
     positions = struct.pack("<9f", -1., -1., 0., 1., -1., 0., 0., 1., 0.)
     normals = struct.pack("<9f", *(0., 0., 1.) * 3)
@@ -61,7 +61,7 @@ def glb_fixture():
                         min=[-1,-1,0],max=[1,1,0]),
                    dict(bufferView=1,componentType=5126,count=3,type="VEC3")],
         materials=[dict(doubleSided=True,pbrMetallicRoughness=dict(
-            baseColorFactor=[1.,0.,0.,1.],metallicFactor=0.,roughnessFactor=1.))],
+            baseColorFactor=[*color,1.],metallicFactor=0.,roughnessFactor=1.))],
         meshes=[dict(primitives=[dict(attributes=dict(POSITION=0,NORMAL=1),material=0)])],
         nodes=[dict(mesh=0)], scenes=[dict(nodes=[0])],scene=0)
     encoded=json.dumps(scene,separators=(",",":")).encode()
@@ -80,6 +80,18 @@ def glb_project(content):
     doc["items"][5].update(kind="model",asset=22,name="GLB triangle",
         props=dict(x=0,y=0,z=0,scale=100))
     return doc
+
+def glb_group_project(red, green):
+    doc = glb_project(red)
+    doc["assets"].append(dict(id=23,kind="model",name="green.glb",duration=1,
+        modelMeta=dict(size=len(green),hash=hashlib.sha256(green).hexdigest(),
+            min=[-1,-1,0],max=[1,1,0],dimensions=[2,2,0])))
+    front = copy.deepcopy(doc["items"][5])
+    front.update(id=8, asset=23, name="GLB front", layer=16,
+                 props=dict(x=0,y=0,z=150,scale=100))
+    doc["items"].append(front)
+    return doc
+
 
 def caption_project():
     doc = project()
@@ -386,6 +398,41 @@ class ScreenContainerBrowserTests(unittest.TestCase):
             self.assertEqual(reds[:2],[0,0])
             self.assertGreater(min(reds[2:6]),100)
             self.assertEqual(reds[6:],[0,0])
+
+    def test_screen_glb_group_shared_depth_webm(self):
+        red, green = glb_fixture(), glb_fixture((0.,1.,0.))
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            (root / "red.glb").write_bytes(red)
+            (root / "green.glb").write_bytes(green)
+            self.Image.new("RGB",(W,H),(0,255,0)).save(root / "green.png")
+            active_counts=[]
+            for reversed_layers in (False,True):
+                doc=glb_group_project(red,green)
+                if reversed_layers:
+                    doc["items"][5]["layer"]=16
+                    next(c for c in doc["items"] if c["id"]==8)["layer"]=15
+                original=copy.deepcopy(doc)
+                output=root / ("group-reverse.webm" if reversed_layers else "group.webm")
+                self.assertEqual(render_browser.render(doc,root,output,fps=FPS),output)
+                self.assertEqual(doc,original)
+                raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(output),
+                    "-map","0:v:0","-pix_fmt","rgb24","-threads","1",
+                    "-f","rawvideo","pipe:1"],timeout=30)
+                size=W*H*3
+                self.assertEqual(len(raw),8*size)
+                counts=[]
+                for n in range(8):
+                    pixels=self.Image.frombytes("RGB",(W,H),raw[n*size:(n+1)*size]).getdata()
+                    counts.append((sum(r>120 and r>g+60 and r>b+60 for r,g,b in pixels),
+                                   sum(g>120 and g>r+60 and g>b+60 for r,g,b in pixels)))
+                self.assertTrue(all(max(r,g)>100 for r,g in counts[2:6]),counts)
+                self.assertTrue(all(r<10 and g<10 for r,g in counts[:2]+counts[6:]),counts)
+                active_counts.append(counts[3])
+            # Shared Z-buffer keeps the nearer opaque model independent
+            # of the two items' timeline order.
+            self.assertEqual(active_counts[0][0]>active_counts[0][1],
+                             active_counts[1][0]>active_counts[1][1])
 
     def test_screen_v6_side_webm(self):
         self.check_container("webm", caption=True)

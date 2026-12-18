@@ -225,7 +225,7 @@ class FixedContainerBrowserTest(unittest.TestCase):
         from PIL import Image
         from test_screen_container_browser import (project, video_project, video_fixture,
                                                    boundary_video_project, expected_video_yellow,
-                                                   portrait_project, portrait_fixture, psd_project, psd_bundle, caption_project, glb_fixture, glb_project, W, H, FPS)
+                                                   portrait_project, portrait_fixture, psd_project, psd_bundle, caption_project, glb_fixture, glb_project, glb_group_project, W, H, FPS)
         sys.path.insert(0, str(ROOT / "scripts"))
         import render_browser as renderer
         doc = project()
@@ -245,6 +245,10 @@ class FixedContainerBrowserTest(unittest.TestCase):
             content = glb_fixture()
             doc = glb_project(content)
             media["22"] = list(content)
+            if glb == "group":
+                second = glb_fixture((0.,1.,0.))
+                doc = glb_group_project(content, second)
+                media["23"] = list(second)
         bundle = None
         if psd:
             doc,content = psd_project(psd)
@@ -424,10 +428,11 @@ class FixedContainerBrowserTest(unittest.TestCase):
                                                  if boundary else 4<=n<6)
                     if glb:
                         if 2<=n<6:
-                            self.assertGreater(red,100)
+                            self.assertGreater(red+green if glb=="group" else red,100)
                         else:
-                            self.assertLess(red,10)
-                        self.assertLess(green,10)
+                            self.assertLess(red+green,10)
+                        if glb!="group":
+                            self.assertLess(green,10)
                         continue
                     if yellow_expected or (portrait or psd) and 4<=n<6:
                         self.assertGreater(yellow,2000)
@@ -438,6 +443,9 @@ class FixedContainerBrowserTest(unittest.TestCase):
                     self.assertLess(green,10)
                     self.assertGreater(blue,20)
             print(f"browser screen {fmt}, source_video={video}: RGB counts={counts}",flush=True)
+
+    def test_editor_screen_glb_group_webm(self):
+        self.check_editor_screen("webm", glb="group")
 
     def test_editor_screen_glb_webm(self):
         self.check_editor_screen("webm", glb=True)
