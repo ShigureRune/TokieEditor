@@ -2093,7 +2093,7 @@ function cameraDepth(c){
  if(!cameraView.enabled||!supportedSpatial(c))return renderSpatialZ(c);
  const g=spatialGroupLook(c);return TokieCamera.viewPoint({x:g.x,y:g.y,z:renderSpatialZ(c)},cameraView,projectWidth).z;
 }
-function resolvedRenderOrder(){return TokieSpatial.resolveRenderOrder(renderOrderMode,cameraView.enabled||clips.some(c=>c.kind==="camera"));}
+function resolvedRenderOrder(cameraPresent=false){return TokieSpatial.resolveRenderOrder(renderOrderMode,cameraPresent||cameraView.enabled||clips.some(c=>c.kind==="camera"&&position>=c.start&&position<c.start+c.length&&!readLayerSettings(c.layer).hidden));}
 function policyCameraDepth(c){
  if(cameraView.enabled)return cameraDepth(c);
  if(!supportedSpatial(c))return renderSpatialZ(c);
@@ -3561,7 +3561,7 @@ function renderScreenFeed(c,frame,ancestry=[],target=frame,placement=screenPlana
  let canvas=document.createElement("canvas");canvas.width=raster.width;canvas.height=raster.height;
  if(v.warpX||v.warpY||radial||v.shape)frame.solidCopies.push(canvas);
  const ctx=canvas.getContext("2d");if(!ctx){frame.errors.add("Canvas未対応");return blank("Canvas未対応");}
- const {camera,world,path}=plan,rig=rawCameraRenderSettings(camera),items=screenFeedItems(plan.items,resolvedRenderOrder(),rig),rows=[],skipped=new Set(limit?[limit]:[]);
+ const {camera,world,path}=plan,rig=rawCameraRenderSettings(camera),items=screenFeedItems(plan.items,resolvedRenderOrder(true),rig),rows=[],skipped=new Set(limit?[limit]:[]);
  const solids=items.filter(screenSolid),multiModels=solids.length>1&&solids.every(x=>x.kind==="model");
  const visibleItems=items.filter(x=>x.kind!=="camera");
  const firstModel=visibleItems.findIndex(x=>x.kind==="model");

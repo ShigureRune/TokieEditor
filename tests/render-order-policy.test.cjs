@@ -30,7 +30,7 @@ test("native state, preview and fixed browser export use the same policy",()=>{
  assert.ok(html.includes('nativeObject(doc,["schema","name","fps","width","height","layerCount","position","assets","items","camera","cameraKeys","cameraView","cameraEffects","renderOrderMode"'));
  assert.ok(html.includes("sceneOrder(visible,"));
  assert.ok(html.includes("sceneOrder(visuals,"));
- assert.ok(html.includes("screenFeedItems(plan.items,resolvedRenderOrder(),rig)"));
+ assert.ok(html.includes("screenFeedItems(plan.items,resolvedRenderOrder(true),rig)"));
  assert.ok(html.includes("assignDepthScopes(rows,active)"));
  assert.ok(html.includes("if(!ymDocument&&renderOrderMode!==\"legacy\")doc.renderOrderMode"));
  const project=fs.readFileSync(path.join(__dirname,"../scripts/render_project.py"),"utf8");
