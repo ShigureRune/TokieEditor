@@ -52,3 +52,9 @@ See `PR_INVENTORY.json` for per-PR rationale, `TEST_RESULTS.json` for command re
 - #190 introduces two distinct chroma paths (SVG/CSS for interactive preview and Pillow alpha processing for offline raster output), plus effect-target/schema changes. The current filter-chain abstractions can host a chroma stage, but end-to-end behavior across fixed export/mobile/screen paths is not established; browser validation is blocked by the known sandbox restriction.
 - #191 depends on #190 and creates textured GLBs from static images. It must be validated against current GLB/PBR/shared-depth loading, alpha modes, media relinking and export/reopen behavior. Historical synthetic geometry tests do not establish this compatibility.
 - Both remain unique deferred features; neither is counted integrated. #192/#193 fog remains superseded by the current fog implementation.
+
+## PR #181 playback-rate review
+
+- No item playback-rate property exists in the current runtime/native schema. The saved patch changes source sampling, local animation/compression clocks, fades, portrait timing, interactive/mobile playback, fixed WebCodecs export and FFmpeg guard behavior.
+- Current screen-key timing, W1-W4 world moves, V5.1/V6 subtitle clocks, camera/light sampling and fixed-frame paths also need a defined rate scope. The older patch cannot be safely applied as isolated timing substitutions.
+- #181 remains a unique deferred feature; no code was integrated. Existing audio/video behavior remains unchanged.

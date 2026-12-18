@@ -18787,8 +18787,8 @@
       "machine_review": "stable patch-id/ancestry coverage recorded in PATCH_ID_RESULTS.json; feature-level result stored in feature_review when applicable",
       "patch_id_status": "no_main_patch_match_commit_level_reviewed",
       "feature_review": {
-        "status": "unique candidate deferred",
-        "evidence": "Item playback-rate API absent; change affects timeline/source clocks, fades, audio/video and exports."
+        "status": "unique feature deferred after current clock and timeline compatibility review",
+        "evidence": "No item playback-rate field/helper exists in the current native schema or runtime. The saved patch spans item-local animation/source time, compression sampling, fades, portrait mouth timing, interactive/mobile video seeks, WebCodecs audio/video export and FFmpeg rejection. Current code also has screen-key local time, W1-W4 world moves, subtitles, camera/light sampling and fixed-frame rendering; these need an explicit rate scope and shared clock before adding the property. The PR patch is based on an older index and the change cannot be safely ported as isolated helper substitutions. No source code was applied."
       }
     },
     {

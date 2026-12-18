@@ -107,3 +107,9 @@
 - #190 requires matching SVG/CSS chroma and Pillow alpha behavior through current visual-chain, project validation, fixed export and mobile/screen paths. The browser-specific output cannot be checked after the known Chromium sandbox launch failure.
 - #191 builds a textured static-image GLB and depends on chroma for optional baked alpha; the new asset flow needs current shared-depth/PBR and save/reopen validation.
 - Decision: defer both without source changes; advance next action to #181 review. #192/#193 remain superseded by current fog systems.
+
+## Continuation review: PR #181
+
+- Reused the saved PR #181 diff; no network request or repeated patch-id work.
+- Compared its playback-rate/source-clock edits with current media seek, compression, screen-key, portrait, subtitle, camera/light, mobile and fixed-export time calculations.
+- Decision: defer until one shared item-local clock and its serialization/default behavior are designed across the current pipeline. No source changes or tests were needed.
