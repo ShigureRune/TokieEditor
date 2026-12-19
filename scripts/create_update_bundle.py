@@ -64,6 +64,8 @@ def create(version, package, output, previous=None):
     signed_assets = [package, target]
     if delta.is_file():
         signed_assets.insert(1, delta)
+    if key:
+        signed_assets.append(output / "TokieEditor-Update.sig")
     (output / "SHA256SUMS.txt").write_text("".join(file_hash(p) + "  " + p.name + "\n" for p in signed_assets), encoding="ascii")
 
 
