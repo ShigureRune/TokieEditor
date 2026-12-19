@@ -19,7 +19,7 @@ def package():
         raise RuntimeError("PyInstaller onedir output is missing")
     licenses = app / "licenses"
     subprocess.run([sys.executable, str(ROOT / "scripts/windows/collect-license-metadata.py"),
-                    "--output", str(licenses), "pyinstaller", "pywebview", "py7zr"], check=True)
+                    "--output", str(licenses), "pyinstaller", "pywebview", "py7zr", "Pillow"], check=True)
     for name in ("engine/vendor/three-r170/LICENSE",
                  "engine/vendor/three-r170/examples/jsm/libs/fflate-LICENSE",
                  "engine/vendor/poly2tri-v6-LICENSE.txt", "engine/vendor/clipper-v6-JSBN-LICENSE.txt",
