@@ -14,6 +14,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path, PurePosixPath, PureWindowsPath
+from speech_cli import local_request
 
 RELEASE_API = "https://api.github.com/repos/VOICEVOX/voicevox_engine/releases/latest"
 DOWNLOAD_PREFIX = "https://github.com/VOICEVOX/voicevox_engine/releases/download/"
@@ -248,11 +249,8 @@ class VoicevoxManager:
                 return self.status()
             if self.installed is None:
                 self.installed = self._load_active()
-            if self.installed is None:
-                raise RuntimeError("VOICEVOX Engineを先に導入してください")
         try:
-            with urllib.request.urlopen("http://127.0.0.1:50021/speakers", timeout=1) as response:
-                speakers = json.loads(response.read(4 * 1024 * 1024))
+            speakers = self._local_speakers()
             if isinstance(speakers, list) and speakers:
                 with self.lock:
                     self.external_connected = True
@@ -260,6 +258,8 @@ class VoicevoxManager:
                 return self.status()
         except (OSError, ValueError, urllib.error.URLError):
             pass
+        if self.installed is None:
+            raise RuntimeError("VOICEVOX Engineを起動するか、先に導入してください")
         log_path = self.root / "engine.log"
         self.root.mkdir(parents=True, exist_ok=True)
         log = log_path.open("ab")
@@ -277,12 +277,15 @@ class VoicevoxManager:
         threading.Thread(target=self._wait_ready, args=(process,), daemon=True).start()
         return self.status()
 
+    @staticmethod
+    def _local_speakers():
+        return json.loads(local_request("/speakers", limit=4 * 1024 * 1024, timeout=2))
+
     def _wait_ready(self, process):
         deadline = time.time() + 120
         while time.time() < deadline and process.poll() is None:
             try:
-                with urllib.request.urlopen("http://127.0.0.1:50021/speakers", timeout=1) as response:
-                    speakers = json.loads(response.read(4 * 1024 * 1024))
+                speakers = self._local_speakers()
                 if isinstance(speakers, list) and speakers:
                     with self.lock:
                         if self.process is process:

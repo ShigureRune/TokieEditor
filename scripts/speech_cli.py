@@ -16,13 +16,13 @@ class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
 
-def local_request(route, payload=None, post=False, limit=LIMIT):
+def local_request(route, payload=None, post=False, limit=LIMIT, timeout=100):
     if not route.startswith(("/speakers", "/audio_query?", "/synthesis?")):
         raise ValueError("unsupported VOICEVOX route")
     req = Request(VV + route, data=payload, method="POST" if post else "GET",
                   headers={"Content-Type": "application/json"} if payload is not None else {})
     opener = build_opener(ProxyHandler({}), NoRedirect())
-    with opener.open(req, timeout=100) as response:
+    with opener.open(req, timeout=timeout) as response:
         data = response.read(limit + 1)
     if len(data) > limit:
         raise RuntimeError("engine response too large")
