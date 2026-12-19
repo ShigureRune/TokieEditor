@@ -3,9 +3,12 @@ import hashlib
 import json
 import os
 import re
+import struct
 import sys
+import zipfile
 from pathlib import Path
 from urllib.parse import quote
+from update_versions import version_tuple
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -25,8 +28,7 @@ def core_hash():
 
 def write_build_info(version):
     version = version.removeprefix("v")
-    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
-        raise ValueError("version must look like 1.2.3")
+    version_tuple(version)
     value = f'"""Generated release version and core source hash."""\nAPP_VERSION = {version!r}\nCORE_HASH = {core_hash()!r}\n'
     (ROOT / "scripts/build_info.py").write_text(value, encoding="utf-8")
     return core_hash()
@@ -62,6 +64,33 @@ def write_manifest(version, windows_zip, linux_zip, destination):
         if not path.is_file():
             raise FileNotFoundError(path)
         platforms[key] = {"url": f"https://github.com/ShigureRune/TokieEditor/releases/download/{tag}/{path.name}", "size": path.stat().st_size, "sha256": sha256(path)}
+        if key == "windows-x64" and zipfile.is_zipfile(path):
+            with zipfile.ZipFile(path) as archive:
+                marker = "TokieEditor/.tokie-desktop.json"
+                if marker in archive.namelist():
+                    info = json.loads(archive.read(marker))
+                    if info != {"format": "onedir-v1", "version": version}:
+                        raise ValueError("Portable package version mismatch")
+                    platforms[key]["format"] = "onedir-v1"
+                    entries = []
+                    with path.open("rb") as raw:
+                        for item in archive.infolist():
+                            if item.is_dir():
+                                continue
+                            raw.seek(item.header_offset)
+                            header = raw.read(30)
+                            if header[:4] != b"PK\x03\x04":
+                                raise ValueError("Invalid ZIP local header")
+                            name_len, extra_len = struct.unpack_from("<HH", header, 26)
+                            digest = hashlib.sha256()
+                            with archive.open(item) as content:
+                                for chunk in iter(lambda: content.read(1024 * 1024), b""):
+                                    digest.update(chunk)
+                            entries.append({"path": item.filename, "size": item.file_size,
+                                            "sha256": digest.hexdigest(), "method": item.compress_type,
+                                            "offset": item.header_offset + 30 + name_len + extra_len,
+                                            "compressedSize": item.compress_size})
+                    platforms[key]["entries"] = entries
     document = {"schema": 1, "version": version, "coreHash": write_build_info(version), "platforms": platforms, "files": files}
     Path(destination).write_text(json.dumps(document, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
 
