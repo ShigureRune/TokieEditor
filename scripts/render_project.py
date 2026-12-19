@@ -227,6 +227,14 @@ def plan(project, directory, font=None, bold_font=None, spatial_video=None, pref
             args+=["-ss",f(c["offset"]),"-t",f(length),"-protocol_whitelist","file,pipe","-i",str(path)]
         if k!="audio" and not planes:
             filters=[f"fps={f(rate)}",f"trim=duration={f(length)}","setpts=PTS-STARTPTS","format=rgba"]
+            # Apply per-frame opacity while the source dimensions are stable.
+            # FFmpeg 9 rejects GEQ reinitialization when animated scale changes
+            # frame dimensions downstream of the filter.
+            if "opacity" in c["tracks"]:
+                opacity=track_expr(c,"opacity","T")
+                filters += ["format=gbrap",f"geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*{opacity}/100'","format=rgba"]
+            elif c["opacity"]!=100:
+                filters += [f"colorchannelmixer=aa={f(c['opacity']/100)}"]
             if "scale" in c["tracks"]:
                 scale=track_expr(c,"scale","t")
                 a,b=("iw","ih") if k=="text" else (str(w),str(h))
@@ -235,11 +243,6 @@ def plan(project, directory, font=None, bold_font=None, spatial_video=None, pref
             elif k!="text":
                 sw=max(2,round(w*c["scale"]/100));sh=max(2,round(h*c["scale"]/100))
                 filters+=[f"scale={sw}:{sh}:force_original_aspect_ratio=decrease","setsar=1"]
-            if "opacity" in c["tracks"]:
-                opacity=track_expr(c,"opacity","T")
-                filters += ["format=gbrap",f"geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*{opacity}/100'","format=rgba"]
-            elif c["opacity"]!=100:
-                filters += [f"colorchannelmixer=aa={f(c['opacity']/100)}"]
             for key,typ,at in [("fadeIn","in",0),("fadeOut","out",length-c["fadeOut"])]:
                 if c[key]:
                     filters += [f"fade=t={typ}:st={f(at)}:d={f(c[key])}:alpha=1"]

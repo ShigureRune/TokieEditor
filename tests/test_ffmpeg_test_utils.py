@@ -43,7 +43,7 @@ class FrameSyncCompatibilityTests(unittest.TestCase):
             self.assertEqual(filter_complex_file_mode("ffmpeg"), "slash")
         self.assertEqual(run.call_count, 1)
         argv = run.call_args.args[0]
-        self.assertEqual(argv[argv.index("-/filter_complex") + 1].split("/")[-1], "filter graph.txt")
+        self.assertEqual(Path(argv[argv.index("-/filter_complex") + 1]).name, "filter graph.txt")
         self.assertEqual(argv[-3:], ["-f", "null", "-"])
         filter_complex_file_mode.cache_clear()
 
