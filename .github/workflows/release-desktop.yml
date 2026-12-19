@@ -1,0 +1,87 @@
+name: Publish Windows desktop release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag, for example v0.68.2
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: windows-latest
+    environment: desktop-release
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ inputs.tag }}
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Validate existing tag
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          if ($env:RELEASE_TAG -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$') { throw 'Invalid tag' }
+          git show-ref --verify "refs/tags/$env:RELEASE_TAG"
+          if ($LASTEXITCODE) { throw 'Tag not found' }
+      - run: python -m pip install pyinstaller -r scripts/requirements-desktop.txt Pillow
+      - name: Regression tests
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force test-results | Out-Null
+          $tests = Get-ChildItem tests -Filter '*.test.cjs' | ForEach-Object FullName
+          node --test @tests *> test-results/node.txt
+          if ($LASTEXITCODE) { throw 'Node tests failed' }
+          python scripts/windows/run_python_tests.py *> test-results/python.txt
+          if ($LASTEXITCODE) { throw 'Python tests failed' }
+      - name: Stamp release
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          TOKIE_UPDATE_PUBLIC_KEY: ${{ vars.TOKIE_UPDATE_PUBLIC_KEY }}
+        run: python scripts/stamp_release.py $env:RELEASE_TAG
+      - run: pyinstaller --clean --noconfirm tokieeditor.spec
+      - run: python scripts/windows/package_portable.py
+      - name: Create manifest and delta
+        shell: pwsh
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          TOKIE_UPDATE_SIGNING_KEY: ${{ secrets.TOKIE_UPDATE_SIGNING_KEY }}
+          TOKIE_REQUIRE_SIGNING: '1'
+        run: |
+          python scripts/fetch_previous_release.py $env:RELEASE_TAG.Substring(1) previous/TokieEditor-Windows.zip
+          if ($LASTEXITCODE) { throw 'Previous release verification failed' }
+          $argsList = @('--version', $env:RELEASE_TAG.Substring(1), '--package', 'dist/TokieEditor-Windows.zip', '--output', 'release-assets')
+          if (Test-Path previous/TokieEditor-Windows.zip) { $argsList += @('--previous', 'previous/TokieEditor-Windows.zip') }
+          python scripts/create_update_bundle.py @argsList
+          if ($LASTEXITCODE) { throw 'Manifest generation failed' }
+          Copy-Item dist/TokieEditor-Windows.zip release-assets/
+          python scripts/release_notes.py $env:RELEASE_TAG.Substring(1) release-assets/RELEASE-NOTES.md
+          if ($LASTEXITCODE) { throw 'Release notes failed' }
+          Copy-Item dist/TokieEditor/licenses/PYTHON_DEPENDENCIES.txt release-assets/LICENSES.txt
+          Compress-Archive -Path test-results/* -DestinationPath release-assets/test-results.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-release-assets
+          path: release-assets/
+          if-no-files-found: error
+      - name: Publish existing tag
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          $files = Get-ChildItem release-assets -File | Where-Object Name -ne 'RELEASE-NOTES.md' | ForEach-Object FullName
+          $flags = @('--verify-tag', '--title', $env:RELEASE_TAG, '--notes-file', 'release-assets/RELEASE-NOTES.md')
+          if ($env:RELEASE_TAG.Contains('-')) { $flags += '--prerelease' }
+          gh release create $env:RELEASE_TAG @flags @files
+          if ($LASTEXITCODE) { throw 'Release publication failed' }

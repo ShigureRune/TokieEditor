@@ -49,63 +49,19 @@ jobs:
           TOKIE_REQUIRE_BROWSER_TEST: '1'
           TOKIE_REQUIRE_V6_KANJI_TEST: '1'
         run: python -m unittest discover -s tests -p 'test_3d_caption_browser.py' -k test_v6_studio_lighting_and_debug_mesh
-  build:
-    # Development builds are browser-first until the v1.0.0 release.
-    if: github.ref == 'refs/tags/v1.0.0'
+  windows-verify:
     needs: verify
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            artifact: TokieEditor-Windows
-            file: dist/TokieEditor.exe
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
-      - name: Stamp versioned release build
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          TOKIE_RELEASE_REF: ${{ github.ref_name }}
-        run: python scripts/write_update_manifest.py build-info
-      - run: python -m pip install --upgrade pyinstaller -r scripts/requirements-desktop.txt
-      - run: pyinstaller --clean tokieeditor.spec
+          python-version: '3.12'
+      - run: python -m pip install pyinstaller -r scripts/requirements-desktop.txt
+      - run: pyinstaller --clean --noconfirm tokieeditor.spec
+      - run: python scripts/windows/package_portable.py
       - uses: actions/upload-artifact@v4
         with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.file }}
+          name: TokieEditor-Windows-verification
+          path: dist/TokieEditor-Windows.zip
           if-no-files-found: error
-
-  release:
-    if: github.ref == 'refs/tags/v1.0.0'
-    needs: build
-    runs-on: ubuntu-22.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - uses: actions/download-artifact@v4
-        with:
-          name: TokieEditor-Windows
-          path: package/windows
-      - name: Package release and update manifest
-        env:
-          TOKIE_RELEASE_REF: ${{ github.ref_name }}
-        run: |
-          python - <<'PY'
-          import zipfile
-          with zipfile.ZipFile("TokieEditor-Windows.zip", "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
-              archive.write("package/windows/TokieEditor.exe", "TokieEditor.exe")
-          PY
-          python scripts/write_update_manifest.py manifest TokieEditor-Windows.zip update-manifest.json
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: |
-            TokieEditor-Windows.zip
-            update-manifest.json
