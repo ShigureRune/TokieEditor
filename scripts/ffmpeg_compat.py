@@ -2,6 +2,7 @@
 from functools import lru_cache
 import shutil
 import subprocess
+from win_process import hidden_run, hidden_popen
 import tempfile
 from pathlib import Path
 
@@ -10,7 +11,7 @@ from pathlib import Path
 def supports_option(option, executable="ffmpeg"):
     path = shutil.which(executable) or executable
     try:
-        result = subprocess.run(
+        result = hidden_run(
             [path, "-hide_banner", "-h", "full"],
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -37,7 +38,7 @@ def filter_complex_file_mode(executable="ffmpeg"):
         for mode, option in (("slash", "-/filter_complex"), ("legacy", "-filter_complex_script")):
             command = common + [option, str(script), "-map", "[vout]", "-frames:v", "1", "-f", "null", "-"]
             try:
-                result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                result = hidden_run(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                         text=True, timeout=15, check=False)
             except (OSError, subprocess.TimeoutExpired) as error:
                 errors.append(f"{option}: {error}")

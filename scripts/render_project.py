@@ -6,6 +6,7 @@ import json
 import math
 import shutil
 import subprocess
+from win_process import hidden_run, hidden_popen
 import tempfile
 from pathlib import Path
 from render_options import codec_options, range_options, frame_range, add_cli_options
@@ -185,7 +186,7 @@ def subtitle_png(c, directory, zoom, font, bold_font):
     return out
 
 def has_audio(path):
-    result=subprocess.run(["ffprobe","-v","error","-protocol_whitelist","file,pipe","-select_streams","a:0","-show_entries","stream=index","-of","csv=p=0",str(path)],check=True,capture_output=True,text=True,timeout=30)
+    result=hidden_run(["ffprobe","-v","error","-protocol_whitelist","file,pipe","-select_streams","a:0","-show_entries","stream=index","-of","csv=p=0",str(path)],check=True,capture_output=True,text=True,timeout=30)
     return bool(result.stdout.strip())
 
 def track_expr(c,key,time):
@@ -300,7 +301,7 @@ def render(project, output, font=None, bold_font=None, quality="standard", start
             spatial_video=render_planes(project,directory,subtitle_png,font,bold_font)
         progress=["-progress","pipe:1","-nostats"] if os.environ.get("TOKIE_RENDER_PROGRESS")=="1" else []
         if progress:print("TOKIE_PHASE encode",flush=True)
-        subprocess.run(range_options(plan(project,directory,font,bold_font,spatial_video),rate,round(duration*rate),start,end)+codec+progress+["-n",str(stage)],check=True)
+        hidden_run(range_options(plan(project,directory,font,bold_font,spatial_video),rate,round(duration*rate),start,end)+codec+progress+["-n",str(stage)],check=True)
         with output.open("xb") as dst, stage.open("rb") as src:
             shutil.copyfileobj(src,dst)
     return output

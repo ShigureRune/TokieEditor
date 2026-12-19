@@ -6,6 +6,7 @@ import shutil
 import sys
 from pathlib import Path
 from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
 
 
 def safe(value: str) -> str:
@@ -17,8 +18,8 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("roots", nargs="+", default=["pyinstaller", "pywebview", "py7zr"])
     args = parser.parse_args()
-    by_name = {md.canonicalize_name(d.metadata["Name"]): d for d in md.distributions() if d.metadata.get("Name")}
-    pending = [md.canonicalize_name(x) for x in args.roots]
+    by_name = {canonicalize_name(d.metadata["Name"]): d for d in md.distributions() if d.metadata.get("Name")}
+    pending = [canonicalize_name(x) for x in args.roots]
     selected = {}
     while pending:
         name = pending.pop()
@@ -31,7 +32,7 @@ def main() -> None:
         for raw in dist.requires or []:
             req = Requirement(raw)
             if req.marker is None or req.marker.evaluate():
-                dep = md.canonicalize_name(req.name)
+                dep = canonicalize_name(req.name)
                 if dep in by_name and dep not in selected:
                     pending.append(dep)
     args.output.mkdir(parents=True, exist_ok=True)

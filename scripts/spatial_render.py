@@ -2,6 +2,7 @@
 import math
 import os
 import subprocess
+from win_process import hidden_run, hidden_popen
 from PIL import Image
 from motion_render import intervals, ease, bezier
 from effects_render import visual_filter
@@ -84,7 +85,7 @@ def terminate(proc):
 
 class Frames:
     def __init__(self,c,w,h,rate,first):
-        self.proc=subprocess.Popen(["ffmpeg","-v","error","-nostdin","-ss",str(c["offset"]+max(0,first/rate-c["start"])),"-protocol_whitelist","file,pipe","-i",str(c["path"]),"-map","0:v:0","-an","-vf",f"fps={rate},scale={w}:{h}:force_original_aspect_ratio=decrease,format=rgba,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black@0,format=rgba","-threads","1","-f","rawvideo","-pix_fmt","rgba","pipe:1"],stdout=subprocess.PIPE)
+        self.proc=hidden_popen(["ffmpeg","-v","error","-nostdin","-ss",str(c["offset"]+max(0,first/rate-c["start"])),"-protocol_whitelist","file,pipe","-i",str(c["path"]),"-map","0:v:0","-an","-vf",f"fps={rate},scale={w}:{h}:force_original_aspect_ratio=decrease,format=rgba,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black@0,format=rgba","-threads","1","-f","rawvideo","-pix_fmt","rgba","pipe:1"],stdout=subprocess.PIPE)
         self.w,self.h=w,h
     def read(self):
         data=self.proc.stdout.read(self.w*self.h*4)
@@ -100,7 +101,7 @@ def render_planes(project,directory,subtitle_png,font=None,bold_font=None):
     visuals=[c for c in items if c["kind"]!="audio"]
     spans=[(max(0,math.ceil(c["start"]*rate-1e-8)),min(count,math.ceil((c["start"]+c["length"])*rate-1e-8)),c) for c in visuals]
     sources={};decoders={}
-    encoder=subprocess.Popen(["ffmpeg","-v","error","-nostdin","-f","rawvideo","-pix_fmt","rgba","-s",f"{w}x{h}","-r",str(rate),"-i","pipe:0","-an","-c:v","ffv1","-pix_fmt","bgra","-threads","1","-n",str(out)],stdin=subprocess.PIPE)
+    encoder=hidden_popen(["ffmpeg","-v","error","-nostdin","-f","rawvideo","-pix_fmt","rgba","-s",f"{w}x{h}","-r",str(rate),"-i","pipe:0","-an","-c:v","ffv1","-pix_fmt","bgra","-threads","1","-n",str(out)],stdin=subprocess.PIPE)
     try:
         for n in range(count):
             at=n/rate

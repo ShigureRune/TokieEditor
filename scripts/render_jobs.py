@@ -7,6 +7,7 @@ import secrets
 import shutil
 import signal
 import subprocess
+from win_process import hidden_run, hidden_popen
 import sys
 import tempfile
 import threading
@@ -65,6 +66,9 @@ class JobManager:
     def get(self,token):
         if not isinstance(token,str) or not self.job or not secrets.compare_digest(self.job["token"],token):raise ValueError("unknown render job")
         return self.job
+    def active(self):
+        with self.lock:
+            return bool(self.job and self.job["state"] in ("uploading", "running", "cancelling"))
     def create(self,payload):
         files,frames=validate(payload)
         with self.lock:
@@ -114,6 +118,9 @@ class JobManager:
         script="render_browser.py" if j["backend"]=="browser" else "render_project.py"
         out=j["root"]/("output."+j["format"])
         cmd=[sys.executable,str(ROOT/script),str(j["root"]/"project.tkie"),"--media-dir",str(j["root"]/"media"),"--output",str(out),"--fps",str(j["rate"])]
+        if getattr(sys, "frozen", False):
+            cmd=[str(Path(sys.executable).with_name("TokieWorker.exe")), "--run-render-module",
+                 script.removesuffix(".py"), *cmd[2:]]
         cmd.extend(["--quality",j["quality"]])
         if j["backend"]=="browser":cmd.extend(["--caption3d",j["caption3d"]])
         if j["start"] is not None:cmd.extend(["--start",str(j["start"]),"--end",str(j["end"])])
@@ -125,7 +132,7 @@ class JobManager:
         try:
             with self.lock:
                 if j["state"]!="running":return
-                j["proc"]=subprocess.Popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",env=env,start_new_session=(os.name!="nt"),creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name=="nt" else 0)
+                j["proc"]=hidden_popen(cmd,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,encoding="utf-8",errors="replace",env=env,start_new_session=(os.name!="nt"),creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if os.name=="nt" else 0)
                 proc=j["proc"]
             for line in proc.stdout:
                 line=line.strip()
@@ -161,7 +168,7 @@ class JobManager:
                 elif proc.poll() is None:
                     try:
                         if os.name=="nt":
-                            subprocess.run(["taskkill","/PID",str(proc.pid),"/T","/F"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=10,check=True)
+                            hidden_run(["taskkill","/PID",str(proc.pid),"/T","/F"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=10,check=True)
                         else:os.killpg(proc.pid,signal.SIGKILL)
                     except (OSError,subprocess.SubprocessError):
                         j["state"]="running"
