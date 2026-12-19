@@ -1,0 +1,20 @@
+# CHANGELOG
+
+## 0.68.2 — Release candidate
+
+- 正式更新の Ed25519 公開鍵と署名を必須に変更。
+- リリース用 Actions は鍵未設定時に停止。
+- デスクトップ、VOICEVOX、既存描画機能を継承。
+
+## 0.68.1 — VOICEVOX streaming_talk and integrated release updates
+
+- VOICEVOX `streaming_talk` 話者を話者一覧と試聴・合成の対象に追加しました。従来の `talk` スタイルと歌唱スタイルの除外は維持します。
+- GitHub Releases の Stable / Preview 自動確認、変更ファイル単位の更新、再起動確認、ロールバックを通常配布版に統合しました。
+- Windows ポータブル ZIP、更新マニフェスト、差分、ハッシュ、手動公開用Actionsを同期しました。
+
+## 0.68.0 — Automatic Update System
+
+- GitHub Releases の Stable / Preview 検出、SemVer 比較、ETag キャッシュと再試行を追加しました。
+- 更新通知、設定、履歴、差分の事前取得と終了時更新を追加しました。
+- マニフェスト検証、差分 ZIP、ユーザーフォルダー保護、起動確認と復元を拡張しました。
+- 手動リリース用 Actions とローカル検証手順を整備しました。

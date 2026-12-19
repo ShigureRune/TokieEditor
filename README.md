@@ -2,7 +2,11 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.66.0 — Minecraft entity motion editing (development draft)**
+**v0.68.2 — Automatic Update System and VOICEVOX streaming speaker support**
+
+**音声合成の接続**
+
+Windowsデスクトップ版の「音声合成エンジン」から、ゆっくり用のAquesTalkPlayer.exeを選択し、Playerで作成したプリセット名を保存できます。続いて「接続・話者取得」を押してください。VOICEVOXは起動済みのEngineにも「起動・接続」から接続できます。音声ソフトと利用ライセンスは別途必要です。
 
 Minecraftの名前付き部位を階層選択し、回転・移動・拡縮のポーズと部位別キーフレームを編集できます。キーはクリップ開始からの時間で、既存の線形・滑らか・保持補間、通常プレビュー、固定フレーム書き出し、Undo/Redo、プロジェクト保存を利用します。
 
