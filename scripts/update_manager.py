@@ -466,7 +466,7 @@ class UpdateManager:
                     stage = None
                     self.record("prepared", manifest["version"])
                     return
-                schedule_portable(extracted, manifest["version"], self.root.parent)
+                schedule_portable(extracted, manifest["version"], self.root.parent, core)
                 stage = None  # The detached helper needs the staged folder.
                 with self.lock:
                     self.state.update(phase="restarting", message="更新を適用するため再起動しています…")

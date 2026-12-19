@@ -41,6 +41,10 @@ class DesktopUpdateTest(unittest.TestCase):
                 staged = desktop.stage_portable_delta(core, installed, root / "stage", "0.67.0")
             self.assertEqual((staged / "_internal/runtime").read_bytes(), b"unchanged")
             self.assertEqual((staged / "TokieEditor.exe").read_bytes(), b"new executable")
+            def no_ranges(request, **kwargs):
+                raise desktop.urllib.error.HTTPError(request.full_url, 416, "Range unsupported", {}, None)
+            with self.assertRaises(desktop.RangeUnavailable):
+                desktop.stage_portable_delta(core, installed, root / "no-range", "0.67.0", no_ranges)
             self.assertEqual(len(requests), 2)
             core["entries"][1]["sha256"] = "0" * 64
             with patch.object(desktop.urllib.request, "urlopen", side_effect=fetch), self.assertRaises(ValueError):

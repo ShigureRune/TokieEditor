@@ -14,6 +14,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 import zipfile
 import zlib
@@ -92,7 +93,13 @@ def stage_portable_delta(core, installed, destination, version, open_url=None):
             if compressed:
                 request = urllib.request.Request(core["url"], headers={
                     "User-Agent": "TokieEditor-Updater", "Range": f"bytes={offset}-{offset + compressed - 1}"})
-                with (open_url or urllib.request.urlopen)(request, timeout=30) as response:
+                try:
+                    response = (open_url or urllib.request.urlopen)(request, timeout=30)
+                except urllib.error.HTTPError as exc:
+                    if exc.code in (400, 405, 416, 501):
+                        raise RangeUnavailable("Server does not support ZIP ranges") from exc
+                    raise
+                with response:
                     if response.status != 206:
                         raise RangeUnavailable("Server does not support ranges")
                     expected = f"bytes {offset}-{offset + compressed - 1}/{core['size']}"
