@@ -27,7 +27,7 @@ jobs:
           node-version: '22'
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
+          python-version: '3.12.10'
       - run: node --test tests/*.test.cjs
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
       - run: python -m pip install Pillow -r scripts/requirements-desktop.txt
@@ -56,8 +56,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.12'
-      - run: python -m pip install pyinstaller -r scripts/requirements-desktop.txt
+          python-version: '3.12.10'
+      - run: python -m pip install -r scripts/requirements-build-windows.txt
       - run: pyinstaller --clean --noconfirm tokieeditor.spec
       - run: python scripts/windows/package_portable.py
       - uses: actions/upload-artifact@v4
