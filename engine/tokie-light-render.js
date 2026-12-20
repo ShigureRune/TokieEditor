@@ -1,6 +1,7 @@
 /* Screen-space light compositor for the planar preview (not a material/shadow engine). */
 const TokieLightRender=(()=>{
 "use strict";
+const portalLight=typeof module==="object"&&module.exports?require("./tokie-portal-light.js"):globalThis.TokiePortalLight;
 const radians=Math.PI/180, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const strength=n=>1-Math.exp(-n/100);
 // Volume radiance responds linearly to timeline intensity until a bounded
@@ -908,13 +909,18 @@ function affectsRow(row,id,targetLayer){
  return row.item.props.targetMode==="scene"?targetLayer!==undefined:affects(row.item,id);
 }
 // Scope once per receiver, not once for each surface sample.
+function lightMasks(row,id){
+ return row.mask?[row.mask,...(row.extraMasks||[])].map(m=>portalLight.forReceiver(m,id)):[];
+}
 function receiverRows(rows,id,targetLayer){
- return rows.filter(row=>affectsRow(row,id,targetLayer));
+ return rows.filter(row=>affectsRow(row,id,targetLayer)).map(row=>row.mask?{...row,portalMasks:lightMasks(row,id)}:row);
 }
 function accumulateLight(selected,point){
- let out=[0,0,0];
+ let out=[0,0,0],seen;
  for(const row of selected){
+  if(row.portalMasks&&(seen?.has(row.id)||!row.portalMasks.some(m=>portalLight.hit(m,[point.x,-point.y,point.z]))))continue;
   const v=atPoint(row,point);
+  if(row.portalMasks&&v.some(x=>x>0))(seen??=new Set()).add(row.id);
   out=out.map((a,i)=>1-(1-a)*(1-v[i]));
  }
  return out;
@@ -945,7 +951,7 @@ function planeExposure(rows,id,layer){
    direction=[Math.cos(angle),Math.sin(angle),(row.time*p.colorSpeed*60)%360];
    shape=[4,p.dotSize,p.dotCount];mirrorColorMode=p.colorMode==="rainbow"?2:p.colorMode==="multi"?1:0;
   }
-  return {x:p.x??0,y:-(p.y??0),z:p.z??0,range:effectiveRange(p),color:p.color,
+  return {...(row.mask?{portalMasks:lightMasks(row,id)}:{}),x:p.x??0,y:-(p.y??0),z:p.z??0,range:effectiveRange(p),color:p.color,
    gain:strength(p.intensity),falloff:Math.max(.1,p.falloff??1),direction,shape,mirrorColorMode,shadow:shadowSpec(row)};
  });
 }
@@ -961,7 +967,7 @@ function modelLights(rows,id,point,targetLayer){
  for(const row of rows.flatMap(fluorescentSamples)){
   if(!affectsRow(row,id,targetLayer))continue;
   const p=row.item.props,type=row.item.lightType;
-  const rgb=atPoint(row,point),gain=Math.max(...rgb);
+  const rgb=row.mask?[1,3,5].map(i=>parseInt(p.color.slice(i,i+2),16)/255*strength(p.intensity)):atPoint(row,point),gain=Math.max(...rgb);
   const positional=type==="point"||type==="spot";
   const giActive=p.enabled&&p.intensity>0&&p.giStrength>0&&(positional||type==="directional");
   const giOnly=gain<=1e-6||out.length>=16;
@@ -980,7 +986,7 @@ function modelLights(rows,id,point,targetLayer){
   }
   // Ambient and mirror-ball samples, or a coincident source, are uniform fill.
   const d=direction3(p);
-  (giOnly?indirect:out).push({color,gain:giOnly?0:gain,direction,type,position:[p.x??0,(-(p.y??0)||0),p.z??0],
+  (giOnly?indirect:out).push({...(row.mask?{portalMasks:lightMasks(row,id)}:{}),color,gain:giOnly?0:gain,direction,type,position:[p.x??0,(-(p.y??0)||0),p.z??0],
    range:effectiveRange(p),decay:p.falloff??2,sourceGain:strength(p.intensity),
    cone:type==="spot"?p.angle*radians/2:0,penumbra:type==="spot"?p.softness/100:0,
    aim:type==="spot"?[d[0],-d[1],d[2]]:null,...(giActive?{giId:row.id,giStrength:clamp(p.giStrength/100,0,1)}:{}),...(giOnly?{giOnly:true}:shadowSpec(row)?{shadow:shadowSpec(row)}:{})});

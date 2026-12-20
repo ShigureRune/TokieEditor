@@ -50,6 +50,22 @@
   const y=Math.asin(Math.min(1,Math.max(-1,-a[2]))),pole=Math.abs(Math.cos(y))<1e-8;
   return [pole?0:Math.atan2(b[2],c[2]),y,pole?Math.atan2(-b[0],b[1]):Math.atan2(a[1],a[0])].map(v=>v*180/Math.PI);
  }
+ function rigFromView(rig,view){
+  const [x,y,z]=view.origin,[rotationX,rotationY,rotationZ]=angles(view.basis);
+  return {...rig,x,y,z,rotationX,rotationY,rotationZ};
+ }
+ function lightPose(p,entry,exit){
+  const [x,y,z]=transferPoint(entry,exit,[p.x,-p.y,p.z]);
+  const result={...p,x,y:-y,z};
+  if(p.angle!==undefined){
+   const rad=Math.PI/180,a=(p.rotationZ||0)*rad,b=(p.rotationX||0)*rad,c=(p.rotationY||0)*rad;
+   const u=Math.sin(c)*Math.sin(b),v=Math.cos(b);
+   const [dx,dy,dz]=transferVector(entry,exit,[u*Math.cos(a)-v*Math.sin(a),-u*Math.sin(a)-v*Math.cos(a),Math.cos(c)*Math.sin(b)]);
+   result.rotationX=Math.acos(Math.min(1,Math.max(-1,-dy)))/rad;
+   result.rotationY=Math.atan2(dx,dz)/rad;result.rotationZ=0;
+  }
+  return result;
+ }
  function observer(entry,destination,rig){
   const exit=exitFrame(destination),view=transferView(entry,exit,cameraFrame(rig));
   const [x,y,z]=view.origin,[rotationX,rotationY,rotationZ]=angles(view.basis),normal=exit.basis[2];
@@ -87,9 +103,10 @@
   const q=target.crop??{x:0,y:0,width:target.w,height:target.h};
   for(const side of [p=>p.x-q.x,p=>q.x+q.width-p.x,p=>p.y-q.y,p=>q.y+q.height-p.y])poly=clip(poly,side);
   if(poly.length<3)return outside;
-  const xs=poly.map(p=>p.x),ys=poly.map(p=>p.y),x=Math.floor(Math.min(...xs)),y=Math.floor(Math.min(...ys));
-  const w=Math.ceil(Math.max(...xs))-x,h=Math.ceil(Math.max(...ys))-y;
-  if(!w||!h)return outside;
+  const xs=poly.map(p=>p.x),ys=poly.map(p=>p.y);
+  const x=Math.max(q.x,Math.floor(Math.min(...xs))),y=Math.max(q.y,Math.floor(Math.min(...ys)));
+  const w=Math.min(q.x+q.width,Math.ceil(Math.max(...xs)))-x,h=Math.min(q.y+q.height,Math.ceil(Math.max(...ys)))-y;
+  if(w<=0||h<=0)return outside;
   if(Math.max(w,h)>4096)throw Error("ポータル描画の解像度上限");
   return {entry,mask:poly,width:w,height:h,requiredWidth:w,requiredHeight:h,
    crop:{x,y,width:w,height:h,fullWidth:target.w,fullHeight:target.h}};
@@ -149,6 +166,6 @@
   }
   return moves;
  }
- const api=Object.freeze({frame,localVector,worldVector,localPoint,worldPoint,transferVector,transferPoint,transferView,crossing,angles,observer,exitFrame,clip,aperture,trace,through,plane,side,footprint});
+ const api=Object.freeze({frame,localVector,worldVector,localPoint,worldPoint,transferVector,transferPoint,transferView,crossing,angles,observer,exitFrame,clip,aperture,trace,through,plane,side,footprint,cameraFrame,rigFromView,lightPose});
  if(typeof module==="object"&&module.exports)module.exports=api;else root.TokiePortal=api;
 })(typeof globalThis!=="undefined"?globalThis:this);

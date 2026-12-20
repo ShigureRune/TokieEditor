@@ -879,8 +879,17 @@ function paintScreenRows(ctx,w,h,rows,crop=null){
  ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle="#000";ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);
  for(const row of rows){
   if(row.opacity<=0||row.scale<=0)continue;
-  if(row.effects||row.mask!=null||row.attached||row.glintEffect||row.motionTrail||row.dofBlur)throw Error("スクリーンクロップの未対応描画行");
-  if(row.light||row.material)paintLit(ctx,w,h,row,crop);else paintRow(ctx,w,h,row,crop);
+  if(row.effects||row.mask!=null||row.attached||row.glintEffect||row.motionTrail)throw Error("スクリーンクロップの未対応描画行");
+  if(row.dofBlur>0){
+   const doc=ctx.canvas.ownerDocument||document;
+   dofCanvas??=doc.createElement("canvas");
+   const layer=scratch(dofCanvas,crop.width,crop.height),plain={...row,dofBlur:0};
+   if(row.light||row.material)paintLit(layer,w,h,plain,crop);else paintRow(layer,w,h,plain,crop);
+   ctx.save();try{
+    if(!("filter" in ctx))throw Error("Canvasのぼかし機能が利用できません。");
+    ctx.filter="blur("+(row.dofBlur*crop.fullWidth/w)+"px)";ctx.drawImage(dofCanvas,0,0);
+   }finally{ctx.restore();}
+  }else if(row.light||row.material)paintLit(ctx,w,h,row,crop);else paintRow(ctx,w,h,row,crop);
  }
 }
 function waitMedia(el,event,signal,ready){

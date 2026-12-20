@@ -1,5 +1,58 @@
 const test=require("node:test"),assert=require("node:assert/strict");
 const P=require("../engine/tokie-portal.js");
+const L=require("../engine/tokie-portal-light.js");
+test("rotated shot retains its lens and matches the view through the aperture",()=>{
+ const a=P.frame([1,2,3],[8,15,7],120,90);
+ const dest={x:300,y:40,z:70,rotationX:13,rotationY:90,rotationZ:-30};
+ const lens={x:1,y:2,z:3,rotationX:17,rotationY:10,rotationZ:4,fov:48,zoom:135,dofBlur:9,focusDistance:120};
+ const view=P.transferView(a,P.exitFrame(dest),P.cameraFrame(lens));
+ const mapped=P.rigFromView(lens,view);
+ assert.deepEqual(mapped,P.observer(a,dest,lens).rig);
+ close(view.origin,[300,40,70]);
+ P.cameraFrame(mapped).basis.forEach((v,i)=>close(v,view.basis[i]));
+ for(const k of ["fov","zoom","dofBlur","focusDistance"])assert.equal(mapped[k],lens[k]);
+});
+test("light paths obey both apertures, reverse paths, walls and loop bounds",()=>{
+ const f=(z,size=8)=>P.frame([0,0,z],[0,0,0],size,size);
+ const exit=P.exitFrame({x:0,y:0,z:0,rotationX:0,rotationY:0,rotationZ:0});
+ const link=(from,to,z)=>({from,to,id:from,entry:f(z),exit});
+ const gates=[link(1,2,0),link(2,3,-4),link(3,1,-6)];
+ const source={id:7,type:"point",range:80,world:1,props:{x:0,y:0,z:4,color:"#ff8800",intensity:90}};
+ const paths=L.routes(gates,[source],new Map());
+ assert.equal(paths.has(1),false);
+ const light=paths.get(3)[0];
+ assert.equal(light.props.z,8);
+ assert.equal(light.props.color,source.props.color);
+ assert.ok(L.hit(light.mask,[0,0,-4]));
+ assert.ok(!L.hit(light.mask,[8,0,-4]));
+ for(const [world,z] of [[1,2],[2,-2],[3,-2]]){
+  const mask=L.routes(gates,[source],new Map([[world,[{...f(z,1),id:17}]]])).get(3)[0].mask;
+  assert.ok(!L.hit(mask,[0,0,-4]));
+ }
+ const reverse=L.routes([gates[0]],[{...source,world:2,props:{x:0,y:0,z:-4}}],new Map());
+ assert.ok(L.hit(reverse.get(1)[0].mask,[0,0,6]));
+});
+test("overlapping light routes contribute once and excessive paths fail closed",()=>{
+ const R=require("../engine/tokie-light-render.js");
+ const entry=P.frame([0,0,0],[0,0,0],8,8);
+ const exit=P.exitFrame({x:0,y:0,z:0,rotationX:0,rotationY:0,rotationZ:0});
+ const g={from:1,to:2,entry,exit};
+ const s={world:1,type:"point",range:100,id:7,props:{enabled:true,x:0,y:0,z:4,
+  range:100,falloff:1,intensity:100,color:"#ffffff",targetMode:"scene"}};
+ const warnings=[];
+ const paths=L.routes(Array(5).fill(g),[s],new Map(),m=>warnings.push(m)).get(2);
+ assert.equal(paths.length,4);assert.ok(warnings.length);
+ const rows=paths.map(p=>({...p,layer:10,item:{lightType:p.type,props:p.props}}));
+ const sample=rs=>R.objectLight(rs,9,{x:0,y:0,z:-3},2);
+ assert.ok(sample(rows)[0]>0);
+ assert.deepEqual(sample(rows),sample(rows.slice(0,1)));
+ assert.equal(L.routes([g],[s],new Map([[1,Array(8).fill(entry)]])).size,0);
+});
+test("near-plane crop stays inside the actual viewport",()=>{
+ const eye={x:0,y:0,z:.01,rotationX:0,rotationY:0,rotationZ:0,near:.0001,fov:70,zoom:100,projection:"perspective"};
+ const v=P.aperture(P.frame([0,0,0],[0,0,0],72,72),eye,320,180,{w:320,h:180});
+ assert.equal(v.width,320);assert.equal(v.height,180);
+});
 const close=(a,b)=>a.forEach((v,i)=>assert.ok(Math.abs(v-b[i])<1e-8,`${a} != ${b}`));
 test("portal frames preserve coordinates and transfer poses reversibly",()=>{
  const a=P.frame([4,2,-8],[20,35,10],10,12),b=P.frame([-9,7,30],[-12,80,40],6,8);

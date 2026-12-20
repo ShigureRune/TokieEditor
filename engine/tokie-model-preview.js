@@ -1716,6 +1716,15 @@ function timelineRenderer({host,onChange,onError}){
      }
      n.lightKey=lightKey;
     }
+    const gateMasks=(row.pbr||n.imagePlane?row.exposure||[]:lights).flatMap(l=>l.portalMasks||[]);
+    if(gateMasks.length||n.hadGateMasks){
+     n.loaded.model.traverse(mesh=>{
+      if(!mesh.isMesh)return;
+      for(const mat of Array.isArray(mesh.material)?mesh.material:[mesh.material])
+       if(mat)root.TokiePortalLight.bind(n.loaded.T,mat,gateMasks);
+     });
+     n.hadGateMasks=!!gateMasks.length;
+    }
     const shatterOpacity=updateMeshShatter(n,row);n.canvas.style.opacity=String(row.opacity*shatterOpacity);
     if(row.shatter&&n.shatterCache&&!n.shatterCache.effect&&!n.shatterCache.warned){n.shatterCache.warned=true;onError(n.id,Error(row.shatter.glyphMode===1?"この字幕は文字境界を安全に分離できません。V6・単一行の対応文字を使用してください。元の字幕を表示します。":"このメッシュは立体破砕の試験版では未対応です。元の形状を表示します。"));}
     const modelBloom=postprocess&&(!row.kind||row.kind==="model")?glbBloomPlan(n.loaded.model,n.loaded.T,row.rig,{...row,shadowIds}):null;
