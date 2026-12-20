@@ -216,6 +216,72 @@ function planeDepthRange(node,camera){
  for(const x of [-.5,.5])for(const y of [-.5,.5])distances.push(mesh.localToWorld(new T.Vector3(x,y,0)).sub(origin).dot(direction));
  return distances.every(v=>Number.isFinite(v)&&v>=camera.near&&v<=camera.far)?[Math.min(...distances),Math.max(...distances)]:null;
 }
+// Conservative camera-space bounds for independently rendered V6 captions.
+// A world AABB can overestimate the range, which safely rejects intersections.
+function captionDepthRange(node,camera){
+ const T=node.loaded.T,model=node.loaded.model;
+ if(!model?.geometry?.boundingBox||!model.matrixWorld)return null;
+ model.updateWorldMatrix(true,false);
+ const box=model.geometry.boundingBox,dir=new T.Vector3(0,0,-1).applyEuler(new T.Euler(...camera.rotation,"ZYX")),origin=new T.Vector3(...camera.position),depths=[];
+ for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z])
+  depths.push(new T.Vector3(x,y,z).applyMatrix4(model.matrixWorld).sub(origin).dot(dir));
+ return depths.every(v=>Number.isFinite(v)&&v>=camera.near&&v<=camera.far)?[Math.min(...depths),Math.max(...depths)]:null;
+}
+function separatedCaptionSafe(model,T){
+ if(!model?.isMesh||!model.geometry?.boundingBox)return false;
+ const materials=Array.isArray(model.material)?model.material:[model.material];
+ if(!materials.length||!materials.every(m=>m?.isMeshPhysicalMaterial&&m.transparent&&
+  m.opacity>0&&m.opacity<1&&!(m.transmission>0)&&m.depthTest===true&&m.depthWrite===false&&
+  m.depthFunc===T.LessEqualDepth&&m.blending===T.NormalBlending&&m.colorWrite===true&&
+  !m.stencilWrite&&!m.polygonOffset&&!m.alphaHash&&!m.alphaToCoverage&&!m.clippingPlanes?.length&&
+  !m.displacementMap&&!m.wireframe))return false;
+ // Decorations may use different blending or extend beyond the text bounds.
+ let safe=true;
+ for(const child of model.children)child.traverseVisible(o=>{
+  if(o.isMesh||o.isLight||o.isLine||o.isPoints||o.isSprite){
+   const ms=Array.isArray(o.material)?o.material:[o.material];
+   if(!ms.every(m=>m&&m.opacity===0))safe=false;
+  }
+ });
+ return safe;
+}
+function separatedSolidPasses(passes,rows){
+ if(passes.length!==rows.length||!passes.every(p=>p.length===1))return false;
+ const ordered=passes.map(p=>p[0]);
+ return ordered.some(r=>!r.opaque)&&ordered.every((r,i)=>r.id===rows[i].id&&r.separatedSolid===true&&
+  JSON.stringify(r.camera)===JSON.stringify(ordered[0].camera)&&
+  (i===0||orderedDepthRanges(ordered[i-1].solidRange,r.solidRange)));
+}
+// Static GLB meshes may contain both opaque and alpha-blended materials.
+// Reject deformation and custom render states whose bounds cannot be trusted.
+function separatedModelRange(node,camera,allowOpaque=false){
+ const T=node.loaded.T,model=node.loaded.model,box=new T.Box3();
+ const dir=new T.Vector3(0,0,-1).applyEuler(new T.Euler(...camera.rotation,"ZYX")),origin=new T.Vector3(...camera.position);
+ let safe=true,transparent=false,count=0,near=Infinity,far=-Infinity;
+ model.updateWorldMatrix(true,true);
+ model.traverseVisible(o=>{
+  if(o.isLight||o.isSprite||o.isLine||o.isPoints||o.isSkinnedMesh||o.isInstancedMesh)safe=false;
+  if(!o.isMesh)return;
+  count++;
+  if(o.morphTargetInfluences?.length||!o.geometry?.attributes?.position){safe=false;return;}
+  for(const m of Array.isArray(o.material)?o.material:[o.material]){
+   if(!m||!(m.isMeshStandardMaterial||m.isMeshBasicMaterial||m.isMeshPhongMaterial)||
+    !m.depthTest||m.depthFunc!==T.LessEqualDepth||m.colorWrite!==true||m.blending!==T.NormalBlending||
+    m.transmission>0||m.displacementMap||m.stencilWrite||m.polygonOffset||m.alphaHash||
+    m.alphaToCoverage||m.clippingPlanes?.length||m.wireframe||m.depthWrite===!!m.transparent){safe=false;continue;}
+   if(m.transparent&&m.opacity>0&&m.opacity<1)transparent=true;
+   else if(m.transparent||m.opacity!==1)safe=false;
+  }
+  if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
+  if(!o.geometry.boundingBox){safe=false;return;}
+  box.copy(o.geometry.boundingBox);
+  for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z]){
+   const d=new T.Vector3(x,y,z).applyMatrix4(o.matrixWorld).sub(origin).dot(dir);
+   near=Math.min(near,d);far=Math.max(far,d);
+  }
+ });
+ return safe&&(transparent||allowOpaque)&&count&&Number.isFinite(near)&&Number.isFinite(far)&&near>=camera.near&&far<=camera.far?[near,far]:null;
+}
 // A clipped two-plane color pass is valid only for nondegenerate world
 // planes, with both surfaces entirely inside the camera depth range.
 // Nonrefractive native PBR texture and material alpha are eligible only
@@ -1643,7 +1709,14 @@ function timelineRenderer({host,onChange,onError}){
     const receiverSafe=depthBlend&&depthReceiverSafe(n.loaded.model,n.loaded.T,flatPBR);
     const pbrAlphaSafe=flatPBR&&receiverSafe&&pbrAlphaPlaneSafe(n.loaded.model,n.loaded.T);
     const alphaPlane=receiverSafe&&depthRange&&(!row.pbr||pbrAlphaSafe)?alphaPlaneInfo(n,v.camera):null;
-    ready.push({id:row.id,lightId:row.lightId,kind:row.kind,depthScope:row.depthScope,tubeSurfaceBloom,bloomGroupScope:row.bloomGroupScope,sharedLightKey,depthBlend,depthRange,alphaPlane,pbrAlphaSafe,nativePlaneRefraction:!!row.nativePlaneRefraction,nativeRefractionSafe:refractivePBR,depthSafe,depthReceiverSafe:receiverSafe,giModel:(!row.kind||row.kind==="model")&&!row.shatter&&!row.motionTrail&&!row.glint&&n.opaque&&!n.transmissive,order:row.order,opacity:row.opacity*shatterOpacity,opaque,transmissive:actualTransmission&&!independent,postEffects,glint:row.glint==="none"?"":row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,volumeBeam:!!row.emitter?.beam?.volume,distanceFog:row.distanceFog,shadowId:shadowIds[0],shadowIds,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
+    const captureGroup=!motion&&temporal==="fixed"&&rows.length>1&&rows.length<=4;
+    const separatedCaption=captureGroup&&!independent&&row.kind==="caption3d"&&caption3DVersion()==="v6"&&
+     !actualTransmission&&!row.distanceFog&&!shadowIds.length&&separatedCaptionSafe(n.loaded.model,n.loaded.T);
+    const opaqueCaption=captureGroup&&depthSafe&&row.kind==="caption3d"&&caption3DVersion()==="v6"&&
+     !row.distanceFog&&!shadowIds.length&&!n.loaded.model.children.length;
+    const solidRange=separatedCaption||opaqueCaption?captionDepthRange(n,v.camera):
+     captureGroup&&!independent&&row.kind==="model"&&!actualTransmission&&!row.distanceFog&&!shadowIds.length?separatedModelRange(n,v.camera,depthSafe):null;
+    ready.push({id:row.id,separatedSolid:!!solidRange,solidRange,lightId:row.lightId,kind:row.kind,depthScope:row.depthScope,tubeSurfaceBloom,bloomGroupScope:row.bloomGroupScope,sharedLightKey,depthBlend,depthRange,alphaPlane,pbrAlphaSafe,nativePlaneRefraction:!!row.nativePlaneRefraction,nativeRefractionSafe:refractivePBR,depthSafe,depthReceiverSafe:receiverSafe,giModel:(!row.kind||row.kind==="model")&&!row.shatter&&!row.motionTrail&&!row.glint&&n.opaque&&!n.transmissive,order:row.order,opacity:row.opacity*shatterOpacity,opaque,transmissive:actualTransmission&&!independent,postEffects,glint:row.glint==="none"?"":row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,volumeBeam:!!row.emitter?.beam?.volume,distanceFog:row.distanceFog,shadowId:shadowIds[0],shadowIds,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
    }catch(e){n.error=true;n.canvas.width=n.canvas.height=1;onError(n.id,e);}
   }
   if(!renderer){pickRows=[];pickPasses=[];return rendered;}
@@ -1813,13 +1886,14 @@ function timelineRenderer({host,onChange,onError}){
   // Only a complete contiguous group can be composited for screen capture.
   if(!motion&&temporal==="fixed"&&rows.length>1&&ready.length===rows.length&&rendered.size===rows.length&&
      rows.every(row=>(row.kind==="model"||row.kind==="caption3d")&&row.opacity===1&&!row.shatter&&!row.postEffects&&!row.motionTrail&&!row.glint&&!row.dofBlur)){
-   const group=passes.length===1?passes[0]:depthGroups.get(passes[0]);
+   const separated=separatedSolidPasses(passes,rows);
+   const group=separated?passes.flat():passes.length===1?passes[0]:depthGroups.get(passes[0]);
    const refractive=passes.length===1&&passes[0].length===rows.length&&
     passes[0].at(-1).nativeRefractionSafe===true&&passes[0].at(-1).transmissive===true&&
     passes[0].slice(0,-1).every(r=>r.pbr&&r.depthSafe&&r.opaque&&!r.transmissive)&&
     passes[0].at(-1).pbr&&passes[0][0].order===1;
    const complete=group&&group.length===rows.length&&
-    rows.every((row,i)=>row.id===group[i].id)&&(refractive||passes.every(pass=>safeOpaquePass(pass)&&(passes.length===1||depthGroups.get(pass)===group)));
+    rows.every((row,i)=>row.id===group[i].id)&&(separated||refractive||passes.every(pass=>safeOpaquePass(pass)&&(passes.length===1||depthGroups.get(pass)===group)));
    const sources=complete?passes.map(pass=>direct?renderer.canvas:pass[0].node.canvas):[];
    if(sources.length&&sources.every(source=>source&&!source.hidden&&source.width>1&&source.height>1&&
       !source.dataset.motionTrail&&!(Number(source.dataset.dofBlur)>0)&&(!source.style.filter||source.style.filter==="none")&&

@@ -48,7 +48,7 @@ def project():
 
 
 
-def glb_fixture(color=(1., 0., 0.)):
+def glb_fixture(color=(1., 0., 0.), opacity=1.):
     """Minimal opaque colored glTF 2.0 triangle, independent of downloaded assets."""
     # A 3-vertex, non-indexed triangle (positions and float normals).
     positions = struct.pack("<9f", -1., -1., 0., 1., -1., 0., 0., 1., 0.)
@@ -62,7 +62,8 @@ def glb_fixture(color=(1., 0., 0.)):
                         min=[-1,-1,0],max=[1,1,0]),
                    dict(bufferView=1,componentType=5126,count=3,type="VEC3")],
         materials=[dict(doubleSided=True,pbrMetallicRoughness=dict(
-            baseColorFactor=[*color,1.],metallicFactor=0.,roughnessFactor=1.))],
+            baseColorFactor=[*color,opacity],metallicFactor=0.,roughnessFactor=1.),
+            **({"alphaMode":"BLEND"} if opacity<1 else {}))],
         meshes=[dict(primitives=[dict(attributes=dict(POSITION=0,NORMAL=1),material=0)])],
         nodes=[dict(mesh=0)], scenes=[dict(nodes=[0])],scene=0)
     encoded=json.dumps(scene,separators=(",",":")).encode()
@@ -484,6 +485,77 @@ class ScreenContainerBrowserTests(unittest.TestCase):
                 results.append(counts)
             for a,b in zip(*results):
                 self.assertAlmostEqual(a,b,delta=max(30,a*.05))
+
+    def test_screen_separated_transparent_glb(self):
+        red=glb_fixture(opacity=.45)
+        green=glb_fixture((0.,1.,0.),opacity=.55)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            (root/"red.glb").write_bytes(red)
+            (root/"green.glb").write_bytes(green)
+            self.Image.new("RGB",(W,H),(0,0,0)).save(root/"green.png")
+            doc=glb_group_project(red,green)
+            output=root/"transparent-glb.webm"
+            self.assertEqual(render_browser.render(doc,root,output,fps=FPS),output)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(output),
+                "-map","0:v:0","-pix_fmt","rgb24","-threads","1","-f","rawvideo","pipe:1"],timeout=30)
+            size=W*H*3
+            self.assertEqual(len(raw),8*size)
+            pixels=list(self.Image.frombytes("RGB",(W,H),raw[3*size:4*size]).getdata())
+            self.assertGreater(sum(r>35 and g>35 and b<min(r,g)*.7 for r,g,b in pixels),100)
+
+    def test_screen_separated_transparent_captions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            self.Image.new("RGB",(W,H),(0,255,0)).save(root/"green.png")
+            doc=caption_project()
+            back=doc["items"][5]
+            back.update(text="O")
+            back["props"].update(rotationY=0)
+            back["material"].update(opacity=45,transmission=0)
+            front=copy.deepcopy(back)
+            front.update(id=8,layer=16)
+            front["props"].update(z=180,x=20)
+            front["material"].update(color="#00ff00",sideColor="#00ff00",bevelColor="#00ff00",
+                                     emissionColor="#00ff00",opacity=55)
+            doc["items"].append(front)
+            output=root/"transparent.webm"
+            self.assertEqual(render_browser.render(doc,root,output,fps=FPS),output)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(output),
+                "-map","0:v:0","-pix_fmt","rgb24","-threads","1","-f","rawvideo","pipe:1"],timeout=30)
+            size=W*H*3
+            self.assertEqual(len(raw),8*size)
+            pixels=list(self.Image.frombytes("RGB",(W,H),raw[3*size:4*size]).getdata())
+            self.assertGreater(sum(r>60 and r>g+30 for r,g,b in pixels),100)
+            self.assertGreater(sum(g>60 and g>r+30 for r,g,b in pixels),100)
+            # The overlapping antialiased surfaces retain both color channels.
+            self.assertGreater(sum(r>35 and g>35 and b<min(r,g)*.7 for r,g,b in pixels),30)
+            back["material"]["opacity"]=100
+            output=root/"opaque-back.webm"
+            self.assertEqual(render_browser.render(doc,root,output,fps=FPS),output)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(output),
+                "-map","0:v:0","-pix_fmt","rgb24","-threads","1","-f","rawvideo","pipe:1"],timeout=30)
+            pixels=list(self.Image.frombytes("RGB",(W,H),raw[3*size:4*size]).getdata())
+            self.assertGreater(sum(r>35 and g>35 and b<min(r,g)*.7 for r,g,b in pixels),30)
+
+    def test_screen_intersecting_transparent_captions_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            self.Image.new("RGB",(W,H),(0,255,0)).save(root/"green.png")
+            doc=caption_project()
+            back=doc["items"][5]
+            back["props"].update(rotationY=0)
+            back["material"].update(opacity=45,transmission=0)
+            front=copy.deepcopy(back)
+            front.update(id=8,layer=16)
+            doc["items"].append(front)
+            output=root/"intersecting.webm"
+            with self.assertRaises(Exception) as error:
+                render_browser.render(doc,root,output,fps=FPS)
+            import traceback
+            self.assertIn("スクリーン描画を確定できません","".join(
+                traceback.format_exception(error.exception)))
+            self.assertFalse(output.exists())
 
     def test_screen_native_refractive_caption_with_opaque_background(self):
         with tempfile.TemporaryDirectory() as tmp:
