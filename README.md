@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.68.2 — Automatic Update System and VOICEVOX streaming speaker support**
+**v0.68.3 — Automatic Update System and VOICEVOX streaming speaker support**
 
 **音声合成の接続**
 

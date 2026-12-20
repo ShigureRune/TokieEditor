@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## 0.68.3 — Windows startup fix
+
+- 展開された同梱DLLのハッシュ確認と、同意に基づく制限解除を追加。
+
 ## 0.68.2 — Release candidate
 
 - 本番鍵をローカルに保持し、更新マニフェストと配布資材の provenance を署名する公開手順を追加。
