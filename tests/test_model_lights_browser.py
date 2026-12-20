@@ -14,13 +14,14 @@ sys.path.insert(0,str(ROOT/"scripts"))
 import render_browser
 from test_screen_container_browser import glb_fixture,glb_project,W,H,FPS
 
-def lit_glb():
+def lit_glb(light_type="point"):
     raw=glb_fixture((1.,1.,1.))
     length=struct.unpack_from("<I",raw,12)[0]
     doc=json.loads(raw[20:20+length])
     doc["extensionsUsed"]=["KHR_lights_punctual"]
     doc["extensions"]={"KHR_lights_punctual":{"lights":[
-        {"type":"point","color":[1,1,1],"intensity":10}]}}
+        {"type":light_type,"color":[1,1,1],"intensity":10,
+         **({"spot":{"innerConeAngle":0,"outerConeAngle":0.7}} if light_type=="spot" else {})}]}}
     doc["nodes"].append({"translation":[0,0,2],"extensions":{"KHR_lights_punctual":{"light":0}}})
     doc["scenes"][0]["nodes"].append(1)
     data=json.dumps(doc,separators=(",",":")).encode()
@@ -29,6 +30,25 @@ def lit_glb():
     return struct.pack("<III",0x46546c67,2,20+len(data)+len(tail))+struct.pack("<II",len(data),0x4e4f534a)+data+tail
 
 class ModelLightsBrowserTest(unittest.TestCase):
+    def test_keyframed_model_rotation_export(self):
+        if not all(shutil.which(x) for x in ("ffmpeg","ffprobe")):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1": self.fail("FFmpeg unavailable")
+            self.skipTest("FFmpeg unavailable")
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);data=lit_glb("spot")
+            (root/"red.glb").write_bytes(data)
+            from PIL import Image
+            Image.new("RGB",(W,H),(0,255,0)).save(root/"green.png")
+            doc=glb_project(data)
+            doc["items"][5]["animation"]={"rotationY":{"easing":"linear","values":[0,60]}}
+            output=root/"rotation.mp4"
+            self.assertEqual(render_browser.render(doc,root,output,fps=FPS),output)
+            rgb=subprocess.check_output(["ffmpeg","-v","error","-i",str(output),
+                "-map","0:v:0","-pix_fmt","rgb24","-threads","1","-f","rawvideo","pipe:1"],timeout=30)
+            size=W*H*3
+            self.assertEqual(len(rgb),8*size)
+            self.assertGreater(sum(abs(a-b) for a,b in zip(rgb[2*size:3*size],rgb[5*size:6*size])),10000)
+
     def test_screen_exports_use_model_light_override(self):
         if not all(shutil.which(x) for x in ("ffmpeg","ffprobe")):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1": self.fail("FFmpeg unavailable")
@@ -104,6 +124,21 @@ class ModelLightsBrowserTest(unittest.TestCase):
                 self.assertEqual(result["errors"],[])
                 self.assertGreater(result["lit"],result["off"]+100)
                 self.assertAlmostEqual(result["lit"],result["restored"],delta=10)
+                linked=page.evaluate("""async encoded=>{
+                  const bytes=Uint8Array.from(atob(encoded),c=>c.charCodeAt(0)),file=new File([bytes],"spot.glb");
+                  const a=await TokieModelPreview.loadModel(file),b=await TokieModelPreview.loadModel(file);
+                  try{
+                    const T=a.T,sa=TokieModelLights.collect(a.model,T),sb=TokieModelLights.collect(b.model,T);
+                    TokieModelLights.apply(sa,[{...sa.defaults[0],position:[1,0,2],intensity:42}],T);
+                    const pivot=new T.Group();pivot.add(a.model);pivot.rotation.y=Math.PI/2;pivot.updateMatrixWorld(true);
+                    const light=sa.lights[0],position=light.getWorldPosition(new T.Vector3());
+                    const direction=light.target.getWorldPosition(new T.Vector3()).sub(position).normalize();
+                    return {position:position.toArray(),direction:direction.toArray(),other:sb.lights[0].intensity};
+                  }finally{a.dispose();b.dispose();}
+                }""",base64.b64encode(lit_glb("spot")).decode())
+                for actual,expected in zip(linked["position"],[2,0,-1]): self.assertAlmostEqual(actual,expected,places=5)
+                for actual,expected in zip(linked["direction"],[-1,0,0]): self.assertAlmostEqual(actual,expected,places=5)
+                self.assertEqual(linked["other"],10)
                 page.locator("#tlFiles").set_input_files({"name":"light.glb","mimeType":"model/gltf-binary","buffer":lit_glb()})
                 page.wait_for_function("()=>!document.querySelector('#wsAssetInsert').disabled")
                 page.locator("#wsAssetInsert").evaluate("(el)=>el.click()")
