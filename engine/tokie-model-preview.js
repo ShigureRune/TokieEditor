@@ -1541,6 +1541,9 @@ function timelineRenderer({host,onChange,onError}){
     const T=await import("three");
     if(token!==revision||nodes.get(n.id)!==n)return;
     loaded=root.TokieRendererLighting.emitter(T);
+   }else if(row.kind==="device"){
+    const T=await import("three");
+    loaded=root.TokieDeviceModels.build(T,row.file);
    }else loaded=row.kind==="canvas"?await loadCanvasPlane(row.source,row.sourceSize):row.kind==="caption"?await loadCaptionPlane(row.caption):row.kind==="caption3d"?await loadCaption3D(row.caption,row.geometry,row.pbr):row.kind==="video"?await loadVideoPlane(row.video):row.kind==="image"?await loadImagePlane(row.file,row.url):await loadModel(row.file);
    if(token!==revision||nodes.get(n.id)!==n)return;
    if(!loaded){n.unsupported=true;return;}
@@ -1905,7 +1908,7 @@ function timelineRenderer({host,onChange,onError}){
   // cannot be attributed to a single item or inserted into a planar stack.
   if(rows.length===1&&rendered.has(rows[0].id)&&!motion&&temporal==="fixed"){
    const row=rows[0],n=nodes.get(row.id);
-   if((!row.kind||row.kind==="model"||row.kind==="caption3d")&&!row.glint?.replace(/^none$/,"")&&!row.motionTrail&&!row.dofBlur&&!row.postEffects&&!n?.transmissive){
+   if((!row.kind||row.kind==="model"||row.kind==="caption3d"||row.kind==="device")&&!row.glint?.replace(/^none$/,"")&&!row.motionTrail&&!row.dofBlur&&!row.postEffects&&!n?.transmissive){
     const source=[n?.postCanvas,renderer?.canvas,n?.canvas].find(c=>c&&!c.hidden&&c.width>1&&c.height>1);
     if(source&&!source.dataset.motionTrail&&!(Number(source.dataset.dofBlur)>0)&&(!source.style.filter||source.style.filter==="none"))singleCapture={id:row.id,source,opacity:Number(source.style.opacity||1)*100,order:row.order};
    }
