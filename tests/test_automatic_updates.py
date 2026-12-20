@@ -262,7 +262,8 @@ class AutomaticUpdates(unittest.TestCase):
                 return super().read(3)
 
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"LOCALAPPDATA": tmp, "XDG_DATA_HOME": tmp}), \
-                patch.object(updates.sys, "frozen", True, create=True), patch.object(updates, "platform_key", return_value="windows-x64"), \
+                patch.object(updates, "sys", SimpleNamespace(frozen=True, platform="win32", executable=sys.executable)), \
+                patch.object(updates, "platform_key", return_value="windows-x64"), \
                 patch.object(updates, "stage_portable_delta", side_effect=desktop.RangeUnavailable), \
                 patch.object(updates, "trusted_open", return_value=Interrupted(b"partial")):
             manager = UpdateManager(tmp)
@@ -283,7 +284,8 @@ class AutomaticUpdates(unittest.TestCase):
         payload = archive.getvalue()
         core = {"format": "onedir-v1", "url": "https://github.com/example", "size": len(payload), "sha256": hashlib.sha256(payload).hexdigest()}
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"LOCALAPPDATA": tmp, "XDG_DATA_HOME": tmp}), \
-                patch.object(updates.sys, "frozen", True, create=True), patch.object(updates, "platform_key", return_value="windows-x64"), \
+                patch.object(updates, "sys", SimpleNamespace(frozen=True, platform="win32", executable=sys.executable)), \
+                patch.object(updates, "platform_key", return_value="windows-x64"), \
                 patch.object(updates, "stage_portable_delta", side_effect=desktop.RangeUnavailable), \
                 patch.object(updates, "trusted_open", side_effect=lambda *a, **kw: io.BytesIO(payload)):
             manager = UpdateManager(tmp)
