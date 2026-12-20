@@ -15,6 +15,7 @@ DELTA = "TokieEditor-Delta.zip"
 MANIFEST = "TokieEditor-Update.json"
 SIGNATURE = "TokieEditor-Update.sig"
 PROVENANCE = "release-provenance.json"
+PROVENANCE_SIGNATURE = "release-provenance.sig"
 SUMS = "SHA256SUMS.txt"
 INDEX = "TokieEditor/.tokie-update-index.json"
 EXTRAS = {"RELEASE-NOTES.md", "LICENSES.txt", "test-results.zip"}
@@ -59,11 +60,14 @@ def load_json(path, limit=MAX_INDEX):
     return json.loads(path.read_bytes())
 
 
-def files_for(directory, signed):
+def files_for(directory, signed, provenance_signed=False):
     names = {p.name for p in directory.iterdir()}
     required = {PACKAGE, MANIFEST, PROVENANCE, SUMS} | EXTRAS
     if signed:
         required.add(SIGNATURE)
+    if provenance_signed:
+        require(signed, "Provenance signature requires a signed manifest")
+        required.add(PROVENANCE_SIGNATURE)
     require(names in (required, required | {DELTA}), "Unexpected or missing release assets")
     require(all(p.is_file() and not p.is_symlink() for p in directory.iterdir()), "Invalid release asset")
     return names
@@ -172,12 +176,12 @@ def record(directory, version, commit):
     write_sums(directory)
 
 
-def validate(directory, version, commit, signed):
+def validate(directory, version, commit, signed, provenance_signed=False):
     require(re.fullmatch(r"[0-9a-f]{40}", commit), "Invalid source commit")
-    names = files_for(directory, signed)
+    names = files_for(directory, signed, provenance_signed)
     check_sums(directory)
     provenance = load_json(directory / PROVENANCE)
-    payloads = names - {PROVENANCE, SUMS, SIGNATURE}
+    payloads = names - {PROVENANCE, SUMS, SIGNATURE, PROVENANCE_SIGNATURE}
     require(provenance == {"version": version, "commit": commit,
                            "publicKeySha256": hashlib.sha256(public_key()).hexdigest(),
                            "files": {n: file_hash(directory / n) for n in sorted(payloads)}},
