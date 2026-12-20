@@ -3659,9 +3659,17 @@ function renderScreenFeed(c,frame,ancestry=[],target=frame,placement=screenPlana
  const {camera,world,path}=plan,rig=rawCameraRenderSettings(camera),items=screenFeedItems(plan.items,resolvedRenderOrder(true),rig),rows=[],skipped=new Set(limit?[limit]:[]);
  const lights=sampleLightRows(items.filter(c=>c.kind!=="light"||screenLightSupported(c)));
  const solids=items.filter(screenSolid),visibleItems=items.filter(x=>!["camera","light"].includes(x.kind));
- const firstSolid=visibleItems.findIndex(screenSolid);
- const groupDepth=resolvedRenderOrder()!=="layer"&&solids.length>1&&!solids.some(solidMediaEnabled);
- const contiguous=groupDepth&&firstSolid>=0&&visibleItems.slice(firstSolid,firstSolid+solids.length).every(screenSolid);
+ // Planar items are compositing boundaries. Share depth within each adjacent
+ // run while retaining the intervening planes in their original order.
+ const solidRuns=new Map();let run=[];
+ function finishSolidRun(){
+  if(run.length>1&&!run.some(solidMediaEnabled))for(const item of run)solidRuns.set(item.id,run);
+  run=[];
+ }
+ if(resolvedRenderOrder()!=="layer"){
+  for(const item of visibleItems){if(screenSolid(item))run.push(item);else finishSolidRun();}
+  finishSolidRun();
+ }
  for(const x of items){
   if(x.kind==="camera")continue;
   if(x.kind==="light"){
@@ -3669,14 +3677,13 @@ function renderScreenFeed(c,frame,ancestry=[],target=frame,placement=screenPlana
    continue;
   }
   if(!["text","image","video","screen","psd","model"].includes(x.kind)||x.kind==="video"&&!props(x).muted||x.ymType==="VoiceItem"||x.material&&!screenCaptionSupported(x)&&!solidMediaEnabled(x)||x.groupPath?.length||x.worldMoves?.length||Object.keys(x.workspaceEffects||{}).length){skipped.add(x.kind);frame.errors.add("未対応素材 #"+x.id+" ("+x.kind+")");continue;}
-  if(groupDepth&&screenSolid(x)){
-   if(!contiguous||solids.length>4){skipped.add("3D素材複数・レイヤー交差");frame.errors.add("スクリーン内の3D素材は連続配置4件までです");continue;}
-   if(screenSolid(x)){
-    if(x.id!==solids[0].id)continue;
-    const group=screenSolidGroup(solids,camera,rig,frame,raster,lights);
+  const solidRun=solidRuns.get(x.id);
+  if(solidRun){
+    if(solidRun.length>4){skipped.add("3D素材複数");frame.errors.add("連続3D素材は4件までです");continue;}
+    if(x.id!==solidRun[0].id)continue;
+    const group=screenSolidGroup(solidRun,camera,rig,frame,raster,lights);
     if(!group){skipped.add("3D共有深度未確定");frame.errors.add("複数3D素材の共有深度描画は未対応の素材・状態です");continue;}
     rows.push(group);continue;
-   }
   }
   if(solidMediaEnabled(x)){
    if(solids.length>1&&resolvedRenderOrder()!=="layer"||solids.filter(y=>y.layer===x.layer).length>1){skipped.add("立体素材の深度共有");frame.errors.add("スクリーン内の立体素材は別レイヤー配置または単独配置にしてください");continue;}

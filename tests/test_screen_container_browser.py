@@ -435,6 +435,21 @@ class ScreenContainerBrowserTests(unittest.TestCase):
             self.assertEqual(active_counts[0][0]>active_counts[0][1],
                              active_counts[1][0]>active_counts[1][1])
 
+    def test_screen_solids_with_planar_layer_between(self):
+        red,green=glb_fixture(),glb_fixture((0.,1.,0.))
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            (root/"red.glb").write_bytes(red)
+            (root/"green.glb").write_bytes(green)
+            self.Image.new("RGB",(W,H),(0,255,0)).save(root/"green.png")
+            doc=glb_group_project(red,green)
+            # A planar caption separates the two independent depth runs.
+            doc["items"].append(dict(id=10,kind="text",text="X",name="X",asset=None,
+                start=.25,length=.5,layer=15,offset=0,fadeIn=0,fadeOut=0,
+                props=dict(x=90,y=0,fontSize=24,color="#0000ff"),animation={},effects={}))
+            output=root/"interleaved.webm"
+            self.assertEqual(render_browser.render(doc,root,output,fps=FPS),output)
+
     def test_screen_v6_side_webm(self):
         self.check_container("webm", caption=True)
 
