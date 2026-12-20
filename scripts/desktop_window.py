@@ -27,6 +27,8 @@ def default_desktop(frozen, platform):
 def run_desktop(server, url, on_close=None, needs_safety=lambda: False):
     global _window
     # Import only on the GUI path; headless and Linux use the existing bridge.
+    from windows_downloads import prepare_windows_desktop
+    prepare_windows_desktop()
     import webview
     import ctypes
     import logging
