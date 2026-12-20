@@ -15,6 +15,9 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -25,6 +28,10 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
           APPROVED_SHA: ${{ inputs.commit }}
         run: python3 scripts/validate_release_ref.py --tag "$RELEASE_TAG" --commit "$APPROVED_SHA"
+      - name: Check release protection settings
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/validate_release_environment.py
 
   regression:
     needs: validate

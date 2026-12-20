@@ -6,8 +6,8 @@
 
 - リポジトリ変数 `TOKIE_UPDATE_PUBLIC_KEY` に Base64 の生 32 バイト公開鍵を登録します。環境変数に同名の変数を重複登録しません。
 - `desktop-release` の Environment Secret に Base64 の生 32 バイト seed を `TOKIE_UPDATE_SIGNING_KEY` として登録します。リポジトリ・組織 Secret には登録しません。
-- `desktop-release` と `desktop-publish` に必須承認者、自己承認禁止、可能なら管理者の回避禁止を設定します。両環境を main からの実行に限定します。GitHub の契約プランで利用可能な保護を確認します。
-- タグ `v*` の作成・更新・削除を ruleset で制限します。main の PR・CI 保護を維持し、ワークフローと署名スクリプトの変更をレビューします。
+- `desktop-release` と `desktop-publish` に必須承認者、自己承認禁止、可能なら管理者の回避禁止を設定します。両環境を main からの実行に限定します。GitHub の契約プランで利用可能な保護を確認します。管理者の回避設定とタグ ruleset の bypass actor は別途管理者が監査します。
+- タグ `v*` の作成・更新・削除を ruleset で制限します。公開前検査は両環境の必須承認者・自己承認禁止・main のみのポリシーと、有効な `refs/tags/v*` ruleset の作成・更新・削除制限を確認します。設定が取得できない場合も停止します。main の PR・CI 保護を維持し、ワークフローと署名スクリプトの変更をレビューします。
 - Actions の既定権限を読み取りにします。署名ジョブは読み取り、公開ジョブのみ contents: write を使用します。外部 PR からのコードを特権ジョブで実行しません。
 
 ## 本番鍵の生成と保管
