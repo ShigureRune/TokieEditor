@@ -42,6 +42,34 @@
   }
   return {routes,errors};
  }
- const api={plan};
+ function settings(kind,value){
+  const v=value===undefined?(kind==="microphone"?{range:2000}:{microphoneId:null}):value;
+  if(!["microphone","speaker"].includes(kind)||!v||typeof v!=="object"||Array.isArray(v))
+   throw Error("音声接続設定が不正です。");
+  if(kind==="microphone"){
+   if(Object.keys(v).some(k=>k!=="range")||!Number.isFinite(v.range)||v.range<1||v.range>1000000)
+    throw Error("マイクの収音距離は1〜1000000です。");
+   return {range:v.range};
+  }
+  if(Object.keys(v).some(k=>k!=="microphoneId")||
+     (v.microphoneId!==null&&(!Number.isSafeInteger(v.microphoneId)||v.microphoneId<1)))
+   throw Error("スピーカーのマイクIDが不正です。");
+  return {microphoneId:v.microphoneId};
+ }
+ // Convert the frame index into routing nodes. Keep clip identity for the mixer.
+ function frameRoutes(index,readSettings,spatial,readGain,outputWorld=1,outputSpeakerId=null){
+  if(!index)return {routes:[],errors:[]};
+  const clips=[...index.active.values()].flat(),byId=new Map(clips.map(c=>[c.id,c]));
+  const node=c=>({id:c.id,world:index.worldById.get(c.id),gain:readGain(c),muted:!!c.props?.muted});
+  const microphones=clips.filter(c=>c.kind==="microphone").map(c=>({...node(c),...readSettings(c)}));
+  const speakers=clips.filter(c=>c.kind==="speaker").map(c=>({...node(c),...readSettings(c)}));
+  const sources=clips.filter(c=>["audio","video"].includes(c.kind)).map(c=>({...node(c),gain:1}));
+  const result=plan({microphones,speakers,sources},(source,receiver)=>{
+   if(!receiver&&(source.world!==outputWorld||outputSpeakerId!==null&&source.id!==outputSpeakerId))return null;
+   return spatial(byId.get(source.id),receiver?byId.get(receiver.id):null);
+  });
+  return {routes:result.routes.map(r=>({key:"patch:"+r.path.join(":"),clip:byId.get(r.source),gain:r.gain,pan:r.pan})),errors:result.errors};
+ }
+ const api={plan,settings,frameRoutes};
  if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieAudioPatch=api;
 })(globalThis);

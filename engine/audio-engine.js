@@ -12,7 +12,7 @@ function spatialScreenSound(source,listener,reference){
  const distance=Math.hypot(dx,dy,dz);
  return {gain:1/(1+(distance/reference)**2),pan:clamp(side/reference*100,-100,100)};
 }
-function screenRoutes(index,roots,resolve,spatial){
+ function screenRoutes(index,roots,resolve,spatial,expandSpeaker=()=>[]){
  const routes=[];
  function visit(screen,path,ids,gain,pan,camera){
   const feed=resolve(screen,path);
@@ -20,7 +20,9 @@ function screenRoutes(index,roots,resolve,spatial){
   const hop=spatial(screen,camera),nextGain=gain*hop.gain,nextPan=ids.length?pan:hop.pan;
   if(nextGain<=0)return;
   for(const c of feed.items){
-   if(c.kind==="screen")visit(c,feed.path,[...ids,screen.id],nextGain,nextPan,feed.camera);
+     if(c.kind==="screen")visit(c,feed.path,[...ids,screen.id],nextGain,nextPan,feed.camera);
+     else if(c.kind==="speaker")for(const r of expandSpeaker(c,feed.camera))
+      routes.push({...r,key:[...ids,screen.id,r.key].join(":"),gain:nextGain*r.gain,pan:nextPan});
    else if((c.kind==="audio"||c.kind==="video")&&!c.props?.muted)
     routes.push({key:[...ids,screen.id,c.id].join(":"),clip:c,gain:nextGain,pan:nextPan});
   }

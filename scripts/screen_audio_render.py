@@ -64,5 +64,7 @@ def mux_screen_audio(video, output, frames, rate, duration, paths):
     script=Path(output).with_suffix(".filters.txt")
     script.write_text(";".join(graph),encoding="utf-8")
     codec=["-c:a","aac"] if Path(output).suffix.lower()==".mp4" else ["-c:a","libopus"]
-    hidden_run(args+["-filter_complex_script",str(script),"-map","0:v:0","-map","[out]","-c:v","copy",*codec,"-n",str(output)],check=True)
+    # FFmpeg 9 removes -filter_complex_script. The file-option syntax also
+    # avoids the Windows command-line length limit for long envelopes.
+    hidden_run(args+["-/filter_complex",str(script),"-map","0:v:0","-map","[out]","-c:v","copy",*codec,"-n",str(output)],check=True)
     return True

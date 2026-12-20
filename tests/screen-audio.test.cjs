@@ -19,3 +19,12 @@ test("nested routes retain screen path, ignore muted clips and respect cycle rej
 test("invalid spatial input is silent",()=>{
  assert.deepEqual(audio.spatialScreenSound(null,{},100),{gain:0,pan:0});
 });
+test("a screen can reproduce a speaker in its camera world",()=>{
+ const screen={id:1,kind:"screen"},speaker={id:2,kind:"speaker"},source={id:3,kind:"audio"},camera={id:4};
+ const routes=audio.screenRoutes({},[screen],()=>({camera,items:[speaker]}),
+  ()=>({gain:.5,pan:30}),(s,c)=>{
+   assert.equal(s,speaker);assert.equal(c,camera);
+   return [{key:"patch:2:5:3",clip:source,gain:.4,pan:-20}];
+  });
+ assert.deepEqual(routes,[{key:"1:patch:2:5:3",clip:source,gain:.2,pan:30}]);
+});

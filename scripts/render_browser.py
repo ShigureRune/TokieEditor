@@ -45,19 +45,20 @@ def audio_project(doc, media, directory, fps):
     d.pop("renderOrderMode",None)  # Visual ordering is handled by Chromium.
     d.pop("initialProjection",None)  # Visual projection is handled by Chromium.
     d.pop("planarCoordinates",None)  # Visual coordinates are decoded in the actual browser preview.
-    screen_mode=any(c.get("kind")=="screen" for c in d["items"])
+    screen_mode=any(c.get("kind") in ("screen","microphone","speaker") for c in d["items"])
     if screen_mode:
         starts=d.get("timelineWorldStarts",[0])
         root_end=starts[1] if len(starts)>1 else d.get("layerCount",28)
-        if any(c.get("kind") not in ("text","image","video","audio","screen","camera","psd","model","light")
-               or c.get("layer",0)<root_end and (c.get("kind")=="audio" or
+        patch_mode=any(c.get("kind") in ("microphone","speaker") for c in d["items"])
+        if any(c.get("kind") not in ("text","image","video","audio","screen","camera","psd","model","light","microphone","speaker")
+               or c.get("layer",0)<root_end and (c.get("kind")=="audio" and not patch_mode or
                c.get("kind")=="video" and c.get("props",{}).get("muted") is not True)
                for c in d["items"]):
-            raise ValueError("screen export supports audio routed through screens; root audio is unsupported")
+            raise ValueError("silent planar audio plan cannot mix root audio; use Chromium screen routing")
         for c in d["items"]:
             c["kind"]="text";c["asset"]=None;c["props"]={"visible":False}
             c["animation"]={};c["effects"]={}
-            for key in ("screenItem","cameraItem","portrait","psdLayers","material","groupPath","lookAt","worldMoves"):
+            for key in ("screenItem","cameraItem","portrait","psdLayers","material","groupPath","lookAt","worldMoves","audioPatch"):
                 c.pop(key,None)
         return load_project(d,media,fps=fps)
     for c in d["items"]:
@@ -159,7 +160,7 @@ def render(doc,media,output,fps=None,ag_psd=None,executable=None,quality="standa
         rate,duration=project[2:4]
         frame_range(rate,round(duration*rate),start,end)
         codec=codec_options(output.suffix,quality)
-        screen_audio=any(c.get("kind")=="screen" for c in doc["items"]) and any(
+        screen_audio=any(c.get("kind") in ("screen","microphone","speaker") for c in doc["items"]) and any(
             c.get("kind") in ("audio","video") and c.get("props",{}).get("muted") is not True
             for c in doc["items"])
         if screen_audio and (start is not None or end is not None):
