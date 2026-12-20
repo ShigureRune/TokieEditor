@@ -2,6 +2,32 @@
 const TokieAudio=(()=>{
 "use strict";
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+// Screen sound is emitted at the screen's position in the listener's world.
+// Each hop attenuates the signal; the outermost screen determines stereo pan.
+function spatialScreenSound(source,listener,reference){
+ if(!source||!listener||![source.x,source.y,source.z,listener.x,listener.y,listener.z,reference].every(Number.isFinite)||reference<=0)return {gain:0,pan:0};
+ const dx=source.x-listener.x,dy=source.y+listener.y,dz=source.z-listener.z;
+ const yaw=(listener.rotationY||0)*Math.PI/180,roll=(listener.rotationZ||0)*Math.PI/180;
+ const right=dx*Math.cos(yaw)-dz*Math.sin(yaw),side=right*Math.cos(roll)-dy*Math.sin(roll);
+ const distance=Math.hypot(dx,dy,dz);
+ return {gain:1/(1+(distance/reference)**2),pan:clamp(side/reference*100,-100,100)};
+}
+function screenRoutes(index,roots,resolve,spatial){
+ const routes=[];
+ function visit(screen,path,ids,gain,pan,camera){
+  const feed=resolve(screen,path);
+  if(!feed||feed.reason)return;
+  const hop=spatial(screen,camera),nextGain=gain*hop.gain,nextPan=ids.length?pan:hop.pan;
+  if(nextGain<=0)return;
+  for(const c of feed.items){
+   if(c.kind==="screen")visit(c,feed.path,[...ids,screen.id],nextGain,nextPan,feed.camera);
+   else if((c.kind==="audio"||c.kind==="video")&&!c.props?.muted)
+    routes.push({key:[...ids,screen.id,c.id].join(":"),clip:c,gain:nextGain,pan:nextPan});
+  }
+ }
+ for(const screen of roots)visit(screen,[],[],1,0,null);
+ return routes;
+}
 function gain(volume,group,elapsed,length,fadeIn,fadeOut){
  const fade=Math.min(fadeIn>0?clamp(elapsed/fadeIn,0,1):1,fadeOut>0?clamp((length-elapsed)/fadeOut,0,1):1);
  return clamp(volume/100*group*fade,0,1);
@@ -108,6 +134,6 @@ function router(Audio){
  function release(el){const n=nodes.get(el);if(!n)return;for(const node of [n.source,n.panner,n.g,...(n.fx?.nodes||[])])try{node.disconnect();}catch{}nodes.delete(el);blocked.add(el);}
  return {resume,suspend,apply,release,effectsStatus:el=>nodes.has(el)?(nodes.get(el).fx?"ready":"unsupported"):(failed||!Audio?"unsupported":"pending"),status:()=>failed||!Audio?"unsupported":ctx?.state==="running"?"ready":"pending"};
 }
-return Object.freeze({gain,peaks,windowPeaks,router,effectFields,effectNames,isAudioEffect,effectDefaults,validateEffect,offlineEffectInput});
+return Object.freeze({gain,peaks,windowPeaks,router,spatialScreenSound,screenRoutes,effectFields,effectNames,isAudioEffect,effectDefaults,validateEffect,offlineEffectInput});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieAudio;

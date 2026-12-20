@@ -643,7 +643,7 @@ screen.addEventListener("contextmenu",e=>{
  const point=TokiePreviewCoordinates.fromClient(e.clientX,e.clientY,screen.getBoundingClientRect(),projectWidth,projectHeight);if(!point)return;
  e.preventDefault();copyPreviewCoordinates(JSON.stringify(point),"中央原点・Y+下");
 });
-function stopClock(){const wasPlaying=playing;playing=false;cancelAnimationFrame(raf);void audioRouter.suspend();pvideo.pause();for(const node of screenVideos.values())node.el.pause();for(const node of audioNodes.values())node.el.pause();for(const node of extraMediaNodes.values())if(node.el.tagName==="VIDEO")node.el.pause();setPlayIcon(false);if(wasPlaying)updateHead();}
+function stopClock(){const wasPlaying=playing;playing=false;cancelAnimationFrame(raf);void audioRouter.suspend();pvideo.pause();for(const node of screenVideos.values())node.el.pause();for(const node of screenAudioNodes.values())node.el.pause();for(const node of audioNodes.values())node.el.pause();for(const node of extraMediaNodes.values())if(node.el.tagName==="VIDEO")node.el.pause();setPlayIcon(false);if(wasPlaying)updateHead();}
 function enter(){screen.dataset.projectWidth=projectWidth;screen.dataset.projectHeight=projectHeight;by("wsPreviewMode").textContent="本編";by("wsTransport").hidden=false;by("wsPreviewStatus").textContent="本編プレビュー";by("wsProjectSize").textContent=projectWidth+" × "+projectHeight;by("sourceInfo").hidden=true;resize();if(projectMode)return;projectMode=true;video.pause();screen.classList.add("project");document.body.classList.add("project-mode");previewFrame.hidden=false;refreshProjectCamera();}
 function leave(){closeCaptionDebug();captionDebugRows=[];delete screen.dataset.projectWidth;delete screen.dataset.projectHeight;by("wsPreviewMode").textContent="素材";by("wsTransport").hidden=true;by("wsPreviewStatus").textContent="素材プレビュー";by("sourceInfo").hidden=false;resize();stopClock();projectMode=false;screen.classList.remove("project");document.body.classList.remove("project-mode");previewFrame.hidden=true;}
 // Interactive video seeks are coalesced while a previous seek is pending.
@@ -3040,7 +3040,39 @@ function drawText(active,depthOrder=null){
 }
 
 
-function resetAudio(){for(const {el} of audioNodes.values()){el.pause();audioRouter.release(el);el.removeAttribute("src");el.load();}audioNodes.clear();}
+const screenAudioNodes=new Map();
+function clearScreenAudio(keep=new Set()){
+ for(const [key,n] of screenAudioNodes)if(!keep.has(key)){
+  n.el.pause();audioRouter.release(n.el);n.el.removeAttribute("src");n.el.load();screenAudioNodes.delete(key);
+ }
+}
+function drawScreenAudio(index){
+ if(!index||offlinePreview||webExportCapturing){clearScreenAudio();return;}
+ const routes=TokieAudio.screenRoutes(index,index.active.get(1).filter(c=>c.kind==="screen"),
+  (c,path)=>TokieTimelineWorlds.screenFeed(index,c,screenRenderSettings(c).cameraId,path),
+  (c,camera)=>{
+   const listener=camera?rawCameraRenderSettings(camera):screenRootRig(c)||projectDefaultCamera();
+   const g=spatialGroupLook(c);
+   return TokieAudio.spatialScreenSound({x:g.x,y:g.y,z:renderSpatialZ(c)},listener,Math.max(1,projectWidth/2));
+  });
+ const keep=new Set();
+ for(const route of routes){
+  const c=route.clip,a=assets.get(c.asset);if(!a?.url||props(c).muted)continue;
+  keep.add(route.key);let n=screenAudioNodes.get(route.key);
+  if(!n||n.url!==a.url){
+   if(n){n.el.pause();audioRouter.release(n.el);n.el.removeAttribute("src");n.el.load();}
+   const el=document.createElement("audio");el.preload="auto";el.src=a.url;
+   n={el,url:a.url};screenAudioNodes.set(route.key,n);
+  }
+  const elapsed=position-c.start,target=(c.offset||0)+elapsed,el=n.el;
+  const level=TokieAudio.gain(evaluated(c,"volume"),GroupCore.volume(c),elapsed,c.length,c.fadeIn,c.fadeOut)*route.gain;
+  audioRouter.apply(el,level,bounded(evaluated(c,"pan")+route.pan,-100,100),false,c.workspaceEffects);
+  if(el.readyState>=1&&Number.isFinite(el.duration)&&Math.abs(el.currentTime-target)>(playing?.20:.035))el.currentTime=bounded(target,0,el.duration);
+  if(playing&&el.paused&&el.readyState>=2)el.play().catch(()=>{});else if(!playing)el.pause();
+ }
+ clearScreenAudio(keep);
+}
+function resetAudio(){clearScreenAudio();for(const {el} of audioNodes.values()){el.pause();audioRouter.release(el);el.removeAttribute("src");el.load();}audioNodes.clear();}
 function applyAudioLook(el,c){
  const p=props(c),level=TokieAudio.gain(evaluated(c,"volume"),GroupCore.volume(c),position-c.start,c.length,c.fadeIn,c.fadeOut);
  audioRouter.apply(el,level,ymDocument?0:evaluated(c,"pan"),p.muted,ymDocument?null:c.workspaceEffects);
@@ -3863,7 +3895,7 @@ function showFrame(){
  const {active}=scene;
  minecraftGlintRenderer.prune(new Set(active.filter(c=>c.workspaceEffects?.minecraftGlint&&c.workspaceEffects.minecraftGlint.strength!==0&&minecraftGlintAllowed(c.workspaceEffects.minecraftGlint)).map(c=>c.id)));
  pruneMotionFilters(active);
- drawLights(active);drawAudio(active);
+ drawLights(active);drawAudio(active);drawScreenAudio(worldIndex);
  const {media,primary:visual}=scene,asset=visual?assets.get(visual.asset):null;
  const scopes=lowerBurnScopes(active,position,particleRenderSettings);
  const scopedCameraActive=active.some(c=>c.kind==="camera"&&!readLayerSettings(c.layer).hidden);const depthMode=cameraView.enabled||active.some(c=>supportedSpatial(c)&&workspace3D(c))||active.some(c=>c.kind==="text"&&materialRenderSettings(c)?.text3D);
