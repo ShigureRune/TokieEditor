@@ -453,7 +453,9 @@ function sharedModelPasses(rows){
 // Share opaque depth without mixing separately scoped lights. DOM gaps and
 // non-opaque passes remain hard boundaries.
 function safeOpaquePass(pass){
- return pass.length>0&&pass.every((r,i)=>r.depthSafe===true&&r.opaque===true&&!r.transmissive&&sharedPassKey(r)!==null&&(i===0||r.order===pass[i-1].order+1)&&JSON.stringify(r.camera)===JSON.stringify(pass[0].camera));
+ // Embedded lights require separate color passes. Their geometry can still
+ // participate in the depth-only prepass.
+ return pass.length>0&&pass.every((r,i)=>r.depthSafe===true&&r.opaque===true&&!r.transmissive&&sharedPassKey(r.embeddedLights?{...r,embeddedLights:false}:r)!==null&&(i===0||r.order===pass[i-1].order+1)&&JSON.stringify(r.camera)===JSON.stringify(pass[0].camera));
 }
 function safeSoftPass(pass){
  return pass.length>0&&pass.every((r,i)=>r.depthReceiverSafe===true&&r.depthBlend===true&&!r.opaque&&!r.transmissive&&sharedPassKey(r)!==null&&JSON.stringify(r.camera)===JSON.stringify(pass[0].camera)&&(i===0||r.order===pass[i-1].order+1&&orderedDepthRanges(pass[i-1].depthRange,r.depthRange)));
@@ -543,10 +545,10 @@ function depthReceiverSafe(model,T,allowPBRMaterialOpacity=false){
  const m=model.material;
  return m.depthFunc===T.LessEqualDepth&&m.colorWrite===true&&!m.stencilWrite&&!m.polygonOffset&&!m.alphaHash&&!m.alphaToCoverage&&!m.isShaderMaterial&&!m.isRawShaderMaterial;
 }
-function depthOccluderSafe(model,T){
+function depthOccluderSafe(model,T,allowEmbeddedLights=false){
  let safe=true,count=0;
  model.traverse(o=>{
-  if(o.isLight||o.isSprite||o.isLine||o.isPoints)safe=false;
+  if(o.isLight&&!allowEmbeddedLights||o.isSprite||o.isLine||o.isPoints)safe=false;
   if(!o.isMesh)return;
   count++;
   for(const m of Array.isArray(o.material)?o.material:[o.material]){
@@ -561,10 +563,10 @@ function singleDepthBlendPlane(model,T,allowPBRMaterialOpacity=false){
  return !!(model?.isMesh&&!Array.isArray(m)&&m?.transparent&&opacityOK&&!(m.transmission>0)&&m.depthTest===true&&m.depthWrite===false&&m.blending===T.NormalBlending);
 }
 function hasTransmission(model){let found=false;model.traverse(o=>{if(o.isMesh)for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m?.transmission>0)found=true;});return found;}
-function shareableModel(model,T){
+function shareableModel(model,T,allowEmbeddedLights=false){
  let safe=true;
  model.traverse(o=>{
-  if(o.isLight||o.isSprite||o.isLine||o.isPoints)safe=false;
+  if(o.isLight&&!allowEmbeddedLights||o.isSprite||o.isLine||o.isPoints)safe=false;
   if(o.isMesh)for(const m of (Array.isArray(o.material)?o.material:[o.material])){
    if(!m||m.transparent||m.opacity!==1||m.transmission>0||!m.depthTest||!m.depthWrite||m.blending!==T.NormalBlending)safe=false;
   }
@@ -1561,7 +1563,7 @@ function timelineRenderer({host,onChange,onError}){
    if(loaded.imageSize){n.imagePlane=centered;if(row.solidMedia){n.solidGeometry=mediaSolidGeometry(T);n.solidSide=new T.MeshStandardMaterial({color:row.pbr?.mediaSideColor||"#707070",roughness:.7,metalness:0});n.baseMaterial=model.material;model.geometry=n.solidGeometry;model.material=mediaSolidMaterials(n.solidSide,n.baseMaterial);}}
    else if(!loaded.emitter&&!loaded.projectSized3D){const fit=modelFit(min,max,256);centered.scale.setScalar(fit.scale);centered.position.set(...fit.offset);}
    centered.add(model);pivot.add(centered);
-   n.opaque=shareableModel(model,T);n.transmissive=hasTransmission(model);n.loaded=loaded;n.pivot=pivot;n.extraLights=new T.Group();n.geometryKey=row.geometryKey||null;n.pbrKey=row.pbr?JSON.stringify(row.pbr):null;loaded=null;
+   n.opaque=shareableModel(model,T,embeddedLights);n.transmissive=hasTransmission(model);n.loaded=loaded;n.pivot=pivot;n.extraLights=new T.Group();n.geometryKey=row.geometryKey||null;n.pbrKey=row.pbr?JSON.stringify(row.pbr):null;loaded=null;
   }catch(e){if(token===revision&&nodes.get(n.id)===n){n.error=true;onError(n.id,e);}}
   finally{loaded?.dispose();n.loading=false;pending--;onChange();}})();
   loading.add(task);
@@ -1730,7 +1732,7 @@ function timelineRenderer({host,onChange,onError}){
     const opaque=!independent&&(!row.pbr||compatiblePBR)&&(n.imagePlane||solidPBR?shareableModel(n.loaded.model,n.loaded.T):n.opaque);
     const depthBlend=!independent&&!!n.imagePlane&&(!row.pbr?singleDepthBlendPlane(n.loaded.model,n.loaded.T):flatPBR&&pbrAlphaPlaneSafe(n.loaded.model,n.loaded.T));
     const depthRange=depthBlend?planeDepthRange(n,v.camera):null;
-    const depthSafe=opaque&&depthOccluderSafe(n.loaded.model,n.loaded.T);
+    const depthSafe=opaque&&depthOccluderSafe(n.loaded.model,n.loaded.T,n.embeddedLights);
     const receiverSafe=depthBlend&&depthReceiverSafe(n.loaded.model,n.loaded.T,flatPBR);
     const pbrAlphaSafe=flatPBR&&receiverSafe&&pbrAlphaPlaneSafe(n.loaded.model,n.loaded.T);
     const alphaPlane=receiverSafe&&depthRange&&(!row.pbr||pbrAlphaSafe)?alphaPlaneInfo(n,v.camera):null;
