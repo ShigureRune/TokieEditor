@@ -523,6 +523,30 @@ class ScreenContainerBrowserTests(unittest.TestCase):
                 brightness.append(sum(r for r,g,b in pixels))
             self.assertGreater(brightness[1],brightness[0]+1000,brightness)
 
+    def test_screen_glb_point_light_uses_editor_coordinates(self):
+        data=glb_fixture()
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            (root/"red.glb").write_bytes(data)
+            self.Image.new("RGB",(W,H),(0,255,0)).save(root/"green.png")
+            brightness=[]
+            for y in (-45,45):
+                doc=glb_project(data)
+                doc["items"][5]["props"]["y"]=45
+                doc["items"].append(dict(id=9,kind="light",text="point",name="point",asset=None,
+                    start=0,length=1,layer=18,offset=0,fadeIn=0,fadeOut=0,props={"visible":True},
+                    animation={},effects={},light={"lightType":"point","keys":[],
+                    "props":{"x":0,"y":y,"z":20,"range":40,"autoRange":False,
+                             "intensity":300,"emitterVisible":False,"color":"#ffffff"}}))
+                output=root / ("point"+str(y)+".webm")
+                self.assertEqual(render_browser.render(doc,root,output,fps=FPS),output)
+                raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(output),
+                    "-map","0:v:0","-pix_fmt","rgb24","-threads","1","-f","rawvideo","pipe:1"],timeout=30)
+                size=W*H*3
+                pixels=self.Image.frombytes("RGB",(W,H),raw[3*size:4*size]).getdata()
+                brightness.append(sum(r for r,g,b in pixels))
+            self.assertGreater(brightness[1],brightness[0]+1000,brightness)
+
     def test_screen_psd_layers_webm(self):
         self.check_container("webm", psd="layers")
 

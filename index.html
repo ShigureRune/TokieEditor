@@ -3475,7 +3475,7 @@ function screenSolidLighting(c,pose,lights=[],caption=false){
  const exposure=TokieLightRender.planeExposure(lights,c.id,c.layer);
  const affected=lights.filter(row=>TokieLightRender.affectsRow(row,c.id,c.layer));
  return {
-  lights:caption?[]:TokieLightRender.modelLights(lights,c.id,{x:pose.x,y:pose.y,z:pose.z},c.layer).filter(l=>l.type!=="mirrorBall"),
+  lights:caption?[]:TokieLightRender.modelLights(lights,c.id,{x:pose.x,y:-pose.y,z:pose.z},c.layer).filter(l=>l.type!=="mirrorBall"),
   exposure:caption?exposure:exposure.filter(e=>e.shape[0]===4),
   hasTimelineLights:affected.length>0,disableStudio:TokieLightRender.suppressesNeutralLight(lights,c.layer),
   shadowCaster:!caption||c.material?.castShadow!==false,
