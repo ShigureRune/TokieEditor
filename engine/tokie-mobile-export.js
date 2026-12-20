@@ -691,10 +691,13 @@ function paintCameraRow(ctx,w,h,row,crop=null){
  const tex=cameraTexture(ctx,w,h,row),cw=ctx.canvas.width,ch=ctx.canvas.height,doc=ctx.canvas.ownerDocument||document;
  const transform=out=>{if(crop)out.translate(-crop.x,-crop.y);out.scale((crop?.fullWidth??cw)/w,(crop?.fullHeight??ch)/h);};
  const plane={...pose,width:tex.width,height:tex.height,ax:tex.ax,ay:tex.ay};
- const point=(u,v)=>({...viewPoint(row.curve?row.curve.point(plane,u,v,row.curve.angle):surfacePoint(plane,u,v),rig),u:u*tex.sw,v:v*tex.sh});
+ const point=(u,v)=>{
+  const p=row.curve?row.curve.point(plane,u,v,row.curve.angle):surfacePoint(plane,u,v),q=row.camera.portalPlane;
+  return {...viewPoint(p,rig),u:u*tex.sw,v:v*tex.sh,side:q?q[0]*p.x-q[1]*p.y+q[2]*p.z+q[3]:1};
+ };
  const corners=[point(0,0),point(1,0),point(1,1),point(0,1)];
  const project=p=>projectCameraPoint(p,rig,w,h);
- const fullyVisible=corners.every(p=>p.distance>=rig.near&&p.distance<=rig.far);
+ const fullyVisible=corners.every(p=>p.side>=0&&p.distance>=rig.near&&p.distance<=rig.far);
  const flat=rig.projection==="orthographic"||corners.every(p=>Math.abs(p.distance-center.distance)<=Math.abs(center.distance)*1e-8);
  if(!row.curve&&fullyVisible&&flat){
   const [a,b,,d]=corners,M=triangleTransform(a,b,d,project(a),project(b),project(d));if(!M)return;
@@ -710,6 +713,7 @@ function paintCameraRow(ctx,w,h,row,crop=null){
   layer.save();try{layer.beginPath();layer.moveTo(A.x,A.y);layer.lineTo(B.x,B.y);layer.lineTo(C.x,C.y);layer.closePath();layer.clip();layer.transform(...M);layer.drawImage(tex.source,0,0,tex.sw,tex.sh);}finally{layer.restore();}
  }
  function drawPoly(poly){
+  if(row.camera.portalPlane)poly=TokiePortal.clip(poly,p=>p.side);
   const v=clipDepth(clipDepth(poly,rig.near,true),rig.far,false);
   for(let i=1;i<v.length-1;i++)drawTriangle(v[0],v[i],v[i+1]);
  }
@@ -848,6 +852,10 @@ function paintRow(ctx,w,h,row,crop=null){
   ctx.save();try{
    if(row.directScreen){paintDirectScreen(ctx,w,h,row,crop);return;}
    if(row.fill){ctx.globalAlpha=Math.min(1,row.opacity/100);ctx.fillStyle=row.fill;ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);return;}
+   if(row.portalCrop){
+    ctx.globalAlpha=Math.min(1,row.opacity/100);
+    ctx.drawImage(row.surface,row.portalCrop.x-(crop?.x??0),row.portalCrop.y-(crop?.y??0));return;
+   }
    if(row.surface){ctx.globalAlpha=Math.min(1,row.opacity/100);ctx.drawImage(row.surface,0,0,ctx.canvas.width,ctx.canvas.height);return;}
    if(row.camera){paintCameraRow(ctx,w,h,row,crop);return;}
    if(crop)ctx.translate(-crop.x,-crop.y);

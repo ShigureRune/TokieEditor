@@ -881,7 +881,16 @@
       canvas.remove();
     }
 
-    return {canvas, available, render, renderDirectScreen, captureEmission, renderWithOpaqueDepth, captureSolidLayer, compositeSolidLayers, renderSSGI, captureSSGIBuffers, releaseSSGIBuffers, renderTransmission, renderVolumeDepth, volumeSampleCount:()=>lastVolumeSamples, resetDynamicVolumeHistory:()=>{dynamicHistory=null;}, dispose};
+    function clipPortal(draw,index=1){
+      return (...args)=>{
+        const plane=args[index]?.portalPlane;
+        if(!plane)return draw(...args);
+        const previous=renderer.clippingPlanes;
+        renderer.clippingPlanes=[...previous,new THREE.Plane(new THREE.Vector3(...plane.slice(0,3)),plane[3])];
+        try{return draw(...args);}finally{renderer.clippingPlanes=previous;}
+      };
+    }
+    return {canvas, available, render:clipPortal(render), renderDirectScreen, captureEmission, renderWithOpaqueDepth:clipPortal(renderWithOpaqueDepth,2), captureSolidLayer:clipPortal(captureSolidLayer), compositeSolidLayers, renderSSGI, captureSSGIBuffers, releaseSSGIBuffers, renderTransmission, renderVolumeDepth, volumeSampleCount:()=>lastVolumeSamples, resetDynamicVolumeHistory:()=>{dynamicHistory=null;}, dispose};
   }
 
   root.TokieRendererCore = {create,lowVolumeSize,volumeHistorySchedule,canReprojectVolume,ssgiBufferSize,ssgiCaptureMeshes,SSGI_TRACE_SHADER,SSGI_COMPOSITE_SHADER};

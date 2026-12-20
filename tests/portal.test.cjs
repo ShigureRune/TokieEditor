@@ -26,3 +26,26 @@ test("rotated portal crossing and invalid frames",()=>{
  assert.throws(()=>P.frame([0,0,0],[0,0,0],0,1));
  assert.throws(()=>P.crossing(f,[NaN,0,0],[0,0,0]));
 });
+test("observer translation, rotated exit, crop and rear culling",()=>{
+ const door=P.frame([0,0,0],[0,0,0],120,120);
+ const eye={x:20,y:0,z:100,rotationX:0,rotationY:0,rotationZ:0,projection:"perspective",fov:90,zoom:100};
+ const out=P.observer(door,{...eye,x:300,z:0,rotationY:90},eye);
+ close([out.rig.x,out.rig.y,out.rig.z],[400,0,-20]);
+ close(out.plane,[-1,0,0,300]);
+ const crop=P.aperture(door,eye,320,180,{w:320,h:180}).crop;
+ assert.ok(Math.abs(crop.x+crop.width/2-142)<1);
+ assert.ok(crop.width<112&&crop.height<112);
+ assert.ok(P.aperture(door,{...eye,z:-1},320,180,{w:320,h:180}).outside);
+});
+test("crossing is owned by the first destination frame and preserves motion",()=>{
+ const door=P.frame([0,0,0],[0,0,0],10,8);
+ const gate={from:1,to:2,start:0,end:1,entry:()=>door,
+  exit:()=>P.exitFrame({x:100,y:0,z:0,rotationX:0,rotationY:90,rotationZ:0})};
+ const pose=t=>P.frame([0,0,4-10*t],[0,0,0],1,1);
+ const moves=P.trace(0,1,8,1,pose,[gate]);
+ assert.deepEqual(moves.map(m=>[m.time,m.worldId]),[[.5,2]]);
+ close(P.through(pose(.375),moves,.375).origin,[0,0,.25]);
+ close(P.through(pose(.75),moves,.75).origin,[96.5,0,0]);
+ assert.deepEqual(P.trace(0,1,8,1,t=>P.frame([5,4,4-10*t],[0,0,0],1,1),[gate]),[]);
+ assert.deepEqual(P.trace(0,1,8,1,t=>pose(1-t),[gate]),[]);
+});

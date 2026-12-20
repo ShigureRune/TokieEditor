@@ -187,7 +187,7 @@ function timelinePose(p,width,height,rig={projection:"orthographic",x:0,y:0,z:20
  const rad=Math.PI/180,ratio=Math.min(1,1280/Math.max(width,height));
  return {position:[p.x,p.y,p.z],rotation:[(p.rx%360)*rad,(p.ry%360)*rad,(p.rz%360)*rad],scale:p.scale,
   width:rasterSize?.width??Math.max(1,Math.round(width*ratio)),height:rasterSize?.height??Math.max(1,Math.round(height*ratio)),extent:256,
-  camera:{left:-width/2,right:width/2,top:height/2,bottom:-height/2,near,far,z:rig.z,projection:rig.projection,position:[rig.x,rig.y,rig.z],rotation:[(rig.rotationX%360)*rad,(rig.rotationY%360)*rad,(rig.rotationZ%360)*rad],zoom:rig.zoom/100,fov:rig.fov,aspect:width/height,...(crop?{rasterCrop:{...crop}}:{})}};
+  camera:{left:-width/2,right:width/2,top:height/2,bottom:-height/2,near,far,z:rig.z,projection:rig.projection,position:[rig.x,rig.y,rig.z],rotation:[(rig.rotationX%360)*rad,(rig.rotationY%360)*rad,(rig.rotationZ%360)*rad],zoom:rig.zoom/100,fov:rig.fov,aspect:width/height,...(rasterSize?.portalPlane?{portalPlane:rasterSize.portalPlane}:{}),...(crop?{rasterCrop:{...crop}}:{})}};
 }
 // Conservative batching: a DOM layer between models, a different camera or
 // lighting, or compositing opacity must never be swallowed by a shared pass.
