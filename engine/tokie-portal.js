@@ -103,35 +103,52 @@
   }
   return view;
  }
- function trace(start,end,fps,world,pose,gates,spend=()=>{}){
+ function plane(f){return [...f.basis[2],-dot(f.basis[2],f.origin)];}
+ function side(q,p){return q[0]*p.x-q[1]*p.y+q[2]*p.z+q[3];}
+ function footprint(pose,gate,radius,depth){
+  const n=gate.basis[2],d=dot(n,sub(pose.origin,gate.origin));
+  const extent=radius*Math.hypot(dot(n,pose.basis[0]),dot(n,pose.basis[1]))+depth*Math.abs(dot(n,pose.basis[2]));
+  return Math.abs(d)<extent-1e-7;
+ }
+ function trace(start,end,fps,world,pose,gates,spend=()=>{},breaks=[]){
   const moves=[];
-  let links=gates.filter(g=>g.from===world);
-  for(let tick=Math.floor(start*fps+1e-7)+1;tick/fps<end-1e-8;tick++){
-   const t=tick/fps,prev=Math.max(start,(tick-1)/fps);
-   let hit=null,next=Infinity;
-   for(const g of links){
-    if(t>=g.end)continue;
-    if(g.start>=t){next=Math.min(next,g.start);continue;}
-    next=prev;
+  const knots=[...new Set(breaks.filter(t=>t>start&&t<end))].sort((a,b)=>a-b);
+  let cursor=start,k=0,links=gates.filter(g=>g.from===world);
+  // Inspect track knots and half-frame intervals. Continue through the
+  // remainder of an interval in the new world after each crossing.
+  while(cursor<end-1e-9){
+   const active=links.filter(g=>g.end>cursor&&g.start<end);
+   if(!active.length)break;
+   cursor=Math.max(cursor,Math.min(...active.map(g=>g.start)));
+   while(k<knots.length&&knots[k]<=cursor+1e-9)k++;
+   const t=Math.min(end,knots[k]??Infinity,(Math.floor(cursor*fps*2+1e-7)+1)/(fps*2));
+   let hit=null;
+   for(const g of active){
+    let a=Math.max(cursor,g.start),b=Math.min(t,g.end);
+    if(a>=b)continue;
     spend();
-    const point=at=>localPoint(g.entry(at),through(pose(at),moves,at).origin);
-    let a=Math.max(prev,g.start),b=t;
-    if(point(a)[2]<=0||point(t)[2]>0)continue;
-    for(let i=0;i<22;i++){const mid=(a+b)/2;if(point(mid)[2]>0)a=mid;else b=mid;}
+    const point=at=>{
+     let p=pose(at).origin;
+     for(const m of moves)p=transferPoint(m.entry,m.exit,p);
+     return localPoint(g.entry(at),p);
+    };
+    if(point(a)[2]<=1e-9||point(b)[2]>0)continue;
+    for(let i=0;i<26;i++){const mid=(a+b)/2;if(point(mid)[2]>0)a=mid;else b=mid;}
+    if(b>=g.end||b>=end-1e-8||b<=cursor+1e-8||hit&&hit.at<=b)continue;
     const entry=g.entry(b),[x,y]=point(b);
-    if(entry.width<=0||entry.height<=0)continue;
-    if((2*x/entry.width)**2+(2*y/entry.height)**2>1+1e-9||hit&&hit.at<=b)continue;
-    hit={at:b,time:t,worldId:g.to,entry,exit:g.exit(b)};
+    if(entry.width<=0||entry.height<=0||(2*x/entry.width)**2+(2*y/entry.height)**2>1+1e-9)continue;
+    hit={at:b,time:Math.ceil(b*fps-1e-8)/fps,worldId:g.to,gateId:g.id,entry,exit:g.exit(b),uv:[x/entry.width,y/entry.height]};
    }
-   if(hit){
-    moves.push(hit);world=hit.worldId;
-    if(moves.length>128)throw Error("自動次元分割は128回までです。");
-    links=gates.filter(g=>g.from===world&&g.end>t);
-   }else if(!Number.isFinite(next))break;
-   else if(next>=t)tick=Math.floor(next*fps);
+   if(!hit){cursor=t;continue;}
+   const last=moves.at(-1);
+   if(last&&last.time>=hit.at-1e-8)last.time=last.at;
+   if(hit.time>=end-1e-8)hit.time=hit.at;
+   moves.push(hit);cursor=hit.at;world=hit.worldId;
+   if(moves.length>128)throw Error("自動次元分割は128回までです。");
+   links=gates.filter(g=>g.from===world);
   }
   return moves;
  }
- const api=Object.freeze({frame,localVector,worldVector,localPoint,worldPoint,transferVector,transferPoint,transferView,crossing,angles,observer,exitFrame,clip,aperture,trace,through});
+ const api=Object.freeze({frame,localVector,worldVector,localPoint,worldPoint,transferVector,transferPoint,transferView,crossing,angles,observer,exitFrame,clip,aperture,trace,through,plane,side,footprint});
  if(typeof module==="object"&&module.exports)module.exports=api;else root.TokiePortal=api;
 })(typeof globalThis!=="undefined"?globalThis:this);

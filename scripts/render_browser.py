@@ -49,9 +49,10 @@ def audio_project(doc, media, directory, fps):
     if screen_mode:
         starts=d.get("timelineWorldStarts",[0])
         root_end=starts[1] if len(starts)>1 else d.get("layerCount",28)
+        portal_mode=any(c.get("kind")=="screen" and (c.get("screenItem") or {}).get("portal") is True for c in d["items"])
         patch_mode=any(c.get("kind") in ("microphone","speaker") for c in d["items"])
         if any(c.get("kind") not in ("text","image","video","audio","screen","camera","psd","model","light","microphone","speaker")
-               or c.get("layer",0)<root_end and (c.get("kind")=="audio" and not patch_mode or
+               or not portal_mode and c.get("layer",0)<root_end and (c.get("kind")=="audio" and not patch_mode or
                c.get("kind")=="video" and c.get("props",{}).get("muted") is not True)
                for c in d["items"]):
             raise ValueError("silent planar audio plan cannot mix root audio; use Chromium screen routing")

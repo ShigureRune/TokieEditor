@@ -692,12 +692,14 @@ function paintCameraRow(ctx,w,h,row,crop=null){
  const transform=out=>{if(crop)out.translate(-crop.x,-crop.y);out.scale((crop?.fullWidth??cw)/w,(crop?.fullHeight??ch)/h);};
  const plane={...pose,width:tex.width,height:tex.height,ax:tex.ax,ay:tex.ay};
  const point=(u,v)=>{
-  const p=row.curve?row.curve.point(plane,u,v,row.curve.angle):surfacePoint(plane,u,v),q=row.camera.portalPlane;
-  return {...viewPoint(p,rig),u:u*tex.sw,v:v*tex.sh,side:q?q[0]*p.x-q[1]*p.y+q[2]*p.z+q[3]:1};
+  const p=row.curve?row.curve.point(plane,u,v,row.curve.angle):surfacePoint(plane,u,v),planes=row.camera.portalPlanes;
+  return {...viewPoint(p,rig),u:u*tex.sw,v:v*tex.sh,...(planes?.length?{wx:p.x,wy:p.y,wz:p.z}:{})};
  };
  const corners=[point(0,0),point(1,0),point(1,1),point(0,1)];
  const project=p=>projectCameraPoint(p,rig,w,h);
- const fullyVisible=corners.every(p=>p.side>=0&&p.distance>=rig.near&&p.distance<=rig.far);
+ const side=(q,p)=>q[0]*p.wx-q[1]*p.wy+q[2]*p.wz+q[3];
+ const planes=row.camera.portalPlanes||[];
+ const fullyVisible=corners.every(p=>planes.every(q=>side(q,p)>=0)&&p.distance>=rig.near&&p.distance<=rig.far);
  const flat=rig.projection==="orthographic"||corners.every(p=>Math.abs(p.distance-center.distance)<=Math.abs(center.distance)*1e-8);
  if(!row.curve&&fullyVisible&&flat){
   const [a,b,,d]=corners,M=triangleTransform(a,b,d,project(a),project(b),project(d));if(!M)return;
@@ -713,7 +715,7 @@ function paintCameraRow(ctx,w,h,row,crop=null){
   layer.save();try{layer.beginPath();layer.moveTo(A.x,A.y);layer.lineTo(B.x,B.y);layer.lineTo(C.x,C.y);layer.closePath();layer.clip();layer.transform(...M);layer.drawImage(tex.source,0,0,tex.sw,tex.sh);}finally{layer.restore();}
  }
  function drawPoly(poly){
-  if(row.camera.portalPlane)poly=TokiePortal.clip(poly,p=>p.side);
+  for(const q of planes)poly=TokiePortal.clip(poly,p=>side(q,p));
   const v=clipDepth(clipDepth(poly,rig.near,true),rig.far,false);
   for(let i=1;i<v.length-1;i++)drawTriangle(v[0],v[i],v[i+1]);
  }

@@ -59,7 +59,7 @@
  // Convert the frame index into routing nodes. Keep clip identity for the mixer.
  function frameRoutes(index,readSettings,spatial,readGain,outputWorld=1,outputSpeakerId=null){
   if(!index)return {routes:[],errors:[]};
-  const clips=[...index.active.values()].flat(),byId=new Map(clips.map(c=>[c.id,c]));
+  const clips=[...index.active.values()].flat().filter(c=>!c.portalEcho),byId=new Map(clips.map(c=>[c.id,c]));
   const node=c=>({id:c.id,world:index.worldById.get(c.id),gain:readGain(c),muted:!!c.props?.muted});
   const microphones=clips.filter(c=>c.kind==="microphone").map(c=>({...node(c),...readSettings(c)}));
   const speakers=clips.filter(c=>c.kind==="speaker").map(c=>({...node(c),...readSettings(c)}));

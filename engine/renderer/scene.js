@@ -282,7 +282,7 @@
       Object.assign(camera, {near: rig.near, far: rig.far, zoom: rig.zoom});
       camera.position.set(...rig.position);
       camera.rotation.set(...rig.rotation, "ZYX");
-      camera.portalPlane=rig.portalPlane;
+      camera.portalPlanes=rig.portalPlane?[...(rig.portalPlanes||[]),rig.portalPlane]:rig.portalPlanes;
       camera.updateProjectionMatrix();
       // Keep the full camera's aspect/zoom; crop only clip-space XY.
       if(rig.rasterCrop){

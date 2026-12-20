@@ -1614,6 +1614,8 @@ function timelineRenderer({host,onChange,onError}){
      n.modelLightsApplied=!!row.modelLights?.length;n.modelLightsKey=modelLightsKey;n.lightScale=null;n.key=null;
     }
     const v=timelinePose(row.pose,width,height,row.rig,rasterSize),lights=row.lights||[];
+    const planes=row.portalPlanes||rasterSize?.portalPlanes;
+    if(planes?.length)v.camera.portalPlanes=planes;
     if(n.lightPhotometry){
      const scale=n.lightFit*v.scale;
      if(n.lightScale!==scale){root.TokieModelLights.scalePhotometry(n.lightPhotometry,scale);n.lightScale=scale;n.key=null;}

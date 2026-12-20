@@ -49,3 +49,15 @@ test("crossing is owned by the first destination frame and preserves motion",()=
  assert.deepEqual(P.trace(0,1,8,1,t=>P.frame([5,4,4-10*t],[0,0,0],1,1),[gate]),[]);
  assert.deepEqual(P.trace(0,1,8,1,t=>pose(1-t),[gate]),[]);
 });
+test("two gates within one frame and a short return between samples",()=>{
+ const f=z=>P.frame([0,0,z],[0,0,0],10,10);
+ const gate=(from,z)=>({id:from,from,to:from+1,start:0,end:1,entry:()=>f(z),
+  exit:()=>P.exitFrame({x:0,y:0,z:0,rotationX:0,rotationY:0,rotationZ:0})});
+ const path=P.trace(0,1,8,1,t=>f(1-100*t),[gate(1,0),gate(2,-2)]);
+ assert.deepEqual(path.map(m=>m.worldId),[2,3]);
+ assert.ok(path[0].time<path[1].time);
+ close(P.through(f(-11.5),path,.125).origin,[0,0,-9.5]);
+ assert.equal(P.trace(0,1,8,1,t=>f(Math.abs(t-.02)-.001),[gate(1,0)],undefined,[.02]).length,1);
+ assert.equal(P.footprint(P.frame([0,0,1],[0,40,0],1,1),f(0),10,0),true);
+ assert.equal(P.footprint(f(1),f(0),10,0),false);
+});

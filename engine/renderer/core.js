@@ -883,10 +883,10 @@
 
     function clipPortal(draw,index=1){
       return (...args)=>{
-        const plane=args[index]?.portalPlane;
-        if(!plane)return draw(...args);
+        const planes=args[index]?.portalPlanes;
+        if(!planes?.length)return draw(...args);
         const previous=renderer.clippingPlanes;
-        renderer.clippingPlanes=[...previous,new THREE.Plane(new THREE.Vector3(...plane.slice(0,3)),plane[3])];
+        renderer.clippingPlanes=[...previous,...planes.map(p=>new THREE.Plane(new THREE.Vector3(...p.slice(0,3)),p[3]))];
         try{return draw(...args);}finally{renderer.clippingPlanes=previous;}
       };
     }
