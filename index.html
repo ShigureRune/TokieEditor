@@ -5241,13 +5241,22 @@ function releaseAll(){
 function saveScene(){if(!ymDocument)return;const s=sceneCache.get(sceneIndex);if(s){s.clips=clips.slice();s.position=position;}}
 
 const nativeSchema="tokie-project/1";
-let thumbnailDocument=null,thumbnailSession=null,thumbnailCaptureFrame=null,thumbnailFreeRig=null;
+let thumbnailDocument=null,thumbnailVariants=[],thumbnailSession=null,thumbnailCaptureFrame=null,thumbnailFreeRig=null;
 function nativeObject(value,keys,label){
  if(!value||typeof value!=="object"||Array.isArray(value)||Object.keys(value).some(k=>!keys.includes(k)))throw Error(label+" の形式が不正です。");
 }
 function nativeString(value,max,label){if(typeof value!=="string"||value.length>max)throw Error(label+" の文字列が不正です。");return value;}
 function nativeValidate(doc,insideThumbnail=false){
- nativeObject(doc,["schema","name","fps","width","height","layerCount","position","assets","items","camera","cameraKeys","cameraView","cameraEffects","renderOrderMode","initialProjection","planarCoordinates","timelineWorldStarts","thumbnailDocument"],"project");
+ nativeObject(doc,["schema","name","fps","width","height","layerCount","position","assets","items","camera","cameraKeys","cameraView","cameraEffects","renderOrderMode","initialProjection","planarCoordinates","timelineWorldStarts","thumbnailDocument","thumbnailVariants"],"project");
+ if(doc.thumbnailVariants!==undefined){
+  if(insideThumbnail||!Array.isArray(doc.thumbnailVariants)||doc.thumbnailVariants.length>8)throw Error("サムネイル案は8件までです。");
+  const names=new Set();
+  for(const v of doc.thumbnailVariants){
+   nativeObject(v,["name","document"],"thumbnailVariant");nativeString(v.name,40,"サムネイル案");
+   if(!v.name.trim()||names.has(v.name))throw Error("サムネイル案の名前が重複しています。");
+   names.add(v.name);nativeValidate(v.document,true);
+  }
+ }
  if(doc.thumbnailDocument!==undefined){
   if(insideThumbnail)throw Error("サムネイルの入れ子は使用できません。");
   nativeValidate(doc.thumbnailDocument,true);
@@ -5290,7 +5299,7 @@ function nativeValidate(doc,insideThumbnail=false){
  });
  if(nativeItems.some(c=>c.worldMoves?.length))TokieTimelineWorlds.validateProjectMoves(nativeItems,worldStarts,doc.layerCount);
  if(nativeItems.some(c=>c.groupPath?.length))GroupCore.validate(nativeItems);
- return {thumbnailDocument:doc.thumbnailDocument?effectCopy(doc.thumbnailDocument):null,name:doc.name,fps:doc.fps,width:doc.width,height:doc.height,layerCount:doc.layerCount,position:doc.position,assets:nativeAssets,items:nativeItems,maxId:Math.max(0,...ids),timelineWorldStarts:worldStarts,camera,cameraKeys,cameraView,cameraEffects,renderOrderMode:validatedRenderOrder,initialOrthographic:["orthographic","perspective"].includes(doc.initialProjection),initialPerspective:doc.initialProjection==="perspective"};
+ return {thumbnailVariants:doc.thumbnailVariants?effectCopy(doc.thumbnailVariants):[],thumbnailDocument:doc.thumbnailDocument?effectCopy(doc.thumbnailDocument):null,name:doc.name,fps:doc.fps,width:doc.width,height:doc.height,layerCount:doc.layerCount,position:doc.position,assets:nativeAssets,items:nativeItems,maxId:Math.max(0,...ids),timelineWorldStarts:worldStarts,camera,cameraKeys,cameraView,cameraEffects,renderOrderMode:validatedRenderOrder,initialOrthographic:["orthographic","perspective"].includes(doc.initialProjection),initialPerspective:doc.initialProjection==="perspective"};
 }
 function nativeSnapshot(){
  const used=new Set(clips.filter(c=>c.asset!=null).map(c=>c.asset)),list=[...assets.values()].filter(a=>used.has(a.id));
@@ -5307,10 +5316,12 @@ function nativeSnapshot(){
  if(!ymDocument&&cameraEffects.length)doc.cameraEffects=TokieCamera.effects(cameraEffects);
  if(!ymDocument&&renderOrderMode!=="legacy")doc.renderOrderMode=TokieSpatial.renderOrderMode(renderOrderMode);
  if(!thumbnailSession&&thumbnailDocument)doc.thumbnailDocument=effectCopy(thumbnailDocument);
+ if(!thumbnailSession&&thumbnailVariants.length)doc.thumbnailVariants=effectCopy(thumbnailVariants);
  nativeValidate(doc);return doc;
 }
 function nativeInstall(state){
  thumbnailDocument=state.thumbnailDocument||null;
+ thumbnailVariants=state.thumbnailVariants||[];
  resetRecoverySession();
  if(pythonWorker)finishPython();resetPythonResult();
  releaseAll();timelineWorldStarts=TokieTimelineWorlds.normalize(state.timelineWorldStarts,state.layerCount);if(timelineWorldStarts.length===TokieTimelineWorlds.MAX_WORLDS)for(const n of timelineWorldStarts.slice(1))collapsedTimelineWorlds.add(n);initialOrthographic=state.initialOrthographic===true;initialPerspective=initialOrthographic&&state.initialPerspective===true;ymDocument=null;sceneIndex=0;nativeName=state.name||"Untitled";fps=state.fps;projectWidth=state.width;projectHeight=state.height;layerCount=state.layerCount;position=state.position;id=state.maxId;selected=null;layer=0;motionClipId=null;
@@ -6170,6 +6181,15 @@ by("codeUndo").onclick=()=>applyCodeHistory("undo");
 by("codeRedo").onclick=()=>applyCodeHistory("redo");
 function applyCodeText(source,ask=true,preparedModels=null){
  try{
+  let envelope;
+  try{envelope=JSON.parse(source);}catch{}
+  if(envelope&&!Array.isArray(envelope)&&Object.hasOwn(envelope,"thumbnail")){
+   nativeObject(envelope,["thumbnail"],"thumbnail command");
+   const cmd=envelope.thumbnail;nativeObject(cmd,["commands"],"thumbnail");
+   if(!thumbnailSession||!Array.isArray(cmd.commands)||!cmd.commands.length||cmd.commands.some(x=>x?.thumbnail!==undefined))
+    throw Error("サムネイル編集中に編集コマンド配列を指定してください。");
+   return applyCodeText(JSON.stringify(cmd.commands),ask,preparedModels);
+  }
   const move=worldMoveJSON(source);if(move){if(ask&&!confirm("次元分割を実行しますか？"))return false;applyWorldSplit(move);by("codeStatus").classList.remove("error");by("codeStatus").textContent="次元分割を適用しました。";return true;}
    const worlds=timelineWorldJSON(source);if(worlds){if(ask&&!confirm("次元レイヤー欄を変更しますか？"))return false;setTimelineWorlds(worlds);by("codeStatus").classList.remove("error");by("codeStatus").textContent="次元レイヤー欄を設定しました。";return true;}
   const result=planCodeEdits(source),{plans,additions}=result,summary=[];let {maxLayer,overlaps}=result,relocated=0;
@@ -7429,12 +7449,101 @@ async function hydratePreset(r){
   const mediaRef=await cacheMediaFile(localFile,cacheFailures);if(mediaRef)a.mediaRef=mediaRef;else delete a.mediaRef;
  }if(state.assets.reduce((n,a)=>n+(a.psd?.pixels||0),0)>48000000)throw Error("PSD総画素数上限");if(cacheFailures.length)note("テンプレート素材を端末へ保存できなかったため、再起動後に再リンクが必要です。");return state;}catch(e){for(const u of created)URL.revokeObjectURL(u);throw e;}
 }
-function snapshotMain(){return {thumbnailDocument,initialOrthographic,initialPerspective,timelineWorldStarts:timelineWorldStarts.slice(),camera:TokieCamera.frame(projectCamera),name:nativeName,cameraKeys:TokieCamera.keyframes(cameraKeys),cameraView:TokieCamera.view(cameraView),cameraEffects:TokieCamera.effects(cameraEffects),renderOrderMode,fps,width:projectWidth,height:projectHeight,layerCount,position,assets:[...assets.values()],items:[...clips],maxId:id,selected,layer,codeHistory,layerSettings:[...layerSettings],timelineMarkers:timelineMarkers.map(m=>({...m})),recoverySession:recoverySession(),clipClipboard,groupClipboard,groupFocus,groupSelection:[...groupSelection],px,scroll:scroller.scrollLeft};}
+function snapshotMain(){return {thumbnailDocument,thumbnailVariants,initialOrthographic,initialPerspective,timelineWorldStarts:timelineWorldStarts.slice(),camera:TokieCamera.frame(projectCamera),name:nativeName,cameraKeys:TokieCamera.keyframes(cameraKeys),cameraView:TokieCamera.view(cameraView),cameraEffects:TokieCamera.effects(cameraEffects),renderOrderMode,fps,width:projectWidth,height:projectHeight,layerCount,position,assets:[...assets.values()],items:[...clips],maxId:id,selected,layer,codeHistory,layerSettings:[...layerSettings],timelineMarkers:timelineMarkers.map(m=>({...m})),recoverySession:recoverySession(),clipClipboard,groupClipboard,groupFocus,groupSelection:[...groupSelection],px,scroll:scroller.scrollLeft};}
 const thumbnailBar=document.createElement("div");
 thumbnailBar.hidden=true;thumbnailBar.className="codeActions";
 thumbnailBar.style.cssText="padding:6px 12px;background:#253650;color:white;align-items:center";
 thumbnailBar.innerHTML='<strong>サムネイル編集</strong><button type="button">保存して本編に戻る</button><button type="button">変更を破棄して戻る</button><button type="button" id="thumbnailResample">選択アイテムの時刻を再取得</button><select id="thumbnailFormat" aria-label="画像形式"><option>PNG</option><option>JPEG</option><option>WebP</option></select><button type="button" id="thumbnailExport">画像を書き出す</button><button type="button" id="thumbnailFly">自由視点</button><button type="button" id="thumbnailApplyView">構図に反映</button>';
 document.querySelector("header.titlebar").after(thumbnailBar);
+const variantControls=document.createElement("span");
+variantControls.innerHTML='<button type="button" id="thumbnailVariantSave">案を保存</button><select id="thumbnailVariant" aria-label="保存済みの案"></select><button type="button" id="thumbnailCompare">A/B比較</button><button type="button" id="thumbnailBatch">全案をZIP出力</button>';
+thumbnailBar.append(variantControls);
+const thumbnailImport=document.createElement("input");
+thumbnailImport.type="file";thumbnailImport.multiple=true;thumbnailImport.hidden=true;document.body.append(thumbnailImport);
+const importButton=document.createElement("button");importButton.type="button";importButton.textContent="別プロジェクトから取り込む";
+variantControls.append(importButton);importButton.onclick=()=>thumbnailImport.click();
+thumbnailImport.onchange=async()=>{
+ const files=[...thumbnailImport.files];thumbnailImport.value="";
+ if(!files.length||!thumbnailSession)return;
+ try{
+  const projects=files.filter(f=>f.name.toLowerCase().endsWith(".tkie"));
+  if(projects.length!==1||projects[0].size>32*1024*1024)throw Error(".tkieを1つと必要な素材を選択してください。");
+  const doc=JSON.parse(await projects[0].text());nativeValidate(doc);
+  const input=prompt("取り込むアイテムIDをカンマ区切りで指定（空欄は全件）","");
+  if(input===null)return;
+  const ids=input.trim()?input.split(",").map(x=>Number(x.trim())):doc.items.map(c=>c.id);
+  await importThumbnailItems(doc,ids,files.filter(f=>f!==projects[0]));
+ }catch(e){note("取り込めませんでした。"+e.message);}
+};
+async function importThumbnailItems(doc,ids,files){
+ if(!thumbnailSession||!Array.isArray(ids)||!ids.length)throw Error("サムネイルと対象アイテムが必要です。");
+ const signature=JSON.stringify(nativeSnapshot()),chosen=new Set(ids),byId=new Map(doc.items.map(c=>[c.id,c]));
+ for(const n of chosen)if(!Number.isSafeInteger(n)||!byId.has(n))throw Error("アイテムIDが不正です。");
+ // Include complete groups and connected cameras before allocating any IDs.
+ for(let changed=true;changed;){
+  changed=false;
+  const add=n=>{if(!byId.has(n))throw Error("接続先がありません。");if(!chosen.has(n)){chosen.add(n);changed=true;}};
+  for(const n of [...chosen]){
+   const c=byId.get(n);
+   if(c.screenItem?.cameraId!=null)add(c.screenItem.cameraId);
+   const groups=new Set((c.groupPath||[]).map(g=>g.id));
+   if(groups.size)for(const other of doc.items)if(other.groupPath?.some(g=>groups.has(g.id)))add(other.id);
+  }
+ }
+ const items=doc.items.filter(c=>chosen.has(c.id));
+ if(items.some(c=>c.worldMoves?.length||c.lookAt||c.audioPatch||c.modelLights||c.kind==="light"&&c.light?.props?.targetMode==="selected"))
+  throw Error("手動次元移動・視線追従・音声接続・選択対象付き光源は取り込み前に解除してください。");
+ const used=new Set(items.map(c=>c.asset).filter(n=>n!=null)),project={...doc,items,assets:doc.assets.filter(a=>used.has(a.id)),position:0};
+ delete project.thumbnailDocument;delete project.thumbnailVariants;
+ const manifest=PresetCore.manifest(newPresetId(),"サムネイル取り込み","",project),blobs={};
+ for(const a of project.assets){
+  const matches=files.filter(f=>f.name.toLowerCase()===a.name.toLowerCase());
+  if(matches.length>1)throw Error("素材名が重複しています: "+a.name);
+  const file=matches[0]||(a.mediaRef?(await TokieMediaStore.get(a.mediaRef))?.file:null);
+  if(!file)throw Error("素材を一緒に選択してください: "+a.name);
+  blobs[manifest.files[String(a.id)]]=file;
+ }
+ const state=await hydratePreset({manifest,blobs});
+ const created=state.assets.map(a=>a.url);
+ try{
+  if(!thumbnailSession||JSON.stringify(nativeSnapshot())!==signature)throw Error("編集中のシーンが変更されました。");
+  if(clips.length+items.length>10000||assets.size+state.assets.length>10000)throw Error("アイテム・素材数の上限です。");
+  if(state.items.some(c=>!minecraftParticleAllowed(c.particle)||!minecraftGlintAllowed(c.effects?.minecraftGlint)))throw Error("必要なプラグインを有効にしてください。");
+  const sourceSections=TokieTimelineWorlds.sections(doc.timelineWorldStarts||[0],doc.layerCount);
+  const destSections=TokieTimelineWorlds.sections(timelineWorldStarts,layerCount);
+  const occupied=new Set(clips.flatMap(c=>[c.layer,...(c.worldMoves||[]).map(m=>m.layer)]));
+  const layersMap=new Map();
+  for(const section of sourceSections){
+   const layers=[...new Set(items.filter(c=>c.layer>=section.start&&c.layer<section.end).map(c=>c.layer))].sort((a,b)=>a-b);
+   if(!layers.length)continue;
+   const dest=destSections.find(s=>s.world===section.world);if(!dest)throw Error("対応する次元がありません。");
+   const free=[];for(let l=dest.start;l<dest.end;l++)if(!occupied.has(l)&&!layerLocked(l))free.push(l);
+   if(free.length<layers.length)throw Error("W"+section.world+" に空きレイヤーが足りません。");
+   layers.forEach((l,i)=>layersMap.set(l,free[i]));
+  }
+  let next=id;const assetMap=new Map(),itemMap=new Map(),groups=new Map();
+  const incomingAssets=state.assets.map(a=>{assetMap.set(a.id,++next);return {...a,id:next};});
+  for(const c of state.items)itemMap.set(c.id,++next);
+  const origin=Math.min(...state.items.map(c=>c.start)),at=frame(position);
+  const incoming=state.items.map(c=>{
+   const out={...c,id:itemMap.get(c.id),asset:c.asset==null?null:assetMap.get(c.asset),layer:layersMap.get(c.layer),start:frame(at+c.start-origin)};
+   if(out.start+out.length>maxTime)throw Error("時間の上限を超えます。");
+   if(out.screenItem?.cameraId!=null)out.screenItem={...out.screenItem,cameraId:itemMap.get(out.screenItem.cameraId)};
+   if(out.groupPath?.length)out.groupPath=out.groupPath.map(g=>{if(!groups.has(g.id))groups.set(g.id,"g_insert_"+(++next));return {...g,id:groups.get(g.id)};});
+   if(out.kind==="light")out.light=TokieLights.remapTargets(out.light,itemMap,false);
+   return out;
+  });
+  const oldId=id;
+  const ok=groupTransaction(()=>{for(const a of incomingAssets)assets.set(a.id,a);clips.push(...incoming);id=next;selected=incoming[0].id;}, "サムネイル素材を取り込み");
+  if(!ok){for(const a of incomingAssets)assets.delete(a.id);id=oldId;throw Error("取り込みを取り消しました。");}
+  created.length=0;
+ }finally{for(const u of created)if(u)URL.revokeObjectURL(u);}
+}
+function refreshThumbnailVariants(){
+ const list=thumbnailSession?.main.thumbnailVariants||[],sel=by("thumbnailVariant");
+ sel.replaceChildren(...list.map(v=>new Option(v.name,v.name)));
+ by("thumbnailCompare").disabled=by("thumbnailBatch").disabled=!list.length;
+}
 function thumbnailMode(on){
  thumbnailBar.hidden=!on;thumbnailBar.style.display=on?"flex":"none";
  by("presetOpen").disabled=on;
@@ -7447,7 +7556,7 @@ async function openThumbnail(create){
  if(create&&thumbnailDocument&&!confirm("保存済みのサムネイルを現在の位置から作り直しますか？"))return;
  if(!create&&!thumbnailDocument)throw Error("先にサムネイルを作成してください。");
  const source=create?nativeSnapshot():effectCopy(thumbnailDocument);
- delete source.thumbnailDocument;
+ delete source.thumbnailDocument;delete source.thumbnailVariants;
  const state=nativeValidate(source),main=snapshotMain(),originals=new Map(assets),created=[];
  try{
   for(const a of state.assets){
@@ -7465,7 +7574,7 @@ async function openThumbnail(create){
   }
   if(nativeBusy||mediaLoading||webExportCapturing)throw Error("編集中の処理が終了してから開いてください。");
  }catch(e){for(const u of created)URL.revokeObjectURL(u);throw e;}
- stopClock();assets.clear();thumbnailSession={main};nativeInstall(state);thumbnailMode(true);
+ stopClock();assets.clear();thumbnailSession={main};nativeInstall(state);thumbnailMode(true);refreshThumbnailVariants();
  note("独立したサムネイルシーンを開きました。");
 }
 function closeThumbnail(save){
@@ -7483,6 +7592,63 @@ function closeThumbnail(save){
 }
 thumbnailBar.querySelectorAll("button")[0].onclick=()=>{try{closeThumbnail(true);}catch(e){note(e.message);}};
 thumbnailBar.querySelectorAll("button")[1].onclick=()=>{if(confirm("サムネイルの変更を破棄しますか？"))closeThumbnail(false);};
+by("thumbnailVariantSave").onclick=()=>{
+ try{
+  const main=thumbnailSession?.main;if(!main)return;
+  const name=prompt("案の名前（40文字以内）")?.trim();if(!name)return;
+  if(name.length>40)throw Error("名前は40文字以内です。");
+  const list=main.thumbnailVariants||[],existing=list.find(v=>v.name===name);
+  if(existing&&!confirm("同名の案を上書きしますか？"))return;
+  if(!existing&&list.length>=8)throw Error("案は8件まで保存できます。");
+  const doc=nativeSnapshot();
+  main.thumbnailVariants=[...list.filter(v=>v.name!==name),{name,document:doc}];
+  refreshThumbnailVariants();by("thumbnailVariant").value=name;note("サムネイル案を保存しました。");
+ }catch(e){note(e.message);}
+};
+async function renderThumbnailVariant(name){
+ const variant=thumbnailSession?.main.thumbnailVariants?.find(v=>v.name===name);
+ if(!variant)throw Error("案が見つかりません。");
+ stopThumbnailFlight();
+ const session=thumbnailSession,original=thumbnailDocument;
+ thumbnailSession=null;
+ try{
+  thumbnailDocument=variant.document;await openThumbnail(false);
+  return await thumbnailCaptureFrame(position);
+ }finally{
+  if(thumbnailSession)closeThumbnail(false);
+  thumbnailDocument=original;thumbnailSession=session;thumbnailMode(true);refreshThumbnailVariants();
+ }
+}
+by("thumbnailCompare").onclick=async()=>{
+ const name=by("thumbnailVariant").value;if(!name)return;
+ thumbnailBar.inert=true;
+ try{
+  stopThumbnailFlight();const current=await thumbnailCaptureFrame(position),other=await renderThumbnailVariant(name);
+  const dialog=document.createElement("dialog"),title=document.createElement("strong"),close=document.createElement("button");
+  title.textContent="現在の案 / "+name;close.textContent="閉じる";close.onclick=()=>dialog.close();
+  dialog.append(title,close);
+  const urls=[current,other].map(b=>URL.createObjectURL(b));
+  for(const url of urls){const img=document.createElement("img");img.src=url;img.style.cssText="width:min(40vw,640px);height:auto;display:inline-block";dialog.append(img);}
+  dialog.addEventListener("close",()=>{urls.forEach(URL.revokeObjectURL);dialog.remove();},{once:true});
+  document.body.append(dialog);dialog.showModal();
+ }catch(e){note("比較できませんでした。"+e.message);}
+ finally{thumbnailBar.inert=false;}
+};
+by("thumbnailBatch").onclick=async()=>{
+ const names=thumbnailSession?.main.thumbnailVariants?.map(v=>v.name)||[];if(!names.length)return;
+ thumbnailBar.inert=true;
+ try{
+  stopThumbnailFlight();const entries=[];
+  for(const [i,name] of names.entries()){
+   const png=await renderThumbnailVariant(name);
+   entries.push([String(i+1).padStart(2,"0")+"-"+name.replace(/[\\/:*?"<>|\x00-\x1f]/g,"_")+".png",new Uint8Array(await png.arrayBuffer())]);
+  }
+  const url=URL.createObjectURL(new Blob(analysisZipBytes(entries),{type:"application/zip"})),a=document.createElement("a");
+  a.href=url;a.download="TokieThumbnail-variants.zip";a.click();setTimeout(()=>URL.revokeObjectURL(url),60000);
+  note("全案を書き出しました。");
+ }catch(e){note("一括出力できませんでした。"+e.message);}
+ finally{thumbnailBar.inert=false;}
+};
 const thumbnailKeys=new Set();
 function stopThumbnailFlight(){
  thumbnailFreeRig=null;thumbnailKeys.clear();by("thumbnailFly").textContent="自由視点";by("thumbnailApplyView").disabled=true;
@@ -7554,15 +7720,13 @@ by("thumbnailExport").onclick=async()=>{
   setTimeout(()=>URL.revokeObjectURL(url),60000);note("サムネイルを書き出しました。");
  }catch(e){note("画像を書き出せませんでした。"+e.message);}
 };
-by("thumbnailResample").onclick=()=>{
- try{
-  const c=find(),src=thumbnailSession?.main.items.find(x=>x.id===c?.id);
+function resampleThumbnail(id,at){
+  if(!thumbnailSession)throw Error("サムネイル編集中に実行してください。");
+  const c=clips.find(x=>x.id===id),src=thumbnailSession.main.items.find(x=>x.id===id);
   if(!c||!src||!["text","image","video","model","camera","light","particle"].includes(src.kind)||
      src.groupPath?.length||src.worldMoves?.length||src.lookAt||src.portrait||Object.keys(src.workspaceEffects||{}).length||layerClipLocked(c))
    throw Error("このアイテムの時刻再取得には未対応です。");
-  const input=prompt("元動画の時刻（秒）",String(src.start));if(input===null)return;
-  const at=Number(input);
-  if(!input.trim()||!Number.isFinite(at)||at<src.start||at>=src.start+src.length)throw Error("元アイテムの範囲内の時刻を指定してください。");
+  if(typeof at!=="number"||!Number.isFinite(at)||at<src.start||at>=src.start+src.length)throw Error("元アイテムの範囲内の時刻を指定してください。");
   if(src.asset!=null&&!assets.has(src.asset))throw Error("サムネイルに参照素材がありません。");
   const p={...props(src)};
   for(const k of Object.keys(p))if(typeof p[k]==="number")p[k]=evaluated(src,k,at);
@@ -7578,8 +7742,19 @@ by("thumbnailResample").onclick=()=>{
    if(src.kind==="particle")c.particle=sampleSpecialAnimation(src,"particle",particleSettings(src),at);
    if(src.material)c.material=sampleSpecialAnimation(src,"material",src.material,at);
   },"サムネイルの取得時刻を変更");
+}
+by("thumbnailResample").onclick=()=>{
+ try{const c=find();if(!c)throw Error("アイテムを選択してください。");
+  const input=prompt("元動画の時刻（秒）",String(c.start));if(input===null)return;
+  if(!input.trim())throw Error("時刻を入力してください。");
+  resampleThumbnail(c.id,Number(input));
  }catch(e){note(e.message);}
 };
+window.TokieThumbnail=Object.freeze({
+ status:()=>({active:!!thumbnailSession,items:thumbnailSession?clips.map(c=>({id:c.id,kind:c.kind,start:c.start,length:c.length})):[]}),
+ apply:commands=>{if(!thumbnailSession||!Array.isArray(commands))throw Error("サムネイル編集中に実行してください。");return applyCodeText(JSON.stringify({thumbnail:{commands}}),false);},
+ resample:(id,time)=>resampleThumbnail(id,time)
+});
 const thumbnailTools=[...document.querySelectorAll(".wsMenu")].find(m=>m.querySelector("summary")?.textContent.includes("ツール"))?.querySelector(".wsMenuItems");
 for(const [label,create] of [["現在の位置からサムネイルを作成",true],["サムネイル編集を開く",false]]){
  const b=document.createElement("button");b.type="button";b.textContent=label;
@@ -7916,8 +8091,8 @@ function finishNormalHistory(before,label){
  pushCodeHistory({groupEdit:true,before,after,label});refreshCodeHistoryButtons();return true;
 }
 function groupTransaction(fn,label){
- const before=groupState();stopClock();try{fn();GroupCore.validate(clips);reserveTimelineTracks();}catch(e){installGroupState(before);note(e.message);return;}
- const after=groupState();pushCodeHistory({groupEdit:true,before,after,label});refreshCodeHistoryButtons();render();show();reportYm();note(label);
+ const before=groupState();stopClock();try{fn();GroupCore.validate(clips);reserveTimelineTracks();}catch(e){installGroupState(before);note(e.message);return false;}
+ const after=groupState();pushCodeHistory({groupEdit:true,before,after,label});refreshCodeHistoryButtons();render();show();reportYm();note(label);return true;
 }
 function installGroupState(s){stopClock();if(s.renderOrderMode!==undefined)renderOrderMode=TokieSpatial.renderOrderMode(s.renderOrderMode);for(const x of s.items)restoreCodeClip(x.clip,x.state);clips.splice(0,clips.length,...s.items.map(x=>x.clip));layerCount=s.layerCount??layerCount;if(s.timelineWorldStarts){timelineWorldStarts=TokieTimelineWorlds.normalize(s.timelineWorldStarts,layerCount);collapsedTimelineWorlds.clear();for(const n of s.collapsedWorlds||[])collapsedTimelineWorlds.add(n);}if(s.layerSettings){layerSettings.clear();for(const [n,v] of s.layerSettings)layerSettings.set(n,v);}groupFocus=s.focus;groupSelection.clear();for(const key of s.selection)groupSelection.add(key);selected=s.selected;layer=s.layer;activeClip=null;motionClipId=null;render();setPosition(Math.min(s.position,total()));reportYm();}
 function applyGroupHistory(direction,entry){

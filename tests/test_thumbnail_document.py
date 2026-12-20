@@ -4,6 +4,7 @@ from importlib.util import find_spec
 
 from test_screen_container_browser import project, render_browser
 from test_audio_patch_browser import browser_path
+from thumbnail_mcp import edit as mcp_edit
 
 
 class ThumbnailDocumentTests(unittest.TestCase):
@@ -28,7 +29,7 @@ class ThumbnailDocumentTests(unittest.TestCase):
                         html = path.read_text(encoding="utf8").replace(
                             "function setPresetMode(on){",
                             "globalThis.thumbTest={load:d=>nativeInstall(nativeValidate(d)),open:openThumbnail,"
-                            "close:closeThumbnail,save:nativeSnapshot,free:()=>thumbnailFreeRig?.value,select:()=>select(clips[0],true),edit:()=>{clips[0].text='changed'}};"
+                            "close:closeThumbnail,save:nativeSnapshot,import:importThumbnailItems,free:()=>thumbnailFreeRig?.value,select:()=>select(clips[0],true),edit:()=>{clips[0].text='changed'}};"
                             "function setPresetMode(on){")
                         route.fulfill(content_type="text/html", body=html)
                     else:
@@ -42,12 +43,30 @@ class ThumbnailDocumentTests(unittest.TestCase):
                 page.evaluate("d=>thumbTest.load(d)", doc)
                 page.evaluate("()=>thumbTest.open(true)")
                 page.evaluate("()=>thumbTest.edit()")
+                page.once("dialog", lambda dialog: dialog.accept("案A"))
+                page.locator("#thumbnailVariantSave").click()
+                page.locator("#thumbnailCompare").click()
+                page.locator("dialog[open] img").first.wait_for(timeout=30000)
+                page.locator("dialog[open] button").click()
+                with page.expect_download(timeout=30000) as download:
+                    page.locator("#thumbnailBatch").click()
+                self.assertEqual(download.value.suggested_filename, "TokieThumbnail-variants.zip")
+                self.assertTrue(page.evaluate("""()=>TokieThumbnail.apply([{match:{id:2},set:{text:'JSON edit'}}])"""))
                 page.evaluate("()=>thumbTest.close(true)")
                 saved = page.evaluate("()=>thumbTest.save()")
                 self.assertEqual(saved["items"][0]["text"], "W1")
-                self.assertEqual(saved["thumbnailDocument"]["items"][0]["text"], "changed")
+                self.assertEqual(saved["thumbnailDocument"]["items"][0]["text"], "JSON edit")
+                self.assertEqual(saved["thumbnailVariants"][0]["name"], "案A")
+                mcp_copy = mcp_edit(saved, [{"addText": "MCP title"}])
+                page.evaluate("d=>thumbTest.load(d)", mcp_copy)
+                self.assertEqual(page.evaluate("()=>thumbTest.save().thumbnailDocument.items.length"), 2)
                 page.evaluate("d=>thumbTest.load(d)", saved)
                 page.evaluate("()=>thumbTest.open(false)")
+                incoming = project()
+                incoming["assets"] = []
+                incoming["items"] = [dict(incoming["items"][1], id=99, layer=3)]
+                page.evaluate("d=>thumbTest.import(d,[99],[])", incoming)
+                self.assertEqual(len(page.evaluate("()=>thumbTest.save().items")), 2)
                 page.evaluate("()=>thumbTest.select()")
                 page.once("dialog", lambda dialog: dialog.accept("0.25"))
                 page.locator("#thumbnailResample").click()
