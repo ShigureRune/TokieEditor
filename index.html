@@ -3291,6 +3291,26 @@ function deviceDescriptor(c,rig,order=1,lights=objectLightRows){
  const fade=Math.min(c.fadeIn?bounded((position-c.start)/c.fadeIn,0,1):1,c.fadeOut?bounded((c.start+c.length-position)/c.fadeOut,0,1):1);
  return {id:c.id,kind:"device",file:JSON.stringify([kind,screen?screen.width/screen.height:1]),pose,rig,opacity:bounded(c.kind==="camera"||c.kind==="light"?100:g.opacity,0,100)/100*fade,...screenSolidLighting(c,pose,lights.filter(row=>row.id!==c.id)),order};
 }
+// GLB punctual lights also illuminate other models in the same timeline world.
+function externalModelLights(receiver){
+ const world=c=>TokieTimelineWorlds.itemWorldId(timelineWorldStarts,layerCount,c.layer);
+ const targetWorld=world(receiver),out=[];
+ for(const c of clips){
+  if(c.id===receiver.id||c.kind!=="model"||position<c.start||position>=c.start+c.length||
+   readLayerSettings(c.layer).hidden||world(c)!==targetWorld||c.props?.visible===false)continue;
+  const file=assets.get(c.asset)?.file;if(!file)continue;
+  const g=spatialGroupLook(c);if(g.opacity<=0||g.scale<=0)continue;
+  const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:renderSpatialZ(c),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
+  const fade=Math.min(1,c.fadeIn?(position-c.start)/c.fadeIn:1,c.fadeOut?(c.start+c.length-position)/c.fadeOut:1);
+  out.push(...TokieModelLights.sceneLights(file,c.modelLights,pose,Math.max(0,fade)*g.opacity/100));
+  if(out.length>=16)break;
+ }
+ return out.slice(0,16);
+}
+function modelSceneLighting(c,lighting){
+ const external=externalModelLights(c);
+ return {...lighting,lights:[...(lighting.lights||[]),...external],hasTimelineLights:!!lighting.hasTimelineLights||external.length>0};
+}
 function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRequired=null,exportAssetPlanes=null,particleBloomEntries=[],mixedParticleIds=null){
  const list=active.filter(c=>c.kind==="model"&&!readLayerSettings(c.layer).hidden&&assets.get(c.asset)?.file&&assets.get(c.asset)?.url);
  // Bound memory/CPU during the experimental renderer. Highest layers take priority.
@@ -3306,7 +3326,7 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
   const lights=lightTarget?TokieLightRender.modelLights(objectLightRows,c.id,{x:g.x,y:g.y,z:pose.z},c.layer).filter(l=>l.type!=="mirrorBall"):[];
   const exposure=lightTarget?planeExposure(c).filter(e=>e.shape[0]===4):[];
   const chainShatter=chainMeshShatter(c),effects=modelFrameEffects(c,!!exportTimeline);
-  return {id:c.id,file:a.modelPreviewFile.file,modelLights:c.modelLights,pose,rig,...effects,entityPose:minecraftFeatureEnabled("entityPose")?c.workspaceEffects?.minecraftEntityPose:undefined,entityMotion:minecraftFeatureEnabled("entityMotion")?c.workspaceEffects?.minecraftEntityMotion:undefined,start:c.start,isolate:!!exportTimeline&&(!useThreePlanes(active)||Object.keys(c.workspaceEffects||{}).some(k=>!["minecraftEntityPose","minecraftEntityMotion"].includes(k))),opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,lights,exposure,hasTimelineLights,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),shatter:chainShatter?meshShatterSettings(chainShatter.value):c.workspaceEffects?.meshShatter?meshShatterSettings(c.workspaceEffects.meshShatter):null,shatterTime:Math.max(0,position-c.start),order:order.get(c.id)||1};
+  return {id:c.id,file:a.modelPreviewFile.file,modelLights:c.modelLights,pose,rig,...effects,entityPose:minecraftFeatureEnabled("entityPose")?c.workspaceEffects?.minecraftEntityPose:undefined,entityMotion:minecraftFeatureEnabled("entityMotion")?c.workspaceEffects?.minecraftEntityMotion:undefined,start:c.start,isolate:!!exportTimeline&&(!useThreePlanes(active)||Object.keys(c.workspaceEffects||{}).some(k=>!["minecraftEntityPose","minecraftEntityMotion"].includes(k))),opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,...modelSceneLighting(c,{lights,hasTimelineLights}),exposure,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),shatter:chainShatter?meshShatterSettings(chainShatter.value):c.workspaceEffects?.meshShatter?meshShatterSettings(c.workspaceEffects.meshShatter):null,shatterTime:Math.max(0,position-c.start),order:order.get(c.id)||1};
  });
  const text3D=active.filter(c=>c.kind==="text"&&c.ymType!=="VoiceItem"&&!readLayerSettings(c.layer).hidden&&materialRenderSettings(c)?.text3D&&Object.keys(c.workspaceEffects||{}).every(k=>["meshShatter","blink","visualChain","blur","color","shadow","glow","outline","attached","burn","minecraftGlint"].includes(k))&&order.has(c.id)).slice(-4);
  for(const c of text3D){
@@ -3768,7 +3788,7 @@ function screenModelRow(c,camera,rig,frame,raster,lights=[]){
  const fade=Math.min(c.fadeIn?bounded((position-c.start)/c.fadeIn,0,1):1,c.fadeOut?bounded((c.start+c.length-position)/c.fadeOut,0,1):1);
  if(g.opacity<=0||g.scale<=0||fade<=0)return {opacity:0,scale:0};
  const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:renderSpatialZ(c),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
- const row=device?deviceDescriptor(c,rig,1,lights):{id:c.id,kind:"model",file:a.modelPreviewFile.file,modelLights:c.modelLights,pose,rig,opacity:bounded(g.opacity,0,100)/100*fade,...screenSolidLighting(c,pose,lights),entityPose:c.workspaceEffects?.minecraftEntityPose,entityMotion:c.workspaceEffects?.minecraftEntityMotion,start:c.start,order:1};
+ const row=device?deviceDescriptor(c,rig,1,lights):{id:c.id,kind:"model",file:a.modelPreviewFile.file,modelLights:c.modelLights,pose,rig,opacity:bounded(g.opacity,0,100)/100*fade,...modelSceneLighting(c,screenSolidLighting(c,pose,lights)),entityPose:c.workspaceEffects?.minecraftEntityPose,entityMotion:c.workspaceEffects?.minecraftEntityMotion,start:c.start,order:1};
  node.error=null;
  const pixels=raster.width*raster.height;
  if(pixels>frame.remainingPixels)throw Error("スクリーンGLB描画の画素予算上限");
@@ -3809,7 +3829,7 @@ function screenSolidGroup(models,camera,rig,frame,raster,lights=[]){
   if(g.opacity!==100||g.scale<=0||fade!==1)return null;
   if(a.modelPreviewFile?.source!==a.file)a.modelPreviewFile={source:a.file,file:a.file instanceof File&&a.file.name===a.path?a.file:new File([a.file],a.path)};
   const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:renderSpatialZ(c),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
-  rows.push({id:c.id,kind:"model",file:a.modelPreviewFile.file,modelLights:c.modelLights,pose,rig,opacity:1,...screenSolidLighting(c,pose,lights),entityPose:c.workspaceEffects?.minecraftEntityPose,entityMotion:c.workspaceEffects?.minecraftEntityMotion,start:c.start,order:rows.length+1});
+  rows.push({id:c.id,kind:"model",file:a.modelPreviewFile.file,modelLights:c.modelLights,pose,rig,opacity:1,...modelSceneLighting(c,screenSolidLighting(c,pose,lights)),entityPose:c.workspaceEffects?.minecraftEntityPose,entityMotion:c.workspaceEffects?.minecraftEntityMotion,start:c.start,order:rows.length+1});
  }
  const pixels=raster.width*raster.height;
  if(pixels>frame.remainingPixels)throw Error("スクリーンGLB共有深度の画素予算上限");

@@ -51,6 +51,38 @@
    throw Error("モデル光源の倍率が不正です。");
   for(const {light,intensity,range} of rows){light.intensity=intensity*scale*scale;light.distance=range*scale;}
  }
- const api=Object.freeze({validate,collect,apply,photometry,scalePhotometry});
+ const sources=new WeakMap();
+ // Keep only transforms and light settings; the imported scene can be disposed.
+ function register(file,loaded,fit){
+  const {T,model}=loaded;let state;
+  try{state=collect(model,T);}catch(e){sources.delete(file);return;}
+  model.updateMatrixWorld(true);
+  sources.set(file,{T,fit,lights:state.lights.map((o,i)=>({
+   base:state.defaults[i],parent:o.parent?o.parent.matrixWorld.clone():new T.Matrix4(),scale:o.scale.clone()
+  }))});
+ }
+ function sceneLights(file,overrides,pose,fade=1){
+  const data=sources.get(file);if(!data)return [];
+  const {T,fit}=data,rows=new Map(validate(overrides||[]).map(r=>[r.index,r]));
+  const rad=Math.PI/180,instance=new T.Matrix4().compose(new T.Vector3(pose.x,pose.y,pose.z),
+   new T.Quaternion().setFromEuler(new T.Euler(pose.rx*rad,pose.ry*rad,pose.rz*rad,"ZYX")),new T.Vector3().setScalar(pose.scale));
+  const fitted=new T.Matrix4().makeScale(fit.scale,fit.scale,fit.scale).setPosition(...fit.offset);
+  const world=instance.multiply(fitted),scale=fit.scale*pose.scale,out=[];
+  for(const {base,parent,scale:localScale} of data.lights){
+   const v=rows.get(base.index)||base;if(v.type!==base.type||!v.enabled||v.intensity<=0)continue;
+   const local=new T.Matrix4().compose(new T.Vector3(...v.position),
+    new T.Quaternion().setFromEuler(new T.Euler(...v.rotation.map(n=>n*rad))),localScale);
+   const matrix=world.clone().multiply(parent).multiply(local);
+   const position=new T.Vector3().setFromMatrixPosition(matrix).toArray();
+   const aim=new T.Vector3(0,0,-1).transformDirection(matrix).toArray();
+   const intensity=v.intensity*(v.type==="directional"?1:scale*scale)*Math.max(0,fade);
+   out.push({type:v.type,color:new T.Color(v.color).toArray(),position,aim,
+    direction:aim.map(n=>-n),range:v.range>0?v.range*scale:1e12,decay:2,
+    cone:v.angle*rad,penumbra:v.penumbra,gain:1,sourceGain:intensity/(2.5*(v.type==="directional"?1:256*256))});
+   if(out.length>=16)break;
+  }
+  return out;
+ }
+ const api=Object.freeze({validate,collect,apply,photometry,scalePhotometry,register,sceneLights});
  if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelLights=api;
 })(typeof globalThis!=="undefined"?globalThis:this);

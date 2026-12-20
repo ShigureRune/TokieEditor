@@ -1,4 +1,6 @@
 import base64
+import copy
+import hashlib
 import json
 import os
 import shutil
@@ -30,6 +32,39 @@ def lit_glb(light_type="point"):
     return struct.pack("<III",0x46546c67,2,20+len(data)+len(tail))+struct.pack("<II",len(data),0x4e4f534a)+data+tail
 
 class ModelLightsBrowserTest(unittest.TestCase):
+    def test_glb_light_illuminates_other_model(self):
+        if not all(shutil.which(x) for x in ("ffmpeg","ffprobe")):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1": self.fail("FFmpeg unavailable")
+            self.skipTest("FFmpeg unavailable")
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);source=lit_glb();target=glb_fixture((1.,1.,1.))
+            (root/"source.glb").write_bytes(source);(root/"red.glb").write_bytes(target)
+            Image.new("RGB",(W,H),(0,255,0)).save(root/"green.png")
+            frames=[]
+            for color in ("#ff0000","#0000ff"):
+                doc=glb_project(target)
+                meta=dict(size=len(source),hash=hashlib.sha256(source).hexdigest(),
+                          min=[-1,-1,0],max=[1,1,0],dimensions=[2,2,0])
+                doc["assets"].append(dict(id=23,kind="model",name="source.glb",duration=1,modelMeta=meta))
+                lamp=copy.deepcopy(doc["items"][5])
+                lamp.update(id=8,asset=23,layer=2,worldId=1,start=0,length=1,name="lamp",props=dict(x=220,y=0,z=0,scale=100))
+                lamp["modelLights"]=[dict(index=0,type="point",enabled=True,color=color,intensity=10,
+                    position=[-1.71875,0,1],rotation=[0,0,0],range=0,angle=45,penumbra=0)]
+                receiver=doc["items"][5]
+                receiver.update(layer=1,worldId=1,start=0,length=1)
+                doc["items"]=[receiver,lamp]
+                output=root/("scene"+color[1:]+".mp4")
+                self.assertEqual(render_browser.render(doc,root,output,fps=FPS),output)
+                rgb=subprocess.check_output(["ffmpeg","-v","error","-i",str(output),"-map","0:v:0",
+                    "-pix_fmt","rgb24","-threads","1","-f","rawvideo","pipe:1"],timeout=30)
+                size=W*H*3
+                frames.append(Image.frombytes("RGB",(W,H),rgb[3*size:4*size]))
+            # The center belongs to the receiving model, away from the lamp mesh.
+            pixels=[list(frame.crop((W//2-12,H//2-12,W//2+12,H//2+12)).getdata()) for frame in frames]
+            red=sum(r-b for r,g,b in pixels[0]);blue=sum(b-r for r,g,b in pixels[1])
+            self.assertGreater(red,1000);self.assertGreater(blue,1000)
+
     def test_keyframed_model_rotation_export(self):
         if not all(shutil.which(x) for x in ("ffmpeg","ffprobe")):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1": self.fail("FFmpeg unavailable")
@@ -129,15 +164,18 @@ class ModelLightsBrowserTest(unittest.TestCase):
                   const a=await TokieModelPreview.loadModel(file),b=await TokieModelPreview.loadModel(file);
                   try{
                     const T=a.T,sa=TokieModelLights.collect(a.model,T),sb=TokieModelLights.collect(b.model,T);
+                    TokieModelLights.register(file,a,TokieModelPreview.modelFit(a.min,a.max,256));
+                    const sceneAim=TokieModelLights.sceneLights(file,[],{x:0,y:0,z:0,rx:0,ry:90,rz:0,scale:1})[0].aim;
                     TokieModelLights.apply(sa,[{...sa.defaults[0],position:[1,0,2],intensity:42}],T);
                     const pivot=new T.Group();pivot.add(a.model);pivot.rotation.y=Math.PI/2;pivot.updateMatrixWorld(true);
                     const light=sa.lights[0],position=light.getWorldPosition(new T.Vector3());
                     const direction=light.target.getWorldPosition(new T.Vector3()).sub(position).normalize();
-                    return {position:position.toArray(),direction:direction.toArray(),other:sb.lights[0].intensity};
+                    return {position:position.toArray(),direction:direction.toArray(),sceneAim,other:sb.lights[0].intensity};
                   }finally{a.dispose();b.dispose();}
                 }""",base64.b64encode(lit_glb("spot")).decode())
                 for actual,expected in zip(linked["position"],[2,0,-1]): self.assertAlmostEqual(actual,expected,places=5)
                 for actual,expected in zip(linked["direction"],[-1,0,0]): self.assertAlmostEqual(actual,expected,places=5)
+                for actual,expected in zip(linked["sceneAim"],[-1,0,0]): self.assertAlmostEqual(actual,expected,places=5)
                 self.assertEqual(linked["other"],10)
                 page.locator("#tlFiles").set_input_files({"name":"light.glb","mimeType":"model/gltf-binary","buffer":lit_glb()})
                 page.wait_for_function("()=>!document.querySelector('#wsAssetInsert').disabled")

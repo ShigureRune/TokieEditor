@@ -110,6 +110,7 @@ async function inspectAsset(file){
  const loaded=await loadModel(file);
  try{
   const {min,max}=loaded,fit=modelFit(min,max);
+  root.TokieModelLights?.register(file,loaded,modelFit(min,max,256));
   const bytes=await file.arrayBuffer(),hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),n=>n.toString(16).padStart(2,"0")).join("");
   return assetMeta({min:[...min],max:[...max],dimensions:fit.dimensions,size:file.size,hash});
  }finally{loaded.dispose();}
