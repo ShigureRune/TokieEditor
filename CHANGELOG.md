@@ -4,6 +4,7 @@
 
 - 正式更新の Ed25519 公開鍵と署名を必須に変更。
 - リリース用 Actions は鍵未設定時に停止。
+- 公開工程を分離し、署名資材・承認済みコミットの検証を追加。
 - デスクトップ、VOICEVOX、既存描画機能を継承。
 
 ## 0.68.1 — VOICEVOX streaming_talk and integrated release updates

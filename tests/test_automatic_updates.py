@@ -246,9 +246,13 @@ class AutomaticUpdates(unittest.TestCase):
         private = eddsa.import_private_key(bytes(range(32)))
         key = base64.b64encode(private.public_key().export_key(format="raw")).decode()
         sig = base64.b64encode(eddsa.new(private, "rfc8032").sign(b"manifest"))
-        verify_signature(b"manifest", sig, key)
-        with self.assertRaises(ValueError):
-            verify_signature(b"changed", sig, key)
+        with patch.object(update_trust, "PUBLIC_KEY", key):
+            verify_signature(b"manifest", sig)
+            with self.assertRaises(ValueError):
+                verify_signature(b"changed", sig)
+        with patch.object(update_trust, "PUBLIC_KEY", base64.b64encode(bytes(reversed(range(32)))).decode()):
+            with self.assertRaises(ValueError):
+                verify_signature(b"manifest", sig)
 
     def test_interrupted_full_download_leaves_no_prepared_installation(self):
         class Interrupted(io.BytesIO):

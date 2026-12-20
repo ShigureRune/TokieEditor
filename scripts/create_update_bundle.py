@@ -19,7 +19,10 @@ def inventory(path):
     return info
 
 
-def create(version, package, output, previous=None):
+def create(version, package, output, previous=None, prepare_only=False):
+    if prepare_only and (not update_trust.PUBLIC_KEY or os.environ.get("TOKIE_UPDATE_SIGNING_KEY")
+                         or os.environ.get("TOKIE_REQUIRE_SIGNING") == "1"):
+        raise ValueError("Unsigned staging requires a pinned public key and no signing secret")
     version_tuple(version)
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
@@ -52,7 +55,7 @@ def create(version, package, output, previous=None):
     key = os.environ.get("TOKIE_UPDATE_SIGNING_KEY", "")
     if os.environ.get("TOKIE_REQUIRE_SIGNING") == "1" and not (key and update_trust.PUBLIC_KEY):
         raise ValueError("正式公開には署名鍵と固定公開鍵が必要です")
-    if update_trust.PUBLIC_KEY and not key:
+    if update_trust.PUBLIC_KEY and not key and not prepare_only:
         raise ValueError("Pinned public key requires a signing key")
     if key:
         from Cryptodome.Signature import eddsa
@@ -75,5 +78,6 @@ if __name__ == "__main__":
     parser.add_argument("--package", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--previous", type=Path)
+    parser.add_argument("--prepare-only", action="store_true")
     args = parser.parse_args()
-    create(args.version, args.package, args.output, args.previous)
+    create(args.version, args.package, args.output, args.previous, args.prepare_only)
