@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## Unreleased
+
+- タイムラインのGLBモデル内の光源を個別に編集し、プレビューと固定フレーム描画に反映。
+
 ## 0.68.4 — Screen rendering
 
 - スクリーン音声のMP4・WebM書き出しを追加。

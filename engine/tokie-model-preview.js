@@ -194,6 +194,7 @@ function hasGI(row){return !!row.giModel&&row.lights?.some(l=>["directional","po
 // A native-light key is only supplied for rows whose actual light group can
 // safely be shared. Legacy callers without it retain conservative isolation.
 function sharedPassKey(row){
+ if(row.embeddedLights)return null;
  if(row.opacity!==1||row.shadowId!=null||hasGI(row)||row.postEffects||row.glint||row.motionTrail||row.dofBlur>0||row.pbr&&!row.sharedLightKey)return null;
  return JSON.stringify([row.camera,row.lights||[],!!row.hasTimelineLights,!!row.disableStudio,row.distanceFog??null,!!row.pbr,row.sharedLightKey??null]);
 }
@@ -1548,6 +1549,13 @@ function timelineRenderer({host,onChange,onError}){
    if(token!==revision||nodes.get(n.id)!==n)return;
    if(!loaded){n.unsupported=true;return;}
    const {T,model,min,max}=loaded;
+    let embeddedLights=false;model.traverse(o=>{if(o.isLight)embeddedLights=true;});
+    n.embeddedLights=embeddedLights;
+    if(embeddedLights){
+     try{n.modelLightState=root.TokieModelLights.collect(model,T);}catch(e){if(row.modelLights?.length)throw e;}
+     n.lightPhotometry=root.TokieModelLights.photometry(model);
+     n.lightFit=modelFit(min,max,256).scale;
+    }
    const pivot=new T.Group(),centered=new T.Group();
    if(loaded.imageSize){n.imagePlane=centered;if(row.solidMedia){n.solidGeometry=mediaSolidGeometry(T);n.solidSide=new T.MeshStandardMaterial({color:row.pbr?.mediaSideColor||"#707070",roughness:.7,metalness:0});n.baseMaterial=model.material;model.geometry=n.solidGeometry;model.material=mediaSolidMaterials(n.solidSide,n.baseMaterial);}}
    else if(!loaded.emitter&&!loaded.projectSized3D){const fit=modelFit(min,max,256);centered.scale.setScalar(fit.scale);centered.position.set(...fit.offset);}
@@ -1593,10 +1601,23 @@ function timelineRenderer({host,onChange,onError}){
     if(row.kind==="caption3d"&&n.pbrKey!==JSON.stringify(row.pbr)){n.loaded.updatePBR(row.pbr);n.pbrKey=JSON.stringify(row.pbr);n.highlightTick=null;n.transmissive=hasTransmission(n.loaded.model);n.opaque=shareableModel(n.loaded.model,n.loaded.T);n.key=null;directKey=null;}
     const highlightTick=row.kind==="caption3d"&&row.pbr?.highlightStrength>0?Math.floor((row.captionTime||0)*highlightFPS)*30/highlightFPS:-1;
     if(row.kind==="caption3d"&&n.highlightTick!==highlightTick){n.loaded.updateTime(highlightTick<0?row.captionTime||0:highlightTick/30+1e-7,row.pbr);n.highlightTick=highlightTick;}
+    const modelLightsKey=JSON.stringify(row.modelLights||[]);
+    if(n.modelLightsKey!==modelLightsKey){
+     if(row.modelLights?.length&&!n.modelLightState)throw Error("モデル光源を編集できません。");
+     if(n.modelLightState&&row.modelLights?.length||n.modelLightsApplied){
+      root.TokieModelLights.apply(n.modelLightState,row.modelLights,n.loaded.T);
+      n.lightPhotometry=root.TokieModelLights.photometry(n.loaded.model);
+     }
+     n.modelLightsApplied=!!row.modelLights?.length;n.modelLightsKey=modelLightsKey;n.lightScale=null;n.key=null;
+    }
     const v=timelinePose(row.pose,width,height,row.rig,rasterSize),lights=row.lights||[];
+    if(n.lightPhotometry){
+     const scale=n.lightFit*v.scale;
+     if(n.lightScale!==scale){root.TokieModelLights.scalePhotometry(n.lightPhotometry,scale);n.lightScale=scale;n.key=null;}
+    }
     const animation=row.entityMotion?sampleEntityMotion(row.entityMotion,Math.max(0,(timelineTime??row.start)-row.start)):[];applyEntityPose(n.loaded.entityJoints,row.entityPose,n.loaded.T,animation??[]);
     const shadows=root.TokieRendererLighting.selectShadows(row.pbr?(row.pbr.receiveLight?row.exposure||[]:[]):lights,rows),shadowIds=shadows.map(s=>s.id);
-    const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadows,width,height]),key=JSON.stringify([v,lights,shadowIds,row.distanceFog,!!row.hasTimelineLights,!!row.disableStudio,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope,highlightTick,row.entityPose??null,row.entityMotion??null,animation,row.shatter,row.shatter?row.shatterTime:0,row.geometryKey,row.opacity]);
+    const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadows,width,height]),key=JSON.stringify([v,modelLightsKey,lights,shadowIds,row.distanceFog,!!row.hasTimelineLights,!!row.disableStudio,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope,highlightTick,row.entityPose??null,row.entityMotion??null,animation,row.shatter,row.shatter?row.shatterTime:0,row.geometryKey,row.opacity]);
     if(!renderer){
      scene=root.TokieRendererScene.create(n.loaded.T);
      renderer=root.TokieRendererCore.create(n.loaded.T,invalidateSurface);
@@ -1719,7 +1740,7 @@ function timelineRenderer({host,onChange,onError}){
      !row.distanceFog&&!shadowIds.length&&!n.loaded.model.children.length;
     const solidRange=separatedCaption||opaqueCaption?captionDepthRange(n,v.camera):
      captureGroup&&!independent&&row.kind==="model"&&!actualTransmission&&!row.distanceFog&&!shadowIds.length?separatedModelRange(n,v.camera,depthSafe):null;
-    ready.push({id:row.id,separatedSolid:!!solidRange,solidRange,lightId:row.lightId,kind:row.kind,depthScope:row.depthScope,tubeSurfaceBloom,bloomGroupScope:row.bloomGroupScope,sharedLightKey,depthBlend,depthRange,alphaPlane,pbrAlphaSafe,nativePlaneRefraction:!!row.nativePlaneRefraction,nativeRefractionSafe:refractivePBR,depthSafe,depthReceiverSafe:receiverSafe,giModel:(!row.kind||row.kind==="model")&&!row.shatter&&!row.motionTrail&&!row.glint&&n.opaque&&!n.transmissive,order:row.order,opacity:row.opacity*shatterOpacity,opaque,transmissive:actualTransmission&&!independent,postEffects,glint:row.glint==="none"?"":row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,volumeBeam:!!row.emitter?.beam?.volume,distanceFog:row.distanceFog,shadowId:shadowIds[0],shadowIds,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
+    ready.push({id:row.id,embeddedLights:!!n.embeddedLights,separatedSolid:!!solidRange,solidRange,lightId:row.lightId,kind:row.kind,depthScope:row.depthScope,tubeSurfaceBloom,bloomGroupScope:row.bloomGroupScope,sharedLightKey,depthBlend,depthRange,alphaPlane,pbrAlphaSafe,nativePlaneRefraction:!!row.nativePlaneRefraction,nativeRefractionSafe:refractivePBR,depthSafe,depthReceiverSafe:receiverSafe,giModel:(!row.kind||row.kind==="model")&&!row.shatter&&!row.motionTrail&&!row.glint&&n.opaque&&!n.transmissive,order:row.order,opacity:row.opacity*shatterOpacity,opaque,transmissive:actualTransmission&&!independent,postEffects,glint:row.glint==="none"?"":row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,volumeBeam:!!row.emitter?.beam?.volume,distanceFog:row.distanceFog,shadowId:shadowIds[0],shadowIds,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
    }catch(e){n.error=true;n.canvas.width=n.canvas.height=1;onError(n.id,e);}
   }
   if(!renderer){pickRows=[];pickPasses=[];return rendered;}
