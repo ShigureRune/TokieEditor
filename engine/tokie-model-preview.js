@@ -1910,6 +1910,22 @@ function timelineRenderer({host,onChange,onError}){
     if(source&&!source.dataset.motionTrail&&!(Number(source.dataset.dofBlur)>0)&&(!source.style.filter||source.style.filter==="none"))singleCapture={id:row.id,source,opacity:Number(source.style.opacity||1)*100,order:row.order};
    }
   }
+  // Bounded per-pixel composition for two intersecting, independently lit
+  // solids. Each layer contains its nearest surface; refractive materials,
+  // effects and unsafe render states never enter this path.
+  if(!opaqueGroupCapture&&!motion&&temporal==="fixed"&&rows.length===2&&ready.length===2&&rendered.size===2&&
+     ready.every(r=>r.separatedSolid&&!r.transmissive&&r.opacity===1&&!r.postEffects&&!r.glint&&!r.motionTrail&&!r.dofBlur)&&
+     JSON.stringify(ready[0].camera)===JSON.stringify(ready[1].camera)&&ready.some(r=>!r.opaque)){
+   let ok=true;
+   for(let i=0;i<2;i++){
+    const surface={...renderer,render:(s,c,w,h)=>renderer.captureSolidLayer(s,c,w,h,i)};
+    if(!scene.render(surface,[ready[i]],[ready[i]],renderScale)){ok=false;break;}
+   }
+   if(ok&&renderer.compositeSolidLayers()){
+    renderer.canvas.hidden=false;renderer.canvas.style.opacity="1";
+    opaqueGroupCapture={ids:rows.map(r=>r.id).join(":"),sources:[renderer.canvas]};
+   }
+  }
   return rendered;
  }
  // The caller owns the copy, never the WebGL backing canvas. A later draw,

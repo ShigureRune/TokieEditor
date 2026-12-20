@@ -538,24 +538,55 @@ class ScreenContainerBrowserTests(unittest.TestCase):
             pixels=list(self.Image.frombytes("RGB",(W,H),raw[3*size:4*size]).getdata())
             self.assertGreater(sum(r>35 and g>35 and b<min(r,g)*.7 for r,g,b in pixels),30)
 
-    def test_screen_intersecting_transparent_captions_rejected(self):
+    def test_screen_intersecting_transparent_glb(self):
+        red=glb_fixture(opacity=.5)
+        green=glb_fixture((0.,1.,0.),opacity=.5)
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            (root/"red.glb").write_bytes(red)
+            (root/"green.glb").write_bytes(green)
+            self.Image.new("RGB",(W,H),(0,0,0)).save(root/"green.png")
+            doc=glb_group_project(red,green)
+            doc["items"][5]["props"].update(z=0,rotationY=35)
+            doc["items"][-1]["props"].update(z=0,rotationY=-35)
+            output=root/"intersecting-glb.webm"
+            self.assertEqual(render_browser.render(doc,root,output,fps=FPS),output)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(output),
+                "-map","0:v:0","-pix_fmt","rgb24","-threads","1","-f","rawvideo","pipe:1"],timeout=30)
+            size=W*H*3
+            image=self.Image.frombytes("RGB",(W,H),raw[3*size:4*size])
+            pixels=list(image.getdata())
+            self.assertGreater(sum(r>35 and g>35 and b<min(r,g)*.7 for r,g,b in pixels),100)
+            # The front surface changes across the intersection.
+            differences=[[],[]]
+            for i,(r,g,b) in enumerate(pixels):
+                if r>35 and g>35 and b<min(r,g)*.7:
+                    differences[(i%W)//(W//2)].append(r-g)
+            self.assertTrue(all(differences))
+            self.assertLess(sum(differences[0])/len(differences[0])*sum(differences[1])/len(differences[1]),0)
+
+    def test_screen_intersecting_transparent_captions(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
             self.Image.new("RGB",(W,H),(0,255,0)).save(root/"green.png")
             doc=caption_project()
             back=doc["items"][5]
-            back["props"].update(rotationY=0)
+            back["props"].update(rotationY=35)
             back["material"].update(opacity=45,transmission=0)
             front=copy.deepcopy(back)
             front.update(id=8,layer=16)
+            front["props"]["rotationY"]=-35
+            front["material"].update(color="#00ff00",sideColor="#00ff00",bevelColor="#00ff00",emissionColor="#00ff00")
             doc["items"].append(front)
             output=root/"intersecting.webm"
-            with self.assertRaises(Exception) as error:
-                render_browser.render(doc,root,output,fps=FPS)
-            import traceback
-            self.assertIn("スクリーン描画を確定できません","".join(
-                traceback.format_exception(error.exception)))
-            self.assertFalse(output.exists())
+            self.assertEqual(render_browser.render(doc,root,output,fps=FPS),output)
+            raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(output),
+                "-map","0:v:0","-pix_fmt","rgb24","-threads","1","-f","rawvideo","pipe:1"],timeout=30)
+            size=W*H*3
+            image=self.Image.frombytes("RGB",(W,H),raw[3*size:4*size])
+            pixels=list(image.getdata())
+            self.assertGreater(sum(r>50 and r>g+25 for r,g,b in pixels),50)
+            self.assertGreater(sum(g>50 and g>r+25 for r,g,b in pixels),50)
 
     def test_screen_native_refractive_caption_with_opaque_background(self):
         with tempfile.TemporaryDirectory() as tmp:
