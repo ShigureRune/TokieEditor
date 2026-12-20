@@ -391,7 +391,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-light-render.js?rev=portal-transport-1"></script>
 <script src="engine/tokie-volume-fog.js?rev=0.68.4"></script>
 <script src="engine/tokie-web-export.js?rev=0.68.4"></script>
-<script src="engine/tokie-mobile-export.js?rev=portal-transport-1"></script>
+<script src="engine/tokie-mobile-export.js?rev=frame-clipboard-1"></script>
 <script src="engine/tokie-frame-export.js?rev=0.68.4-fixed-audio-sync"></script>
 <script src="engine/tokie-materials.js?rev=0.68.4-face-material-depth-fix"></script>
 <script src="engine/environment-particles.js?rev=0.68.4-sky-environment"></script>
@@ -8828,7 +8828,7 @@ function validateOfflineScreenProject(state){
 }
 // Browser fixed frames borrow only their own prepared image elements and
 // frame-local screen textures. Do not seek the editor or sample slider drafts.
-function paintFixedScreenFrame(ctx,list,entries,at,solids){
+function paintFixedScreenFrame(ctx,list,entries,at,solids,transparent=false){
  const saved=[position,compressionFrame,portalView];let frame;
  try{
   position=at;compressionFrame=null;
@@ -8879,7 +8879,7 @@ function paintFixedScreenFrame(ctx,list,entries,at,solids){
   }
   if(screenSolidsPending(solids))return false;
   if(frame.errors.size)throw Error("スクリーン描画を確定できません: "+[...frame.errors].join(", "));
-  TokieMobileExport.paint(ctx,projectWidth,projectHeight,rows);return true;
+  TokieMobileExport.paint(ctx,projectWidth,projectHeight,rows,transparent);return true;
  }finally{
   [position,compressionFrame,portalView]=saved;
   releaseScreenFrame(frame);
@@ -9129,20 +9129,37 @@ function setupRenderExport(){
   const stars=rows.filter(row=>row.item.lightType==="ambient"&&row.item.props.ambientMode==="stars"&&TokieLightRender.hasSkyVisual(row)).slice(0,2);
   if(stars.some(row=>["catalog","hdr"].includes(row.item.props.starMapMode))&&!TokieStarMap.status().ready)throw Error("恒星カタログが未読込です。天空の設定からHYG恒星データを取得してください。");
  }
- async function startFrameExport(){
+ const frameCopyButton=document.createElement("button");
+ frameCopyButton.type="button";frameCopyButton.textContent="現在のフレームをPNGとしてコピー";
+ const toolsMenu=[...document.querySelectorAll(".wsMenu")].find(m=>m.querySelector("summary")?.textContent.includes("ツール"));
+ toolsMenu?.querySelector(".wsMenuItems")?.append(frameCopyButton);
+ frameCopyButton.onclick=async()=>{
+  try{
+   if(webController||webUrl||job||uploading)throw Error("書き出し中はコピーできません。");
+   if(!navigator.clipboard?.write||typeof ClipboardItem==="undefined")throw Error("画像のクリップボードに非対応です。");
+   const at=position;
+   // Start the clipboard request during the user gesture, before rendering completes.
+   const png=startFrameExport(at).then(b=>{if(!(b instanceof Blob))throw Error("PNG生成に失敗しました。");return b;});
+   await navigator.clipboard.write([new ClipboardItem({"image/png":png})]);
+   note("現在のフレームをPNGとしてコピーしました。");
+  }catch(e){note("フレームのコピーに失敗しました。"+(e.message||e));}
+ };
+ async function startFrameExport(captureAt=null){
   if(webController||webUrl||job||uploading)return;
   const controller=new AbortController(),signal=controller.signal;let entries,host,solidHost,solidTimeline,lightCanvas,celestialExportCanvas,volumeExportCanvas,completed=false;const particleSurfaces=new Map(),assetSurfaces=new Map(),screenExportSolids=new Map();
   const fail=e=>{if(!signal.aborted)controller.abort(e instanceof Error?e:Error(String(e)));};
   const hidden=()=>{if(document.hidden)fail(Error("書き出し中は時描を前面にしてください。"));};
   try{
    if(ymDocument||presetEdit||nativeBusy||mediaLoading||presetBusy||document.hidden)throw Error("現在は書き出せません。");
-   const o=renderOptions(),start=o.start??0,end=o.end??total(),duration=end-start,format=by("renderFormat").value,audio=by("renderWebAudio").checked;
-   if(!webSupported()||!formatSupported())throw Error("選択した書き出し方式・音声に非対応です。");
+   const capture=captureAt!==null;
+   if(capture&&projectWidth*projectHeight>4096*2160)throw Error("PNG取得は884万画素までです。");
+   const o=capture?{start:captureAt,end:captureAt+1/fps,fps}:renderOptions(),start=o.start??0,end=o.end??total(),duration=end-start,format=by("renderFormat").value,audio=!capture&&by("renderWebAudio").checked;
+   if(!capture&&(!webSupported()||!formatSupported()))throw Error("選択した書き出し方式・音声に非対応です。");
    if(duration>TokieMobileExport.MAX_SECONDS||o.fps>TokieFrameExport.MAX_FPS)throw Error("フレーム確定描画は120秒・60FPSまでです。");
    const list=mobileClips(start,end);if(!list)return;
    const screenMode=clips.some(c=>c.kind==="screen"||["microphone","speaker"].includes(c.kind));
    if(screenMode&&audio&&!clips.some(c=>c.screenItem?.portal||["microphone","speaker"].includes(c.kind)))throw Error("スクリーン固定描画の音声はローカルChromiumで書き出してください。");
-   const [w,h]=TokieMobileExport.size(projectWidth,projectHeight);
+   const [w,h]=capture?[projectWidth,projectHeight]:TokieMobileExport.size(projectWidth,projectHeight);
    webController=controller;stopClock();controls();jobStatus.textContent="フレーム確定描画の準備中";progress.max=1;progress.value=0;
    document.addEventListener("visibilitychange",hidden);
    const items=list.filter(c=>["image","video"].includes(c.kind)).map(c=>({id:c.id,kind:c.kind,url:assets.get(c.asset).url,start:c.start,offset:c.offset||0}));
@@ -9150,7 +9167,7 @@ function setupRenderExport(){
    if(signal.aborted)throw signal.reason;
    if(document.fonts)await document.fonts.ready;
    const canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;canvas.style.cssText="display:block;width:100%;max-height:35vh;object-fit:contain;background:#000;";
-   host=document.createElement("div");host.append(canvas);progress.before(host);const ctx=canvas.getContext("2d");if(!ctx)throw Error("Canvas描画に非対応です。");
+   host=document.createElement("div");host.append(canvas);if(!capture)progress.before(host);const ctx=canvas.getContext("2d");if(!ctx)throw Error("Canvas描画に非対応です。");
    const solidErrors=new Map();
    if(list.some(mobileSolid)||list.some(hasDeviceModel)||initialOrthographic&&list.some(c=>c.material||c.kind==="light")){
     solidHost=document.createElement("div");
@@ -9259,7 +9276,7 @@ function setupRenderExport(){
      const levels=new Map(list.filter(c=>c.kind==="video"&&at>=c.start&&at<c.start+c.length).map(c=>[c.id,{level:0,pan:0}]));
      await TokieMobileExport.seekVideos(entries,at,levels,signal);
      for(let batch=0;batch<64;batch++){
-      if(paintFixedScreenFrame(ctx,list,entries,at,screenExportSolids))return;
+      if(paintFixedScreenFrame(ctx,list,entries,at,screenExportSolids,capture))return;
       await settleScreenSolids(screenExportSolids);if(signal.aborted)throw signal.reason;
      }
      throw Error("スクリーン3D描画面の準備が完了しませんでした。");
@@ -9352,9 +9369,14 @@ function setupRenderExport(){
     rows.push(...emitterSurfaces);
     if(result?.emitters)rows.push({surface:lightCanvas,scale:100,opacity:100});
     if(signal.aborted)throw signal.reason;
-    TokieMobileExport.paint(ctx,projectWidth,projectHeight,rows);
+    TokieMobileExport.paint(ctx,projectWidth,projectHeight,rows,capture);
    };
    portalTimeline.capture=null;webExportCapturing=true;
+   if(capture){
+    await frame(captureAt);
+    const png=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error("PNG生成に失敗しました。")),"image/png"));
+    completed=true;return png;
+   }
    {
     jobStatus.textContent="エンコーダー準備中";
     const audioItems=audio?list.filter(c=>["audio","video"].includes(c.kind)&&!props(c).muted).map(c=>({id:c.id,kind:c.kind,start:c.start,end:c.start+c.length,offset:c.offset||0,file:assets.get(c.asset).file,url:assets.get(c.asset).url,effects:c.workspaceEffects})):null;
@@ -9394,7 +9416,7 @@ function setupRenderExport(){
     }});
    webUrl=URL.createObjectURL(blob);by("renderDownload").download="TokieEditor."+format;progress.value=1;jobStatus.textContent="書き出し完了 ("+w+"×"+h+" / "+(blob.size/1048576).toFixed(1)+" MiB)";completed=true;
    }
-  }catch(e){jobStatus.textContent="フレーム確定描画停止: "+(signal.reason?.message||e.message||e);}
+  }catch(e){jobStatus.textContent="フレーム確定描画停止: "+(signal.reason?.message||e.message||e);if(captureAt!==null)throw e;}
   finally{controller.abort();document.removeEventListener("visibilitychange",hidden);webExportCapturing=false;solidTimeline?.clear();clearScreenSolids(screenExportSolids);for(const surface of assetSurfaces.values())surface.width=surface.height=1;assetSurfaces.clear();for(const surface of particleSurfaces.values())surface.width=surface.height=1;particleSurfaces.clear();if(lightCanvas)lightCanvas.width=lightCanvas.height=1;if(celestialExportCanvas)celestialExportCanvas.width=celestialExportCanvas.height=1;if(volumeExportCanvas)volumeExportCanvas.width=volumeExportCanvas.height=1;TokieMobileExport.dispose(entries);host?.remove();webController=null;if(!completed)progress.value=0;controls();}
  }
  by("renderStart").onclick=async()=>{

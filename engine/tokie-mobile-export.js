@@ -103,8 +103,10 @@ function paintLit(ctx,w,h,row,crop=null){
  }finally{ctx.restore();}
 }
 let effectSurface,filteredSurface;
-function paint(ctx,w,h,rows){
- ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle="#000";ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);
+function paint(ctx,w,h,rows,transparent=false){
+ ctx.setTransform(1,0,0,1,0,0);
+ if(transparent)ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
+ else{ctx.fillStyle="#000";ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);}
  for(const originalRow of rows){
   if(originalRow.opacity<=0||originalRow.scale<=0)continue;
   const row=originalRow.attached?attachedTexture(ctx,w,h,originalRow):originalRow;
