@@ -438,6 +438,70 @@ class ScreenContainerBrowserTests(unittest.TestCase):
     def test_screen_v6_side_webm(self):
         self.check_container("webm", caption=True)
 
+    def test_screen_mixed_v6_glb_shared_depth_webm(self):
+        data=glb_fixture()
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            (root / "red.glb").write_bytes(data)
+            self.Image.new("RGB",(W,H),(0,255,0)).save(root / "green.png")
+            results=[]
+            for reverse in (False,True):
+                doc=glb_project(data)
+                caption=copy.deepcopy(caption_project()["items"][5])
+                caption.update(id=8,layer=16,props=dict(x=0,y=0,z=150,scale=100,fontSize=112,strokeWidth=0))
+                caption["material"].update(color="#00ff00",sideColor="#00ff00",bevelColor="#00ff00",emissionColor="#00ff00")
+                doc["items"].append(caption)
+                if reverse:
+                    doc["items"][5]["layer"]=16
+                    caption["layer"]=15
+                output=root / ("mixed-reverse.webm" if reverse else "mixed.webm")
+                self.assertEqual(render_browser.render(doc,root,output,fps=FPS),output)
+                raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(output),
+                    "-map","0:v:0","-pix_fmt","rgb24","-threads","1",
+                    "-f","rawvideo","pipe:1"],timeout=30)
+                size=W*H*3
+                self.assertEqual(len(raw),8*size)
+                pixels=self.Image.frombytes("RGB",(W,H),raw[3*size:4*size]).getdata()
+                counts=(sum(r>120 and r>g+60 and r>b+60 for r,g,b in pixels),
+                        sum(g>120 and g>r+60 and g>b+60 for r,g,b in pixels))
+                self.assertGreater(counts[0],100,counts)
+                self.assertGreater(counts[1],100,counts)
+                results.append(counts)
+            for a,b in zip(*results):
+                self.assertAlmostEqual(a,b,delta=max(30,a*.05))
+
+    def test_screen_glb_world_light_and_v6_opacity(self):
+        data=glb_fixture()
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            (root / "red.glb").write_bytes(data)
+            self.Image.new("RGB",(W,H),(0,255,0)).save(root / "green.png")
+            def frame(doc,name):
+                output=root / (name+".webm")
+                self.assertEqual(render_browser.render(doc,root,output,fps=FPS),output)
+                raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(output),
+                    "-map","0:v:0","-pix_fmt","rgb24","-threads","1","-f","rawvideo","pipe:1"],timeout=30)
+                size=W*H*3
+                self.assertEqual(len(raw),8*size)
+                return self.Image.frombytes("RGB",(W,H),raw[3*size:4*size])
+            brightness=[]
+            for intensity in (15,300):
+                doc=glb_project(data)
+                doc["items"].append(dict(id=9,kind="light",text="ambient",name="ambient",asset=None,start=0,length=1,layer=18,
+                    offset=0,fadeIn=0,fadeOut=0,
+                    props={"visible":True},animation={},effects={},light={"lightType":"ambient",
+                    "props":{"intensity":intensity,"color":"#ffffff"},"keys":[]}))
+                pixels=frame(doc,"light"+str(intensity)).getdata()
+                brightness.append(sum(r for r,g,b in pixels))
+            self.assertGreater(brightness[1],brightness[0]+1000,brightness)
+            brightness=[]
+            for opacity in (35,100):
+                doc=caption_project()
+                doc["items"][5]["material"]["opacity"]=opacity
+                pixels=frame(doc,"caption"+str(opacity)).getdata()
+                brightness.append(sum(r for r,g,b in pixels))
+            self.assertGreater(brightness[1],brightness[0]+1000,brightness)
+
     def test_screen_psd_layers_webm(self):
         self.check_container("webm", psd="layers")
 

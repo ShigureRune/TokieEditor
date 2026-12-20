@@ -1809,14 +1809,19 @@ function timelineRenderer({host,onChange,onError}){
   const pickIds=new Set(pickRows.map(row=>row.id));
   const seenDepthGroups=new Set();pickPasses=[];
   for(const pass of passes){const group=depthGroups.get(pass)||pass;if(seenDepthGroups.has(group))continue;seenDepthGroups.add(group);const selected=group.filter(row=>pickIds.has(row.id));if(selected.length)pickPasses.push(selected);}
-  // A6d: copy only a complete, shared-depth opaque pass. Never flatten
-  // separate GLB passes and pretend their overlap has a common Z-buffer.
-  if(rows.length>1&&ready.length===rows.length&&rendered.size===rows.length&&passes.length===1&&
-     passes[0].length===rows.length&&safeOpaquePass(passes[0])&&
-     rows.every((row,i)=>row.id===passes[0][i].id&&row.kind==="model"&&row.opacity===1&&!row.pbr&&!row.shatter&&!row.postEffects&&!row.motionTrail&&!row.glint)&&
-     renderer.canvas&&!renderer.canvas.hidden&&!renderer.canvas.dataset.motionTrail&&
-     (!renderer.canvas.style.filter||renderer.canvas.style.filter==="none")){
-    opaqueGroupCapture={ids:rows.map(r=>r.id).join(":"),source:renderer.canvas};
+  // Each color pass has already tested against every peer's opaque depth.
+  // Only a complete contiguous group can be composited for screen capture.
+  if(!motion&&temporal==="fixed"&&rows.length>1&&ready.length===rows.length&&rendered.size===rows.length&&
+     rows.every(row=>(row.kind==="model"||row.kind==="caption3d")&&row.opacity===1&&!row.shatter&&!row.postEffects&&!row.motionTrail&&!row.glint&&!row.dofBlur)){
+   const group=passes.length===1?passes[0]:depthGroups.get(passes[0]);
+   const complete=group&&group.length===rows.length&&
+    rows.every((row,i)=>row.id===group[i].id)&&passes.every(pass=>safeOpaquePass(pass)&&(passes.length===1||depthGroups.get(pass)===group));
+   const sources=complete?passes.map(pass=>direct?renderer.canvas:pass[0].node.canvas):[];
+   if(sources.length&&sources.every(source=>source&&!source.hidden&&source.width>1&&source.height>1&&
+      !source.dataset.motionTrail&&!(Number(source.dataset.dofBlur)>0)&&(!source.style.filter||source.style.filter==="none")&&
+      source.width===sources[0].width&&source.height===sources[0].height)){
+    opaqueGroupCapture={ids:rows.map(r=>r.id).join(":"),sources};
+   }
   }
   // Capture only a confirmed independent pass. A shared depth/bloom surface
   // cannot be attributed to a single item or inserted into a planar stack.
@@ -1842,10 +1847,10 @@ function timelineRenderer({host,onChange,onError}){
  // Copy the frame-local validated opaque group, not the WebGL backing.
  function captureOpaqueGroup(ids){
   if(!Array.isArray(ids)||ids.length<2||ids.length>4||!opaqueGroupCapture||opaqueGroupCapture.ids!==ids.join(":"))return null;
-  const source=opaqueGroupCapture.source,surface=document.createElement("canvas");
+  const sources=opaqueGroupCapture.sources,source=sources[0],surface=document.createElement("canvas");
   surface.width=source.width;surface.height=source.height;
   const ctx=surface.getContext("2d");if(!ctx)throw Error("共有深度3D描画面をコピーできません。");
-  ctx.drawImage(source,0,0);
+  for(const plane of sources)ctx.drawImage(plane,0,0);
   return {surface,opacity:100,order:1,scale:100};
  }
  function pickWorldAt(clientX,clientY,rect){

@@ -49,8 +49,8 @@ def audio_project(doc, media, directory, fps):
     if screen_mode:
         # Phase A1 has no audio routing. Do not allow FFmpeg to silently mux
         # audio from a different world (the JS renderer also rejects these).
-        if any(c.get("kind") not in ("text","image","video","screen","camera","psd","model") or (c.get("kind")=="video" and c.get("props",{}).get("muted") is not True) for c in d["items"]):
-            raise ValueError("screen export currently supports silent planar projects (including bounded GLB)")
+        if any(c.get("kind") not in ("text","image","video","screen","camera","psd","model","light") or (c.get("kind")=="video" and c.get("props",{}).get("muted") is not True) for c in d["items"]):
+            raise ValueError("screen export currently supports silent visual projects")
         for c in d["items"]:
             c["kind"]="text";c["asset"]=None;c["props"]={"visible":False}
             c["animation"]={};c["effects"]={}
