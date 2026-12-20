@@ -74,14 +74,29 @@ def files_for(directory, signed, provenance_signed=False):
 
 
 def write_sums(directory):
-    paths = sorted(p for p in directory.iterdir() if p.name != SUMS)
+    paths = sorted((p for p in directory.iterdir() if p.name != SUMS), key=lambda p: p.name.casefold())
     (directory / SUMS).write_text("".join(file_hash(p) + "  " + p.name + "\n" for p in paths), encoding="ascii")
 
 
 def check_sums(directory):
-    expected = "".join(file_hash(p) + "  " + p.name + "\n"
-                       for p in sorted(directory.iterdir()) if p.name != SUMS)
-    require((directory / SUMS).read_text(encoding="ascii") == expected, "Checksum list mismatch")
+    checksum_file = directory / SUMS
+    require(checksum_file.is_file() and not checksum_file.is_symlink(), "Invalid checksum file")
+    raw = checksum_file.read_bytes().decode("ascii")
+    normalized = raw.replace("\r\n", "\n")
+    require("\r" not in normalized and normalized.endswith("\n"), "Invalid checksum line endings")
+    entries = {}
+    folded = set()
+    for line in normalized[:-1].split("\n"):
+        match = re.fullmatch(r"([0-9a-f]{64})  ([A-Za-z0-9][A-Za-z0-9._-]*)", line)
+        require(match is not None, "Invalid checksum entry")
+        digest_value, name = match.groups()
+        require(name != SUMS and name.casefold() not in folded, "Duplicate checksum entry")
+        folded.add(name.casefold())
+        entries[name] = digest_value
+    paths = [p for p in directory.iterdir() if p.name != SUMS]
+    require(all(p.is_file() and not p.is_symlink() for p in paths), "Invalid checksum target")
+    expected = {p.name: file_hash(p) for p in paths}
+    require(entries == expected, "Checksum list mismatch")
 
 
 def check_archive_info(info):
