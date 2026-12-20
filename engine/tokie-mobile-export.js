@@ -64,11 +64,11 @@ function scratch(canvas,w,h){
  const c=canvas.getContext("2d",{willReadFrequently:true});
  c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,w,h);return c;
 }
-function paintLit(ctx,w,h,row){
+function paintLit(ctx,w,h,row,crop=null){
  const cw=ctx.canvas.width,ch=ctx.canvas.height,doc=ctx.canvas.ownerDocument||document;
  litCanvas??=doc.createElement("canvas");const layer=scratch(litCanvas,cw,ch);
  const local=!!row.light?.local;
- paintRow(layer,w,h,{...(local?lightTexture(ctx,w,h,row):row),opacity:100,light:null,shadow:null});
+ paintRow(layer,w,h,{...(local?lightTexture(ctx,w,h,row):row),opacity:100,light:null,shadow:null},crop);
  if(!local){
  const pixels=layer.getImageData(0,0,cw,ch);let map=null;
  if(row.light?.map){
@@ -80,7 +80,7 @@ function paintLit(ctx,w,h,row){
  }
  ctx.save();try{
   ctx.globalAlpha=Math.min(1,row.opacity/100);
-  if(row.shadow){ctx.shadowColor="rgba(0,0,0,"+row.shadow.alpha+")";ctx.shadowOffsetX=row.shadow.x*cw/w;ctx.shadowOffsetY=row.shadow.y*ch/h;ctx.shadowBlur=row.shadow.blur*cw/w;}
+  if(row.shadow){ctx.shadowColor="rgba(0,0,0,"+row.shadow.alpha+")";ctx.shadowOffsetX=row.shadow.x*(crop?.fullWidth??cw)/w;ctx.shadowOffsetY=row.shadow.y*(crop?.fullHeight??ch)/h;ctx.shadowBlur=row.shadow.blur*(crop?.fullWidth??cw)/w;}
   ctx.drawImage(litCanvas,0,0);
  }finally{ctx.restore();}
 }
@@ -851,8 +851,8 @@ function paintScreenRows(ctx,w,h,rows,crop=null){
  ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle="#000";ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);
  for(const row of rows){
   if(row.opacity<=0||row.scale<=0)continue;
-  if(row.effects||row.mask!=null||row.attached||row.glintEffect||row.motionTrail||row.dofBlur||row.light||row.material)throw Error("スクリーンクロップの未対応描画行");
-  paintRow(ctx,w,h,row,crop);
+  if(row.effects||row.mask!=null||row.attached||row.glintEffect||row.motionTrail||row.dofBlur)throw Error("スクリーンクロップの未対応描画行");
+  if(row.light||row.material)paintLit(ctx,w,h,row,crop);else paintRow(ctx,w,h,row,crop);
  }
 }
 function waitMedia(el,event,signal,ready){

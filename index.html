@@ -3668,9 +3668,6 @@ function renderScreenFeed(c,frame,ancestry=[],target=frame,placement=screenPlana
    if(!screenLightSupported(x)){skipped.add("光源 #"+x.id);frame.errors.add("スクリーン内の未対応光源 #"+x.id);}
    continue;
   }
-  if(!screenSolid(x)&&lights.some(light=>TokieLightRender.affectsRow(light,x.id,x.layer))){
-   skipped.add("平面素材への照明 #"+x.id);frame.errors.add("スクリーン内の平面素材への照明は未対応 #"+x.id);continue;
-  }
   if(!["text","image","video","screen","psd","model"].includes(x.kind)||x.kind==="video"&&!props(x).muted||x.ymType==="VoiceItem"||x.material&&!screenCaptionSupported(x)&&!solidMediaEnabled(x)||x.groupPath?.length||x.worldMoves?.length||Object.keys(x.workspaceEffects||{}).length){skipped.add(x.kind);frame.errors.add("未対応素材 #"+x.id+" ("+x.kind+")");continue;}
   if(groupDepth&&screenSolid(x)){
    if(!contiguous||solids.length>4){skipped.add("3D素材複数・レイヤー交差");frame.errors.add("スクリーン内の3D素材は連続配置4件までです");continue;}
@@ -3703,6 +3700,15 @@ function renderScreenFeed(c,frame,ancestry=[],target=frame,placement=screenPlana
    assignScreenFeed(row,nested,size);
    if(!nested.status.startsWith("W")||nested.status.includes(" / 未対応: "))skipped.add("#"+x.id+" "+nested.status);
   }else if(["image","video","psd"].includes(x.kind)){if(!screenAssetRow(x,frame,row)){const label=x.kind==="video"?"動画":x.kind==="psd"?"PSD":"画像";skipped.add(label+"読込中・未対応");frame.errors.add(label+"描画未確定 #"+x.id);continue;}}
+  if(lights.length){
+   const disabled=TokieLightRender.suppressesNeutralLight(lights,x.layer);
+   if(disabled||lights.some(light=>TokieLightRender.affectsRow(light,x.id,x.layer))){
+    if(x.kind==="screen"){skipped.add("スクリーン面への照明 #"+x.id);frame.errors.add("スクリーン面への照明は未対応 #"+x.id);continue;}
+    const pose={x:row.x,y:row.y,z:renderSpatialZ(x),scale:row.scale/100,rx:evaluated(x,"rotationX"),ry:evaluated(x,"rotationY"),rz:row.rotation};
+    row.light={local:{pose,size:32,sample:(local,n)=>TokieLightRender.exposureMap(lights,x.id,local,x.layer,n,n,disabled)}};
+    row.shadow=TokieLightRender.shadowFor(lights,x.id,pose,x.layer);
+   }
+  }
   rows.push(row);
  }
  TokieMobileExport.paintScreenRows(ctx,projectWidth,projectHeight,rows,raster.crop);

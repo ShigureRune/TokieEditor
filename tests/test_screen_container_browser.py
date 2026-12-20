@@ -502,6 +502,27 @@ class ScreenContainerBrowserTests(unittest.TestCase):
                 brightness.append(sum(r for r,g,b in pixels))
             self.assertGreater(brightness[1],brightness[0]+1000,brightness)
 
+    def test_screen_planar_world_light(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            self.Image.new("RGB",(W,H),(180,30,30)).save(root / "red.png")
+            self.Image.new("RGB",(W,H),(0,255,0)).save(root / "green.png")
+            brightness=[]
+            for intensity in (15,100):
+                doc=project()
+                doc["items"].append(dict(id=9,kind="light",text="ambient",name="ambient",asset=None,
+                    start=0,length=1,layer=18,offset=0,fadeIn=0,fadeOut=0,props={"visible":True},
+                    animation={},effects={},light={"lightType":"ambient",
+                    "props":{"intensity":intensity,"color":"#ffffff"},"keys":[]}))
+                output=root / ("planar"+str(intensity)+".webm")
+                self.assertEqual(render_browser.render(doc,root,output,fps=FPS),output)
+                raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(output),
+                    "-map","0:v:0","-pix_fmt","rgb24","-threads","1","-f","rawvideo","pipe:1"],timeout=30)
+                size=W*H*3
+                pixels=self.Image.frombytes("RGB",(W,H),raw[3*size:4*size]).getdata()
+                brightness.append(sum(r for r,g,b in pixels))
+            self.assertGreater(brightness[1],brightness[0]+1000,brightness)
+
     def test_screen_psd_layers_webm(self):
         self.check_container("webm", psd="layers")
 
