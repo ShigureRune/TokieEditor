@@ -1,7 +1,7 @@
 /* Light item property model. Rendering and editor integration are separate. */
 const TokieLights=(()=>{
 "use strict";
-const types=Object.freeze({point:"ポイントライト",spot:"スポットライト",directional:"ディレクショナルライト",area:"エリアライト",fluorescent:"蛍光灯",ambient:"アンビエントライト",mirrorBall:"ミラーボールライト",fog:"霧（フォグ）"});
+const types=Object.freeze({point:"ポイントライト",spot:"スポットライト",directional:"ディレクショナルライト",area:"エリアライト",fluorescent:"線光源",ambient:"アンビエントライト",mirrorBall:"ミラーボールライト",fog:"霧（フォグ）"});
 const num=(label,value,min,max,step=1)=>Object.freeze({label,value,min,max,step,kind:"number"});
 const choice=(label,value,values)=>Object.freeze({label,value,values:Object.freeze(values),kind:"select"});
 const common=Object.freeze({enabled:Object.freeze({label:"有効",value:true,kind:"boolean"}),color:Object.freeze({label:"色",value:"#ffffff",kind:"color"}),intensity:num("明るさ",100,0,1000000000000),targetMode:choice("照射対象","scene",["scene","items","selected"]),targetIds:Object.freeze({label:"対象アイテムID（カンマ区切り）",value:"",kind:"ids"})});
@@ -44,7 +44,7 @@ const fields=Object.freeze({
  fixtureCoverColor:Object.freeze({label:"カバー色",value:"#dcebf2",kind:"color"}),
  fixtureCoverOpacity:num("カバーの不透明度 %",18,0,85),
  fixtureCoverRoughness:num("カバーの粗さ %",18,0,100),
- emitterSize:num("管の直径",16,1,1000),emitterVisible:Object.freeze({label:"蛍光管を表示",value:true,kind:"boolean"})}),
+ emitterSize:num("管の直径",16,1,1000),emitterVisible:Object.freeze({label:"実体・発光を表示",value:true,kind:"boolean"})}),
  area:Object.freeze({...pos,...rot,...range,...emitter,...flare,width:num("幅",320,1,1000000000000),height:num("高さ",180,1,1000000000000)}),
  ambient:Object.freeze({ambientMode:choice("環境光モード","normal",["normal","stars","atmosphere","time","system"]),systemView:choice("観測対象","earth",["earth","moon","sun","earthMoon","earthSun"]),systemPhase:num("初期月齢（周期 %）",50,0,100,.1),systemDay:num("基準日からの日数",0,-365000,365000,.01),systemSunLight:num("シーン太陽光 %",100,0,1000,1),systemOpacity:num("天体の不透明度 %",100,0,100),systemEclipses:Object.freeze({label:"天体間の遮光（簡易）",value:true,kind:"boolean"}),skyAutoLighting:Object.freeze({label:"天空から物体を照らす",value:false,kind:"boolean"}),skyDirectStrength:num("太陽光の明るさ %",100,0,1000),skyMoonStrength:num("月光の明るさ %",8,0,1000),skyAmbientStrength:num("天空光の明るさ %",30,0,1000),skyAutoShadows:Object.freeze({label:"天空の落ち影",value:true,kind:"boolean"}),skyTimeStart:num("初期時刻（分）",720,0,1439,1),skyTimeRate:num("再生速度（倍）",1,0,86400,.01),skyOrbitMode:choice("軌道モデル","mean",["mean","calendar"]),skyPlanetsVisible:Object.freeze({label:"惑星を表示（暦モード）",value:true,kind:"boolean"}),skyPlanetTextures:Object.freeze({label:"観測画像テクスチャを使う",value:false,kind:"boolean"}),skyVenusRadar:Object.freeze({label:"金星の地表を表示（レーダー・演出用）",value:false,kind:"boolean"}),skyDate:Object.freeze({label:"初期年月日",value:"2000-03-20",kind:"date",min:"1900-01-01",max:"2100-12-31"}),skyLatitude:num("緯度（北＋ / 南−）",0,-90,90,.01),skyLongitude:num("経度（東＋ / 西−）",0,-180,180,.01),skyUtcOffset:num("UTC時差（時間）",0,-12,14,.25),skyAxialTilt:num("地軸傾斜（度）",23.4393,0,90,.0001),skyVisible:Object.freeze({label:"大気を表示",value:true,kind:"boolean"}),skyZenith:Object.freeze({label:"天頂の色",value:"#1766c9",kind:"color"}),skyHorizon:Object.freeze({label:"地平線の色",value:"#c3e6ff",kind:"color"}),skyGround:Object.freeze({label:"地平線より下の色",value:"#9cbad0",kind:"color"}),skyOpacity:num("大気の不透明度 %",100,0,100),skyHaze:num("地平線の霞 %",35,0,100),skySunGlow:num("太陽周辺の散乱光 %",60,0,100),skyTwilight:num("朝焼け・夕焼けの強さ %",85,0,100),skyDawnColor:Object.freeze({label:"朝焼けの色",value:"#ffb483",kind:"color"}),skyDuskColor:Object.freeze({label:"夕焼けの色",value:"#ff773c",kind:"color"}),skyAntisolarColor:Object.freeze({label:"反太陽側の薄明色",value:"#a38ac4",kind:"color"}),starMapMode:choice("星空データ","catalog",["procedural","catalog"]),starMapQuality:choice("旧星図互換（非表示）","auto",["auto","2k","4k"]),starMapExposure:num("恒星の露出 EV",0,-12,20,.25),starVisible:Object.freeze({label:"星空を表示",value:true,kind:"boolean"}),starDensity:num("星の密度",180,0,600,1),starSize:num("星の大きさ（1080p基準 px）",1.4,.2,8,.1),starTwinkle:num("星のきらめき %",35,0,100),starOpacity:num("星空の表示強度 %",80,0,100),starRotation:num("星空の方位回転（度）",0,-3600,3600,.1),starColorMode:choice("星の色","cool",["white","cool","mixed"]),horizonFade:num("地平線付近の減光 %",0,0,100)}),
  fog:Object.freeze({fogMode:choice("霧の描画方式","legacy",["legacy","volume"]),fogAnisotropy:num("前方散乱",.35,-.8,.8,.05),fogMultipleScattering:num("多重散乱の強度 %",0,0,100,1),fogDistance:num("霧の基準距離 px",3000,100,100000,.1),fogVolumeReference:num("体積散乱の基準距離 px（0＝従来）",0,0,100000,1),fogSurfaceStrength:num("物体への距離霧の強度 %",100,0,100,1)}),
@@ -87,7 +87,7 @@ function keys(type,rows=[]){
 }
 function create(type,props={},frames=[]){const k=keys(type,frames);return {lightType:type,props:normalize(type,props),...(k.length?{keys:k}:{})};}
 function createNew(type,props={},frames=[]){
- const initial=type==="fluorescent"?{glassMaterial:true}:type==="fog"?{fogMode:"volume"}:type==="spot"?{volumeStrength:200}:type==="directional"?{volumeStrength:35}:{};
+ const initial=type==="fluorescent"?{glassMaterial:true,emitterVisible:false}:type==="fog"?{fogMode:"volume"}:type==="spot"?{volumeStrength:200}:type==="directional"?{volumeStrength:35}:{};
  return create(type,{...initial,...props},frames);
 }
 // Sky is an editor-facing family; persisted light clips and rendering stay compatible.
@@ -216,7 +216,7 @@ function switchType(item,type){
  if(item.lightType!==type&&type==="fluorescent"){
   // Preserve customized shared values; use tube defaults for inherited presets.
   const prior=defaults(item.lightType);
-  for(const key of ["color","z","emitterSize","rotationZ"])if(values[key]===prior[key]&&!(item.keys||[]).some(k=>k.field===key))delete values[key];
+  for(const key of ["color","z","emitterSize","rotationZ","emitterVisible"])if(values[key]===prior[key]&&!(item.keys||[]).some(k=>k.field===key))delete values[key];
  }
  const oldPreset=item.lightType==="spot"?200:item.lightType==="directional"?35:100;
  if(item.lightType!==type&&(old.volumeStrength===100||old.volumeStrength===oldPreset)&&!(item.keys||[]).some(k=>k.field==="volumeStrength"))delete values.volumeStrength;
@@ -325,7 +325,7 @@ function fluorescentPresetCommand(name,{start,length,layer,x=0,y=0,z=0,rotationX
  const addLights=Array.from({length:p.count},(_,i)=>{
   const d=(i-(p.count-1)/2)*spacing;
   const props=createNew("fluorescent",{x:x+d*axis[0],y:y+d*axis[1],z:z+d*axis[2],rotationX,rotationY,rotationZ,
-   tubeLength:240,emitterSize:16,color:p.color,glassMaterial:true,fixtureType:p.fixtureType,fixtureMount:p.fixtureMount,
+   tubeLength:240,emitterSize:16,color:p.color,glassMaterial:true,emitterVisible:true,fixtureType:p.fixtureType,fixtureMount:p.fixtureMount,
    fixtureGuard:name==="corridor",intensity:intensity/p.count,emitterStrength:45,tubeBloomStrength:12,tubeBloomRadius:200}).props;
   return {name:p.label+" "+(i+1),start,length,layer:layer+i,light:{lightType:"fluorescent",props}};
  });

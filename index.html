@@ -1350,7 +1350,7 @@ function lightControls(item){
   ["カメラブルーム",["bloomContribution"]],
   ["点灯演出",["startupDuration","flickerAmount","flickerRate"]],
   ["蛍光管のにじみ",["tubeBloomStrength","tubeBloomRadius"]],
-  ["蛍光灯の霧散乱",["tubeFogStrength","tubeGlobalFogStrength"]],
+  ["線光源の霧散乱",["tubeFogStrength","tubeGlobalFogStrength"]],
   ["蛍光管材質",["glassMaterial","glassColor","glassOpacity","glassReflection","glassRoughness","glassHighlight"]],
   ["口金・接続ピン",["capVisible","capLengthRatio","capColor","insulatorColor","pinVisible","pinColor"]],
   ["取り付け器具（ガラス材質ON時）",["fixtureType","fixtureMount","fixtureColor","fixtureMetalness","fixtureRoughness","fixtureWidth","fixtureEndSize","fixtureReflectorAngle","fixtureHangLength","fixtureJunction"]],
@@ -1417,19 +1417,19 @@ function lightControls(item){
  }
  if(item.lightType==="fluorescent"){
   const fieldset=document.createElement("fieldset"),legend=document.createElement("legend"),grid=document.createElement("div");
-  fieldset.className="ipAxisGroup ipWide";legend.textContent="蛍光灯配置プリセット";grid.className="ipGrid";fieldset.append(legend,grid);
-  const choice=document.createElement("select");choice.setAttribute("aria-label","蛍光灯配置プリセット");
+  fieldset.className="ipAxisGroup ipWide";legend.textContent="線光源配置プリセット";grid.className="ipGrid";fieldset.append(legend,grid);
+  const choice=document.createElement("select");choice.setAttribute("aria-label","線光源配置プリセット");
   for(const [key,p] of Object.entries(TokieLights.fluorescentPresets))choice.append(new Option(p.label,key));
   const add=document.createElement("button");add.type="button";add.textContent="別の配置を追加";add.className="ipWide";
   const code=document.createElement("button");code.type="button";code.textContent="配置JSONを生成";code.className="ipWide";
   const hint=document.createElement("p");hint.className="ipHint ipWide";hint.textContent="選択光源の位置・時間を基準に、新しい独立光源を上の新規レイヤーへ追加。既存光源は変更しません。4灯はGPUの16点照射上限により一部省略されます。";
   const raw=()=>{
-   const clip=find();if(clip?.kind!=="light"||clip.light.lightType!=="fluorescent"||layerClipLocked(clip)||ymDocument||presetEdit||nativeBusy||presetBusy||mediaLoading||pauseBusy||dragging||webExportCapturing)throw Error("蛍光灯を選択してください。");
+   const clip=find();if(clip?.kind!=="light"||clip.light.lightType!=="fluorescent"||layerClipLocked(clip)||ymDocument||presetEdit||nativeBusy||presetBusy||mediaLoading||pauseBusy||dragging||webExportCapturing)throw Error("線光源を選択してください。");
    const p=lightSettings(clip).props;
    return JSON.stringify(TokieLights.fluorescentPresetCommand(choice.value,{start:clip.start,length:clip.length,layer:layerCount,x:p.x,y:p.y,z:p.z,rotationX:p.rotationX,rotationY:p.rotationY,rotationZ:p.rotationZ}),null,2);
   };
   add.onclick=()=>{try{if(!applyCodeText(raw(),true))hint.textContent=by("codeStatus").textContent;}catch(e){hint.textContent=e.message;}};
-  code.onclick=()=>{try{const source=raw();if(by("codeOpen").disabled)throw Error("JSON編集を開けません。");by("codeOpen").click();setCodeMode("json");by("codeEditor").value=source;by("codeStatus").textContent="蛍光灯配置JSONを生成しました。";}catch(e){hint.textContent=e.message;}};
+  code.onclick=()=>{try{const source=raw();if(by("codeOpen").disabled)throw Error("JSON編集を開けません。");by("codeOpen").click();setCodeMode("json");by("codeEditor").value=source;by("codeStatus").textContent="線光源配置JSONを生成しました。";}catch(e){hint.textContent=e.message;}};
   grid.append(choice,add,code,hint);host.append(fieldset);
  }
  for(const [title,{fieldset,grid}] of groups)if(grid.childElementCount){

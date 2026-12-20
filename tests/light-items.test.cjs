@@ -300,7 +300,7 @@ test("fog is not a light and does not suppress neutral illumination",()=>{const 
 
 test("fluorescent tube shares bounded sampled illumination and keyframes",()=>{
  const item=l.create("fluorescent",{x:0,y:0,z:0,tubeLength:200,range:80,autoRange:false,rotationZ:90,emitterSize:12});
- assert.equal(l.editorTypes(item).fluorescent,"蛍光灯");
+ assert.equal(l.editorTypes(item).fluorescent,"線光源");
  assert.throws(()=>l.create("fluorescent",{tubeLength:0}));
  assert.equal(l.switchType(l.create("point"),"fluorescent").props.tubeLength,240);
  const row={id:1,layer:1,time:0,item},points=render.fluorescentSamples(row);
@@ -328,6 +328,14 @@ test("new fluorescent glass defaults and old saved project compatibility",()=>{
  assert.equal(fresh.props.capVisible,true);assert.equal(fresh.props.capLengthRatio,34);
  assert.equal(l.sample(l.putKey(fresh,{field:"glassReflection",time:2,value:80,ease:"linear"}),1).props.glassReflection,60);
  for(const bad of [{glassReflection:101},{glassColor:"white"},{pinVisible:1},{capLengthRatio:0}])assert.throws(()=>l.create("fluorescent",bad));
+});
+test("new line lights illuminate without a visible fixture; existing visibility is preserved",()=>{
+ const fresh=l.createNew("fluorescent");
+ assert.equal(fresh.props.emitterVisible,false);
+ assert.ok(fresh.props.intensity>0);
+ assert.equal(l.switchType(l.create("point"),"fluorescent").props.emitterVisible,false);
+ assert.equal(l.create("fluorescent",{emitterVisible:true}).props.emitterVisible,true);
+ assert.equal(l.createNew("fluorescent",{emitterVisible:true}).props.emitterVisible,true);
 });
 
 test("fixture types are bounded local geometry and preserve bare legacy tubes",()=>{
@@ -371,7 +379,7 @@ test("fluorescent startup and gentle flicker are deterministic render-only gain"
 });
 
 test("fluorescent bloom is bounded visual-only and off by default",()=>{
- const p=l.createNew("fluorescent",{tubeLength:100,emitterSize:10,tubeBloomStrength:100,tubeBloomRadius:300}).props;
+ const p=l.createNew("fluorescent",{emitterVisible:true,tubeLength:100,emitterSize:10,tubeBloomStrength:100,tubeBloomRadius:300}).props;
  assert.deepEqual(render.fluorescentBloom(l.create("fluorescent").props,1),[]);
  const rows=render.fluorescentBloom(p,1);
  assert.ok(rows.length>=2&&rows.length<=24);
