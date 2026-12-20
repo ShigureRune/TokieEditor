@@ -3368,6 +3368,16 @@ function screenPlanarRow(c,rig=null){
 // Output density belongs to the destination, not to the linked camera.
 // PC uses the requested render dimensions; interactive preview uses its
 // actual CSS size (up to 2x DPR, with a small preview floor).
+function screenSurfaceLighting(c,row,lights){
+ const disabled=TokieLightRender.suppressesNeutralLight(lights,c.layer);
+ if(!disabled&&!lights.some(light=>TokieLightRender.affectsRow(light,c.id,c.layer)))return false;
+ if(row.curve)throw Error("曲面スクリーンへの照明は未対応です: #"+c.id);
+ const size=screenRenderSettings(c),pose={x:row.x,y:row.y,z:renderSpatialZ(c),
+  scale:row.scale/100,rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:row.rotation,
+  width:size.width,height:size.height,ax:.5,ay:.5};
+ row.light={local:{pose,size:32,sample:(local,n)=>TokieLightRender.exposureMap(lights,c.id,local,c.layer,n,n,disabled)}};
+ return true;
+}
 function screenOutputSize(){
  if(offlineScreenSize)return offlineScreenSize;
  const w=Math.max(1,Math.round(Math.max(overlay.clientWidth||projectWidth,Math.min(projectWidth,320))*Math.min(2,window.devicePixelRatio||1)));
@@ -3710,7 +3720,7 @@ function renderScreenFeed(c,frame,ancestry=[],target=frame,placement=screenPlana
   if(lights.length){
    const disabled=TokieLightRender.suppressesNeutralLight(lights,x.layer);
    if(disabled||lights.some(light=>TokieLightRender.affectsRow(light,x.id,x.layer))){
-    if(x.kind==="screen"){skipped.add("スクリーン面への照明 #"+x.id);frame.errors.add("スクリーン面への照明は未対応 #"+x.id);continue;}
+    if(x.kind==="screen"){screenSurfaceLighting(x,row,lights);rows.push(row);continue;}
     const pose={x:row.x,y:row.y,z:renderSpatialZ(x),scale:row.scale/100,rx:evaluated(x,"rotationX"),ry:evaluated(x,"rotationY"),rz:row.rotation};
     row.light={local:{pose,size:32,sample:(local,n)=>TokieLightRender.exposureMap(lights,x.id,local,x.layer,n,n,disabled)}};
     row.shadow=TokieLightRender.shadowFor(lights,x.id,pose,x.layer);
@@ -3773,6 +3783,7 @@ function prepareDirectScreen(c,frame,placement){
 }
 function paintScreenFeed(canvas,c,frame){
  const placement=screenPlanarRow(c,screenRootRig(c)),raster=screenRasterFor(c,frame,placement);
+ const lit=screenSurfaceLighting(c,placement,objectLightRows);
  if(placement.curve&&!raster.outside){
   const pixels=frame.w*frame.h;
   if(pixels>16777216||Math.max(frame.w,frame.h)>4096||pixels>frame.remainingPixels)throw Error("曲面スクリーンプレビューの画素予算上限");
@@ -3790,7 +3801,7 @@ function paintScreenFeed(canvas,c,frame){
   canvas.dataset.screenMode="culled";canvas.dataset.screenCrop="";
   return "画面外（描画省略）";
  }
- const direct=prepareDirectScreen(c,frame,placement);
+ const direct=lit?null:prepareDirectScreen(c,frame,placement);
  // The persistent preview layer exists in either path. Do not charge
  // a temporary feed-cache budget for a direct paint with no feed buffer.
  const useDirect=!!direct&&!raster.limited;
@@ -3804,6 +3815,7 @@ function paintScreenFeed(canvas,c,frame){
  if(canvas.width!==result.canvas.width||canvas.height!==result.canvas.height){canvas.width=result.canvas.width;canvas.height=result.canvas.height;}
  const ctx=canvas.getContext("2d");if(!ctx)throw Error("Canvas未対応");
  if(!useDirect){ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,canvas.width,canvas.height);ctx.drawImage(result.canvas,0,0,canvas.width,canvas.height);}
+ if(lit)TokieMobileExport.lightScreenSurface(canvas,placement.light.local,result.crop);
  const q=result.crop;
  canvas.style.left=q?q.x/q.fullWidth*100+"%":"0";
  canvas.style.top=q?q.y/q.fullHeight*100+"%":"0";
@@ -8088,7 +8100,12 @@ function validateOfflineScreenProject(state){
  if(state.cameraView.enabled||state.cameraKeys.length||state.cameraEffects.length||TokieCamera.frameActive(state.camera))throw Error("スクリーン固定描画は旧プロジェクト全体カメラ未対応です。");
  for(const c of state.items){
   if(!["text","image","video","screen","camera","psd","model","light"].includes(c.kind)||c.material&&(!screenCaptionSupported(c)||TokieTimelineWorlds.itemWorldId(state.timelineWorldStarts,state.layerCount,c.layer)===1)||c.groupPath?.length||c.worldMoves?.length||Object.keys(c.workspaceEffects||{}).length||c.lookAt)throw Error("スクリーン固定描画の未対応アイテム: #"+c.id+" ("+c.kind+")");
-  if(c.kind==="light"&&(TokieTimelineWorlds.itemWorldId(state.timelineWorldStarts,state.layerCount,c.layer)===1||!screenLightSupported(c)))throw Error("スクリーン固定描画の未対応光源: #"+c.id);
+  if(c.kind==="light"){
+   const root=TokieTimelineWorlds.itemWorldId(state.timelineWorldStarts,state.layerCount,c.layer)===1,p=lightSettings(c).props;
+   const ids=String(p.targetIds||"").split(",").filter(Boolean);
+   const rootScreensOnly=p.targetMode==="selected"&&ids.length>0&&ids.every(id=>state.items.some(x=>String(x.id)===id&&x.kind==="screen"&&TokieTimelineWorlds.itemWorldId(state.timelineWorldStarts,state.layerCount,x.layer)===1));
+   if(!screenLightSupported(c)||root&&!rootScreensOnly)throw Error("スクリーン固定描画の未対応光源: #"+c.id);
+  }
   if(c.kind==="video"&&(!props(c).muted||TokieTimelineWorlds.itemWorldId(state.timelineWorldStarts,state.layerCount,c.layer)===1))throw Error("スクリーン固定描画の動画はW2〜W4のミュート素材専用です: #"+c.id);
   if(c.kind==="camera"){
    const rig=cameraItemSettings(c);
@@ -8120,7 +8137,8 @@ function paintFixedScreenFrame(ctx,list,entries,at,solids){
    if(c.kind==="screen"){
     const raster=screenRasterFor(c,frame,row);
     if(raster.outside)continue;
-    const direct=prepareDirectScreen(c,frame,row);
+    const lit=screenSurfaceLighting(c,row,sampleLightRows(active));
+    const direct=lit?null:prepareDirectScreen(c,frame,row);
     if(direct)row.directScreen=direct;
     else{const v=screenRenderSettings(c),feed=renderScreenFeed(c,frame,[],frame,row,raster);assignScreenFeed(row,feed,v);}
    }else if(c.kind==="image"||c.kind==="psd"){

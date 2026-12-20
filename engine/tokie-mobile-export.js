@@ -47,6 +47,24 @@ function modulatePixels(data,map,gain,material){
  }
  return data;
 }
+// Apply local surface illumination to a copied screen texture, including
+// cropped feeds. Preserve alpha and leave the cached source untouched.
+function lightScreenSurface(canvas,local,crop=null){
+ const ctx=canvas.getContext("2d",{willReadFrequently:true}),doc=canvas.ownerDocument||document;
+ if(!ctx)throw Error("スクリーン照明Canvas未対応");
+ const small=doc.createElement("canvas"),size=local.size;
+ small.width=small.height=size;
+ const s=small.getContext("2d"),map=s.createImageData(size,size);
+ map.data.set(local.sample(local.pose,size));s.putImageData(map,0,0);
+ const scaled=doc.createElement("canvas");scaled.width=canvas.width;scaled.height=canvas.height;
+ const dest=scaled.getContext("2d");
+ if(crop)dest.drawImage(small,crop.x/crop.fullWidth*size,crop.y/crop.fullHeight*size,
+  crop.width/crop.fullWidth*size,crop.height/crop.fullHeight*size,0,0,scaled.width,scaled.height);
+ else dest.drawImage(small,0,0,scaled.width,scaled.height);
+ const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
+ modulatePixels(pixels.data,dest.getImageData(0,0,scaled.width,scaled.height).data);
+ ctx.putImageData(pixels,0,0);
+}
 let litCanvas,mapCanvas,mapSmall,localLightCanvas,localLightMap,dofCanvas,motionSource,motionAccum;
 function localExposurePose(tex,pose){return {...pose,width:tex.width,height:tex.height,ax:tex.ax,ay:tex.ay};}
 function lightTexture(ctx,w,h,row){
@@ -903,5 +921,5 @@ function sync(entries,at,levels,onError){
   if(!e.playing){e.playing=true;try{e.pending=Promise.resolve(e.el.play()).catch(error=>onError(Error("素材再生失敗: "+(error.message||error))));}catch(error){onError(error);}}
  }
 }
-return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,alphaBounds,bloomBlur,accumulateBloomSources,bloomEmissionPixels,analyticBloomPixels,paintAnalyticBloom,paintTubeSurfaceBloom,uniformBloomSources,paintSharedUniformBloom,particleSharedScope,sharedParticleGroups,paintSharedParticleGroups,glbBloomPixels,paintParticleBloom,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA,paintScreenRows,paintCurvedScreen,screenFrontFacing,globeSamplePixel,paintGlobeInteriorPixels,directAffineRow,directFeedEligible,paintScreenWarp,screenRadialPixels,paintScreenRadial,maskScreenEllipse,paintDirectFeed});})();
+return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,lightScreenSurface,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,alphaBounds,bloomBlur,accumulateBloomSources,bloomEmissionPixels,analyticBloomPixels,paintAnalyticBloom,paintTubeSurfaceBloom,uniformBloomSources,paintSharedUniformBloom,particleSharedScope,sharedParticleGroups,paintSharedParticleGroups,glbBloomPixels,paintParticleBloom,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA,paintScreenRows,paintCurvedScreen,screenFrontFacing,globeSamplePixel,paintGlobeInteriorPixels,directAffineRow,directFeedEligible,paintScreenWarp,screenRadialPixels,paintScreenRadial,maskScreenEllipse,paintDirectFeed});})();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMobileExport;
