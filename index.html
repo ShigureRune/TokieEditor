@@ -1824,6 +1824,7 @@ function cameraKeyTime(c,at=position){
 }
 function rawCameraRenderSettings(c){
  if(c.portalRig)return c.portalRig;
+ if(!offlinePreview&&!webExportCapturing&&thumbnailFreeRig?.clip===c)return thumbnailFreeRig.value;
  if(!offlinePreview&&!webExportCapturing&&cameraItemPreview?.clip===c)return cameraItemPreview.value;
  const time=cameraKeyTime(c),saved=c.cameraItem,cached=cameraItemSamples.get(saved);
  if(cached?.time===time&&cached.tracks===c.workspaceAnimation)return cached.value;
@@ -5240,12 +5241,17 @@ function releaseAll(){
 function saveScene(){if(!ymDocument)return;const s=sceneCache.get(sceneIndex);if(s){s.clips=clips.slice();s.position=position;}}
 
 const nativeSchema="tokie-project/1";
+let thumbnailDocument=null,thumbnailSession=null,thumbnailCaptureFrame=null,thumbnailFreeRig=null;
 function nativeObject(value,keys,label){
  if(!value||typeof value!=="object"||Array.isArray(value)||Object.keys(value).some(k=>!keys.includes(k)))throw Error(label+" の形式が不正です。");
 }
 function nativeString(value,max,label){if(typeof value!=="string"||value.length>max)throw Error(label+" の文字列が不正です。");return value;}
-function nativeValidate(doc){
- nativeObject(doc,["schema","name","fps","width","height","layerCount","position","assets","items","camera","cameraKeys","cameraView","cameraEffects","renderOrderMode","initialProjection","planarCoordinates","timelineWorldStarts"],"project");
+function nativeValidate(doc,insideThumbnail=false){
+ nativeObject(doc,["schema","name","fps","width","height","layerCount","position","assets","items","camera","cameraKeys","cameraView","cameraEffects","renderOrderMode","initialProjection","planarCoordinates","timelineWorldStarts","thumbnailDocument"],"project");
+ if(doc.thumbnailDocument!==undefined){
+  if(insideThumbnail)throw Error("サムネイルの入れ子は使用できません。");
+  nativeValidate(doc.thumbnailDocument,true);
+ }
  if(doc.planarCoordinates!==undefined)doc=TokieCamera.decodePlanarProject(doc);
  if(doc.initialProjection!==undefined&&!["orthographic","perspective"].includes(doc.initialProjection))throw Error("初期投影方式が不正です。");
  const camera=doc.camera===undefined?TokieCamera.defaultFrame():TokieCamera.frame(doc.camera),cameraKeys=doc.cameraKeys===undefined?[]:TokieCamera.keyframes(doc.cameraKeys),cameraView=doc.cameraView===undefined?TokieCamera.defaultView():TokieCamera.view(doc.cameraView),cameraEffects=doc.cameraEffects===undefined?[]:TokieCamera.effects(doc.cameraEffects),validatedRenderOrder=TokieSpatial.renderOrderMode(doc.renderOrderMode);
@@ -5284,7 +5290,7 @@ function nativeValidate(doc){
  });
  if(nativeItems.some(c=>c.worldMoves?.length))TokieTimelineWorlds.validateProjectMoves(nativeItems,worldStarts,doc.layerCount);
  if(nativeItems.some(c=>c.groupPath?.length))GroupCore.validate(nativeItems);
- return {name:doc.name,fps:doc.fps,width:doc.width,height:doc.height,layerCount:doc.layerCount,position:doc.position,assets:nativeAssets,items:nativeItems,maxId:Math.max(0,...ids),timelineWorldStarts:worldStarts,camera,cameraKeys,cameraView,cameraEffects,renderOrderMode:validatedRenderOrder,initialOrthographic:["orthographic","perspective"].includes(doc.initialProjection),initialPerspective:doc.initialProjection==="perspective"};
+ return {thumbnailDocument:doc.thumbnailDocument?effectCopy(doc.thumbnailDocument):null,name:doc.name,fps:doc.fps,width:doc.width,height:doc.height,layerCount:doc.layerCount,position:doc.position,assets:nativeAssets,items:nativeItems,maxId:Math.max(0,...ids),timelineWorldStarts:worldStarts,camera,cameraKeys,cameraView,cameraEffects,renderOrderMode:validatedRenderOrder,initialOrthographic:["orthographic","perspective"].includes(doc.initialProjection),initialPerspective:doc.initialProjection==="perspective"};
 }
 function nativeSnapshot(){
  const used=new Set(clips.filter(c=>c.asset!=null).map(c=>c.asset)),list=[...assets.values()].filter(a=>used.has(a.id));
@@ -5300,9 +5306,11 @@ function nativeSnapshot(){
  if(!ymDocument&&cameraView.enabled)doc.cameraView=TokieCamera.view(cameraView);
  if(!ymDocument&&cameraEffects.length)doc.cameraEffects=TokieCamera.effects(cameraEffects);
  if(!ymDocument&&renderOrderMode!=="legacy")doc.renderOrderMode=TokieSpatial.renderOrderMode(renderOrderMode);
+ if(!thumbnailSession&&thumbnailDocument)doc.thumbnailDocument=effectCopy(thumbnailDocument);
  nativeValidate(doc);return doc;
 }
 function nativeInstall(state){
+ thumbnailDocument=state.thumbnailDocument||null;
  resetRecoverySession();
  if(pythonWorker)finishPython();resetPythonResult();
  releaseAll();timelineWorldStarts=TokieTimelineWorlds.normalize(state.timelineWorldStarts,state.layerCount);if(timelineWorldStarts.length===TokieTimelineWorlds.MAX_WORLDS)for(const n of timelineWorldStarts.slice(1))collapsedTimelineWorlds.add(n);initialOrthographic=state.initialOrthographic===true;initialPerspective=initialOrthographic&&state.initialPerspective===true;ymDocument=null;sceneIndex=0;nativeName=state.name||"Untitled";fps=state.fps;projectWidth=state.width;projectHeight=state.height;layerCount=state.layerCount;position=state.position;id=state.maxId;selected=null;layer=0;motionClipId=null;
@@ -7421,7 +7429,162 @@ async function hydratePreset(r){
   const mediaRef=await cacheMediaFile(localFile,cacheFailures);if(mediaRef)a.mediaRef=mediaRef;else delete a.mediaRef;
  }if(state.assets.reduce((n,a)=>n+(a.psd?.pixels||0),0)>48000000)throw Error("PSD総画素数上限");if(cacheFailures.length)note("テンプレート素材を端末へ保存できなかったため、再起動後に再リンクが必要です。");return state;}catch(e){for(const u of created)URL.revokeObjectURL(u);throw e;}
 }
-function snapshotMain(){return {initialOrthographic,initialPerspective,timelineWorldStarts:timelineWorldStarts.slice(),camera:TokieCamera.frame(projectCamera),name:nativeName,cameraKeys:TokieCamera.keyframes(cameraKeys),cameraView:TokieCamera.view(cameraView),cameraEffects:TokieCamera.effects(cameraEffects),renderOrderMode,fps,width:projectWidth,height:projectHeight,layerCount,position,assets:[...assets.values()],items:[...clips],maxId:id,selected,layer,codeHistory,layerSettings:[...layerSettings],timelineMarkers:timelineMarkers.map(m=>({...m})),recoverySession:recoverySession(),clipClipboard,groupClipboard,groupFocus,groupSelection:[...groupSelection],px,scroll:scroller.scrollLeft};}
+function snapshotMain(){return {thumbnailDocument,initialOrthographic,initialPerspective,timelineWorldStarts:timelineWorldStarts.slice(),camera:TokieCamera.frame(projectCamera),name:nativeName,cameraKeys:TokieCamera.keyframes(cameraKeys),cameraView:TokieCamera.view(cameraView),cameraEffects:TokieCamera.effects(cameraEffects),renderOrderMode,fps,width:projectWidth,height:projectHeight,layerCount,position,assets:[...assets.values()],items:[...clips],maxId:id,selected,layer,codeHistory,layerSettings:[...layerSettings],timelineMarkers:timelineMarkers.map(m=>({...m})),recoverySession:recoverySession(),clipClipboard,groupClipboard,groupFocus,groupSelection:[...groupSelection],px,scroll:scroller.scrollLeft};}
+const thumbnailBar=document.createElement("div");
+thumbnailBar.hidden=true;thumbnailBar.className="codeActions";
+thumbnailBar.style.cssText="padding:6px 12px;background:#253650;color:white;align-items:center";
+thumbnailBar.innerHTML='<strong>サムネイル編集</strong><button type="button">保存して本編に戻る</button><button type="button">変更を破棄して戻る</button><button type="button" id="thumbnailResample">選択アイテムの時刻を再取得</button><select id="thumbnailFormat" aria-label="画像形式"><option>PNG</option><option>JPEG</option><option>WebP</option></select><button type="button" id="thumbnailExport">画像を書き出す</button><button type="button" id="thumbnailFly">自由視点</button><button type="button" id="thumbnailApplyView">構図に反映</button>';
+document.querySelector("header.titlebar").after(thumbnailBar);
+function thumbnailMode(on){
+ thumbnailBar.hidden=!on;thumbnailBar.style.display=on?"flex":"none";
+ by("presetOpen").disabled=on;
+ for(const key of ["nativeNew","nativeOpen","nativeSave","ymOpen"])by(key).disabled=on;
+ refreshWorkspaceContext();
+}
+async function openThumbnail(create){
+ if(ymDocument||presetEdit||thumbnailSession||nativeBusy||mediaLoading||webExportCapturing)throw Error("通常の時描プロジェクトで開いてください。");
+ if(!initialOrthographic)throw Error("統合3Dプロジェクトを使用してください。");
+ if(create&&thumbnailDocument&&!confirm("保存済みのサムネイルを現在の位置から作り直しますか？"))return;
+ if(!create&&!thumbnailDocument)throw Error("先にサムネイルを作成してください。");
+ const source=create?nativeSnapshot():effectCopy(thumbnailDocument);
+ delete source.thumbnailDocument;
+ const state=nativeValidate(source),main=snapshotMain(),originals=new Map(assets),created=[];
+ try{
+  for(const a of state.assets){
+   const original=originals.get(a.id);
+   const file=original?.file||(original?.url?await (await fetch(original.url)).blob():null);
+   const runtime=original&&create?original:null;
+   if(runtime){Object.assign(a,runtime);if(file){a.url=URL.createObjectURL(file);created.push(a.url);}}
+   else if(a.mediaRef){
+    const cached=await TokieMediaStore.get(a.mediaRef);
+    if(cached){a.file=cached.file;a.url=URL.createObjectURL(cached.file);created.push(a.url);
+     if(a.kind==="psd")a.psd=await decodePsd(cached.file);
+     if(a.kind==="image")a.portraitImage=await decodePortraitAsset(a.url,a.id,state.items);
+    }
+   }
+  }
+  if(nativeBusy||mediaLoading||webExportCapturing)throw Error("編集中の処理が終了してから開いてください。");
+ }catch(e){for(const u of created)URL.revokeObjectURL(u);throw e;}
+ stopClock();assets.clear();thumbnailSession={main};nativeInstall(state);thumbnailMode(true);
+ note("独立したサムネイルシーンを開きました。");
+}
+function closeThumbnail(save){
+ if(!thumbnailSession)return;
+ stopThumbnailFlight();
+ const main=thumbnailSession.main;
+ if(save)main.thumbnailDocument=nativeSnapshot();
+ thumbnailSession=null;nativeInstall(main);restoreRecoverySession(main.recoverySession);
+ for(const [n,v] of main.layerSettings||[])layerSettings.set(n,v);
+ timelineMarkers.push(...(main.timelineMarkers||[]));selected=main.selected;layer=main.layer;
+ codeHistory=main.codeHistory;clipClipboard=main.clipClipboard;groupClipboard=main.groupClipboard;groupFocus=main.groupFocus;
+ for(const key of main.groupSelection||[])groupSelection.add(key);
+ px=main.px;render();setPosition(main.position);scroller.scrollLeft=main.scroll;
+ refreshCodeHistoryButtons();thumbnailMode(false);note(save?"サムネイルを本編の保存データに反映しました。":"本編に戻りました。");
+}
+thumbnailBar.querySelectorAll("button")[0].onclick=()=>{try{closeThumbnail(true);}catch(e){note(e.message);}};
+thumbnailBar.querySelectorAll("button")[1].onclick=()=>{if(confirm("サムネイルの変更を破棄しますか？"))closeThumbnail(false);};
+const thumbnailKeys=new Set();
+function stopThumbnailFlight(){
+ thumbnailFreeRig=null;thumbnailKeys.clear();by("thumbnailFly").textContent="自由視点";by("thumbnailApplyView").disabled=true;
+}
+by("thumbnailApplyView").disabled=true;
+by("thumbnailFly").onclick=()=>{
+ if(thumbnailFreeRig){stopThumbnailFlight();show();return;}
+ const c=find();
+ if(!thumbnailSession||c?.kind!=="camera"||position<c.start||position>=c.start+c.length||layerClipLocked(c)){
+  note("再生位置にある撮影カメラを選択してください。");return;
+ }
+ thumbnailFreeRig={clip:c,value:{...rawCameraRenderSettings(c)}};
+ flightLast=performance.now();requestAnimationFrame(thumbnailFlightTick);
+ by("thumbnailFly").textContent="撮影視点に戻る";by("thumbnailApplyView").disabled=false;
+ note("右ドラッグで視点回転、WASD・Space・Shiftで移動、Ctrlで高速移動。");show();
+};
+by("thumbnailApplyView").onclick=()=>{
+ if(!thumbnailFreeRig)return;
+ const {clip,value}=thumbnailFreeRig;
+ groupTransaction(()=>{
+  const old=cameraItemSettings(clip),time=cameraKeyTime(clip);
+  clip.cameraItem=TokieCamera.cameraItem(old.keys?.length?
+   {...old,keys:[...old.keys.filter(k=>k.time!==time),{time,frame:value,ease:"linear"}].sort((a,b)=>a.time-b.time)}:
+   {...value,keys:[]});
+  clip.workspaceAnimation=Object.fromEntries(Object.entries(clip.workspaceAnimation||{}).filter(([k])=>!k.startsWith("camera.")));
+ },"サムネイルの撮影構図を変更");
+ stopThumbnailFlight();show();
+};
+const flightKeys=["KeyW","KeyA","KeyS","KeyD","Space","ShiftLeft","ShiftRight","ControlLeft","ControlRight"];
+window.addEventListener("keydown",e=>{
+ if(!thumbnailFreeRig||!flightKeys.includes(e.code)||e.target.matches?.("input,textarea,select,[contenteditable]"))return;
+ e.preventDefault();thumbnailKeys.add(e.code);
+},true);
+window.addEventListener("keyup",e=>thumbnailKeys.delete(e.code),true);
+window.addEventListener("blur",()=>thumbnailKeys.clear());
+let flightDrag=false,flightLast=0;
+by("tlPreview").addEventListener("pointerdown",e=>{if(thumbnailFreeRig&&e.button===2){flightDrag=true;e.preventDefault();}});
+window.addEventListener("pointerup",()=>flightDrag=false);
+by("tlPreview").addEventListener("contextmenu",e=>{if(thumbnailFreeRig)e.preventDefault();});
+window.addEventListener("pointermove",e=>{
+ if(!flightDrag||!thumbnailFreeRig)return;
+ const v=thumbnailFreeRig.value;v.rotationY+=e.movementX*.2;v.rotationX=Math.max(-89,Math.min(89,v.rotationX+e.movementY*.2));show();
+});
+function thumbnailFlightTick(now){
+ if(!thumbnailFreeRig)return;
+ const dt=Math.min(.05,(now-flightLast)/1000);flightLast=now;
+ if(thumbnailFreeRig&&thumbnailKeys.size){
+  const v=thumbnailFreeRig.value,f=TokiePortal.cameraFrame(v),has=k=>thumbnailKeys.has(k)?1:0;
+  const local=[has("KeyD")-has("KeyA"),has("Space")-Math.max(has("ShiftLeft"),has("ShiftRight")),has("KeyS")-has("KeyW")];
+  const dir=TokiePortal.worldVector(f,local),speed=500*dt*(has("ControlLeft")||has("ControlRight")?4:1)/Math.max(1,Math.hypot(...local));
+  v.x+=dir[0]*speed;v.y+=dir[1]*speed;v.z+=dir[2]*speed;show();
+ }
+ requestAnimationFrame(thumbnailFlightTick);
+}
+by("thumbnailExport").onclick=async()=>{
+ try{
+  const format=by("thumbnailFormat").value.toLowerCase(),png=await thumbnailCaptureFrame(position);
+  let blob=png;
+  if(format!=="png"){
+   const img=await createImageBitmap(png),canvas=document.createElement("canvas");
+   canvas.width=img.width;canvas.height=img.height;
+   const ctx=canvas.getContext("2d");
+   if(format==="jpeg"){ctx.fillStyle="#000";ctx.fillRect(0,0,canvas.width,canvas.height);}
+   ctx.drawImage(img,0,0);img.close();
+   blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b&&b.type==="image/"+format?resolve(b):reject(Error("画像形式に非対応です。")),"image/"+format,.95));
+  }
+  const url=URL.createObjectURL(blob),a=document.createElement("a");
+  a.href=url;a.download="TokieThumbnail."+(format==="jpeg"?"jpg":format);a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);note("サムネイルを書き出しました。");
+ }catch(e){note("画像を書き出せませんでした。"+e.message);}
+};
+by("thumbnailResample").onclick=()=>{
+ try{
+  const c=find(),src=thumbnailSession?.main.items.find(x=>x.id===c?.id);
+  if(!c||!src||!["text","image","video","model","camera","light","particle"].includes(src.kind)||
+     src.groupPath?.length||src.worldMoves?.length||src.lookAt||src.portrait||Object.keys(src.workspaceEffects||{}).length||layerClipLocked(c))
+   throw Error("このアイテムの時刻再取得には未対応です。");
+  const input=prompt("元動画の時刻（秒）",String(src.start));if(input===null)return;
+  const at=Number(input);
+  if(!input.trim()||!Number.isFinite(at)||at<src.start||at>=src.start+src.length)throw Error("元アイテムの範囲内の時刻を指定してください。");
+  if(src.asset!=null&&!assets.has(src.asset))throw Error("サムネイルに参照素材がありません。");
+  const p={...props(src)};
+  for(const k of Object.keys(p))if(typeof p[k]==="number")p[k]=evaluated(src,k,at);
+  groupTransaction(()=>{
+   c.props=p;c.workspaceAnimation={};c.ymAnim=null;c.workspaceEffects={};
+   c.start=position;c.length=Math.max(1/fps,src.length);
+   c.offset=Math.max(0,at-src.start+(src.offset||0));
+   if(src.kind==="camera")c.cameraItem={...sampleSpecialAnimation(src,"camera",TokieCamera.sampleItem(cameraItemSettings(src),cameraKeyTime(src,at)),at),keys:[]};
+   if(src.kind==="light"){
+    const l=TokieLights.sample(lightSettings(src),Math.max(0,at-src.start)+(src.offset||0));
+    c.light={...l,props:sampleSpecialAnimation(src,"light",l.props,at),keys:[]};
+   }
+   if(src.kind==="particle")c.particle=sampleSpecialAnimation(src,"particle",particleSettings(src),at);
+   if(src.material)c.material=sampleSpecialAnimation(src,"material",src.material,at);
+  },"サムネイルの取得時刻を変更");
+ }catch(e){note(e.message);}
+};
+const thumbnailTools=[...document.querySelectorAll(".wsMenu")].find(m=>m.querySelector("summary")?.textContent.includes("ツール"))?.querySelector(".wsMenuItems");
+for(const [label,create] of [["現在の位置からサムネイルを作成",true],["サムネイル編集を開く",false]]){
+ const b=document.createElement("button");b.type="button";b.textContent=label;
+ b.onclick=()=>openThumbnail(create).catch(e=>note(e.message));thumbnailTools?.append(b);
+}
 function setPresetMode(on){by("presetModeBar").hidden=!on;by("presetOpen").disabled=on;refreshWorkspaceContext();for(const key of ["nativeNew","nativeOpen","nativeSave","ymOpen"])by(key).disabled=on;}
 async function beginPresetEdit(r){
  if(ymDocument||presetEdit)throw Error("時描本編で開いてください。");
@@ -9129,6 +9292,7 @@ function setupRenderExport(){
   const stars=rows.filter(row=>row.item.lightType==="ambient"&&row.item.props.ambientMode==="stars"&&TokieLightRender.hasSkyVisual(row)).slice(0,2);
   if(stars.some(row=>["catalog","hdr"].includes(row.item.props.starMapMode))&&!TokieStarMap.status().ready)throw Error("恒星カタログが未読込です。天空の設定からHYG恒星データを取得してください。");
  }
+ thumbnailCaptureFrame=at=>startFrameExport(at);
  const frameCopyButton=document.createElement("button");
  frameCopyButton.type="button";frameCopyButton.textContent="現在のフレームをPNGとしてコピー";
  const toolsMenu=[...document.querySelectorAll(".wsMenu")].find(m=>m.querySelector("summary")?.textContent.includes("ツール"));
