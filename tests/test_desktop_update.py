@@ -4,7 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 import sys
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import zipfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -14,6 +14,23 @@ import write_update_manifest as manifests
 
 
 class DesktopUpdateTest(unittest.TestCase):
+    def test_directory_switch_retries_only_transient_windows_errors(self):
+        error = PermissionError("sharing violation")
+        error.winerror = 5
+        source, destination = Mock(), Mock()
+        destination.exists.return_value = False
+        source.rename.side_effect = [error, None]
+        with patch.object(desktop.os, "name", "nt"), patch.object(desktop.time, "sleep") as sleep:
+            desktop.rename_update_directory(source, destination)
+        self.assertEqual(source.rename.call_count, 2)
+        sleep.assert_called_once()
+        source.rename.reset_mock()
+        source.rename.side_effect = error
+        destination.exists.return_value = True
+        with patch.object(desktop.os, "name", "nt"), self.assertRaises(PermissionError):
+            desktop.rename_update_directory(source, destination)
+        source.rename.assert_called_once()
+
     def test_delta_reuses_files_and_verifies_downloads(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

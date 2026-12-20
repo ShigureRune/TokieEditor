@@ -324,6 +324,20 @@ def record_update_result(data, identifier, event, version, detail=""):
         logging.exception("Could not save update result")
 
 
+def rename_update_directory(source, destination, timeout=10):
+    """Retry transient Windows sharing failures without replacing existing data."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            source.rename(destination)
+            return
+        except OSError as exc:
+            if (os.name != "nt" or getattr(exc, "winerror", None) not in (5, 32, 33)
+                    or destination.exists() or time.monotonic() >= deadline):
+                raise
+            time.sleep(0.25)
+
+
 def _run_helper(plan_path):
     plan = json.loads(Path(plan_path).read_text(encoding="utf-8"))
     root, staged, data = (Path(plan[k]).resolve() for k in ("root", "staged", "data"))
@@ -349,9 +363,9 @@ def _run_helper(plan_path):
         if plan.get("inventory"):
             verify_staged(incoming, plan["inventory"])
         preserve_user_folders(root, incoming)
-        root.rename(backup)
+        rename_update_directory(root, backup)
         moved = True
-        incoming.rename(root)
+        rename_update_directory(incoming, root)
         env = {**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1",
                "TOKIE_START_RECEIPT": str(receipt), "TOKIE_START_TOKEN": plan["token"],
                "TOKIE_START_VERSION": version}
@@ -377,8 +391,8 @@ def _run_helper(plan_path):
             process.wait(timeout=15)
         if moved:
             if root.exists():
-                root.rename(failed)
-            backup.rename(root)
+                rename_update_directory(root, failed)
+            rename_update_directory(backup, root)
             subprocess.Popen([str(root / "TokieEditor.exe")], cwd=str(root),
                              env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"})
             record_update_result(data, suffix, "rolled-back", version, "旧版を復元しました")
