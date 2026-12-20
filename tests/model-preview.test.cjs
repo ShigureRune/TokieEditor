@@ -246,15 +246,21 @@ test("image alpha modes keep cutout holes depth-safe and soft alpha in separate 
  assert.deepEqual(ids([row(1,opaque),{...row(2,cutout),opacity:.5},row(3,opaque)]),[[1],[2],[3]]);
 });
 
-test("video planes use ready current source frames and retain the existing decoder",()=>{
- const {videoFrameReady}=require("../engine/tokie-model-preview.js");
+test("video planes retain the last decoded texture while interactive seeking",()=>{
+ const {videoFrameReady,videoPlaneState}=require("../engine/tokie-model-preview.js");
  const url="blob:local-video",video={tagName:"VIDEO",currentSrc:url,readyState:2,seeking:false,duration:10,currentTime:2,videoWidth:1920,videoHeight:1080};
  assert.equal(videoFrameReady(video,url,2,.035),true);
+ assert.equal(videoPlaneState(video,url,2,.035),"ready");
  assert.equal(videoFrameReady(video,url,2.1,.035),false);
  assert.equal(videoFrameReady(video,url,2.1,.22),true);
+ assert.equal(videoPlaneState({...video,seeking:true},url,3,.035),"pending");
+ assert.equal(videoPlaneState({...video,seeking:true},url,3,.035,true),"unavailable");
+ assert.equal(videoPlaneState({...video,readyState:1},url,3,.035),"pending");
  assert.equal(videoFrameReady({...video,currentTime:10},url,11,.035),true);
  for(const changed of [{currentSrc:"blob:old"},{seeking:true},{readyState:1},{duration:NaN},{videoWidth:0},{videoWidth:4096,videoHeight:4096},{currentTime:NaN}])
   assert.equal(videoFrameReady({...video,...changed},url,2,.035),false);
+ assert.equal(videoPlaneState({...video,currentSrc:"blob:old"},url,2,.035),"unavailable");
+ assert.equal(videoPlaneState({...video,videoWidth:0},url,2,.035),"unavailable");
  assert.equal(videoFrameReady(video,"https://example.test/a.mp4",2,.035),false);
  assert.equal(videoFrameReady(null,url,2,.035),false);
  const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
@@ -263,7 +269,8 @@ test("video planes use ready current source frames and retain the existing decod
  assert.ok(html.includes('if(!playing&&!pvideo.paused)pvideo.pause();finishPlanes();'));
  const renderer=fs.readFileSync(path.join(__dirname,"../engine/tokie-model-preview.js"),"utf8");
  assert.ok(renderer.includes("new T.VideoTexture(video)"));
- assert.ok(renderer.includes("n.loaded.videoTexture.needsUpdate=true"));
+ assert.ok(renderer.includes("n.loaded.videoTexture&&!row.videoPending)n.loaded.videoTexture.needsUpdate=true"));
+ assert.ok(renderer.includes("if(!n.loaded||!n.videoPresented||n.error)continue"));
  assert.ok(renderer.includes('row.kind==="video"?frame:0'));
 });
 
@@ -315,6 +322,14 @@ test("PBR passes isolate scoped native lights from other materials",()=>{
  assert.deepEqual(sharedModelPasses([row(1),row(2,true),row(3)]).map(p=>p.map(r=>r.id)),[[1],[2],[3]]);
 });
 
+test("render-order depth scopes share depth within a track but not across layer-priority tracks",()=>{
+ const {sharedModelPasses}=require("../engine/tokie-model-preview.js");
+ const row=(id,order,depthScope)=>({id,order,depthScope,opaque:true,opacity:1,camera:{projection:"orthographic"},lights:[]});
+ const ids=rows=>sharedModelPasses(rows).map(p=>p.map(r=>r.id));
+ assert.deepEqual(ids([row(1,1,"W1:0"),row(2,2,"W1:0")]),[[1,2]]);
+ assert.deepEqual(ids([row(1,1,"W1:0"),row(2,2,"W1:1")]),[[1],[2]]);
+});
+
 test("shadow receivers are isolated while other geometry remains available as casters",()=>{
  const {sharedModelPasses}=require("../engine/tokie-model-preview.js");
  const row=id=>({id,order:id,opacity:1,opaque:true,camera:{projection:"orthographic"},lights:[]});
@@ -355,4 +370,21 @@ test("GLB bloom admits authored opaque emission and restores original materials 
  assert.equal(mesh.material,saved);assert.equal(disposed.length,2);
  assert.throws(()=>withGlbEmissionMaterials(model,T,()=>{throw Error("draw failed");}),/draw failed/);
  assert.equal(mesh.material,saved);assert.equal(disposed.length,4);
+});
+
+
+test("single fixed screen raster can exceed the ordinary 1280px surface without changing camera units",()=>{
+ const {timelinePose}=require("../engine/tokie-model-preview.js"),pose={x:0,y:0,z:0,rx:0,ry:90,rz:0,scale:1};
+ const base=timelinePose(pose,1920,1080),large=timelinePose(pose,1920,1080,undefined,{width:3840,height:2160});
+ assert.equal(base.width,1280);assert.equal(large.width,3840);assert.equal(large.height,2160);assert.deepEqual(large.camera,base.camera);
+ assert.throws(()=>timelinePose(pose,1920,1080,undefined,{width:8192,height:4608}));
+});
+
+
+test("cropped screen raster retains the full projection and validates the subrectangle",()=>{
+ const {timelinePose}=require("../engine/tokie-model-preview.js"),pose={x:0,y:0,z:0,rx:0,ry:90,rz:0,scale:1};
+ const crop={x:1918,y:1078,width:1924,height:1084,fullWidth:7680,fullHeight:4320};
+ const base=timelinePose(pose,1920,1080),v=timelinePose(pose,1920,1080,undefined,{width:crop.width,height:crop.height,crop});
+ const {rasterCrop,...rest}=v.camera;assert.deepEqual(rest,base.camera);assert.deepEqual(rasterCrop,crop);assert.equal(v.width,1924);assert.equal(v.height,1084);
+ assert.throws(()=>timelinePose(pose,1920,1080,undefined,{width:1924,height:1084,crop:{...crop,x:7680}}));
 });

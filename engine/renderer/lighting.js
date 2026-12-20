@@ -578,7 +578,28 @@
         }
       }
     }
-    return {T: THREE, model, halo, core, flare, beam, ball, updateTube, updateTubeBloom, emitter: true, dispose() {
+    // Capture only the actual emissive cylinder. Fittings retain local depth
+    // as black geometry; flare, beam and legacy additive sprites are excluded.
+    function withTubeEmissionMaterials(plan,draw){
+      const source=glass?.visible?glass:tube?.visible?tube:null;
+      if(!source)return false;
+      const emission=new THREE.MeshBasicMaterial({color:new THREE.Color(plan.color).multiplyScalar(plan.radiance),toneMapped:false,fog:false,depthTest:true,depthWrite:true});
+      const black=new THREE.MeshBasicMaterial({color:0,toneMapped:false,fog:false,depthTest:true,depthWrite:true});
+      const replaced=[],hidden=[];
+      try{
+        model.traverseVisible(o=>{
+          if(o===source||o.isMesh&&parts&&o.parent===parts){
+            replaced.push([o,o.material]);o.material=o===source?emission:black;
+          }else if(o.isMesh||o.isSprite||o.isLine||o.isPoints){hidden.push([o,o.visible]);o.visible=false;}
+        });
+        return draw();
+      }finally{
+        for(const [o,m] of replaced)o.material=m;
+        for(const [o,visible] of hidden)o.visible=visible;
+        emission.dispose();black.dispose();
+      }
+    }
+    return {T: THREE, model, halo, core, flare, beam, ball, updateTube, updateTubeBloom, withTubeEmissionMaterials, emitter: true, dispose() {
       if(tube){tube.geometry.dispose();tube.material.dispose();}
       if(glass){geometry.dispose();glass.material.dispose();metal.dispose();insulator.dispose();pinMaterial.dispose();}
       if(fixture){for(const g of Object.values(fixtureGeometries))g.dispose();for(const m of Object.values(fixtureMaterials))m.dispose();}

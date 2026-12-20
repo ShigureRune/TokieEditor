@@ -1,0 +1,826 @@
+{
+  "repository": "ShigureRune/TokieEditor",
+  "main_sha": "acf80fd18460bc8464be710cbcb4bf62694f4c61",
+  "verified_latest_main": true,
+  "verification": {
+    "verified_at_utc": "2026-12-18T08:11:15Z",
+    "latest_main_sha": "acf80fd18460bc8464be710cbcb4bf62694f4c61",
+    "existing_integration_remote_sha": "acf80fd18460bc8464be710cbcb4bf62694f4c61",
+    "phase7_branch": "feat/v6-independent-regions",
+    "phase7_head_sha": "b0279a64ff98e68b485e2739c6c2d6ec2ec465ea",
+    "pr272_head_sha": "80e0d0b69dd07ed02908c0adbb35ff3d886fc9a2"
+  },
+  "previous_24_unresolved_prs": [
+    {
+      "number": 149,
+      "title": "Bundle Windows offline editor and render runtime",
+      "current_head_sha": "7afd2b5a21dd7f26ae39710e7367873910a3d6cd",
+      "current_base_sha": "e2ccedcc5dd919aef1d07f92fc50b93fb8906b6d",
+      "snapshot_head_changed": false,
+      "commit_count": 5,
+      "mergeable_reported": false,
+      "patch_id_level": "aggregate_pr_diff",
+      "patch_ids": [
+        "8b042497458e56fd00bac32bfbb4c328daa632c4",
+        "510e3e402aa4659e69c29ae7176297c914411e42",
+        "6f15bb24d2128032f6bf4b77deb847e233135951",
+        "c42d8231347b48ab4d58096399f88fefbffee0d6",
+        "bebfbc2a58026dc1a5a3e12ef165e64b0b26a57c"
+      ],
+      "patch_ids_matching_main": [],
+      "classification": "patches_not_matching_main; review for supersession/unique functionality",
+      "local_integration": "not integrated",
+      "patch_id_analysis_level": "per_commit"
+    },
+    {
+      "number": 266,
+      "title": "v0.65.2: レイヤー優先・奥行き優先の描画方式（基礎実装）",
+      "current_head_sha": "d89a2e139dc460f42e11a10f85918a7db7fc8c22",
+      "current_base_sha": "acf80fd18460bc8464be710cbcb4bf62694f4c61",
+      "snapshot_head_changed": false,
+      "commit_count": 1,
+      "mergeable_reported": true,
+      "patch_id_level": "aggregate_pr_diff",
+      "patch_ids": [
+        "eb8785be9767053fbdce01a852f9dbfe985941bb"
+      ],
+      "patch_ids_matching_main": [],
+      "classification": "patches_not_matching_main; review for supersession/unique functionality",
+      "local_integration": "not integrated",
+      "patch_id_analysis_level": "per_commit"
+    },
+    {
+      "number": 264,
+      "title": "v0.65.1: 蛍光管の面発光ブルーム Phase 1",
+      "current_head_sha": "d9dd58aa7d983883a63bb094e49624338cb66380",
+      "current_base_sha": "acf80fd18460bc8464be710cbcb4bf62694f4c61",
+      "snapshot_head_changed": false,
+      "commit_count": 3,
+      "mergeable_reported": true,
+      "patch_id_level": "aggregate_pr_diff",
+      "patch_ids": [
+        "19fe32d415be9c3a4d37ec01750ce9788f02f4c6",
+        "6bb6d17458c042c9152e3735553c0eb79f128782",
+        "ba401b352fd61146b91442b3685b6b12aa3fa512"
+      ],
+      "patch_ids_matching_main": [],
+      "classification": "patches_not_matching_main; review for supersession/unique functionality",
+      "local_integration": "integrated on local integration branch",
+      "patch_id_analysis_level": "per_commit"
+    },
+    {
+      "number": 245,
+      "title": "Phase 5B2: Natural Sky particle wind response and turbulence",
+      "current_head_sha": "741ac56be549b55fc4bed46e5c46f0044209cad6",
+      "current_base_sha": "89c68ca4a03058a8f2b365ee6b1bc0007a7fc0dc",
+      "snapshot_head_changed": false,
+      "commit_count": 1,
+      "mergeable_reported": false,
+      "patch_id_level": "aggregate_pr_diff",
+      "patch_ids": [
+        "f39b2ab74aa57267dbe89498f69d8a87c0cb8ea4"
+      ],
+      "patch_ids_matching_main": [],
+      "classification": "patches_not_matching_main; review for supersession/unique functionality",
+      "local_integration": "not integrated",
+      "patch_id_analysis_level": "single_commit_aggregate"
+    },
+    {
+      "number": 193,
+      "title": "v0.57.0 — 3Dフォグ・密度のムラ（L1.1）",
+      "current_head_sha": "5085cff882eede2325c7c569df514d1e10221d01",
+      "current_base_sha": "b05c63b47e10fbe80c38731d1ff9d9ecf5dd6b50",
+      "snapshot_head_changed": false,
+      "commit_count": 1,
+      "mergeable_reported": true,
+      "patch_id_level": "aggregate_pr_diff",
+      "patch_ids": [
+        "28e6a264e43a9b64bd4d2c423c1ce9ab197da705"
+      ],
+      "patch_ids_matching_main": [],
+      "classification": "patches_not_matching_main; review for supersession/unique functionality",
+      "local_integration": "not integrated",
+      "patch_id_analysis_level": "single_commit_aggregate"
+    },
+    {
+      "number": 192,
+      "title": "v0.56.0 — 霧をエフェクトアイテムへ移動",
+      "current_head_sha": "b05c63b47e10fbe80c38731d1ff9d9ecf5dd6b50",
+      "current_base_sha": "91952125cafda813c906d71057256bc292c7bc82",
+      "snapshot_head_changed": false,
+      "commit_count": 2,
+      "mergeable_reported": true,
+      "patch_id_level": "aggregate_pr_diff",
+      "patch_ids": [
+        "644956875ec8e131b2bfb9fca6cd027aa11514c1",
+        "847d0ee32755fdb6a0f11aae0bb20adac811b01f"
+      ],
+      "patch_ids_matching_main": [],
+      "classification": "patches_not_matching_main; review for supersession/unique functionality",
+      "local_integration": "not integrated",
+      "patch_id_analysis_level": "per_commit"
+    },
+    {
+      "number": 191,
+      "title": "v0.55.0 — 輪郭押し出し Phase 2",
+      "current_head_sha": "91952125cafda813c906d71057256bc292c7bc82",
+      "current_base_sha": "28d142940f83fb32d019261628acfeec0548905d",
+      "snapshot_head_changed": false,
+      "commit_count": 1,
+      "mergeable_reported": true,
+      "patch_id_level": "aggregate_pr_diff",
+      "patch_ids": [
+        "a1bd33f1e7b0defc44cf0d38bea59293b309a419"
+      ],
+      "patch_ids_matching_main": [],
+      "classification": "patches_not_matching_main; review for supersession/unique functionality",
+      "local_integration": "not integrated"
+    },
+    {
+      "number": 190,
+      "title": "v0.54.0 — クロマキー合成",
+      "current_head_sha": "28d142940f83fb32d019261628acfeec0548905d",
+      "current_base_sha": "a3a3159d572b31ed43ce587461506e7071751dce",
+      "snapshot_head_changed": false,
+      "commit_count": 2,
+      "mergeable_reported": false,
+      "patch_id_level": "aggregate_pr_diff",
+      "patch_ids": [
+        "dc6e6c30d051536d3e6873968878fddec5794250"
+      ],
+      "patch_ids_matching_main": [],
+      "classification": "patches_not_matching_main; review for supersession/unique functionality",
+      "local_integration": "not integrated"
+    },
+    {
+      "number": 189,
+      "title": "v0.54.0: Solid media phase 1 — textured slabs",
+      "current_head_sha": "a9b88046d8d7bee37631a8685b7aa82556c573d2",
+      "current_base_sha": "a3a3159d572b31ed43ce587461506e7071751dce",
+      "snapshot_head_changed": false,
+      "commit_count": 1,
+      "mergeable_reported": false,
+      "patch_id_level": "aggregate_pr_diff",
+      "patch_ids": [
+        "9a1dc0111248cadb18c113790e929400ccc8e4ce"
+      ],
+      "patch_ids_matching_main": [],
+      "classification": "patches_not_matching_main; review for supersession/unique functionality",
+      "local_integration": "not integrated"
+    },
+    {
+      "number": 185,
+      "title": "v0.51.0: Extend transform and light parameters",
+      "current_head_sha": "f8687e2a4699159a9b13c4b3a3b874502a077389",
+      "current_base_sha": "9af811cdcdb41067e17ec90b38bf5bbd48f529ba",
+      "snapshot_head_changed": false,
+      "commit_count": 2,
+      "mergeable_reported": false,
+      "patch_id_level": "aggregate_pr_diff",
+      "patch_ids": [
+        "af51844997d3fcceaee923715239a13e82a7cd64"
+      ],
+      "patch_ids_matching_main": [],
+      "classification": "patches_not_matching_main; review for supersession/unique functionality",
+      "local_integration": "not integrated"
+    },
+    {
+      "number": 182,
+      "title": "Expand JSON commands for spatial items and AI editing",
+      "current_head_sha": "99f2f3a9357c5bc4808ddb1e29a68e4d47c38403",
+      "current_base_sha": "a042bd755f27ee55c71d978fa8ded2d92507f227",
+      "snapshot_head_changed": false,
+      "commit_count": 1,
+      "mergeable_reported": false,
+      "patch_id_level": "aggregate_pr_diff",
+      "patch_ids": [
+        "a3bc60914306217ac32202db7ec2d6422121630d"
+      ],
+      "patch_ids_matching_main": [],
+      "classification": "patches_not_matching_main; review for supersession/unique functionality",
+      "local_integration": "not integrated"
+    },
+    {
+      "number": 181,
+      "title": "v0.45.1: YMM風アイテム再生速度",
+      "current_head_sha": "ad1d7ef1d4511962d7a95b0faf5709c784d4dccf",
+      "current_base_sha": "a042bd755f27ee55c71d978fa8ded2d92507f227",
+      "snapshot_head_changed": false,
+      "commit_count": 1,
+      "mergeable_reported": false,
+      "patch_id_level": "aggregate_pr_diff",
+      "patch_ids": [
+        "c84e53c3f2a8650588430bb9a1e8f995e3e98e23",
+        "178bf9d244971ca00e99ee347f73b3fa761a16d3"
+      ],
+      "patch_ids_matching_main": [],
+      "classification": "patches_not_matching_main; review for supersession/unique functionality",
+      "local_integration": "not integrated"
+    },
+    {
+      "number": 159,
+      "title": "Experimental WebCodecs frame-by-frame export",
+      "current_head_sha": "d1f61a3804b143969380d1b5f3d4da6f452fa866",
+      "current_base_sha": "74ffcbdd36c721465ca60ee210e944e44ad1d2e5",
+      "snapshot_head_changed": false,
+      "commit_count": 10,
+      "mergeable_reported": true,
+      "patch_id_level": "aggregate_pr_diff",
+      "patch_ids": [
+        "882e8c48dcb2ba02e2220b49ab3b3b72c99d2943"
+      ],
+      "patch_ids_matching_main": [],
+      "classification": "patches_not_matching_main; review for supersession/unique functionality",
+      "local_integration": "not integrated"
+    },
+    {
+      "number": 158,
+      "title": "Restore automatic lower-layer placement and prevent export abort on viewport shrink",
+      "current_head_sha": "62c4fae36b8d1d4a9c13a2d9ee0e46ce2e2aeda3",
+      "current_base_sha": "047bb2d4432e4d2cdab5d4420b598257df49012c",
+      "snapshot_head_changed": false,
+      "commit_count": 7,
+      "mergeable_reported": false,
+      "patch_id_level": "aggregate_pr_diff",
+      "patch_ids": [
+        "b3abd609c3446e4937ad49a4870a3ae30c438d6d"
+      ],
+      "patch_ids_matching_main": [],
+      "classification": "patches_not_matching_main; review for supersession/unique functionality",
+      "local_integration": "not integrated"
+    },
+    {
+      "number": 138,
+      "title": "Prevent preview light emitter from painting over menus",
+      "current_head_sha": "de6715efedd360290bfb8092ed5959d19680079e",
+      "current_base_sha": "82e66cf6ef5ca785551e2fb78b46b8d1da120d8e",
+      "snapshot_head_changed": false,
+      "commit_count": 1,
+      "mergeable_reported": false,
+      "patch_id_level": "aggregate_pr_diff",
+      "patch_ids": [
+        "f42d9f7541906b13c348fb9f97703f9824302cb6"
+      ],
+      "patch_ids_matching_main": [],
+      "classification": "patches_not_matching_main; review for supersession/unique functionality",
+      "local_integration": "not integrated"
+    },
+    {
+      "number": 127,
+      "title": "3D字幕V4試作：中心線・内接球の陰関数曲面",
+      "current_head_sha": "df6c45cd287539cca0917d060a123905da60f9e3",
+      "current_base_sha": "310df18e96b73932a1c3fb6c3cd9c457e2c31a5e",
+      "snapshot_head_changed": false,
+      "commit_count": 1,
+      "mergeable_reported": false,
+      "patch_id_level": "aggregate_pr_diff",
+      "patch_ids": [
+        "7463ebd00b469ba8f0bdda168d514e9e6a57e18e"
+      ],
+      "patch_ids_matching_main": [],
+      "classification": "patches_not_matching_main; review for supersession/unique functionality",
+      "local_integration": "not integrated"
+    },
+    {
+      "number": 125,
+      "title": "3D字幕V3: 表面研磨・三角形品質改善・Worker/GPU軽量化",
+      "current_head_sha": "36c8d1915c544eac17724ec6ee264cdcc6c2aedd",
+      "current_base_sha": "f5671fcc451c4cc43a0890865c8e221f6eb6d220",
+      "snapshot_head_changed": false,
+      "commit_count": 2,
+      "mergeable_reported": false,
+      "patch_id_level": "aggregate_pr_diff",
+      "patch_ids": [
+        "d64b410d78ba319f2b9d7a8e7a7fa820bbc0d09f"
+      ],
+      "patch_ids_matching_main": [],
+      "classification": "patches_not_matching_main; review for supersession/unique functionality",
+      "local_integration": "not integrated"
+    },
+    {
+      "number": 123,
+      "title": "v0.37.2: Ctrl+S project save and Save As",
+      "current_head_sha": "8b07c53c20f9954597cd8bec48b03c5cc71e1c33",
+      "current_base_sha": "beb3be4a303e1171e73a0b3b489cbb549f5741ef",
+      "snapshot_head_changed": false,
+      "commit_count": 1,
+      "mergeable_reported": false,
+      "patch_id_level": "aggregate_pr_diff",
+      "patch_ids": [
+        "6ddb004aa43e3f86b48b980ff6fa2f2fb2b8bb9d"
+      ],
+      "patch_ids_matching_main": [],
+      "classification": "patches_not_matching_main; review for supersession/unique functionality",
+      "local_integration": "not integrated"
+    },
+    {
+      "number": 114,
+      "title": "Minecraft Importer v0.15.1 独立ZIPの登録・起動ホスト統合",
+      "current_head_sha": "0ca4b147a6660d34fe000ba7d0c67c1057c1098c",
+      "current_base_sha": "c08c0e959a52609776e9b4a25812151e301e4076",
+      "snapshot_head_changed": false,
+      "commit_count": 12,
+      "mergeable_reported": false,
+      "patch_id_level": "aggregate_pr_diff",
+      "patch_ids": [
+        "b2908420b9f0375a50b73d04aa045668a00cfed7",
+        "c6c44e4bcbe3ab73d9b5092ebfd82fc700f49d13",
+        "eed0eb7f839cd731890efd1ab9b4b761c3765fe2",
+        "1b5ab349c0cffea67b495d726e519ace14b6c2bc",
+        "24fb4bb3fcaa2b1d0bdde9526f420d0a5fb0bf5d"
+      ],
+      "patch_ids_matching_main": [],
+      "classification": "patches_not_matching_main; review for supersession/unique functionality",
+      "local_integration": "not integrated"
+    },
+    {
+      "number": 107,
+      "title": "Minecraft Importer v0.15.0 複数エンティティ抽出・部位拡縮",
+      "current_head_sha": "0491698dc5e289e49cdac4aa20c150a962c9242f",
+      "current_base_sha": "346562c8557d244811a07564467eaafd057fb185",
+      "snapshot_head_changed": false,
+      "commit_count": 9,
+      "mergeable_reported": false,
+      "patch_id_level": "aggregate_pr_diff",
+      "patch_ids": [
+        "d113ab0bc9970370097d926e739d67656e5d83e6",
+        "6c121bbd5925a8cf1683c98abd5fb9d0031dae73",
+        "ba18d554bf85034f5dfe0c0f06ec5dccc2d9d372",
+        "71393b0c77707e13e0fb7a4c5fbe1d81a6d9fb22"
+      ],
+      "patch_ids_matching_main": [],
+      "classification": "patches_not_matching_main; review for supersession/unique functionality",
+      "local_integration": "not integrated"
+    },
+    {
+      "number": 103,
+      "title": "自動プレビュープロキシ（720p相当・最大60fps）",
+      "current_head_sha": "5c8028d36f6ef3d7d148008b90f3890fd619e516",
+      "current_base_sha": "8be34ae2a2acbb2fa1a571ee00bb27d8c9b781d3",
+      "snapshot_head_changed": false,
+      "commit_count": 1,
+      "mergeable_reported": false,
+      "patch_id_level": "aggregate_pr_diff",
+      "patch_ids": [
+        "3034ffd87ce56a33e52aa5b750583d8f624336d9"
+      ],
+      "patch_ids_matching_main": [],
+      "classification": "patches_not_matching_main; review for supersession/unique functionality",
+      "local_integration": "not integrated"
+    },
+    {
+      "number": 102,
+      "title": "Keep WebGL video preview stable while seeking the timeline",
+      "current_head_sha": "de42f063e021a559263f5e22266c46d3cc06b8c9",
+      "current_base_sha": "8be34ae2a2acbb2fa1a571ee00bb27d8c9b781d3",
+      "snapshot_head_changed": false,
+      "commit_count": 4,
+      "mergeable_reported": false,
+      "patch_id_level": "aggregate_pr_diff",
+      "patch_ids": [
+        "80e847767edcfb5c892c5850496411fbdaa36bb4"
+      ],
+      "patch_ids_matching_main": [],
+      "classification": "patches_not_matching_main; review for supersession/unique functionality",
+      "local_integration": "not integrated"
+    },
+    {
+      "number": 99,
+      "title": "TCLに複製・削除コマンドを追加",
+      "current_head_sha": "3e30927ef0dc09243a36bf57849cd4d4b596cd5c",
+      "current_base_sha": "3143b24ffe5c5bc6d0260deed3a30c71d0457324",
+      "snapshot_head_changed": false,
+      "commit_count": 3,
+      "mergeable_reported": false,
+      "patch_id_level": "aggregate_pr_diff",
+      "patch_ids": [
+        "21ee819be69972bc0df5451323648e83e0aa8654"
+      ],
+      "patch_ids_matching_main": [],
+      "classification": "patches_not_matching_main; review for supersession/unique functionality",
+      "local_integration": "not integrated"
+    },
+    {
+      "number": 91,
+      "title": "v0.34.8 Lens Effects Update",
+      "current_head_sha": "98b5b608601580b48c41b7fd7e119d99f275fea3",
+      "current_base_sha": "ce0d8f6cac3f81be867cbc27a979ef39ca885e5d",
+      "snapshot_head_changed": false,
+      "commit_count": 1,
+      "mergeable_reported": false,
+      "patch_id_level": "aggregate_pr_diff",
+      "patch_ids": [
+        "f608d3366b0f9e6090bedf70cdc3de24ce284752",
+        "c63c09c0757376b28007b27d13dd0be497d37d8d",
+        "e6355aa85dd61018268522a6bf6108f14231af72"
+      ],
+      "patch_ids_matching_main": [],
+      "classification": "patches_not_matching_main; review for supersession/unique functionality",
+      "local_integration": "not integrated"
+    }
+  ],
+  "aggregate_patch_check_summary": {
+    "prs_checked": 24,
+    "pr_ids_matching_any_main_commit": 0,
+    "all_main_exact_patch_matches": 0,
+    "per_commit_level_prs": [
+      91,
+      99,
+      102,
+      103,
+      107,
+      114,
+      123,
+      125,
+      127,
+      138,
+      149,
+      158,
+      159,
+      181,
+      182,
+      185,
+      189,
+      190,
+      191,
+      192,
+      264,
+      266
+    ],
+    "single_commit_aggregate_prs": [
+      245,
+      193
+    ],
+    "aggregate_only_prs": [],
+    "cross_pr_patch_id_reuse": [],
+    "classification_level_counts": {
+      "full_ancestry_or_per_commit": 62,
+      "aggregate_only_pending_per_commit": 0
+    },
+    "locally_integrated_prs": [
+      264,
+      268,
+      269,
+      270,
+      272
+    ],
+    "still_not_integrated_or_unresolved": 23
+  },
+  "phase7": {
+    "branch": "feat/v6-independent-regions",
+    "head_sha": "b0279a64ff98e68b485e2739c6c2d6ec2ec465ea",
+    "merge_base_sha": "45236c361d2e6b01daf647764a0cb39da06bea6a",
+    "ahead_by": 3,
+    "behind_by": 419,
+    "commits": [
+      {
+        "sha": "0f8e51ee641049cf3c5c13ebdffb66d1329f752b",
+        "patch_id": "6d9dc034866222232d73999aa954e67412162f8c",
+        "message": "Isolate V6 disconnected solid regions before packing flat mesh"
+      },
+      {
+        "sha": "455a86b1536a2e25494ee383f3701b37fad23e67",
+        "patch_id": "06cf8e6fc35d64f30a5dd7481a03ef4322455453",
+        "message": "Add fixed V6 component pivots and center-relative transforms"
+      },
+      {
+        "sha": "b0279a64ff98e68b485e2739c6c2d6ec2ec465ea",
+        "patch_id": "1fb82a93f6a5a98424a151ca1a6c6f24a9451dc3",
+        "message": "Prototype V6 topology-preserving 2D clipped caps and straight correspondence bevel"
+      }
+    ],
+    "patch_ids_match_main_commits": false,
+    "superseded_by_main_commit": "5a28e90f08bd877a22da638b3ca108f96a7c4e8a",
+    "superseding_commit_title": "V6: independent regions, fixed pivots and 2D inset bevel prototype (#134)",
+    "later_refinements": [
+      "be75738 V6 retain exact shoulder while clipping fine cap corners (#136)",
+      "82e66cf Improve V6 bevel coverage on complex Japanese glyphs (#137)",
+      "424d3cb collision gate experiment (#139)",
+      "aa694cd revert adaptive width while retaining collision bypass (#140)",
+      "da59033 disable automatic bevel width reduction (#141)",
+      "e5b8e95 retry cap triangulation with exact boundary restoration (#142)",
+      "912924a fix V6 bevel collapse with topology-aware inset caps (#143)"
+    ],
+    "tests_covering_features": [
+      "tests/tokie-caption3d-v6.test.cjs: V6 independent regions, fixed pivots, clipping/bevel",
+      "tests/tokie-caption3d-v2.test.cjs: V5.1 geometry"
+    ],
+    "decision": "Do not apply the old Phase 7 branch; its functionality is already in current main and later improved."
+  },
+  "integration_branch": {
+    "name": "codex/integration-main-migration",
+    "main_sha": "acf80fd18460bc8464be710cbcb4bf62694f4c61",
+    "local_head": "3a13ec1cf07747f24ca598f4183b1d2b8392eedb",
+    "local_feature_commits": [
+      "38bc84a",
+      "934b576",
+      "9186edd",
+      "3a13ec1"
+    ],
+    "remote_modified": false,
+    "main_modified": false,
+    "push_performed": false,
+    "PR266_review_commit": "d33283152a6c8fecc40b9a3514983d934b47358d (scratch test only; not merged)",
+    "PR266_integration_attempt": "aborted; 5 conflicting files/19 conflict blocks; no branch changes remained"
+  },
+  "next_unclassified_prs": [],
+  "progress": {
+    "saved_inventory_prs": 62,
+    "confirmed_reflected_in_latest_main": 34,
+    "full_ancestry_or_per_commit_classified": 62,
+    "full_patch_id_coverage_percent": 100.0,
+    "aggregate_only_pending_per_commit": 0,
+    "locally_integrated_prs": [
+      264,
+      268,
+      269,
+      270,
+      272,
+      99,
+      182
+    ],
+    "new_integration_commits": 6,
+    "feature_code_integrated_percent": 11.3,
+    "remaining_not_integrated_or_unresolved": 21,
+    "partially_integrated_prs": [
+      102
+    ]
+  },
+  "updated_at_utc": "2026-12-18T09:15:00Z",
+  "per_commit_batches": [
+    {
+      "prs": [
+        191,
+        190,
+        189,
+        185,
+        182,
+        181
+      ],
+      "method": "GitHub PR patch series for #190/#185/#181; existing one-commit aggregate diff IDs for #191/#189/#182; git patch-id --stable; compare local saved main patch-ID set",
+      "results": [
+        {
+          "number": 191,
+          "commit_level_patch_ids": [
+            "a1bd33f1e7b0defc44cf0d38bea59293b309a419"
+          ],
+          "main_patch_matches": [],
+          "classification": "no exact main patch match; independent-change review still required"
+        },
+        {
+          "number": 190,
+          "commit_level_patch_ids": [
+            "bd0f44c8e89a16623fbeeb2e9ccbd04ecfbad424",
+            "52502e0d066a50ae72266969db3d83b8d0a3c01f"
+          ],
+          "main_patch_matches": [],
+          "classification": "no exact main patch match; independent-change review still required"
+        },
+        {
+          "number": 189,
+          "commit_level_patch_ids": [
+            "9a1dc0111248cadb18c113790e929400ccc8e4ce"
+          ],
+          "main_patch_matches": [],
+          "classification": "no exact main patch match; independent-change review still required"
+        },
+        {
+          "number": 185,
+          "commit_level_patch_ids": [
+            "78c4dddc01c77fc42c6b98630be3c2b46a541453",
+            "a4632011ffb8d01a3288a8e285802c9e5b57224d"
+          ],
+          "main_patch_matches": [],
+          "classification": "no exact main patch match; independent-change review still required"
+        },
+        {
+          "number": 182,
+          "commit_level_patch_ids": [
+            "a3bc60914306217ac32202db7ec2d6422121630d"
+          ],
+          "main_patch_matches": [],
+          "classification": "no exact main patch match; independent-change review still required"
+        },
+        {
+          "number": 181,
+          "commit_level_patch_ids": [
+            "1985d8d8aed15bc5bba63c9d1fe0c2a6c037c98b"
+          ],
+          "main_patch_matches": [],
+          "classification": "no exact main patch match; independent-change review still required"
+        }
+      ],
+      "patch_files": [
+        "pr-190-commit-patches.patch",
+        "pr-185-commit-patches.patch",
+        "pr-181-commit-patches.patch"
+      ]
+    },
+    {
+      "prs": [
+        159,
+        158,
+        138,
+        127,
+        125,
+        123
+      ],
+      "method": "GitHub PR patch series for multi-commit #159/#158/#125; saved one-commit aggregate IDs for #138/#127/#123; git patch-id --stable; compare local saved main patch-ID set",
+      "results": [
+        {
+          "number": 159,
+          "commit_level_patch_ids": [
+            "e02a09baf31405dd62479e95f33b93d38d2f615d",
+            "1bb7e51ee3939e46e7e9eae0ecce7df644fc3632",
+            "26b96ab0d5a3f62562c8f898046f69a2b81635cd",
+            "63d06db317484c419465c7e9e4a1eb655aa6203a",
+            "ade52a3c8792957ae88dee527843eacfa2376ad4",
+            "a7eee361e7dc2e9149380b62791fc39d2bc29ea7",
+            "f6687349995381775cf9f5d8fba9e38291281fc8",
+            "de13f22cc81c512f160c150ff26f3a97b92e520d",
+            "4b57200e59b15d6df512c2dccb0d46c3ac5f70b1",
+            "b49bb1279861db0fe2f21bbea092ce41109a4fb2"
+          ],
+          "main_patch_matches": [
+            "b49bb1279861db0fe2f21bbea092ce41109a4fb2"
+          ],
+          "classification": "partial patch overlap with main; PR not fully reflected"
+        },
+        {
+          "number": 158,
+          "commit_level_patch_ids": [
+            "cde7c27295de0a1383d48eff4c4bb7b2c431c1da",
+            "fc89d04a23c4c52297a400e34336c35a4cd523e8",
+            "f62fc9f0e256ccf25ae6cdaf4efd545a9d1b27a5",
+            "fc08a264d26f446717a3add4ea4ac6bfee2c9e81",
+            "fc88190ddc0df083e2f5962b507ff562c5b2e737",
+            "7fea626c337d56dbf754393d9a812a8e44da9e5f",
+            "b49bb1279861db0fe2f21bbea092ce41109a4fb2"
+          ],
+          "main_patch_matches": [
+            "b49bb1279861db0fe2f21bbea092ce41109a4fb2",
+            "fc89d04a23c4c52297a400e34336c35a4cd523e8"
+          ],
+          "classification": "partial patch overlap with main; PR not fully reflected"
+        },
+        {
+          "number": 138,
+          "commit_level_patch_ids": [
+            "f42d9f7541906b13c348fb9f97703f9824302cb6"
+          ],
+          "main_patch_matches": [],
+          "classification": "no exact main patch match; independent-change review still required"
+        },
+        {
+          "number": 127,
+          "commit_level_patch_ids": [
+            "7463ebd00b469ba8f0bdda168d514e9e6a57e18e"
+          ],
+          "main_patch_matches": [],
+          "classification": "no exact main patch match; independent-change review still required"
+        },
+        {
+          "number": 125,
+          "commit_level_patch_ids": [
+            "68e62e7d8327f137646679839c8d5e37abc40830",
+            "28919b00248c563bb14933aa015645922e5c989f"
+          ],
+          "main_patch_matches": [],
+          "classification": "no exact main patch match; independent-change review still required"
+        },
+        {
+          "number": 123,
+          "commit_level_patch_ids": [
+            "6ddb004aa43e3f86b48b980ff6fa2f2fb2b8bb9d"
+          ],
+          "main_patch_matches": [],
+          "classification": "no exact main patch match; independent-change review still required"
+        }
+      ],
+      "patch_files": [
+        "pr-159-commit-patches.patch",
+        "pr-158-commit-patches.patch",
+        "pr-125-commit-patches.patch"
+      ]
+    },
+    {
+      "prs": [
+        114,
+        107,
+        103,
+        102,
+        99,
+        91
+      ],
+      "method": "GitHub PR patch series for multi-commit #114/#107/#102/#99; saved one-commit aggregate IDs for #103/#91; git patch-id --stable; compare local saved main patch-ID set",
+      "results": [
+        {
+          "number": 114,
+          "commit_level_patch_ids": [
+            "dfa73016d9c0408173994683c9010fa59f689eab",
+            "cb1192f9bfa6994839360fe8e03b5e4049efbc3b",
+            "649bc2d9a2f898133c6dc56303e000e8d933c887",
+            "4a4cf5c38c7f4361f2262d678ea79a4511aab174",
+            "5f9bf66bffa5270a704c441b5fe666933777398d",
+            "88337f38b9d817d042d3a9345a4674e799fb39cf",
+            "8ac1a3122c1f07032df46d54166aea44ad9a2684",
+            "84fb6724815d8835a231c12e520bc620363f5821",
+            "b1540270ae6573997b56728ff7f077d2e63d48a2",
+            "946e8ee6b237685b14f85d659de2ab04067b65df",
+            "4fa130de0b647c9097a71a1b1869cbfdf46e3a07"
+          ],
+          "main_patch_matches": [],
+          "classification": "no exact main patch match; independent-change review still required"
+        },
+        {
+          "number": 107,
+          "commit_level_patch_ids": [
+            "dfa73016d9c0408173994683c9010fa59f689eab",
+            "cb1192f9bfa6994839360fe8e03b5e4049efbc3b",
+            "649bc2d9a2f898133c6dc56303e000e8d933c887",
+            "4a4cf5c38c7f4361f2262d678ea79a4511aab174",
+            "5f9bf66bffa5270a704c441b5fe666933777398d",
+            "88337f38b9d817d042d3a9345a4674e799fb39cf",
+            "8ac1a3122c1f07032df46d54166aea44ad9a2684",
+            "84fb6724815d8835a231c12e520bc620363f5821",
+            "b1540270ae6573997b56728ff7f077d2e63d48a2"
+          ],
+          "main_patch_matches": [],
+          "classification": "no exact main patch match; independent-change review still required"
+        },
+        {
+          "number": 103,
+          "commit_level_patch_ids": [
+            "3034ffd87ce56a33e52aa5b750583d8f624336d9"
+          ],
+          "main_patch_matches": [],
+          "classification": "no exact main patch match; independent-change review still required"
+        },
+        {
+          "number": 102,
+          "commit_level_patch_ids": [
+            "6a34b5c71cd9711922736cef365983eb7eacd561",
+            "5cfe2f63856b7516c90b0329802622c708816201",
+            "55febaec84fb47a2e438fea5d77b810caa96c2b2",
+            "65b7a75e579ccc8ab974ea91ba68ea3ba9df709e"
+          ],
+          "main_patch_matches": [],
+          "classification": "no exact main patch match; independent-change review still required"
+        },
+        {
+          "number": 99,
+          "commit_level_patch_ids": [
+            "91c4727f44173be0ed10e2e8b975bd982ee42355",
+            "fbdbaf117798df0e95d3cbf48742ee26019e614f",
+            "954d5f0a2bea57cd8a109835e1abe2c3b02801b0"
+          ],
+          "main_patch_matches": [],
+          "classification": "no exact main patch match; independent-change review still required"
+        },
+        {
+          "number": 91,
+          "commit_level_patch_ids": [
+            "f608d3366b0f9e6090bedf70cdc3de24ce284752",
+            "c63c09c0757376b28007b27d13dd0be497d37d8d",
+            "e6355aa85dd61018268522a6bf6108f14231af72"
+          ],
+          "main_patch_matches": [],
+          "classification": "no exact main patch match; independent-change review still required"
+        }
+      ],
+      "patch_files": [
+        "pr-114-commit-patches.patch",
+        "pr-107-commit-patches.patch",
+        "pr-102-commit-patches.patch",
+        "pr-99-commit-patches.patch"
+      ]
+    }
+  ],
+  "feature_review_summary": {
+    "remaining_23": {
+      "present_or_superseded": 10,
+      "integrated_locally": 2,
+      "implemented_browser_validation_pending": 1,
+      "unique_deferred_or_license_hold": 10
+    },
+    "deferred_prs": [
+      149,
+      266,
+      191,
+      190,
+      189,
+      181,
+      114,
+      107,
+      103,
+      91
+    ],
+    "dependency_chains": [
+      "#190 → #191 → #192 → #193"
+    ],
+    "partial_patch_matches": [
+      158,
+      159
+    ]
+  }
+}

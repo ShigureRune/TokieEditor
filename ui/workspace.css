@@ -127,6 +127,9 @@ button,input,select,textarea{font-family:var(--ws-ui-font);font-weight:400}
 .tlbar.tlTools{flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden}
 .wsToolLabel{display:inline}
 .tlscroll,.timeline .tlscroll{height:auto;flex:1;min-height:0}
+/* Keep the portal overlay host inside the timeline's bounded flex viewport. */
+.timeline>.worldPortalViewport{display:flex;flex-direction:column;flex:1 1 0;min-height:0;min-width:0;overflow:hidden}
+.timeline>.worldPortalViewport>.tlscroll{flex:1 1 0;min-width:0}
 .wsMenubar{flex-wrap:nowrap;gap:5px}
 .wsMenubar>button,.wsMenu>summary{font-size:12px;padding:5px 9px}
 .wsMenubar>button svg{display:block}
@@ -189,6 +192,20 @@ button,input,select,textarea{font-family:var(--ws-ui-font);font-weight:400}
 .wsClassicMenu .wsLocal{font-size:11px;color:#d0d0d0;padding:0 8px}
 .wsClassicMenu #ymScene{height:22px;min-height:22px;font-size:11px;border-radius:0;padding:0 5px}
 .wsClassicMenu [hidden]{display:none!important}
+.wsDesktopMenuLabel{display:none}
+.tokieDesktop .wsClassicTitle{display:none}
+.tokieDesktop .wsBrowserMenuLabel{display:none}
+.tokieDesktop .wsDesktopMenuLabel{display:inline}
+.tokieDesktop .wsMenubar.wsClassicMenu{
+ height:24px;min-height:24px;padding:0 3px;gap:0;
+ background:#303030;border-bottom:1px solid #494949;
+}
+.tokieDesktop .wsClassicMenu .wsMenu,
+.tokieDesktop .wsClassicMenu .wsMenu>summary{height:23px}
+.tokieDesktop .wsClassicMenu .wsMenu>summary{
+ padding:0 6px;font-size:12px;color:#f3f3f3;
+}
+.tokieDesktop .wsClassicMenu .wsLocal{display:none}
 .panelhead,.ipHead,.wsDockHead{height:32px;min-height:32px}
 .panelhead strong,.ipHead strong,.wsDockHead strong,.wsAssetInfo strong,.ipGroup summary,.tlTab>span:first-child{font-weight:500}
 .ipField,.wsAssetInfo strong,.tlclip{font-family:var(--ws-ui-font)}

@@ -1,7 +1,7 @@
 const test=require("node:test"),assert=require("node:assert/strict");
 const api=require("../engine/speech-engine.js");
 test("speaker styles are discovered and singing styles excluded",()=>{
- assert.deepEqual(api.talkStyles([{name:"Example",styles:[{id:2,name:"normal",type:"talk"},{id:3,name:"song",type:"sing"},{id:2,name:"duplicate"}]}]),[{id:"2",name:"Example / normal",credit:"VOICEVOX:Example"}]);
+ assert.deepEqual(api.talkStyles([{name:"Example",styles:[{id:2,name:"normal",type:"talk"},{id:4,name:"streaming",type:"streaming_talk"},{id:3,name:"song",type:"sing"},{id:2,name:"duplicate"}]}]),[{id:"2",name:"Example / normal",credit:"VOICEVOX:Example"},{id:"4",name:"Example / streaming",credit:"VOICEVOX:Example"}]);
  assert.throws(()=>api.validateText(" "));assert.throws(()=>api.bridgeOrigin("https://example.com"));assert.equal(api.bridgeOrigin("http://127.0.0.1:8765"),"http://127.0.0.1:8765");
 });
 const wav=()=>{const a=new Uint8Array(44);a.set([82,73,70,70],0);a.set([87,65,86,69],8);return new Blob([a],{type:"audio/wav"});};
@@ -22,4 +22,13 @@ test("local editor proxies VOICEVOX through the same origin",async()=>{
  assert.equal((await api.speakers(mock,"voicevox",origin))[0].id,"3");
  await api.synthesize(mock,"voicevox",origin,"3","hello");
  assert.equal(calls[0][0],origin+"/api/voicevox/speakers");assert.equal(calls[1][0],origin+"/api/voicevox/synthesis");assert.equal(JSON.parse(calls[1][1].body).voice,"3");
+});
+
+test("alternate loopback ports use the local bridge",async()=>{
+ const calls=[],mock=async(url)=>{calls.push(url);return {ok:true,json:async()=>[{name:"Test",styles:[{id:3,name:"normal"}]}]};};
+ const origin="http://127.0.0.1:18766";
+ assert.equal(api.bridgeOrigin(origin),origin);
+ assert.equal((await api.speakers(mock,"voicevox",origin))[0].id,"3");
+ assert.equal(calls[0],origin+"/api/voicevox/speakers");
+ for(const bad of ["http://127.0.0.1:65536","http://127.0.0.1:8765.example.com","https://127.0.0.1:8765"])assert.equal(api.isBridge(bad),false);
 });

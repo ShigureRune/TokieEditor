@@ -7,13 +7,15 @@ import math
 import mimetypes
 import shutil
 import subprocess
+from win_process import hidden_run, hidden_popen
 import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit, unquote
 from render_project import load_project, plan, f
 from render_options import codec_options, range_options, frame_range, add_cli_options, validate_camera_fields
 
-ROOT=Path(__file__).resolve().parent.parent
+import sys
+ROOT=Path(sys._MEIPASS) if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
 ORIGIN="http://127.0.0.1:8765"
 PSD_URL="https://cdn.jsdelivr.net/npm/ag-psd@30.2.0/dist/bundle.js"
 MAX_BYTES=512*1024*1024
@@ -40,8 +42,21 @@ def audio_project(doc, media, directory, fps):
     d.pop("cameraKeys",None)
     d.pop("cameraView",None)
     d.pop("cameraEffects",None)
+    d.pop("renderOrderMode",None)  # Visual ordering is handled by Chromium.
     d.pop("initialProjection",None)  # Visual projection is handled by Chromium.
     d.pop("planarCoordinates",None)  # Visual coordinates are decoded in the actual browser preview.
+    screen_mode=any(c.get("kind")=="screen" for c in d["items"])
+    if screen_mode:
+        # Phase A1 has no audio routing. Do not allow FFmpeg to silently mux
+        # audio from a different world (the JS renderer also rejects these).
+        if any(c.get("kind") not in ("text","image","video","screen","camera","psd","model") or (c.get("kind")=="video" and c.get("props",{}).get("muted") is not True) for c in d["items"]):
+            raise ValueError("screen export currently supports silent planar projects (including bounded GLB)")
+        for c in d["items"]:
+            c["kind"]="text";c["asset"]=None;c["props"]={"visible":False}
+            c["animation"]={};c["effects"]={}
+            for key in ("screenItem","cameraItem","portrait","psdLayers","material","groupPath","lookAt","worldMoves"):
+                c.pop(key,None)
+        return load_project(d,media,fps=fps)
     for c in d["items"]:
         c.pop("material",None)  # Chromium renders material appearance.
         k=c["kind"];visible=c["props"].get("visible",True)
@@ -102,7 +117,7 @@ def capture(doc, paths, project, directory, ag_psd=None, executable=None, captio
             node=page.locator("#tlPreview")
             box=node.bounding_box()
             if not box or abs(box["width"]-w)>.01 or abs(box["height"]-h)>.01:raise ValueError("preview size mismatch")
-            encoder=subprocess.Popen(["ffmpeg","-v","error","-nostdin","-f","image2pipe","-framerate",f(rate),"-vcodec","png","-i","pipe:0","-an","-c:v","ffv1","-pix_fmt","bgra","-threads","1","-n",str(out)],stdin=subprocess.PIPE)
+            encoder=hidden_popen(["ffmpeg","-v","error","-nostdin","-f","image2pipe","-framerate",f(rate),"-vcodec","png","-i","pipe:0","-an","-c:v","ffv1","-pix_fmt","bgra","-threads","1","-n",str(out)],stdin=subprocess.PIPE)
             try:
                 for n in range(frames):
                     page.evaluate("async t=>TokieOfflineFrames.frameAt(t)",n/rate)
@@ -139,7 +154,7 @@ def render(doc,media,output,fps=None,ag_psd=None,executable=None,quality="standa
         stage=directory/("video"+output.suffix)
         progress=["-progress","pipe:1","-nostats"] if os.environ.get("TOKIE_RENDER_PROGRESS")=="1" else []
         if progress:print("TOKIE_PHASE encode",flush=True)
-        subprocess.run(range_options(plan(project,directory,spatial_video=video),rate,round(duration*rate),start,end)+codec+progress+["-n",str(stage)],check=True)
+        hidden_run(range_options(plan(project,directory,spatial_video=video),rate,round(duration*rate),start,end)+codec+progress+["-n",str(stage)],check=True)
         with output.open("xb") as dst,stage.open("rb") as src:shutil.copyfileobj(src,dst)
     return output
 

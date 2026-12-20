@@ -1,10 +1,12 @@
 """Local Tokie editor and optional AquesTalkPlayer CLI adapter."""
 import argparse
+import os
 import sys
 from speech_cli import voicevox, voicevox_speakers, yukkuri_linux
 import json
 import mimetypes
 import subprocess
+from win_process import hidden_run, hidden_popen
 import tempfile
 import threading
 import time
@@ -15,14 +17,32 @@ from render_jobs import JobManager, MAX_DOC, MAX_FILE
 from voicevox_manager import VoicevoxManager
 from update_manager import UpdateManager
 from build_info import APP_VERSION
-from desktop_window import default_desktop, run_desktop, report_start_error, profile_path
+from desktop_window import default_desktop, run_desktop, report_start_error, profile_path, choose_aquestalk
+from speech_settings import load_player, save_player, load_presets, save_presets
 from pathlib import Path
 from urllib.parse import urlsplit, unquote
 
 ROOT = Path(sys._MEIPASS) if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
-HOST, PORT = "127.0.0.1", 8765
+HOST, PORT = "127.0.0.1", int(os.environ.get("TOKIE_PORT", "8765"))
 ORIGIN = f"http://{HOST}:{PORT}"
 LIMIT = 32 * 1024 * 1024
+
+def validate_update_apply(payload, jobs=None):
+    if (not isinstance(payload, dict) or set(payload) != {"confirmed", "unsaved", "rendering"}
+            or payload["confirmed"] is not True or payload["unsaved"] is not False or payload["rendering"] is not False):
+        raise ValueError("未保存の編集や書き出しを確認してください")
+    if jobs and jobs.active():
+        raise RuntimeError("書き出し中は更新できません")
+
+
+class DesktopHTTPServer(ThreadingHTTPServer):
+    allow_reuse_address = False
+
+    def server_bind(self):
+        if sys.platform == "win32":
+            import socket
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
 def parse_request(data):
     if not isinstance(data, dict) or set(data) != {"voice", "text"}:
@@ -36,8 +56,12 @@ def synthesize(exe, preset, text):
     with tempfile.TemporaryDirectory(prefix="tokie-voice-") as directory:
         source = Path(directory) / "speech.txt"
         output = Path(directory) / "speech.wav"
-        source.write_text(text, encoding="utf-8-sig")
-        result = subprocess.run([str(exe), "/F", str(source), "/P", preset, "/W", str(output)],
+        try:
+            with source.open("w", encoding="cp932", newline="\r\n") as stream:
+                stream.write(text.replace("\r\n", "\n").replace("\r", "\n"))
+        except UnicodeEncodeError as exc:
+            raise ValueError("AquesTalkPlayerのSJISで表せない文字が含まれています") from exc
+        result = hidden_run([str(exe), "/F", str(source), "/P", preset, "/W", str(output)],
                                 cwd=str(exe.parent), shell=False, timeout=100,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if result.returncode or not output.is_file():
@@ -67,6 +91,7 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
     jobs=JobManager(render_options) if render_options is not None else None
     voicevox_manager = VoicevoxManager()
     updates = UpdateManager(ROOT)
+    maintenance = threading.RLock()
     linux_voices = linux_voices or {}
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -101,6 +126,12 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
                 status["currentVersion"] = APP_VERSION
                 self.send_json(200, status)
                 return
+            if self.path == "/api/update/settings":
+                self.send_json(200, updates.settings)
+                return
+            if self.path == "/api/update/history":
+                self.send_json(200, updates.display_history())
+                return
             if self.path.startswith("/api/render/download/"):
                 if not jobs:
                     self.send_json(403,{"error":"render disabled"});return
@@ -129,10 +160,13 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
                     self.send_json(502, {"error": "VOICEVOX unavailable"})
                 return
             if self.path == "/api/yukkuri/voices":
-                voices = [{"id": "reimu", "name": "ゆっくり霊夢 (AquesTalk1 f1)"}, {"id": "marisa", "name": "ゆっくり魔理沙 (AquesTalk1 f2)"}] if exe or linux_voices else []
+                voices = [{"id": "reimu", "name": "ゆっくり霊夢 (" + presets["reimu"] + ")"}, {"id": "marisa", "name": "ゆっくり魔理沙 (" + presets["marisa"] + ")"}] if exe or linux_voices else []
                 if not exe:
                     voices = [v for v in voices if v["id"] in linux_voices]
                 self.send_json(200, voices)
+                return
+            if self.path == "/api/yukkuri/settings":
+                self.send_json(200, {"configured": bool(exe), "presets": presets})
                 return
             p = static_file(self.path, updates.asset_roots())
             if p is None:
@@ -141,23 +175,73 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
             typ = mimetypes.guess_type(p.name)[0] or "application/octet-stream"
             if p.suffix in {".js", ".css", ".html", ".json", ".webmanifest"}:
                 typ += "; charset=utf-8"
-            self.send_data(200, p.read_bytes(), typ)
+            content = p.read_bytes()
+            if desktop and p.name == "index.html":
+                content = content.replace(b'<html lang="ja">', b'<html lang="ja" class="tokieDesktop">', 1)
+            self.send_data(200, content, typ)
         def do_POST(self):
+            nonlocal exe
+            if self.path == "/api/yukkuri/settings":
+                if not desktop or not self.allowed_host() or self.headers.get("Origin") != ORIGIN or self.headers.get_content_type() != "application/json":
+                    self.send_json(403, {"error": "origin or route"})
+                    return
+                try:
+                    size = int(self.headers.get("Content-Length", "0"))
+                    if not 0 < size <= 4096:
+                        raise ValueError("invalid request")
+                    updated = save_presets(json.loads(self.rfile.read(size)))
+                    presets.update(updated)
+                    self.send_json(200, {"presets": presets})
+                except (ValueError, OSError, TypeError) as exc:
+                    self.send_json(400, {"error": str(exc)[:300]})
+                return
+            if self.path == "/api/yukkuri/configure":
+                if not desktop or not self.allowed_host() or self.headers.get("Origin") != ORIGIN or self.headers.get_content_type() != "application/json":
+                    self.send_json(403, {"error": "origin or route"})
+                    return
+                try:
+                    size = int(self.headers.get("Content-Length", "0"))
+                    if not 0 < size <= 1024 or json.loads(self.rfile.read(size)) != {}:
+                        raise ValueError("invalid request")
+                    selected = choose_aquestalk()
+                    if selected:
+                        exe = save_player(selected)
+                    self.send_json(200, {"configured": bool(selected)})
+                except (ValueError, OSError, RuntimeError) as exc:
+                    self.send_json(400, {"error": str(exc)[:300]})
+                return
             if self.path.startswith("/api/render/"):
                 self.render_post();return
             manager_routes = {"/api/voicevox/manage/install", "/api/voicevox/manage/cancel", "/api/voicevox/manage/start", "/api/voicevox/manage/stop"}
-            if self.path in {"/api/update/check", "/api/update/apply"}:
+            if self.path in {"/api/update/check", "/api/update/apply", "/api/update/prepare", "/api/update/queue", "/api/update/cancel", "/api/update/settings"}:
                 if not self.allowed_host() or self.headers.get("Origin") != ORIGIN or self.headers.get_content_type() != "application/json":
                     self.send_json(403, {"error": "origin or route"})
                     return
                 try:
                     size = int(self.headers.get("Content-Length", "0"))
-                    if size > 1024:
+                    if not 0 < size <= 4096:
                         raise ValueError("invalid body size")
                     payload = json.loads(self.rfile.read(size) or b"{}")
-                    if payload != {}:
-                        raise ValueError("invalid request")
-                    result = updates.check() if self.path.endswith("/check") else updates.apply()
+                    with maintenance:
+                        if self.path.endswith("/settings"):
+                            result = updates.save_settings(payload)
+                        elif self.path.endswith("/apply"):
+                            validate_update_apply(payload, jobs)
+                            if not updates.prepared:
+                                raise RuntimeError("先に更新ファイルを取得してください")
+                            result = updates.apply()
+                        elif self.path.endswith("/prepare"):
+                            if payload != {"confirmed": True}:
+                                raise ValueError("更新確認が必要です")
+                            result = updates.prepare()
+                        elif self.path.endswith("/queue"):
+                            if payload != {"confirmed": True}:
+                                raise ValueError("更新予約の確認が必要です")
+                            result = updates.prepare(defer=True)
+                        else:
+                            if payload != {}:
+                                raise ValueError("invalid request")
+                            result = updates.check() if self.path.endswith("/check") else updates.cancel_queue()
                     self.send_json(200, result)
                     if self.path.endswith("/apply"):
                         def stop_after_update():
@@ -224,8 +308,8 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
                         data = yukkuri_linux(text, linux_voices[voice], converter, dictionary)
                     else:
                         raise ValueError("voice unavailable")
-            except (ValueError, UnicodeError):
-                self.send_json(400, {"error": "invalid input"})
+            except (ValueError, UnicodeError) as exc:
+                self.send_json(400, {"error": str(exc)[:300]})
                 return
             except (RuntimeError, OSError, subprocess.TimeoutExpired):
                 self.send_json(502, {"error": "local speech engine synthesis failed"})
@@ -245,7 +329,11 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
                     if self.headers.get_content_type()!="application/json" or not 0<size<=MAX_DOC:raise ValueError("invalid request")
                     self.connection.settimeout(60)
                     payload=json.loads(self.rfile.read(size))
-                    if self.path=="/api/render/create":result=jobs.create(payload)
+                    if self.path=="/api/render/create":
+                        with maintenance:
+                            if updates.status().get("phase") in {"installing", "restarting"}:
+                                raise RuntimeError("更新処理中は書き出しを開始できません")
+                            result=jobs.create(payload)
                     elif isinstance(payload,dict) and set(payload)=={"token"} and self.path in ("/api/render/start","/api/render/status","/api/render/cancel","/api/render/discard"):
                         action=self.path.rsplit("/",1)[-1]
                         result=getattr(jobs,action)(payload["token"])
@@ -253,12 +341,20 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
                 self.send_json(200,result)
             except (ValueError,TypeError,KeyError,OSError,RuntimeError) as exc:
                 self.send_json(400,{"error":str(exc)[:500]})
-    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    server = DesktopHTTPServer((HOST, PORT), Handler)
     url = ORIGIN + "/"
     print(url, flush=True)
     try:
         if desktop:
-            run_desktop(server, url)
+            updates.start_monitor()
+        if desktop:
+            def on_close(safety):
+                if not updates.pending_exit:
+                    return True
+                if not isinstance(safety, dict) or safety.get("unsaved") is not False or safety.get("rendering") is not False or (jobs and jobs.active()):
+                    return False
+                return updates.finish_on_exit()
+            run_desktop(server, url, on_close=on_close, needs_safety=lambda: updates.pending_exit)
         else:
             if open_browser:
                 webbrowser.open_new_tab(url)
@@ -266,11 +362,32 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
     except KeyboardInterrupt:
         pass
     finally:
+        updates.close()
         server.server_close()
         if jobs:jobs.close()
         voicevox_manager.close()
 
 if __name__ == "__main__":
+    if len(sys.argv) >= 3 and sys.argv[1] == "--run-render-module":
+        import runpy
+        module = sys.argv[2]
+        if module not in {"render_browser", "render_project"}:
+            raise SystemExit("Invalid render module")
+        sys.argv = [module, *sys.argv[3:]]
+        runpy.run_module(module, run_name="__main__", alter_sys=True)
+        raise SystemExit
+    if getattr(sys, "frozen", False):
+        from desktop_log import initialize
+        initialize()
+    if len(sys.argv) == 3 and sys.argv[1] == "--desktop-update-helper":
+        from desktop_update import run_helper
+        try:
+            run_helper(sys.argv[2])
+        except Exception:
+            import logging
+            logging.exception("Desktop update helper exited with an error")
+            raise SystemExit(1)
+        raise SystemExit
     # PyInstaller windowed builds do not provide standard output streams.
     if getattr(sys, "frozen", False) and sys.platform == "win32" and (sys.stdout is None or sys.stderr is None):
         log_dir = profile_path().parent
@@ -295,7 +412,7 @@ if __name__ == "__main__":
     parser.add_argument("--render", action="store_true", help="enable local GUI render jobs")
     for key in ("font","bold-font","ag-psd","chromium"):parser.add_argument("--"+key,type=Path)
     args = parser.parse_args()
-    exe = args.aquestalk.resolve() if args.aquestalk else None
+    exe = args.aquestalk.resolve() if args.aquestalk else (load_player() if sys.platform == "win32" else None)
     if exe and (not exe.is_file() or exe.name.lower() != "aquestalkplayer.exe"):
         parser.error("select installed AquesTalkPlayer.exe")
     linux_voices = {v: p.resolve() for v, p in [("reimu", args.f1), ("marisa", args.f2)] if p}
@@ -311,7 +428,8 @@ if __name__ == "__main__":
         parser.error("--desktop is currently Windows-only")
     desktop = args.desktop or (default_desktop(getattr(sys, "frozen", False), sys.platform) and not (args.no_browser or args.browser))
     try:
-        serve(exe, {"reimu": args.reimu, "marisa": args.marisa}, linux_voices, args.converter, args.dictionary, {k:getattr(args,k) for k in ("font","bold_font","ag_psd","chromium")} if args.render else None, not args.no_browser and not desktop, desktop=desktop)
+        presets = (load_presets() if sys.platform == "win32" else None) or {"reimu": args.reimu, "marisa": args.marisa}
+        serve(exe, presets, linux_voices, args.converter, args.dictionary, {k:getattr(args,k) for k in ("font","bold_font","ag_psd","chromium")} if args.render else None, not args.no_browser and not desktop, desktop=desktop)
     except Exception as exc:
         if desktop:
             report_start_error(exc)

@@ -278,7 +278,7 @@ test("editor timeline scopes neutral illumination for 3D and planar rows",()=>{
  const fs=require("node:fs"),path=require("node:path"),h=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
  assert.ok(h.includes("lights,exposure,hasTimelineLights,disableStudio:suppressNeutralLight(c)"));
  assert.ok(h.includes("hasTimelineLights:exposure.length>0,disableStudio:suppressNeutralLight(c)"));
- assert.equal((h.match(/disableStudio:suppressNeutralLight\(c\)/g)||[]).length,5);
+ assert.equal((h.match(/disableStudio:suppressNeutralLight\(c\)/g)||[]).length,7);
  const scene=fs.readFileSync(path.join(__dirname,"../engine/renderer/scene.js"),"utf8");
  assert.ok(scene.includes("row.hasTimelineLights||row.disableStudio"));
 });

@@ -33,7 +33,7 @@ async function registerFreshWorker(nav,base){
 function setup(){
  const header=document.querySelector(".wsClassicTitle"),about=document.getElementById("wsAboutOpen");
  if(!header||!about)return;
- const localBridge=location.hostname==="127.0.0.1"&&location.port==="8765";
+ const localBridge=location.hostname==="127.0.0.1"&&(location.port==="8765"||document.documentElement.classList.contains("tokieDesktop"));
  const button=document.createElement("button");button.type="button";button.id="wsUpdateIndicator";button.hidden=true;button.textContent="● 更新あり";button.title="新しい更新があります";
  button.style.cssText="min-height:20px;height:22px;padding:0 8px;font-size:11px;color:#143d61;background:#e0efff;border:1px solid #a3b9d1;white-space:nowrap";
  header.append(button);
@@ -45,31 +45,7 @@ function setup(){
  const supported=/^https?:$/.test(location.protocol),base=new URL(".",location.href),urls=supported?paths(document,base):[],loadedSignature=signature(document);
  let baseline=null,available=false,busy=false,lastAttempt=0,registration=null;
  reload.disabled=!supported;
- if(localBridge){
-  by("wsUpdateHelp").textContent="GitHub Releasesを起動時と手動操作で確認します。画面資材は変更されたファイルだけ取得し、アプリ本体は変更がある場合に更新します。";
-  by("wsUpdateDataHelp").textContent="更新の取得前にプロジェクトを保存してください。VOICEVOX Engineとプロジェクト保存先は更新対象に含めません。アプリ本体更新では再起動します。";
-  newTab.hidden=true;reload.hidden=true;apply.hidden=false;
-  async function request(path,payload){const response=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload||{}),cache:"no-store",credentials:"same-origin"});let data={};try{data=await response.json();}catch{}if(!response.ok)throw Error(data.error||"ローカル更新機能に接続できません");return data;}
-  async function readStatus(){const response=await fetch("/api/update/status",{cache:"no-store",credentials:"same-origin"});if(!response.ok)throw Error("更新状態を取得できません");return response.json();}
-  async function localCheck(){
-   retry.disabled=true;apply.disabled=true;status.textContent="GitHub Releasesを確認しています…";
-    try{await request("/api/update/check");let state;for(let i=0;i<80;i++){state=await readStatus();if(state.currentVersion){const versionNode=document.getElementById("wsAppVersion");if(versionNode)versionNode.textContent="v"+state.currentVersion;document.title="時描 v"+state.currentVersion+" | Timeline";}if(!["checking"].includes(state.phase))break;await new Promise(resolve=>setTimeout(resolve,250));}
-    status.textContent=state.message+(state.error?" / "+state.error:"");
-    const available=state.available===true;apply.disabled=!available;button.hidden=!available;button.textContent=available?"● 更新あり":"● 更新なし";button.title=available?"新しい更新があります":"更新確認済み";
-    if(available){status.textContent="TokieEditor v"+state.latestVersion+" の更新があります。画面ファイル "+state.changedFiles+"件"+(state.coreUpdate?"とアプリ本体":"")+"を更新できます。";}
-   }catch(error){status.textContent="更新確認に失敗しました: "+error.message;}finally{retry.disabled=false;}
-  }
-  async function applyUpdate(){
-   if(apply.disabled)return;
-   if(!confirm("プロジェクトを保存しましたか？更新の適用を開始しますか？"))return;
-   apply.disabled=retry.disabled=true;
-   try{await request("/api/update/apply");for(let i=0;i<120;i++){const state=await readStatus();status.textContent=state.message+(state.error?" / "+state.error:"");if(state.phase==="installed"){setTimeout(()=>location.reload(),500);return;}if(state.phase==="restarting")return;if(state.phase==="error")break;await new Promise(resolve=>setTimeout(resolve,500));}}
-   catch(error){status.textContent="更新を適用できませんでした: "+error.message;}
-   finally{retry.disabled=false;try{apply.disabled=(await readStatus()).phase!=="available";}catch{apply.disabled=true;}}
-  }
-  menu.textContent="デスクトップ版の更新を確認…";reload.hidden=true;apply.onclick=applyUpdate;menu.onclick=()=>{if(!dialog.open)dialog.showModal();localCheck();};button.onclick=()=>{if(!dialog.open)dialog.showModal();localCheck();};retry.onclick=localCheck;by("wsUpdateClose").onclick=()=>dialog.close();
-  localCheck();return;
- }
+ if(localBridge){TokieDesktopUpdates.setup({menu,button,dialog});return;}
  function showAvailable(){available=true;button.hidden=false;newTab.disabled=reload.disabled=false;status.textContent="新しい公開版を検出しました。保存してから更新するか、現在の編集を残して新版を別タブで開けます。";}
  async function check(manual=false){
   if(!supported){status.textContent="ローカルファイル版は自動更新確認に対応していません。公開版を開いて確認してください。";retry.disabled=true;return;}

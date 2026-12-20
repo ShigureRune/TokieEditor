@@ -1,14 +1,15 @@
 """Check and apply verified TokieEditor release updates."""
 import hashlib
 import json
+import logging
 import os
 import platform
 import re
 import shutil
-import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -16,6 +17,10 @@ import zipfile
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from build_info import APP_VERSION, CORE_HASH
+from desktop_update import (version_tuple, extract_portable, schedule_portable,
+                            stage_portable_delta, stage_delta_bundle, RangeUnavailable, validate_inventory, file_hash, verify_staged)
+from portable_index import read_remote_index
+from update_releases import ReleaseClient, trusted_open, atomic_json
 
 REPO = "ShigureRune/TokieEditor"
 RELEASE_API = f"https://api.github.com/repos/{REPO}/releases/latest"
@@ -23,7 +28,7 @@ RELEASE_PREFIX = f"https://github.com/{REPO}/releases/download/"
 RAW_PREFIX = f"https://raw.githubusercontent.com/{REPO}/"
 MAX_MANIFEST = 2 * 1024 * 1024
 MAX_FILE = 64 * 1024 * 1024
-MAX_CORE_ZIP = 128 * 1024 * 1024
+MAX_CORE_ZIP = 1024 * 1024 * 1024
 MAX_RESOURCES = 500
 CHUNK = 1024 * 1024
 
@@ -66,10 +71,10 @@ def digest_file(path):
     return digest.hexdigest()
 
 
-def download(url, destination, limit, expected_size=None, expected_sha256=None):
+def download(url, destination, limit, expected_size=None, expected_sha256=None, open_url=None):
     request = urllib.request.Request(url, headers={"User-Agent": "TokieEditor-Updater", "Accept": "application/octet-stream"})
     digest, total = hashlib.sha256(), 0
-    with urllib.request.urlopen(request, timeout=30) as response, destination.open("wb") as output:
+    with (open_url or urllib.request.urlopen)(request, timeout=30) as response, destination.open("wb") as output:
         while True:
             chunk = response.read(CHUNK)
             if not chunk:
@@ -95,6 +100,106 @@ class UpdateManager:
         self.manifest = None
         self.state = {"phase": "idle", "currentVersion": APP_VERSION, "latestVersion": "", "available": False, "coreUpdate": False, "changedFiles": 0, "downloaded": 0, "total": 0, "message": "", "error": ""}
         self.thread = None
+        self.releases = ReleaseClient(self.root / "release-cache.json")
+        self.settings_file = self.root / "settings.json"
+        self.settings = self._load_settings()
+        self.prepared = None
+        self.pending_exit = False
+        self.stop_event = threading.Event()
+
+    def _load_settings(self):
+        defaults = {"checkOnStartup": True, "periodic": True, "intervalMinutes": 60,
+                    "channel": "stable", "autoDownload": False, "notifications": True}
+        try:
+            data = json.loads(self.settings_file.read_text(encoding="utf-8"))
+            return self.validate_settings({**defaults, **data})
+        except (OSError, ValueError, TypeError):
+            return defaults
+
+    @staticmethod
+    def validate_settings(data):
+        keys = {"checkOnStartup", "periodic", "intervalMinutes", "channel", "autoDownload", "notifications"}
+        if not isinstance(data, dict) or set(data) != keys:
+            raise ValueError("更新設定が不正です")
+        if any(type(data[k]) is not bool for k in keys - {"intervalMinutes", "channel"}):
+            raise ValueError("更新設定が不正です")
+        if type(data["intervalMinutes"]) is not int or not 15 <= data["intervalMinutes"] <= 10080 or data["channel"] not in ("stable", "preview"):
+            raise ValueError("更新設定が不正です")
+        return data
+
+    def save_settings(self, data):
+        data = self.validate_settings(data)
+        with self.lock:
+            if self.state["phase"] in {"checking", "downloading", "installing", "restarting"}:
+                raise RuntimeError("更新処理が完了してから設定を変更してください")
+            atomic_json(self.settings_file, data)
+            if data["channel"] != self.settings["channel"]:
+                self.manifest = None
+                self.pending_exit = False
+                self.prepared = None
+                self.state.update(phase="idle", available=False, latestVersion="")
+            self.settings = dict(data)
+        return dict(self.settings)
+
+    def start_monitor(self):
+        def monitor():
+            if self.settings["checkOnStartup"]:
+                self.check()
+            last = time.monotonic()
+            while not self.stop_event.wait(15):
+                if self.settings["periodic"] and self.state["phase"] == "error" and self.releases.retry_at and time.time() >= self.releases.retry_at:
+                    self.check()
+                if self.settings["periodic"] and time.monotonic() - last >= self.settings["intervalMinutes"] * 60:
+                    self.check()
+                    last = time.monotonic()
+        threading.Thread(target=monitor, name="update-monitor", daemon=True).start()
+
+    def close(self):
+        self.stop_event.set()
+
+    def history(self):
+        try:
+            rows = json.loads((self.root / "history.json").read_text(encoding="utf-8"))
+            return [row for row in rows if isinstance(row, dict)] if isinstance(rows, list) else []
+        except (OSError, ValueError):
+            return []
+
+    def display_history(self):
+        rows = self.history()
+        for path in (self.root / "results").glob("*.json"):
+            try:
+                row = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(row, dict) and isinstance(row.get("at"), str):
+                    rows.append(row)
+            except (OSError, ValueError):
+                continue
+        return sorted(rows, key=lambda row: row.get("at", ""))[-200:]
+
+    def record(self, event, version="", detail=""):
+        import datetime
+        with self.lock:
+            rows = self.history()
+            try:
+                rows.append({"at": datetime.datetime.now(datetime.timezone.utc).isoformat(), "event": event,
+                             "version": version, "detail": str(detail)[:500]})
+                atomic_json(self.root / "history.json", rows[-200:])
+            except OSError:
+                logging.exception("Could not persist update history")
+
+    def recover_prepared(self, manifest):
+        try:
+            pointer = json.loads((self.root / "prepared.json").read_text(encoding="utf-8"))
+            root = Path(pointer["path"]).resolve()
+            if pointer["version"] != manifest["version"] or not root.is_relative_to(self.root.resolve()) or not root.parent.parent.name.startswith("desktop-"):
+                return False
+            verify_staged(root, manifest["platforms"]["windows-x64"])
+            marker = json.loads((root / ".tokie-desktop.json").read_text(encoding="utf-8"))
+            if marker != {"format": "onedir-v1", "version": manifest["version"]}:
+                return False
+            self.prepared = (root, manifest["version"])
+            return True
+        except (OSError, ValueError, KeyError, TypeError, RangeUnavailable):
+            return False
 
     def assets_root(self):
         roots = self.asset_roots()
@@ -105,6 +210,8 @@ class UpdateManager:
         try:
             data = json.loads(self.pointer.read_text(encoding="utf-8"))
             version = data.get("version")
+            if version_tuple(version) < version_tuple(APP_VERSION):
+                raise ValueError("Stale asset overlay")
             version_root = (self.root / "versions").resolve()
             for _ in range(512):
                 if not re.fullmatch(r"\d+\.\d+\.\d+", version or ""):
@@ -134,16 +241,33 @@ class UpdateManager:
             return dict(self.state)
 
     def _manifest(self):
-        request = urllib.request.Request(RELEASE_API, headers={"Accept": "application/vnd.github+json", "User-Agent": "TokieEditor-Updater"})
-        with urllib.request.urlopen(request, timeout=20) as response:
-            raw = response.read(MAX_MANIFEST + 1)
-        if len(raw) > MAX_MANIFEST:
-            raise RuntimeError("GitHubのリリース情報が大きすぎます")
-        release = json.loads(raw)
+        release = self.releases.release(self.settings["channel"])
         tag = release.get("tag_name", "")
         version = tag.removeprefix("v") if isinstance(tag, str) else ""
-        if not re.fullmatch(r"\d+\.\d+\.\d+", version) or release.get("draft") or release.get("prerelease"):
-            raise RuntimeError("安定版リリースを確認できません")
+        version_tuple(version)
+        if version_tuple(version) <= version_tuple(APP_VERSION):
+            return {"schema": 2, "version": version}
+        if any(a.get("name") == "TokieEditor-Update.json" for a in release.get("assets", [])):
+            return self.releases.manifest(release)
+        if getattr(sys, "frozen", False):
+            raise RuntimeError("正式な更新マニフェストがありません")
+        # New releases contain one portable ZIP with its inventory embedded.
+        portable = next((item for item in release.get("assets", [])
+                         if item.get("name") == "TokieEditor-Windows.zip"), None)
+        if portable:
+            url = portable.get("browser_download_url")
+            expected = RELEASE_PREFIX + urllib.parse.quote(tag, safe="") + "/TokieEditor-Windows.zip"
+            size, digest = portable.get("size"), portable.get("digest", "")
+            if url != expected or type(size) is not int or not 0 < size <= MAX_CORE_ZIP or not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+                raise RuntimeError("GitHub ZIPのサイズまたはSHA-256を確認できません")
+            core = {"url": url, "size": size, "sha256": digest[7:], "format": "onedir-v1"}
+            if version_tuple(version) > version_tuple(APP_VERSION):
+                try:
+                    core["entries"] = read_remote_index(url, size, version)
+                except (OSError, ValueError, KeyError, zipfile.BadZipFile) as exc:
+                    logging.info("ZIP range index unavailable; full ZIP fallback: %s", exc)
+            return {"schema": 1, "version": version, "coreHash": digest[7:],
+                    "platforms": {"windows-x64": core}, "files": []}
         asset = next((item for item in release.get("assets", []) if item.get("name") == "update-manifest.json"), None)
         if not asset or not isinstance(asset.get("browser_download_url"), str) or not asset["browser_download_url"].startswith(RELEASE_PREFIX):
             raise RuntimeError("更新マニフェストがリリースにありません")
@@ -176,7 +300,7 @@ class UpdateManager:
 
     def check(self):
         with self.lock:
-            if self.state["phase"] in {"checking", "downloading", "installing", "restarting"}:
+            if self.state["phase"] in {"checking", "downloading", "installing", "restarting", "queued"}:
                 return dict(self.state)
             self.state.update(phase="checking", message="公式リリースを確認しています…", error="")
         self.thread = threading.Thread(target=self._check_worker, daemon=True)
@@ -186,6 +310,21 @@ class UpdateManager:
     def _check_worker(self):
         try:
             manifest = self._manifest()
+            if self.prepared and self.prepared[1] == manifest["version"]:
+                with self.lock:
+                    self.state.update(phase="ready", available=True, latestVersion=manifest["version"])
+                return
+            if self.prepared:
+                self.prepared = None
+            if version_tuple(manifest["version"]) <= version_tuple(APP_VERSION):
+                with self.lock:
+                    self.manifest = None
+                    self.state.update(phase="current", latestVersion=manifest["version"],
+                                      available=False, coreUpdate=False, changedFiles=0,
+                                      message="現在のバージョンが最新です", error="")
+                return
+            if manifest.get("schema") != 2:
+                raise RuntimeError("正式な更新マニフェストがありません")
             changed = []
             for item in manifest["files"]:
                 path = self.asset_file(item["path"])
@@ -193,20 +332,92 @@ class UpdateManager:
                     changed.append(item)
             core = manifest.get("platforms", {}).get(platform_key())
             frozen = bool(getattr(sys, "frozen", False))
-            core_update = bool(core and frozen and manifest.get("coreHash") != CORE_HASH)
+            core_update = bool(core and frozen and (core.get("format") == "onedir-v1" or manifest.get("coreHash") != CORE_HASH))
             available = bool(changed or core_update)
+            changed_count, download_size, kind, removed = len(changed), sum(i["size"] for i in changed), "差分更新", 0
+            if core and core.get("format") == "onedir-v1" and core.get("entries"):
+                inventory = validate_inventory(core)
+                root = Path(sys.executable).resolve().parent if frozen else self.bundled_root
+                different = []
+                for entry, relative in inventory:
+                    path = (root / relative).resolve()
+                    if not path.is_relative_to(root) or not path.is_file() or path.stat().st_size != entry["size"] or file_hash(path) != entry["sha256"]:
+                        different.append((entry, relative))
+                changed_count = len(different)
+                download_size = sum(e["compressedSize"] for e, _ in different)
+                delta = core.get("delta")
+                if delta and delta["baseVersion"] == APP_VERSION and delta["size"] < core["size"]:
+                    kind, download_size = "差分更新", delta["size"]
+                elif changed_count > 32:
+                    kind, download_size = "本体更新", core["size"]
+                else:
+                    kind = "差分更新"
+                try:
+                    previous = json.loads((root / ".tokie-installed-index.json").read_text(encoding="utf-8"))
+                    removed = len(set(previous) - {e["path"] for e, _ in inventory})
+                except (OSError, ValueError, TypeError):
+                    pass
+                download_size = min(core["size"], download_size)
             with self.lock:
                 self.manifest = manifest
-                self.state.update(phase="available" if available else "current", currentVersion=APP_VERSION, latestVersion=manifest["version"], available=available, coreUpdate=core_update, changedFiles=len(changed), message=(f"v{manifest['version']} の更新があります" if available else "最新版です"), error="")
+                self.state.update(phase="available" if available else "current", currentVersion=APP_VERSION, latestVersion=manifest["version"], available=available, coreUpdate=core_update, changedFiles=changed_count, removedFiles=removed, downloadBytes=download_size, updateKind=kind, releaseDate=manifest.get("releaseDate", ""), notes=manifest.get("notes", ""), releaseUrl=manifest.get("releaseUrl", ""), message=(f"v{manifest['version']} の更新があります" if available else "最新版です"), error="")
+            if available and frozen and not self.prepared and self.recover_prepared(manifest):
+                with self.lock:
+                    self.state.update(phase="ready", message="検証済みの更新を利用できます")
+            if available:
+                self.record("available", manifest["version"])
+                if self.settings["autoDownload"] and frozen and not self.prepared:
+                    self.prepare()
         except Exception as exc:
+            logging.exception("Update check failed")
             with self.lock:
                 self.manifest = None
                 self.state.update(phase="error", message="アップデートを確認できませんでした", error=str(exc)[:400])
 
+    def prepare(self, defer=False):
+        with self.lock:
+            if self.state["phase"] not in {"available", "ready", "queued"} or not self.manifest:
+                raise RuntimeError("先にアップデートを確認してください")
+            if self.prepared:
+                if defer:
+                    self.pending_exit = True
+                    self.state.update(phase="queued", message="終了時の更新を予約しました")
+                return self.status()
+            if defer:
+                self.pending_exit = True
+            self.state.update(phase="downloading", message="更新ファイルを取得しています…", error="")
+            self.thread = threading.Thread(target=self._apply_worker, args=(self.manifest, True, defer), daemon=True)
+            self.thread.start()
+            return self.status()
+
+    def cancel_queue(self):
+        with self.lock:
+            self.pending_exit = False
+            if self.state["phase"] == "queued":
+                self.state.update(phase="ready", message="更新予約を解除しました")
+            return self.status()
+
+    def finish_on_exit(self):
+        with self.lock:
+            if not self.pending_exit or not self.prepared:
+                return False
+            staged, version = self.prepared
+            schedule_portable(staged, version, self.root.parent, self.manifest["platforms"]["windows-x64"])
+            self.pending_exit = False
+            self.record("scheduled-on-exit", version)
+            return True
+
     def apply(self):
         with self.lock:
-            if self.state["phase"] != "available" or not self.manifest:
+            if self.state["phase"] not in {"available", "ready", "queued"} or not self.manifest:
                 raise RuntimeError("先にアップデートを確認してください")
+            if self.prepared:
+                staged, version = self.prepared
+                schedule_portable(staged, version, self.root.parent, self.manifest["platforms"]["windows-x64"])
+                self.pending_exit = False
+                self.state.update(phase="restarting", message="更新のため再起動します…")
+                self.record("scheduled", version)
+                return self.status()
             if self.thread and self.thread.is_alive():
                 raise RuntimeError("アップデート処理中です")
             manifest = self.manifest
@@ -215,11 +426,53 @@ class UpdateManager:
         self.thread.start()
         return self.status()
 
-    def _apply_worker(self, manifest):
+    def _apply_worker(self, manifest, prepare_only=False, defer=False):
         stage = None
         installed_version_dir = None
         old_pointer = None
         try:
+            if version_tuple(manifest["version"]) <= version_tuple(APP_VERSION):
+                raise ValueError("Downgrades and same-version updates are prohibited")
+            core = manifest.get("platforms", {}).get(platform_key())
+            if getattr(sys, "frozen", False) and sys.platform == "win32":
+                if not core or core.get("format") != "onedir-v1":
+                    raise ValueError("Windows portable update package required")
+                self.root.mkdir(parents=True, exist_ok=True)
+                stage = Path(tempfile.mkdtemp(prefix="desktop-", dir=self.root))
+                try:
+                    delta = core.get("delta")
+                    if delta and delta["baseVersion"] == APP_VERSION and delta["size"] < core["size"]:
+                        archive = stage / "delta.zip"
+                        download(delta["url"], archive, MAX_CORE_ZIP, delta["size"], delta["sha256"], trusted_open)
+                        try:
+                            extracted = stage_delta_bundle(core, Path(sys.executable).resolve().parent, stage / "bundle", manifest["version"], archive)
+                        except RangeUnavailable:
+                            shutil.rmtree(stage / "bundle", ignore_errors=True)
+                            extracted = stage_portable_delta(core, Path(sys.executable).resolve().parent, stage / "delta", manifest["version"], trusted_open)
+                    else:
+                        extracted = stage_portable_delta(core, Path(sys.executable).resolve().parent,
+                                                         stage / "delta", manifest["version"], trusted_open)
+                except RangeUnavailable:
+                    archive = stage / "core.zip"
+                    download(core["url"], archive, MAX_CORE_ZIP, core["size"], core["sha256"], trusted_open)
+                    extracted = extract_portable(archive, stage / "unpacked", manifest["version"])
+                    (extracted / ".tokie-update-index.json").unlink(missing_ok=True)
+                if prepare_only:
+                    with self.lock:
+                        atomic_json(self.root / "prepared.json", {"path": str(extracted), "version": manifest["version"]})
+                        self.prepared = (extracted, manifest["version"])
+                        self.pending_exit = defer
+                        self.state.update(phase="queued" if defer else "ready", message="更新ファイルを検証しました")
+                    stage = None
+                    self.record("prepared", manifest["version"])
+                    return
+                schedule_portable(extracted, manifest["version"], self.root.parent, core)
+                stage = None  # The detached helper needs the staged folder.
+                with self.lock:
+                    self.state.update(phase="restarting", message="更新を適用するため再起動しています…")
+                logging.info("Scheduled portable update to %s", manifest["version"])
+                self.record("scheduled", manifest["version"])
+                return
             old_pointer = self.pointer.read_text(encoding="utf-8") if self.pointer.exists() else None
             versions = self.root / "versions"
             versions.mkdir(parents=True, exist_ok=True)
@@ -246,20 +499,7 @@ class UpdateManager:
             core = manifest.get("platforms", {}).get(platform_key())
             core_update = bool(core and getattr(sys, "frozen", False) and manifest.get("coreHash") != CORE_HASH)
             if core_update:
-                with self.lock:
-                    self.state.update(phase="installing", message="アプリ本体を取得しています…", total=total_downloaded + core["size"])
-                archive = stage / "core.zip"
-                download(core["url"], archive, MAX_CORE_ZIP, core["size"], core["sha256"])
-                executable_name = "TokieEditor.exe" if sys.platform == "win32" else "TokieEditor"
-                with zipfile.ZipFile(archive) as zipped:
-                    entries = zipped.infolist()
-                    if len(entries) != 1 or entries[0].filename != executable_name or entries[0].file_size > 128 * 1024 * 1024:
-                        raise RuntimeError("アプリ本体ZIPの内容が不正です")
-                    source = stage / (executable_name + ".new")
-                    with zipped.open(entries[0]) as src, source.open("wb") as dst:
-                        shutil.copyfileobj(src, dst, CHUNK)
-                if not source.stat().st_size:
-                    raise RuntimeError("アプリ本体が空です")
+                raise RuntimeError("この環境では検証付きのポータブル更新を使用してください")
             (stage / "overlay.json").write_text(json.dumps({"parentVersion": parent_version}), encoding="utf-8")
             version_dir = versions / manifest["version"]
             if version_dir.exists():
@@ -267,24 +507,14 @@ class UpdateManager:
             stage.rename(version_dir)
             stage = None
             installed_version_dir = version_dir
-            if core_update:
-                try:
-                    executable_name = "TokieEditor.exe" if sys.platform == "win32" else "TokieEditor"
-                    self._schedule_core(version_dir / (executable_name + ".new"), manifest["version"])
-                except Exception:
-                    shutil.rmtree(version_dir, ignore_errors=True)
-                    raise
-                (version_dir / "core.zip").unlink(missing_ok=True)
-                (version_dir / (executable_name + ".new")).unlink(missing_ok=True)
-                with self.lock:
-                    self.state.update(phase="restarting", message="更新を適用するためアプリを再起動しています…")
-                return
             pointer_tmp = self.pointer.with_suffix(".json.part")
             pointer_tmp.write_text(json.dumps({"version": manifest["version"]}), encoding="utf-8")
             pointer_tmp.replace(self.pointer)
             with self.lock:
                 self.state.update(phase="installed", message="更新を適用しました。ページを再読み込みしています…", error="")
         except Exception as exc:
+            logging.exception("Update installation failed")
+            self.pending_exit = False
             if installed_version_dir and old_pointer is None:
                 self.pointer.unlink(missing_ok=True)
             elif installed_version_dir and old_pointer is not None:
@@ -296,58 +526,3 @@ class UpdateManager:
         finally:
             if stage and stage.exists():
                 shutil.rmtree(stage, ignore_errors=True)
-
-    def _schedule_core(self, source, version):
-        executable = Path(sys.executable).resolve()
-        staged = executable.with_name(executable.name + ".new")
-        shutil.copyfile(source, staged)
-        staged.chmod(staged.stat().st_mode | 0o111)
-        environment = os.environ.copy()
-        environment.update({"TOKIE_UPDATE_PARENT": str(os.getpid()), "TOKIE_UPDATE_SOURCE": str(staged), "TOKIE_UPDATE_TARGET": str(executable), "TOKIE_UPDATE_POINTER": str(self.pointer), "TOKIE_UPDATE_VERSION": version})
-        if sys.platform == "win32":
-            script = r'''$parent = [int]$env:TOKIE_UPDATE_PARENT
-$source = $env:TOKIE_UPDATE_SOURCE
-$target = $env:TOKIE_UPDATE_TARGET
-$pointer = $env:TOKIE_UPDATE_POINTER
-$version = $env:TOKIE_UPDATE_VERSION
-while (Get-Process -Id $parent -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 400 }
-$backup = $target + ".previous"
-$pointerBackup = $pointer + ".previous"
-try {
-  if (Test-Path -LiteralPath $target) { Move-Item -LiteralPath $target -Destination $backup -Force }
-  if (Test-Path -LiteralPath $pointer) { Copy-Item -LiteralPath $pointer -Destination $pointerBackup -Force }
-  Move-Item -LiteralPath $source -Destination $target -Force
-  [System.IO.File]::WriteAllText($pointer + ".part", ('{"version":"' + $version + '"}'))
-  Move-Item -LiteralPath ($pointer + ".part") -Destination $pointer -Force
-  $newProcess = Start-Process -FilePath $target -PassThru
-  Start-Sleep -Seconds 5
-  $newProcess.Refresh()
-  if ($newProcess.HasExited) { throw "updated app exited during startup" }
-} catch {
-  if (Test-Path -LiteralPath $backup) { Move-Item -LiteralPath $backup -Destination $target -Force }
-  if (Test-Path -LiteralPath $pointerBackup) { Move-Item -LiteralPath $pointerBackup -Destination $pointer -Force } else { Remove-Item -LiteralPath $pointer -Force -ErrorAction SilentlyContinue }
-  if (Test-Path -LiteralPath $target) { Start-Process -FilePath $target }
-  exit 1
-}'''
-            subprocess.Popen(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script], env=environment, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), close_fds=True)
-        elif sys.platform.startswith("linux"):
-            script = '''while kill -0 "$TOKIE_UPDATE_PARENT" 2>/dev/null; do sleep 0.4; done
-backup="$TOKIE_UPDATE_TARGET.previous"
-cp -p "$TOKIE_UPDATE_TARGET" "$backup" 2>/dev/null || true
-pointer_backup="$TOKIE_UPDATE_POINTER.previous"
-cp -p "$TOKIE_UPDATE_POINTER" "$pointer_backup" 2>/dev/null || true
-if mv -f "$TOKIE_UPDATE_SOURCE" "$TOKIE_UPDATE_TARGET"; then
-  chmod +x "$TOKIE_UPDATE_TARGET"
-  printf '{"version":"%s"}' "$TOKIE_UPDATE_VERSION" > "$TOKIE_UPDATE_POINTER.part"
-  mv -f "$TOKIE_UPDATE_POINTER.part" "$TOKIE_UPDATE_POINTER"
-  nohup "$TOKIE_UPDATE_TARGET" >/dev/null 2>&1 </dev/null & newpid=$!
-  sleep 5
-  if ! kill -0 "$newpid" 2>/dev/null; then
-    mv -f "$backup" "$TOKIE_UPDATE_TARGET"
-    if [ -f "$pointer_backup" ]; then mv -f "$pointer_backup" "$TOKIE_UPDATE_POINTER"; else rm -f "$TOKIE_UPDATE_POINTER"; fi
-    nohup "$TOKIE_UPDATE_TARGET" >/dev/null 2>&1 </dev/null &
-  fi
-fi'''
-            subprocess.Popen(["/bin/sh", "-c", script], env=environment, start_new_session=True, close_fds=True)
-        else:
-            raise RuntimeError("このOSではアプリ本体の自動更新に対応していません")

@@ -16,6 +16,33 @@ function validate(buffer){
  while(offset<buffer.byteLength){if(offset+8>buffer.byteLength)throw Error("GLBチャンクが不正です。");const size=v.getUint32(offset,true);if(size%4||offset+8+size>buffer.byteLength)throw Error("GLBチャンク長が不正です。");offset+=8+size;}
  return j;
 }
+function entityPartsFromDoc(j){
+ if(j?.asset?.generator!=="Tokie Entity Cuboids"||!Array.isArray(j.nodes)||!j.nodes.length||j.nodes.length>64)return [];
+ const names=new Set(),parts=[];for(let i=0;i<j.nodes.length;i++){const name=j.nodes[i]?.name;if(typeof name!=="string"||! /^[a-zA-Z0-9_-]{1,64}$/.test(name)||names.has(name))return [];names.add(name);parts.push({name,index:i});}return parts;
+}
+function entityParts(buffer){return entityPartsFromDoc(validate(buffer)).map(p=>p.name);}
+function entityHierarchy(buffer){
+ const doc=validate(buffer),parts=entityPartsFromDoc(doc);if(!parts.length)return [];
+ const parent=new Map();for(let i=0;i<doc.nodes.length;i++){const children=doc.nodes[i]?.children??[];if(!Array.isArray(children)||children.length>64)throw Error("エンティティ階層が不正です。");for(const child of children){if(!Number.isInteger(child)||child<0||child>=doc.nodes.length||parent.has(child))throw Error("エンティティ階層が不正です。");parent.set(child,i);}}
+ const byIndex=new Map(parts.map(p=>[p.index,p.name]));return parts.map(p=>{let i=p.index,depth=0,seen=new Set([i]),parentName=null;while(parent.has(i)){i=parent.get(i);if(seen.has(i))throw Error("エンティティ階層に循環があります。");seen.add(i);depth++;if(depth>64)throw Error("エンティティ階層が深すぎます。");if(parentName===null&&byIndex.has(i))parentName=byIndex.get(i);}return {name:p.name,parent:parentName,depth,index:p.index};});
+}
+function normalizeEntityPose(value){
+ if(!Array.isArray(value)||value.length>64)throw Error("部位ポーズは最大64部位です。");const names=new Set();
+ return value.map(p=>{const keys=["part","rotation","translation","scale"];if(!p||typeof p!=="object"||Array.isArray(p)||Object.keys(p).some(k=>!keys.includes(k))||typeof p.part!=="string"||! /^[a-zA-Z0-9_-]{1,64}$/.test(p.part)||names.has(p.part)||!Array.isArray(p.rotation)||p.rotation.length!==3||!p.rotation.every(v=>Number.isFinite(v)&&v>=-180&&v<=180)||p.translation!==undefined&&(!Array.isArray(p.translation)||p.translation.length!==3||!p.translation.every(v=>Number.isFinite(v)&&Math.abs(v)<=256))||p.scale!==undefined&&(!Array.isArray(p.scale)||p.scale.length!==3||!p.scale.every(v=>Number.isFinite(v)&&v>=-16&&v<=16)))throw Error("エンティティ部位の変形が不正です。");names.add(p.part);return {part:p.part,rotation:[...p.rotation],...(p.translation?{translation:[...p.translation]}:{}),...(p.scale?{scale:[...p.scale]}:{})};}).sort((a,b)=>a.part.localeCompare(b.part,"en"));
+}
+function normalizeEntityMotion(raw){
+ const obj=(v,keys)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).every(k=>keys.includes(k)),num=(v,lo,hi)=>Number.isFinite(v)&&v>=lo&&v<=hi,vec=(v,limit)=>Array.isArray(v)&&v.length===3&&v.every(n=>num(n,-limit,limit));
+ if(!obj(raw,["schema","name","source","duration","speed","loop","tracks","order"])||raw.schema!=="tokie-entity-animation/1"||typeof raw.name!=="string"||!raw.name.trim()||raw.name.length>100||!["custom","archive"].includes(raw.source)||!num(raw.duration,.01,3600)||!num(raw.speed,0,300)||typeof raw.loop!=="boolean"||raw.order!==undefined&&!['XYZ','ZYX'].includes(raw.order)||!Array.isArray(raw.tracks)||raw.tracks.length>64)throw Error("エンティティアニメーションの定義が不正です。");
+ const parts=new Set();let total=0;const tracks=raw.tracks.map(track=>{if(!obj(track,["part","keys"])||typeof track.part!=="string"||! /^[a-zA-Z0-9_-]{1,64}$/.test(track.part)||parts.has(track.part)||!Array.isArray(track.keys)||!track.keys.length||track.keys.length>128)throw Error("部位トラックが不正です。");parts.add(track.part);let last=-1;const keys=track.keys.map(k=>{if(!obj(k,["time","rotation","translation","scale","easing"])||++total>512||!num(k.time,0,raw.duration)||k.time<=last||!vec(k.rotation,720)||!vec(k.translation,256)||k.scale!==undefined&&!vec(k.scale,16)||!["linear","smooth","hold"].includes(k.easing))throw Error("キーフレームが不正です。");last=k.time;return {time:k.time,rotation:[...k.rotation],translation:[...k.translation],...(k.scale?{scale:[...k.scale]}:{}),easing:k.easing};});return {part:track.part,keys};});return {schema:raw.schema,name:raw.name,source:raw.source,duration:raw.duration,speed:raw.speed,loop:raw.loop,...(raw.order?{order:raw.order}:{}),tracks};
+}
+function newEntityMotion(duration=1){return normalizeEntityMotion({schema:"tokie-entity-animation/1",name:"カスタム",source:"custom",duration,speed:100,loop:true,tracks:[]});}
+function motionTime(m,local){const t=Math.max(0,Number.isFinite(local)?local:0)*m.speed/100;return m.loop?t%m.duration:Math.min(t,m.duration);}
+const motionCache=new WeakMap();
+function sampleEntityMotion(raw,local){if(!raw)return [];let m=motionCache.get(raw);if(!m){m=normalizeEntityMotion(raw);motionCache.set(raw,m);}const t=motionTime(m,local),mix=(a,b,f)=>a.map((v,i)=>v+(b[i]-v)*f);return m.tracks.map(track=>{const keys=track.keys;let a=keys[0],b=a;if(t>=keys.at(-1).time)a=b=keys.at(-1);else if(t>a.time){let i=1;while(keys[i].time<t)i++;a=keys[i-1];b=keys[i];}let f=a===b?0:(t-a.time)/(b.time-a.time);if(a.easing==="hold"&&f<1)f=0;else if(a.easing==="smooth")f=f*f*(3-2*f);return {part:track.part,rotation:mix(a.rotation,b.rotation,f),translation:mix(a.translation,b.translation,f),...(a.scale||b.scale?{scale:mix(a.scale??[1,1,1],b.scale??[1,1,1],f)}:{}),...(m.order?{order:m.order}:{})};});}
+function editEntityMotion(raw,part,key,remove=false){const m=normalizeEntityMotion(raw);if(m.source!=="custom")throw Error("カスタムに変換してから編集してください。");if(typeof part!=="string"||! /^[a-zA-Z0-9_-]{1,64}$/.test(part)||!Number.isFinite(key.time))throw Error("部位または時刻が不正です。");const tracks=m.tracks.filter(t=>t.part!==part),previous=m.tracks.find(t=>t.part===part),keys=(previous?.keys??[]).filter(k=>Math.abs(k.time-key.time)>1e-7);if(!remove)keys.push(key);keys.sort((a,b)=>a.time-b.time);if(keys.length)tracks.push({part,keys});return normalizeEntityMotion({...m,tracks});}
+function entityMotionForParts(raw,parts){const m=normalizeEntityMotion(raw),names=new Set(parts);if(m.tracks.some(t=>!names.has(t.part)))throw Error("選択モデルにない部位が含まれています。");return m;}
+function entityJoints(doc,associations,model){const indices=new Map(entityPartsFromDoc(doc).map(p=>[p.index,p.name])),joints=new Map();if(!indices.size)return joints;model.traverse(obj=>{const name=indices.get(associations?.get(obj)?.nodes);if(name!==undefined&&!joints.has(name))joints.set(name,{object:obj,rest:obj.quaternion.clone(),restPosition:obj.position?.clone?.(),restScale:obj.scale?.clone?.()});});return joints;}
+function applyEntityPose(joints,value,T,motion=[]){if(!joints?.size)return;const poses=new Map(normalizeEntityPose(value??[]).map(p=>[p.part,p])),animated=new Map(motion.map(p=>[p.part,p])),euler=new T.Euler(0,0,0,"XYZ"),delta=new T.Quaternion();for(const [name,{object,rest,restPosition,restScale}] of joints){object.quaternion.copy(rest);const pose=poses.get(name),frame=animated.get(name);if(restScale){object.scale.copy(restScale);const scale=frame?.scale??pose?.scale;if(scale){object.scale.x*=scale[0];object.scale.y*=scale[1];object.scale.z*=scale[2];}}if(restPosition){object.position.copy(restPosition);const translation=frame?.translation??pose?.translation;if(translation){object.position.x+=translation[0];object.position.y+=translation[1];object.position.z+=translation[2];}}const r=frame?.rotation??pose?.rotation;if(r){euler.set(...r.map(v=>v*Math.PI/180),frame?.order??"XYZ");object.quaternion.multiply(delta.setFromEuler(euler));}}}
 function disposeModels(objects){
  const geometries=new Set(),materials=new Set(),textures=new Set(),skeletons=new Set();
  for(const obj of objects)obj?.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.skeleton)skeletons.add(o.skeleton);for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m){materials.add(m);for(const t of Object.values(m))if(t?.isTexture)textures.add(t);}});
@@ -34,7 +61,7 @@ function modelFit(min,max,extent=2){
 }
 async function loadModel(f){
  if(!f||!/\.glb$/i.test(f.name)||!Number.isFinite(f.size)||f.size>LIMIT||f.size<20)throw Error("32MiB以下の.glbを選んでください。");
- const bytes=await f.arrayBuffer();validate(bytes);
+ const bytes=await f.arrayBuffer(),doc=validate(bytes);
  const [T,{GLTFLoader}]=await Promise.all([import("three"),import("three/addons/loaders/GLTFLoader.js")]);
  const manager=new T.LoadingManager();
  manager.setURLModifier(u=>{if(!/^(data:|blob:)/i.test(u))throw Error("外部リソースの読み込みを拒否しました。");return u;});
@@ -48,7 +75,7 @@ async function loadModel(f){
   const box=new T.Box3().setFromObject(loaded.scene);
   if(box.isEmpty())throw Error("モデルのサイズが不正です。");
   const min=box.min.toArray(),max=box.max.toArray();modelFit(min,max);
-  return {T,model:loaded.scene,min,max,dispose};
+  return {T,model:loaded.scene,min,max,dispose,entityJoints:entityJoints(doc,loaded.parser?.associations,loaded.scene)};
  }catch(e){dispose();throw e;}
 }
 
@@ -146,15 +173,20 @@ function setup({dialog,open,close,file,host,status,capture,onCapture,canOpen}){
 }
 // Experimental scoped-camera timeline renderer: one WebGL context, separate
 // transparent surfaces for the existing timeline composition, not shared depth.
-function timelinePose(p,width,height,rig={projection:"orthographic",x:0,y:0,z:2000,rotationX:0,rotationY:0,rotationZ:0,zoom:100,fov:45}){
+function timelinePose(p,width,height,rig={projection:"orthographic",x:0,y:0,z:2000,rotationX:0,rotationY:0,rotationZ:0,zoom:100,fov:45},rasterSize=null){
  if(!p||![p.x,p.y,p.z,p.rx,p.ry,p.rz,p.scale,width,height].every(Number.isFinite)||p.scale<=0||width<=0||height<=0)throw Error("モデル変形が不正です。");
  if(!rig||!["orthographic","perspective"].includes(rig.projection)||![rig.x,rig.y,rig.z,rig.rotationX,rig.rotationY,rig.rotationZ,rig.zoom,rig.fov].every(Number.isFinite)||((rig.zoom<10||rig.zoom>400)&&!(typeof TokieCamera!=="undefined"&&TokieCamera.isCompressedRenderItem(rig)))||rig.fov<15||rig.fov>90)throw Error("モデルカメラ設定が不正です。");
  const {near=1,far=10000}=rig;
  if(![near,far].every(Number.isFinite)||near<=0||far<=near)throw Error("カメラの描画範囲が不正です。");
+ if(rasterSize&&(![rasterSize.width,rasterSize.height].every(Number.isInteger)||rasterSize.width<1||rasterSize.height<1||Math.max(rasterSize.width,rasterSize.height)>4096||rasterSize.width*rasterSize.height>16777216))throw Error("スクリーン立体描画解像度が不正です。");
+ const crop=rasterSize?.crop;
+ if(crop&&(![crop.x,crop.y,crop.width,crop.height,crop.fullWidth,crop.fullHeight].every(Number.isSafeInteger)||
+  crop.x<0||crop.y<0||crop.width!==rasterSize.width||crop.height!==rasterSize.height||
+  crop.x+crop.width>crop.fullWidth||crop.y+crop.height>crop.fullHeight))throw Error("スクリーン立体描画クロップが不正です。");
  const rad=Math.PI/180,ratio=Math.min(1,1280/Math.max(width,height));
  return {position:[p.x,p.y,p.z],rotation:[(p.rx%360)*rad,(p.ry%360)*rad,(p.rz%360)*rad],scale:p.scale,
-  width:Math.max(1,Math.round(width*ratio)),height:Math.max(1,Math.round(height*ratio)),extent:256,
-  camera:{left:-width/2,right:width/2,top:height/2,bottom:-height/2,near,far,z:rig.z,projection:rig.projection,position:[rig.x,rig.y,rig.z],rotation:[(rig.rotationX%360)*rad,(rig.rotationY%360)*rad,(rig.rotationZ%360)*rad],zoom:rig.zoom/100,fov:rig.fov,aspect:width/height}};
+  width:rasterSize?.width??Math.max(1,Math.round(width*ratio)),height:rasterSize?.height??Math.max(1,Math.round(height*ratio)),extent:256,
+  camera:{left:-width/2,right:width/2,top:height/2,bottom:-height/2,near,far,z:rig.z,projection:rig.projection,position:[rig.x,rig.y,rig.z],rotation:[(rig.rotationX%360)*rad,(rig.rotationY%360)*rad,(rig.rotationZ%360)*rad],zoom:rig.zoom/100,fov:rig.fov,aspect:width/height,...(crop?{rasterCrop:{...crop}}:{})}};
 }
 // Conservative batching: a DOM layer between models, a different camera or
 // lighting, or compositing opacity must never be swallowed by a shared pass.
@@ -329,7 +361,7 @@ function sharedModelPasses(rows){
  for(const row of [...rows].sort((a,b)=>a.order-b.order)){
   const key=sharedPassKey(row),signature=row.opaque===true?key:null;
   const last=result.at(-1),previous=last?.rows.at(-1);
-  const adjacent=!!previous&&previous.order+1===row.order;
+  const adjacent=!!previous&&adjacentDepthPass(previous,row);
   const matching=adjacent&&key!==null&&last.signature===key;
   const legacyRefraction=!row.pbr&&!!row.transmissive&&matching&&last.rows.every(bg=>bg.opaque===true&&!bg.pbr);
   // One native refractive caption may see an adjacent opaque PBR run
@@ -359,7 +391,11 @@ function safeSoftPass(pass){
  return pass.length>0&&pass.every((r,i)=>r.depthReceiverSafe===true&&r.depthBlend===true&&!r.opaque&&!r.transmissive&&sharedPassKey(r)!==null&&JSON.stringify(r.camera)===JSON.stringify(pass[0].camera)&&(i===0||r.order===pass[i-1].order+1&&orderedDepthRanges(pass[i-1].depthRange,r.depthRange)));
 }
 function adjacentDepthPass(back,front){
- return !!back&&!!front&&back.order+1===front.order&&JSON.stringify(back.camera)===JSON.stringify(front.camera);
+ return !!back&&!!front&&back.order+1===front.order&&JSON.stringify(back.camera)===JSON.stringify(front.camera)&&sameDepthScope(back,front);
+}
+function sameDepthScope(a,b){
+ const x=a?.depthScope,y=b?.depthScope;
+ return x===undefined&&y===undefined||x===y;
 }
 // A mixed opaque/alpha pass may hide a valid opaque group from the planner.
 // Split only a safe mixed tail directly following a compatible opaque run.
@@ -559,13 +595,23 @@ async function loadImagePlane(file,url){
  return {T,model,imageSize:[w,h],alphaMode,setExposure,dispose(){geometry.dispose();material.dispose();texture.dispose();source.width=source.height=1;}};
 }
 // Reuse the editor's media element; never create another decoder or audio stream.
+function videoPlaneSourceReady(video,url){
+ return !!video&&video.tagName==="VIDEO"&&typeof url==="string"&&url.startsWith("blob:")&&video.currentSrc===url&&
+  Number.isFinite(video.duration)&&video.duration>0&&
+  [video.videoWidth,video.videoHeight].every(n=>Number.isInteger(n)&&n>0&&n<=4096)&&
+  video.videoWidth*video.videoHeight<=4194304;
+}
 function videoFrameReady(video,url,time,tolerance){
- if(!video||video.tagName!=="VIDEO"||typeof url!=="string"||!url.startsWith("blob:")||video.currentSrc!==url||
-  video.readyState<2||video.seeking||!Number.isFinite(video.duration)||video.duration<=0||
-  ![video.videoWidth,video.videoHeight].every(n=>Number.isInteger(n)&&n>0&&n<=4096)||
-  video.videoWidth*video.videoHeight>4194304||
+ if(!videoPlaneSourceReady(video,url)||video.readyState<2||video.seeking||
   ![time,tolerance,video.currentTime].every(Number.isFinite)||tolerance<0)return false;
  return Math.abs(video.currentTime-Math.max(0,Math.min(video.duration,time)))<=tolerance+1e-7;
+}
+// During an interactive seek, keep the last presented video texture until a
+// decoded frame reaches the requested time. Offline export never accepts it.
+function videoPlaneState(video,url,time,tolerance,offline=false){
+ if(videoFrameReady(video,url,time,tolerance))return "ready";
+ if(!offline&&videoPlaneSourceReady(video,url)&&Number.isFinite(time)&&Number.isFinite(tolerance)&&tolerance>=0)return "pending";
+ return "unavailable";
 }
 async function loadVideoPlane(video){
  const T=await import("three"),texture=new T.VideoTexture(video);
@@ -668,7 +714,9 @@ function drawCaption3DMask(canvas,spec,settings,layout,scale){
 function traceLegacyCaptionMask(mask,options){
  const data=mask.getContext("2d").getImageData(0,0,mask.width,mask.height).data;
  const beveled=options.bevelEnabled&&options.bevelSize>0&&options.bevelThickness>0;
- const loops=root.Tokie3DText.traceAlpha(data,mask.width,mask.height,{threshold:beveled?96:128,tolerance:.35,minArea:.5});
+ // Simultaneous removal of near-collinear neighbors can erase entire flat
+ // strokes and bridge distant corners. Keep the sampled boundary for flat caps.
+ const loops=root.Tokie3DText.traceAlpha(data,mask.width,mask.height,{threshold:beveled?96:128,tolerance:beveled?.35:0,minArea:.5});
  return beveled?loops:loops.map(loop=>({...loop,points:loop.points.map(p=>({x:p.x+.5,y:p.y+.5}))}));
 }
 function caption3DTextures(T,mask,fillMask,settings,spec,layout,scale){
@@ -930,6 +978,9 @@ async function loadCaption3D(spec,geometryOptions,pbr){
  return {T,model,projectSized3D:true,get contourCount(){return contourCount;},get holeCount(){return holeCount;},updatePBR,updateGeometry,updateTime,dispose(){model.geometry.dispose();for(const material of materials)material.dispose();mapped.dispose();effects.dispose();highlight.dispose();source.width=source.height=fillMask.width=fillMask.height=1;}};
 }
 function TokieMaterialsForPreview(raw){return raw;}
+// BoxGeometry keeps its native UVs on the front/back texture faces.
+function mediaSolidGeometry(T){return new T.BoxGeometry(1,1,1);}
+function mediaSolidMaterials(side,face){return [side,side,side,side,face,face];}
 // Borrow the already composited PSD/portrait canvas; its owner remains the editor.
 function canvasPlaneReady(source,size,revision){
  return !!source&&source.tagName==="CANVAS"&&Array.isArray(size)&&size.length===2&&size.every(n=>Number.isFinite(n)&&n>0)&&
@@ -1355,7 +1406,7 @@ function sharedUniformBloomGroups(passes){
   const r=pass[0],p=sharedMaterialBloomPlan(pass);
   if(!p){flush();continue;}
   const next=JSON.stringify([r.bloomGroupScope,r.camera,r.v.width,r.v.height,p.radius,p.gain]);
-  if(run.length&&(next!==key||r.order!==run.at(-1).order+1||run.length===4))flush();
+  if(run.length&&(next!==key||r.order!==run.at(-1).order+1||!sameDepthScope(r,run.at(-1))||run.length===4))flush();
   key=next;run.push(r);
  }
  flush();return groups;
@@ -1374,7 +1425,7 @@ function sharedMixedBloomGroups(passes,particles,reserved=new Set()){
   const items=[];
   for(let n=1;n<=3;n++){
    const order=r.order+n,p=byOrder.get(order);
-   if(occupied.has(order)||!p||p.scope!==r.bloomGroupScope||!(p.plan?.exposure>1)||
+   if(occupied.has(order)||!p||p.scope!==r.bloomGroupScope||!sameDepthScope(p,r)||!(p.plan?.exposure>1)||
       p.plan.radius!==plan.radius||p.plan.gain!==plan.gain||p.source?.width!==r.v.width||p.source?.height!==r.v.height)break;
    items.push(p);
   }
@@ -1389,9 +1440,9 @@ function timelineRenderer({host,onChange,onError}){
  const MAX_INACTIVE_CAPTIONS=3,MAX_INACTIVE_VERTICES=120000;
  const planeStyle="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;";
  let renderer=null,scene=null,directKey=null,pending=0,revision=0,serial=0,frameSerial=0,pickRows=[],pickPasses=[],pickWidth=0,pickHeight=0;
- let volumeScratch=null,emissionScratch=null,refineRequest=null,refining=false,refineBudget=0;
+ let volumeScratch=null,emissionScratch=null,refineRequest=null,refining=false,refineBudget=0,singleCapture=null,opaqueGroupCapture=null;
  function cancelVolumeRefine(){if(refineRequest!==null){cancelAnimationFrame(refineRequest);refineRequest=null;}refineBudget=0;}
- function remove(id,node){clearMeshShatter(node);nodes.delete(id);if(node.extraLights)root.TokieRendererLighting.clearLights(node.extraLights);node.pbrMaterial?.dispose();node.loaded?.dispose();node.canvas.width=node.canvas.height=1;node.canvas.remove();if(node.postCanvas){node.postCanvas.width=node.postCanvas.height=1;node.postCanvas.remove();}}
+ function remove(id,node){clearMeshShatter(node);nodes.delete(id);if(node.extraLights)root.TokieRendererLighting.clearLights(node.extraLights);node.pbrMaterial?.dispose();node.solidGeometry?.dispose();node.solidSide?.dispose();node.loaded?.dispose();node.canvas.width=node.canvas.height=1;node.canvas.remove();if(node.postCanvas){node.postCanvas.width=node.postCanvas.height=1;node.postCanvas.remove();}}
  function pruneInactive(keep){
   const inactive=[...nodes.values()].filter(n=>n.inactive&&!keep.has(n.id)).sort((a,b)=>a.inactiveAt-b.inactiveAt);
   let vertices=inactive.reduce((sum,n)=>sum+(n.loaded?.model?.geometry?.attributes?.position?.count||0),0);
@@ -1400,6 +1451,7 @@ function timelineRenderer({host,onChange,onError}){
   }
  }
  function clear(){
+  singleCapture=null;opaqueGroupCapture=null;
   cancelVolumeRefine();if(volumeScratch){volumeScratch.width=volumeScratch.height=1;volumeScratch=null;}
   if(emissionScratch){emissionScratch.width=emissionScratch.height=1;emissionScratch=null;}
   revision++;
@@ -1408,10 +1460,11 @@ function timelineRenderer({host,onChange,onError}){
   pickRows=[];pickPasses=[];pickWidth=pickHeight=0;
  }
  function invalidateSurface(){
+  singleCapture=null;opaqueGroupCapture=null;
   cancelVolumeRefine();
   directKey=null;
   renderer.canvas.hidden=true;
-  for(const n of nodes.values())n.key=null;
+  for(const n of nodes.values()){n.key=null;n.videoPresented=false;}
   onChange();
  }
  function start(n,row){
@@ -1427,7 +1480,7 @@ function timelineRenderer({host,onChange,onError}){
    if(!loaded){n.unsupported=true;return;}
    const {T,model,min,max}=loaded;
    const pivot=new T.Group(),centered=new T.Group();
-   if(loaded.imageSize)n.imagePlane=centered;
+   if(loaded.imageSize){n.imagePlane=centered;if(row.solidMedia){n.solidGeometry=mediaSolidGeometry(T);n.solidSide=new T.MeshStandardMaterial({color:row.pbr?.mediaSideColor||"#707070",roughness:.7,metalness:0});n.baseMaterial=model.material;model.geometry=n.solidGeometry;model.material=mediaSolidMaterials(n.solidSide,n.baseMaterial);}}
    else if(!loaded.emitter&&!loaded.projectSized3D){const fit=modelFit(min,max,256);centered.scale.setScalar(fit.scale);centered.position.set(...fit.offset);}
    centered.add(model);pivot.add(centered);
    n.opaque=shareableModel(model,T);n.transmissive=hasTransmission(model);n.loaded=loaded;n.pivot=pivot;n.extraLights=new T.Group();n.geometryKey=row.geometryKey||null;n.pbrKey=row.pbr?JSON.stringify(row.pbr):null;loaded=null;
@@ -1436,8 +1489,10 @@ function timelineRenderer({host,onChange,onError}){
   loading.add(task);
   task.then(()=>loading.delete(task),()=>loading.delete(task));
  }
- function draw(rows,width,height,{motion=false,temporal="off",timelineTime=null,postprocess=null,sharedBloom=null,particleBloomEntries=[],mixedParticleIds=null}={}){
-  for(const n of nodes.values())if(n.postCanvas){n.postCanvas.hidden=true;delete n.postCanvas.dataset.sharedBloom;if(!rows.some(r=>r.id===n.id&&(r.postEffects||((!r.kind||r.kind==="model")&&r.rig?.bloomStrength>0)))){n.postCanvas.width=n.postCanvas.height=1;n.postCanvas.remove();n.postCanvas=null;}}
+ function draw(rows,width,height,{motion=false,temporal="off",timelineTime=null,postprocess=null,sharedBloom=null,particleBloomEntries=[],mixedParticleIds=null,rasterSize=null}={}){
+  singleCapture=null;opaqueGroupCapture=null;
+  if(rasterSize&&(motion||temporal!=="fixed"||!rows.length||rows.length>4))throw Error("スクリーン立体描画解像度は最大4面の確定描画専用です。");
+  for(const n of nodes.values())if(n.postCanvas){n.postCanvas.hidden=true;delete n.postCanvas.dataset.sharedBloom;delete n.postCanvas.dataset.tubeSurfaceBloom;if(!rows.some(r=>r.id===n.id&&(r.postEffects||((!r.kind||r.kind==="model"||r.kind==="emitter"&&r.emitter?.tubeLength)&&r.rig?.bloomStrength>0)))){n.postCanvas.width=n.postCanvas.height=1;n.postCanvas.remove();n.postCanvas=null;}}
   if(temporal!=="progressive"||motion||!rows.length)cancelVolumeRefine();
   else if(!refining)refineBudget=3;
   let needsRefine=false;
@@ -1454,19 +1509,25 @@ function timelineRenderer({host,onChange,onError}){
   pruneInactive(keep);
   for(const row of rows){
    let n=nodes.get(row.id);
-   if(n&&(n.file!==row.file||n.kind!==row.kind||n.url!==row.url||n.video!==row.video||n.videoSize!==row.videoSize||n.captionKey!==row.captionKey||n.source!==row.source||n.sourceKey!==row.sourceKey)){remove(row.id,n);n=null;}
-   if(!n){const canvas=document.createElement("canvas");canvas.className="tokieModelPlane";canvas.style.cssText=planeStyle;host.append(canvas);n={id:row.id,file:row.file,kind:row.kind,url:row.url,video:row.video,videoSize:row.videoSize,captionKey:row.captionKey,geometryKey:row.geometryKey||null,pbrKey:row.pbr?JSON.stringify(row.pbr):null,source:row.source,sourceKey:row.sourceKey,canvas,serial:++serial};nodes.set(row.id,n);}
+   const replaceCanvasSource=!!(n&&n.solidMedia&&row.solidMedia&&row.kind==="canvas"&&n.sourceKey===row.sourceKey);
+   if(n&&(n.file!==row.file||n.kind!==row.kind||n.url!==row.url||n.video!==row.video||n.videoSize!==row.videoSize||n.captionKey!==row.captionKey||n.source!==row.source&&!replaceCanvasSource||n.sourceKey!==row.sourceKey||n.solidMedia!==!!row.solidMedia)){remove(row.id,n);n=null;}
+   if(!n){const canvas=document.createElement("canvas");canvas.className="tokieModelPlane";canvas.style.cssText=planeStyle;host.append(canvas);n={id:row.id,file:row.file,kind:row.kind,url:row.url,video:row.video,videoSize:row.videoSize,captionKey:row.captionKey,geometryKey:row.geometryKey||null,pbrKey:row.pbr?JSON.stringify(row.pbr):null,source:row.source,sourceKey:row.sourceKey,solidMedia:!!row.solidMedia,canvas,serial:++serial};nodes.set(row.id,n);}
    n.inactive=false;
    n.canvas.style.zIndex=String(row.order);n.canvas.style.opacity=String(row.opacity);n.canvas.style.filter=row.glint||"";n.canvas.dataset.dofBlur=String(row.dofBlur||0);n.canvas.dataset.motionTrail=row.motionTrail?JSON.stringify(row.motionTrail):"";n.canvas.hidden=true;
-   start(n,row);if(!n.loaded||n.error)continue;
+   // Keep an already-presented texture during interactive seeks; do not upload
+   // an undecoded frame or allocate a decoder before the first valid frame.
+   if(row.videoPending){if(!n.loaded||!n.videoPresented||n.error)continue;}
+   else start(n,row);
+   if(!n.loaded||n.error)continue;
    try{
     if(row.kind==="caption3d"&&n.geometryKey!==row.geometryKey){clearMeshShatter(n);n.loaded.updateGeometry(row.geometry);n.geometryKey=row.geometryKey;n.key=null;directKey=null;}
     if(row.kind==="caption3d"&&n.pbrKey!==JSON.stringify(row.pbr)){n.loaded.updatePBR(row.pbr);n.pbrKey=JSON.stringify(row.pbr);n.highlightTick=null;n.transmissive=hasTransmission(n.loaded.model);n.opaque=shareableModel(n.loaded.model,n.loaded.T);n.key=null;directKey=null;}
     const highlightTick=row.kind==="caption3d"&&row.pbr?.highlightStrength>0?Math.floor((row.captionTime||0)*highlightFPS)*30/highlightFPS:-1;
     if(row.kind==="caption3d"&&n.highlightTick!==highlightTick){n.loaded.updateTime(highlightTick<0?row.captionTime||0:highlightTick/30+1e-7,row.pbr);n.highlightTick=highlightTick;}
-    const v=timelinePose(row.pose,width,height,row.rig),lights=row.lights||[];
+    const v=timelinePose(row.pose,width,height,row.rig,rasterSize),lights=row.lights||[];
+    const animation=row.entityMotion?sampleEntityMotion(row.entityMotion,Math.max(0,(timelineTime??row.start)-row.start)):[];applyEntityPose(n.loaded.entityJoints,row.entityPose,n.loaded.T,animation??[]);
     const shadows=root.TokieRendererLighting.selectShadows(row.pbr?(row.pbr.receiveLight?row.exposure||[]:[]):lights,rows),shadowIds=shadows.map(s=>s.id);
-    const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadows,width,height]),key=JSON.stringify([v,lights,shadowIds,row.distanceFog,!!row.hasTimelineLights,!!row.disableStudio,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope,highlightTick,row.shatter,row.shatter?row.shatterTime:0,row.geometryKey,row.opacity]);
+    const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadows,width,height]),key=JSON.stringify([v,lights,shadowIds,row.distanceFog,!!row.hasTimelineLights,!!row.disableStudio,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope,highlightTick,row.entityPose??null,row.entityMotion??null,animation,row.shatter,row.shatter?row.shatterTime:0,row.geometryKey,row.opacity]);
     if(!renderer){
      scene=root.TokieRendererScene.create(n.loaded.T);
      renderer=root.TokieRendererCore.create(n.loaded.T,invalidateSurface);
@@ -1477,10 +1538,13 @@ function timelineRenderer({host,onChange,onError}){
     }
     const {pivot}=n;
     pivot.position.set(...v.position);pivot.rotation.set(...v.rotation,"ZYX");pivot.scale.setScalar(v.scale);
+    // Start with a single native emitter; do not change shared depth passes.
+    const tubeSurfaceBloom=postprocess&&rows.length===1&&n.loaded.emitter&&row.emitter?.visible&&row.emitter?.tubeLength?
+     TokieLightRender.tubeSurfaceBloomPlan(row.emitter,row.rig):null;
     if(n.loaded.emitter){
      const e=row.emitter,sourceOpacity=e.opacity||0;
      const beam=e.beam||{},sourceVisible=!!e.visible&&!e.mirrorBall&&!e.tubeLength&&beam.cameraFacing!==false;
-     n.loaded.updateTubeBloom(e);
+     n.loaded.updateTubeBloom(tubeSurfaceBloom?{...e,cameraBloomRows:[]}:e);
      n.loaded.updateTube(e.tubeLength?e:null);
      n.loaded.ball.update(e.mirrorBall?e:null);
      const haloSize=(e.haloSize??65)/100,haloStrength=(e.haloStrength??70)/100,flareLength=(e.flareLength??75)/100,flareStrength=(e.flareStrength??35)/100;
@@ -1498,16 +1562,17 @@ function timelineRenderer({host,onChange,onError}){
      n.loaded.flare.material.opacity=Math.min(1,sourceOpacity*1.25)*flareStrength;
      n.loaded.beam.update(beam.range||0,beam.angle||1,e.color,beam.opacity||0,beam.volume);
     }
-    if(n.imagePlane){const [w,h]=n.loaded.projectSized?n.loaded.imageSize:imagePlaneSize(...n.loaded.imageSize,width,height);n.imagePlane.scale.set(w,h,1);}
+    if(n.solidMedia&&row.kind==="canvas"&&n.source!==row.source&&n.loaded.canvasTexture){n.loaded.canvasTexture.image=row.source;n.source=row.source;n.sourceRevision=-1;}
+    if(n.imagePlane){const [w,h]=n.loaded.projectSized?n.loaded.imageSize:imagePlaneSize(...n.loaded.imageSize,width,height);n.imagePlane.scale.set(w,h,n.solidMedia?(row.pbr?.mediaDepth||32):1);}
     if(n.imagePlane&&n.loaded.setExposure){
      const mesh=n.loaded.model;
      n.baseMaterial??=mesh.material;
      if(row.pbr){
       n.pbrMaterial??=root.TokieRendererLighting.planePBR(n.loaded.T,n.baseMaterial);
       root.TokieRendererLighting.updatePlanePBR(n.pbrMaterial,row.pbr,row.exposure||[],row.disableStudio,nativePlaneRefractionSafe(n,row));
-      mesh.material=n.pbrMaterial;
+      if(n.solidMedia){n.solidSide.color.set(row.pbr.mediaSideColor||"#707070");n.solidSide.roughness=Math.max(.04,row.pbr.roughness/100);n.solidSide.metalness=row.pbr.metallic/100;mesh.material=mediaSolidMaterials(n.solidSide,n.pbrMaterial);}else mesh.material=n.pbrMaterial;
      }else{
-      mesh.material=n.baseMaterial;
+      mesh.material=n.solidMedia?mediaSolidMaterials(n.solidSide,n.baseMaterial):n.baseMaterial;
       n.loaded.setExposure(row.exposure||[],row.disableStudio);
      }
     }
@@ -1527,7 +1592,7 @@ function timelineRenderer({host,onChange,onError}){
       for(const update of n.mirrorUpdates.values())update(mirrorRows);
      }
     }
-    if(n.loaded.videoTexture)n.loaded.videoTexture.needsUpdate=true;
+    if(n.loaded.videoTexture&&!row.videoPending)n.loaded.videoTexture.needsUpdate=true;
     if(n.loaded.canvasTexture&&n.sourceRevision!==row.sourceRevision){n.loaded.canvasTexture.needsUpdate=true;n.sourceRevision=row.sourceRevision;}
     const captionLighting=typeof n.loaded.setTimelineLighting==="function";
     if(captionLighting)n.loaded.setTimelineLighting(row.disableStudio??(row.exposure||[]).some(e=>e.gain>0));
@@ -1559,7 +1624,7 @@ function timelineRenderer({host,onChange,onError}){
     const shatterOpacity=updateMeshShatter(n,row);n.canvas.style.opacity=String(row.opacity*shatterOpacity);
     if(row.shatter&&n.shatterCache&&!n.shatterCache.effect&&!n.shatterCache.warned){n.shatterCache.warned=true;onError(n.id,Error(row.shatter.glyphMode===1?"この字幕は文字境界を安全に分離できません。V6・単一行の対応文字を使用してください。元の字幕を表示します。":"このメッシュは立体破砕の試験版では未対応です。元の形状を表示します。"));}
     const modelBloom=postprocess&&(!row.kind||row.kind==="model")?glbBloomPlan(n.loaded.model,n.loaded.T,row.rig,{...row,shadowIds}):null;
-    const postEffects=modelBloom?{modelBloom}:row.postEffects;
+    const postEffects=modelBloom?{modelBloom}:tubeSurfaceBloom?{modelBloom:tubeSurfaceBloom}:row.postEffects;
     const independent=!!(row.isolate||row.glint&&row.glint!=="none"||row.shatter||row.motionTrail||postEffects||row.dofBlur>0);
     const flatOpacity=row.pbr?.opacity??100;
     const flatPBR=!!row.pbr&&!!n.imagePlane&&!captionLighting&&Number.isFinite(flatOpacity)&&flatOpacity>=0&&flatOpacity<=100&&!row.pbr.transmission;
@@ -1578,7 +1643,7 @@ function timelineRenderer({host,onChange,onError}){
     const receiverSafe=depthBlend&&depthReceiverSafe(n.loaded.model,n.loaded.T,flatPBR);
     const pbrAlphaSafe=flatPBR&&receiverSafe&&pbrAlphaPlaneSafe(n.loaded.model,n.loaded.T);
     const alphaPlane=receiverSafe&&depthRange&&(!row.pbr||pbrAlphaSafe)?alphaPlaneInfo(n,v.camera):null;
-    ready.push({id:row.id,lightId:row.lightId,kind:row.kind,bloomGroupScope:row.bloomGroupScope,sharedLightKey,depthBlend,depthRange,alphaPlane,pbrAlphaSafe,nativePlaneRefraction:!!row.nativePlaneRefraction,nativeRefractionSafe:refractivePBR,depthSafe,depthReceiverSafe:receiverSafe,giModel:(!row.kind||row.kind==="model")&&!row.shatter&&!row.motionTrail&&!row.glint&&n.opaque&&!n.transmissive,order:row.order,opacity:row.opacity*shatterOpacity,opaque,transmissive:actualTransmission&&!independent,postEffects,glint:row.glint==="none"?"":row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,volumeBeam:!!row.emitter?.beam?.volume,distanceFog:row.distanceFog,shadowId:shadowIds[0],shadowIds,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
+    ready.push({id:row.id,lightId:row.lightId,kind:row.kind,depthScope:row.depthScope,tubeSurfaceBloom,bloomGroupScope:row.bloomGroupScope,sharedLightKey,depthBlend,depthRange,alphaPlane,pbrAlphaSafe,nativePlaneRefraction:!!row.nativePlaneRefraction,nativeRefractionSafe:refractivePBR,depthSafe,depthReceiverSafe:receiverSafe,giModel:(!row.kind||row.kind==="model")&&!row.shatter&&!row.motionTrail&&!row.glint&&n.opaque&&!n.transmissive,order:row.order,opacity:row.opacity*shatterOpacity,opaque,transmissive:actualTransmission&&!independent,postEffects,glint:row.glint==="none"?"":row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,volumeBeam:!!row.emitter?.beam?.volume,distanceFog:row.distanceFog,shadowId:shadowIds[0],shadowIds,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
    }catch(e){n.error=true;n.canvas.width=n.canvas.height=1;onError(n.id,e);}
   }
   if(!renderer){pickRows=[];pickPasses=[];return rendered;}
@@ -1670,15 +1735,17 @@ function timelineRenderer({host,onChange,onError}){
       // Try an actual linear float target first. Unsupported devices retain
       // the previous LDR mask, never silently omit the requested glow.
       let linearEmission=null;
-      const ok=withGlbEmissionMaterials(n.loaded.model,n.loaded.T,()=>{
+      const captureMask=()=>{
        if(renderer.captureEmission){
         const hdrSurface={...renderer,render:(world,camera,w,h)=>!!(linearEmission=renderer.captureEmission(world,camera,w,h))};
         if(scene.render(hdrSurface,[maskRow],[],maskScale)&&linearEmission)return true;
         linearEmission=null;
        }
        return scene.render(renderer,[maskRow],[],maskScale);
-      });
-      if(!ok)throw Error("GLB発光面を確定できません。");
+      };
+      const ok=first.tubeSurfaceBloom?n.loaded.withTubeEmissionMaterials(first.tubeSurfaceBloom,captureMask):
+       withGlbEmissionMaterials(n.loaded.model,n.loaded.T,captureMask);
+      if(!ok)throw Error(first.tubeSurfaceBloom?"蛍光管発光面を確定できません。":"GLB発光面を確定できません。");
       if(linearEmission){post={...post,linearEmission};if(sharedBloom&&first.bloomGroupScope!=null)groupEmissions.set(first.id,linearEmission);}
       else{
        emissionScratch??=document.createElement("canvas");
@@ -1690,10 +1757,11 @@ function timelineRenderer({host,onChange,onError}){
      if(!n.postCanvas){n.postCanvas=document.createElement("canvas");n.postCanvas.className="tokieModelPostPlane";host.append(n.postCanvas);}
      const out=n.postCanvas;out.style.cssText=planeStyle;out.style.zIndex=raw.style.zIndex;out.style.opacity=raw.style.opacity;out.style.filter=raw.style.filter;out.dataset.dofBlur=raw.dataset.dofBlur||"";out.dataset.motionTrail=raw.dataset.motionTrail||"";
      postprocess(out,raw,width,height,post);
+     if(first.tubeSurfaceBloom)out.dataset.tubeSurfaceBloom=post.linearEmission?"float":"ldr";
      if(mixedMaterialIds.has(first.id))groupBeauty.set(first.id,raw);
      out.hidden=false;raw.hidden=true;
     }
-    for(const r of pass)rendered.add(r.id);
+    for(const r of pass){rendered.add(r.id);if(r.node.loaded.videoTexture)r.node.videoPresented=true;}
    }catch(e){
     for(const r of pass){r.node.error=true;r.node.key=null;r.node.canvas.width=r.node.canvas.height=1;onError(r.id,e);}
    }
@@ -1741,7 +1809,44 @@ function timelineRenderer({host,onChange,onError}){
   const pickIds=new Set(pickRows.map(row=>row.id));
   const seenDepthGroups=new Set();pickPasses=[];
   for(const pass of passes){const group=depthGroups.get(pass)||pass;if(seenDepthGroups.has(group))continue;seenDepthGroups.add(group);const selected=group.filter(row=>pickIds.has(row.id));if(selected.length)pickPasses.push(selected);}
+  // A6d: copy only a complete, shared-depth opaque pass. Never flatten
+  // separate GLB passes and pretend their overlap has a common Z-buffer.
+  if(rows.length>1&&ready.length===rows.length&&rendered.size===rows.length&&passes.length===1&&
+     passes[0].length===rows.length&&safeOpaquePass(passes[0])&&
+     rows.every((row,i)=>row.id===passes[0][i].id&&row.kind==="model"&&row.opacity===1&&!row.pbr&&!row.shatter&&!row.postEffects&&!row.motionTrail&&!row.glint)&&
+     renderer.canvas&&!renderer.canvas.hidden&&!renderer.canvas.dataset.motionTrail&&
+     (!renderer.canvas.style.filter||renderer.canvas.style.filter==="none")){
+    opaqueGroupCapture={ids:rows.map(r=>r.id).join(":"),source:renderer.canvas};
+  }
+  // Capture only a confirmed independent pass. A shared depth/bloom surface
+  // cannot be attributed to a single item or inserted into a planar stack.
+  if(rows.length===1&&rendered.has(rows[0].id)&&!motion&&temporal==="fixed"){
+   const row=rows[0],n=nodes.get(row.id);
+   if((!row.kind||row.kind==="model"||row.kind==="caption3d")&&!row.glint?.replace(/^none$/,"")&&!row.motionTrail&&!row.dofBlur&&!row.postEffects&&!n?.transmissive){
+    const source=[n?.postCanvas,renderer?.canvas,n?.canvas].find(c=>c&&!c.hidden&&c.width>1&&c.height>1);
+    if(source&&!source.dataset.motionTrail&&!(Number(source.dataset.dofBlur)>0)&&(!source.style.filter||source.style.filter==="none"))singleCapture={id:row.id,source,opacity:Number(source.style.opacity||1)*100,order:row.order};
+   }
+  }
   return rendered;
+ }
+ // The caller owns the copy, never the WebGL backing canvas. A later draw,
+ // clear or context invalidation cannot overwrite a previously captured row.
+ function captureSingleSurface(id){
+  if(!singleCapture||singleCapture.id!==id)return null;
+  const {source,opacity,order}=singleCapture,surface=document.createElement("canvas");
+  surface.width=source.width;surface.height=source.height;
+  const ctx=surface.getContext("2d");if(!ctx)throw Error("3D描画面をコピーできません。");
+  ctx.drawImage(source,0,0);
+  return {surface,opacity,order,scale:100};
+ }
+ // Copy the frame-local validated opaque group, not the WebGL backing.
+ function captureOpaqueGroup(ids){
+  if(!Array.isArray(ids)||ids.length<2||ids.length>4||!opaqueGroupCapture||opaqueGroupCapture.ids!==ids.join(":"))return null;
+  const source=opaqueGroupCapture.source,surface=document.createElement("canvas");
+  surface.width=source.width;surface.height=source.height;
+  const ctx=surface.getContext("2d");if(!ctx)throw Error("共有深度3D描画面をコピーできません。");
+  ctx.drawImage(source,0,0);
+  return {surface,opacity:100,order:1,scale:100};
  }
  function pickWorldAt(clientX,clientY,rect){
   if(!renderer?.available()||!pickRows.length||!rect||![clientX,clientY,rect.left,rect.top,rect.width,rect.height,pickWidth,pickHeight].every(Number.isFinite)||rect.width<=0||rect.height<=0)return null;
@@ -1781,7 +1886,7 @@ function timelineRenderer({host,onChange,onError}){
   while(loading.size)await Promise.all(loading);
  }
  function captionBevelReport(id){const n=nodes.get(id);if(!n||n.inactive||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource,outlineIoU:data.outlineIoU,outlineAttempts:data.outlineAttempts?.length||0}))||null;}
- return {draw,clear,settle,hasPending:()=>loading.size>0,captionBevelReport,pickWorldAt};
+ return {draw,clear,settle,hasPending:()=>loading.size>0,captionBevelReport,pickWorldAt,captureSingleSurface,captureOpaqueGroup};
 }
-const api={volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,alphaSplitPlane,alphaGroupDraws,planAlphaPairs,pbrAlphaPlaneSafe,nativeRefractionSafe,nativePlaneRefractionSettings,nativePlaneRefractionSafe,retainNativePlanePasses,splitDepthMixedPasses,opaqueDepthGroups,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,nativePBRLightKey,orderedDepthRanges,singleDepthBlendPlane,hasTransmission,shareableModel,glbBloomPlan,withGlbEmissionMaterials,sharedUniformBloomGroups,sharedMixedBloomGroups,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentPhysicsCache,fragmentPhysicsSample,glyphInkBounds,assignGlyphRegions,glyphRegionIndices,buildGlyphShatter,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={entityParts,entityHierarchy,normalizeEntityPose,normalizeEntityMotion,newEntityMotion,motionTime,sampleEntityMotion,editEntityMotion,entityMotionForParts,entityJoints,applyEntityPose,mediaSolidGeometry,mediaSolidMaterials,volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,alphaSplitPlane,alphaGroupDraws,planAlphaPairs,pbrAlphaPlaneSafe,nativeRefractionSafe,nativePlaneRefractionSettings,nativePlaneRefractionSafe,retainNativePlanePasses,splitDepthMixedPasses,opaqueDepthGroups,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,sameDepthScope,nativePBRLightKey,orderedDepthRanges,singleDepthBlendPlane,hasTransmission,shareableModel,glbBloomPlan,withGlbEmissionMaterials,sharedUniformBloomGroups,sharedMixedBloomGroups,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,videoPlaneState,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentPhysicsCache,fragmentPhysicsSample,glyphInkBounds,assignGlyphRegions,glyphRegionIndices,buildGlyphShatter,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);

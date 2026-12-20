@@ -34,9 +34,11 @@ const specs=Object.freeze({
  light:["/light <item> <property> <value>","光源の基本設定を変更",3,3],
  lightkey:["/lightkey <item> <property> <local-seconds> <value> [linear|smooth|hold]","光源キーを追加・更新（アイテム内秒）",4,5],
  lightclear:["/lightclear <item> <property> <local-seconds>","光源キーを削除",3,3],
- material:["/material <item> <property|preset|clear> <value>","素材の材質設定",3,3]
+ material:["/material <item> <property|preset|clear> <value>","素材の材質設定",3,3],
+ duplicate:["/duplicate <item>","同じレイヤーの直後にアイテムを複製",1,1],
+ delete:["/delete <item>","確認してアイテムを削除（通常履歴・リップルなし）",1,1]
 });
-const itemCommands=new Set(["analysis","highlights","pauses","select","move","split","set","get","light","lightkey","lightclear","material"]);
+const itemCommands=new Set(["analysis","highlights","pauses","select","duplicate","delete","move","split","set","get","light","lightkey","lightclear","material"]);
 const props=["x","y","z","scale","opacity","rotation","rotationX","rotationY","fontSize","color","font","bold","italic","underline","strike","wrap","maxWidth","strokeWidth","strokeColor","lineHeight","letterSpacing","align","basePoint"];
 const fields=["start","length","layer","offset","fadeIn","fadeOut","visible","volume","text","name"];
 const strings=new Set(["color","font","strokeColor","align","basePoint","text","name"]);
@@ -106,13 +108,13 @@ function inspect(items){
  return {itemCount:items.length,counts,duration:end,missingMediaCount:missing.length,missingMediaIds:missing.slice(0,100),lockedCount:locked.length,lockedIds:locked.slice(0,100),idsTruncated:missing.length>100||locked.length>100};
 }
 function previewPlan(plan,read){
- const keys=["start","length","layer","offset","fadeIn","fadeOut","visible","volume","pan","muted","name","text","props","workspaceAnimation","workspaceEffects","psdLayers","particle"];
+ const keys=["start","length","layer","offset","fadeIn","fadeOut","visible","volume","pan","muted","name","text","props","workspaceAnimation","workspaceEffects","psdLayers","particle","screenItem","material","light","cameraItem","compression","lookAt"];
  const changes=plan.plans.slice(0,100).map(([before,after])=>{
   const a=read(before),b=read(after),diff={};
   for(const k of keys){if(JSON.stringify(a[k])!==JSON.stringify(b[k]))diff[k]={before:a[k]??null,after:b[k]??null};}
   return {id:before.id,changes:diff};
  });
- const additions=plan.additions.slice(0,100).map(c=>({kind:c.kind||"text",text:c.text,start:c.start,length:c.length,layer:c.layer,props:c.props,particle:c.particle,...(c.light?{light:c.light}:{}),...(c.model?{model:c.model}:{})}));
+ const additions=plan.additions.slice(0,100).map(c=>({kind:c.kind||"text",text:c.text,start:c.start,length:c.length,layer:c.layer,props:c.props,particle:c.particle,...(c.material?{material:c.material}:{}),...(c.light?{light:c.light}:{}),...(c.cameraItem?{cameraItem:c.cameraItem}:{}),...(c.compression?{compression:c.compression}:{}),...(c.lookAt?{lookAt:c.lookAt}:{}),...(c.model?{model:c.model}:{}),...(c.screenItem?{screenItem:c.screenItem}:{})}));
  return {schema:"tokie-edit-preview/1",applied:false,editCount:plan.plans.length,addCount:plan.additions.length,overlaps:plan.overlaps,maxLayer:plan.maxLayer,changes,additions,truncated:plan.plans.length>100||plan.additions.length>100};
 }
 function suggestions(source,items){

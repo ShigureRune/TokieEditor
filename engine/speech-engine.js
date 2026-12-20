@@ -5,7 +5,7 @@ const vv="http://127.0.0.1:50021";
 function talkStyles(data){
  if(!Array.isArray(data))throw Error("話者一覧が不正です。");
  const out=[],seen=new Set();
- for(const s of data){if(typeof s?.name!=="string"||!Array.isArray(s.styles))continue;for(const v of s.styles){if((v.type!==undefined&&v.type!=="talk")||!Number.isSafeInteger(v.id)||v.id<0||typeof v.name!=="string"||seen.has(v.id))continue;seen.add(v.id);out.push({id:String(v.id),name:s.name+" / "+v.name,credit:"VOICEVOX:"+s.name});}}
+ for(const s of data){if(typeof s?.name!=="string"||!Array.isArray(s.styles))continue;for(const v of s.styles){if((v.type!==undefined&&v.type!=="talk"&&v.type!=="streaming_talk")||!Number.isSafeInteger(v.id)||v.id<0||typeof v.name!=="string"||seen.has(v.id))continue;seen.add(v.id);out.push({id:String(v.id),name:s.name+" / "+v.name,credit:"VOICEVOX:"+s.name});}}
  return out;
 }
 // Use the existing engine-discovered display names, never guess style IDs.
@@ -26,14 +26,15 @@ function characterVoiceGroups(provider,voices,current=""){
  return groups;
 }
 function validateText(text){if(typeof text!=="string"||!text.trim()||text.length>5000||text.includes("\0"))throw Error("セリフは1〜5000文字で入力してください。");return text.trim();}
-function bridgeOrigin(origin){if(origin!=="http://127.0.0.1:8765")throw Error("ゆっくり音声はローカル版（127.0.0.1:8765）で利用してください。");return origin;}
+function isBridge(origin){const match=typeof origin==="string"&&origin.match(/^http:\/\/127\.0\.0\.1:(\d{1,5})$/);return !!match&&Number(match[1])>=1&&Number(match[1])<=65535;}
+function bridgeOrigin(origin){if(!isBridge(origin))throw Error("ゆっくり音声は時描のローカル版で利用してください。");return origin;}
 async function request(fetcher,url,opts={},read="json"){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),120000);
  try{const res=await fetcher(url,{...opts,signal:controller.signal,credentials:"omit",redirect:"error",cache:"no-store"});if(!res.ok)throw Error("エンジン応答 HTTP "+res.status);return await res[read]();}
  finally{clearTimeout(timer);}
 }
 async function speakers(fetcher,provider,origin){
- if(provider==="voicevox")return talkStyles(await request(fetcher,origin==="http://127.0.0.1:8765"?origin+"/api/voicevox/speakers":vv+"/speakers"));
+ if(provider==="voicevox"){try{return talkStyles(await request(fetcher,isBridge(origin)?origin+"/api/voicevox/speakers":vv+"/speakers"));}catch(e){throw Error("VOICEVOX Engineを起動して「起動・接続」を押してください。"+e.message);}}
  if(provider!=="yukkuri")throw Error("未対応エンジン");
  const data=await request(fetcher,bridgeOrigin(origin)+"/api/yukkuri/voices");
  if(!Array.isArray(data))throw Error("話者一覧が不正です。");
@@ -55,7 +56,7 @@ async function synthesize(fetcher,provider,origin,voice,text,options){
  text=validateText(text);let blob;const adjustment=options===undefined?null:voiceOptions(options);
  if(provider==="voicevox"){
   if(!/^\d+$/.test(voice)||!Number.isSafeInteger(Number(voice)))throw Error("話者を選択してください。");
-  if(origin==="http://127.0.0.1:8765")blob=await request(fetcher,origin+"/api/voicevox/synthesis",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({voice,text,...(adjustment?{options:adjustment}:{})})},"blob");
+  if(isBridge(origin))blob=await request(fetcher,origin+"/api/voicevox/synthesis",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({voice,text,...(adjustment?{options:adjustment}:{})})},"blob");
   else{const q=await request(fetcher,vv+"/audio_query?text="+encodeURIComponent(text)+"&speaker="+voice,{method:"POST"});
   blob=await request(fetcher,vv+"/synthesis?speaker="+voice,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(adjustment?{...q,...queryOptions(adjustment)}:q)},"blob");}
  }else if(provider==="yukkuri"){
@@ -67,6 +68,6 @@ async function synthesize(fetcher,provider,origin,voice,text,options){
  const a=new Uint8Array(await blob.slice(0,12).arrayBuffer());if(String.fromCharCode(...a.slice(0,4))!=="RIFF"||String.fromCharCode(...a.slice(8,12))!=="WAVE")throw Error("WAV応答ではありません。");
  return new Blob([blob],{type:"audio/wav"});
 }
-return Object.freeze({talkStyles,characterVoiceGroups,validateText,bridgeOrigin,speakers,synthesize,voiceOptions,queryOptions,scriptRows});
+return Object.freeze({talkStyles,characterVoiceGroups,validateText,isBridge,bridgeOrigin,speakers,synthesize,voiceOptions,queryOptions,scriptRows});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieSpeech;

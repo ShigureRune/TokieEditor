@@ -12,6 +12,222 @@ import render_browser as browser
 
 
 class ThreeDimensionalCaptionTests(unittest.TestCase):
+    def test_direct_screen_output_pixels_v6(self):
+        """A6c1: real V6 geometry in an isolated output viewport, no feed texture."""
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1":
+                self.fail("Playwright is required")
+            self.skipTest("optional direct screen integration")
+        prefix="http://tokie.test/TokieEditor/"
+        def route_static(route):
+            if not route.request.url.startswith(prefix):
+                route.abort(); return
+            path=browser.local_static(unquote(route.request.url[len(prefix):].split("?",1)[0]))
+            if path is None:
+                route.abort(); return
+            route.fulfill(path=str(path),content_type="application/javascript" if path.suffix in (".js",".mjs") else None)
+        with sync_playwright() as pw:
+            executable=shutil.which("chromium") if not Path(pw.chromium.executable_path).is_file() else None
+            chromium=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            try:
+                page=chromium.new_page(service_workers="block")
+                page.context.route("**/*",route_static)
+                page.goto(prefix,wait_until="load")
+                page.wait_for_function("typeof TokieRendererCore !== 'undefined' && typeof TokieCaption3DV6 !== 'undefined'")
+                result=page.evaluate("""async()=>{
+                    await document.fonts.ready;
+                    const T=await import('three'),renderer=TokieRendererCore.create(T,()=>{});
+                    const root=new T.Scene(),feed=new T.Scene();
+                    const camera=new T.OrthographicCamera(-160,160,90,-90,1,10000);
+                    camera.position.z=2000;camera.updateMatrixWorld(true);
+                    // Fill the root with blue at a depth nearer than the V6 mesh.
+                    // The direct screen must clear its own depth, but not outside.
+                    const backgroundGeometry=new T.PlaneGeometry(320,180);
+                    const backgroundMaterial=new T.MeshBasicMaterial({color:0x0000ff});
+                    const background=new T.Mesh(backgroundGeometry,backgroundMaterial);
+                    background.position.z=1900;root.add(background);
+                    const p=TokieMaterials.normalize({text3D:true,color:'#ff0000',sideColor:'#ff0000',
+                        bevelColor:'#ff0000',emissionColor:'#ff0000',emission:100,
+                        extrusionDepth:64,bevelEnabled:false});
+                    const spec={text:'O',size:112,lineHeight:1,stroke:0,font:'700 112px sans-serif',anchor:[50,50]};
+                    let caption;
+                    try{
+                        caption=await TokieCaption3DV6.load(spec,{extrusionDepth:64,bevelEnabled:false},p);
+                        caption.model.rotation.y=Math.PI/2;feed.add(caption.model);
+                        const read=()=>{
+                            // Only test readback uses a 2D copy; renderer writes directly.
+                            const c=document.createElement('canvas');
+                            c.width=renderer.canvas.width;c.height=renderer.canvas.height;
+                            const ctx=c.getContext('2d');ctx.drawImage(renderer.canvas,0,0);
+                            return ctx.getImageData(0,0,c.width,c.height).data;
+                        };
+                        function measure(s){
+                            const w=320*s,h=180*s,rect={x:40*s,y:10*s,w:240*s,h:135*s};
+                            if(!renderer.render(root,camera,w,h))throw Error('root render failed');
+                            const before=read();
+                            const rejected=!renderer.renderDirectScreen(feed,camera,{...rect,w:0});
+                            const unchanged=read().every((v,i)=>v===before[i]);
+                            if(!renderer.renderDirectScreen(feed,camera,rect))throw Error('direct pass failed');
+                            const data=read();let red=0,outsideChanged=0;
+                            for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+                                const i=(y*w+x)*4,inside=x>=rect.x&&x<rect.x+rect.w&&y>=rect.y&&y<rect.y+rect.h;
+                                if(inside&&data[i]>120&&data[i]>data[i+1]+60&&data[i]>data[i+2]+60)red++;
+                                if(!inside&&(data[i]!==before[i]||data[i+1]!==before[i+1]||data[i+2]!==before[i+2]||data[i+3]!==before[i+3]))outsideChanged++;
+                            }
+                            const px=(x,y)=>Array.from(data.slice((y*w+x)*4,(y*w+x)*4+4));
+                            const insideBlack=px(rect.x+2*s,rect.y+2*s);
+                            const fullSize=renderer.canvas.width===w&&renderer.canvas.height===h;
+                            // A subsequent full root draw must not inherit clipping.
+                            if(!renderer.render(root,camera,w,h))throw Error('root redraw failed');
+                            const restored=read().every((v,i)=>v===before[i]);
+                            return {red,outsideChanged,insideBlack,fullSize,restored,rejected,unchanged};
+                        }
+                        function compareCrop(cam,rect){
+                            const {x,y,w,h}=rect,ow=320,oh=180;
+                            // Ground truth: draw the complete screen at the same pixel
+                            // density, then compare only the region that should be visible.
+                            renderer.render(root,camera,w,h);
+                            if(!renderer.renderDirectScreen(feed,cam,{x:0,y:0,w,h}))throw Error('reference failed');
+                            const reference=read();
+                            renderer.render(root,camera,ow,oh);
+                            const before=read(),projection=cam.projectionMatrix.elements.slice();
+                            if(!renderer.renderDirectScreen(feed,cam,rect))throw Error('cropped pass failed');
+                            const data=read();let red=0,expectedRed=0,mismatch=0,outsideChanged=0;
+                            const isRed=(d,i)=>d[i]>120&&d[i]>d[i+1]+60&&d[i]>d[i+2]+60;
+                            for(let py=0;py<oh;py++)for(let px=0;px<ow;px++){
+                                const i=(py*ow+px)*4,u=px-x,v=py-y;
+                                if(u>=0&&u<w&&v>=0&&v<h){
+                                    const j=(v*w+u)*4,actual=isRed(data,i),expected=isRed(reference,j);
+                                    red+=actual;expectedRed+=expected;mismatch+=actual!==expected;
+                                }else if(data.slice(i,i+4).some((value,k)=>value!==before[i+k]))outsideChanged++;
+                            }
+                            const noOp=renderer.renderDirectScreen(feed,cam,{x:-1000,y:-1000,w:100,h:100})&&read().every((v,i)=>v===data[i]);
+                            return {red,expectedRed,mismatch,outsideChanged,noOp,fullSize:renderer.canvas.width===ow&&renderer.canvas.height===oh,
+                                cameraUnchanged:cam.projectionMatrix.elements.every((v,i)=>v===projection[i])};
+                        }
+                        const perspective=new T.PerspectiveCamera(6,16/9,1,10000);
+                        perspective.position.z=2000;perspective.updateMatrixWorld(true);
+                        const small=measure(1),large=measure(6);
+                        const crops=[
+                            compareCrop(camera,{x:-220,y:-120,w:640,h:360}),
+                            compareCrop(camera,{x:-80,y:20,w:400,h:225}),
+                            compareCrop(perspective,{x:40,y:-90,w:640,h:360})
+                        ];
+                        return {small,large,crops};
+                    }finally{caption?.dispose();backgroundGeometry.dispose();backgroundMaterial.dispose();renderer.dispose();}
+                }""")
+                for sample in (result["small"],result["large"]):
+                    self.assertGreater(sample["red"],500,result)
+                    self.assertEqual(sample["outsideChanged"],0,result)
+                    self.assertEqual(sample["insideBlack"],[0,0,0,255],result)
+                    for key in ("fullSize","restored","rejected","unchanged"):
+                        self.assertTrue(sample[key],result)
+                # A 1440px-wide screen is rendered at output density, not 960px.
+                self.assertGreater(result["large"]["red"],result["small"]["red"]*30,result)
+                for crop in result["crops"]:
+                    self.assertGreater(crop["expectedRed"],500,result)
+                    self.assertGreater(crop["red"],500,result)
+                    self.assertLess(crop["mismatch"],max(50,crop["expectedRed"]*.03),result)
+                    self.assertEqual(crop["outsideChanged"],0,result)
+                    for key in ("noOp","fullSize","cameraUnchanged"):
+                        self.assertTrue(crop[key],result)
+                print("A6c1 direct screen pixel counts:",result,flush=True)
+            finally:
+                chromium.close()
+
+    def test_fixed_single_surface_capture_v6_and_glb(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError:
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST")=="1": self.fail("Playwright is required")
+            self.skipTest("optional 3D capture integration")
+        prefix="http://tokie.test/TokieEditor/"
+        def route_static(route):
+            if not route.request.url.startswith(prefix): route.abort(); return
+            path=browser.local_static(unquote(route.request.url[len(prefix):].split("?",1)[0]))
+            if path is None: route.abort(); return
+            route.fulfill(path=str(path),content_type="application/javascript" if path.suffix in (".js",".mjs") else None)
+        with sync_playwright() as pw:
+            executable=shutil.which("chromium") if not Path(pw.chromium.executable_path).is_file() else None
+            chromium=pw.chromium.launch(headless=True,executable_path=executable,args=["--enable-unsafe-swiftshader"])
+            try:
+                page=chromium.new_page(service_workers="block")
+                page.context.route("**/*",route_static)
+                page.goto(prefix,wait_until="load")
+                page.wait_for_function("typeof TokieModelPreview !== 'undefined'")
+                result=page.evaluate("""async()=>{
+                    await document.fonts.ready;
+                    const errors=[],host=document.createElement('div');
+                    const timeline=TokieModelPreview.timelineRenderer({host,onChange:()=>{},onError:(id,e)=>errors.push(String(e))});
+                    const pose=(x=0,ry=0)=>TokieCamera.legacyPoseToWorld({x,y:0,z:0,rx:0,ry,rz:0,scale:.5});
+                    const base={rig:TokieCamera.defaultItem(),pose:pose(),opacity:.6,order:2,lights:[],exposure:[],hasTimelineLights:false,shadowCaster:false,shadowScope:[]};
+                    const spec={text:'O',size:100,lineHeight:1,stroke:0,font:'700 100px sans-serif',anchor:[50,50]},geometry={extrusionDepth:32,bevelEnabled:false};
+                    const caption={...base,id:1,kind:'caption3d',caption:spec,captionKey:JSON.stringify(spec),geometry,geometryKey:JSON.stringify(geometry),captionTime:0,pbr:TokieMaterials.preset('gold')};
+                    // Real GLB 2.0 triangle; no external asset or mocked renderer.
+                    const positions=new Float32Array([-1,-1,0,1,-1,0,0,1,0]);
+                    const gltf={asset:{version:'2.0'},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0}],meshes:[{primitives:[{attributes:{POSITION:0},material:0}]}],materials:[{doubleSided:true,pbrMetallicRoughness:{baseColorFactor:[1,.1,.05,1],metallicFactor:0,roughnessFactor:1}}],buffers:[{byteLength:positions.byteLength}],bufferViews:[{buffer:0,byteOffset:0,byteLength:positions.byteLength,target:34962}],accessors:[{bufferView:0,componentType:5126,count:3,type:'VEC3',min:[-1,-1,0],max:[1,1,0]}]};
+                    const json=new TextEncoder().encode(JSON.stringify(gltf)),n=(json.length+3)&~3,buffer=new ArrayBuffer(28+n+positions.byteLength),view=new DataView(buffer),bytes=new Uint8Array(buffer);
+                    for(const [at,value] of [[0,0x46546c67],[4,2],[8,buffer.byteLength],[12,n],[16,0x4e4f534a],[20+n,positions.byteLength],[24+n,0x004e4942]])view.setUint32(at,value,true);
+                    bytes.fill(32,20,20+n);bytes.set(json,20);bytes.set(new Uint8Array(positions.buffer),28+n);
+                    const model={...base,id:2,kind:'model',file:new File([buffer],'triangle.glb')};
+                    const opts={motion:false,temporal:'fixed'};
+                    const draw=row=>timeline.draw([row],320,180,opts);
+                    const pixels=row=>row.surface.getContext('2d').getImageData(0,0,row.surface.width,row.surface.height).data;
+                    const count=data=>{let visible=0,transparent=0;for(let i=3;i<data.length;i+=4){if(data[i]>127)visible++;if(data[i]===0)transparent++;}return {visible,transparent};};
+                    try{
+                        draw(caption);const pending=timeline.captureSingleSurface(1)===null;
+                        await timeline.settle();const ready=draw(caption).has(1),first=timeline.captureSingleSurface(1);
+                        if(!first)throw Error('caption capture unavailable: '+errors.join(','));
+                        const before=Array.from(pixels(first)),alpha=count(before);
+                        draw({...caption,pose:pose(40,55)});const shifted=timeline.captureSingleSurface(1);
+                        if(!shifted)throw Error('shifted capture unavailable');
+                        const changed=pixels(shifted).some((v,i)=>v!==before[i]);
+                        // Compare a non-central projection crop against pixels
+                        // of the full V6 capture at the very same sample density.
+                        const crop={x:110,y:70,width:320,height:180,fullWidth:640,fullHeight:360};
+                        function cropCheck(row){
+                            if(!timeline.draw([row],320,180,{...opts,rasterSize:{width:640,height:360}}).has(row.id))throw Error('full raster failed');
+                            const full=timeline.captureSingleSurface(row.id);
+                            if(!full)throw Error('full capture failed');
+                            if(!timeline.draw([row],320,180,{...opts,rasterSize:{width:crop.width,height:crop.height,crop}}).has(row.id))throw Error('crop raster failed');
+                            const part=timeline.captureSingleSurface(row.id);
+                            if(!part)throw Error('crop capture failed');
+                            const a=full.surface.getContext('2d').getImageData(crop.x,crop.y,crop.width,crop.height).data,b=pixels(part);
+                            let mismatch=0,visible=0;
+                            for(let i=3;i<a.length;i+=4){const on=a[i]>127;visible+=on;mismatch+=on!==(b[i]>127);}
+                            const result={visible,mismatch,width:part.surface.width,height:part.surface.height};
+                            full.surface.width=full.surface.height=1;part.surface.width=part.surface.height=1;
+                            return result;
+                        }
+                        const captionCrop=cropCheck({...caption,pose:pose(12,55)});
+                        draw(model);await timeline.settle();const modelReady=draw(model).has(2),mesh=timeline.captureSingleSurface(2);
+                        if(!mesh)throw Error('GLB capture unavailable: '+errors.join(','));
+                        const modelAlpha=count(pixels(mesh)),wrong=timeline.captureSingleSurface(1)===null;
+                        const modelCrop=cropCheck(model);
+                        timeline.draw([model,caption],320,180,opts);const multi=timeline.captureSingleSurface(2)===null;
+                        timeline.clear();const cleared=timeline.captureSingleSurface(2)===null;
+                        const owned=pixels(first).every((v,i)=>v===before[i]);
+                        return {version:TokieModelPreview.caption3DVersion(),pending,ready,modelReady,alpha,modelAlpha,changed,wrong,multi,cleared,owned,captionCrop,modelCrop,opacity:first.opacity,order:first.order,errors};
+                    }finally{timeline.clear();}
+                }""")
+                self.assertEqual(result["version"],"v6",result)
+                self.assertFalse(result["errors"],result)
+                for key in ("pending","ready","modelReady","changed","wrong","multi","cleared","owned"):
+                    self.assertTrue(result[key],result)
+                for key in ("alpha","modelAlpha"):
+                    self.assertGreater(result[key]["visible"],100,result)
+                    self.assertGreater(result[key]["transparent"],100,result)
+                for key in ("captionCrop","modelCrop"):
+                    sample=result[key]
+                    self.assertEqual((sample["width"],sample["height"]),(320,180),result)
+                    self.assertGreater(sample["visible"],100,result)
+                    self.assertLessEqual(sample["mismatch"],max(40,sample["visible"]*.03),result)
+                self.assertAlmostEqual(result["opacity"],60)
+                self.assertEqual(result["order"],2)
+            finally: chromium.close()
+
     def test_timeline_renderer_picks_3d_surface_and_keeps_ordered_alpha_filters(self):
         try:
             from playwright.sync_api import sync_playwright
@@ -89,7 +305,7 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                 page.context.route("**/*",route_static)
                 page.goto(prefixes[0]+"?caption3dv2=0",wait_until="load")
                 page.wait_for_function("typeof TokieModelPreview !== 'undefined' && typeof Tokie3DText !== 'undefined'")
-                result=page.evaluate("""async () => {
+                result=page.evaluate("""async capture => {
                     await document.fonts.ready;
                     const p={...TokieMaterials.preset('gold'),textureStyle:'facets',opacity:82,outline1Width:6,outline1Color:'#ff00cc',outline2Width:3,outline2Color:'#ffffff',outerGlowStrength:75,outerGlowBlur:8,shadowStrength:35,innerGlowStrength:30,innerShadowStrength:25,highlightStrength:70,highlightSpeed:160};
                     const spec={text:'日',size:64,lineHeight:1,stroke:0,font:'700 64px "Noto Sans CJK JP"',anchor:[50,50]};
@@ -107,15 +323,39 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                     view.position.z=100;view.updateMatrixWorld();
                     const render=new T.WebGLRenderer({alpha:true,antialias:false,preserveDrawingBuffer:true});
                     render.setSize(320,180,false);render.setClearColor(0,0);
-                    const solid=new T.MeshBasicMaterial({color:0xffffff}),mapped=new T.MeshBasicMaterial({color:0xffffff,map:asym.model.material[0].map,alphaTest:.5});
+                    // Match the V1 production face material: its alphaTest is .01.
+                    // A .5 test-only cutoff discards antialiased CanvasTexture edge coverage
+                    // that the renderer intentionally preserves.
+                    const productionAlphaTest=asym.model.material[0].alphaTest;
+                    const solid=new T.MeshBasicMaterial({color:0xffffff}),mapped=new T.MeshBasicMaterial({color:0xffffff,map:asym.model.material[0].map,alphaTest:productionAlphaTest});
                     const scene=new T.Scene(),mesh=new T.Mesh(geo,[solid,solid,solid]);scene.add(mesh);
                     function readMask(){render.render(scene,view);const gl=render.getContext(),data=new Uint8Array(320*180*4);gl.readPixels(0,0,320,180,gl.RGBA,gl.UNSIGNED_BYTE,data);return data;}
                     const faceCanvas=asym.model.material[0].map.image;
                     const clearCorner=faceCanvas.getContext("2d").getImageData(0,0,1,1).data[3];
-                    let intersection=0,union=0,solidPixels=0;
+                    const textureSize=[faceCanvas.width,faceCanvas.height];
+                    const fontProbe=document.createElement('canvas').getContext('2d');fontProbe.font='700 64px "Noto Sans CJK JP", sans-serif';
+                    const fontMetrics=fontProbe.measureText('上 F');
+                    const images={},face=asym.model.material[0];
+                    const describe=m=>({alphaTest:m.alphaTest,opacity:m.opacity,alphaMap:!!m.alphaMap,transparent:m.transparent,depthWrite:m.depthWrite,depthTest:m.depthTest,side:m.side});
+                    const diagnostics={face:describe(face),comparison:describe(mapped),groups:geo.groups,textureSize};
+                    let intersection=0,union=0,solidPixels=0,texturedPixels=0;
                     try{
                         const reference=readMask();mesh.material=[mapped,solid,solid];const actual=readMask();
-                        for(let i=3;i<reference.length;i+=4){const a=reference[i]>127,b=actual[i]>127;if(a)solidPixels++;if(a&&b)intersection++;if(a||b)union++;}
+                        for(let i=3;i<reference.length;i+=4){const a=reference[i]>127,b=actual[i]>127;if(a)solidPixels++;if(b)texturedPixels++;if(a&&b)intersection++;if(a||b)union++;}
+                        if(intersection<=union*.90 || capture){
+                            for(const name of ['solid','textured','diff']){
+                                const c=document.createElement('canvas');c.width=320;c.height=180;
+                                const ctx=c.getContext('2d'),im=ctx.createImageData(320,180);
+                                for(let i=0;i<320*180;i++){
+                                    const k=i*4+3,a=reference[k]>127,b=actual[k]>127;
+                                    const value=name==='solid'?reference[k]:actual[k];
+                                    const rgb=name!=='diff'?[value,value,value]:a&&b?[150,150,150]:a?[255,40,40]:b?[0,200,255]:[0,0,0];
+                                    im.data.set([...rgb,255],4*((179-Math.floor(i/320))*320+i%320));
+                                }
+                                ctx.putImageData(im,0,0);images[name]=c.toDataURL();
+                            }
+                            images.face=faceCanvas.toDataURL();
+                        }
                     }finally{solid.dispose();mapped.dispose();render.dispose();asym.dispose();}
                     const silhouetteIoU=union?intersection/union:0;
                     const ring=await TokieModelPreview.loadCaption3D({...spec,text:'O',font:'700 64px sans-serif'},shape,p),holes=ring.holeCount,contours=glyph.contourCount;
@@ -140,8 +380,17 @@ class ThreeDimensionalCaptionTests(unittest.TestCase):
                     const gl=canvas?.getContext('webgl2'),pixels=new Uint8Array(320*180*4);if(gl)gl.readPixels(0,0,320,180,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
                     let lit=0;for(let i=3;i<pixels.length;i+=4)if(pixels[i]>0&&pixels[i-1]>8)lit++;
                     renderer.clear();host.remove();
-                    return {silhouetteIoU,solidPixels,clearCorner,contours,holes,bevelCount:bevel?.count||0,groups,beveledVertices,flatVertices,maps,gradientMaps,effectVisible,highlightVisible,highlightVersion,movingHighlightVersion,rendered:ids.has(1),lit,rendererErrors};
-                }""")
+                    return {images,diagnostics,silhouetteIoU,solidPixels,texturedPixels,productionAlphaTest,clearCorner,textureSize,fontCheck:document.fonts.check('700 64px "Noto Sans CJK JP"','上'),fontMetrics:{width:fontMetrics.width,left:fontMetrics.actualBoundingBoxLeft,right:fontMetrics.actualBoundingBoxRight,ascent:fontMetrics.actualBoundingBoxAscent,descent:fontMetrics.actualBoundingBoxDescent},contours,holes,bevelCount:bevel?.count||0,groups,beveledVertices,flatVertices,maps,gradientMaps,effectVisible,highlightVisible,highlightVersion,movingHighlightVersion,rendered:ids.has(1),lit,rendererErrors};
+                }""",bool(os.environ.get("TOKIE_GLYPH_DIR")))
+                images=result.pop("images")
+                if images:
+                    import base64, json
+                    out=Path(os.environ.get("TOKIE_GLYPH_DIR") or ROOT/"windows-results"/"v1-glyph")
+                    out.mkdir(parents=True,exist_ok=True)
+                    for name,url in images.items():
+                        (out/(name+".png")).write_bytes(base64.b64decode(url.split(",",1)[1]))
+                    (out/"metrics.json").write_text(json.dumps(result,indent=2),encoding="utf-8")
+                    print("V1 IoU",result["silhouetteIoU"],out)
                 self.assertGreater(result["solidPixels"],500,result)
                 self.assertGreater(result["silhouetteIoU"],.90,result)
                 self.assertEqual(result["clearCorner"],0,result)

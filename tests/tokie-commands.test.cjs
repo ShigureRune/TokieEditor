@@ -2,9 +2,12 @@ const test=require("node:test"),assert=require("node:assert/strict"),fs=require(
 const api=require("../engine/tokie-commands.js");
 const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
 const items=[{id:12,name:"画像 1",assetName:"IMG1942.mp4",kind:"video"},{id:13,name:"字幕",text:"hello",kind:"text"}];
-test("TCL parses all twenty-nine commands and quoted arguments without evaluation",()=>{
- assert.equal(Object.keys(api.specs).length,33);
+test("TCL parses all thirty-five commands and quoted arguments without evaluation",()=>{
+ assert.equal(Object.keys(api.specs).length,35);
  assert.deepEqual(api.parse('/set "画像 1" text "hello world"'),{name:"set",args:["画像 1","text","hello world"]});
+ assert.deepEqual(api.parse('/duplicate #12'),{name:"duplicate",args:["#12"]});
+ assert.deepEqual(api.parse('/delete #12'),{name:"delete",args:["#12"]});
+ assert.ok(api.itemCommands.has("duplicate")&&api.itemCommands.has("delete"));
  for(const source of ["/unknown","/seek","/help a b",'/set #1 text "bad',"/constructor","/seek 1 2"])assert.throws(()=>api.parse(source));
 });
 test("TCL item targeting rejects ambiguity and unknown IDs",()=>{
@@ -130,4 +133,26 @@ test("preview parser and differences never apply mutations",()=>{
  const preview=api.previewPlan(plan,c=>c);
  assert.equal(preview.applied,false);assert.deepEqual(preview.changes[0].changes.start,{before:2,after:10});assert.equal(before.start,2);
  assert.ok(html.includes("const plan=planCodeEdits(source);"));assert.ok(html.includes("tokieConsole.result(source,tokiePreviewEdit(json))"));
+});
+
+// Screen JSON preview must expose the link and dimensions, not silently omit them.
+require("node:test")("screen JSON preview includes settings and additions",()=>{
+ const api=require("../engine/tokie-commands.js"), assert=require("node:assert/strict");
+ const before={id:1,kind:"screen",screenItem:{cameraId:null,width:320,height:180}};
+ const after={...before,screenItem:{cameraId:3,width:160,height:90}};
+ const p=api.previewPlan({plans:[[before,after]],additions:[after],overlaps:0,maxLayer:3},c=>c);
+ assert.deepEqual(p.changes[0].changes.screenItem,{before:before.screenItem,after:after.screenItem});
+ assert.deepEqual(p.additions[0].screenItem,after.screenItem);
+});
+
+test("AI JSON preview preserves spatial material, light, camera, compression and look-at fields",()=>{
+ const before={id:4,kind:"model",material:{emission:0},light:{props:{intensity:10}},cameraItem:{fov:45},compression:{rate:100},lookAt:{mode:"point",x:0}};
+ const after=JSON.parse(JSON.stringify(before));
+ after.material.emission=75;after.light.props.intensity=30;after.cameraItem.fov=70;after.compression.rate=150;after.lookAt.x=22;
+ const addition={kind:"camera",start:0,length:2,layer:1,material:{emission:20},light:{props:{intensity:40}},cameraItem:{fov:60},compression:{rate:125},lookAt:{mode:"point",x:5}};
+ const p=api.previewPlan({plans:[[before,after]],additions:[addition],overlaps:0,maxLayer:1},c=>c);
+ for(const key of ["material","light","cameraItem","compression","lookAt"]){
+  assert.deepEqual(p.changes[0].changes[key],{before:before[key],after:after[key]});
+  assert.deepEqual(p.additions[0][key],addition[key]);
+ }
 });

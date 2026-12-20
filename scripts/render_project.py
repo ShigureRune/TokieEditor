@@ -6,11 +6,13 @@ import json
 import math
 import shutil
 import subprocess
+from win_process import hidden_run, hidden_popen
 import tempfile
 from pathlib import Path
 from render_options import codec_options, range_options, frame_range, add_cli_options
 from motion_render import intervals, expression, max_scale
 from effects_render import validate as validate_effects, audio_filters, VISUAL
+from ffmpeg_compat import filter_complex_file_args, filter_complex_file_mode
 
 def number(v, lo, hi, label):
     if type(v) not in (int, float) or not math.isfinite(v) or not lo <= v <= hi:
@@ -55,8 +57,12 @@ def decode_planar_project(doc):
     return d
 
 def load_project(doc, root, width=None, height=None, fps=None):
+    if any(c.get("kind")=="screen" for c in doc.get("items",[])):raise ValueError("screen requires Chromium browser renderer")
     if any(c.get("kind")=="compression" for c in doc.get("items",[])):raise ValueError("compression requires Chromium browser renderer")
     if any(c.get("kind")=="model" for c in doc.get("items",[])):raise ValueError("GLB rendering is not implemented")
+    if doc.get("renderOrderMode","legacy") != "legacy":raise ValueError("render order policy requires Chromium browser renderer")
+    if any(isinstance(c.get("material"),dict) and c["material"].get("media3D") is True for c in doc.get("items",[]) if isinstance(c,dict)):
+        raise ValueError("textured solid media requires Chromium browser renderer")
     doc=decode_planar_project(doc)
     if doc.get("schema") != "tokie-project/1":
         raise ValueError("unsupported project schema")
@@ -180,7 +186,7 @@ def subtitle_png(c, directory, zoom, font, bold_font):
     return out
 
 def has_audio(path):
-    result=subprocess.run(["ffprobe","-v","error","-protocol_whitelist","file,pipe","-select_streams","a:0","-show_entries","stream=index","-of","csv=p=0",str(path)],check=True,capture_output=True,text=True,timeout=30)
+    result=hidden_run(["ffprobe","-v","error","-protocol_whitelist","file,pipe","-select_streams","a:0","-show_entries","stream=index","-of","csv=p=0",str(path)],check=True,capture_output=True,text=True,timeout=30)
     return bool(result.stdout.strip())
 
 def track_expr(c,key,time):
@@ -222,6 +228,14 @@ def plan(project, directory, font=None, bold_font=None, spatial_video=None, pref
             args+=["-ss",f(c["offset"]),"-t",f(length),"-protocol_whitelist","file,pipe","-i",str(path)]
         if k!="audio" and not planes:
             filters=[f"fps={f(rate)}",f"trim=duration={f(length)}","setpts=PTS-STARTPTS","format=rgba"]
+            # Apply per-frame opacity while the source dimensions are stable.
+            # FFmpeg 9 rejects GEQ reinitialization when animated scale changes
+            # frame dimensions downstream of the filter.
+            if "opacity" in c["tracks"]:
+                opacity=track_expr(c,"opacity","T")
+                filters += ["format=gbrap",f"geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*{opacity}/100'","format=rgba"]
+            elif c["opacity"]!=100:
+                filters += [f"colorchannelmixer=aa={f(c['opacity']/100)}"]
             if "scale" in c["tracks"]:
                 scale=track_expr(c,"scale","t")
                 a,b=("iw","ih") if k=="text" else (str(w),str(h))
@@ -230,11 +244,6 @@ def plan(project, directory, font=None, bold_font=None, spatial_video=None, pref
             elif k!="text":
                 sw=max(2,round(w*c["scale"]/100));sh=max(2,round(h*c["scale"]/100))
                 filters+=[f"scale={sw}:{sh}:force_original_aspect_ratio=decrease","setsar=1"]
-            if "opacity" in c["tracks"]:
-                opacity=track_expr(c,"opacity","T")
-                filters += ["format=gbrap",f"geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='alpha(X,Y)*{opacity}/100'","format=rgba"]
-            elif c["opacity"]!=100:
-                filters += [f"colorchannelmixer=aa={f(c['opacity']/100)}"]
             for key,typ,at in [("fadeIn","in",0),("fadeOut","out",length-c["fadeOut"])]:
                 if c[key]:
                     filters += [f"fade=t={typ}:st={f(at)}:d={f(c[key])}:alpha=1"]
@@ -270,7 +279,8 @@ def plan(project, directory, font=None, bold_font=None, spatial_video=None, pref
     if len(graph_text)>2_000_000:raise ValueError("animation filter graph too large")
     script=directory/"filters.txt"
     script.write_text(graph_text,encoding="utf-8")
-    return args+["-filter_complex_script",str(script),"-map","[vout]","-map","[aout]","-t",f(duration)]
+    args += ["-filter_complex_script",str(script),"-map","[vout]","-map","[aout]","-t",f(duration)]
+    return filter_complex_file_args(args,script,filter_complex_file_mode())
 
 def render(project, output, font=None, bold_font=None, quality="standard", start=None, end=None):
     output=output.resolve()
@@ -291,7 +301,7 @@ def render(project, output, font=None, bold_font=None, quality="standard", start
             spatial_video=render_planes(project,directory,subtitle_png,font,bold_font)
         progress=["-progress","pipe:1","-nostats"] if os.environ.get("TOKIE_RENDER_PROGRESS")=="1" else []
         if progress:print("TOKIE_PHASE encode",flush=True)
-        subprocess.run(range_options(plan(project,directory,font,bold_font,spatial_video),rate,round(duration*rate),start,end)+codec+progress+["-n",str(stage)],check=True)
+        hidden_run(range_options(plan(project,directory,font,bold_font,spatial_video),rate,round(duration*rate),start,end)+codec+progress+["-n",str(stage)],check=True)
         with output.open("xb") as dst, stage.open("rb") as src:
             shutil.copyfileobj(src,dst)
     return output
