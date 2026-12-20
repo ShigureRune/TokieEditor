@@ -645,6 +645,32 @@ class ScreenContainerBrowserTests(unittest.TestCase):
                 brightness.append(sum(r for r,g,b in pixels))
             self.assertGreater(brightness[1],brightness[0]+1000,brightness)
 
+    def test_screen_audio_export_sync(self):
+        import math
+        import wave
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            self.Image.new("RGB",(W,H),(50,80,50)).save(root/"green.png")
+            self.Image.new("RGB",(W,H),(50,80,50)).save(root/"red.png")
+            with wave.open(str(root/"tone.wav"),"wb") as wav:
+                wav.setparams((1,2,48000,0,"NONE","not compressed"))
+                wav.writeframes(b"".join(struct.pack("<h",int(12000*math.sin(2*math.pi*440*n/48000))) for n in range(48000)))
+            doc=project()
+            doc["assets"].append(dict(id=24,kind="audio",name="tone.wav",duration=1))
+            doc["items"].append(dict(id=9,kind="audio",text="tone",name="tone",asset=24,
+                start=.25,length=.5,layer=16,offset=0,fadeIn=0,fadeOut=0,
+                props={"visible":True,"volume":100,"pan":0,"muted":False},animation={},effects={}))
+            for ext in ("mp4","webm"):
+                output=root/("screen-audio."+ext)
+                self.assertEqual(render_browser.render(doc,root,output,fps=FPS),output)
+                raw=subprocess.check_output(["ffmpeg","-v","error","-i",str(output),"-map","0:a:0",
+                    "-ac","1","-ar","48000","-f","s16le","pipe:1"])
+                samples=struct.unpack("<"+"h"*(len(raw)//2),raw)
+                def peak(a,b):return max(abs(v) for v in samples[int(a*48000):int(b*48000)])
+                self.assertLess(peak(.04,.15),100)
+                self.assertGreater(peak(.35,.55),1000)
+                self.assertLess(peak(.85,.95),100)
+
     def test_screen_surface_light(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)

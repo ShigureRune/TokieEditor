@@ -3046,15 +3046,19 @@ function clearScreenAudio(keep=new Set()){
   n.el.pause();audioRouter.release(n.el);n.el.removeAttribute("src");n.el.load();screenAudioNodes.delete(key);
  }
 }
-function drawScreenAudio(index){
- if(!index||offlinePreview||webExportCapturing){clearScreenAudio();return;}
- const routes=TokieAudio.screenRoutes(index,index.active.get(1).filter(c=>c.kind==="screen"),
+function screenAudioRoutes(index){
+ if(!index)return [];
+ return TokieAudio.screenRoutes(index,index.active.get(1).filter(c=>c.kind==="screen"),
   (c,path)=>TokieTimelineWorlds.screenFeed(index,c,screenRenderSettings(c).cameraId,path),
   (c,camera)=>{
    const listener=camera?rawCameraRenderSettings(camera):screenRootRig(c)||projectDefaultCamera();
    const g=spatialGroupLook(c);
-   return TokieAudio.spatialScreenSound({x:g.x,y:g.y,z:renderSpatialZ(c)},listener,Math.max(1,projectWidth/2));
+   return TokieAudio.spatialScreenSound({x:g.x,y:g.y,z:renderSpatialZ(c)},listener,Math.max(2000,projectWidth/2));
   });
+}
+function drawScreenAudio(index){
+ if(!index||offlinePreview||webExportCapturing){clearScreenAudio();return;}
+ const routes=screenAudioRoutes(index);
  const keep=new Set();
  for(const route of routes){
   const c=route.clip,a=assets.get(c.asset);if(!a?.url||props(c).muted)continue;
@@ -3713,12 +3717,12 @@ function renderScreenFeed(c,frame,ancestry=[],target=frame,placement=screenPlana
   finishSolidRun();
  }
  for(const x of items){
-  if(x.kind==="camera")continue;
+  if(x.kind==="camera"||x.kind==="audio")continue;
   if(x.kind==="light"){
    if(!screenLightSupported(x)){skipped.add("光源 #"+x.id);frame.errors.add("スクリーン内の未対応光源 #"+x.id);}
    continue;
   }
-  if(!["text","image","video","screen","psd","model"].includes(x.kind)||x.kind==="video"&&!props(x).muted||x.ymType==="VoiceItem"||x.material&&!screenCaptionSupported(x)&&!solidMediaEnabled(x)||x.groupPath?.length||x.worldMoves?.length||Object.keys(x.workspaceEffects||{}).length){skipped.add(x.kind);frame.errors.add("未対応素材 #"+x.id+" ("+x.kind+")");continue;}
+  if(!["text","image","video","screen","psd","model"].includes(x.kind)||x.ymType==="VoiceItem"||x.material&&!screenCaptionSupported(x)&&!solidMediaEnabled(x)||x.groupPath?.length||x.worldMoves?.length||Object.keys(x.workspaceEffects||{}).some(k=>x.kind!=="video"||!TokieAudio.isAudioEffect(k))){skipped.add(x.kind);frame.errors.add("未対応素材 #"+x.id+" ("+x.kind+")");continue;}
   const solidRun=solidRuns.get(x.id);
   if(solidRun){
     if(solidRun.length>4){skipped.add("3D素材複数");frame.errors.add("連続3D素材は4件までです");continue;}
@@ -8131,21 +8135,22 @@ function validateOfflineScreenProject(state){
  if(state.timelineWorldStarts.length!==TokieTimelineWorlds.MAX_WORLDS)throw Error("スクリーン固定描画は標準4次元構成専用です。");
  if(state.cameraView.enabled||state.cameraKeys.length||state.cameraEffects.length||TokieCamera.frameActive(state.camera))throw Error("スクリーン固定描画は旧プロジェクト全体カメラ未対応です。");
  for(const c of state.items){
-  if(!["text","image","video","screen","camera","psd","model","light"].includes(c.kind)||c.material&&(!screenCaptionSupported(c)||TokieTimelineWorlds.itemWorldId(state.timelineWorldStarts,state.layerCount,c.layer)===1)||c.groupPath?.length||c.worldMoves?.length||Object.keys(c.workspaceEffects||{}).length||c.lookAt)throw Error("スクリーン固定描画の未対応アイテム: #"+c.id+" ("+c.kind+")");
+  if(!["text","image","video","audio","screen","camera","psd","model","light"].includes(c.kind)||c.material&&(!screenCaptionSupported(c)||TokieTimelineWorlds.itemWorldId(state.timelineWorldStarts,state.layerCount,c.layer)===1)||c.groupPath?.length||c.worldMoves?.length||Object.keys(c.workspaceEffects||{}).some(k=>!["audio","video"].includes(c.kind)||!TokieAudio.isAudioEffect(k))||c.lookAt)throw Error("スクリーン固定描画の未対応アイテム: #"+c.id+" ("+c.kind+")");
+  if(c.kind==="audio"&&TokieTimelineWorlds.itemWorldId(state.timelineWorldStarts,state.layerCount,c.layer)===1)throw Error("スクリーン固定描画のルート音声は未対応です: #"+c.id);
   if(c.kind==="light"){
    const root=TokieTimelineWorlds.itemWorldId(state.timelineWorldStarts,state.layerCount,c.layer)===1,p=lightSettings(c).props;
    const ids=String(p.targetIds||"").split(",").filter(Boolean);
    const rootScreensOnly=p.targetMode==="selected"&&ids.length>0&&ids.every(id=>state.items.some(x=>String(x.id)===id&&x.kind==="screen"&&TokieTimelineWorlds.itemWorldId(state.timelineWorldStarts,state.layerCount,x.layer)===1));
    if(!screenLightSupported(c)||root&&!rootScreensOnly)throw Error("スクリーン固定描画の未対応光源: #"+c.id);
   }
-  if(c.kind==="video"&&(!props(c).muted||TokieTimelineWorlds.itemWorldId(state.timelineWorldStarts,state.layerCount,c.layer)===1))throw Error("スクリーン固定描画の動画はW2〜W4のミュート素材専用です: #"+c.id);
+  if(c.kind==="video"&&TokieTimelineWorlds.itemWorldId(state.timelineWorldStarts,state.layerCount,c.layer)===1)throw Error("スクリーン固定描画の動画はW2〜W4専用です: #"+c.id);
   if(c.kind==="camera"){
    const rig=cameraItemSettings(c);
    if(rig.keys?.length||Object.keys(c.workspaceAnimation||{}).length||rig.telescope||rig.dofBlur>0||rig.motionShutter>0||rig.bloomStrength>0)throw Error("スクリーン固定描画の未対応カメラ設定: #"+c.id);
   }
  }
  if(state.items.filter(c=>c.kind==="video").length>8)throw Error("スクリーン固定描画の動画は8件までです。");
- if(state.assets.some(a=>!["image","video","psd","model"].includes(a.kind)))throw Error("スクリーン固定描画は画像・PSD・GLB・ミュート動画素材のみ対応します。");
+ if(state.assets.some(a=>!["image","video","audio","psd","model"].includes(a.kind)))throw Error("スクリーン固定描画は画像・PSD・GLB・動画・音声素材のみ対応します。");
  return true;
 }
 // Browser fixed frames borrow only their own prepared image elements and
@@ -8317,7 +8322,17 @@ function setupOfflineFrames(){
    }});
   }finally{busy=false;}
  }
- Object.defineProperty(globalThis,"TokieOfflineFrames",{value:Object.freeze({init,frameAt}),configurable:false});
+ function screenAudioAt(){
+  if(!ready||!screenMode)return [];
+  const index=TokieTimelineWorlds.frameIndex(clips,timelineWorldStarts,layerCount,position,(c,l)=>props(c).visible&&!readLayerSettings(l).hidden);
+  return screenAudioRoutes(index).filter(r=>!props(r.clip).muted).map(({key,clip:c,gain,pan})=>({
+   key,asset:c.asset,start:c.start,length:c.length,offset:c.offset||0,
+   gain:gain*TokieAudio.gain(evaluated(c,"volume"),GroupCore.volume(c),position-c.start,c.length,c.fadeIn,c.fadeOut),
+   pan:bounded(pan+evaluated(c,"pan"),-100,100),
+   effects:Object.fromEntries(Object.entries(c.workspaceEffects||{}).filter(([k])=>TokieAudio.isAudioEffect(k)))
+  }));
+ }
+ Object.defineProperty(globalThis,"TokieOfflineFrames",{value:Object.freeze({init,frameAt,screenAudioAt}),configurable:false});
 }
 
 function setupRenderExport(){
