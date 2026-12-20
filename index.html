@@ -3464,7 +3464,7 @@ function screenCaptionSupported(c){
  if(!screenCaption(c)||TokieModelPreview.caption3DVersion()!=="v6")return false;
  const q=props(c),p=c.material,text=String(c.text);
  return !q.wrap&&!q.underline&&!q.strike&&!q.letterSpacing&&!!text.trim()&&text.length<=600&&!/[\r\n\t]/.test(text)&&
-  !p.transmission&&!p.reflectionStrength&&!p.sidePbrOverride&&!p.bevelPbrOverride&&Number.isFinite(p.opacity)&&p.opacity>0&&p.opacity<=100&&!c.workspaceAnimation?.material;
+  !p.reflectionStrength&&!p.sidePbrOverride&&!p.bevelPbrOverride&&Number.isFinite(p.opacity)&&p.opacity>0&&p.opacity<=100&&!c.workspaceAnimation?.material;
 }
 function clearScreenSolids(pool,keep=new Set()){
  for(const [key,node] of pool)if(!keep.has(key)){pool.delete(key);node.timeline.clear();}

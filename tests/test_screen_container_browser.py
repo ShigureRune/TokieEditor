@@ -485,6 +485,31 @@ class ScreenContainerBrowserTests(unittest.TestCase):
             for a,b in zip(*results):
                 self.assertAlmostEqual(a,b,delta=max(30,a*.05))
 
+    def test_screen_native_refractive_caption_with_opaque_background(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            self.Image.new("RGB",(W,H),(0,255,0)).save(root/"green.png")
+            doc=caption_project()
+            back=doc["items"][5]
+            back["props"].update(rotationY=0)
+            front=copy.deepcopy(back)
+            front.update(id=8,layer=16,text="O")
+            front["props"].update(z=150,x=25)
+            front["material"].update(transmission=70,emission=0,opacity=100)
+            doc["items"].append(front)
+            output=root/"glass.webm"
+            self.assertEqual(render_browser.render(doc,root,output,fps=FPS),output)
+            glass=subprocess.check_output(["ffmpeg","-v","error","-i",str(output),
+                "-map","0:v:0","-pix_fmt","rgb24","-threads","1","-f","rawvideo","pipe:1"])
+            front["material"]["transmission"]=0
+            output=root/"opaque.webm"
+            self.assertEqual(render_browser.render(doc,root,output,fps=FPS),output)
+            opaque=subprocess.check_output(["ffmpeg","-v","error","-i",str(output),
+                "-map","0:v:0","-pix_fmt","rgb24","-threads","1","-f","rawvideo","pipe:1"])
+            self.assertEqual(len(glass),len(opaque))
+            size=W*H*3
+            self.assertGreater(sum(abs(a-b) for a,b in zip(glass[3*size:4*size],opaque[3*size:4*size])),10000)
+
     def test_screen_glb_world_light_and_v6_opacity(self):
         data=glb_fixture()
         with tempfile.TemporaryDirectory() as tmp:

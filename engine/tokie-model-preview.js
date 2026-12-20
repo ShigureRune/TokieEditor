@@ -1814,8 +1814,12 @@ function timelineRenderer({host,onChange,onError}){
   if(!motion&&temporal==="fixed"&&rows.length>1&&ready.length===rows.length&&rendered.size===rows.length&&
      rows.every(row=>(row.kind==="model"||row.kind==="caption3d")&&row.opacity===1&&!row.shatter&&!row.postEffects&&!row.motionTrail&&!row.glint&&!row.dofBlur)){
    const group=passes.length===1?passes[0]:depthGroups.get(passes[0]);
+   const refractive=passes.length===1&&passes[0].length===rows.length&&
+    passes[0].at(-1).nativeRefractionSafe===true&&passes[0].at(-1).transmissive===true&&
+    passes[0].slice(0,-1).every(r=>r.pbr&&r.depthSafe&&r.opaque&&!r.transmissive)&&
+    passes[0].at(-1).pbr&&passes[0][0].order===1;
    const complete=group&&group.length===rows.length&&
-    rows.every((row,i)=>row.id===group[i].id)&&passes.every(pass=>safeOpaquePass(pass)&&(passes.length===1||depthGroups.get(pass)===group));
+    rows.every((row,i)=>row.id===group[i].id)&&(refractive||passes.every(pass=>safeOpaquePass(pass)&&(passes.length===1||depthGroups.get(pass)===group)));
    const sources=complete?passes.map(pass=>direct?renderer.canvas:pass[0].node.canvas):[];
    if(sources.length&&sources.every(source=>source&&!source.hidden&&source.width>1&&source.height>1&&
       !source.dataset.motionTrail&&!(Number(source.dataset.dofBlur)>0)&&(!source.style.filter||source.style.filter==="none")&&
