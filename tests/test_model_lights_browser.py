@@ -48,12 +48,10 @@ class ModelLightsBrowserTest(unittest.TestCase):
                           min=[-1,-1,0],max=[1,1,0],dimensions=[2,2,0])
                 doc["assets"].append(dict(id=23,kind="model",name="source.glb",duration=1,modelMeta=meta))
                 lamp=copy.deepcopy(doc["items"][5])
-                lamp.update(id=8,asset=23,layer=2,worldId=1,start=0,length=1,name="lamp",props=dict(x=220,y=0,z=0,scale=100))
+                lamp.update(id=8,asset=23,layer=16,worldId=3,start=0,length=1,name="lamp",props=dict(x=220,y=0,z=0,scale=100))
                 lamp["modelLights"]=[dict(index=0,type="point",enabled=True,color=color,intensity=10,
                     position=[-1.71875,0,1],rotation=[0,0,0],range=0,angle=45,penumbra=0)]
-                receiver=doc["items"][5]
-                receiver.update(layer=1,worldId=1,start=0,length=1)
-                doc["items"]=[receiver,lamp]
+                doc["items"].append(lamp)
                 output=root/("scene"+color[1:]+".mp4")
                 self.assertEqual(render_browser.render(doc,root,output,fps=FPS),output)
                 rgb=subprocess.check_output(["ffmpeg","-v","error","-i",str(output),"-map","0:v:0",
