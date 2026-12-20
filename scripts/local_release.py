@@ -80,8 +80,14 @@ def seal(directory, version, commit, encoded, raw, key_path, password):
     assets.require(not key_path.is_relative_to(ROOT) and not key_path.is_relative_to(directory.resolve()),
                    "Keep the encrypted key outside the source and release assets")
     use_public(encoded)
+    def snapshot():
+        return {p.name: assets.file_hash(p) for p in directory.iterdir() if p.is_file()}
+    before = snapshot()
     assets.validate(directory, version, commit, False)
     check_embedded_public(directory, encoded)
+    payloads = [(assets.MANIFEST, assets.SIGNATURE), (assets.PROVENANCE, assets.PROVENANCE_SIGNATURE)]
+    messages = [(payload, signature, (directory / payload).read_bytes()) for payload, signature in payloads]
+    assets.require(snapshot() == before, "Assets changed before signing")
     encrypted = key_path.read_bytes()
     structure = DerSequence().decode(encrypted)
     assets.require(len(structure) == 2 and isinstance(structure[0], bytes) and structure[0][0] == 0x30
@@ -90,9 +96,8 @@ def seal(directory, version, commit, encoded, raw, key_path, password):
     key = ECC.import_key(encrypted, passphrase=password)
     assets.require(key.public_key().export_key(format="raw") == raw, "Signing key mismatch")
     signer = eddsa.new(eddsa.import_private_key(key.seed), "rfc8032")
-    signatures = [(payload, signature, signer.sign((directory / payload).read_bytes()))
-                  for payload, signature in ((assets.MANIFEST, assets.SIGNATURE),
-                                             (assets.PROVENANCE, assets.PROVENANCE_SIGNATURE))]
+    signatures = [(payload, signature, signer.sign(message)) for payload, signature, message in messages]
+    assets.require(snapshot() == before, "Assets changed during signing")
     for _, signature, value in signatures:
         with (directory / signature).open("xb") as stream:
             stream.write(base64.b64encode(value))

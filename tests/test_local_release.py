@@ -91,6 +91,13 @@ class LocalReleaseTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             local.load_public(fingerprint="0" * 64)
 
+    def test_changes_during_preflight_are_never_signed(self):
+        def mutate(*_):
+            (self.out / "RELEASE-NOTES.md").write_bytes(b"changed during preflight")
+        with patch.object(local, "check_embedded_public", side_effect=mutate), self.assertRaises(ValueError):
+            local.seal(self.out, "0.68.2", self.commit, self.encoded, self.raw, self.key_path, "fixture password")
+        self.assertFalse((self.out / assets.SIGNATURE).exists())
+
 
 if __name__ == "__main__":
     unittest.main()
