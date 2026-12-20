@@ -3520,11 +3520,11 @@ function screenCaptionRow(c,camera,rig,frame,raster,lights=[]){
  }
  return copy;
 }
-function screenMediaSolidRow(c,camera,rig,frame,raster){
+function screenMediaSolidRow(c,camera,rig,frame,raster,lights=[]){
  if(!solidMediaEnabled(c)||rig.telescope||rig.dofBlur>0||rig.motionShutter>0||rig.bloomStrength>0)return null;
  const p=materialRenderSettings(c),a=assets.get(c.asset),g=spatialGroupLook(c);
  if(!p||p.transmission||p.reflectionStrength||Object.keys(c.workspaceEffects||{}).length)return null;
- const exposure=p.receiveLight?planeExposure(c):[],pbr=planePBRSettings(c,exposure);if(!pbr)return null;
+ const exposure=p.receiveLight?TokieLightRender.planeExposure(lights,c.id,c.layer):[],pbr=planePBRSettings(c,exposure);if(!pbr)return null;
  const key=camera.id+":media:"+c.id;
  if(!frame.usedSolids.has(key)&&frame.usedSolids.size>=4)throw Error("スクリーン立体描画は同時4面までです。");
  frame.usedSolids.add(key);let node=frame.solids.get(key);
@@ -3532,7 +3532,7 @@ function screenMediaSolidRow(c,camera,rig,frame,raster){
  if(g.opacity<=0||g.scale<=0)return {opacity:0,scale:0};
  const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:renderSpatialZ(c),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
  const fade=Math.min(c.fadeIn?bounded((position-c.start)/c.fadeIn,0,1):1,c.fadeOut?bounded((c.start+c.length-position)/c.fadeOut,0,1):1);
- const row={id:c.id,kind:c.kind,solidMedia:true,pose,rig,opacity:bounded(g.opacity,0,100)/100*fade,lights:[],exposure,pbr:{...pbr,mediaDepth:p.mediaDepth,mediaSideColor:p.mediaSideColor},disableStudio:suppressNeutralLight(c),...shadowParticipation(c),order:1};
+ const row={id:c.id,kind:c.kind,solidMedia:true,pose,rig,opacity:bounded(g.opacity,0,100)/100*fade,...screenSolidLighting(c,pose,lights,true),exposure,pbr:{...pbr,mediaDepth:p.mediaDepth,mediaSideColor:p.mediaSideColor},order:1};
  if(c.kind==="psd"||c.portrait){
   if(!screenAssetRow(c,frame,row))return null;row.kind="canvas";row.sourceSize=[row.sourceWidth,row.sourceHeight];row.sourceKey=String(c.id)+":"+row.sourceSize.join("x");row.sourceRevision=frame.index;
  }else{
@@ -3672,7 +3672,7 @@ function renderScreenFeed(c,frame,ancestry=[],target=frame,placement=screenPlana
    skipped.add("平面素材への照明 #"+x.id);frame.errors.add("スクリーン内の平面素材への照明は未対応 #"+x.id);continue;
   }
   if(!["text","image","video","screen","psd","model"].includes(x.kind)||x.kind==="video"&&!props(x).muted||x.ymType==="VoiceItem"||x.material&&!screenCaptionSupported(x)&&!solidMediaEnabled(x)||x.groupPath?.length||x.worldMoves?.length||Object.keys(x.workspaceEffects||{}).length){skipped.add(x.kind);frame.errors.add("未対応素材 #"+x.id+" ("+x.kind+")");continue;}
-  if(groupDepth){
+  if(groupDepth&&screenSolid(x)){
    if(!contiguous||solids.length>4){skipped.add("3D素材複数・レイヤー交差");frame.errors.add("スクリーン内の3D素材は連続配置4件までです");continue;}
    if(screenSolid(x)){
     if(x.id!==solids[0].id)continue;
@@ -3683,7 +3683,7 @@ function renderScreenFeed(c,frame,ancestry=[],target=frame,placement=screenPlana
   }
   if(solidMediaEnabled(x)){
    if(solids.length>1&&resolvedRenderOrder()!=="layer"||solids.filter(y=>y.layer===x.layer).length>1){skipped.add("立体素材の深度共有");frame.errors.add("スクリーン内の立体素材は別レイヤー配置または単独配置にしてください");continue;}
-   const solid=screenMediaSolidRow(x,camera,rig,frame,raster);
+   const solid=screenMediaSolidRow(x,camera,rig,frame,raster,lights);
    if(!solid){skipped.add("立体素材描画未確定 #"+x.id);frame.errors.add("立体素材描画未確定 #"+x.id);continue;}
    rows.push(solid);continue;
   }
