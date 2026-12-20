@@ -8,10 +8,17 @@ import validate_release_environment as protection
 
 class ProtectionTest(unittest.TestCase):
     def test_environment_requires_review_and_main_only(self):
-        env = {"protection_rules": [{"type": "required_reviewers", "prevent_self_review": True, "reviewers": [{}]}],
+        env = {"can_admins_bypass": False,
+               "protection_rules": [{"type": "required_reviewers", "prevent_self_review": False,
+                                     "reviewers": [{"type": "User", "reviewer": {"login": "ShigureRune"}}]}],
                "deployment_branch_policy": {"custom_branch_policies": True, "protected_branches": False}}
         policies = {"total_count": 1, "branch_policies": [{"name": "main", "type": "branch"}]}
         protection.check_environment(env, policies)
+        with self.assertRaises(ValueError):
+            protection.check_environment({**env, "can_admins_bypass": True}, policies)
+        with self.assertRaises(ValueError):
+            protection.check_environment({**env, "protection_rules": [{"type": "required_reviewers",
+                "prevent_self_review": False, "reviewers": [{"type": "User", "reviewer": {"login": "other"}}]}]}, policies)
         with self.assertRaises(ValueError):
             protection.check_environment({**env, "protection_rules": []}, policies)
         with self.assertRaises(ValueError):

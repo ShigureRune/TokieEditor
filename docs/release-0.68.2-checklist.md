@@ -2,7 +2,7 @@
 
 - [ ] main の最新 SHA と候補の差分を再確認する。
 - [ ] Python・JavaScript・Chromium・Windows の結果を対象 SHA に紐付ける。
-- [ ] desktop-release と desktop-publish に別の承認者を設定し、自己承認と管理者の回避を禁止する。
+- [ ] desktop-release と desktop-publish に ShigureRune を必須承認者として設定し、自己承認を許可して管理者の回避を禁止する。
 - [ ] 両環境を main のみに制限する。v* タグの作成・更新・削除を許可された発行者に限定する。
 - [ ] main の PR・verify 保護と Actions の読み取り既定権限を確認する。
 - [ ] push、PR、merge、タグ作成について個別承認を得る。
