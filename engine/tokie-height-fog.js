@@ -25,6 +25,9 @@ function optical(p,origin,end){
 }
 // Optical depth is dimensionless; transmittance composes multiplicatively.
 function transmittance(tau){return Math.exp(-Math.max(0,tau));}
+// Directional lights have no finite source boundary; their incoming energy is
+// supplied by the scene. Local lights lose energy along the source-to-sample ray.
+function lightTransmission(p,source,sample){return transmittance(optical(p,source,sample));}
 function areaSource(l,q){
  const [w,h,c,s]=l.shape,dx=q[0]-l.pos[0],dy=q[1]-l.pos[1];
  const x=clamp(dx*c-dy*s,-w,w),y=clamp(dx*s+dy*c,-h,h);
@@ -75,7 +78,8 @@ function pointScatter(p,origin,dir,length,points){
    }
    const visibility=p.shadows&&l.kind!==4?visible(l,q,directional?q.map((v,k)=>v+to[k]*100000):source,p.occluders,p.world):1;
    const color=l.kind===5?mirrorScatter(l,q):l.color;
-   const gain=weight*(p.universal?l.gain:(l.legacy??l.gain))*(l.kind===5?1:attenuation)*phase*.5*visibility;
+   const incoming=directional||!visibility||!attenuation?1:lightTransmission(p,source,q);
+   const gain=weight*(p.universal?l.gain:(l.legacy??l.gain))*(l.kind===5?1:attenuation)*phase*.5*visibility*incoming;
    for(let k=0;k<3;k++)out[k]+=color[k]*gain;
    depth+=delta;
   }
@@ -274,7 +278,11 @@ vec3 tokiePointScatter(vec3 origin,vec3 direction,float len,vec4 h,vec4 n,vec4 m
    float visibility=mask>1.5&&mask<2.5&&kind!=4.0?tokieFogVisibility(q,kind==2.0?q+to*100000.0:source,world):1.0;
    vec3 color=tokieFogPointColor[k].rgb;
    if(kind==5.0)color=tokieMirrorScatter(q,source,r,falloff,color,tokieFogPointShape[k],tokieFogPointMirror[k]);
-   result+=weight*color*(mask>2.5?tokieFogPointCone[k].z:tokieFogPointColor[k].a)*attenuation*phase*.5*visibility;
+   // Directional and ambient lights have no finite source boundary.
+   float incoming=1.0;
+   if(kind!=2.0&&kind!=4.0&&visibility>0.0&&attenuation>0.0)
+    incoming=exp(-tokieFogOptical(source,q-source,h,n));
+   result+=weight*color*(mask>2.5?tokieFogPointCone[k].z:tokieFogPointColor[k].a)*attenuation*phase*.5*visibility*incoming;
    depth+=delta;
   }
  }
@@ -388,6 +396,6 @@ function bind(THREE,material,config){
   u.tokieFogSunColor.value[i].set(...(sun?.color||[0,0,0]));
  }
 }
-const api={MAX,STEPS,field,optical,transmittance,visible,pointScatter,paintBackground,patchShader,bind};
+const api={MAX,STEPS,field,optical,transmittance,lightTransmission,visible,pointScatter,paintBackground,patchShader,bind};
 if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieHeightFog=api;
 })(globalThis);

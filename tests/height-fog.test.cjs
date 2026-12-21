@@ -123,3 +123,13 @@ test("optical depth and transmittance agree for constant media and compose",()=>
  assert.equal(H.transmittance(-1),1);
  assert.ok(H.transmittance(10)<H.transmittance(1));
 });
+
+
+test("local light loses energy along its path through height fog",()=>{
+ const p=R.depthFog([row({fogProfile:"height",fogVariation:0,fogHeightScale:100})]).layers[0];
+ const a=[0,0,0],near=[0,0,100],far=[0,0,500];
+ assert.ok(Math.abs(H.lightTransmission(p,a,far)-Math.exp(-500*p.density))<1e-12);
+ assert.ok(H.lightTransmission(p,a,far)<H.lightTransmission(p,a,near));
+ assert.equal(H.lightTransmission(p,a,a),1);
+ assert.ok(H.lightTransmission(p,[0,500,0],[0,500,500])>H.lightTransmission(p,a,far));
+});
