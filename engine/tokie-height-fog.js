@@ -13,9 +13,20 @@ function field(p,x,y,z){
    Math.sin(xx*2.13-zz*1.37+yy*.47)*.4)*.5;
  return height*(1+p.variation*wave);
 }
+// Exact mean density for a height profile without noise. Sorting the heights
+// makes the result independent of ray direction, including crossings of the base.
+function meanHeight(y0,y1,base,scale){
+ const low=Math.min(y0,y1)-base,high=Math.max(y0,y1)-base,span=high-low;
+ if(span<1e-8)return Math.exp(-Math.max(0,low)/scale);
+ const below=clamp(-low,0,span),above=span-below;
+ if(!above)return 1;
+ const start=Math.max(0,low),x=above/scale;
+ return (below+above*Math.exp(-start/scale)*(-Math.expm1(-x)/x))/span;
+}
 function optical(p,origin,end){
  const d=end.map((v,i)=>v-origin[i]),length=Math.hypot(...d);
  if(!p.scale)return (length*p.density)**2;
+ if(!p.variation)return length*p.density*meanHeight(origin[1],end[1],p.base,p.scale);
  let sum=0;
  for(let i=0;i<STEPS;i++){
   const u=(i+.5)/STEPS,t=u*u;
@@ -221,15 +232,28 @@ uniform vec4 tokieFogPointMask[16];
 uniform int tokieFogPointCount;
 float tokieFogField(vec3 p, vec4 h, vec4 n) {
  float height=exp(-max(0.0,p.y-h.y)/h.z);
+ if(h.w==0.0)return height;
  vec3 q=vec3(p.x-n.y,p.y,p.z-n.z)/n.x;
  float wave=(sin(q.x*1.31+q.z*.73+q.y*.91)+.6*sin(q.z*1.71-q.x*.53+q.y*1.17)
    +.4*sin(q.x*2.13-q.z*1.37+q.y*.47))*.5;
  return height*(1.0+h.w*wave);
 }
-// Same quadratic sample distribution and density integral as optical() above.
+// Exact mean for a noise-free height profile. The small-x series avoids
+// cancellation in (1-exp(-x))/x on GPUs without expm1.
+float tokieFogMeanHeight(float y0,float y1,float base,float scale){
+ float low=min(y0,y1)-base,high=max(y0,y1)-base,span=high-low;
+ if(span<.00001)return exp(-max(0.0,low)/scale);
+ float below=clamp(-low,0.0,span),above=span-below;
+ if(above<=0.0)return 1.0;
+ float x=above/scale;
+ float mean=x<.001?1.0-x*.5+x*x/6.0:(1.0-exp(-x))/x;
+ return (below+above*exp(-max(0.0,low)/scale)*mean)/span;
+}
+// Same height integral and quadratic noise samples as optical() above.
 float tokieFogOptical(vec3 origin,vec3 ray,vec4 h,vec4 n){
  float distanceToEnd=length(ray);
  if(h.z<=0.0)return pow(distanceToEnd*h.x,2.0);
+ if(h.w==0.0)return distanceToEnd*h.x*tokieFogMeanHeight(origin.y,origin.y+ray.y,h.y,h.z);
  float sum=0.0;
  for(int j=0;j<8;j++){
   float u=(float(j)+.5)/8.0;
@@ -437,6 +461,6 @@ function bind(THREE,material,config){
   u.tokieFogSunColor.value[i].set(...(sun?.color||[0,0,0]));
  }
 }
-const api={MAX,STEPS,field,optical,transmittance,lightTransmission,visible,pointScatter,paintBackground,patchShader,bind};
+const api={MAX,STEPS,field,meanHeight,optical,transmittance,lightTransmission,visible,pointScatter,paintBackground,patchShader,bind};
 if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieHeightFog=api;
 })(globalThis);

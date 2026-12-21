@@ -144,3 +144,17 @@ test("shadow boundaries vary smoothly as an occluder moves",()=>{
  assert.ok(a<b&&b<c);
  assert.ok(b-a<(c-a)*.1);
 });
+
+
+test("noise-free height integral handles base crossings and reversed rays",()=>{
+ const base=30,scale=100;
+ for(const [a,b] of [[-200,-10],[-100,400],[30,30],[90,90],[30,500],[300,300.00001]]){
+  const exact=H.meanHeight(a,b,base,scale);
+  let sum=0;const count=20000;
+  for(let i=0;i<count;i++)sum+=Math.exp(-Math.max(0,a+(b-a)*(i+.5)/count-base)/scale)/count;
+  assert.ok(Math.abs(exact-sum)<1e-8);
+  assert.equal(exact,H.meanHeight(b,a,base,scale));
+ }
+ const p=R.depthFog([row({fogProfile:"height",fogVariation:0,fogHeightScale:100})]).layers[0];
+ assert.ok(Math.abs(H.optical(p,[0,-100,0],[0,400,0])-500*p.density*H.meanHeight(-100,400,p.base,p.scale))<1e-12);
+});
