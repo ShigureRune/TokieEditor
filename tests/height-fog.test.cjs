@@ -112,3 +112,14 @@ test("scene light types and shadow mesh budget are bounded",()=>{
  const simplified=M.simplifyFogTriangles(Array.from({length:300},()=>face));
  assert.equal(simplified.length,1);
 });
+
+test("optical depth and transmittance agree for constant media and compose",()=>{
+ const p=R.depthFog([row({fogProfile:"height",fogVariation:0,fogBaseHeight:1000})]).layers[0];
+ const a=[0,0,0],b=[0,0,300],c=[0,0,800];
+ assert.ok(Math.abs(H.optical(p,a,c)-800*p.density)<1e-12);
+ const ab=H.transmittance(H.optical(p,a,b)),bc=H.transmittance(H.optical(p,b,c));
+ assert.ok(Math.abs(ab*bc-H.transmittance(H.optical(p,a,c)))<1e-12);
+ assert.equal(H.transmittance(0),1);
+ assert.equal(H.transmittance(-1),1);
+ assert.ok(H.transmittance(10)<H.transmittance(1));
+});

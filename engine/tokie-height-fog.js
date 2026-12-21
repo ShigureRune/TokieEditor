@@ -23,6 +23,8 @@ function optical(p,origin,end){
  }
  return length*p.density*sum/STEPS;
 }
+// Optical depth is dimensionless; transmittance composes multiplicatively.
+function transmittance(tau){return Math.exp(-Math.max(0,tau));}
 function areaSource(l,q){
  const [w,h,c,s]=l.shape,dx=q[0]-l.pos[0],dy=q[1]-l.pos[1];
  const x=clamp(dx*c-dy*s,-w,w),y=clamp(dx*s+dy*c,-h,h);
@@ -63,7 +65,7 @@ function pointScatter(p,origin,dir,length,points){
   for(let i=0;i<STEPS;i++){
    const q=at(lo+(i+.5)*step),source=l.kind===3?areaSource(l,q):l.pos;
    const to=directional?l.aim.map(a=>-a):source.map((a,k)=>a-q[k]),d=Math.hypot(...to);
-   const delta=step*p.density*field(p,...q),weight=Math.exp(-depth)*(-Math.expm1(-delta));
+   const delta=step*p.density*field(p,...q),weight=transmittance(depth)*(-Math.expm1(-delta));
    const mu=d?clamp(-to.reduce((s,a,k)=>s+a*dir[k],0)/d,-1,1):0;
    const phase=l.kind===4?1:Math.min(4,(1-g*g)/Math.pow(1+g*g-2*g*mu,1.5));
    let attenuation=directional?1:Math.pow(Math.max(0,1-d/(l.reach||l.range)),l.falloff);
@@ -203,6 +205,17 @@ float tokieFogField(vec3 p, vec4 h, vec4 n) {
    +.4*sin(q.x*2.13-q.z*1.37+q.y*.47))*.5;
  return height*(1.0+h.w*wave);
 }
+// Same quadratic sample distribution and density integral as optical() above.
+float tokieFogOptical(vec3 origin,vec3 ray,vec4 h,vec4 n){
+ float distanceToEnd=length(ray);
+ if(h.z<=0.0)return pow(distanceToEnd*h.x,2.0);
+ float sum=0.0;
+ for(int j=0;j<8;j++){
+  float u=(float(j)+.5)/8.0;
+  sum+=tokieFogField(origin+ray*u*u,h,n)*(2.0*u)/8.0;
+ }
+ return max(0.0,distanceToEnd*h.x*sum);
+}
 vec3 tokieHue(float h){
  vec3 p=abs(fract(vec3(h/360.0)+vec3(0.0,2.0/3.0,1.0/3.0))*6.0-3.0);
  return clamp(p-1.0,0.0,1.0);
@@ -235,11 +248,7 @@ vec3 tokiePointScatter(vec3 origin,vec3 direction,float len,vec4 h,vec4 n,vec4 m
   if(kind!=2.0&&kind!=4.0&&disc<=0.0)continue;
   float radius=sqrt(max(0.0,disc)),lo=(kind==2.0||kind==4.0)?0.0:max(0.0,along-radius),hi=(kind==2.0||kind==4.0)?len:min(len,along+radius);
   if(hi<=lo)continue;
-  float depth=0.0;
-  for(int j=0;j<8;j++){
-   float u=(float(j)+.5)/8.0;
-   depth+=lo*h.x*tokieFogField(origin+direction*lo*u*u,h,n)*2.0*u/8.0;
-  }
+  float depth=tokieFogOptical(origin,direction*lo,h,n);
   float stepLen=(hi-lo)/8.0;
   for(int j=0;j<8;j++){
    vec3 q=origin+direction*(lo+(float(j)+.5)*stepLen);
@@ -292,19 +301,13 @@ if (tokieFogCount == 0) {
  for(int i=0;i<8;i++){
   if(i>=tokieFogCount)break;
   vec4 h=tokieFogParams[i],n=tokieFogNoise[i];
-  float avg=1.0;
-  float distanceUsed=vFogDepth;
+  float optical;
   if(h.z>0.0){
-   avg=0.0;distanceUsed=distanceToSurface;
-   for(int j=0;j<8;j++){
-    float u=(float(j)+.5)/8.0,t=u*u;
-    vec3 q=tokieFogOrigin+ray*t;
-    float f=tokieFogField(q,h,n)*(2.0*u)/8.0;
-    avg+=f;
-   }
-   if(tokieFogPointCount>0)pointRadiance+=tokiePointScatter(tokieFogOrigin,direction,distanceUsed,h,n,tokieFogPointMask[i*2],tokieFogPointMask[i*2+1],tokieFogWorldIds[i].x)*(distanceUsed*h.x*avg);
+   optical=tokieFogOptical(tokieFogOrigin,ray,h,n);
+   if(tokieFogPointCount>0)pointRadiance+=tokiePointScatter(tokieFogOrigin,direction,distanceToSurface,h,n,tokieFogPointMask[i*2],tokieFogPointMask[i*2+1],tokieFogWorldIds[i].x)*optical;
+  }else{
+   optical=pow(vFogDepth*h.x,2.0);
   }
-  float optical=(h.z>0.0?distanceUsed*h.x:pow(distanceUsed*h.x,2.0))*max(0.0,avg);
   vec3 tint=tokieFogTint[i];
   if(tokieFogSun[i].w>0.0){
    vec3 sun=tokieFogSun[i].xyz;
@@ -385,6 +388,6 @@ function bind(THREE,material,config){
   u.tokieFogSunColor.value[i].set(...(sun?.color||[0,0,0]));
  }
 }
-const api={MAX,STEPS,field,optical,visible,pointScatter,paintBackground,patchShader,bind};
+const api={MAX,STEPS,field,optical,transmittance,visible,pointScatter,paintBackground,patchShader,bind};
 if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieHeightFog=api;
 })(globalThis);
