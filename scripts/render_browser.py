@@ -45,16 +45,21 @@ def audio_project(doc, media, directory, fps):
     d.pop("renderOrderMode",None)  # Visual ordering is handled by Chromium.
     d.pop("initialProjection",None)  # Visual projection is handled by Chromium.
     d.pop("planarCoordinates",None)  # Visual coordinates are decoded in the actual browser preview.
-    screen_mode=any(c.get("kind")=="screen" for c in d["items"])
+    screen_mode=any(c.get("kind") in ("screen","microphone","speaker") for c in d["items"])
     if screen_mode:
-        # Phase A1 has no audio routing. Do not allow FFmpeg to silently mux
-        # audio from a different world (the JS renderer also rejects these).
-        if any(c.get("kind") not in ("text","image","video","screen","camera","psd","model") or (c.get("kind")=="video" and c.get("props",{}).get("muted") is not True) for c in d["items"]):
-            raise ValueError("screen export currently supports silent planar projects (including bounded GLB)")
+        starts=d.get("timelineWorldStarts",[0])
+        root_end=starts[1] if len(starts)>1 else d.get("layerCount",28)
+        portal_mode=any(c.get("kind")=="screen" and (c.get("screenItem") or {}).get("portal") is True for c in d["items"])
+        patch_mode=any(c.get("kind") in ("microphone","speaker") for c in d["items"])
+        if any(c.get("kind") not in ("text","image","video","audio","screen","camera","psd","model","light","microphone","speaker")
+               or not portal_mode and c.get("layer",0)<root_end and (c.get("kind")=="audio" and not patch_mode or
+               c.get("kind")=="video" and c.get("props",{}).get("muted") is not True)
+               for c in d["items"]):
+            raise ValueError("silent planar audio plan cannot mix root audio; use Chromium screen routing")
         for c in d["items"]:
             c["kind"]="text";c["asset"]=None;c["props"]={"visible":False}
             c["animation"]={};c["effects"]={}
-            for key in ("screenItem","cameraItem","portrait","psdLayers","material","groupPath","lookAt","worldMoves"):
+            for key in ("screenItem","cameraItem","portrait","psdLayers","material","groupPath","lookAt","worldMoves","audioPatch"):
                 c.pop(key,None)
         return load_project(d,media,fps=fps)
     for c in d["items"]:
@@ -81,7 +86,7 @@ def local_static(path):
         return p
     return None
 
-def capture(doc, paths, project, directory, ag_psd=None, executable=None, caption3d="v6"):
+def capture(doc, paths, project, directory, ag_psd=None, executable=None, caption3d="v6", audio_frames=None):
     from playwright.sync_api import sync_playwright
     url=render_url(caption3d)
     w,h,rate,duration,_,_=project
@@ -119,8 +124,14 @@ def capture(doc, paths, project, directory, ag_psd=None, executable=None, captio
             if not box or abs(box["width"]-w)>.01 or abs(box["height"]-h)>.01:raise ValueError("preview size mismatch")
             encoder=hidden_popen(["ffmpeg","-v","error","-nostdin","-f","image2pipe","-framerate",f(rate),"-vcodec","png","-i","pipe:0","-an","-c:v","ffv1","-pix_fmt","bgra","-threads","1","-n",str(out)],stdin=subprocess.PIPE)
             try:
+                audio_count=0
                 for n in range(frames):
                     page.evaluate("async t=>TokieOfflineFrames.frameAt(t)",n/rate)
+                    if audio_frames is not None:
+                        routes=page.evaluate("()=>TokieOfflineFrames.screenAudioAt()")
+                        audio_count+=len(routes)
+                        if audio_count>12000:raise ValueError("screen audio route sample limit exceeded")
+                        audio_frames.append(routes)
                     png=node.screenshot(type="png",animations="allow")
                     encoder.stdin.write(png)
                     if n%max(1,round(rate))==0:print(f"frames {n+1}/{frames}",flush=True)
@@ -150,11 +161,22 @@ def render(doc,media,output,fps=None,ag_psd=None,executable=None,quality="standa
         rate,duration=project[2:4]
         frame_range(rate,round(duration*rate),start,end)
         codec=codec_options(output.suffix,quality)
-        video=capture(doc,paths,project,directory,ag_psd,executable,caption3d)
+        screen_audio=any(c.get("kind") in ("screen","microphone","speaker") for c in doc["items"]) and any(
+            c.get("kind") in ("audio","video") and c.get("props",{}).get("muted") is not True
+            for c in doc["items"])
+        if screen_audio and (start is not None or end is not None):
+            raise ValueError("screen audio frame-range export is not yet supported")
+        audio_frames=[] if screen_audio else None
+        video=capture(doc,paths,project,directory,ag_psd,executable,caption3d,audio_frames)
         stage=directory/("video"+output.suffix)
         progress=["-progress","pipe:1","-nostats"] if os.environ.get("TOKIE_RENDER_PROGRESS")=="1" else []
         if progress:print("TOKIE_PHASE encode",flush=True)
         hidden_run(range_options(plan(project,directory,spatial_video=video),rate,round(duration*rate),start,end)+codec+progress+["-n",str(stage)],check=True)
+        if audio_frames is not None:
+            from screen_audio_render import mux_screen_audio
+            mixed=directory/("mixed"+output.suffix)
+            if mux_screen_audio(stage,mixed,audio_frames,rate,duration,paths):
+                stage=mixed
         with output.open("xb") as dst,stage.open("rb") as src:shutil.copyfileobj(src,dst)
     return output
 

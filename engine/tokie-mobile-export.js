@@ -47,6 +47,24 @@ function modulatePixels(data,map,gain,material){
  }
  return data;
 }
+// Apply local surface illumination to a copied screen texture, including
+// cropped feeds. Preserve alpha and leave the cached source untouched.
+function lightScreenSurface(canvas,local,crop=null){
+ const ctx=canvas.getContext("2d",{willReadFrequently:true}),doc=canvas.ownerDocument||document;
+ if(!ctx)throw Error("スクリーン照明Canvas未対応");
+ const small=doc.createElement("canvas"),size=local.size;
+ small.width=small.height=size;
+ const s=small.getContext("2d"),map=s.createImageData(size,size);
+ map.data.set(local.sample(local.pose,size));s.putImageData(map,0,0);
+ const scaled=doc.createElement("canvas");scaled.width=canvas.width;scaled.height=canvas.height;
+ const dest=scaled.getContext("2d");
+ if(crop)dest.drawImage(small,crop.x/crop.fullWidth*size,crop.y/crop.fullHeight*size,
+  crop.width/crop.fullWidth*size,crop.height/crop.fullHeight*size,0,0,scaled.width,scaled.height);
+ else dest.drawImage(small,0,0,scaled.width,scaled.height);
+ const pixels=ctx.getImageData(0,0,canvas.width,canvas.height);
+ modulatePixels(pixels.data,dest.getImageData(0,0,scaled.width,scaled.height).data);
+ ctx.putImageData(pixels,0,0);
+}
 let litCanvas,mapCanvas,mapSmall,localLightCanvas,localLightMap,dofCanvas,motionSource,motionAccum;
 function localExposurePose(tex,pose){return {...pose,width:tex.width,height:tex.height,ax:tex.ax,ay:tex.ay};}
 function lightTexture(ctx,w,h,row){
@@ -64,11 +82,11 @@ function scratch(canvas,w,h){
  const c=canvas.getContext("2d",{willReadFrequently:true});
  c.setTransform(1,0,0,1,0,0);c.clearRect(0,0,w,h);return c;
 }
-function paintLit(ctx,w,h,row){
+function paintLit(ctx,w,h,row,crop=null){
  const cw=ctx.canvas.width,ch=ctx.canvas.height,doc=ctx.canvas.ownerDocument||document;
  litCanvas??=doc.createElement("canvas");const layer=scratch(litCanvas,cw,ch);
  const local=!!row.light?.local;
- paintRow(layer,w,h,{...(local?lightTexture(ctx,w,h,row):row),opacity:100,light:null,shadow:null});
+ paintRow(layer,w,h,{...(local?lightTexture(ctx,w,h,row):row),opacity:100,light:null,shadow:null},crop);
  if(!local){
  const pixels=layer.getImageData(0,0,cw,ch);let map=null;
  if(row.light?.map){
@@ -80,13 +98,15 @@ function paintLit(ctx,w,h,row){
  }
  ctx.save();try{
   ctx.globalAlpha=Math.min(1,row.opacity/100);
-  if(row.shadow){ctx.shadowColor="rgba(0,0,0,"+row.shadow.alpha+")";ctx.shadowOffsetX=row.shadow.x*cw/w;ctx.shadowOffsetY=row.shadow.y*ch/h;ctx.shadowBlur=row.shadow.blur*cw/w;}
+  if(row.shadow){ctx.shadowColor="rgba(0,0,0,"+row.shadow.alpha+")";ctx.shadowOffsetX=row.shadow.x*(crop?.fullWidth??cw)/w;ctx.shadowOffsetY=row.shadow.y*(crop?.fullHeight??ch)/h;ctx.shadowBlur=row.shadow.blur*(crop?.fullWidth??cw)/w;}
   ctx.drawImage(litCanvas,0,0);
  }finally{ctx.restore();}
 }
 let effectSurface,filteredSurface;
-function paint(ctx,w,h,rows){
- ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle="#000";ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);
+function paint(ctx,w,h,rows,transparent=false){
+ ctx.setTransform(1,0,0,1,0,0);
+ if(transparent)ctx.clearRect(0,0,ctx.canvas.width,ctx.canvas.height);
+ else{ctx.fillStyle="#000";ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);}
  for(const originalRow of rows){
   if(originalRow.opacity<=0||originalRow.scale<=0)continue;
   const row=originalRow.attached?attachedTexture(ctx,w,h,originalRow):originalRow;
@@ -238,7 +258,7 @@ function glyph2DTexture(ctx,row,canvas=null){
  glyph2DCache.delete(key);glyph2DCache.set(key,plan);while(glyph2DCache.size>8)glyph2DCache.delete(glyph2DCache.keys().next().value);
  const frames=glyph2DFrame(plan,time,physics,model),pad=Math.max(2,(p.strokeWidth||0)+2);
  let left=-pad,top=-pad,right=layout.width+pad,bottom=layout.height+pad;
- for(const f of frames){const r=f.extent+pad;left=Math.min(left,f.x-r);right=Math.max(right,f.x+r);top=Math.min(top,f.y-r);bottom=Math.max(bottom,f.y+r);}
+ for(let i=0;i<frames.length;i++){const f=frames[i],fire=settings.fragmentFire&&f.active?model.fragmentFirePose(plan.bodies[i].radius,i,time,settings):null,r=Math.max(f.extent+pad,fire?fire.size*2+pad:0);left=Math.min(left,f.x-r);right=Math.max(right,f.x+r);top=Math.min(top,f.y-r);bottom=Math.max(bottom,f.y+r);}
  const width=Math.max(1,right-left),height=Math.max(1,bottom-top),ratio=Math.min(1,MAX_EDGE/Math.max(width,height)),sw=Math.max(1,Math.ceil(width*ratio)),sh=Math.max(1,Math.ceil(height*ratio));
  if(!canvas){textPlane??=(ctx.canvas.ownerDocument||document).createElement("canvas");canvas=textPlane;}
  const c=scratch(canvas,sw,sh);c.save();try{
@@ -246,6 +266,12 @@ function glyph2DTexture(ctx,row,canvas=null){
   function paint(value,x,y){if(p.strokeWidth>0)c.strokeText(value,x,y);c.fillText(value,x,y);}
   if(!frames[0].active)paint(String(row.text),0,layout.height/2);
   else for(const f of frames){if(f.opacity<=0)continue;c.save();try{c.globalAlpha=f.opacity;c.translate(f.x,f.y);c.rotate(f.rotation);paint(f.char,f.left-f.center,0);}finally{c.restore();}}
+  if(settings.fragmentFire)for(let i=0;i<frames.length;i++){
+   const f=frames[i];if(!f.active)continue;const fire=model.fragmentFirePose(plan.bodies[i].radius,i,time,settings);if(!fire.size||!fire.opacity)continue;
+   c.save();try{c.translate(f.x,f.y-fire.size*.48);c.scale(fire.size*.85,fire.size*1.8);c.globalAlpha=fire.opacity*f.opacity;
+    const g=c.createRadialGradient(0,.15,0,0,0,.5);g.addColorStop(0,"rgba(255,235,155,1)");g.addColorStop(.4,"rgba(255,120,35,.7)");g.addColorStop(1,"rgba(255,60,10,0)");c.fillStyle=g;c.fillRect(-.5,-.5,1,1);
+   }finally{c.restore();}
+  }
  }finally{c.restore();}
  return {source:canvas,sw,sh,width,height,ax:(layout.width*p.anchor[0]/100-left)/width,ay:(layout.height*p.anchor[1]/100-top)/height,left,top,layoutWidth:layout.width,layoutHeight:layout.height};
 }
@@ -673,10 +699,15 @@ function paintCameraRow(ctx,w,h,row,crop=null){
  const tex=cameraTexture(ctx,w,h,row),cw=ctx.canvas.width,ch=ctx.canvas.height,doc=ctx.canvas.ownerDocument||document;
  const transform=out=>{if(crop)out.translate(-crop.x,-crop.y);out.scale((crop?.fullWidth??cw)/w,(crop?.fullHeight??ch)/h);};
  const plane={...pose,width:tex.width,height:tex.height,ax:tex.ax,ay:tex.ay};
- const point=(u,v)=>({...viewPoint(row.curve?row.curve.point(plane,u,v,row.curve.angle):surfacePoint(plane,u,v),rig),u:u*tex.sw,v:v*tex.sh});
+ const point=(u,v)=>{
+  const p=row.curve?row.curve.point(plane,u,v,row.curve.angle):surfacePoint(plane,u,v),planes=row.camera.portalPlanes;
+  return {...viewPoint(p,rig),u:u*tex.sw,v:v*tex.sh,...(planes?.length?{wx:p.x,wy:p.y,wz:p.z}:{})};
+ };
  const corners=[point(0,0),point(1,0),point(1,1),point(0,1)];
  const project=p=>projectCameraPoint(p,rig,w,h);
- const fullyVisible=corners.every(p=>p.distance>=rig.near&&p.distance<=rig.far);
+ const side=(q,p)=>q[0]*p.wx-q[1]*p.wy+q[2]*p.wz+q[3];
+ const planes=row.camera.portalPlanes||[];
+ const fullyVisible=corners.every(p=>planes.every(q=>side(q,p)>=0)&&p.distance>=rig.near&&p.distance<=rig.far);
  const flat=rig.projection==="orthographic"||corners.every(p=>Math.abs(p.distance-center.distance)<=Math.abs(center.distance)*1e-8);
  if(!row.curve&&fullyVisible&&flat){
   const [a,b,,d]=corners,M=triangleTransform(a,b,d,project(a),project(b),project(d));if(!M)return;
@@ -692,6 +723,7 @@ function paintCameraRow(ctx,w,h,row,crop=null){
   layer.save();try{layer.beginPath();layer.moveTo(A.x,A.y);layer.lineTo(B.x,B.y);layer.lineTo(C.x,C.y);layer.closePath();layer.clip();layer.transform(...M);layer.drawImage(tex.source,0,0,tex.sw,tex.sh);}finally{layer.restore();}
  }
  function drawPoly(poly){
+  for(const q of planes)poly=TokiePortal.clip(poly,p=>side(q,p));
   const v=clipDepth(clipDepth(poly,rig.near,true),rig.far,false);
   for(let i=1;i<v.length-1;i++)drawTriangle(v[0],v[i],v[i+1]);
  }
@@ -830,6 +862,10 @@ function paintRow(ctx,w,h,row,crop=null){
   ctx.save();try{
    if(row.directScreen){paintDirectScreen(ctx,w,h,row,crop);return;}
    if(row.fill){ctx.globalAlpha=Math.min(1,row.opacity/100);ctx.fillStyle=row.fill;ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);return;}
+   if(row.portalCrop){
+    ctx.globalAlpha=Math.min(1,row.opacity/100);
+    ctx.drawImage(row.surface,row.portalCrop.x-(crop?.x??0),row.portalCrop.y-(crop?.y??0));return;
+   }
    if(row.surface){ctx.globalAlpha=Math.min(1,row.opacity/100);ctx.drawImage(row.surface,0,0,ctx.canvas.width,ctx.canvas.height);return;}
    if(row.camera){paintCameraRow(ctx,w,h,row,crop);return;}
    if(crop)ctx.translate(-crop.x,-crop.y);
@@ -851,8 +887,17 @@ function paintScreenRows(ctx,w,h,rows,crop=null){
  ctx.setTransform(1,0,0,1,0,0);ctx.fillStyle="#000";ctx.fillRect(0,0,ctx.canvas.width,ctx.canvas.height);
  for(const row of rows){
   if(row.opacity<=0||row.scale<=0)continue;
-  if(row.effects||row.mask!=null||row.attached||row.glintEffect||row.motionTrail||row.dofBlur||row.light||row.material)throw Error("スクリーンクロップの未対応描画行");
-  paintRow(ctx,w,h,row,crop);
+  if(row.effects||row.mask!=null||row.attached||row.glintEffect||row.motionTrail)throw Error("スクリーンクロップの未対応描画行");
+  if(row.dofBlur>0){
+   const doc=ctx.canvas.ownerDocument||document;
+   dofCanvas??=doc.createElement("canvas");
+   const layer=scratch(dofCanvas,crop.width,crop.height),plain={...row,dofBlur:0};
+   if(row.light||row.material)paintLit(layer,w,h,plain,crop);else paintRow(layer,w,h,plain,crop);
+   ctx.save();try{
+    if(!("filter" in ctx))throw Error("Canvasのぼかし機能が利用できません。");
+    ctx.filter="blur("+(row.dofBlur*crop.fullWidth/w)+"px)";ctx.drawImage(dofCanvas,0,0);
+   }finally{ctx.restore();}
+  }else if(row.light||row.material)paintLit(ctx,w,h,row,crop);else paintRow(ctx,w,h,row,crop);
  }
 }
 function waitMedia(el,event,signal,ready){
@@ -873,7 +918,7 @@ async function prepare(items,start,signal,document,audioContext,destination){
    if(image)await waitMedia(el,"load",signal,()=>el.complete&&el.naturalWidth>0);
    else{
     await waitMedia(el,"loadedmetadata",signal,()=>el.readyState>=1);
-    const t=Math.max(0,Math.min(el.duration-.001,item.offset+Math.max(0,start-item.start)));if(!Number.isFinite(t))throw Error("素材の時間が不正です。");
+    const t=Math.max(0,Math.min(el.duration-.001,item.offset+(item.hold?0:Math.max(0,start-item.start))));if(!Number.isFinite(t))throw Error("素材の時間が不正です。");
     if(Math.abs(el.currentTime-t)>.01){el.currentTime=t;await waitMedia(el,"seeked",signal,()=>!el.seeking);}
     await waitMedia(el,"loadeddata",signal,()=>el.readyState>=2);
    }
@@ -886,7 +931,7 @@ async function seekVideos(entries,at,levels,signal){
  await Promise.all(Array.from(entries).filter(([id,e])=>e.item.kind==="video"&&levels.has(id)).map(async ([id,{el,item}])=>{
   if(signal?.aborted)throw signal.reason;
   el.pause();el.muted=true;
-  const target=Math.max(0,Math.min(el.duration-.000001,item.offset+at-item.start));
+  const target=Math.max(0,Math.min(el.duration-.000001,item.offset+(item.hold?0:at-item.start)));
   if(!Number.isFinite(target))throw Error("動画素材の時間が不正です。");
   if(el.seeking||Math.abs(el.currentTime-target)>.000001){
    el.currentTime=target;await waitMedia(el,"seeked",signal,()=>!el.seeking);
@@ -903,5 +948,5 @@ function sync(entries,at,levels,onError){
   if(!e.playing){e.playing=true;try{e.pending=Promise.resolve(e.el.play()).catch(error=>onError(Error("素材再生失敗: "+(error.message||error))));}catch(error){onError(error);}}
  }
 }
-return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,alphaBounds,bloomBlur,accumulateBloomSources,bloomEmissionPixels,analyticBloomPixels,paintAnalyticBloom,paintTubeSurfaceBloom,uniformBloomSources,paintSharedUniformBloom,particleSharedScope,sharedParticleGroups,paintSharedParticleGroups,glbBloomPixels,paintParticleBloom,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA,paintScreenRows,paintCurvedScreen,screenFrontFacing,globeSamplePixel,paintGlobeInteriorPixels,directAffineRow,directFeedEligible,paintScreenWarp,screenRadialPixels,paintScreenRadial,maskScreenEllipse,paintDirectFeed});})();
+return Object.freeze({supported,size,solidRows,modulatePixels,localExposurePose,unsupportedReason,lightScreenSurface,captionLayout,glyph2DReason,glyph2DLayout,glyph2DPlan,glyph2DFrame,glyph2DTexture,projectCameraPoint,clipDepth,triangleTransform,paint,alphaBounds,bloomBlur,accumulateBloomSources,bloomEmissionPixels,analyticBloomPixels,paintAnalyticBloom,paintTubeSurfaceBloom,uniformBloomSources,paintSharedUniformBloom,particleSharedScope,sharedParticleGroups,paintSharedParticleGroups,glbBloomPixels,paintParticleBloom,paintSolidEffects,prepare,dispose,sync,seekVideos,MAX_SECONDS,MAX_EDGE,MAX_FPS,MAX_MEDIA,paintScreenRows,paintCurvedScreen,screenFrontFacing,globeSamplePixel,paintGlobeInteriorPixels,directAffineRow,directFeedEligible,paintScreenWarp,screenRadialPixels,paintScreenRadial,maskScreenEllipse,paintDirectFeed});})();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieMobileExport;

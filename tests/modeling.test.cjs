@@ -2,6 +2,16 @@ const test=require("node:test"),assert=require("node:assert/strict"),fs=require(
 const M=require("../engine/tokie-modeling.js");
 const SW=require("../sw.js");
 
+test("model room saves imported sources and validates punctual lights",()=>{
+ const base=M.fresh("cube",1);
+ const imported={...base,shape:"glb",source:"AAAA"};
+ const light={...base,id:2,shape:"light",lightType:"spot",intensity:25,range:100,angle:45};
+ assert.deepEqual(M.decode({schema:"tokie-model/1",objects:[imported,light]}),[imported,light]);
+ for(const bad of [{...light,angle:0},{...light,lightType:"unknown"},{...imported,source:"!"}]){
+  assert.throws(()=>M.decode({schema:"tokie-model/1",objects:[bad]}));
+ }
+});
+
 test("all modeling primitives use fixed geometry and valid independent defaults",()=>{
  const names=["BoxGeometry","SphereGeometry","CylinderGeometry","ConeGeometry","PlaneGeometry","TorusGeometry","BoxGeometry"];
  const T=Object.fromEntries(names.map(n=>[n,class{constructor(...args){this.kind=n;this.args=args;}}]));

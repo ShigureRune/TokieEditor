@@ -58,6 +58,8 @@ def decode_planar_project(doc):
 
 def load_project(doc, root, width=None, height=None, fps=None):
     if any(c.get("kind")=="screen" for c in doc.get("items",[])):raise ValueError("screen requires Chromium browser renderer")
+    if any(c.get("kind") in ("microphone","speaker") for c in doc.get("items",[])):
+        raise ValueError("audio devices require Chromium browser renderer")
     if any(c.get("kind")=="compression" for c in doc.get("items",[])):raise ValueError("compression requires Chromium browser renderer")
     if any(c.get("kind")=="model" for c in doc.get("items",[])):raise ValueError("GLB rendering is not implemented")
     if doc.get("renderOrderMode","legacy") != "legacy":raise ValueError("render order policy requires Chromium browser renderer")

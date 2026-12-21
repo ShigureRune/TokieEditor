@@ -1,0 +1,30 @@
+[
+  {
+    "coordinateSystem": "y-up",
+    "addLights": [
+      {
+        "layer": 2,
+        "start": 0,
+        "length": 5,
+        "light": {
+          "lightType": "spot",
+          "props": {
+            "x": 0, "y": 300, "z": 0,
+            "color": "#eef5ff", "intensity": 260,
+            "angle": 90, "softness": 3, "falloff": 1.5,
+            "autoRange": false, "range": 1300,
+            "emitterVisible": true, "emitterSize": 40,
+            "volumeMode": "air", "volumeStrength": 560,
+            "volumeProfile": "native", "volumeSpread": 0,
+            "volumeDensity": 150, "volumeHaze": 0,
+            "volumeAbsorption": 10, "volumeAnisotropy": 0,
+            "volumeShadows": true, "volumePreview": "standard", "volumeExport": "fine"
+          },
+          "keys": [
+            {"field": "volumeSpread", "time": 3, "value": 100, "ease": "smooth"}
+          ]
+        }
+      }
+    ]
+  }
+]

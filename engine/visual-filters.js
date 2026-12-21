@@ -9,7 +9,7 @@ const fields={
  outline:[["width","縁取り幅 px",0,20,1,2],["color","色",null,null,null,"#000000"]]
 };
 const names={blur:"ぼかし",color:"色調補正",shadow:"影",glow:"発光",outline:"簡易縁取り",meshShatter:"立体破砕"};
-const shatterDefaults=Object.freeze({count:64,duration:2,spread:470,gravity:300,spin:240,hold:15,seed:1,floorBounce:-1,floorDistance:300,fragmentBounce:-1,fragmentFriction:.2,fragmentRadiusScale:.85,glyphMode:0,obstacleEnabled:0,obstacleX:0,obstacleY:0,obstacleZ:0,obstacleHX:50,obstacleHY:50,obstacleHZ:50}),shatterLimits={count:[8,125],duration:[.1,30],spread:[0,4000],gravity:[-2000,2000],spin:[0,1440],hold:[0,90],seed:[0,4294967295],floorBounce:[-1,1],floorDistance:[0,100000],fragmentBounce:[-1,1],fragmentFriction:[0,1],fragmentRadiusScale:[.1,1],glyphMode:[0,1],obstacleEnabled:[0,1],obstacleX:[-1000000,1000000],obstacleY:[-1000000,1000000],obstacleZ:[-1000000,1000000],obstacleHX:[.01,100000],obstacleHY:[.01,100000],obstacleHZ:[.01,100000]};
+const shatterDefaults=Object.freeze({count:64,duration:2,spread:470,gravity:300,spin:240,hold:15,seed:1,floorBounce:-1,floorDistance:300,fragmentBounce:-1,fragmentFriction:.2,fragmentRadiusScale:.85,fragmentFire:0,fireStrength:1,fireSize:3,glyphMode:0,obstacleEnabled:0,obstacleX:0,obstacleY:0,obstacleZ:0,obstacleHX:50,obstacleHY:50,obstacleHZ:50}),shatterLimits={count:[8,125],duration:[.1,30],spread:[0,4000],gravity:[-2000,2000],spin:[0,1440],hold:[0,90],seed:[0,4294967295],floorBounce:[-1,1],floorDistance:[0,100000],fragmentBounce:[-1,1],fragmentFriction:[0,1],fragmentRadiusScale:[.1,1],fragmentFire:[0,1],fireStrength:[0,2],fireSize:[.25,8],glyphMode:[0,1],obstacleEnabled:[0,1],obstacleX:[-1000000,1000000],obstacleY:[-1000000,1000000],obstacleZ:[-1000000,1000000],obstacleHX:[.01,100000],obstacleHY:[.01,100000],obstacleHZ:[.01,100000]};
 function defaults(key){if(key==="meshShatter")return {...shatterDefaults};if(!Object.hasOwn(fields,key))throw Error("未対応フィルター");const o=Object.fromEntries(fields[key].map(([k,l,min,max,step,v])=>[k,v]));return key==="blur"?o.value:o;}
 function validate(key,value){
  if(!Object.hasOwn(fields,key))throw Error("未対応フィルター");
@@ -28,7 +28,7 @@ function validateChain(stages){
   if(!stage||typeof stage!=="object"||Object.keys(stage).length!==2||stage.value==null)throw Error("フィルター段の設定が不正です。");
   if(stage.type==="meshShatter"){
    if(index!==0||shatterSeen||!stage.value||typeof stage.value!=="object"||Array.isArray(stage.value)||Object.keys(stage.value).some(k=>!Object.hasOwn(shatterLimits,k)))throw Error("立体破砕は3Dフィルター連鎖の先頭に1つだけ指定できます。");
-   for(const [k,v] of Object.entries(stage.value)){const [lo,hi]=shatterLimits[k];if(typeof v!=="number"||!Number.isFinite(v)||v<lo||v>hi||["count","seed","glyphMode","obstacleEnabled"].includes(k)&&!Number.isInteger(v))throw Error("立体破砕の設定が不正です: "+k);}
+   for(const [k,v] of Object.entries(stage.value)){const [lo,hi]=shatterLimits[k];if(typeof v!=="number"||!Number.isFinite(v)||v<lo||v>hi||["count","seed","glyphMode","obstacleEnabled","fragmentFire"].includes(k)&&!Number.isInteger(v))throw Error("立体破砕の設定が不正です: "+k);}
    shatterSeen=true;
   }else validate(stage.type,stage.value);
  }

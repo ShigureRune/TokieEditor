@@ -1,5 +1,81 @@
 # Sky item foundation (v0.58.0 development)
 
+## Height and drifting fog
+
+New fog items use the height profile. Existing projects retain the uniform
+profile unless changed explicitly. In the fog item's 「3D霧」 settings,
+「霧の基準高度 Y」 sets the height below which density stays full, and
+「高度による減衰距離」 controls the exponential falloff above it. Increase
+「空間の濃淡」 for patches and adjust their size and X/Z drift speed. Drift
+is evaluated from clip time and source offset, including when seeking or
+exporting. Integrated Sky exposes the corresponding fog controls as well.
+
+For a park scene, try a base height near the ground, a height scale of 650,
+variation 60%, variation size 550 and X drift 12. Adjust fog distance and
+intensity for the scene's scale. Coordinates use the unified world's upward Y.
+
+Example JSON
+
+```json
+[{"addLights":[{"start":0,"length":5,"layer":0,"light":{"lightType":"fog","props":{"fogMode":"volume","fogProfile":"height","fogDistance":1100,"intensity":450,"fogBaseHeight":0,"fogHeightScale":650,"fogVariation":60,"fogVariationScale":550,"fogDriftX":12}}}]}]
+```
+
+The shared WebGL surface pass samples density along each camera ray; a
+lower-resolution background pass applies the same field to the sky. Preview and
+Chromium fixed-frame exports use the same evaluation. Sky lighting can tint
+the fog and provide a directional forward-scattering approximation. Up to eight
+global media are retained separately; additional media are combined into a
+uniform layer. The surface integration uses eight samples per medium.
+
+Enable 「全シーン光源を霧に散乱」 on a height fog item to scatter scene lights.
+New fog items enable this option; saved projects retain their previous behavior.
+Point, spot, directional, area, fluorescent, ambient and mirror-ball lights
+are evaluated in scene space. Embedded GLB point, spot and directional lights
+are included. The strongest eight samples are retained per frame, so a
+fluorescent tube may occupy five slots. Mirror-ball scattering uses up to
+32 of its projected dots. Ambient light is isotropic. Existing point-light
+「霧への散乱強度 %」 remains available with the new option off.
+
+「霧に遮蔽物の影を反映」 tests rays against opaque static GLB geometry.
+The shadow budget is 256 triangles per frame. Models above 128 triangles are
+clustered to a smaller mesh. Unsupported deformation, meshes over 12,000
+triangles, or failed simplification use fitted bounding boxes. Transparent,
+animated, text and planar geometry do not have accurate shadow silhouettes.
+The scene-light pass covers global height fog; bounded local fog, portal
+transmitted lights and indirect lighting retain their existing paths.
+Preview and Chromium fixed-frame export share the scattering calculations.
+FFmpeg-only export rejects light items. Real GPU performance and complex
+scenes require device testing.
+
+Light inspector positions use Y-up, including light keyframes. X/Z rotations
+are reflected with Y. Stored project values retain the legacy convention for
+compatibility. JSON commands can request the inspector convention with
+`coordinateSystem: "y-up"` for addLights and set.light. Commands without
+this flag retain legacy coordinates.
+
+Complex planar effects, some legacy camera modes and screen-container
+combinations retain their existing renderer limitations. Light items require
+the Chromium renderer for PC export; the FFmpeg-only path rejects them.
+
+## Integrated sky
+
+Add a Sky item and choose 「統合天空」 to edit the atmosphere, sun, moon,
+stars and global fog in one clip. Each component has its own enable switch
+and settings. The default enables the atmosphere and sun; the remaining
+components can be enabled in their respective sections. The clip's enabled
+switch controls the whole sky. Existing individual Sky and fog clips remain
+available and retain their behavior.
+
+The composite uses the existing sky and fog renderers in preview and fixed-frame
+export. Local fog and weather particles remain separate clips. For example:
+
+    [{"addSkies":[{"start":0,"length":5,"layer":0,"sky":{"skyType":"environment","props":{"envSunEnabled":true,"envMoonEnabled":true,"envFogEnabled":true,"envFogIntensity":80,"envStarsEnabled":true}}}]}]
+
+Component properties can be edited and keyframed through the light property
+schema, for example `envFogIntensity`, `envSunRotationX` and
+`envMoonEnabled`. Real catalog stars require the existing HYG catalog;
+select procedural stars for a self-contained alternative.
+
 Sky is a separate editor category for Sun, Moon, Stars and global Fog. The underlying persisted representation intentionally remains a light clip, with existing directionalMode, ambientMode or fog settings. This retains .tkie files, legacy addLights and /light commands, keyframes, copy/paste, rendering and exports. Local 3D fog and particle mist are now classified as Sky as well; their stored particle payloads remain unchanged.
 
 Add Sky on the desktop timeline or mobile Add menu; the picker lists celestial, weather, nature and cosmic items. The inspector changes between Sun/Moon, Stars and Fog. Normal lights no longer expose sky visual groups unless a legacy mode track exists. Existing light clips using the sky modes automatically display as Sky without rewriting the file.

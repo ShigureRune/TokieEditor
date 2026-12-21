@@ -1,6 +1,7 @@
 /* Screen-space light compositor for the planar preview (not a material/shadow engine). */
 const TokieLightRender=(()=>{
 "use strict";
+const portalLight=typeof module==="object"&&module.exports?require("./tokie-portal-light.js"):globalThis.TokiePortalLight;
 const radians=Math.PI/180, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const strength=n=>1-Math.exp(-n/100);
 // Volume radiance responds linearly to timeline intensity until a bounded
@@ -22,7 +23,7 @@ function fogEffectRow(clip,settings,position){
 // Keep the old veil untouched. Bounded fog consumes directional scattering
 // in its own ray pass; global distance fog only receives a diffuse tint.
 function skyFogRows(fogs,lights){
- const sky=lights.filter(row=>!row.skyPreviewOnly&&(row.skyAutoLight||["sun","moon"].includes(row.item.props.directionalMode)||["atmosphere","stars"].includes(row.item.props.ambientMode)));
+ const sky=lights.filter(row=>!row.skyPreviewOnly&&!customVolume(row.item.props)&&(row.skyAutoLight||["sun","moon"].includes(row.item.props.directionalMode)||["atmosphere","stars"].includes(row.item.props.ambientMode)));
  return fogs.map(row=>{
   if(!row.volume&&row.item.props.fogMode!=="volume")return row;
   const selected=sky.filter(light=>affectsRow(light,row.id,row.layer)&&light.item.props.enabled&&light.item.props.intensity>0);
@@ -38,7 +39,7 @@ function skyFogRows(fogs,lights){
   }
   direct.sort((a,b)=>b.gain-a.gain);
   const illumination={ambient,direct:direct.slice(0,2).map(({direction,color})=>({direction,color}))};
-  if(row.volume)return {...row,skyIllumination:illumination};
+  if(row.volume||row.item.props.fogProfile==="height")return {...row,skyIllumination:illumination};
   const p=row.item.props,base=rgb(p.color);
   const color="#"+base.map((x,k)=>{
    const energy=ambient[k]+illumination.direct.reduce((s,l)=>s+l.color[k]*.25,0);
@@ -55,7 +56,7 @@ function fluorescentFogRows(fogs,lights){
   const v=row.volume,center=[v.fogX,v.fogY,v.fogZ],half=[v.fogWidth/2,v.fogHeight/2,v.fogDepth/2],sources=[];
   for(const light of lights){
    const p=light.item.props;
-   if(light.item.lightType!=="fluorescent"||!p.enabled||!(p.intensity>0)||!(p.tubeFogStrength>0)||!affectsRow(light,row.id,row.layer))continue;
+   if(light.item.lightType!=="fluorescent"||customVolume(p)||!p.enabled||!(p.intensity>0)||!(p.tubeFogStrength>0)||!affectsRow(light,row.id,row.layer))continue;
    const range=effectiveRange(p),gain=clamp(p.intensity/100*p.tubeFogStrength/100,0,4);
    if(!(range>0&&Number.isFinite(range)&&gain>0))continue;
    const d=direction3(p),axis=[d[0],-d[1],d[2]],origin=[p.x,-p.y,p.z],length=p.tubeLength/2;
@@ -71,7 +72,7 @@ function fluorescentFogRows(fogs,lights){
 // Bounds are in tube-local units. A tube's visual geometry is independent of scattering.
 function fluorescentVolume(row,fogs){
  const p=row.item.props;
- if(row.item.lightType!=="fluorescent"||!p.enabled||!(p.intensity>0)||!(p.tubeGlobalFogStrength>0))return null;
+ if(row.item.lightType!=="fluorescent"||customVolume(p)||!p.enabled||!(p.intensity>0)||!(p.tubeGlobalFogStrength>0))return null;
  const medium=volumetricFog(fogs.filter(f=>!f.volume&&affectsRow(row,f.id,f.layer)));
  const radius=effectiveRange(p),half=p.tubeLength/2,range=2*(half+radius);
  if(!medium||!(radius>0&&Number.isFinite(range)&&half>0))return null;
@@ -101,9 +102,56 @@ function volumetricFog(rows){
   return {...medium,density:clamp(medium.density*scale,0,32)};
  }
  // Exponential-squared distance haze; reference distance in project units.
-function depthFog(rows){
- let extinction=0,color=[0,0,0];
- for(const {item} of rows){
+const usesBeam=p=>["medium","air","both"].includes(p.volumeMode);
+const customVolume=p=>usesBeam(p)||p.volumeMode==="off";
+const qualitySteps={draft:8,standard:16,fine:32};
+function beamSettings(row,fixed){
+ const p=row.item.props;
+ const density=p.volumeMode==="medium"?0:(p.volumeDensity??100)/100000;
+ return {scene:p.volumeMode!=="air",density,g:p.volumeAnisotropy||0,haze:row.mask?0:density*(p.volumeHaze||0)/100,
+  albedo:1-(p.volumeAbsorption??10)/100,edge:(p.volumeEdge||0)/100,spread:(p.volumeSpread||0)/100,
+  profile:({smooth:1,focus:2})[p.volumeProfile]||0,shadows:p.volumeShadows!==false,
+  steps:qualitySteps[fixed?p.volumeExport:p.volumePreview]||16,
+  radius:Math.max(0,(p.emitterSize||0)/2),
+  ...(row.mask?{paths:[row.mask,...(row.extraMasks||[])]}:{})};
+}
+// Convert editor lights to finite source geometry in world space. A line uses
+// a continuous segment here so a single tube cannot consume five light slots.
+function beamSource(row,fixed){
+ const {lightType:type,props:p}=row.item,beam=beamSettings(row,fixed);
+ const kind={point:0,spot:1,directional:2,area:3,mirrorBall:5,fluorescent:6}[type];
+ const d=direction3(p),angle=axis(p)-Math.PI/2,reach=effectiveRange(p);
+ const half=type==="area"?Math.hypot(p.width,p.height)/2:kind===6?p.tubeLength/2:0;
+ const shape=kind===3?[p.width/2,p.height/2,Math.cos(angle),Math.sin(angle)]:
+  kind===5?[p.dotSize,Math.min(32,p.dotCount),mirrorPhase(p,row.time||0),p.dotCount]:[half,0,0,0];
+ const tint=rgb(p.volumeTint||"#ffffff");
+ return {id:row.id,layer:row.layer,world:row.fogWorld||0,scope:p.targetMode,ids:p.targetIds,beam,
+  pos:[p.x||0,-(p.y||0),p.z||0],range:kind===2?1e8:reach+half,reach,kind,shape,
+  aim:[d[0],-d[1],d[2]],cone:Math.cos((p.angle||45)*radians/2),
+  inner:Math.cos((p.angle||45)*radians/2*(1-(p.softness||0)/100)),
+  mirror:kind===5?[p.colorMode==="rainbow"?2:p.colorMode==="multi"?1:0,(row.time||0)*p.colorSpeed*60,0,0]:[0,0,0,0],
+  color:rgb(p.color).map((v,i)=>v*tint[i]/65025),gain:volumeLightStrength(p.intensity,p.volumeStrength),
+  legacy:0,falloff:(p.falloff??2)*(p.volumeDecay??1),rank:p.intensity*p.volumeStrength/100};
+}
+function beamReceiver(light,layers){
+ const b=light.beam;
+ let best=-1;
+ for(let i=0;i<Math.min(8,layers.length);i++){
+  const layer=layers[i],scope=layer.pointScope;
+  if(light.world&&layer.world&&light.world!==layer.world)continue;
+  if(!layer.density&&!b.density)continue;
+  if(!scope)continue;
+  if(layer.density&&(light.scope==="selected"&&!String(light.ids).split(",").includes(String(scope.id))||
+    light.scope==="items"&&light.layer<=scope.layer))continue;
+  if(best<0||layer.density>layers[best].density)best=i;
+ }
+ return best;
+}
+function depthFog(rows,lights=[],occluders=[],fixed=false){
+ let extinction=0,color=[0,0,0];const layers=[];
+ const explicit=lights.some(r=>usesBeam(r.item.props));
+ for(const row of rows){
+  const {item}=row;
   const p=item.props;
   if(item.lightType!=="fog"||!p.enabled||p.fogMode!=="volume"||!(p.intensity>0))continue;
   const distance=Math.max(100,Math.min(100000,p.fogDistance??3000));
@@ -112,8 +160,97 @@ function depthFog(rows){
   const w=Math.min(1e6,p.intensity)/450/(distance*distance)*surface;
   const rgbValue=rgb(p.color);
   extinction+=w;color=color.map((v,i)=>v+rgbValue[i]*w);
+  const height=p.fogProfile==="height",illum=row.skyIllumination,source=illum?.direct?.[0];
+  layers.push({world:row.fogWorld||0,density:Math.sqrt(w),base:height?(p.fogBaseHeight??0):0,
+   lightGain:clamp((p.fogLightGain??100)/100,0,8),scale:height?Math.max(1,p.fogHeightScale??1400):0,variation:height?clamp((p.fogVariation??35)/100,0,1):0,
+   noiseScale:Math.max(1,p.fogVariationScale??700),
+   offset:[(p.fogDriftX??0)*(row.time||0),(p.fogDriftZ??0)*(row.time||0)],color:rgbValue,
+   ...((height||explicit)?{pointScope:{id:row.id,layer:row.layer,g:clamp(p.fogAnisotropy??.35,-.8,.8),world:row.fogWorld||0,universal:height&&!!p.fogSceneLights,shadows:!!p.fogSceneShadows,external:row.fogExternal||[]}}:{}),
+   ...(illum?{ambient:illum.ambient,...(source?{sun:{direction:source.direction,color:source.color,g:clamp(p.fogAnisotropy??.35,-.8,.8)}}:{})}:{})});
  }
- return extinction>0?{density:Math.sqrt(extinction),color:"#"+color.map(v=>Math.min(255,Math.round(v/extinction+1e-10)).toString(16).padStart(2,"0")).join("")}:null;
+ const beams=lights.filter(r=>!r.skyPreviewOnly&&usesBeam(r.item.props)&&r.item.props.enabled&&
+  r.item.props.intensity>0&&r.item.props.volumeStrength>0).map(r=>beamSource(r,fixed));
+ if(!extinction){
+  if(!beams.some(b=>b.beam.density>0))return null;
+  layers.length=0;
+  layers.push({density:0,scale:1e9,base:1e9,variation:0,noiseScale:1,offset:[0,0],color:[0,0,0],
+   world:beams[0].world,pointScope:{world:beams[0].world,g:0,shadows:true}});
+ }
+ const result={density:Math.sqrt(extinction),color:!extinction?"#000000":"#"+color.map(v=>Math.min(255,Math.round(v/extinction+1e-10)).toString(16).padStart(2,"0")).join("")};
+ if(layers.some(l=>l.scale>0)||beams.length){
+  // Scene point lights can scatter through height fog regardless of timeline
+  // ordering. Explicit target lists still restrict the receiving fog item.
+  const universal=layers.some(l=>l.pointScope?.universal);
+  const points=lights.flatMap(r=>{
+   const p=r.item.props,type=r.item.lightType;
+   if(r.skyPreviewOnly||r.mask||customVolume(p))return [];
+   if(!p.enabled||!(p.intensity>0))return [];
+   if(!["point","spot","directional","area","fluorescent","ambient","mirrorBall"].includes(type))return [];
+   if(type==="ambient"&&p.ambientMode!=="normal")return [];
+   const legacy=type==="point"&&p.volumeStrength>0;
+   if(!universal&&!legacy)return [];
+   const samples=type==="fluorescent"?fluorescentSamples(r):[r];
+   return samples.map(sample=>{
+    const v=sample.item.props,t=sample.item.lightType,d=direction3(v);
+    const reach=effectiveRange(v),angle=axis(v)-Math.PI/2;
+    const range=t==="directional"||t==="ambient"?1e8:t==="area"?reach+Math.hypot(v.width,v.height)/2:reach;
+    return {id:r.id,layer:r.layer,world:r.fogWorld||0,scope:p.targetMode,ids:p.targetIds,
+     pos:[v.x||0,-(v.y||0),v.z||0],range,color:rgb(v.color).map(n=>n/255),
+     gain:universal?strength(v.intensity):volumeLightStrength(v.intensity,v.volumeStrength),
+     legacy:t==="point"&&type==="point"?volumeLightStrength(v.intensity,v.volumeStrength):0,
+     kind:t==="spot"?1:t==="directional"?2:t==="area"?3:t==="ambient"?4:t==="mirrorBall"?5:0,
+     shape:t==="area"?[v.width/2,v.height/2,Math.cos(angle),Math.sin(angle)]:
+      t==="mirrorBall"?[v.dotSize,Math.min(32,v.dotCount),mirrorPhase(v,r.time||0),v.dotCount]:[0,0,0,0],
+     mirror:t==="mirrorBall"?[v.colorMode==="rainbow"?2:v.colorMode==="multi"?1:0,(r.time||0)*v.colorSpeed*60,0,0]:[0,0,0,0],
+     reach,
+     aim:[d[0],-d[1],d[2]],cone:Math.cos((v.angle||45)*radians/2),
+     inner:Math.cos((v.angle||45)*radians/2*(1-(v.softness||0)/100)),
+     falloff:Math.max(.1,v.falloff||2),rank:p.intensity/samples.length};
+   });
+  });
+  if(universal){
+   for(const l of layers)for(const v of l.pointScope?.external||[]){
+    if(!["point","spot","directional"].includes(v.type))continue;
+    points.push({world:l.pointScope.world,id:"glb:"+v.position.join(","),layer:l.pointScope.layer,scope:"selected",ids:String(l.pointScope.id),
+     pos:v.position,range:v.type==="directional"?1e8:Math.min(v.range,1000000),
+     color:v.color,gain:clamp((v.sourceGain||0)*65536,0,16),legacy:0,
+     kind:v.type==="spot"?1:v.type==="directional"?2:0,aim:v.aim||[0,0,-1],
+     cone:Math.cos(v.cone||Math.PI/4),inner:Math.cos((v.cone||Math.PI/4)*(1-(v.penumbra||0))),
+     falloff:Math.max(.1,v.decay||2),rank:clamp((v.sourceGain||0)*65536,0,16)});
+   }
+  }
+  for(const light of beams){
+   const i=beamReceiver(light,layers);
+   if(i<0)continue;
+   light.beam.layer=i;points.push(light);
+  }
+  points.sort((a,b)=>Number(!!b.beam)-Number(!!a.beam)||b.rank-a.rank||String(a.id).localeCompare(String(b.id)));
+  points.splice(universal||beams.length?8:4);
+  // The dedicated medium is per beam. Its optional veil is shared by maximum
+  // density, so adding more lamps cannot repeatedly fog the background.
+  if(points.some(p=>p.beam)){
+   result.beams=true;result.haze=Math.max(...points.map(p=>p.beam?.haze||0));
+   result.resolution=Math.max(...points.map(p=>p.beam?.steps===32?256:p.beam?.steps===8?96:128));
+  }
+  for(const l of layers){
+   if(!l.pointScope)continue;
+   l.points=points.map(p=>p.beam?Number(p.beam.layer===layers.indexOf(l)):(!l.pointScope.world||!p.world||l.pointScope.world===p.world)&&(l.pointScope.universal||p.legacy>0)&&(p.scope==="scene"||p.scope==="items"&&p.layer>l.pointScope.layer||
+    p.scope==="selected"&&String(p.ids||"").split(",").includes(String(l.pointScope.id)))?1:0);
+   l.allowShadows=l.pointScope.shadows!==false;l.universal=l.pointScope.universal;l.world=l.pointScope.world;l.lightG=l.pointScope.g;l.shadows=!!l.pointScope.universal&&!!l.pointScope.shadows;delete l.pointScope;
+  }
+  if(points.length)result.points=points;
+  if(occluders.length&&(layers.some(l=>l.shadows)||points.some(p=>p.beam?.shadows)))
+   result.occluders=occluders.filter(t=>!t.world||layers.some(l=>!l.world||l.world===t.world)).slice(0,256);
+  // Bound shader work. Additional media retain their integrated homogeneous
+  // extinction and color in the last slot.
+  if(layers.length>8){
+   const rest=layers.splice(7),weight=rest.reduce((s,l)=>s+l.density*l.density,0);
+   const tint=[0,1,2].map(i=>rest.reduce((s,l)=>s+l.color[i]*l.density*l.density,0)/(weight||1));
+   layers.push({...rest[0],density:Math.sqrt(weight),base:0,scale:0,variation:0,noiseScale:1,offset:[0,0],color:tint});
+  }
+  result.layers=layers;
+ }
+ return result;
 }
 function fogAppearance(rows){
  let alpha=0,color=[0,0,0];
@@ -908,13 +1045,18 @@ function affectsRow(row,id,targetLayer){
  return row.item.props.targetMode==="scene"?targetLayer!==undefined:affects(row.item,id);
 }
 // Scope once per receiver, not once for each surface sample.
+function lightMasks(row,id){
+ return row.mask?[row.mask,...(row.extraMasks||[])].map(m=>portalLight.forReceiver(m,id)):[];
+}
 function receiverRows(rows,id,targetLayer){
- return rows.filter(row=>affectsRow(row,id,targetLayer));
+ return rows.filter(row=>affectsRow(row,id,targetLayer)).map(row=>row.mask?{...row,portalMasks:lightMasks(row,id)}:row);
 }
 function accumulateLight(selected,point){
- let out=[0,0,0];
+ let out=[0,0,0],seen;
  for(const row of selected){
+  if(row.portalMasks&&(seen?.has(row.id)||!row.portalMasks.some(m=>portalLight.hit(m,[point.x,-point.y,point.z]))))continue;
   const v=atPoint(row,point);
+  if(row.portalMasks&&v.some(x=>x>0))(seen??=new Set()).add(row.id);
   out=out.map((a,i)=>1-(1-a)*(1-v[i]));
  }
  return out;
@@ -945,7 +1087,7 @@ function planeExposure(rows,id,layer){
    direction=[Math.cos(angle),Math.sin(angle),(row.time*p.colorSpeed*60)%360];
    shape=[4,p.dotSize,p.dotCount];mirrorColorMode=p.colorMode==="rainbow"?2:p.colorMode==="multi"?1:0;
   }
-  return {x:p.x??0,y:-(p.y??0),z:p.z??0,range:effectiveRange(p),color:p.color,
+  return {...(row.mask?{portalMasks:lightMasks(row,id)}:{}),x:p.x??0,y:-(p.y??0),z:p.z??0,range:effectiveRange(p),color:p.color,
    gain:strength(p.intensity),falloff:Math.max(.1,p.falloff??1),direction,shape,mirrorColorMode,shadow:shadowSpec(row)};
  });
 }
@@ -953,7 +1095,7 @@ function planeExposure(rows,id,layer){
  // Direction is converted from the existing light Y-down convention to world Y-up.
 function shadowSpec(row){
  const p=row.item.props,type=row.item.lightType;
- if(!p.enabled||!p.shadows||!p.intensity||!p.shadowStrength||!["point","spot","directional","area","fluorescent"].includes(type))return null;
+ if(!p.enabled||!p.shadows||!p.intensity||!p.shadowStrength||!["point","spot","directional","area","fluorescent","ambient","mirrorBall"].includes(type))return null;
  return {id:row.id,type:type==="fluorescent"?"point":type,strength:p.shadowStrength/100,softness:p.shadowSoftness,range:effectiveRange(p)};
 }
 function modelLights(rows,id,point,targetLayer){
@@ -961,7 +1103,7 @@ function modelLights(rows,id,point,targetLayer){
  for(const row of rows.flatMap(fluorescentSamples)){
   if(!affectsRow(row,id,targetLayer))continue;
   const p=row.item.props,type=row.item.lightType;
-  const rgb=atPoint(row,point),gain=Math.max(...rgb);
+  const rgb=row.mask?[1,3,5].map(i=>parseInt(p.color.slice(i,i+2),16)/255*strength(p.intensity)):atPoint(row,point),gain=Math.max(...rgb);
   const positional=type==="point"||type==="spot";
   const giActive=p.enabled&&p.intensity>0&&p.giStrength>0&&(positional||type==="directional");
   const giOnly=gain<=1e-6||out.length>=16;
@@ -980,7 +1122,7 @@ function modelLights(rows,id,point,targetLayer){
   }
   // Ambient and mirror-ball samples, or a coincident source, are uniform fill.
   const d=direction3(p);
-  (giOnly?indirect:out).push({color,gain:giOnly?0:gain,direction,type,position:[p.x??0,(-(p.y??0)||0),p.z??0],
+  (giOnly?indirect:out).push({...(row.mask?{portalMasks:lightMasks(row,id)}:{}),color,gain:giOnly?0:gain,direction,type,position:[p.x??0,(-(p.y??0)||0),p.z??0],
    range:effectiveRange(p),decay:p.falloff??2,sourceGain:strength(p.intensity),
    cone:type==="spot"?p.angle*radians/2:0,penumbra:type==="spot"?p.softness/100:0,
    aim:type==="spot"?[d[0],-d[1],d[2]]:null,...(giActive?{giId:row.id,giStrength:clamp(p.giStrength/100,0,1)}:{}),...(giOnly?{giOnly:true}:shadowSpec(row)?{shadow:shadowSpec(row)}:{})});
@@ -1047,6 +1189,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({cameraBloomActive,tubeSurfaceBloomPlan,cameraBloomSamples,cameraBloomAlpha,celestialBloomSamples,particleBloomPlan,captionBloomPlan,imageBloomPlan,nativePlaneBloomPlan,fluorescentVolume,fluorescentFogRows,fluorescentBloom,fluorescentBloomAlpha,fluorescentSamples,effectiveRange,fogEffectRow,skyFogRows,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,clockSceneLights,skyAmbientEstimate,twilightStrength,twilightState,solarTint,atmosphereSun,tintAtmosphereLights,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,materialResponse,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({usesBeam,customVolume,cameraBloomActive,tubeSurfaceBloomPlan,cameraBloomSamples,cameraBloomAlpha,celestialBloomSamples,particleBloomPlan,captionBloomPlan,imageBloomPlan,nativePlaneBloomPlan,fluorescentVolume,fluorescentFogRows,fluorescentBloom,fluorescentBloomAlpha,fluorescentSamples,effectiveRange,fogEffectRow,skyFogRows,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,clockSceneLights,skyAmbientEstimate,twilightStrength,twilightState,solarTint,atmosphereSun,tintAtmosphereLights,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,materialResponse,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;

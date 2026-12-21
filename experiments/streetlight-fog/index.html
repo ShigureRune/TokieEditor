@@ -1,0 +1,51 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>時描 街灯と霧</title>
+<style>
+body{margin:0;background:#10151d;color:#e7edf5;font:16px system-ui,sans-serif}
+
+canvas{display:block;width:100%;height:auto} footer{padding:12px}
+</style>
+<script src="../../engine/tokie-height-fog.js"></script>
+<script src="../../engine/tokie-lights.js"></script>
+<script src="../../engine/tokie-portal-light.js"></script>
+<script src="../../engine/tokie-light-render.js"></script>
+<script type="module">
+import * as T from "../../engine/vendor/three-r170/build/three.module.min.js";
+const r=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+r.setSize(480,720);r.outputColorSpace=T.SRGBColorSpace;document.body.append(r.domElement);
+const scene=new T.Scene(),cam=new T.PerspectiveCamera(42,480/720,1,4000);
+cam.position.set(170,75,440);cam.lookAt(0,10,0);
+const metal=new T.MeshStandardMaterial({color:0x252a30,roughness:.8});
+function part(geometry,y,material){
+ const m=new T.Mesh(geometry,material);m.position.y=y;scene.add(m);return m;
+}
+part(new T.CylinderGeometry(3,5,250,20),-20,metal);
+part(new T.CylinderGeometry(9,13,22,20),-145,metal);
+part(new T.CylinderGeometry(8,5,6,20),104,metal);
+part(new T.ConeGeometry(19,9,24),122,metal);
+part(new T.CylinderGeometry(12,12,3,24),116,metal);
+const glow=new T.MeshBasicMaterial({color:0xf3f7ff,fog:false});
+part(new T.SphereGeometry(7,20,12),109,glow);
+const haloCanvas=document.createElement("canvas");haloCanvas.width=haloCanvas.height=128;
+const ctx=haloCanvas.getContext("2d"),gradient=ctx.createRadialGradient(64,64,0,64,64,64);
+gradient.addColorStop(0,"rgba(245,250,255,1)");gradient.addColorStop(.2,"rgba(232,245,255,.75)");
+gradient.addColorStop(.5,"rgba(215,235,255,.2)");gradient.addColorStop(1,"rgba(215,235,255,0)");
+ctx.fillStyle=gradient;ctx.fillRect(0,0,128,128);
+const halo=new T.Sprite(new T.SpriteMaterial({map:new T.CanvasTexture(haloCanvas),blending:T.AdditiveBlending,depthWrite:false,depthTest:false,fog:false}));
+halo.position.set(0,109,0);halo.scale.set(65,65,1);scene.add(halo);
+const ambient=new T.AmbientLight(0x8295ae,.35);scene.add(ambient);
+const spot=new T.SpotLight(0xe8f2ff,90000,550,Math.PI/5,.12,2);
+spot.position.set(0,103,0);spot.target.position.set(0,-160,0);scene.add(spot,spot.target);
+const fog={id:1,layer:0,fogWorld:1,item:TokieLights.create("fog",{fogMode:"volume",fogProfile:"height",
+ fogSceneLights:true,fogSceneShadows:true,intensity:450,fogDistance:500,fogHeightScale:1000,
+ fogVariation:0,fogLightGain:800,color:"#171d24",fogAnisotropy:.1})};
+const light={id:2,layer:1,fogWorld:1,item:TokieLights.create("spot",{x:0,y:-103,z:0,
+ rotationX:0,angle:72,softness:12,range:550,autoRange:false,intensity:400,color:"#e8f2ff"})};
+const config=TokieLightRender.depthFog([fog],[light]);
+const back=new T.Mesh(new T.SphereGeometry(1000,48,24),new T.MeshBasicMaterial({color:0x171d24,side:T.BackSide}));
+scene.add(back);
+scene.fog=new T.FogExp2(config.color,config.density);
+for(const m of [metal,back.material])TokieHeightFog.bind(T,m,config);
+r.setClearColor(0x171d24);r.render(scene,cam);window.ready=true;
+</script>

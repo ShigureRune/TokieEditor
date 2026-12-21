@@ -21,6 +21,21 @@ test("JSON adds spot, fog and primitive models without mutating the timeline",()
 test("JSON validates mode, transforms, light props, item count and time",()=>{
  for(const [cmd,opts] of [[{addLights:[light]},{ymDocument:{}}],[{addModels:[model]},{initialOrthographic:false}],[{addModels:[model]},{presetEdit:true}],[{addLights:[{...light,layer:512}]},{}],[{addLights:[{...light,length:0}]},{}],[{addLights:[{...light,light:{lightType:"spot",props:{bad:1}}}]},{}],[{addModels:[{...model,model:{schema:"tokie-model/1",objects:[]}}]},{}],[{addModels:Array(17).fill(model)},{}]])assert.throws(()=>plan([cmd],opts));
 });
+
+test("JSON creates and validates height fog controls",()=>{
+ const props={fogMode:"volume",fogProfile:"height",fogBaseHeight:25,fogHeightScale:650,
+  fogVariation:60,fogVariationScale:550,fogDriftX:12,fogDriftZ:-3};
+ const command=p=>[{addLights:[{...fog,light:{lightType:"fog",props:p}}]}];
+ assert.equal(plan(command(props)).additions[0].light.props.fogDriftX,12);
+ for(const bad of [{fogProfile:"unknown"},{fogHeightScale:0},{fogVariation:101},{fogDriftZ:10001}])
+  assert.throws(()=>plan(command({...props,...bad})));
+});
+
+test("JSON validates point-light fog scattering strength",()=>{
+ const command=value=>[{addLights:[{...light,light:{lightType:"point",props:{volumeStrength:value}}}]}];
+ assert.equal(plan(command(200)).additions[0].light.props.volumeStrength,200);
+ for(const value of [-1,801,"200"])assert.throws(()=>plan(command(value)));
+});
 test("model generation reuses shared geometry; existing synchronous undo stores generated asset IDs",()=>{
  for(const token of ["exportModelFile","inspectAsset(file)","applyCodeText(source,false,prepared)","assets.set(asset","assetId=asset","snapshotCodeClip(clip)","signature!==JSON.stringify","URL.revokeObjectURL(a.url)"])assert.ok(html.includes(token),token);
  assert.ok(typeof M.exportModelFile==="function");
@@ -108,4 +123,30 @@ test("JSON creates sun bloom and evaluates its key",()=>{
  assert.equal(item.props.bloomContribution,0);
  assert.equal(item.keys[0].value,200);
  assert.throws(()=>plan([{addLights:[{...sun,light:{...sun.light,props:{directionalMode:"sun",bloomContribution:201}}}]}]));
+});
+
+test("JSON round-trips dedicated scattering settings and interpolates the original light keys",()=>{
+ const props={volumeMode:"both",volumeDecay:1.2,volumeStrength:120,volumeEdge:5,volumeSpread:10,
+  volumeDensity:160,volumeAbsorption:30,volumeTint:"#ffeedd",volumeShadows:true,
+  volumePreview:"draft",volumeExport:"fine",volumeProfile:"focus"};
+ const keys=[{time:2,field:"volumeSpread",value:90,ease:"linear"}];
+ const command={addLights:[{...light,light:{lightType:"spot",props,keys}}]};
+ const item=plan([command]).additions[0].light;
+ const saved=JSON.parse(JSON.stringify(item));
+ assert.equal(L.sample(saved,1).props.volumeSpread,50);
+ for(const [k,v] of Object.entries(props))assert.equal(saved.props[k],v);
+ for(const [key,value] of [["volumeMode","unknown"],["volumeDensity",-1],["volumeTint","red"],
+     ["volumeAbsorption",110],["volumeProfile","bad"],["volumeShadows",1]]){
+  assert.throws(()=>plan([{addLights:[{...light,light:{lightType:"spot",props:{...props,[key]:value}}}]}]));
+ }
+});
+
+test("documented streetlight JSON works in Y-up and keys only its volume spread",()=>{
+ const commands=JSON.parse(fs.readFileSync("experiments/volume-lights/spot.json","utf8"));
+ const item=plan(commands,{TokieCamera:require("../engine/tokie-camera.js")}).additions[0].light;
+ const sample=t=>require("../engine/tokie-light-render.js").depthFog([],[{id:1,layer:2,item:L.sample(item,t)}]).points[0];
+ assert.equal(sample(0).pos[1],300);
+ assert.equal(sample(0).beam.spread,0);
+ assert.equal(sample(3).beam.spread,1);
+ assert.equal(sample(0).gain,sample(3).gain);
 });

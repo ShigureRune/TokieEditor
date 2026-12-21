@@ -1,0 +1,49 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>時描 高度霧・遮蔽比較</title>
+<style>
+body{margin:0;background:#10151d;color:#e7edf5;font:16px system-ui,sans-serif}
+header{display:grid;grid-template-columns:1fr 1fr;text-align:center;padding:10px 0}
+canvas{display:block;width:100%;height:auto} footer{padding:12px}
+</style>
+<script src="../../engine/tokie-height-fog.js"></script>
+<script src="../../engine/tokie-lights.js"></script>
+<script src="../../engine/tokie-portal-light.js"></script>
+<script src="../../engine/tokie-light-render.js"></script>
+<header><b>遮蔽 OFF</b><b>遮蔽 ON</b></header>
+<script type="module">
+import * as T from "../../engine/vendor/three-r170/build/three.module.min.js";
+const r=new T.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+r.setSize(960,450);r.outputColorSpace=T.SRGBColorSpace;document.querySelector('footer').before(r.domElement);
+const scene=new T.Scene(),cam=new T.PerspectiveCamera(48,480/450,1,5000);
+const cube=new T.Mesh(new T.BoxGeometry(110,110,110),new T.MeshStandardMaterial({color:0x788694,roughness:.7}));
+scene.add(cube);
+const lamp=new T.PointLight(0xffb85e,85000,650,2);lamp.position.set(95,115,100);scene.add(lamp);
+scene.add(new T.AmbientLight(0x9bb5d0,1.2));
+const back=new T.Mesh(new T.SphereGeometry(800,48,24),new T.MeshBasicMaterial({color:0x172333,side:T.BackSide}));
+scene.add(back);
+const point={id:2,layer:1,fogWorld:1,item:TokieLights.create("point",{x:95,y:-115,z:100,range:650,autoRange:false,intensity:400,color:"#ffb85e"})};
+const fog=shadow=>({id:1,layer:0,fogWorld:1,item:TokieLights.create("fog",{fogMode:"volume",fogProfile:"height",
+ fogSceneLights:true,fogSceneShadows:shadow,intensity:450,fogDistance:450,fogHeightScale:500,fogVariation:0,color:"#172333",fogAnisotropy:.2})});
+cube.updateMatrixWorld();
+const g=cube.geometry,idx=g.index,pos=g.attributes.position,tri=[];
+for(let i=0;i<idx.count;i+=3){
+ const vertices=[];
+ for(let j=0;j<3;j++)vertices.push(...new T.Vector3().fromBufferAttribute(pos,idx.getX(i+j)).applyMatrix4(cube.matrixWorld).toArray());
+ tri.push({world:1,vertices});
+}
+const configs=[false,true].map(shadow=>TokieLightRender.depthFog([fog(shadow)],[point],tri));
+scene.fog=new T.FogExp2(configs[0].color,configs[0].density);
+window.renderComparison=(angle=-80)=>{
+ cam.position.set(240+angle*2,160,380);cam.lookAt(-10,10,-15);
+ r.setScissorTest(true);
+ for(let i=0;i<2;i++){
+  r.setViewport(i*480,0,480,450);r.setScissor(i*480,0,480,450);
+  TokieHeightFog.bind(T,cube.material,configs[i]);TokieHeightFog.bind(T,back.material,configs[i]);
+  r.render(scene,cam);
+ }
+ r.setScissorTest(false);
+};
+window.renderComparison();window.ready=true;
+</script>
+<footer>視点 <input type="range" min="-80" max="80" value="-80" oninput="window.renderComparison(+this.value)"></footer>

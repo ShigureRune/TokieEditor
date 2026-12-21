@@ -211,17 +211,17 @@ test("camera inspector auto-applies without storing draft values in snapshots",(
  assert.ok(html.includes('input.addEventListener("input",()=>cameraItemAutoChange(false))'));
  assert.ok(html.includes('input.addEventListener("change",()=>cameraItemAutoChange(true))'));
  assert.ok(html.includes('cameraItemPreview={clip:c,value:next}'));
- assert.ok(html.includes('cameraItemPreview=null;const before=beginNormalHistory();c.cameraItem=value'));
+ assert.match(html,/cameraItemPreview=null;\s*const edit=portalCameraEdit\(c,next,at,ease,addKey\),value=edit\.value;\s*const before=beginNormalHistory\(\);c\.cameraItem=value/);
  assert.ok(html.includes('scoped?cameraRenderSettings(scoped):projectDefaultCamera()'));
  assert.ok(html.includes('const scoped=screenScopedCamera(row.layer,position'));
- const start=html.indexOf("  const t=Math.max(0,position-c.start)+(c.offset||0),billboard=",html.indexOf("function drawParticles("));
+ const start=html.indexOf("  const t=visualSourceTime(c,position),billboard=",html.indexOf("function drawParticles("));
  const end=html.indexOf("  const sharedScope=",start);
  assert.ok(start>=0&&end>start);
  const C=require("../engine/tokie-camera.js"),R=require("../engine/tokie-light-render.js"),defaults=C.defaultItem();
- const run=new Function("c","p","n","position","clips","EnvironmentParticles","TokieCamera","TokieLightRender","readLayerSettings","cameraRenderSettings","projectDefaultCamera","spatialGroupLook","renderSpatialZ","cameraView","screenScopedCamera",html.slice(start,end)+"return {rig,bloom,key,origin};");
+ const run=new Function("c","p","n","position","clips","EnvironmentParticles","TokieCamera","TokieLightRender","readLayerSettings","cameraRenderSettings","projectDefaultCamera","spatialGroupLook","renderSpatialZ","cameraView","screenScopedCamera","visualSourceTime",html.slice(start,end)+"return {rig,bloom,key,origin};");
  function sample(p,selected=null){
   const item={id:8,start:0,layer:3},look={x:2,y:4,scale:100},view={enabled:false};
-  return run(item,p,10,1,[],{billboardType:"minecraftBillboard"},C,R,()=>({hidden:false}),c=>c,()=>defaults,()=>look,()=>6,view,(layer,at,hidden)=>{assert.equal(layer,3);assert.equal(at,1);assert.equal(hidden(3),false);return selected;});
+  return run(item,p,10,1,[],{billboardType:"minecraftBillboard"},C,R,()=>({hidden:false}),c=>c,()=>defaults,()=>look,()=>6,view,(layer,at,hidden)=>{assert.equal(layer,3);assert.equal(at,1);assert.equal(hidden(3),false);return selected;},()=>0);
  }
  const bright={type:"sparkle",opacity:100},rig={...defaults,bloomStrength:200,bloomRadius:40,bloomThreshold:20};
  const off=sample(bright),on=sample(bright,rig);
@@ -242,7 +242,7 @@ test("screen camera selection isolates worlds and preserves legacy camera select
  const start=html.indexOf("function screenScopedCamera("),end=html.indexOf("function clearScreenPreview(",start);
  assert.ok(start>=0&&end>start);
  const {starts,layerCount}=W.defaultLayout(),clips=[{id:1,kind:"camera",layer:7,start:0,length:3},{id:2,kind:"camera",layer:6,start:0,length:1},{id:3,kind:"camera",layer:8,start:0,length:3}];
- const get=new Function("clips","timelineWorldStarts","layerCount","TokieTimelineWorlds","TokieCamera","screenProject","screenWorldAt",html.slice(start,end)+"return screenScopedCamera;");
+ const get=new Function("clips","timelineWorldStarts","layerCount","TokieTimelineWorlds","TokieCamera","screenProject","screenWorldAt","portalView",html.slice(start,end)+"return screenScopedCamera;");
  const worldAt=(c,at)=>W.itemWorldId(starts,layerCount,W.layerAt(c,at));
  const scoped=get(clips,starts,layerCount,W,C,()=>true,worldAt),legacy=get(clips,starts,layerCount,W,C,()=>false,worldAt);
  assert.equal(scoped(0,.5,()=>false)?.id,2);

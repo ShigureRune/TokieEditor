@@ -2,6 +2,59 @@
 (function(root){
 "use strict";
 const LIMIT=32*1024*1024;
+const fogMeshes=new WeakMap();
+// Cluster nearby vertices in fitted model space. Preserve disconnected openings
+// where the chosen grid can resolve them; discard collapsed/duplicate faces.
+function simplifyFogTriangles(triangles,limit=128){
+ if(triangles.length<=limit)return triangles;
+ const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+ for(const t of triangles)for(let i=0;i<9;i++){const k=i%3;lo[k]=Math.min(lo[k],t[i]);hi[k]=Math.max(hi[k],t[i]);}
+ for(const resolution of [16,12,9,7,5,4,3,2]){
+  const vertices=new Map(),faces=[],seen=new Set();
+  for(const t of triangles){
+   const keys=[];
+   for(let i=0;i<9;i+=3){
+    const v=t.slice(i,i+3),key=v.map((n,k)=>Math.round((n-lo[k])/Math.max(1e-9,hi[k]-lo[k])*resolution)).join(",");
+    let entry=vertices.get(key);if(!entry){entry={sum:[0,0,0],count:0};vertices.set(key,entry);}
+    v.forEach((n,k)=>entry.sum[k]+=n);entry.count++;keys.push(key);
+   }
+   if(new Set(keys).size!==3)continue;
+   const signature=[...keys].sort().join(";");
+   if(!seen.has(signature)){seen.add(signature);faces.push(keys);}
+  }
+  if(faces.length&&faces.length<=limit)return faces.map(keys=>keys.flatMap(key=>{
+   const v=vertices.get(key);return v.sum.map(n=>n/v.count);
+  }));
+ }
+ return null;
+}
+// Keep a compact static shadow mesh; complex or deforming models use their fitted bounds.
+function registerFogMesh(file,loaded){
+ if(fogMeshes.has(file))return;
+ const {T,min,max}=loaded,fit=modelFit(min,max,256);let triangles,approximate=false;
+ try{
+  const original=collisionTriangles(loaded,1,{limit:12000}).map(t=>t.map((v,i)=>i%3===1?-v:v));
+  approximate=original.length>128;triangles=simplifyFogTriangles(original);
+  if(!triangles)throw Error("簡略化できません。");
+ }
+ catch{
+  approximate=true;const lo=min.map((v,i)=>v*fit.scale+fit.offset[i]),hi=max.map((v,i)=>v*fit.scale+fit.offset[i]);
+  const corners=Array.from({length:8},(_,i)=>[0,1,2].map(k=>(i&(1<<k))?hi[k]:lo[k]));
+  triangles=[[0,1,3],[0,3,2],[4,6,7],[4,7,5],[0,4,5],[0,5,1],
+   [2,3,7],[2,7,6],[0,2,6],[0,6,4],[1,5,7],[1,7,3]].map(face=>face.flatMap(i=>corners[i]));
+ }
+ fogMeshes.set(file,{T,triangles,approximate});
+}
+function fogOccluder(file,pose){
+ const data=fogMeshes.get(file);if(!data)return null;
+ const {T,triangles,approximate}=data,rad=Math.PI/180;
+ const q=new T.Quaternion().setFromEuler(new T.Euler(pose.rx*rad,pose.ry*rad,pose.rz*rad,"ZYX"));
+ const origin=new T.Vector3(pose.x,pose.y,pose.z),v=new T.Vector3();
+ return {approximate,triangles:triangles.map(t=>{
+  const out=[];for(let i=0;i<9;i+=3)out.push(...v.fromArray(t,i).multiplyScalar(pose.scale).applyQuaternion(q).add(origin).toArray());
+  return out;
+ })};
+}
 function validate(buffer){
  if(!(buffer instanceof ArrayBuffer)||buffer.byteLength<20||buffer.byteLength>LIMIT)throw Error("GLBは20バイト以上32MiB以下にしてください。");
  const v=new DataView(buffer);
@@ -75,7 +128,8 @@ async function loadModel(f){
   const box=new T.Box3().setFromObject(loaded.scene);
   if(box.isEmpty())throw Error("モデルのサイズが不正です。");
   const min=box.min.toArray(),max=box.max.toArray();modelFit(min,max);
-  return {T,model:loaded.scene,min,max,dispose,entityJoints:entityJoints(doc,loaded.parser?.associations,loaded.scene)};
+  const result={T,model:loaded.scene,min,max,dispose,entityJoints:entityJoints(doc,loaded.parser?.associations,loaded.scene)};
+  registerFogMesh(f,result);root.TokieModelLights?.register(f,result,modelFit(min,max,256));return result;
  }catch(e){dispose();throw e;}
 }
 
@@ -110,6 +164,7 @@ async function inspectAsset(file){
  const loaded=await loadModel(file);
  try{
   const {min,max}=loaded,fit=modelFit(min,max);
+  root.TokieModelLights?.register(file,loaded,modelFit(min,max,256));
   const bytes=await file.arrayBuffer(),hash=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),n=>n.toString(16).padStart(2,"0")).join("");
   return assetMeta({min:[...min],max:[...max],dimensions:fit.dimensions,size:file.size,hash});
  }finally{loaded.dispose();}
@@ -186,7 +241,7 @@ function timelinePose(p,width,height,rig={projection:"orthographic",x:0,y:0,z:20
  const rad=Math.PI/180,ratio=Math.min(1,1280/Math.max(width,height));
  return {position:[p.x,p.y,p.z],rotation:[(p.rx%360)*rad,(p.ry%360)*rad,(p.rz%360)*rad],scale:p.scale,
   width:rasterSize?.width??Math.max(1,Math.round(width*ratio)),height:rasterSize?.height??Math.max(1,Math.round(height*ratio)),extent:256,
-  camera:{left:-width/2,right:width/2,top:height/2,bottom:-height/2,near,far,z:rig.z,projection:rig.projection,position:[rig.x,rig.y,rig.z],rotation:[(rig.rotationX%360)*rad,(rig.rotationY%360)*rad,(rig.rotationZ%360)*rad],zoom:rig.zoom/100,fov:rig.fov,aspect:width/height,...(crop?{rasterCrop:{...crop}}:{})}};
+  camera:{left:-width/2,right:width/2,top:height/2,bottom:-height/2,near,far,z:rig.z,projection:rig.projection,position:[rig.x,rig.y,rig.z],rotation:[(rig.rotationX%360)*rad,(rig.rotationY%360)*rad,(rig.rotationZ%360)*rad],zoom:rig.zoom/100,fov:rig.fov,aspect:width/height,...(rasterSize?.portalPlane?{portalPlane:rasterSize.portalPlane}:{}),...(crop?{rasterCrop:{...crop}}:{})}};
 }
 // Conservative batching: a DOM layer between models, a different camera or
 // lighting, or compositing opacity must never be swallowed by a shared pass.
@@ -194,6 +249,7 @@ function hasGI(row){return !!row.giModel&&row.lights?.some(l=>["directional","po
 // A native-light key is only supplied for rows whose actual light group can
 // safely be shared. Legacy callers without it retain conservative isolation.
 function sharedPassKey(row){
+ if(row.embeddedLights)return null;
  if(row.opacity!==1||row.shadowId!=null||hasGI(row)||row.postEffects||row.glint||row.motionTrail||row.dofBlur>0||row.pbr&&!row.sharedLightKey)return null;
  return JSON.stringify([row.camera,row.lights||[],!!row.hasTimelineLights,!!row.disableStudio,row.distanceFog??null,!!row.pbr,row.sharedLightKey??null]);
 }
@@ -215,6 +271,72 @@ function planeDepthRange(node,camera){
  const distances=[];
  for(const x of [-.5,.5])for(const y of [-.5,.5])distances.push(mesh.localToWorld(new T.Vector3(x,y,0)).sub(origin).dot(direction));
  return distances.every(v=>Number.isFinite(v)&&v>=camera.near&&v<=camera.far)?[Math.min(...distances),Math.max(...distances)]:null;
+}
+// Conservative camera-space bounds for independently rendered V6 captions.
+// A world AABB can overestimate the range, which safely rejects intersections.
+function captionDepthRange(node,camera){
+ const T=node.loaded.T,model=node.loaded.model;
+ if(!model?.geometry?.boundingBox||!model.matrixWorld)return null;
+ model.updateWorldMatrix(true,false);
+ const box=model.geometry.boundingBox,dir=new T.Vector3(0,0,-1).applyEuler(new T.Euler(...camera.rotation,"ZYX")),origin=new T.Vector3(...camera.position),depths=[];
+ for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z])
+  depths.push(new T.Vector3(x,y,z).applyMatrix4(model.matrixWorld).sub(origin).dot(dir));
+ return depths.every(v=>Number.isFinite(v)&&v>=camera.near&&v<=camera.far)?[Math.min(...depths),Math.max(...depths)]:null;
+}
+function separatedCaptionSafe(model,T){
+ if(!model?.isMesh||!model.geometry?.boundingBox)return false;
+ const materials=Array.isArray(model.material)?model.material:[model.material];
+ if(!materials.length||!materials.every(m=>m?.isMeshPhysicalMaterial&&m.transparent&&
+  m.opacity>0&&m.opacity<1&&!(m.transmission>0)&&m.depthTest===true&&m.depthWrite===false&&
+  m.depthFunc===T.LessEqualDepth&&m.blending===T.NormalBlending&&m.colorWrite===true&&
+  !m.stencilWrite&&!m.polygonOffset&&!m.alphaHash&&!m.alphaToCoverage&&!m.clippingPlanes?.length&&
+  !m.displacementMap&&!m.wireframe))return false;
+ // Decorations may use different blending or extend beyond the text bounds.
+ let safe=true;
+ for(const child of model.children)child.traverseVisible(o=>{
+  if(o.isMesh||o.isLight||o.isLine||o.isPoints||o.isSprite){
+   const ms=Array.isArray(o.material)?o.material:[o.material];
+   if(!ms.every(m=>m&&m.opacity===0))safe=false;
+  }
+ });
+ return safe;
+}
+function separatedSolidPasses(passes,rows){
+ if(passes.length!==rows.length||!passes.every(p=>p.length===1))return false;
+ const ordered=passes.map(p=>p[0]);
+ return ordered.some(r=>!r.opaque)&&ordered.every((r,i)=>r.id===rows[i].id&&r.separatedSolid===true&&
+  JSON.stringify(r.camera)===JSON.stringify(ordered[0].camera)&&
+  (i===0||orderedDepthRanges(ordered[i-1].solidRange,r.solidRange)));
+}
+// Static GLB meshes may contain both opaque and alpha-blended materials.
+// Reject deformation and custom render states whose bounds cannot be trusted.
+function separatedModelRange(node,camera,allowOpaque=false){
+ const T=node.loaded.T,model=node.loaded.model,box=new T.Box3();
+ const dir=new T.Vector3(0,0,-1).applyEuler(new T.Euler(...camera.rotation,"ZYX")),origin=new T.Vector3(...camera.position);
+ let safe=true,transparent=false,count=0,near=Infinity,far=-Infinity;
+ model.updateWorldMatrix(true,true);
+ model.traverseVisible(o=>{
+  if(o.isLight||o.isSprite||o.isLine||o.isPoints||o.isSkinnedMesh||o.isInstancedMesh)safe=false;
+  if(!o.isMesh)return;
+  count++;
+  if(o.morphTargetInfluences?.length||!o.geometry?.attributes?.position){safe=false;return;}
+  for(const m of Array.isArray(o.material)?o.material:[o.material]){
+   if(!m||!(m.isMeshStandardMaterial||m.isMeshBasicMaterial||m.isMeshPhongMaterial)||
+    !m.depthTest||m.depthFunc!==T.LessEqualDepth||m.colorWrite!==true||m.blending!==T.NormalBlending||
+    m.transmission>0||m.displacementMap||m.stencilWrite||m.polygonOffset||m.alphaHash||
+    m.alphaToCoverage||m.clippingPlanes?.length||m.wireframe||m.depthWrite===!!m.transparent){safe=false;continue;}
+   if(m.transparent&&m.opacity>0&&m.opacity<1)transparent=true;
+   else if(m.transparent||m.opacity!==1)safe=false;
+  }
+  if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
+  if(!o.geometry.boundingBox){safe=false;return;}
+  box.copy(o.geometry.boundingBox);
+  for(const x of [box.min.x,box.max.x])for(const y of [box.min.y,box.max.y])for(const z of [box.min.z,box.max.z]){
+   const d=new T.Vector3(x,y,z).applyMatrix4(o.matrixWorld).sub(origin).dot(dir);
+   near=Math.min(near,d);far=Math.max(far,d);
+  }
+ });
+ return safe&&(transparent||allowOpaque)&&count&&Number.isFinite(near)&&Number.isFinite(far)&&near>=camera.near&&far<=camera.far?[near,far]:null;
 }
 // A clipped two-plane color pass is valid only for nondegenerate world
 // planes, with both surfaces entirely inside the camera depth range.
@@ -385,7 +507,9 @@ function sharedModelPasses(rows){
 // Share opaque depth without mixing separately scoped lights. DOM gaps and
 // non-opaque passes remain hard boundaries.
 function safeOpaquePass(pass){
- return pass.length>0&&pass.every((r,i)=>r.depthSafe===true&&r.opaque===true&&!r.transmissive&&sharedPassKey(r)!==null&&(i===0||r.order===pass[i-1].order+1)&&JSON.stringify(r.camera)===JSON.stringify(pass[0].camera));
+ // Embedded lights require separate color passes. Their geometry can still
+ // participate in the depth-only prepass.
+ return pass.length>0&&pass.every((r,i)=>r.depthSafe===true&&r.opaque===true&&!r.transmissive&&sharedPassKey(r.embeddedLights?{...r,embeddedLights:false}:r)!==null&&(i===0||r.order===pass[i-1].order+1)&&JSON.stringify(r.camera)===JSON.stringify(pass[0].camera));
 }
 function safeSoftPass(pass){
  return pass.length>0&&pass.every((r,i)=>r.depthReceiverSafe===true&&r.depthBlend===true&&!r.opaque&&!r.transmissive&&sharedPassKey(r)!==null&&JSON.stringify(r.camera)===JSON.stringify(pass[0].camera)&&(i===0||r.order===pass[i-1].order+1&&orderedDepthRanges(pass[i-1].depthRange,r.depthRange)));
@@ -475,10 +599,10 @@ function depthReceiverSafe(model,T,allowPBRMaterialOpacity=false){
  const m=model.material;
  return m.depthFunc===T.LessEqualDepth&&m.colorWrite===true&&!m.stencilWrite&&!m.polygonOffset&&!m.alphaHash&&!m.alphaToCoverage&&!m.isShaderMaterial&&!m.isRawShaderMaterial;
 }
-function depthOccluderSafe(model,T){
+function depthOccluderSafe(model,T,allowEmbeddedLights=false){
  let safe=true,count=0;
  model.traverse(o=>{
-  if(o.isLight||o.isSprite||o.isLine||o.isPoints)safe=false;
+  if(o.isLight&&!allowEmbeddedLights||o.isSprite||o.isLine||o.isPoints)safe=false;
   if(!o.isMesh)return;
   count++;
   for(const m of Array.isArray(o.material)?o.material:[o.material]){
@@ -493,10 +617,10 @@ function singleDepthBlendPlane(model,T,allowPBRMaterialOpacity=false){
  return !!(model?.isMesh&&!Array.isArray(m)&&m?.transparent&&opacityOK&&!(m.transmission>0)&&m.depthTest===true&&m.depthWrite===false&&m.blending===T.NormalBlending);
 }
 function hasTransmission(model){let found=false;model.traverse(o=>{if(o.isMesh)for(const m of (Array.isArray(o.material)?o.material:[o.material]))if(m?.transmission>0)found=true;});return found;}
-function shareableModel(model,T){
+function shareableModel(model,T,allowEmbeddedLights=false){
  let safe=true;
  model.traverse(o=>{
-  if(o.isLight||o.isSprite||o.isLine||o.isPoints)safe=false;
+  if(o.isLight&&!allowEmbeddedLights||o.isSprite||o.isLine||o.isPoints)safe=false;
   if(o.isMesh)for(const m of (Array.isArray(o.material)?o.material:[o.material])){
    if(!m||m.transparent||m.opacity!==1||m.transmission>0||!m.depthTest||!m.depthWrite||m.blending!==T.NormalBlending)safe=false;
   }
@@ -1271,15 +1395,42 @@ function buildGlyphShatter(T,pivot,source,spec){
   group.visible=false;pivot.add(group);installed=true;return fragmentEffect(T,group,fragments,groups.length,0);
  }finally{if(!installed){group.removeFromParent();group.traverse(o=>{if(o.isMesh)o.geometry.dispose();});}}
 }
+// Flame texture and motion are evaluated deterministically at the requested time.
+function fragmentFirePose(radius,index,time,p){
+ const size=radius*(p.fireSize??3),phase=((p.seed??1)>>>0)*.013+index*2.399963;
+ const flicker=.88+.08*Math.sin(time*13+phase)+.04*Math.sin(time*23+phase*1.7);
+ return {size:size*flicker,opacity:Math.min(1,(p.fireStrength??1)*(.72+.18*Math.sin(time*11+phase)))};
+}
+function fragmentFireTexture(T){
+ const w=32,h=64,data=new Uint8Array(w*h*4);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const v=y/(h-1),u=x/(w-1)*2-1,center=.11*Math.sin(v*9)*v;
+  const width=Math.max(.025,.8*(1-v)**.7),edge=Math.max(0,1-((u-center)/width)**2);
+  const alpha=edge*edge*Math.min(1,v*15)*(1-v)**.65,i=(y*w+x)*4;
+  data[i]=255;data[i+1]=Math.round(90+145*edge*(1-v));data[i+2]=Math.round(18+105*edge*(1-v));data[i+3]=Math.round(255*alpha);
+ }
+ const tex=new T.DataTexture(data,w,h,T.RGBAFormat);tex.colorSpace=T.SRGBColorSpace;tex.minFilter=tex.magFilter=T.LinearFilter;tex.needsUpdate=true;return tex;
+}
 function fragmentEffect(T,group,fragments,target,attempts){
- let physicsCache=null,physicsKey=null;
+ let physicsCache=null,physicsKey=null,fireTexture=null;const flames=[];
+ function updateFire(p,time,active){
+  if(!p.fragmentFire){for(const sprite of flames)sprite.visible=false;return;}
+  if(!fireTexture)fireTexture=fragmentFireTexture(T);
+  for(let i=0;i<fragments.length;i++){
+   let sprite=flames[i];
+   if(!sprite){const material=new T.SpriteMaterial({map:fireTexture,transparent:true,depthWrite:false,blending:T.AdditiveBlending,toneMapped:false});sprite=new T.Sprite(material);group.add(sprite);flames.push(sprite);}
+   const f=fragments[i],pose=fragmentFirePose(f.radius,i,time,p);sprite.visible=active&&pose.opacity>0;
+   sprite.position.copy(f.fragment.position);sprite.position.y+=pose.size*.48;
+   sprite.scale.set(pose.size*.85,pose.size*1.8,1);sprite.material.opacity=pose.opacity;
+  }
+ }
  return {group,fragments,requestedCount:target,attempts,update(p,time){let opacity=1;
  const key=p.fragmentBounce>=0?JSON.stringify([p.duration,p.hold,p.seed,p.spread,p.gravity,p.fragmentBounce,p.fragmentFriction,p.fragmentRadiusScale,p.floorBounce,p.floorDistance,p.obstacleEnabled,p.obstacleX,p.obstacleY,p.obstacleZ,p.obstacleHX,p.obstacleHY,p.obstacleHZ]):null;
  if(key!==physicsKey){physicsCache=key?fragmentPhysicsCache(p,fragments):null;physicsKey=key;}
  for(let i=0;i<fragments.length;i++){
   const f=fragments[i],pose=meshShatterPose(p,time,f.direction,i);f.fragment.position.copy(f.center).add(new T.Vector3(...(physicsCache?fragmentPhysicsSample(physicsCache,p,time,i):pose.translation)));f.fragment.rotation.set(...pose.rotation);opacity=pose.opacity;
   for(const {mesh,batch} of f.meshes)mesh.material=batch.o.material;
- }return opacity;},dispose(){group.removeFromParent();for(const f of fragments)for(const {mesh} of f.meshes)mesh.geometry.dispose();}};
+ }updateFire(p,time,meshShatterPose(p,time,[0,0,0],0).active);return opacity;},dispose(){group.removeFromParent();for(const f of fragments)for(const {mesh} of f.meshes)mesh.geometry.dispose();for(const sprite of flames)sprite.material.dispose();fireTexture?.dispose();}};
 }
 
 function buildMeshShatter(T,pivot,source,count,seed=1){
@@ -1475,15 +1626,25 @@ function timelineRenderer({host,onChange,onError}){
     const T=await import("three");
     if(token!==revision||nodes.get(n.id)!==n)return;
     loaded=root.TokieRendererLighting.emitter(T);
+   }else if(row.kind==="device"){
+    const T=await import("three");
+    loaded=root.TokieDeviceModels.build(T,row.file);
    }else loaded=row.kind==="canvas"?await loadCanvasPlane(row.source,row.sourceSize):row.kind==="caption"?await loadCaptionPlane(row.caption):row.kind==="caption3d"?await loadCaption3D(row.caption,row.geometry,row.pbr):row.kind==="video"?await loadVideoPlane(row.video):row.kind==="image"?await loadImagePlane(row.file,row.url):await loadModel(row.file);
    if(token!==revision||nodes.get(n.id)!==n)return;
    if(!loaded){n.unsupported=true;return;}
    const {T,model,min,max}=loaded;
+    let embeddedLights=false;model.traverse(o=>{if(o.isLight)embeddedLights=true;});
+    n.embeddedLights=embeddedLights;
+    if(embeddedLights){
+     try{n.modelLightState=root.TokieModelLights.collect(model,T);}catch(e){if(row.modelLights?.length)throw e;}
+     n.lightPhotometry=root.TokieModelLights.photometry(model);
+     n.lightFit=modelFit(min,max,256).scale;
+    }
    const pivot=new T.Group(),centered=new T.Group();
    if(loaded.imageSize){n.imagePlane=centered;if(row.solidMedia){n.solidGeometry=mediaSolidGeometry(T);n.solidSide=new T.MeshStandardMaterial({color:row.pbr?.mediaSideColor||"#707070",roughness:.7,metalness:0});n.baseMaterial=model.material;model.geometry=n.solidGeometry;model.material=mediaSolidMaterials(n.solidSide,n.baseMaterial);}}
    else if(!loaded.emitter&&!loaded.projectSized3D){const fit=modelFit(min,max,256);centered.scale.setScalar(fit.scale);centered.position.set(...fit.offset);}
    centered.add(model);pivot.add(centered);
-   n.opaque=shareableModel(model,T);n.transmissive=hasTransmission(model);n.loaded=loaded;n.pivot=pivot;n.extraLights=new T.Group();n.geometryKey=row.geometryKey||null;n.pbrKey=row.pbr?JSON.stringify(row.pbr):null;loaded=null;
+   n.opaque=shareableModel(model,T,embeddedLights);n.transmissive=hasTransmission(model);n.loaded=loaded;n.pivot=pivot;n.extraLights=new T.Group();n.geometryKey=row.geometryKey||null;n.pbrKey=row.pbr?JSON.stringify(row.pbr):null;loaded=null;
   }catch(e){if(token===revision&&nodes.get(n.id)===n){n.error=true;onError(n.id,e);}}
   finally{loaded?.dispose();n.loading=false;pending--;onChange();}})();
   loading.add(task);
@@ -1524,10 +1685,25 @@ function timelineRenderer({host,onChange,onError}){
     if(row.kind==="caption3d"&&n.pbrKey!==JSON.stringify(row.pbr)){n.loaded.updatePBR(row.pbr);n.pbrKey=JSON.stringify(row.pbr);n.highlightTick=null;n.transmissive=hasTransmission(n.loaded.model);n.opaque=shareableModel(n.loaded.model,n.loaded.T);n.key=null;directKey=null;}
     const highlightTick=row.kind==="caption3d"&&row.pbr?.highlightStrength>0?Math.floor((row.captionTime||0)*highlightFPS)*30/highlightFPS:-1;
     if(row.kind==="caption3d"&&n.highlightTick!==highlightTick){n.loaded.updateTime(highlightTick<0?row.captionTime||0:highlightTick/30+1e-7,row.pbr);n.highlightTick=highlightTick;}
+    const modelLightsKey=JSON.stringify(row.modelLights||[]);
+    if(n.modelLightsKey!==modelLightsKey){
+     if(row.modelLights?.length&&!n.modelLightState)throw Error("モデル光源を編集できません。");
+     if(n.modelLightState&&row.modelLights?.length||n.modelLightsApplied){
+      root.TokieModelLights.apply(n.modelLightState,row.modelLights,n.loaded.T);
+      n.lightPhotometry=root.TokieModelLights.photometry(n.loaded.model);
+     }
+     n.modelLightsApplied=!!row.modelLights?.length;n.modelLightsKey=modelLightsKey;n.lightScale=null;n.key=null;
+    }
     const v=timelinePose(row.pose,width,height,row.rig,rasterSize),lights=row.lights||[];
+    const planes=row.portalPlanes||rasterSize?.portalPlanes;
+    if(planes?.length)v.camera.portalPlanes=planes;
+    if(n.lightPhotometry){
+     const scale=n.lightFit*v.scale;
+     if(n.lightScale!==scale){root.TokieModelLights.scalePhotometry(n.lightPhotometry,scale);n.lightScale=scale;n.key=null;}
+    }
     const animation=row.entityMotion?sampleEntityMotion(row.entityMotion,Math.max(0,(timelineTime??row.start)-row.start)):[];applyEntityPose(n.loaded.entityJoints,row.entityPose,n.loaded.T,animation??[]);
     const shadows=root.TokieRendererLighting.selectShadows(row.pbr?(row.pbr.receiveLight?row.exposure||[]:[]):lights,rows),shadowIds=shadows.map(s=>s.id);
-    const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadows,width,height]),key=JSON.stringify([v,lights,shadowIds,row.distanceFog,!!row.hasTimelineLights,!!row.disableStudio,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope,highlightTick,row.entityPose??null,row.entityMotion??null,animation,row.shatter,row.shatter?row.shatterTime:0,row.geometryKey,row.opacity]);
+    const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadows,width,height]),key=JSON.stringify([v,modelLightsKey,lights,shadowIds,row.distanceFog,!!row.hasTimelineLights,!!row.disableStudio,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope,highlightTick,row.entityPose??null,row.entityMotion??null,animation,row.shatter,row.shatter?row.shatterTime:0,row.geometryKey,row.opacity]);
     if(!renderer){
      scene=root.TokieRendererScene.create(n.loaded.T);
      renderer=root.TokieRendererCore.create(n.loaded.T,invalidateSurface);
@@ -1621,6 +1797,15 @@ function timelineRenderer({host,onChange,onError}){
      }
      n.lightKey=lightKey;
     }
+    const gateMasks=(row.pbr||n.imagePlane?row.exposure||[]:lights).flatMap(l=>l.portalMasks||[]);
+    if(gateMasks.length||n.hadGateMasks){
+     n.loaded.model.traverse(mesh=>{
+      if(!mesh.isMesh)return;
+      for(const mat of Array.isArray(mesh.material)?mesh.material:[mesh.material])
+       if(mat)root.TokiePortalLight.bind(n.loaded.T,mat,gateMasks);
+     });
+     n.hadGateMasks=!!gateMasks.length;
+    }
     const shatterOpacity=updateMeshShatter(n,row);n.canvas.style.opacity=String(row.opacity*shatterOpacity);
     if(row.shatter&&n.shatterCache&&!n.shatterCache.effect&&!n.shatterCache.warned){n.shatterCache.warned=true;onError(n.id,Error(row.shatter.glyphMode===1?"この字幕は文字境界を安全に分離できません。V6・単一行の対応文字を使用してください。元の字幕を表示します。":"このメッシュは立体破砕の試験版では未対応です。元の形状を表示します。"));}
     const modelBloom=postprocess&&(!row.kind||row.kind==="model")?glbBloomPlan(n.loaded.model,n.loaded.T,row.rig,{...row,shadowIds}):null;
@@ -1639,11 +1824,18 @@ function timelineRenderer({host,onChange,onError}){
     const opaque=!independent&&(!row.pbr||compatiblePBR)&&(n.imagePlane||solidPBR?shareableModel(n.loaded.model,n.loaded.T):n.opaque);
     const depthBlend=!independent&&!!n.imagePlane&&(!row.pbr?singleDepthBlendPlane(n.loaded.model,n.loaded.T):flatPBR&&pbrAlphaPlaneSafe(n.loaded.model,n.loaded.T));
     const depthRange=depthBlend?planeDepthRange(n,v.camera):null;
-    const depthSafe=opaque&&depthOccluderSafe(n.loaded.model,n.loaded.T);
+    const depthSafe=opaque&&depthOccluderSafe(n.loaded.model,n.loaded.T,n.embeddedLights);
     const receiverSafe=depthBlend&&depthReceiverSafe(n.loaded.model,n.loaded.T,flatPBR);
     const pbrAlphaSafe=flatPBR&&receiverSafe&&pbrAlphaPlaneSafe(n.loaded.model,n.loaded.T);
     const alphaPlane=receiverSafe&&depthRange&&(!row.pbr||pbrAlphaSafe)?alphaPlaneInfo(n,v.camera):null;
-    ready.push({id:row.id,lightId:row.lightId,kind:row.kind,depthScope:row.depthScope,tubeSurfaceBloom,bloomGroupScope:row.bloomGroupScope,sharedLightKey,depthBlend,depthRange,alphaPlane,pbrAlphaSafe,nativePlaneRefraction:!!row.nativePlaneRefraction,nativeRefractionSafe:refractivePBR,depthSafe,depthReceiverSafe:receiverSafe,giModel:(!row.kind||row.kind==="model")&&!row.shatter&&!row.motionTrail&&!row.glint&&n.opaque&&!n.transmissive,order:row.order,opacity:row.opacity*shatterOpacity,opaque,transmissive:actualTransmission&&!independent,postEffects,glint:row.glint==="none"?"":row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,volumeBeam:!!row.emitter?.beam?.volume,distanceFog:row.distanceFog,shadowId:shadowIds[0],shadowIds,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
+    const captureGroup=!motion&&temporal==="fixed"&&rows.length>1&&rows.length<=4;
+    const separatedCaption=captureGroup&&!independent&&row.kind==="caption3d"&&caption3DVersion()==="v6"&&
+     !actualTransmission&&!row.distanceFog&&!shadowIds.length&&separatedCaptionSafe(n.loaded.model,n.loaded.T);
+    const opaqueCaption=captureGroup&&depthSafe&&row.kind==="caption3d"&&caption3DVersion()==="v6"&&
+     !row.distanceFog&&!shadowIds.length&&!n.loaded.model.children.length;
+    const solidRange=separatedCaption||opaqueCaption?captionDepthRange(n,v.camera):
+     captureGroup&&!independent&&row.kind==="model"&&!actualTransmission&&!row.distanceFog&&!shadowIds.length?separatedModelRange(n,v.camera,depthSafe):null;
+    ready.push({id:row.id,embeddedLights:!!n.embeddedLights,separatedSolid:!!solidRange,solidRange,lightId:row.lightId,kind:row.kind,depthScope:row.depthScope,tubeSurfaceBloom,bloomGroupScope:row.bloomGroupScope,sharedLightKey,depthBlend,depthRange,alphaPlane,pbrAlphaSafe,nativePlaneRefraction:!!row.nativePlaneRefraction,nativeRefractionSafe:refractivePBR,depthSafe,depthReceiverSafe:receiverSafe,giModel:(!row.kind||row.kind==="model")&&!row.shatter&&!row.motionTrail&&!row.glint&&n.opaque&&!n.transmissive,order:row.order,opacity:row.opacity*shatterOpacity,opaque,transmissive:actualTransmission&&!independent,postEffects,glint:row.glint==="none"?"":row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,volumeBeam:!!row.emitter?.beam?.volume,distanceFog:row.distanceFog,shadowId:shadowIds[0],shadowIds,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
    }catch(e){n.error=true;n.canvas.width=n.canvas.height=1;onError(n.id,e);}
   }
   if(!renderer){pickRows=[];pickPasses=[];return rendered;}
@@ -1809,22 +2001,48 @@ function timelineRenderer({host,onChange,onError}){
   const pickIds=new Set(pickRows.map(row=>row.id));
   const seenDepthGroups=new Set();pickPasses=[];
   for(const pass of passes){const group=depthGroups.get(pass)||pass;if(seenDepthGroups.has(group))continue;seenDepthGroups.add(group);const selected=group.filter(row=>pickIds.has(row.id));if(selected.length)pickPasses.push(selected);}
-  // A6d: copy only a complete, shared-depth opaque pass. Never flatten
-  // separate GLB passes and pretend their overlap has a common Z-buffer.
-  if(rows.length>1&&ready.length===rows.length&&rendered.size===rows.length&&passes.length===1&&
-     passes[0].length===rows.length&&safeOpaquePass(passes[0])&&
-     rows.every((row,i)=>row.id===passes[0][i].id&&row.kind==="model"&&row.opacity===1&&!row.pbr&&!row.shatter&&!row.postEffects&&!row.motionTrail&&!row.glint)&&
-     renderer.canvas&&!renderer.canvas.hidden&&!renderer.canvas.dataset.motionTrail&&
-     (!renderer.canvas.style.filter||renderer.canvas.style.filter==="none")){
-    opaqueGroupCapture={ids:rows.map(r=>r.id).join(":"),source:renderer.canvas};
+  // Each color pass has already tested against every peer's opaque depth.
+  // Only a complete contiguous group can be composited for screen capture.
+  if(!motion&&temporal==="fixed"&&rows.length>1&&ready.length===rows.length&&rendered.size===rows.length&&
+     rows.every(row=>(row.kind==="model"||row.kind==="caption3d")&&row.opacity===1&&!row.shatter&&!row.postEffects&&!row.motionTrail&&!row.glint&&!row.dofBlur)){
+   const separated=separatedSolidPasses(passes,rows);
+   const group=separated?passes.flat():passes.length===1?passes[0]:depthGroups.get(passes[0]);
+   const refractive=passes.length===1&&passes[0].length===rows.length&&
+    passes[0].at(-1).nativeRefractionSafe===true&&passes[0].at(-1).transmissive===true&&
+    passes[0].slice(0,-1).every(r=>r.pbr&&r.depthSafe&&r.opaque&&!r.transmissive)&&
+    passes[0].at(-1).pbr&&passes[0][0].order===1;
+   const complete=group&&group.length===rows.length&&
+    rows.every((row,i)=>row.id===group[i].id)&&(separated||refractive||passes.every(pass=>safeOpaquePass(pass)&&(passes.length===1||depthGroups.get(pass)===group)));
+   const sources=complete?passes.map(pass=>direct?renderer.canvas:pass[0].node.canvas):[];
+   if(sources.length&&sources.every(source=>source&&!source.hidden&&source.width>1&&source.height>1&&
+      !source.dataset.motionTrail&&!(Number(source.dataset.dofBlur)>0)&&(!source.style.filter||source.style.filter==="none")&&
+      source.width===sources[0].width&&source.height===sources[0].height)){
+    opaqueGroupCapture={ids:rows.map(r=>r.id).join(":"),sources};
+   }
   }
   // Capture only a confirmed independent pass. A shared depth/bloom surface
   // cannot be attributed to a single item or inserted into a planar stack.
   if(rows.length===1&&rendered.has(rows[0].id)&&!motion&&temporal==="fixed"){
    const row=rows[0],n=nodes.get(row.id);
-   if((!row.kind||row.kind==="model"||row.kind==="caption3d")&&!row.glint?.replace(/^none$/,"")&&!row.motionTrail&&!row.dofBlur&&!row.postEffects&&!n?.transmissive){
+   if((!row.kind||row.kind==="model"||row.kind==="caption3d"||row.kind==="device")&&!row.glint?.replace(/^none$/,"")&&!row.motionTrail&&!row.dofBlur&&!row.postEffects&&!n?.transmissive){
     const source=[n?.postCanvas,renderer?.canvas,n?.canvas].find(c=>c&&!c.hidden&&c.width>1&&c.height>1);
     if(source&&!source.dataset.motionTrail&&!(Number(source.dataset.dofBlur)>0)&&(!source.style.filter||source.style.filter==="none"))singleCapture={id:row.id,source,opacity:Number(source.style.opacity||1)*100,order:row.order};
+   }
+  }
+  // Bounded per-pixel composition for two intersecting, independently lit
+  // solids. Each layer contains its nearest surface; refractive materials,
+  // effects and unsafe render states never enter this path.
+  if(!opaqueGroupCapture&&!motion&&temporal==="fixed"&&rows.length===2&&ready.length===2&&rendered.size===2&&
+     ready.every(r=>r.separatedSolid&&!r.transmissive&&r.opacity===1&&!r.postEffects&&!r.glint&&!r.motionTrail&&!r.dofBlur)&&
+     JSON.stringify(ready[0].camera)===JSON.stringify(ready[1].camera)&&ready.some(r=>!r.opaque)){
+   let ok=true;
+   for(let i=0;i<2;i++){
+    const surface={...renderer,render:(s,c,w,h)=>renderer.captureSolidLayer(s,c,w,h,i)};
+    if(!scene.render(surface,[ready[i]],[ready[i]],renderScale)){ok=false;break;}
+   }
+   if(ok&&renderer.compositeSolidLayers()){
+    renderer.canvas.hidden=false;renderer.canvas.style.opacity="1";
+    opaqueGroupCapture={ids:rows.map(r=>r.id).join(":"),sources:[renderer.canvas]};
    }
   }
   return rendered;
@@ -1842,10 +2060,10 @@ function timelineRenderer({host,onChange,onError}){
  // Copy the frame-local validated opaque group, not the WebGL backing.
  function captureOpaqueGroup(ids){
   if(!Array.isArray(ids)||ids.length<2||ids.length>4||!opaqueGroupCapture||opaqueGroupCapture.ids!==ids.join(":"))return null;
-  const source=opaqueGroupCapture.source,surface=document.createElement("canvas");
+  const sources=opaqueGroupCapture.sources,source=sources[0],surface=document.createElement("canvas");
   surface.width=source.width;surface.height=source.height;
   const ctx=surface.getContext("2d");if(!ctx)throw Error("共有深度3D描画面をコピーできません。");
-  ctx.drawImage(source,0,0);
+  for(const plane of sources)ctx.drawImage(plane,0,0);
   return {surface,opacity:100,order:1,scale:100};
  }
  function pickWorldAt(clientX,clientY,rect){
@@ -1888,5 +2106,5 @@ function timelineRenderer({host,onChange,onError}){
  function captionBevelReport(id){const n=nodes.get(id);if(!n||n.inactive||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource,outlineIoU:data.outlineIoU,outlineAttempts:data.outlineAttempts?.length||0}))||null;}
  return {draw,clear,settle,hasPending:()=>loading.size>0,captionBevelReport,pickWorldAt,captureSingleSurface,captureOpaqueGroup};
 }
-const api={entityParts,entityHierarchy,normalizeEntityPose,normalizeEntityMotion,newEntityMotion,motionTime,sampleEntityMotion,editEntityMotion,entityMotionForParts,entityJoints,applyEntityPose,mediaSolidGeometry,mediaSolidMaterials,volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,alphaSplitPlane,alphaGroupDraws,planAlphaPairs,pbrAlphaPlaneSafe,nativeRefractionSafe,nativePlaneRefractionSettings,nativePlaneRefractionSafe,retainNativePlanePasses,splitDepthMixedPasses,opaqueDepthGroups,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,sameDepthScope,nativePBRLightKey,orderedDepthRanges,singleDepthBlendPlane,hasTransmission,shareableModel,glbBloomPlan,withGlbEmissionMaterials,sharedUniformBloomGroups,sharedMixedBloomGroups,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,videoPlaneState,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentPhysicsCache,fragmentPhysicsSample,glyphInkBounds,assignGlyphRegions,glyphRegionIndices,buildGlyphShatter,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={simplifyFogTriangles,fogOccluder,entityParts,entityHierarchy,normalizeEntityPose,normalizeEntityMotion,newEntityMotion,motionTime,sampleEntityMotion,editEntityMotion,entityMotionForParts,entityJoints,applyEntityPose,mediaSolidGeometry,mediaSolidMaterials,volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,alphaSplitPlane,alphaGroupDraws,planAlphaPairs,pbrAlphaPlaneSafe,nativeRefractionSafe,nativePlaneRefractionSettings,nativePlaneRefractionSafe,retainNativePlanePasses,splitDepthMixedPasses,opaqueDepthGroups,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,sameDepthScope,nativePBRLightKey,orderedDepthRanges,singleDepthBlendPlane,hasTransmission,shareableModel,glbBloomPlan,withGlbEmissionMaterials,sharedUniformBloomGroups,sharedMixedBloomGroups,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,videoPlaneState,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentFirePose,fragmentPhysicsCache,fragmentPhysicsSample,glyphInkBounds,assignGlyphRegions,glyphRegionIndices,buildGlyphShatter,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);

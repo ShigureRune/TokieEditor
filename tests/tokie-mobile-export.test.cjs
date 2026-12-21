@@ -198,7 +198,7 @@ test("Fixed GLB export bakes glint once before visual filters without touching p
 test("Fixed Sky export checks evaluated visible rows instead of rejecting unrelated clip settings",()=>{
  const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
  const light=require("../engine/tokie-light-render.js"),L=require("../engine/tokie-lights.js");
- const source=html.slice(html.indexOf("function requirePlanetTextures("),html.indexOf("async function startFrameExport("));
+ const source=html.slice(html.indexOf("function requirePlanetTextures("),html.indexOf("thumbnailCaptureFrame=at=>startFrameExport(at)"));
  let catalog=false,textures=false;
  const api=new Function("TokieLightRender","TokieStarMap","TokieCelestial3D",source+"\nreturn {requireStarCatalog,requirePlanetTextures};")(light,{status:()=>({ready:catalog})},{planetTextureStatus:()=>({ready:textures})});
  const stars=(mode="catalog",props={})=>({id:1,layer:1,item:L.createSky("stars",{intensity:100,starVisible:true,starOpacity:80,starMapMode:mode,...props})});

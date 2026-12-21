@@ -794,6 +794,72 @@
       }
     }
 
+    // Two independently lit surfaces, each contributing its nearest fragment.
+    // The depth textures determine their order independently at every pixel.
+    let solidLayers=null;
+    function captureSolidLayer(scene,camera,w,h,index){
+      if(!available()||index<0||index>1||w>renderer.capabilities.maxTextureSize||h>renderer.capabilities.maxTextureSize)return false;
+      if(!solidLayers)solidLayers={targets:[],quad:null};
+      const oldTarget=renderer.getRenderTarget(),oldAuto=renderer.autoClear,oldShadow=renderer.shadowMap.enabled;
+      const saved=new Map();
+      try{
+        let target=solidLayers.targets[index];
+        if(!target||target.width!==w||target.height!==h){
+          target?.dispose();
+          target=new THREE.WebGLRenderTarget(w,h,{depthBuffer:true,minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter});
+          target.depthTexture=new THREE.DepthTexture(w,h,THREE.UnsignedIntType);
+          solidLayers.targets[index]=target;
+        }
+        scene.traverseVisible(node=>{
+          if(!node.isMesh)return;
+          for(const m of Array.isArray(node.material)?node.material:[node.material]){
+            if(!saved.has(m))saved.set(m,[m.depthWrite,m.blending]);
+            m.depthWrite=true;m.blending=THREE.NoBlending;
+          }
+        });
+        renderer.shadowMap.enabled=false;renderer.autoClear=true;
+        renderer.setRenderTarget(target);renderer.clear(true,true,true);renderer.render(scene,camera);
+        return available();
+      }finally{
+        for(const [m,[depth,blend]] of saved){m.depthWrite=depth;m.blending=blend;}
+        renderer.setRenderTarget(oldTarget);renderer.autoClear=oldAuto;renderer.shadowMap.enabled=oldShadow;
+      }
+    }
+    function compositeSolidLayers(){
+      if(!solidLayers?.targets[0]||!solidLayers.targets[1]||!available())return false;
+      const [a,b]=solidLayers.targets;
+      if(a.width!==b.width||a.height!==b.height)return false;
+      if(!solidLayers.quad){
+        const material=new THREE.ShaderMaterial({
+          uniforms:{a:{value:null},b:{value:null},da:{value:null},db:{value:null}},
+          vertexShader:"varying vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}",
+          fragmentShader:`varying vec2 v;uniform sampler2D a,b,da,db;
+          void main(){
+            vec4 x=texture2D(a,v),y=texture2D(b,v);
+            float dx=texture2D(da,v).r,dy=texture2D(db,v).r;
+            vec4 front=dx<=dy?x:y,back=dx<=dy?y:x;
+            float alpha=front.a+back.a*(1.-front.a);
+            vec3 rgb=front.rgb*front.a+back.rgb*back.a*(1.-front.a);
+            gl_FragColor=vec4(alpha>0.?rgb/alpha:vec3(0.),alpha);
+            #include <colorspace_fragment>
+            gl_FragColor.rgb*=gl_FragColor.a;
+          }`,
+          depthTest:false,depthWrite:false,blending:THREE.NoBlending,toneMapped:false
+        });
+        const geometry=new THREE.PlaneGeometry(2,2),scene=new THREE.Scene();
+        scene.add(new THREE.Mesh(geometry,material));
+        solidLayers.quad={geometry,material,scene,camera:new THREE.Camera()};
+      }
+      const q=solidLayers.quad,u=q.material.uniforms;
+      u.a.value=a.texture;u.b.value=b.texture;u.da.value=a.depthTexture;u.db.value=b.depthTexture;
+      const auto=renderer.autoClear,target=renderer.getRenderTarget();
+      try{
+        if(width!==a.width||height!==a.height){renderer.setSize(a.width,a.height,false);width=a.width;height=a.height;}
+        renderer.setRenderTarget(null);renderer.autoClear=true;renderer.render(q.scene,q.camera);
+        return available();
+      }finally{renderer.setRenderTarget(target);renderer.autoClear=auto;}
+    }
+
     function dispose() {
       if (disposed) return;
       disposed = true;
@@ -801,6 +867,7 @@
       canvas.removeEventListener("webglcontextrestored", handleRestore);
       releaseSSGIBuffers();releaseSSGIWork();
       transmissionTarget?.dispose();transmissionTarget=null;
+      if(solidLayers){for(const t of solidLayers.targets)t?.dispose();solidLayers.quad?.geometry.dispose();solidLayers.quad?.material.dispose();solidLayers=null;}
       volumeDepthTarget?.dispose();volumeDepthTarget=null;
       for(let i=0;i<volumeShadowTargets.length;i++){volumeShadowTargets[i]?.dispose();volumeShadowTargets[i]=null;}
       for(let i=0;i<volumeTransmissionTargets.length;i++){volumeTransmissionTargets[i]?.dispose();volumeTransmissionTargets[i]=null;}
@@ -814,7 +881,16 @@
       canvas.remove();
     }
 
-    return {canvas, available, render, renderDirectScreen, captureEmission, renderWithOpaqueDepth, renderSSGI, captureSSGIBuffers, releaseSSGIBuffers, renderTransmission, renderVolumeDepth, volumeSampleCount:()=>lastVolumeSamples, resetDynamicVolumeHistory:()=>{dynamicHistory=null;}, dispose};
+    function clipPortal(draw,index=1){
+      return (...args)=>{
+        const planes=args[index]?.portalPlanes;
+        if(!planes?.length)return draw(...args);
+        const previous=renderer.clippingPlanes;
+        renderer.clippingPlanes=[...previous,...planes.map(p=>new THREE.Plane(new THREE.Vector3(...p.slice(0,3)),p[3]))];
+        try{return draw(...args);}finally{renderer.clippingPlanes=previous;}
+      };
+    }
+    return {canvas, available, render:clipPortal(render), renderDirectScreen, captureEmission, renderWithOpaqueDepth:clipPortal(renderWithOpaqueDepth,2), captureSolidLayer:clipPortal(captureSolidLayer), compositeSolidLayers, renderSSGI, captureSSGIBuffers, releaseSSGIBuffers, renderTransmission, renderVolumeDepth, volumeSampleCount:()=>lastVolumeSamples, resetDynamicVolumeHistory:()=>{dynamicHistory=null;}, dispose};
   }
 
   root.TokieRendererCore = {create,lowVolumeSize,volumeHistorySchedule,canReprojectVolume,ssgiBufferSize,ssgiCaptureMeshes,SSGI_TRACE_SHADER,SSGI_COMPOSITE_SHADER};

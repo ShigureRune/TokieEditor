@@ -43,7 +43,8 @@ test("inline property eligibility distinguishes visual, text and audio tracks",(
  assert.ok(eligible(c("text"),"fontSize"));
  assert.ok(eligible(c("video"),"volume"));
  assert.ok(eligible(c("audio"),"pan"));
- for(const [kind,key] of [["image","fontSize"],["image","volume"],["audio","x"],["camera","x"],["light","x"],["image","length"]])assert.equal(eligible(c(kind),key),false);
+ for(const key of ["x","y","z"])assert.ok(eligible(c("audio"),key));
+ for(const [kind,key] of [["image","fontSize"],["image","volume"],["audio","rotation"],["camera","x"],["light","x"],["image","length"]])assert.equal(eligible(c(kind),key),false);
  assert.equal(eligible({kind:"image",length:.001},"x"),false);
  assert.equal(eligible({kind:"image",length:2,locked:true},"x"),false);
 });
