@@ -124,3 +124,29 @@ test("JSON creates sun bloom and evaluates its key",()=>{
  assert.equal(item.keys[0].value,200);
  assert.throws(()=>plan([{addLights:[{...sun,light:{...sun.light,props:{directionalMode:"sun",bloomContribution:201}}}]}]));
 });
+
+test("JSON round-trips dedicated scattering settings and interpolates the original light keys",()=>{
+ const props={volumeMode:"both",volumeDecay:1.2,volumeStrength:120,volumeEdge:5,volumeSpread:10,
+  volumeDensity:160,volumeAbsorption:30,volumeTint:"#ffeedd",volumeShadows:true,
+  volumePreview:"draft",volumeExport:"fine",volumeProfile:"focus"};
+ const keys=[{time:2,field:"volumeSpread",value:90,ease:"linear"}];
+ const command={addLights:[{...light,light:{lightType:"spot",props,keys}}]};
+ const item=plan([command]).additions[0].light;
+ const saved=JSON.parse(JSON.stringify(item));
+ assert.equal(L.sample(saved,1).props.volumeSpread,50);
+ for(const [k,v] of Object.entries(props))assert.equal(saved.props[k],v);
+ for(const [key,value] of [["volumeMode","unknown"],["volumeDensity",-1],["volumeTint","red"],
+     ["volumeAbsorption",110],["volumeProfile","bad"],["volumeShadows",1]]){
+  assert.throws(()=>plan([{addLights:[{...light,light:{lightType:"spot",props:{...props,[key]:value}}}]}]));
+ }
+});
+
+test("documented streetlight JSON works in Y-up and keys only its volume spread",()=>{
+ const commands=JSON.parse(fs.readFileSync("experiments/volume-lights/spot.json","utf8"));
+ const item=plan(commands,{TokieCamera:require("../engine/tokie-camera.js")}).additions[0].light;
+ const sample=t=>require("../engine/tokie-light-render.js").depthFog([],[{id:1,layer:2,item:L.sample(item,t)}]).points[0];
+ assert.equal(sample(0).pos[1],300);
+ assert.equal(sample(0).beam.spread,0);
+ assert.equal(sample(3).beam.spread,1);
+ assert.equal(sample(0).gain,sample(3).gain);
+});

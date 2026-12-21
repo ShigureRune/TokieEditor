@@ -362,7 +362,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-preview-coordinates.js?rev=0.68.4-coordinate-copy"></script>
 <script type="importmap">{"imports":{"three":"./engine/vendor/three-r170/build/three.module.min.js?rev=0.34.8","three/addons/":"./engine/vendor/three-r170/examples/jsm/"}}</script>
 <script src="engine/renderer/core.js?rev=0.68.4-bloom3a"></script>
-<script src="engine/tokie-height-fog.js?rev=scene-fog-3"></script>
+<script src="engine/tokie-height-fog.js?rev=scene-fog-4"></script>
 <script src="engine/renderer/frame.js?rev=0.68.4"></script>
 <script src="engine/renderer/effects.js?rev=0.68.4"></script>
 <script src="engine/renderer/scene.js?rev=0.68.4-screen-crop-a6c2"></script>
@@ -379,17 +379,17 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-physics.js?rev=0.68.4"></script>
 <script src="engine/tokie-model-lights.js"></script>
 <script src="engine/tokie-portal.js?rev=portal-transport-1"></script>
-<script src="engine/tokie-portal-light.js?rev=portal-transport-1"></script>
+<script src="engine/tokie-portal-light.js?rev=portal-transport-3"></script>
 <script src="engine/tokie-model-preview.js?rev=scene-fog-3"></script>
 <script src="engine/tokie-modeling.js?rev=0.68.4"></script>
 <script src="engine/tokie-camera.js?rev=0.68.4-bloom3b"></script>
 <script src="engine/tokie-compression.js?rev=0.68.4"></script>
 <script src="engine/tokie-look-at.js?rev=0.68.4"></script>
 <script src="engine/device-models.js?rev=device-models-1"></script>
-<script src="engine/tokie-lights.js?rev=scene-fog-3"></script>
+<script src="engine/tokie-lights.js?rev=scene-fog-4"></script>
 <script src="engine/tokie-celestial3d.js?rev=telescope-camera-v1"></script>
 <script src="engine/tokie-starmap.js?rev=hyg-brightness-v2"></script>
-<script src="engine/tokie-light-render.js?rev=scene-fog-3"></script>
+<script src="engine/tokie-light-render.js?rev=scene-fog-4"></script>
 <script src="engine/tokie-volume-fog.js?rev=0.68.4"></script>
 <script src="engine/tokie-web-export.js?rev=0.68.4"></script>
 <script src="engine/tokie-mobile-export.js?rev=frame-clipboard-1"></script>
@@ -1491,10 +1491,10 @@ function lightControls(item){
   ["レンズフレア",["flareStrength","flareLength","haloSize","haloStrength"]],
   ["影",["shadows","shadowStrength","shadowSoftness","shadowDistance"]],
   ["間接照明（試験版）",["giStrength"]],
-   ["体積光",["volumeStrength","fogVolumeReference"]],
+  ["体積光",["volumeMode","volumeStrength","volumeProfile","volumeDecay","volumeEdge","volumeSpread","volumeTint","volumeShadows","volumeDensity","volumeHaze","volumeAnisotropy","volumeAbsorption","volumePreview","volumeExport","fogVolumeReference"]],
    ["物体への距離霧",["fogSurfaceStrength"]],
   ["3D霧",["fogMode","fogAnisotropy","fogDistance","fogMultipleScattering"]],
-  ["霧と光源",["fogSceneLights","fogSceneShadows"]],
+  ["霧と光源",["fogSceneLights","fogSceneShadows","fogLightGain"]],
   ["霧の空間分布",["fogProfile","fogBaseHeight","fogHeightScale","fogVariation","fogVariationScale","fogDriftX","fogDriftZ"]],
   ["ミラーボール",["dotCount","dotSize","spinSpeed","colorMode","colorSpeed"]]
  ];
@@ -1504,7 +1504,7 @@ function lightControls(item){
   const group=fieldGroups.map(([title])=>groups.get(title)).find(entry=>entry.keys.has(key));if(!group)continue;
   const label=document.createElement("label");label.className="ipField";label.textContent=TokieLights.inspectorLabel(key,rule.label);
   const input=document.createElement(rule.kind==="select"?"select":"input");input.dataset.lightProp=key;
-  if(rule.kind==="select"){const choices=sky&&!legacyModeKeys&&key==="directionalMode"?["sun","moon"]:sky&&!legacyModeKeys&&key==="ambientMode"?["stars","atmosphere","environment","time","system"]:rule.values;for(const v of choices)input.append(new Option(({uniform:"均一",height:"高度・空間濃淡",normal:"通常",environment:"統合天空",procedural:"従来の生成星空",catalog:"実在恒星（HYG）",auto:"自動（スマホ2K／PC4K）","2k":"2K","4k":"4K",mean:"従来の平均円軌道",calendar:"暦・楕円軌道",sun:"太陽",moon:"月",stars:"星空",atmosphere:"大気（青空）",time:"時刻",system:"実物大3D天体",earth:"地球（宇宙から）",earthMoon:"地球から月を観測",earthSun:"地球から太陽を観測",white:"白色",cool:"寒色",mixed:"色温度ミックス",legacy:"従来の霧",volume:"3D体積散乱（試験版）",single:"単色",multi:"多色",rainbow:"虹色",scene:"下位素材（全対象）",items:"下位素材（3D距離）",selected:"下位素材の指定ID（3D距離）",none:"なし",socket:"挟み込み・ソケット",trough:"トラフ（笠なし）",invertedV:"逆富士",reflector:"反射笠",waterproof:"円筒防水",waterproofTunnel:"地下鉄トンネル",ceiling:"天井直付け",wall:"壁面直付け",chain:"チェーン吊り",clear:"透明カバー"})[v]||v,v));}
+  if(rule.kind==="select"){const choices=sky&&!legacyModeKeys&&key==="directionalMode"?["sun","moon"]:sky&&!legacyModeKeys&&key==="ambientMode"?["stars","atmosphere","environment","time","system"]:rule.values;for(const v of choices)input.append(new Option(({off:"無効",medium:"シーンの霧",air:"専用の薄い霧",both:"両方",native:"標準配光",smooth:"滑らか",focus:"中心集中",draft:"軽量",standard:"標準",fine:"高精細",uniform:"均一",height:"高度・空間濃淡",normal:"通常",environment:"統合天空",procedural:"従来の生成星空",catalog:"実在恒星（HYG）",auto:"自動（スマホ2K／PC4K）","2k":"2K","4k":"4K",mean:"従来の平均円軌道",calendar:"暦・楕円軌道",sun:"太陽",moon:"月",stars:"星空",atmosphere:"大気（青空）",time:"時刻",system:"実物大3D天体",earth:"地球（宇宙から）",earthMoon:"地球から月を観測",earthSun:"地球から太陽を観測",white:"白色",cool:"寒色",mixed:"色温度ミックス",legacy:"従来の霧",volume:"3D体積散乱（試験版）",single:"単色",multi:"多色",rainbow:"虹色",scene:"下位素材（全対象）",items:"下位素材（3D距離）",selected:"下位素材の指定ID（3D距離）",none:"なし",socket:"挟み込み・ソケット",trough:"トラフ（笠なし）",invertedV:"逆富士",reflector:"反射笠",waterproof:"円筒防水",waterproofTunnel:"地下鉄トンネル",ceiling:"天井直付け",wall:"壁面直付け",chain:"チェーン吊り",clear:"透明カバー"})[v]||v,v));if(key==="volumeMode")input.options[0].text="従来の描画";}
   else{input.type=rule.kind==="boolean"?"checkbox":rule.kind==="ids"?"text":rule.kind;if(rule.kind==="ids")input.placeholder="例: 3, 7, 12";if(rule.kind==="number"){input.min=rule.min;input.max=rule.max;input.step=rule.step;}if(rule.kind==="date"){input.min=rule.min;input.max=rule.max;}}
   if(rule.kind==="boolean")input.checked=item.props[key];else input.value=String(TokieLights.inspectorValue(key,item.props[key]));
   label.append(input);group.grid.append(label);
@@ -1573,7 +1573,30 @@ function lightControls(item){
   if(title.startsWith("統合天空・"))fieldset.hidden=sky!=="environment";
   if(sky==="environment")fieldset.hidden=!(title.startsWith("統合天空・")||["基本","照射対象","Skyモード","大気（外観）","星空（外観）","恒星カタログ"].includes(title));
   if(["time","system"].includes(sky)&&title==="基本")for(const key of ["color","intensity"]){const input=grid.querySelector('[data-light-prop="'+key+'"]');if(input)input.parentElement.hidden=true;}
-  host.append(fieldset);
+  if(title==="体積光"&&grid.querySelector('[data-light-prop="volumeMode"]')){
+   const box=document.createElement("details"),heading=document.createElement("summary");
+   box.className="ipWide";heading.textContent=title;box.hidden=fieldset.hidden;
+   box.append(heading,grid);host.append(box);
+   const field=name=>grid.querySelector('[data-light-prop="'+name+'"]'),choice=field("volumeMode");
+   const update=()=>{
+    const old=choice.value==="legacy",local=["air","both"].includes(choice.value);
+    for(const input of grid.querySelectorAll("[data-light-prop]")){
+     const k=input.dataset.lightProp;
+     if(k==="volumeMode")continue;
+     input.parentElement.hidden=choice.value==="off"||(old&&(k!=="volumeStrength"||!["point","spot","directional"].includes(item.lightType)))||
+       (!local&&["volumeDensity","volumeHaze","volumeAnisotropy"].includes(k));
+    }
+   };
+   let previousMode=choice.value;
+   choice.addEventListener("input",()=>{
+    if(item.lightType==="point"&&previousMode==="legacy"&&choice.value!=="off"&&choice.value!=="legacy"&&field("volumeStrength").value==="0")field("volumeStrength").value="100";
+    previousMode=choice.value;update();
+   });
+   choice.addEventListener("change",update);update();
+   const hint=document.createElement("p");hint.className="ipHint ipWide";
+   hint.textContent="霧なしで光の筋を出すには「専用の薄い霧」を選択。背景の霞は0%から調整できます。体積光は同時8灯まで。";
+   box.append(hint);
+  }else host.append(fieldset);
  }
  const mode=host.querySelector('[data-light-prop="targetMode"]'),ids=host.querySelector('[data-light-prop="targetIds"]');const toggle=()=>{ids.parentElement.hidden=mode.value!=="selected";};mode.onchange=toggle;toggle();installInspectorSliders(host);
  for(const input of host.querySelectorAll("[data-light-prop]")){input.addEventListener("input",()=>lightAutoChange(false));input.addEventListener("change",()=>lightAutoChange(true));}
@@ -2890,7 +2913,7 @@ function portalLighting(ix){
    const {props:p,lightType:type}=portalLightAt(c,at);
    if(!p.enabled||!p.intensity)continue;
    const fade=Math.min(1,c.fadeIn?(at-c.start)/c.fadeIn:1,c.fadeOut?(c.start+c.length-at)/c.fadeOut:1);
-   const v={...p,intensity:p.intensity*fade,emitterVisible:false,volumeStrength:0,giStrength:0};
+   const v={...p,intensity:p.intensity*fade,emitterVisible:false,volumeStrength:TokieLightRender.usesBeam(p)?p.volumeStrength:0,giStrength:0};
    sources.push({world,id:c.id,type,props:v,range:TokieLightRender.effectiveRange(v)});
   }
  }
@@ -2904,7 +2927,7 @@ function portalLighting(ix){
   for(const path of paths){
    const old=rows.find(r=>r.id===path.id&&r.mask.source.every((v,i)=>Math.abs(v-path.mask.source[i])<1e-6));
    if(old){old.extraMasks.push(path.mask);continue;}
-   rows.push({id:path.id,mask:path.mask,extraMasks:[],layer:layerCount+1,time:0,item:{lightType:path.type,props:path.props}});
+   rows.push({id:path.id,fogWorld:world,mask:path.mask,extraMasks:[],layer:layerCount+1,time:0,item:{lightType:path.type,props:path.props}});
   }
   projected.set(world,rows);
  }
@@ -2980,6 +3003,7 @@ function sampleLightRows(active){
 }
 function sceneLightRows(active,ix,world=ix?.root){
  const output=sampleLightRows(active);
+ if(world!=null)for(const row of output)row.fogWorld=world;
  if(ix&&ix.plan.gates?.some(g=>g.lightPass)){
   const transmitted=portalLighting(ix).get(world);
   if(transmitted)output.push(...transmitted);
@@ -2999,6 +3023,10 @@ function sharedAnalyticSky(){
  return {scopeFor:row=>screenScopedCamera(row.layer,position,l=>readLayerSettings(l).hidden)?.id,
   paint:(ctx,w,h,samples)=>TokieMobileExport.paintAnalyticBloom(ctx,w,h,samples,TokieLightRender.fluorescentBloomAlpha)};
 }
+function fogView(fogs,lights){
+ const source=fogs.find(r=>r.item.props.fogProfile==="height")??lights.find(r=>!r.mask&&TokieLightRender.usesBeam(r.item.props));
+ return source?fogCamera(source):portalView?.shot?cameraRenderSettings(portalView.shot):projectDefaultCamera();
+}
 function fogCamera(row){
  const c=screenScopedCamera(row.layer,position,l=>readLayerSettings(l).hidden);
  return c?cameraRenderSettings(c):projectDefaultCamera();
@@ -3007,7 +3035,7 @@ function drawFogVeil(){
  const height=sceneDepthFog(fogRows,objectLightRows);
  if(height?.layers){
   if(!heightFogCanvas){heightFogCanvas=document.createElement("canvas");heightFogCanvas.id="tokieHeightFog";heightFogCanvas.setAttribute("aria-hidden","true");heightFogCanvas.style.cssText="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0";overlay.append(heightFogCanvas);}
-  TokieHeightFog.paintBackground(heightFogCanvas,height,fogCamera(fogRows.find(r=>r.item.props.fogProfile==="height")),projectWidth,projectHeight);
+  TokieHeightFog.paintBackground(heightFogCanvas,height,fogView(fogRows,objectLightRows),projectWidth,projectHeight);
  }else{heightFogCanvas?.remove();heightFogCanvas=null;}
  const f=TokieLightRender.legacyFogAppearance(fogRows);
  if(f.alpha<=0){fogVeil?.remove();fogVeil=null;}
@@ -3185,6 +3213,7 @@ function paintLightEmitters(canvas,sources,fog){
    ctx.globalAlpha=Math.min(1,a*p.emitterStrength/100*2.2);ctx.fillStyle=core;ctx.fillRect(x-coreRadius,y-coreRadius,2*coreRadius,2*coreRadius);
    if(row.item.lightType!=="spot"||spotFacingCamera)drawEmitterStarburst(ctx,x,y,p.emitterSize*3.25*projected.scale*ratio*p.flareLength/100,p.color,Math.min(1,a*p.emitterStrength/100*1.1)*p.flareStrength/100);
   }
+  if(TokieLightRender.customVolume(p))continue;
   if(row.item.lightType==="spot"&&range>0&&density>0){
    const d=TokieLightRender.direction3(p),end=TokieCamera.itemViewPoint({x:p.x+d[0]*range,y:p.y+d[1]*range,z:p.z+d[2]*range},rig),tip=TokieLightRender.emitterProjection(end,rig,projectWidth,projectHeight);
    if(tip){const tx=tip.x*ratio,ty=tip.y*ratio,dx=tx-x,dy=ty-y,length=Math.hypot(dx,dy),half=Math.min(w,h,Math.max(0,range*tip.scale*ratio*Math.tan(p.angle*Math.PI/360)));
@@ -3473,6 +3502,10 @@ function deviceDescriptor(c,rig,order=1,lights=objectLightRows){
  const fade=Math.min(c.fadeIn?bounded((position-c.start)/c.fadeIn,0,1):1,c.fadeOut?bounded((c.start+c.length-position)/c.fadeOut,0,1):1);
  return {id:c.id,kind:"device",file:JSON.stringify([kind,screen?screen.width/screen.height:1]),pose,rig,opacity:bounded(c.kind==="camera"||c.kind==="light"?100:g.opacity,0,100)/100*fade,...screenSolidLighting(c,pose,lights.filter(row=>row.id!==c.id)),order};
 }
+// Shadow and GLB light registries are keyed by the exact File loaded for preview.
+function modelRenderFile(asset){
+ return asset?.modelPreviewFile?.source===asset?.file?asset?.modelPreviewFile?.file:asset?.file;
+}
 // GLB punctual lights also illuminate other models in the same timeline world.
 function externalModelLights(receiver){
  const world=c=>screenWorldAt(c,position);
@@ -3480,7 +3513,7 @@ function externalModelLights(receiver){
  for(const c of clips){
   if(c.id===receiver.id||c.kind!=="model"||position<c.start||position>=c.start+c.length||
    readLayerSettings(c.layer).hidden||world(c)!==targetWorld||c.props?.visible===false)continue;
-  const file=assets.get(c.asset)?.file;if(!file)continue;
+  const asset=assets.get(c.asset),file=modelRenderFile(asset);if(!file)continue;
   const g=spatialGroupLook(c);if(g.opacity<=0||g.scale<=0)continue;
   const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:renderSpatialZ(c),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
   const fade=Math.min(1,c.fadeIn?(position-c.start)/c.fadeIn:1,c.fadeOut?(c.start+c.length-position)/c.fadeOut:1);
@@ -3490,27 +3523,29 @@ function externalModelLights(receiver){
  return out.slice(0,16);
 }
 // The same scene-space lighting plan is used by preview and fixed-frame export.
-function sceneDepthFog(fogs,lights){
- if(!fogs.some(r=>r.item.props.fogSceneLights&&r.item.props.fogProfile==="height"))
+function sceneDepthFog(fogs,lights,scope=null){
+ const beams=lights.some(r=>TokieLightRender.usesBeam(r.item.props));
+ if(!beams&&!fogs.some(r=>r.item.props.fogSceneLights&&r.item.props.fogProfile==="height"))
   return TokieLightRender.depthFog(fogs,lights);
- const world=layer=>Number.isInteger(layer)&&layer>=0&&layer<layerCount?TokieTimelineWorlds.itemWorldId(timelineWorldStarts,layerCount,layer):(portalView?.root||1);
- const prepared=fogs.map(r=>({...r,fogWorld:world(r.layer),
-  fogExternal:r.item.props.fogSceneLights?externalModelLights({id:-1,layer:r.layer,fogWorld:world(r.layer)}):[]}));
- const sources=lights.map(r=>({...r,fogWorld:world(r.layer)})),blockers=[];
- if(fogs.some(r=>r.item.props.fogSceneLights&&r.item.props.fogSceneShadows)){
+ const world=layer=>scope??(Number.isInteger(layer)&&layer>=0&&layer<layerCount?TokieTimelineWorlds.itemWorldId(timelineWorldStarts,layerCount,layer):(portalView?.root||1));
+ const prepared=fogs.map(r=>({...r,fogWorld:r.fogWorld??world(r.layer),
+  fogExternal:r.item.props.fogSceneLights?externalModelLights({id:-1,layer:r.layer,fogWorld:r.fogWorld??world(r.layer)}):[]}));
+ const sources=lights.map(r=>({...r,fogWorld:r.fogWorld??world(r.layer)})),blockers=[];
+ if(fogs.some(r=>r.item.props.fogSceneLights&&r.item.props.fogSceneShadows)||lights.some(r=>TokieLightRender.usesBeam(r.item.props)&&r.item.props.volumeShadows)){
   for(const c of clips){
    if(c.kind!=="model"||position<c.start||position>=c.start+c.length||readLayerSettings(c.layer).hidden||
       c.props?.visible===false||materialRenderSettings(c)?.castShadow===false)continue;
-   const file=assets.get(c.asset)?.file,g=spatialGroupLook(c);
+   const w=screenWorldAt(c,position);
+   if(!sources.some(r=>r.fogWorld===w))continue;
+   const file=modelRenderFile(assets.get(c.asset)),g=spatialGroupLook(c);
    if(!file||g.opacity<99||g.scale<=0||c.fadeIn||c.fadeOut)continue;
    const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:renderSpatialZ(c),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
    const mesh=TokieModelPreview.fogOccluder(file,pose);if(!mesh)continue;
-   const w=screenWorldAt(c,position);
    for(const vertices of mesh.triangles){if(blockers.length>=256)break;blockers.push({world:w,vertices});}
    if(blockers.length>=256)break;
   }
  }
- return TokieLightRender.depthFog(prepared,sources,blockers);
+ return TokieLightRender.depthFog(prepared,sources,blockers,!!(offlinePreview||webExportCapturing));
 }
 function modelSceneLighting(c,lighting){
  const external=externalModelLights(c);
@@ -3518,7 +3553,7 @@ function modelSceneLighting(c,lighting){
 }
 function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRequired=null,exportAssetPlanes=null,particleBloomEntries=[],mixedParticleIds=null){
  const sharedFog=sceneDepthFog(fogRows,objectLightRows),heightFog=!!sharedFog?.layers;
- const sharedScatter=row=>!!sharedFog?.layers?.some(l=>l.universal&&l.points?.some((on,i)=>on&&sharedFog.points?.[i]?.id===row.id));
+ const sharedScatter=row=>TokieLightRender.customVolume(row.item.props)||!!sharedFog?.layers?.some(l=>l.universal&&l.points?.some((on,i)=>on&&sharedFog.points?.[i]?.id===row.id));
  const list=active.filter(c=>c.kind==="model"&&!readLayerSettings(c.layer).hidden&&assets.get(c.asset)?.file&&assets.get(c.asset)?.url);
  // Bound memory/CPU during the experimental renderer. Highest layers take priority.
  const rows=list.slice(-4).map(c=>{
@@ -3675,7 +3710,7 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
  }
  for(const row of rows){if(row.kind==="emitter"||!row.rig.motionShutter)continue;const c=active.find(v=>v.id===row.id);if(!c)continue;const m=sampleMotionTrail(c,row.rig,TokieCamera.worldPoseToLegacy(row.pose));if(!m)continue;row.motionTrail=m.trail;if(!exportTimeline){const f=motionFilter(c.id,"screen",m.trail);if(f)row.glint=[row.glint==="none"?"":row.glint,f].filter(Boolean).join(" ");}}
  for(const row of rows){if(row.kind==="emitter"||!row.rig.dofBlur)continue;const d=TokieCamera.worldItemViewPoint(row.pose,row.rig).distance;row.dofBlur=TokieCamera.depthOfField(d,row.rig);const f=cameraDOFCSS(row.dofBlur);if(f)row.glint=[row.glint==="none"?"":row.glint,f].filter(Boolean).join(" ");}
- const distanceFog=sceneDepthFog(fogRows,objectLightRows);
+ const distanceFog=sharedFog;
  for(const row of rows)if(row.kind!=="emitter")row.distanceFog=distanceFog;
  // First shared-material scope: explicit high exposure, no particle/burn
  // masks, no clip effects. Preserve independent paths for everything else.
@@ -4083,9 +4118,21 @@ function screenAssetRow(c,frame,row){
 // A6b1: one independent opaque V6 caption per referenced camera feed.
 function screenCaption(c){return c.kind==="text"&&c.material?.text3D===true;}
 function screenSolid(c){return c.kind==="model"||screenCaption(c)||solidMediaEnabled(c);}
+// Nested cameras render their own medium, using only that world's light paths.
+function screenFogRows(lights,world,rig,rows){
+ const fogs=lights.filter(r=>r.item.lightType==="fog");
+ if(!fogs.length&&!lights.some(r=>TokieLightRender.usesBeam(r.item.props)))return;
+ const config=sceneDepthFog(TokieLightRender.skyFogRows(fogs,lights),lights.filter(r=>r.item.lightType!=="fog"),world);
+ if(!config?.layers)return;
+ const surface=document.createElement("canvas");
+ TokieHeightFog.paintBackground(surface,config,rig,projectWidth,projectHeight);
+ rows.unshift({surface,scale:100,opacity:100});
+ lights.distanceFog=config;
+}
 function screenLightSupported(c,portal=false){
  if(c.kind!=="light")return false;
  const light=lightSettings(c),p=light.props;
+ if(light.lightType==="fog")return p.fogMode==="volume"&&p.fogProfile==="height";
  return ["ambient","point","spot","directional"].includes(light.lightType)&&TokieLights.skyType(light)!=="time"&&
   (light.lightType!=="ambient"||p.ambientMode==="normal")&&
   (light.lightType!=="directional"||p.directionalMode==="normal")&&(!lightHasEmitter({item:light})||portal&&["point","spot"].includes(light.lightType));
@@ -4141,6 +4188,7 @@ function screenCaptionRow(c,camera,rig,frame,raster,lights=[]){
  node.error=null;
  const pixels=raster.width*raster.height;
  if(pixels>frame.remainingPixels)throw Error("スクリーン立体描画の画素予算上限");
+ if(lights.distanceFog)row.distanceFog=lights.distanceFog;
  const rendered=node.timeline.draw([row],projectWidth,projectHeight,{motion:false,temporal:"fixed",timelineTime:position,rasterSize:c.portalPlanes?.length?{...raster,portalPlanes:c.portalPlanes}:raster});
  if(!rendered.has(c.id))return null;
  const copy=node.timeline.captureSingleSurface(c.id);
@@ -4174,7 +4222,8 @@ function screenMediaSolidRow(c,camera,rig,frame,raster,lights=[]){
   }
  }
  const pixels=raster.width*raster.height;if(pixels>frame.remainingPixels)throw Error("スクリーン立体素材の画素予算上限");
- node.error=null;const rendered=node.timeline.draw([row],projectWidth,projectHeight,{motion:false,temporal:"fixed",timelineTime:position,rasterSize:c.portalPlanes?.length?{...raster,portalPlanes:c.portalPlanes}:raster});
+ node.error=null;if(lights.distanceFog)row.distanceFog=lights.distanceFog;
+ const rendered=node.timeline.draw([row],projectWidth,projectHeight,{motion:false,temporal:"fixed",timelineTime:position,rasterSize:c.portalPlanes?.length?{...raster,portalPlanes:c.portalPlanes}:raster});
  if(!rendered.has(c.id))return null;
  const copy=node.timeline.captureSingleSurface(c.id);
  if(copy){if(copy.surface.width!==raster.width||copy.surface.height!==raster.height){copy.surface.width=copy.surface.height=1;throw Error("スクリーン立体素材の出力解像度を確保できません。");}frame.remainingPixels-=pixels;frame.solidCopies.push(copy.surface);}
@@ -4205,6 +4254,7 @@ function screenModelRow(c,camera,rig,frame,raster,lights=[]){
  node.error=null;
  const pixels=raster.width*raster.height;
  if(pixels>frame.remainingPixels)throw Error("スクリーンGLB描画の画素予算上限");
+ if(lights.distanceFog)row.distanceFog=lights.distanceFog;
  const rendered=node.timeline.draw([row],projectWidth,projectHeight,{motion:false,temporal:"fixed",timelineTime:position,rasterSize:c.portalPlanes?.length?{...raster,portalPlanes:c.portalPlanes}:raster});
  if(!rendered.has(c.id))return null;
  const copy=node.timeline.captureSingleSurface(c.id);
@@ -4247,6 +4297,7 @@ function screenSolidGroup(models,camera,rig,frame,raster,lights=[]){
  const pixels=raster.width*raster.height;
  if(pixels>frame.remainingPixels)throw Error("スクリーンGLB共有深度の画素予算上限");
  node.error=null;
+ if(lights.distanceFog)for(const row of rows)row.distanceFog=lights.distanceFog;
  const rendered=node.timeline.draw(rows,projectWidth,projectHeight,{motion:false,temporal:"fixed",timelineTime:position,rasterSize:raster});
  if(!rows.every(row=>rendered.has(row.id)))return null;
  const copy=node.timeline.captureOpaqueGroup(rows.map(row=>row.id));
@@ -4292,6 +4343,7 @@ function renderScreenFeed(c,frame,ancestry=[],target=frame,placement=screenPlana
  const {camera,world,path}=plan,rig=portal?.rig??rawCameraRenderSettings(camera),items=screenFeedItems(plan.items,resolvedRenderOrder(true),rig),rows=[],skipped=new Set(limit?[limit]:[]);
  const acceptsLight=c=>screenLightSupported(c,!!frame.index.plan?.gates?.some(g=>g.lightPass||g.lightTravel));
  const lights=sceneLightRows(items.filter(c=>c.kind!=="light"||acceptsLight(c)),frame.index,world);
+ screenFogRows(lights,world,rig,rows);
  const solids=items.filter(screenSolid),visibleItems=items.filter(x=>!["camera","light"].includes(x.kind));
  // Planar items are compositing boundaries. Share depth within each adjacent
  // run while retaining the intervening planes in their original order.
@@ -9318,6 +9370,7 @@ function paintFixedScreenFrame(ctx,list,entries,at,solids,transparent=false){
   const imageFor=c=>{const el=entries.get(c.id)?.el;return c.kind==="video"?el?.readyState>=2&&!el.seeking&&el.videoWidth?el:null:el?.complete&&el.naturalWidth?el:null;};
   frame=createScreenFrame(index,ctx.canvas.width,ctx.canvas.height,imageFor,solids);
   frame.order=layerOrder;
+  screenFogRows(rootLights,index.root,fogView(rootLights.filter(r=>r.item.lightType==="fog"),rootLights),rows);
   for(const {id} of order){
    const c=byId.get(id),scoped=index.shot??TokieCamera.itemFor(active,c.layer,at,l=>readLayerSettings(l).hidden);
    if(!scoped&&!initialOrthographic&&workspace3D(c))throw Error("スクリーン固定描画は旧投影の3D変形未対応です: #"+id);
@@ -9690,7 +9743,7 @@ function setupRenderExport(){
      const sources=objectLightRows.filter(row=>(lightHasEmitter(row)||row.item.lightType==="spot")&&!hasDrawnEmitter(rendered,row));
      if(lightCanvas&&initialOrthographic&&sources.length)paintLightEmitters(lightCanvas,sources,fog);
      const heightFog=sceneDepthFog(fog,objectLightRows);
-     return {volume,celestials,order,cameras,materials,points,required,scopedCameraActive,rendered,mixedParticleIds,lights:objectLightRows,fog:TokieLightRender.legacyFogAppearance(fog),heightFog:heightFog?.layers?heightFog:null,heightRig:heightFog?.layers?fogCamera(fog.find(r=>r.item.props.fogProfile==="height")):null,emitters:!!(lightCanvas&&initialOrthographic&&sources.length)};
+     return {volume,celestials,order,cameras,materials,points,required,scopedCameraActive,rendered,mixedParticleIds,lights:objectLightRows,fog:TokieLightRender.legacyFogAppearance(fog),heightFog:heightFog?.layers?heightFog:null,heightRig:heightFog?.layers?fogView(fog,objectLightRows):null,emitters:!!(lightCanvas&&initialOrthographic&&sources.length)};
     }finally{[position,compressionFrame,objectLightRows,fogRows]=saved;}
    }
    // Evaluate the same particle settings, wind, budget and burn scopes as preview.

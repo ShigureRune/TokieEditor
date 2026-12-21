@@ -50,6 +50,24 @@ const fields=Object.freeze({
  fog:Object.freeze({fogMode:choice("霧の描画方式","legacy",["legacy","volume"]),fogAnisotropy:num("前方散乱",.35,-.8,.8,.05),fogMultipleScattering:num("多重散乱の強度 %",0,0,100,1),fogDistance:num("霧の基準距離 px",3000,100,100000,.1),fogVolumeReference:num("体積散乱の基準距離 px（0＝従来）",0,0,100000,1),fogSurfaceStrength:num("物体への距離霧の強度 %",100,0,100,1)}),
  mirrorBall:Object.freeze({...pos,...rot,...range,...emitter,emitterSize:num("球体の直径",96,1,1000),dotCount:num("光点数",64,1,512),dotSize:num("光点サイズ",12,1,200),spinSpeed:num("回転速度（度/秒）",30,-1000000000000,1000000000000),colorMode:choice("色モード","single",["single","multi","rainbow"]),colorSpeed:num("色変化速度",1,0,20,.1)})
 });
+// Absent settings select the previous renderer. These controls never affect surface lighting.
+const beamFields=Object.freeze({
+ volumeMode:choice("散乱媒体","legacy",["legacy","off","medium","air","both"]),
+ volumeTint:Object.freeze({label:"体積光の色補正",kind:"color",value:"#ffffff"}),
+ volumeShadows:Object.freeze({label:"体積光に影を落とす",kind:"boolean",value:true}),
+ volumeDensity:num("専用媒体の濃度 %",100,0,800),
+ volumeAnisotropy:num("専用媒体の前方散乱",0,-.8,.8,.05),
+ volumeHaze:num("専用媒体の背景の霞 %",0,0,100),
+ volumeAbsorption:num("吸収の割合 %",10,0,100),
+ volumeEdge:num("境界のぼかし補正 %",0,0,100),
+ volumeSpread:num("距離によるぼかし %",40,0,100),
+ volumePreview:choice("プレビュー品質","standard",["draft","standard","fine"]),
+ volumeExport:choice("確定フレーム品質","standard",["draft","standard","fine"])
+});
+const radialFields=Object.freeze({
+ volumeProfile:choice("光の断面","smooth",["native","smooth","focus"]),
+ volumeDecay:num("距離減衰の倍率",1,0,4,.05)
+});
 const heightFogFields=Object.freeze({
  fogLightGain:num("霧の光源散乱強度 %",100,0,800,1),
  fogSceneLights:Object.freeze({label:"全シーン光源を霧に散乱",value:false,kind:"boolean"}),
@@ -142,12 +160,15 @@ function worldCommand(command,convertOther){
 }
 function schema(type){
  if(!Object.hasOwn(types,type))throw Error("光源タイプが不正です。");
- return {...common,...(type==="fog"?{intensity:num("霧の濃度",100,0,1000000000000),color:Object.freeze({label:"霧の色",value:"#aab5c5",kind:"color"})}:{}),...fields[type],...(type==="fog"?heightFogFields:{}),...(type==="ambient"?environmentFields:{}),...(["ambient","directional","fog"].includes(type)?skyWindFields:{}),...(["point","spot","directional","area","fluorescent"].includes(type)?shadowFields:{})};
+ return {...common,...(type==="fog"?{intensity:num("霧の濃度",100,0,1000000000000),color:Object.freeze({label:"霧の色",value:"#aab5c5",kind:"color"})}:{}),...fields[type],
+  ...(!["fog","ambient"].includes(type)?{...beamFields,volumeStrength:fields[type].volumeStrength??volumeStrength,
+   ...(type==="directional"?{}:radialFields)}:{}),...(type==="fog"?heightFogFields:{}),...(type==="ambient"?environmentFields:{}),...(["ambient","directional","fog"].includes(type)?skyWindFields:{}),...(["point","spot","directional","area","fluorescent"].includes(type)?shadowFields:{})};
 }
 function defaults(type){return Object.fromEntries(Object.entries(schema(type)).map(([k,v])=>[k,v.value]));}
 function normalize(type,props={}){
  if(!props||typeof props!=="object"||Array.isArray(props))throw Error("光源プロパティが不正です。");
  const rules=schema(type),out=defaults(type);
+ if(type==="point"&&["medium","air","both"].includes(props.volumeMode))out.volumeStrength=100;
  if(props.starMapMode==="hdr"&&Object.hasOwn(rules,"starMapMode"))props={...props,starMapMode:"catalog",starMapExposure:0};
  for(const [key,value] of Object.entries(props)){
   if(!Object.hasOwn(rules,key))throw Error("未対応の光源プロパティ: "+key);

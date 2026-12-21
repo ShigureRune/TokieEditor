@@ -174,7 +174,7 @@ class AudioPatchBrowserTests(unittest.TestCase):
                 route.abort()
             elif path.name == "index.html":
                 html = path.read_text(encoding="utf-8")
-                marker = " async function startFrameExport(){"
+                marker = " async function startFrameExport(captureAt=null){"
                 self.assertEqual(html.count(marker), 1)
                 bridge = """ globalThis.__patchLoad=(doc,b64)=>{
                   nativeInstall(nativeValidate(doc));

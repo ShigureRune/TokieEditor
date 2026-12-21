@@ -305,6 +305,7 @@ class WebExportBrowserTest(unittest.TestCase):
             section("function psdLayerPose(", "function psdFlatten("),
             section("function paintPsdPixels(", "function drawPsd("),
             section("function paintPortraitPixels(", "function drawPortraits("),
+            section("function visualSourceTime(", "function particleRenderSettings("),
             section("function sampleAssetPlane(", "async function frame(at)")
         ])
         with sync_playwright() as pw:

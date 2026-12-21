@@ -221,3 +221,18 @@ test("HDR exposure uses existing camera JSON add/edit/key validation",()=>{
  assert.equal(C.sampleItem(keyed.cameraItem,1).bloomExposure,500);
  assert.equal(item.cameraItem.keys,undefined);
 });
+
+test("match/set edits a beam, preserves direct light and rejects a partial bad edit",()=>{
+ const original={id:7,kind:"light",text:"lamp",start:0,length:5,layer:2,props:{},
+  workspaceAnimation:{},workspaceEffects:{},light:lights.create("spot",{intensity:245,angle:76})};
+ const plan=planHarness({clips:[original]});
+ const update={match:{id:7},set:{light:{props:{volumeMode:"air",volumeStrength:210,volumeSpread:20},
+  keys:[{field:"volumeSpread",time:2,value:80,ease:"linear"}]}}};
+ const next=plan(JSON.stringify([update])).plans[0][1];
+ assert.equal(next.light.props.angle,76);
+ assert.equal(next.light.props.intensity,245);
+ assert.equal(lights.sample(next.light,1).props.volumeSpread,50);
+ assert.throws(()=>plan(JSON.stringify([update,{match:{id:7},set:{light:{props:{volumeDensity:-1}}}}])));
+ assert.equal(original.light.props.volumeMode,"legacy");
+ assert.equal(original.light.keys,undefined);
+});

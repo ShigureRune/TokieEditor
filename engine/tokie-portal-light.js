@@ -131,6 +131,9 @@
    };
    material.needsUpdate=true;
   }
+  pack(data,masks);
+ }
+ function pack(data,masks){
   data.fill(0);
   const ids=new Map();
   for(const [i,m] of masks.slice(0,LIMIT).entries()){
@@ -139,6 +142,9 @@
    for(const f of m.planes){data.set([...f.o,f.tag,...f.u,0,...f.v,0],j);j+=12;}
   }
  }
- const api={routes,hit,forReceiver,bind};
+ // Share the aperture/wall intersection function between direct and volume passes.
+ const volumeGLSL=glsl.slice(0,glsl.indexOf(" float tokieGate("))
+  .replaceAll("tokieGateData","tokieFogGateData").replaceAll("tokiePass","tokieFogPass");
+ const api={routes,hit,forReceiver,bind,pack,volumeGLSL,STRIDE,LIMIT};
  if(typeof module==="object"&&module.exports)module.exports=api;else root.TokiePortalLight=api;
 })(globalThis);
