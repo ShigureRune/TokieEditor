@@ -39,7 +39,7 @@ function skyFogRows(fogs,lights){
   }
   direct.sort((a,b)=>b.gain-a.gain);
   const illumination={ambient,direct:direct.slice(0,2).map(({direction,color})=>({direction,color}))};
-  if(row.volume)return {...row,skyIllumination:illumination};
+  if(row.volume||row.item.props.fogProfile==="height")return {...row,skyIllumination:illumination};
   const p=row.item.props,base=rgb(p.color);
   const color="#"+base.map((x,k)=>{
    const energy=ambient[k]+illumination.direct.reduce((s,l)=>s+l.color[k]*.25,0);
@@ -103,8 +103,9 @@ function volumetricFog(rows){
  }
  // Exponential-squared distance haze; reference distance in project units.
 function depthFog(rows){
- let extinction=0,color=[0,0,0];
- for(const {item} of rows){
+ let extinction=0,color=[0,0,0];const layers=[];
+ for(const row of rows){
+  const {item}=row;
   const p=item.props;
   if(item.lightType!=="fog"||!p.enabled||p.fogMode!=="volume"||!(p.intensity>0))continue;
   const distance=Math.max(100,Math.min(100000,p.fogDistance??3000));
@@ -113,8 +114,26 @@ function depthFog(rows){
   const w=Math.min(1e6,p.intensity)/450/(distance*distance)*surface;
   const rgbValue=rgb(p.color);
   extinction+=w;color=color.map((v,i)=>v+rgbValue[i]*w);
+  const height=p.fogProfile==="height",illum=row.skyIllumination,source=illum?.direct?.[0];
+  layers.push({density:Math.sqrt(w),base:height?(p.fogBaseHeight??0):0,
+   scale:height?Math.max(1,p.fogHeightScale??1400):0,variation:height?clamp((p.fogVariation??35)/100,0,1):0,
+   noiseScale:Math.max(1,p.fogVariationScale??700),
+   offset:[(p.fogDriftX??0)*(row.time||0),(p.fogDriftZ??0)*(row.time||0)],color:rgbValue,
+   ...(illum?{ambient:illum.ambient,...(source?{sun:{direction:source.direction,color:source.color,g:clamp(p.fogAnisotropy??.35,-.8,.8)}}:{})}:{})});
  }
- return extinction>0?{density:Math.sqrt(extinction),color:"#"+color.map(v=>Math.min(255,Math.round(v/extinction+1e-10)).toString(16).padStart(2,"0")).join("")}:null;
+ if(!(extinction>0))return null;
+ const result={density:Math.sqrt(extinction),color:"#"+color.map(v=>Math.min(255,Math.round(v/extinction+1e-10)).toString(16).padStart(2,"0")).join("")};
+ if(layers.some(l=>l.scale>0)){
+  // Bound shader work. Additional media retain their integrated homogeneous
+  // extinction and color in the last slot.
+  if(layers.length>8){
+   const rest=layers.splice(7),weight=rest.reduce((s,l)=>s+l.density*l.density,0);
+   const tint=[0,1,2].map(i=>rest.reduce((s,l)=>s+l.color[i]*l.density*l.density,0)/weight);
+   layers.push({density:Math.sqrt(weight),base:0,scale:0,variation:0,noiseScale:1,offset:[0,0],color:tint});
+  }
+  result.layers=layers;
+ }
+ return result;
 }
 function fogAppearance(rows){
  let alpha=0,color=[0,0,0];

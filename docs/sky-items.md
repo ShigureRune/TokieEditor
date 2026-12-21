@@ -1,5 +1,39 @@
 # Sky item foundation (v0.58.0 development)
 
+## Height and drifting fog
+
+New fog items use the height profile. Existing projects retain the uniform
+profile unless changed explicitly. In the fog item's 「3D霧」 settings,
+「霧の基準高度 Y」 sets the height below which density stays full, and
+「高度による減衰距離」 controls the exponential falloff above it. Increase
+「空間の濃淡」 for patches and adjust their size and X/Z drift speed. Drift
+is evaluated from clip time and source offset, including when seeking or
+exporting. Integrated Sky exposes the corresponding fog controls as well.
+
+For a park scene, try a base height near the ground, a height scale of 650,
+variation 60%, variation size 550 and X drift 12. Adjust fog distance and
+intensity for the scene's scale. Coordinates use the unified world's upward Y.
+
+Example JSON
+
+```json
+[{"addLights":[{"start":0,"length":5,"layer":0,"light":{"lightType":"fog","props":{"fogMode":"volume","fogProfile":"height","fogDistance":1100,"intensity":450,"fogBaseHeight":0,"fogHeightScale":650,"fogVariation":60,"fogVariationScale":550,"fogDriftX":12}}}]}]
+```
+
+The shared WebGL surface pass samples density along each camera ray; a
+lower-resolution background pass applies the same field to the sky. Preview and
+Chromium fixed-frame exports use the same evaluation. Sky lighting can tint
+the fog and provide a directional forward-scattering approximation. Up to eight
+global media are retained separately; additional media are combined into a
+uniform layer. The surface integration uses eight samples per medium.
+
+This is a stylized direct-light approximation. It does not simulate multiple
+scattering, shadow-map occlusion inside the fog, or arbitrary point-light
+scattering. The existing bounded local fog and legacy veil remain available.
+Complex planar effects, some legacy camera modes and screen-container
+combinations retain their existing renderer limitations. Light items require
+the Chromium renderer for PC export; the FFmpeg-only path rejects them.
+
 ## Integrated sky
 
 Add a Sky item and choose 「統合天空」 to edit the atmosphere, sun, moon,

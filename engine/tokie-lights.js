@@ -50,18 +50,27 @@ const fields=Object.freeze({
  fog:Object.freeze({fogMode:choice("霧の描画方式","legacy",["legacy","volume"]),fogAnisotropy:num("前方散乱",.35,-.8,.8,.05),fogMultipleScattering:num("多重散乱の強度 %",0,0,100,1),fogDistance:num("霧の基準距離 px",3000,100,100000,.1),fogVolumeReference:num("体積散乱の基準距離 px（0＝従来）",0,0,100000,1),fogSurfaceStrength:num("物体への距離霧の強度 %",100,0,100,1)}),
  mirrorBall:Object.freeze({...pos,...rot,...range,...emitter,emitterSize:num("球体の直径",96,1,1000),dotCount:num("光点数",64,1,512),dotSize:num("光点サイズ",12,1,200),spinSpeed:num("回転速度（度/秒）",30,-1000000000000,1000000000000),colorMode:choice("色モード","single",["single","multi","rainbow"]),colorSpeed:num("色変化速度",1,0,20,.1)})
 });
+const heightFogFields=Object.freeze({
+ fogProfile:choice("霧の分布","uniform",["uniform","height"]),
+ fogBaseHeight:num("霧の基準高度 Y（上が正）",0,-1000000000,1000000000),
+ fogHeightScale:num("高度による減衰距離 px",1400,1,1000000),
+ fogVariation:num("空間の濃淡 %",35,0,100),
+ fogVariationScale:num("濃淡の大きさ px",700,1,1000000),
+ fogDriftX:num("霧の流れ X px/s",0,-10000,10000),
+ fogDriftZ:num("霧の流れ Z px/s",0,-10000,10000)
+});
 const shadowFields=Object.freeze({shadows:Object.freeze({label:"落ち影を有効化",value:false,kind:"boolean"}),shadowStrength:num("影の濃さ %",65,0,100),shadowSoftness:num("影のぼかし px",16,0,100),shadowDistance:num("影の距離 px",30,0,200)});
 const skyWindFields=Object.freeze({skyWindEnabled:Object.freeze({label:"環境風を有効化",value:false,kind:"boolean"}),skyWindX:num("風 X（1080p px/s）",0,-2000,2000,5),skyWindY:num("風 Y（下＋）",0,-2000,2000,5),skyWindZ:num("風 Z（奥行き）",0,-2000,2000,5)});
 // A composite sky uses the existing light and fog renderers for each component.
 const environmentGroups=Object.freeze({
  sun:["enabled","color","intensity","rotationX","rotationY","rotationZ","celestialVisible","celestialSize","celestialOpacity","celestialHalo"],
  moon:["enabled","color","intensity","rotationX","rotationY","rotationZ","celestialVisible","celestialSize","celestialOpacity","celestialHalo","moonPhase","moonPhaseRotation"],
- fog:["enabled","color","intensity","fogMode","fogDistance","fogAnisotropy","fogMultipleScattering","fogVolumeReference","fogSurfaceStrength"]
+ fog:["enabled","color","intensity","fogMode","fogDistance","fogAnisotropy","fogMultipleScattering","fogVolumeReference","fogSurfaceStrength",...Object.keys(heightFogFields)]
 });
-const envKey=(part,key)=>"env"+part[0].toUpperCase()+part.slice(1)+key[0].toUpperCase()+key.slice(1);
+const envKey=(part,key)=>part==="fog"&&Object.hasOwn(heightFogFields,key)?"envFog"+key[3].toUpperCase()+key.slice(4):"env"+part[0].toUpperCase()+part.slice(1)+key[0].toUpperCase()+key.slice(1);
 const environmentFields={envStarsEnabled:Object.freeze({label:"星空を有効化",value:false,kind:"boolean"})};
 for(const [part,keys] of Object.entries(environmentGroups)){
- const source={...common,...fields[part==="fog"?"fog":"directional"]};
+ const source={...common,...fields[part==="fog"?"fog":"directional"],...(part==="fog"?heightFogFields:{})};
  for(const key of keys){
   let rule=source[key];
   if(key==="enabled")rule={...rule,value:part==="sun",label:"有効"};
@@ -96,7 +105,7 @@ function expandEnvironment(row,fade=1){
 }
 function schema(type){
  if(!Object.hasOwn(types,type))throw Error("光源タイプが不正です。");
- return {...common,...(type==="fog"?{intensity:num("霧の濃度",100,0,1000000000000),color:Object.freeze({label:"霧の色",value:"#aab5c5",kind:"color"})}:{}),...fields[type],...(type==="ambient"?environmentFields:{}),...(["ambient","directional","fog"].includes(type)?skyWindFields:{}),...(["point","spot","directional","area","fluorescent"].includes(type)?shadowFields:{})};
+ return {...common,...(type==="fog"?{intensity:num("霧の濃度",100,0,1000000000000),color:Object.freeze({label:"霧の色",value:"#aab5c5",kind:"color"})}:{}),...fields[type],...(type==="fog"?heightFogFields:{}),...(type==="ambient"?environmentFields:{}),...(["ambient","directional","fog"].includes(type)?skyWindFields:{}),...(["point","spot","directional","area","fluorescent"].includes(type)?shadowFields:{})};
 }
 function defaults(type){return Object.fromEntries(Object.entries(schema(type)).map(([k,v])=>[k,v.value]));}
 function normalize(type,props={}){
@@ -129,7 +138,7 @@ function keys(type,rows=[]){
 }
 function create(type,props={},frames=[]){const k=keys(type,frames);return {lightType:type,props:normalize(type,props),...(k.length?{keys:k}:{})};}
 function createNew(type,props={},frames=[]){
- const initial=type==="fluorescent"?{glassMaterial:true,emitterVisible:false}:type==="fog"?{fogMode:"volume"}:type==="spot"?{volumeStrength:200}:type==="directional"?{volumeStrength:35}:{};
+ const initial=type==="fluorescent"?{glassMaterial:true,emitterVisible:false}:type==="fog"?{fogMode:"volume",fogProfile:"height"}:type==="spot"?{volumeStrength:200}:type==="directional"?{volumeStrength:35}:{};
  return create(type,{...initial,...props},frames);
 }
 // Sky is an editor-facing family; persisted light clips and rendering stay compatible.

@@ -21,6 +21,15 @@ test("JSON adds spot, fog and primitive models without mutating the timeline",()
 test("JSON validates mode, transforms, light props, item count and time",()=>{
  for(const [cmd,opts] of [[{addLights:[light]},{ymDocument:{}}],[{addModels:[model]},{initialOrthographic:false}],[{addModels:[model]},{presetEdit:true}],[{addLights:[{...light,layer:512}]},{}],[{addLights:[{...light,length:0}]},{}],[{addLights:[{...light,light:{lightType:"spot",props:{bad:1}}}]},{}],[{addModels:[{...model,model:{schema:"tokie-model/1",objects:[]}}]},{}],[{addModels:Array(17).fill(model)},{}]])assert.throws(()=>plan([cmd],opts));
 });
+
+test("JSON creates and validates height fog controls",()=>{
+ const props={fogMode:"volume",fogProfile:"height",fogBaseHeight:25,fogHeightScale:650,
+  fogVariation:60,fogVariationScale:550,fogDriftX:12,fogDriftZ:-3};
+ const command=p=>[{addLights:[{...fog,light:{lightType:"fog",props:p}}]}];
+ assert.equal(plan(command(props)).additions[0].light.props.fogDriftX,12);
+ for(const bad of [{fogProfile:"unknown"},{fogHeightScale:0},{fogVariation:101},{fogDriftZ:10001}])
+  assert.throws(()=>plan(command({...props,...bad})));
+});
 test("model generation reuses shared geometry; existing synchronous undo stores generated asset IDs",()=>{
  for(const token of ["exportModelFile","inspectAsset(file)","applyCodeText(source,false,prepared)","assets.set(asset","assetId=asset","snapshotCodeClip(clip)","signature!==JSON.stringify","URL.revokeObjectURL(a.url)"])assert.ok(html.includes(token),token);
  assert.ok(typeof M.exportModelFile==="function");

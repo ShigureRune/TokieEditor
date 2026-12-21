@@ -428,6 +428,15 @@
           }
         }
         for(const material of receivers)lighting?.setTransmission(THREE,material,transmission);
+        // Apply height fog to the actual surface fragments, including GLB depth.
+        // Keep the original Three fog program for projects using uniform haze.
+        if(root.TokieHeightFog){
+          scene.traverse(node=>{
+            if(!node.material)return;
+            for(const material of Array.isArray(node.material)?node.material:[node.material])
+              root.TokieHeightFog.bind(THREE,material,fog);
+          });
+        }
         if(opaqueOccluders.length||alphaPair){
           // Depth-only scene has no foreign lights; color retains its scope.
           const depthScene=new THREE.Scene();
