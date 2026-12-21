@@ -29,7 +29,7 @@ class ThumbnailMcpTests(unittest.TestCase):
             run = subprocess.run([sys.executable, str(SCRIPT)], input="\n".join(map(json.dumps, messages)) + "\n",
                                  capture_output=True, text=True, check=True)
             results = [json.loads(line)["result"] for line in run.stdout.splitlines()]
-            self.assertEqual(len(results[1]["tools"]), 3)
+            self.assertEqual(len(results[1]["tools"]), 6)
             self.assertTrue(results[3]["isError"])
             saved = json.loads(output.read_text(encoding="utf8"))
             self.assertEqual(saved["items"][0]["text"], "old")

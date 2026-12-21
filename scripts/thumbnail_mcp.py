@@ -2,6 +2,9 @@
 import copy
 import json
 import math
+import os
+import urllib.request
+import urllib.error
 from pathlib import Path
 import sys
 
@@ -91,7 +94,60 @@ TOOLS = [
 ]
 
 
+TOOLS.extend([
+    {"name": "thumbnail_live_status", "description": "Inspect the connected thumbnail editor.",
+     "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False}},
+    {"name": "thumbnail_live_edit", "description": "Apply Tokie thumbnail JSON commands to the open editor.",
+     "inputSchema": {"type": "object", "properties": {"commands": {"type": "array", "items": {"type": "object"}}},
+                     "required": ["commands"], "additionalProperties": False}},
+    {"name": "thumbnail_live_resample", "description": "Resample an item from the original timeline at a time in seconds.",
+     "inputSchema": {"type": "object", "properties": {"id": {"type": "integer"}, "time": {"type": "number"}},
+                     "required": ["id", "time"], "additionalProperties": False}},
+])
+
+
+def live_call(command):
+    token = os.environ.get("TOKIE_THUMBNAIL_BRIDGE_TOKEN", "")
+    if len(token) < 32:
+        raise ValueError("Configure the local thumbnail bridge token first")
+    port = int(os.environ.get("TOKIE_PORT", "8765"))
+    if not 1 <= port <= 65535:
+        raise ValueError("Invalid local port")
+    payload = json.dumps({"action": "submit", "command": command}, allow_nan=False).encode("utf8")
+    if len(payload) > 262144:
+        raise ValueError("Command exceeds bridge limit")
+    request = urllib.request.Request(f"http://127.0.0.1:{port}/api/thumbnail-bridge", data=payload,
+                                     headers={"Content-Type": "application/json", "X-Tokie-Thumbnail-Token": token})
+    # Never send the token through a proxy or follow redirects.
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    try:
+        with opener.open(request, timeout=20) as response:
+            result = json.load(response)["result"]
+    except urllib.error.HTTPError as exc:
+        raise ValueError("Local bridge rejected the request") from exc
+    except urllib.error.URLError as exc:
+        raise ValueError("Local bridge is unavailable") from exc
+    if isinstance(result, dict) and "error" in result:
+        raise ValueError(result["error"])
+    return result
+
+
 def call(name, args):
+    if name == "thumbnail_live_status":
+        return live_call({"op": "status"})
+    if name == "thumbnail_live_edit":
+        commands = args.get("commands")
+        if not isinstance(commands, list) or not 1 <= len(commands) <= 100:
+            raise ValueError("Provide 1–100 commands")
+        return live_call({"op": "apply", "commands": commands})
+    if name == "thumbnail_live_resample":
+        ident, at = args.get("id"), args.get("time")
+        if type(ident) is not int or type(at) not in (float, int) or not math.isfinite(at):
+            raise ValueError("Invalid item or time")
+        return live_call({"op": "resample", "id": ident, "time": at})
     doc = load(args["path"])
     if name == "thumbnail_inspect":
         scene = target(doc, args.get("variant"))

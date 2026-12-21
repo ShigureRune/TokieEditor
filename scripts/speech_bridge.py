@@ -25,6 +25,9 @@ from urllib.parse import urlsplit, unquote
 ROOT = Path(sys._MEIPASS) if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
 HOST, PORT = "127.0.0.1", int(os.environ.get("TOKIE_PORT", "8765"))
 ORIGIN = f"http://{HOST}:{PORT}"
+
+from thumbnail_bridge import ThumbnailBridge
+thumbnail_bridge = ThumbnailBridge(os.environ.get("TOKIE_THUMBNAIL_BRIDGE_TOKEN"))
 LIMIT = 32 * 1024 * 1024
 
 def validate_update_apply(payload, jobs=None):
@@ -181,6 +184,26 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
             self.send_data(200, content, typ)
         def do_POST(self):
             nonlocal exe
+            if self.path == "/api/thumbnail-bridge":
+                try:
+                    size = int(self.headers.get("Content-Length", "0"))
+                    if not 0 < size <= 262144:
+                        raise ValueError("Invalid request size")
+                    self.connection.settimeout(5)
+                    body = self.rfile.read(size)
+                    if len(body) != size:
+                        raise ValueError("Incomplete request")
+                    origin = self.headers.get("Origin")
+                    if (not self.allowed_host() or origin not in (None, ORIGIN)
+                            or self.headers.get_content_type() != "application/json"
+                            or not thumbnail_bridge.authorized(self.headers.get("X-Tokie-Thumbnail-Token"))):
+                        self.send_json(403, {"error": "bridge disabled or unauthorized"})
+                        return
+                    result = thumbnail_bridge.handle(json.loads(body))
+                    self.send_json(200, result)
+                except (ValueError, TypeError, UnicodeError) as exc:
+                    self.send_json(400, {"error": str(exc)[:200]})
+                return
             if self.path == "/api/yukkuri/settings":
                 if not desktop or not self.allowed_host() or self.headers.get("Origin") != ORIGIN or self.headers.get_content_type() != "application/json":
                     self.send_json(403, {"error": "origin or route"})

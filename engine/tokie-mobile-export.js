@@ -912,7 +912,7 @@ async function prepare(items,start,signal,document,audioContext,destination){
    if(image)await waitMedia(el,"load",signal,()=>el.complete&&el.naturalWidth>0);
    else{
     await waitMedia(el,"loadedmetadata",signal,()=>el.readyState>=1);
-    const t=Math.max(0,Math.min(el.duration-.001,item.offset+Math.max(0,start-item.start)));if(!Number.isFinite(t))throw Error("素材の時間が不正です。");
+    const t=Math.max(0,Math.min(el.duration-.001,item.offset+(item.hold?0:Math.max(0,start-item.start))));if(!Number.isFinite(t))throw Error("素材の時間が不正です。");
     if(Math.abs(el.currentTime-t)>.01){el.currentTime=t;await waitMedia(el,"seeked",signal,()=>!el.seeking);}
     await waitMedia(el,"loadeddata",signal,()=>el.readyState>=2);
    }
@@ -925,7 +925,7 @@ async function seekVideos(entries,at,levels,signal){
  await Promise.all(Array.from(entries).filter(([id,e])=>e.item.kind==="video"&&levels.has(id)).map(async ([id,{el,item}])=>{
   if(signal?.aborted)throw signal.reason;
   el.pause();el.muted=true;
-  const target=Math.max(0,Math.min(el.duration-.000001,item.offset+at-item.start));
+  const target=Math.max(0,Math.min(el.duration-.000001,item.offset+(item.hold?0:at-item.start)));
   if(!Number.isFinite(target))throw Error("動画素材の時間が不正です。");
   if(el.seeking||Math.abs(el.currentTime-target)>.000001){
    el.currentTime=target;await waitMedia(el,"seeked",signal,()=>!el.seeking);
