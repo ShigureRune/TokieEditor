@@ -64,8 +64,17 @@ function pointScatter(p,origin,dir,length,points){
   if(hi<=lo)continue;
   const at=t=>origin.map((a,k)=>a+dir[k]*t);
   let depth=lo>0?optical(p,origin,at(lo)):0;
-  const step=(hi-lo)/STEPS;
-  for(let i=0;i<STEPS;i++){
+  // Shadow boundaries are sampled at segment endpoints to reduce visible
+  // bands as the camera moves. Unshadowed rays retain the original budget.
+  const shadowed=p.shadows&&l.kind!==4&&!!p.occluders?.length;
+  const count=shadowed?STEPS*2:STEPS,step=(hi-lo)/count;
+  const shadowAt=t=>{
+   const q=at(t),source=l.kind===3?areaSource(l,q):l.pos;
+   return visible(l,q,directional?q.map((v,k)=>v-l.aim[k]*100000):source,p.occluders,p.world);
+  };
+  let previous=shadowed?shadowAt(lo):1;
+  for(let i=0;i<count;i++){
+   const next=shadowed?shadowAt(lo+(i+1)*step):1;
    const q=at(lo+(i+.5)*step),source=l.kind===3?areaSource(l,q):l.pos;
    const to=directional?l.aim.map(a=>-a):source.map((a,k)=>a-q[k]),d=Math.hypot(...to);
    const delta=step*p.density*field(p,...q),weight=transmittance(depth)*(-Math.expm1(-delta));
@@ -76,7 +85,15 @@ function pointScatter(p,origin,dir,length,points){
     const cosine=d?-to.reduce((s,a,k)=>s+a*l.aim[k],0)/d:1;
     {const t=clamp((cosine-l.cone)/Math.max(.00001,l.inner-l.cone),0,1);attenuation*=t*t*(3-2*t);}
    }
-   const visibility=p.shadows&&l.kind!==4?visible(l,q,directional?q.map((v,k)=>v+to[k]*100000):source,p.occluders,p.world):1;
+   let visibility=previous;
+   if(previous!==next){
+    // Locate a hard shadow boundary within this segment.
+    let a=lo+i*step,b=a+step;
+    for(let j=0;j<4;j++){const m=(a+b)*.5;if(shadowAt(m)===previous)a=m;else b=m;}
+    const fraction=((a+b)*.5-(lo+i*step))/step;
+    visibility=previous*fraction+next*(1-fraction);
+   }
+   previous=next;
    const color=l.kind===5?mirrorScatter(l,q):l.color;
    const incoming=directional||!visibility||!attenuation?1:lightTransmission(p,source,q);
    const gain=weight*(p.universal?l.gain:(l.legacy??l.gain))*(l.kind===5?1:attenuation)*phase*.5*visibility*incoming;
@@ -239,6 +256,20 @@ vec3 tokieMirrorScatter(vec3 q,vec3 pos,float range,float falloff,vec3 color,vec
  }
  return result;
 }
+vec3 tokieFogSource(int k,float kind,vec3 q){
+ vec3 source=tokieFogPointPos[k].xyz;
+ if(kind==3.0){
+  vec4 shape=tokieFogPointShape[k];vec2 d=q.xy-source.xy;
+  float x=clamp(d.x*shape.z-d.y*shape.w,-shape.x,shape.x);
+  float y=clamp(d.x*shape.w+d.y*shape.z,-shape.y,shape.y);
+  source.xy+=vec2(x*shape.z+y*shape.w,-x*shape.w+y*shape.z);
+ }
+ return source;
+}
+float tokieFogShadow(int k,float kind,vec3 q,float world){
+ vec3 source=tokieFogSource(k,kind,q);
+ return tokieFogVisibility(q,kind==2.0?q-tokieFogPointAim[k].xyz*100000.0:source,world);
+}
 vec3 tokiePointScatter(vec3 origin,vec3 direction,float len,vec4 h,vec4 n,vec4 maskA,vec4 maskB,float world) {
  vec3 result=vec3(0.0);
  for(int k=0;k<8;k++){
@@ -253,18 +284,17 @@ vec3 tokiePointScatter(vec3 origin,vec3 direction,float len,vec4 h,vec4 n,vec4 m
   float radius=sqrt(max(0.0,disc)),lo=(kind==2.0||kind==4.0)?0.0:max(0.0,along-radius),hi=(kind==2.0||kind==4.0)?len:min(len,along+radius);
   if(hi<=lo)continue;
   float depth=tokieFogOptical(origin,direction*lo,h,n);
-  float stepLen=(hi-lo)/8.0;
-  for(int j=0;j<8;j++){
+  bool shadowed=mask>1.5&&mask<2.5&&kind!=4.0&&tokieFogTriangleCount>0;
+  int count=shadowed?16:8;
+  float stepLen=(hi-lo)/float(count);
+  float previous=shadowed?tokieFogShadow(k,kind,origin+direction*lo,world):1.0;
+  for(int j=0;j<16;j++){
+   if(j>=count)break;
+   float next=shadowed?tokieFogShadow(k,kind,origin+direction*(lo+float(j+1)*stepLen),world):1.0;
    vec3 q=origin+direction*(lo+(float(j)+.5)*stepLen);
    float delta=stepLen*h.x*tokieFogField(q,h,n);
    float weight=exp(-depth)*(1.0-exp(-delta));
-   vec3 source=tokieFogPointPos[k].xyz;
-   if(kind==3.0){
-    vec4 shape=tokieFogPointShape[k];vec2 d=q.xy-source.xy;
-    float x=clamp(d.x*shape.z-d.y*shape.w,-shape.x,shape.x);
-    float y=clamp(d.x*shape.w+d.y*shape.z,-shape.y,shape.y);
-    source.xy+=vec2(x*shape.z+y*shape.w,-x*shape.w+y*shape.z);
-   }
+   vec3 source=tokieFogSource(k,kind,q);
    vec3 to=(kind==2.0||kind==4.0)?-tokieFogPointAim[k].xyz:source-q;
    float d=length(to),mu=d>.00001?clamp(-dot(to,direction)/d,-1.0,1.0):0.0;
    float g=n.w,phase=kind==4.0?1.0:min(4.0,(1.0-g*g)/pow(1.0+g*g-2.0*g*mu,1.5));
@@ -275,7 +305,18 @@ vec3 tokiePointScatter(vec3 origin,vec3 direction,float len,vec4 h,vec4 n,vec4 m
     float cosine=d>.00001?-dot(to,tokieFogPointAim[k].xyz)/d:1.0;
     {float t=clamp((cosine-tokieFogPointCone[k].x)/max(.00001,tokieFogPointCone[k].y-tokieFogPointCone[k].x),0.0,1.0);attenuation*=t*t*(3.0-2.0*t);}
    }
-   float visibility=mask>1.5&&mask<2.5&&kind!=4.0?tokieFogVisibility(q,kind==2.0?q+to*100000.0:source,world):1.0;
+   float visibility=previous;
+   if(previous!=next){
+    float a=lo+float(j)*stepLen,b=a+stepLen;
+    for(int s=0;s<4;s++){
+     float mid=(a+b)*.5;
+     float side=tokieFogShadow(k,kind,origin+direction*mid,world);
+     if(side==previous)a=mid;else b=mid;
+    }
+    float fraction=((a+b)*.5-(lo+float(j)*stepLen))/stepLen;
+    visibility=mix(next,previous,fraction);
+   }
+   previous=next;
    vec3 color=tokieFogPointColor[k].rgb;
    if(kind==5.0)color=tokieMirrorScatter(q,source,r,falloff,color,tokieFogPointShape[k],tokieFogPointMirror[k]);
    // Directional and ambient lights have no finite source boundary.

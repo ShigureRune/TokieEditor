@@ -133,3 +133,14 @@ test("local light loses energy along its path through height fog",()=>{
  assert.equal(H.lightTransmission(p,a,a),1);
  assert.ok(H.lightTransmission(p,[0,500,0],[0,500,500])>H.lightTransmission(p,a,far));
 });
+
+
+test("shadow boundaries vary smoothly as an occluder moves",()=>{
+ const p=R.depthFog([row({fogProfile:"height",fogVariation:0,fogSceneLights:true,fogSceneShadows:true})]).layers[0];
+ const light={kind:0,pos:[0,0,0],range:500,reach:500,color:[1,1,1],gain:1,falloff:1};
+ const sample=edge=>H.pointScatter({...p,points:[1],universal:true,shadows:true,
+  occluders:[{vertices:[edge,-100,50,200,-100,50,edge,100,50]}]},[0,0,100],[1,0,0],100,[light])[0];
+ const a=sample(20),b=sample(20.5),c=sample(40);
+ assert.ok(a<b&&b<c);
+ assert.ok(b-a<(c-a)*.1);
+});
