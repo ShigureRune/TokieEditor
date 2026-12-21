@@ -1065,6 +1065,7 @@ async function loadCaption3D(spec,geometryOptions,pbr){
  if(!spec||typeof spec.text!=="string"||!spec.text.trim()||spec.text.length>600||/[\r\n\t]/.test(spec.text))return null;
  // V6 is the default; explicit query flags preserve access to the legacy engines.
  const version=caption3DVersion();
+ if(geometryOptions?.captionCutEnabled&&version!=="v6")throw Error("字幕の切り取りは3D字幕V6で利用できます。");
  if(version==="v6"){
   if(!root.TokieCaption3DV6)throw Error("3D字幕V6エンジンを読み込めませんでした。");
   return wrapV6MaterialControls(await root.TokieCaption3DV6.load(spec,geometryOptions,pbr),pbr);

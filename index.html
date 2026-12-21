@@ -375,12 +375,13 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-caption3d-v2.js?rev=28-outline4"></script>
 <script src="engine/vendor/clipper-v6.js?rev=6.4.2"></script>
 <script src="engine/vendor/poly2tri-v6.js?rev=1.5.0"></script>
-<script src="engine/tokie-caption3d-v6.js?rev=12-topology-band"></script>
+<script src="engine/tokie-caption-cut.js?rev=1"></script>
+<script src="engine/tokie-caption3d-v6.js?rev=13-caption-cut"></script>
 <script src="engine/tokie-physics.js?rev=0.68.5"></script>
 <script src="engine/tokie-model-lights.js"></script>
 <script src="engine/tokie-portal.js?rev=portal-transport-1"></script>
 <script src="engine/tokie-portal-light.js?rev=portal-transport-3"></script>
-<script src="engine/tokie-model-preview.js?rev=scene-fog-3"></script>
+<script src="engine/tokie-model-preview.js?rev=caption-cut-1"></script>
 <script src="engine/tokie-modeling.js?rev=0.68.5"></script>
 <script src="engine/tokie-camera.js?rev=0.68.5-bloom3b"></script>
 <script src="engine/tokie-compression.js?rev=0.68.5"></script>
@@ -396,7 +397,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-web-export.js?rev=0.68.5"></script>
 <script src="engine/tokie-mobile-export.js?rev=frame-clipboard-1"></script>
 <script src="engine/tokie-frame-export.js?rev=0.68.5-fixed-audio-sync"></script>
-<script src="engine/tokie-materials.js?rev=0.68.5-face-material-depth-fix"></script>
+<script src="engine/tokie-materials.js?rev=0.68.5-caption-cut"></script>
 <script src="engine/tokie-procedural.js"></script><script src="engine/environment-particles.js?rev=0.68.5-sky-environment"></script>
 <script src="engine/subtitle-effects.js?rev=0.68.5"></script>
 <script src="engine/preset-core.js?rev=0.68.5"></script>
@@ -1377,6 +1378,7 @@ async function collisionLoadCaption(x){
  if(material?.text3D){
   const spec={text,size,lineHeight:q.lineHeight/100,stroke:q.strokeWidth,strokeColor:q.strokeColor,font,anchor:[ax,ay]},exact=fontRegistry.get(fontKey(q.font,variantOf(q)));if(exact)spec.vectorFont=exact.alias;
   const geometry={extrusionDepth:material.extrusionDepth,bevelEnabled:material.bevelEnabled,bevelSize:material.bevelSize,bevelThickness:material.bevelThickness,bevelSegments:material.bevelSegments,sectionSpacing:material.sectionSpacing??1,outline1Width:material.outline1Width,outline2Width:material.outline2Width,outline3Width:material.outline3Width,outline4Width:material.outline4Width};
+  Object.assign(geometry,{captionCutEnabled:material.captionCutEnabled,captionCutAxis:material.captionCutAxis,captionCutPosition:material.captionCutPosition,captionCutInvert:material.captionCutInvert});
   const loaded=await TokieModelPreview.loadCaption3D(spec,geometry,material);if(!loaded)throw Error("3D字幕の形状を取得できません。");
   return loaded;
  }
@@ -1806,7 +1808,13 @@ function exportMaterialPreset(name,material){const blob=new Blob([JSON.stringify
 function materialControls(p,c=find()){
  p=materialDraftBase=TokieMaterials.normalize(p);
  const host=by("materialFields"),textHost=by("materialTextFields");if(host.contains(motionGroup)||textHost.contains(motionGroup))ipForm.append(motionGroup);host.replaceChildren();textHost.replaceChildren();
- const version=TokieModelPreview.caption3DVersion(),faceHosts={};
+ const version=TokieModelPreview.caption3DVersion(),faceHosts={};let cutHost=null;
+ function captionCutHost(){
+  if(cutHost)return cutHost;
+  const details=document.createElement("details"),summary=document.createElement("summary"),fields=document.createElement("div");
+  details.className="ipWide";details.open=!!p.captionCutEnabled;summary.textContent="字幕の切り取り（V6）";fields.className="ipGrid";
+  details.append(summary,fields);textHost.append(details);return cutHost=fields;
+ }
  function faceHost(face){
   if(faceHosts[face])return faceHosts[face];
   const details=document.createElement("details"),summary=document.createElement("summary"),fields=document.createElement("div");
@@ -1831,7 +1839,7 @@ function materialControls(p,c=find()){
   });
   const face=version==="v6"?TokieMaterials.surfaceField(key):null;
   if(face&&key===face+"Color")label.textContent="カラー";
-  label.append(input);(face?faceHost(face):rule.textOnly?textHost:host).append(label);
+  label.append(input);(key.startsWith("captionCut")?captionCutHost():face?faceHost(face):rule.textOnly?textHost:host).append(label);
  }
  by("materialTextGroup").hidden=c?.kind!=="text";by("materialBevelStatus").textContent="面取り実測: 再生位置の3D字幕を表示すると確認できます。";installInspectorSliders(host);installInspectorSliders(textHost);installInlineMotionButtons();refreshInlineMotion(find());
 }
@@ -3544,6 +3552,7 @@ function solidCaptionParts(q,p,text,size,ax,ay){
   const spec={text,size,lineHeight:q.lineHeight/100,stroke:q.strokeWidth,strokeColor:q.strokeColor,font:(q.italic?"italic ":"normal ")+(q.bold?"700 ":"400 ")+size+"px "+fontFamily(q),anchor:[ax,ay]};
   if(caption3DV2Enabled()){const exact=fontRegistry.get(fontKey(q.font,variantOf(q)));if(exact)spec.vectorFont=exact.alias;}
   const geometry={extrusionDepth:p.extrusionDepth,bevelEnabled:p.bevelEnabled,bevelSize:p.bevelSize,bevelThickness:p.bevelThickness,bevelSegments:p.bevelSegments,sectionSpacing:p.sectionSpacing??1,outline1Width:p.outline1Width,outline2Width:p.outline2Width,outline3Width:p.outline3Width,outline4Width:p.outline4Width};
+ Object.assign(geometry,{captionCutEnabled:p.captionCutEnabled,captionCutAxis:p.captionCutAxis,captionCutPosition:p.captionCutPosition,captionCutInvert:p.captionCutInvert});
  return {spec,geometry};
 }
 function deviceDescriptor(c,rig,order=1,lights=objectLightRows){

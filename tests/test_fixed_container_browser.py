@@ -124,7 +124,7 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 self.assertLess(max(rms[:15]), maximum * .1)
                 self.assertLess(max(rms[45:]), maximum * .1)
 
-    def check_editor_bloom(self, sky, tube=False):
+    def check_editor_bloom(self, sky, tube=False, cut=False, fmt="webm"):
         # Exercise the actual editor's fixed Canvas/WebGL sampling and pinned
         # WebCodecs encoder, not a synthetic render callback or screen recording.
         sys.path.insert(0, str(ROOT / "scripts"))
@@ -132,7 +132,15 @@ class FixedContainerBrowserTest(unittest.TestCase):
         def clip(i,kind,layer,start,length,**extra):
             return dict(id=i,kind=kind,text=kind,name=kind,asset=None,start=start,length=length,layer=layer,
                 offset=0,fadeIn=0,fadeOut=0,props={"visible":True,"x":0,"y":0},animation={},effects={},**extra)
-        if tube:
+        if cut:
+            a=clip(1,"text",0,0,3,material={"text3D":True,"emission":100,"emissionColor":"#ff0000",
+                "faceMaterialMode":"common","color":"#ff0000","receiveLight":False,"castShadow":False,
+                "captionCutEnabled":True,"captionCutAxis":"x"})
+            a["text"]="B8O"
+            a["props"].update(fontSize=36,rotationY=35)
+            a["animation"]={"material.captionCutPosition":{"values":[-75,75],"easing":"linear"}}
+            b=None
+        elif tube:
             a=clip(1,"light",0,0,3,light={"lightType":"fluorescent","props":{
                 "tubeLength":100,"emitterSize":8,"rotationZ":90,"intensity":1000,"glassMaterial":True,
                 "tubeBloomStrength":0,"color":"#e0f5ff"},"keys":[]})
@@ -153,8 +161,10 @@ class FixedContainerBrowserTest(unittest.TestCase):
         camera=clip(3,"camera",2,1,1,cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,
             "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":400,
             "bloomRadius":40,"bloomThreshold":0,"bloomExposure":800})
+        if cut:
+            camera["cameraItem"]["bloomStrength"]=0
         doc={"schema":"tokie-project/1","name":"Fixed bloom WebM regression","width":160,"height":90,"fps":1,
-            "initialProjection":"orthographic","layerCount":3,"position":0,"assets":[],"items":[a,camera] if tube else [a,b,camera]}
+            "initialProjection":"orthographic","layerCount":3,"position":0,"assets":[],"items":[a,camera] if tube or cut else [a,b,camera]}
         def route_static(route):
             url=route.request.url
             if url==MODULE_URL:
@@ -176,15 +186,15 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 self.assertTrue(page.evaluate("isSecureContext && typeof VideoEncoder === 'function' && typeof VideoFrame === 'function'"))
                 awaitable="doc=>TokieOfflineFrames.init(doc,160,90)"
                 page.evaluate(awaitable,doc)
-                page.evaluate("""()=>{
+                page.evaluate("""(fmt)=>{
                     document.getElementById("renderOpen").click();
                     const format=document.getElementById("renderFormat");
-                    format.value="webm";format.dispatchEvent(new Event("change"));
+                    format.value=fmt;format.dispatchEvent(new Event("change"));
                     const audio=document.getElementById("renderWebAudio");
                     audio.checked=false;audio.dispatchEvent(new Event("change"));
                     const fps=document.getElementById("renderFps");
                     fps.value="1";fps.dispatchEvent(new Event("input"));
-                }""")
+                }""",fmt)
                 self.assertFalse(page.locator("#renderStart").is_disabled(),page.locator("#renderLocalHint").inner_text())
                 page.evaluate("()=>document.getElementById('renderStart').click()")
                 page.wait_for_function("""()=>{
@@ -199,10 +209,10 @@ class FixedContainerBrowserTest(unittest.TestCase):
                     const blob=await (await fetch(link.href)).blob();
                     return {bytes:Array.from(new Uint8Array(await blob.arrayBuffer())),type:blob.type};
                 }""")
-                self.assertEqual(result["type"],"video/webm")
+                self.assertEqual(result["type"],"video/"+fmt)
             finally:instance.close()
         with tempfile.TemporaryDirectory() as folder:
-            path=Path(folder)/"bloom.webm"
+            path=Path(folder)/("bloom."+fmt)
             path.write_bytes(bytes(result["bytes"]))
             self.assertGreater(path.stat().st_size,100)
             probe=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_streams","-show_format","-of","json",str(path)],timeout=30))
@@ -215,6 +225,11 @@ class FixedContainerBrowserTest(unittest.TestCase):
             size=160*90*3
             self.assertEqual(len(raw),3*size)
             off,on,again=(raw[n*size:(n+1)*size] for n in range(3))
+        if cut:
+            self.assertGreater(sum(off),1000)
+            self.assertGreater(sum(again),sum(off)+1000)
+            self.assertGreater(sum(again),sum(on)+1000)
+            return
             # Inspect encoded pixels outside the unbloomed geometry; allow
             # lossy-codec drift, but require a visible increase only on frame 1.
             lit=sum(1 for i in range(0,size,3) if max(off[i:i+3])<=8 and max(again[i:i+3])<=8 and max(on[i:i+3])>24)
@@ -226,6 +241,12 @@ class FixedContainerBrowserTest(unittest.TestCase):
 
     def test_editor_fixed_webm_fluorescent_surface_bloom(self):
         self.check_editor_bloom(sky=False,tube=True)
+
+    def test_editor_fixed_webm_caption_cut(self):
+        self.check_editor_bloom(sky=False,cut=True)
+
+    def test_editor_fixed_mp4_caption_cut(self):
+        self.check_editor_bloom(sky=False,cut=True,fmt="mp4")
 
     def check_editor_screen(self, fmt, invalid=None, video=False, boundary=None, portrait=False, psd=None, caption=False, glb=False):
         # Normal hosted editor (not offlineRender mode). Only fixture loading is

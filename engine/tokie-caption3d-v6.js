@@ -668,7 +668,7 @@ function beveledPart(T,part,depth,settings){
 }
 // Independently generate each component with the existing extrusion routine.
 // Pack only for rendering: no inter-component edges, no extra draw calls.
-function flatGeometry(T,doc,depth,options={}){
+function uncutGeometry(T,doc,depth,options={}){
  const parts=splitRegions(doc),meshes=[],settings=bevelSettings(options);
  let merged=null;
  try{
@@ -699,6 +699,18 @@ function flatGeometry(T,doc,depth,options={}){
   merged.userData={outlineSource:doc.source,outlineIoU:doc.validation?.iou,outlineSummary:{pointCount:points,holeCount:doc.holeCount,ringCount:doc.ringCount},bevelRegions:settings.width&&settings.thickness?ranges.map(r=>({width:r.clip?.width||0,depth:r.clip?.depth||0,removed:r.clip?.removed||0,reason:r.clip?.reason})):[],v6:{stage:bevelCount?"inset-bevel":"flat-extrusion",depth,wallQuads:points,capTriangles:capCount/3,sideTriangles:sideCount/3,bevelTriangles:bevelCount/3,bevelApplied:bevelCount>0,collisionCheck:settings.collisionCheck,captionCenter:parts[0].captionCenter,regions:ranges}};
   return merged;
  }catch(e){merged?.dispose();throw e;}finally{for(const g of meshes)g.dispose();}
+}
+function flatGeometry(T,doc,depth,options={}){
+ const original=uncutGeometry(T,doc,depth,options);
+ if(!options.captionCutEnabled)return original;
+ try{
+  const api=root.TokieCaptionCut||(typeof module==="object"&&module.exports?require("./tokie-caption-cut.js"):null);
+  if(!api)throw Error("字幕切断エンジンを読み込めませんでした。");
+  return api.cut(T,original,{axis:options.captionCutAxis??"x",position:options.captionCutPosition??0,invert:options.captionCutInvert??false});
+ }finally{original.dispose();}
+}
+function geometrySettingsKey(options){
+ return JSON.stringify([bevelSettings(options),!!options.captionCutEnabled,options.captionCutEnabled?[options.captionCutAxis??"x",options.captionCutPosition??0,!!options.captionCutInvert]:null]);
 }
 function captionLayout(spec){
  const canvas=root.document.createElement("canvas"),ctx=canvas.getContext("2d");if(!ctx)throw Error("V6: Canvas unavailable");
@@ -768,12 +780,12 @@ async function load(spec,options={},pbr={},debug=false){
  if(!spec||typeof spec.text!=="string"||!spec.text.trim())return null;
  const doc=extractOutline(spec,captionLayout(spec)),T=await import("three");
  options=collisionOptions(options);
- let depth=Number(options.extrusionDepth??16),key=JSON.stringify(bevelSettings(options)),geometry=flatGeometry(T,doc,depth,options);
+ let depth=Number(options.extrusionDepth??16),key=geometrySettingsKey(options),geometry=flatGeometry(T,doc,depth,options);
  let surface;try{surface=createMaterials(T,pbr,debug);}catch(e){geometry.dispose();throw e;}
  const model=new T.Mesh(geometry,surface.materials);model.frustumCulled=false;
  let disposed=false;
  return {T,model,projectSized3D:true,outlineSource:doc.source,contourCount:doc.ringCount,holeCount:doc.holeCount,debugOutline:debug?doc:undefined,updatePBR:surface.update,setTimelineLighting:surface.setTimelineLighting,updateTime(){},
-  updateGeometry(next={}){if(disposed)return;next=collisionOptions({...options,...next});const d=Number(next.extrusionDepth??depth),k=JSON.stringify(bevelSettings(next));if(d===depth&&k===key)return;const replacement=flatGeometry(T,doc,d,next),old=geometry;geometry=replacement;model.geometry=replacement;depth=d;key=k;options=next;old.dispose();},
+  updateGeometry(next={}){if(disposed)return;next=collisionOptions({...options,...next});const d=Number(next.extrusionDepth??depth),k=geometrySettingsKey(next);if(d===depth&&k===key)return;const replacement=flatGeometry(T,doc,d,next),old=geometry;geometry=replacement;model.geometry=replacement;depth=d;key=k;options=next;old.dispose();},
   dispose(){if(disposed)return;disposed=true;geometry.dispose();surface.dispose();}
  };
 }

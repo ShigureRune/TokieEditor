@@ -7,6 +7,10 @@ const baseSchema={
  color:{label:"ベースカラー",kind:"color",value:"#ffffff"},
  opacity:{label:"不透明度 %",kind:"number",value:100,min:0,max:100},
  faceMaterialMode:{label:"3D字幕の材質適用",kind:"select",value:"individual",options:["common","individual"],textOnly:true},
+ captionCutEnabled:{label:"3D字幕の切り取り",kind:"boolean",value:false,textOnly:true},
+ captionCutAxis:{label:"切断面の軸",kind:"select",value:"x",options:["x","y","z"],textOnly:true},
+ captionCutPosition:{label:"切断位置 %",kind:"number",value:0,min:-100,max:100,step:0.1,textOnly:true},
+ captionCutInvert:{label:"切り取る側を反転",kind:"boolean",value:false,textOnly:true},
  sideColor:{label:"側面カラー",kind:"color",value:"#ffffff",textOnly:true},
  bevelColor:{label:"ベベルカラー",kind:"color",value:"#ffffff",textOnly:true},
  outline1Color:{label:"縁取り1 色",kind:"color",value:"#ffffff",textOnly:true},
@@ -180,6 +184,7 @@ function commandValue(field,raw){
 // V6 has one straight bevel and no section-spacing control. Preserve the
 // legacy fields in schema/JSON for existing presets and comparison engines.
 function shapeControlVisible(key,version="v6"){
+ if(key.startsWith("captionCut"))return version==="v6";
  if(version==="v6")return !["bevelSegments","sectionSpacing"].includes(key);
  return key!=="faceMaterialMode"&&!Object.hasOwn(faceRules,key);
 }
