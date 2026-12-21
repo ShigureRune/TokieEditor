@@ -1472,7 +1472,11 @@ function lightControls(item){
   ["基本",["enabled","color","intensity"]],["照射対象",["targetMode","targetIds"]],
   ["位置",["x","y","z"]],["向き",["rotationX","rotationY","rotationZ"]],["環境風（下位レイヤー）",["skyWindEnabled","skyWindX","skyWindY","skyWindZ"]],
   ["太陽・月（外観）",["directionalMode","celestialVisible","celestialSize","celestialOpacity","celestialHalo","moonPhase","moonPhaseRotation"]],
-   ["Skyモード",["ambientMode"]],["時刻制御",["skyTimeStart","skyTimeRate"]],["天空照明",["skyAutoLighting","skyDirectStrength","skyMoonStrength","skyAmbientStrength","skyAutoShadows"]],["暦・観測地点",["skyOrbitMode","skyDate","skyLatitude","skyLongitude","skyUtcOffset","skyAxialTilt","skyPlanetsVisible"]],["実物大3D天体",["systemView","systemPhase","systemDay","systemSunLight","systemOpacity","systemEclipses"]],["大気（外観）",["skyVisible","skyZenith","skyHorizon","skyGround","skyOpacity","skyHaze","skySunGlow","skyTwilight","skyDawnColor","skyDuskColor","skyAntisolarColor"]],["惑星テクスチャ",["skyPlanetTextures","skyVenusRadar"]],["恒星カタログ",["starMapMode","starMapExposure","starSize","starOpacity"]],["星空（外観）",["starVisible","starDensity","starTwinkle","starRotation","starColorMode","horizonFade"]],
+   ["Skyモード",["ambientMode"]],["時刻制御",["skyTimeStart","skyTimeRate"]],["天空照明",["skyAutoLighting","skyDirectStrength","skyMoonStrength","skyAmbientStrength","skyAutoShadows"]],["暦・観測地点",["skyOrbitMode","skyDate","skyLatitude","skyLongitude","skyUtcOffset","skyAxialTilt","skyPlanetsVisible"]],["実物大3D天体",["systemView","systemPhase","systemDay","systemSunLight","systemOpacity","systemEclipses"]],["統合天空・太陽",TokieLights.environmentGroups.sun.map(k=>TokieLights.envKey("sun",k))],
+  ["統合天空・月",TokieLights.environmentGroups.moon.map(k=>TokieLights.envKey("moon",k))],
+  ["統合天空・霧",TokieLights.environmentGroups.fog.map(k=>TokieLights.envKey("fog",k))],
+  ["統合天空・星空",["envStarsEnabled"]],
+  ["大気（外観）",["skyVisible","skyZenith","skyHorizon","skyGround","skyOpacity","skyHaze","skySunGlow","skyTwilight","skyDawnColor","skyDuskColor","skyAntisolarColor"]],["惑星テクスチャ",["skyPlanetTextures","skyVenusRadar"]],["恒星カタログ",["starMapMode","starMapExposure","starSize","starOpacity"]],["星空（外観）",["starVisible","starDensity","starTwinkle","starRotation","starColorMode","horizonFade"]],
   ["照射範囲",["range","autoRange","falloff","angle","softness","width","height"]],
   ["発光点",["emitterVisible","tubeLength","emitterSize","emitterStrength"]],
   ["カメラブルーム",["bloomContribution"]],
@@ -1497,7 +1501,7 @@ function lightControls(item){
   const group=fieldGroups.map(([title])=>groups.get(title)).find(entry=>entry.keys.has(key));if(!group)continue;
   const label=document.createElement("label");label.className="ipField";label.textContent=rule.label;
   const input=document.createElement(rule.kind==="select"?"select":"input");input.dataset.lightProp=key;
-  if(rule.kind==="select"){const choices=sky&&!legacyModeKeys&&key==="directionalMode"?["sun","moon"]:sky&&!legacyModeKeys&&key==="ambientMode"?["stars","atmosphere","time","system"]:rule.values;for(const v of choices)input.append(new Option(({normal:"通常",procedural:"従来の生成星空",catalog:"実在恒星（HYG）",auto:"自動（スマホ2K／PC4K）","2k":"2K","4k":"4K",mean:"従来の平均円軌道",calendar:"暦・楕円軌道",sun:"太陽",moon:"月",stars:"星空",atmosphere:"大気（青空）",time:"時刻",system:"実物大3D天体",earth:"地球（宇宙から）",earthMoon:"地球から月を観測",earthSun:"地球から太陽を観測",white:"白色",cool:"寒色",mixed:"色温度ミックス",legacy:"従来の霧",volume:"3D体積散乱（試験版）",single:"単色",multi:"多色",rainbow:"虹色",scene:"下位素材（全対象）",items:"下位素材（3D距離）",selected:"下位素材の指定ID（3D距離）",none:"なし",socket:"挟み込み・ソケット",trough:"トラフ（笠なし）",invertedV:"逆富士",reflector:"反射笠",waterproof:"円筒防水",waterproofTunnel:"地下鉄トンネル",ceiling:"天井直付け",wall:"壁面直付け",chain:"チェーン吊り",clear:"透明カバー"})[v]||v,v));}
+  if(rule.kind==="select"){const choices=sky&&!legacyModeKeys&&key==="directionalMode"?["sun","moon"]:sky&&!legacyModeKeys&&key==="ambientMode"?["stars","atmosphere","environment","time","system"]:rule.values;for(const v of choices)input.append(new Option(({normal:"通常",environment:"統合天空",procedural:"従来の生成星空",catalog:"実在恒星（HYG）",auto:"自動（スマホ2K／PC4K）","2k":"2K","4k":"4K",mean:"従来の平均円軌道",calendar:"暦・楕円軌道",sun:"太陽",moon:"月",stars:"星空",atmosphere:"大気（青空）",time:"時刻",system:"実物大3D天体",earth:"地球（宇宙から）",earthMoon:"地球から月を観測",earthSun:"地球から太陽を観測",white:"白色",cool:"寒色",mixed:"色温度ミックス",legacy:"従来の霧",volume:"3D体積散乱（試験版）",single:"単色",multi:"多色",rainbow:"虹色",scene:"下位素材（全対象）",items:"下位素材（3D距離）",selected:"下位素材の指定ID（3D距離）",none:"なし",socket:"挟み込み・ソケット",trough:"トラフ（笠なし）",invertedV:"逆富士",reflector:"反射笠",waterproof:"円筒防水",waterproofTunnel:"地下鉄トンネル",ceiling:"天井直付け",wall:"壁面直付け",chain:"チェーン吊り",clear:"透明カバー"})[v]||v,v));}
   else{input.type=rule.kind==="boolean"?"checkbox":rule.kind==="ids"?"text":rule.kind;if(rule.kind==="ids")input.placeholder="例: 3, 7, 12";if(rule.kind==="number"){input.min=rule.min;input.max=rule.max;input.step=rule.step;}if(rule.kind==="date"){input.min=rule.min;input.max=rule.max;}}
   if(rule.kind==="boolean")input.checked=item.props[key];else input.value=String(item.props[key]);
   label.append(input);group.grid.append(label);
@@ -1524,7 +1528,7 @@ function lightControls(item){
   download.onclick=async()=>{if(nativeBusy||webExportCapturing||TokieCelestial3D.planetTextureStatus().loading)return;download.disabled=true;note.textContent="全球観測画像を読み込み中…";try{await TokieCelestial3D.downloadPlanetTextures();status();show();}catch(e){note.textContent=e.message||String(e);}finally{download.disabled=false;}};
   status();grid.append(note,download,source);
  }
- if(sky==="stars"||sky==="time"){
+ if(["stars","time","environment"].includes(sky)){
   const grid=groups.get("恒星カタログ").grid;
   const note=document.createElement("p");note.className="ipHint ipWide";note.setAttribute("role","status");
   const picker=document.createElement("input");picker.type="file";picker.accept=".bin";picker.className="ipWide";picker.setAttribute("aria-label","HYG恒星カタログ");
@@ -1563,6 +1567,8 @@ function lightControls(item){
  for(const [title,{fieldset,grid}] of groups)if(grid.childElementCount){
   // Keep hidden inputs in the draft to preserve old saved visual parameters.
   if(title==="環境風（下位レイヤー）"?!sky:title==="実物大3D天体"&&sky!=="system"||sky==="system"&&!["基本","Skyモード","実物大3D天体","惑星テクスチャ"].includes(title)||["時刻制御","暦・観測地点","天空照明"].includes(title)&&sky!=="time"||sky==="time"&&!["基本","照射対象","Skyモード","時刻制御","暦・観測地点","天空照明","恒星カタログ","惑星テクスチャ"].includes(title)||title==="惑星テクスチャ"&&!["time","system"].includes(sky)||title==="恒星カタログ"&&!["stars","time"].includes(sky)||!legacyModeKeys&&((!sky&&["太陽・月（外観）","Skyモード"].includes(title))||(title==="星空（外観）"&&sky!=="stars")||(title==="大気（外観）"&&sky!=="atmosphere")))fieldset.hidden=true;
+  if(title.startsWith("統合天空・"))fieldset.hidden=sky!=="environment";
+  if(sky==="environment")fieldset.hidden=!(title.startsWith("統合天空・")||["基本","照射対象","Skyモード","大気（外観）","星空（外観）","恒星カタログ"].includes(title));
   if(["time","system"].includes(sky)&&title==="基本")for(const key of ["color","intensity"]){const input=grid.querySelector('[data-light-prop="'+key+'"]');if(input)input.parentElement.hidden=true;}
   host.append(fieldset);
  }
@@ -2920,10 +2926,11 @@ function sampleLightRows(active){
   if(item.lightType==="ambient"&&item.props.ambientMode==="stars")item.props.starOpacity*=Math.max(0,fade);
   if(item.lightType==="ambient"&&item.props.ambientMode==="atmosphere")item.props.skyOpacity*=Math.max(0,fade);
   if(TokieLights.skyType(item)==="system"){item.props.intensity=0;item.props.systemOpacity*=Math.max(0,fade);return {id:c.id,item,layer:c.layer,time:0,systemSeconds:clock?.totalSeconds??time};}
-  return {id:c.id,item,layer:c.layer,time:item.lightType==="mirrorBall"||item.lightType==="ambient"&&item.props.ambientMode==="stars"?time:0};
+  return {id:c.id,item,layer:c.layer,envFade:Math.max(0,fade),time:item.lightType==="mirrorBall"||item.lightType==="ambient"&&["stars","environment"].includes(item.props.ambientMode)?time:0};
  });
- const physical=rows.filter(TokieLightRender.hasCelestialSystem).sort((a,b)=>b.layer-a.layer||b.id-a.id)[0];
- const filtered=TokieLights.withClockNight(TokieLights.withClockSun(TokieLights.withClockAtmosphere(rows,controller?.clip),controller?.clip),controller?.clip,controller?Math.max(0,position-controller.clip.start):0).filter(v=>TokieLights.skyType(v.item)!=="system"&&(!physical||!["sun","moon"].includes(TokieLights.skyType(v.item))));
+ const expanded=rows.flatMap(row=>TokieLights.expandEnvironment(row,row.envFade??1));
+ const physical=expanded.filter(TokieLightRender.hasCelestialSystem).sort((a,b)=>b.layer-a.layer||b.id-a.id)[0];
+ const filtered=TokieLights.withClockNight(TokieLights.withClockSun(TokieLights.withClockAtmosphere(expanded,controller?.clip),controller?.clip),controller?.clip,controller?Math.max(0,position-controller.clip.start):0).filter(v=>TokieLights.skyType(v.item)!=="system"&&(!physical||!["sun","moon"].includes(TokieLights.skyType(v.item))));
  const cp=controller?.props,calendar=clock&&!physical&&cp.skyOrbitMode==="calendar"?{skyDate:cp.skyDate,skyLatitude:cp.skyLatitude,skyLongitude:cp.skyLongitude,skyUtcOffset:cp.skyUtcOffset,skyAxialTilt:cp.skyAxialTilt}:null;
  const frame=clock&&!physical?(calendar?TokieCelestial3D.calendarFrame(clock.totalSeconds,calendar):TokieCelestial3D.clockFrame(clock.totalSeconds,cp.systemPhase,cp.systemDay)):null;
  if(calendar)clock=TokieLights.clockAtSun(clock,frame.sun);
@@ -2933,7 +2940,7 @@ function sampleLightRows(active){
  let evaluated=TokieLights.applySkyClock(filtered,clock);
  let clockSurface=null;
  if(frame){
-  const explicit=type=>rows.filter(v=>TokieLights.skyType(v.item)===type).sort((a,b)=>b.layer-a.layer||b.id-a.id)[0];
+  const explicit=type=>expanded.filter(v=>TokieLights.skyType(v.item)===type).sort((a,b)=>b.layer-a.layer||b.id-a.id)[0];
   const visibility=type=>{const p=explicit(type)?.item.props;return !p?1:!p.enabled||!p.celestialVisible?0:Math.max(0,Math.min(1,p.celestialOpacity/100));};
   clockSurface={id:controller.clip.id,layer:controller.clip.layer,time:0,systemSeconds:clock.totalSeconds,clockSurface:true,skyPreviewOnly:true,
    clockVisibility:{sun:visibility("sun"),moon:visibility("moon"),earth:0,planets:cp.skyPlanetsVisible!==false},clockCalendar:calendar,clockFrameData:frame,
@@ -5125,7 +5132,7 @@ by("tlLight").onclick=()=>{if(ymDocument||focusLocked()||position>=maxTime-1/fps
 let skyAfterAdd=()=>{};
 const skyDialog=document.createElement("dialog");skyDialog.id="skyDialog";skyDialog.className="codeDialog";skyDialog.setAttribute("aria-labelledby","skyDialogTitle");
 skyDialog.innerHTML='<div class="codeHead"><strong id="skyDialogTitle">Skyアイテムを追加</strong><button type="button" id="skyClose">閉じる</button></div><div class="codeBody"><label>種類 <select id="skyChoice"></select></label><p id="skyStatus" role="status"></p><button type="button" id="skyApply">追加</button></div>';document.body.append(skyDialog);
-for(const [label,types] of [["時刻制御",["time"]],["天体・全体霧",["sun","moon","system","stars","atmosphere","fog"]],["気象・大気",["localFog","mist","rain","snow","lightning"]],["自然環境",["leaves","petals","fireflies","dust"]],["宇宙演出",["blackHole"]]]){
+for(const [label,types] of [["時刻制御",["time"]],["統合天空",["environment"]],["天体・全体霧",["sun","moon","system","stars","atmosphere","fog"]],["気象・大気",["localFog","mist","rain","snow","lightning"]],["自然環境",["leaves","petals","fireflies","dust"]],["宇宙演出",["blackHole"]]]){
  const group=document.createElement("optgroup");group.label=label;
  for(const type of types)group.append(new Option(type==="fog"?"全体霧":TokieLights.skyTypes[type]||EnvironmentParticles.skyParticleLabel(type),type));
  by("skyChoice").append(group);

@@ -46,15 +46,57 @@ const fields=Object.freeze({
  fixtureCoverRoughness:num("カバーの粗さ %",18,0,100),
  emitterSize:num("管の直径",16,1,1000),emitterVisible:Object.freeze({label:"実体・発光を表示",value:true,kind:"boolean"})}),
  area:Object.freeze({...pos,...rot,...range,...emitter,...flare,width:num("幅",320,1,1000000000000),height:num("高さ",180,1,1000000000000)}),
- ambient:Object.freeze({ambientMode:choice("環境光モード","normal",["normal","stars","atmosphere","time","system"]),systemView:choice("観測対象","earth",["earth","moon","sun","earthMoon","earthSun"]),systemPhase:num("初期月齢（周期 %）",50,0,100,.1),systemDay:num("基準日からの日数",0,-365000,365000,.01),systemSunLight:num("シーン太陽光 %",100,0,1000,1),systemOpacity:num("天体の不透明度 %",100,0,100),systemEclipses:Object.freeze({label:"天体間の遮光（簡易）",value:true,kind:"boolean"}),skyAutoLighting:Object.freeze({label:"天空から物体を照らす",value:false,kind:"boolean"}),skyDirectStrength:num("太陽光の明るさ %",100,0,1000),skyMoonStrength:num("月光の明るさ %",8,0,1000),skyAmbientStrength:num("天空光の明るさ %",30,0,1000),skyAutoShadows:Object.freeze({label:"天空の落ち影",value:true,kind:"boolean"}),skyTimeStart:num("初期時刻（分）",720,0,1439,1),skyTimeRate:num("再生速度（倍）",1,0,86400,.01),skyOrbitMode:choice("軌道モデル","mean",["mean","calendar"]),skyPlanetsVisible:Object.freeze({label:"惑星を表示（暦モード）",value:true,kind:"boolean"}),skyPlanetTextures:Object.freeze({label:"観測画像テクスチャを使う",value:false,kind:"boolean"}),skyVenusRadar:Object.freeze({label:"金星の地表を表示（レーダー・演出用）",value:false,kind:"boolean"}),skyDate:Object.freeze({label:"初期年月日",value:"2000-03-20",kind:"date",min:"1900-01-01",max:"2100-12-31"}),skyLatitude:num("緯度（北＋ / 南−）",0,-90,90,.01),skyLongitude:num("経度（東＋ / 西−）",0,-180,180,.01),skyUtcOffset:num("UTC時差（時間）",0,-12,14,.25),skyAxialTilt:num("地軸傾斜（度）",23.4393,0,90,.0001),skyVisible:Object.freeze({label:"大気を表示",value:true,kind:"boolean"}),skyZenith:Object.freeze({label:"天頂の色",value:"#1766c9",kind:"color"}),skyHorizon:Object.freeze({label:"地平線の色",value:"#c3e6ff",kind:"color"}),skyGround:Object.freeze({label:"地平線より下の色",value:"#9cbad0",kind:"color"}),skyOpacity:num("大気の不透明度 %",100,0,100),skyHaze:num("地平線の霞 %",35,0,100),skySunGlow:num("太陽周辺の散乱光 %",60,0,100),skyTwilight:num("朝焼け・夕焼けの強さ %",85,0,100),skyDawnColor:Object.freeze({label:"朝焼けの色",value:"#ffb483",kind:"color"}),skyDuskColor:Object.freeze({label:"夕焼けの色",value:"#ff773c",kind:"color"}),skyAntisolarColor:Object.freeze({label:"反太陽側の薄明色",value:"#a38ac4",kind:"color"}),starMapMode:choice("星空データ","catalog",["procedural","catalog"]),starMapQuality:choice("旧星図互換（非表示）","auto",["auto","2k","4k"]),starMapExposure:num("恒星の露出 EV",0,-12,20,.25),starVisible:Object.freeze({label:"星空を表示",value:true,kind:"boolean"}),starDensity:num("星の密度",180,0,600,1),starSize:num("星の大きさ（1080p基準 px）",1.4,.2,8,.1),starTwinkle:num("星のきらめき %",35,0,100),starOpacity:num("星空の表示強度 %",80,0,100),starRotation:num("星空の方位回転（度）",0,-3600,3600,.1),starColorMode:choice("星の色","cool",["white","cool","mixed"]),horizonFade:num("地平線付近の減光 %",0,0,100)}),
+ ambient:Object.freeze({ambientMode:choice("環境光モード","normal",["normal","stars","atmosphere","environment","time","system"]),systemView:choice("観測対象","earth",["earth","moon","sun","earthMoon","earthSun"]),systemPhase:num("初期月齢（周期 %）",50,0,100,.1),systemDay:num("基準日からの日数",0,-365000,365000,.01),systemSunLight:num("シーン太陽光 %",100,0,1000,1),systemOpacity:num("天体の不透明度 %",100,0,100),systemEclipses:Object.freeze({label:"天体間の遮光（簡易）",value:true,kind:"boolean"}),skyAutoLighting:Object.freeze({label:"天空から物体を照らす",value:false,kind:"boolean"}),skyDirectStrength:num("太陽光の明るさ %",100,0,1000),skyMoonStrength:num("月光の明るさ %",8,0,1000),skyAmbientStrength:num("天空光の明るさ %",30,0,1000),skyAutoShadows:Object.freeze({label:"天空の落ち影",value:true,kind:"boolean"}),skyTimeStart:num("初期時刻（分）",720,0,1439,1),skyTimeRate:num("再生速度（倍）",1,0,86400,.01),skyOrbitMode:choice("軌道モデル","mean",["mean","calendar"]),skyPlanetsVisible:Object.freeze({label:"惑星を表示（暦モード）",value:true,kind:"boolean"}),skyPlanetTextures:Object.freeze({label:"観測画像テクスチャを使う",value:false,kind:"boolean"}),skyVenusRadar:Object.freeze({label:"金星の地表を表示（レーダー・演出用）",value:false,kind:"boolean"}),skyDate:Object.freeze({label:"初期年月日",value:"2000-03-20",kind:"date",min:"1900-01-01",max:"2100-12-31"}),skyLatitude:num("緯度（北＋ / 南−）",0,-90,90,.01),skyLongitude:num("経度（東＋ / 西−）",0,-180,180,.01),skyUtcOffset:num("UTC時差（時間）",0,-12,14,.25),skyAxialTilt:num("地軸傾斜（度）",23.4393,0,90,.0001),skyVisible:Object.freeze({label:"大気を表示",value:true,kind:"boolean"}),skyZenith:Object.freeze({label:"天頂の色",value:"#1766c9",kind:"color"}),skyHorizon:Object.freeze({label:"地平線の色",value:"#c3e6ff",kind:"color"}),skyGround:Object.freeze({label:"地平線より下の色",value:"#9cbad0",kind:"color"}),skyOpacity:num("大気の不透明度 %",100,0,100),skyHaze:num("地平線の霞 %",35,0,100),skySunGlow:num("太陽周辺の散乱光 %",60,0,100),skyTwilight:num("朝焼け・夕焼けの強さ %",85,0,100),skyDawnColor:Object.freeze({label:"朝焼けの色",value:"#ffb483",kind:"color"}),skyDuskColor:Object.freeze({label:"夕焼けの色",value:"#ff773c",kind:"color"}),skyAntisolarColor:Object.freeze({label:"反太陽側の薄明色",value:"#a38ac4",kind:"color"}),starMapMode:choice("星空データ","catalog",["procedural","catalog"]),starMapQuality:choice("旧星図互換（非表示）","auto",["auto","2k","4k"]),starMapExposure:num("恒星の露出 EV",0,-12,20,.25),starVisible:Object.freeze({label:"星空を表示",value:true,kind:"boolean"}),starDensity:num("星の密度",180,0,600,1),starSize:num("星の大きさ（1080p基準 px）",1.4,.2,8,.1),starTwinkle:num("星のきらめき %",35,0,100),starOpacity:num("星空の表示強度 %",80,0,100),starRotation:num("星空の方位回転（度）",0,-3600,3600,.1),starColorMode:choice("星の色","cool",["white","cool","mixed"]),horizonFade:num("地平線付近の減光 %",0,0,100)}),
  fog:Object.freeze({fogMode:choice("霧の描画方式","legacy",["legacy","volume"]),fogAnisotropy:num("前方散乱",.35,-.8,.8,.05),fogMultipleScattering:num("多重散乱の強度 %",0,0,100,1),fogDistance:num("霧の基準距離 px",3000,100,100000,.1),fogVolumeReference:num("体積散乱の基準距離 px（0＝従来）",0,0,100000,1),fogSurfaceStrength:num("物体への距離霧の強度 %",100,0,100,1)}),
  mirrorBall:Object.freeze({...pos,...rot,...range,...emitter,emitterSize:num("球体の直径",96,1,1000),dotCount:num("光点数",64,1,512),dotSize:num("光点サイズ",12,1,200),spinSpeed:num("回転速度（度/秒）",30,-1000000000000,1000000000000),colorMode:choice("色モード","single",["single","multi","rainbow"]),colorSpeed:num("色変化速度",1,0,20,.1)})
 });
 const shadowFields=Object.freeze({shadows:Object.freeze({label:"落ち影を有効化",value:false,kind:"boolean"}),shadowStrength:num("影の濃さ %",65,0,100),shadowSoftness:num("影のぼかし px",16,0,100),shadowDistance:num("影の距離 px",30,0,200)});
 const skyWindFields=Object.freeze({skyWindEnabled:Object.freeze({label:"環境風を有効化",value:false,kind:"boolean"}),skyWindX:num("風 X（1080p px/s）",0,-2000,2000,5),skyWindY:num("風 Y（下＋）",0,-2000,2000,5),skyWindZ:num("風 Z（奥行き）",0,-2000,2000,5)});
+// A composite sky uses the existing light and fog renderers for each component.
+const environmentGroups=Object.freeze({
+ sun:["enabled","color","intensity","rotationX","rotationY","rotationZ","celestialVisible","celestialSize","celestialOpacity","celestialHalo"],
+ moon:["enabled","color","intensity","rotationX","rotationY","rotationZ","celestialVisible","celestialSize","celestialOpacity","celestialHalo","moonPhase","moonPhaseRotation"],
+ fog:["enabled","color","intensity","fogMode","fogDistance","fogAnisotropy","fogMultipleScattering","fogVolumeReference","fogSurfaceStrength"]
+});
+const envKey=(part,key)=>"env"+part[0].toUpperCase()+part.slice(1)+key[0].toUpperCase()+key.slice(1);
+const environmentFields={envStarsEnabled:Object.freeze({label:"星空を有効化",value:false,kind:"boolean"})};
+for(const [part,keys] of Object.entries(environmentGroups)){
+ const source={...common,...fields[part==="fog"?"fog":"directional"]};
+ for(const key of keys){
+  let rule=source[key];
+  if(key==="enabled")rule={...rule,value:part==="sun",label:"有効"};
+  if(key==="intensity")rule={...rule,label:part==="fog"?"霧の濃度":"明るさ",value:part==="fog"?30:part==="moon"?8:100};
+  if(key==="color")rule={...rule,value:part==="sun"?"#ffd179":part==="moon"?"#afcdff":"#aab5c5"};
+  if(key==="rotationX")rule={...rule,value:part==="sun"?75:80};
+  if(key==="rotationY")rule={...rule,value:part==="sun"?-12:12};
+  if(key==="fogMode")rule={...rule,value:"volume"};
+  environmentFields[envKey(part,key)]=Object.freeze(rule);
+ }
+}
+Object.freeze(environmentFields);
+function expandEnvironment(row,fade=1){
+ const p=row.item.props;
+ if(row.item.lightType!=="ambient"||p.ambientMode!=="environment")return [row];
+ if(!p.enabled)return [];
+ const atmosphere=createSky("atmosphere",{...p,ambientMode:"atmosphere",skyOpacity:p.skyOpacity*fade});
+ const result=[{...row,item:atmosphere}];
+ for(const part of ["sun","moon","fog"]){
+  const values=Object.fromEntries(environmentGroups[part].map(k=>[k,p[envKey(part,k)]]));
+  if(!values.enabled)continue;
+  values.intensity*=fade;
+  values.targetMode=p.targetMode;values.targetIds=p.targetIds;
+  result.push({id:-row.id*8-["sun","moon","fog"].indexOf(part)-1,layer:row.layer,time:row.time,
+   item:createSky(part,values)});
+ }
+ if(p.envStarsEnabled)result.push({id:-row.id*8-4,layer:row.layer,time:row.time,
+  item:createSky("stars",{starVisible:p.starVisible,starDensity:p.starDensity,starSize:p.starSize,starTwinkle:p.starTwinkle,
+   starRotation:p.starRotation,starColorMode:p.starColorMode,starMapMode:p.starMapMode,starMapExposure:p.starMapExposure,
+   starOpacity:p.starOpacity*fade,horizonFade:p.horizonFade})});
+ return result;
+}
 function schema(type){
  if(!Object.hasOwn(types,type))throw Error("光源タイプが不正です。");
- return {...common,...(type==="fog"?{intensity:num("霧の濃度",100,0,1000000000000),color:Object.freeze({label:"霧の色",value:"#aab5c5",kind:"color"})}:{}),...fields[type],...(["ambient","directional","fog"].includes(type)?skyWindFields:{}),...(["point","spot","directional","area","fluorescent"].includes(type)?shadowFields:{})};
+ return {...common,...(type==="fog"?{intensity:num("霧の濃度",100,0,1000000000000),color:Object.freeze({label:"霧の色",value:"#aab5c5",kind:"color"})}:{}),...fields[type],...(type==="ambient"?environmentFields:{}),...(["ambient","directional","fog"].includes(type)?skyWindFields:{}),...(["point","spot","directional","area","fluorescent"].includes(type)?shadowFields:{})};
 }
 function defaults(type){return Object.fromEntries(Object.entries(schema(type)).map(([k,v])=>[k,v.value]));}
 function normalize(type,props={}){
@@ -91,13 +133,13 @@ function createNew(type,props={},frames=[]){
  return create(type,{...initial,...props},frames);
 }
 // Sky is an editor-facing family; persisted light clips and rendering stay compatible.
-const skyTypes=Object.freeze({sun:"太陽",moon:"月",stars:"星空",fog:"霧（フォグ）",atmosphere:"大気（青空）",time:"時刻",system:"太陽・地球・月（実物大3D）"});
-const skyLightTypes=Object.freeze({directional:"太陽・月",ambient:"星空・大気・時刻・実物大3D",fog:"霧（フォグ）"});
+const skyTypes=Object.freeze({sun:"太陽",moon:"月",stars:"星空",fog:"霧（フォグ）",atmosphere:"大気（青空）",time:"時刻",system:"太陽・地球・月（実物大3D）",environment:"統合天空"});
+const skyLightTypes=Object.freeze({directional:"太陽・月",ambient:"統合天空・星空・大気・時刻・実物大3D",fog:"霧（フォグ）"});
 function skyType(item){
  const p=item?.props||{};
  if(item?.lightType==="fog")return "fog";
  if(item?.lightType==="directional"&&["sun","moon"].includes(p.directionalMode))return p.directionalMode;
- if(item?.lightType==="ambient"&&["stars","atmosphere","time","system"].includes(p.ambientMode))return p.ambientMode;
+ if(item?.lightType==="ambient"&&["stars","atmosphere","environment","time","system"].includes(p.ambientMode))return p.ambientMode;
  return null;
 }
 // Only actual Sky items with enabled wind participate, not ordinary lights or synthetic skies.
@@ -118,9 +160,9 @@ function createSky(type,props={},frames=[]){
  if(!Object.hasOwn(skyTypes,type))throw Error("Skyタイプが不正です。");
  if(!props||typeof props!=="object"||Array.isArray(props))throw Error("Skyプロパティが不正です。");
  if(type==="fog")return createNew("fog",props,frames);
- const celestial=!["stars","atmosphere","time","system"].includes(type),mode=celestial?"directionalMode":"ambientMode";
+ const celestial=!["stars","atmosphere","environment","time","system"].includes(type),mode=celestial?"directionalMode":"ambientMode";
  if(Object.hasOwn(props,mode)&&props[mode]!==type)throw Error("Skyタイプとモードが一致しません。");
- return createNew(celestial?"directional":"ambient",{...(type==="atmosphere"?{intensity:30}:type==="time"?{intensity:0,skyOrbitMode:"calendar",skyAutoLighting:true}:type==="system"?{intensity:0}:type==="sun"?{rotationX:75,rotationY:-12}:type==="moon"?{rotationX:80,rotationY:12}:{}),...props,[mode]:type},frames);
+ return createNew(celestial?"directional":"ambient",{...(["atmosphere","environment"].includes(type)?{intensity:30}:type==="time"?{intensity:0,skyOrbitMode:"calendar",skyAutoLighting:true}:type==="system"?{intensity:0}:type==="sun"?{rotationX:75,rotationY:-12}:type==="moon"?{rotationX:80,rotationY:12}:{}),...props,[mode]:type},frames);
 }
 // Stateless clock: a real second at 1x equals one simulated second.
 const clamp01=x=>Math.max(0,Math.min(1,x));
@@ -344,6 +386,6 @@ function remapTargets(item,idMap,keepExternal=false){
  next.props.targetIds=normalize(next.lightType,{targetIds:ids.join(",")}).targetIds;
  return next;
 }
-return Object.freeze({fluorescentPresets,fluorescentPresetCommand,fluorescentOutput,fixtureParts,types,skyTypes,skyType,windForLayer,editorTypes,editorLabel,createSky,reset,withClockAtmosphere,withClockSun,withClockNight,skyClock,coarseSkyLocation,localSkyTime,clockAtSun,formatSkyTime,applySkyClock,switchEditorType,schema,defaults,normalize,create,createNew,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
+return Object.freeze({environmentGroups,environmentFields,envKey,expandEnvironment,fluorescentPresets,fluorescentPresetCommand,fluorescentOutput,fixtureParts,types,skyTypes,skyType,windForLayer,editorTypes,editorLabel,createSky,reset,withClockAtmosphere,withClockSun,withClockNight,skyClock,coarseSkyLocation,localSkyTime,clockAtSun,formatSkyTime,applySkyClock,switchEditorType,schema,defaults,normalize,create,createNew,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLights;

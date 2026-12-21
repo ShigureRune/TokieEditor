@@ -1,5 +1,24 @@
 # Sky item foundation (v0.58.0 development)
 
+## Integrated sky
+
+Add a Sky item and choose 「統合天空」 to edit the atmosphere, sun, moon,
+stars and global fog in one clip. Each component has its own enable switch
+and settings. The default enables the atmosphere and sun; the remaining
+components can be enabled in their respective sections. The clip's enabled
+switch controls the whole sky. Existing individual Sky and fog clips remain
+available and retain their behavior.
+
+The composite uses the existing sky and fog renderers in preview and fixed-frame
+export. Local fog and weather particles remain separate clips. For example:
+
+    [{"addSkies":[{"start":0,"length":5,"layer":0,"sky":{"skyType":"environment","props":{"envSunEnabled":true,"envMoonEnabled":true,"envFogEnabled":true,"envFogIntensity":80,"envStarsEnabled":true}}}]}]
+
+Component properties can be edited and keyframed through the light property
+schema, for example `envFogIntensity`, `envSunRotationX` and
+`envMoonEnabled`. Real catalog stars require the existing HYG catalog;
+select procedural stars for a self-contained alternative.
+
 Sky is a separate editor category for Sun, Moon, Stars and global Fog. The underlying persisted representation intentionally remains a light clip, with existing directionalMode, ambientMode or fog settings. This retains .tkie files, legacy addLights and /light commands, keyframes, copy/paste, rendering and exports. Local 3D fog and particle mist are now classified as Sky as well; their stored particle payloads remain unchanged.
 
 Add Sky on the desktop timeline or mobile Add menu; the picker lists celestial, weather, nature and cosmic items. The inspector changes between Sun/Moon, Stars and Fog. Normal lights no longer expose sky visual groups unless a legacy mode track exists. Existing light clips using the sky modes automatically display as Sky without rewriting the file.
