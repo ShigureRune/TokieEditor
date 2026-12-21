@@ -102,7 +102,7 @@ function volumetricFog(rows){
   return {...medium,density:clamp(medium.density*scale,0,32)};
  }
  // Exponential-squared distance haze; reference distance in project units.
-function depthFog(rows){
+function depthFog(rows,lights=[]){
  let extinction=0,color=[0,0,0];const layers=[];
  for(const row of rows){
   const {item}=row;
@@ -119,11 +119,27 @@ function depthFog(rows){
    scale:height?Math.max(1,p.fogHeightScale??1400):0,variation:height?clamp((p.fogVariation??35)/100,0,1):0,
    noiseScale:Math.max(1,p.fogVariationScale??700),
    offset:[(p.fogDriftX??0)*(row.time||0),(p.fogDriftZ??0)*(row.time||0)],color:rgbValue,
+   ...(height?{pointScope:{id:row.id,layer:row.layer,g:clamp(p.fogAnisotropy??.35,-.8,.8)}}:{}),
    ...(illum?{ambient:illum.ambient,...(source?{sun:{direction:source.direction,color:source.color,g:clamp(p.fogAnisotropy??.35,-.8,.8)}}:{})}:{})});
  }
  if(!(extinction>0))return null;
  const result={density:Math.sqrt(extinction),color:"#"+color.map(v=>Math.min(255,Math.round(v/extinction+1e-10)).toString(16).padStart(2,"0")).join("")};
  if(layers.some(l=>l.scale>0)){
+  // Scene point lights can scatter through height fog regardless of timeline
+  // ordering. Explicit target lists still restrict the receiving fog item.
+  const points=lights.filter(r=>r.item.lightType==="point"&&r.item.props.enabled&&
+    r.item.props.intensity>0&&r.item.props.volumeStrength>0)
+   .sort((a,b)=>b.item.props.intensity*b.item.props.volumeStrength-a.item.props.intensity*a.item.props.volumeStrength||a.id-b.id)
+   .slice(0,4).map(r=>{const p=r.item.props;return {id:r.id,layer:r.layer,scope:p.targetMode,ids:p.targetIds,
+     pos:[p.x,-p.y,p.z],range:effectiveRange(p),color:rgb(p.color).map(v=>v/255),
+     gain:volumeLightStrength(p.intensity,p.volumeStrength),falloff:Math.max(.1,p.falloff)};}).filter(p=>p.range>0);
+  for(const l of layers){
+   if(!l.pointScope)continue;
+   l.points=points.map(p=>p.scope==="scene"||p.scope==="items"&&p.layer>l.pointScope.layer||
+    p.scope==="selected"&&String(p.ids||"").split(",").includes(String(l.pointScope.id))?1:0);
+   l.lightG=l.pointScope.g;delete l.pointScope;
+  }
+  if(points.length)result.points=points;
   // Bound shader work. Additional media retain their integrated homogeneous
   // extinction and color in the last slot.
   if(layers.length>8){

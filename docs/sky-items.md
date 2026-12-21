@@ -27,9 +27,18 @@ the fog and provide a directional forward-scattering approximation. Up to eight
 global media are retained separately; additional media are combined into a
 uniform layer. The surface integration uses eight samples per medium.
 
-This is a stylized direct-light approximation. It does not simulate multiple
-scattering, shadow-map occlusion inside the fog, or arbitrary point-light
-scattering. The existing bounded local fog and legacy veil remain available.
+Point lights can illuminate height fog by setting their 「体積光」 scattering
+strength above zero. The default is zero for existing and new point lights.
+Their position, color, range, intensity and falloff affect the result. Scene
+lights may scatter through height fog in any layer; explicit target IDs and
+lower-layer targeting are respected. The strongest four point lights are
+sampled per frame. For example, add `"volumeStrength": 200` to the point
+light's `props` in an `addLights` command. The fog's `fogAnisotropy` controls
+the scattering directionality.
+
+This is a stylized single-scattering approximation. It does not simulate
+multiple scattering or shadow-map occlusion inside the fog. Point scattering
+currently applies to global height fog. The existing bounded local fog and legacy veil remain available.
 Complex planar effects, some legacy camera modes and screen-container
 combinations retain their existing renderer limitations. Light items require
 the Chromium renderer for PC export; the FFmpeg-only path rejects them.

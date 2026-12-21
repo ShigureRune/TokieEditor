@@ -22,6 +22,32 @@ function optical(p,origin,end){
  }
  return length*p.density*sum/STEPS;
 }
+// Single scattering along a ray, with the same bounded samples as the shader.
+function pointScatter(p,origin,dir,length,points){
+ if(!p.scale||!p.points?.some(Boolean)||!points?.length)return [0,0,0];
+ const out=[0,0,0],g=p.lightG||0;
+ for(let j=0;j<points.length;j++){
+  const l=points[j];if(!p.points[j])continue;
+  const v=l.pos.map((a,k)=>a-origin[k]),along=v.reduce((s,a,k)=>s+a*dir[k],0);
+  const disc=l.range*l.range-(v.reduce((s,a)=>s+a*a,0)-along*along);
+  if(disc<=0)continue;
+  const radius=Math.sqrt(disc),lo=Math.max(0,along-radius),hi=Math.min(length,along+radius);
+  if(hi<=lo)continue;
+  const at=t=>origin.map((a,k)=>a+dir[k]*t);
+  let depth=lo>0?optical(p,origin,at(lo)):0;
+  const step=(hi-lo)/STEPS;
+  for(let i=0;i<STEPS;i++){
+   const q=at(lo+(i+.5)*step),to=l.pos.map((a,k)=>a-q[k]),d=Math.hypot(...to);
+   const delta=step*p.density*field(p,...q),weight=Math.exp(-depth)*(-Math.expm1(-delta));
+   const mu=d?clamp(-to.reduce((s,a,k)=>s+a*dir[k],0)/d,-1,1):0;
+   const phase=Math.min(4,(1-g*g)/Math.pow(1+g*g-2*g*mu,1.5));
+   const gain=weight*l.gain*Math.pow(1-d/l.range,l.falloff)*phase*.5;
+   for(let k=0;k<3;k++)out[k]+=l.color[k]*gain;
+   depth+=delta;
+  }
+ }
+ return out;
+}
 // Sky/background rays use the same camera convention and density as surfaces.
 // The low-resolution result is composited behind geometry.
 function paintBackground(canvas,config,rig,width,height){
@@ -42,7 +68,7 @@ function paintBackground(canvas,config,rig,width,height){
   let start=origin,dir=forward;
   if(ortho){const d=rotate((u-.5)*width/zoom,(.5-v)*height/zoom,0);start=origin.map((a,k)=>a+d[k]);}
   else{const a=(2*u-1)*span*width/height,b=(1-2*v)*span,n=Math.hypot(a,b,1);dir=rotate(a/n,b/n,-1/n);}
-  const end=start.map((a,k)=>a+dir[k]*far),tint=[0,0,0];let total=0;
+  const end=start.map((a,k)=>a+dir[k]*far),tint=[0,0,0],scatter=[0,0,0];let total=0;
   for(const p of config.layers){
    const tau=optical(p,start,end);if(!(tau>0))continue;
    let phase=0;
@@ -52,9 +78,11 @@ function paintBackground(canvas,config,rig,width,height){
     const energy=p.ambient?(p.ambient[k]+(p.sun?.color[k]||0)*phase):1;
     tint[k]+=p.color[k]*Math.pow(Math.max(0,energy),1/2.2)*tau;
    }
+   const local=pointScatter(p,start,dir,far,config.points);
+   for(let k=0;k<3;k++)scatter[k]+=local[k]*tau;
    total+=tau;
   }
-  const at=(j*w+i)*4;if(total>0){for(let k=0;k<3;k++)out[at+k]=tint[k]/total;out[at+3]=255*(-Math.expm1(-total));}
+  const at=(j*w+i)*4;if(total>0){const alpha=-Math.expm1(-total);for(let k=0;k<3;k++)out[at+k]=tint[k]/total+255*scatter[k]/total/Math.max(alpha,1e-6);out[at+3]=255*alpha;}
  }
  ctx.putImageData(image,0,0);backgrounds.set(canvas,key);return true;
 }
@@ -85,12 +113,48 @@ uniform vec3 tokieFogTint[8];
 uniform vec4 tokieFogSun[8];
 uniform vec3 tokieFogAmbient[8];
 uniform vec3 tokieFogSunColor[8];
+uniform vec4 tokieFogPointPos[4];
+uniform vec4 tokieFogPointColor[4];
+uniform vec4 tokieFogPointFalloff;
+uniform vec4 tokieFogPointMask[8];
+uniform int tokieFogPointCount;
 float tokieFogField(vec3 p, vec4 h, vec4 n) {
  float height=exp(-max(0.0,p.y-h.y)/h.z);
  vec3 q=vec3(p.x-n.y,p.y,p.z-n.z)/n.x;
  float wave=(sin(q.x*1.31+q.z*.73+q.y*.91)+.6*sin(q.z*1.71-q.x*.53+q.y*1.17)
    +.4*sin(q.x*2.13-q.z*1.37+q.y*.47))*.5;
  return height*(1.0+h.w*wave);
+}
+vec3 tokiePointScatter(vec3 origin,vec3 direction,float len,vec4 h,vec4 n,vec4 mask) {
+ vec3 result=vec3(0.0);
+ for(int k=0;k<4;k++){
+  if(k>=tokieFogPointCount)break;
+  if(mask[k]<.5)continue;
+  vec3 v=tokieFogPointPos[k].xyz-origin;
+  float along=dot(v,direction),r=tokieFogPointPos[k].w;
+  float disc=r*r-(dot(v,v)-along*along);
+  if(disc<=0.0)continue;
+  float radius=sqrt(disc),lo=max(0.0,along-radius),hi=min(len,along+radius);
+  if(hi<=lo)continue;
+  float depth=0.0;
+  for(int j=0;j<8;j++){
+   float u=(float(j)+.5)/8.0;
+   depth+=lo*h.x*tokieFogField(origin+direction*lo*u*u,h,n)*2.0*u/8.0;
+  }
+  float stepLen=(hi-lo)/8.0;
+  for(int j=0;j<8;j++){
+   vec3 q=origin+direction*(lo+(float(j)+.5)*stepLen);
+   float delta=stepLen*h.x*tokieFogField(q,h,n);
+   float weight=exp(-depth)*(1.0-exp(-delta));
+   vec3 to=tokieFogPointPos[k].xyz-q;
+   float d=length(to),mu=d>.00001?clamp(-dot(to,direction)/d,-1.0,1.0):0.0;
+   float g=n.w,phase=min(4.0,(1.0-g*g)/pow(1.0+g*g-2.0*g*mu,1.5));
+   result+=weight*tokieFogPointColor[k].rgb*tokieFogPointColor[k].a*
+    pow(max(0.0,1.0-d/r),tokieFogPointFalloff[k])*phase*.5;
+   depth+=delta;
+  }
+ }
+ return result;
 }
 #endif
 `;
@@ -109,6 +173,7 @@ if (tokieFogCount == 0) {
  vec3 direction=ray/max(distanceToSurface,.00001);
  float total=0.0;
  vec3 radiance=vec3(0.0);
+ vec3 pointRadiance=vec3(0.0);
  for(int i=0;i<8;i++){
   if(i>=tokieFogCount)break;
   vec4 h=tokieFogParams[i],n=tokieFogNoise[i];
@@ -118,8 +183,11 @@ if (tokieFogCount == 0) {
    avg=0.0;distanceUsed=distanceToSurface;
    for(int j=0;j<8;j++){
     float u=(float(j)+.5)/8.0,t=u*u;
-    avg+=tokieFogField(tokieFogOrigin+ray*t,h,n)*(2.0*u)/8.0;
+    vec3 q=tokieFogOrigin+ray*t;
+    float f=tokieFogField(q,h,n)*(2.0*u)/8.0;
+    avg+=f;
    }
+   if(tokieFogPointCount>0)pointRadiance+=tokiePointScatter(tokieFogOrigin,direction,distanceUsed,h,n,tokieFogPointMask[i])*(distanceUsed*h.x*avg);
   }
   float optical=(h.z>0.0?distanceUsed*h.x:pow(distanceUsed*h.x,2.0))*max(0.0,avg);
   vec3 tint=tokieFogTint[i];
@@ -132,7 +200,7 @@ if (tokieFogCount == 0) {
   }
   total+=optical;radiance+=tint*optical;
  }
- if(total>0.000001)gl_FragColor.rgb=mix(gl_FragColor.rgb,radiance/total,1.0-exp(-total));
+ if(total>0.000001)gl_FragColor.rgb=mix(gl_FragColor.rgb,radiance/total,1.0-exp(-total))+pointRadiance/total;
 }
 #endif
 `;
@@ -151,7 +219,9 @@ function bind(THREE,material,config){
   const vec4=()=>new THREE.Vector4(),vec3=()=>new THREE.Vector3();
   const array=f=>Array.from({length:MAX},f);
   const uniforms={tokieFogCount:{value:0},tokieFogParams:{value:array(vec4)},tokieFogNoise:{value:array(vec4)},
-   tokieFogTint:{value:array(vec3)},tokieFogSun:{value:array(vec4)},tokieFogAmbient:{value:array(vec3)},tokieFogSunColor:{value:array(vec3)}};
+   tokieFogTint:{value:array(vec3)},tokieFogSun:{value:array(vec4)},tokieFogAmbient:{value:array(vec3)},tokieFogSunColor:{value:array(vec3)},
+   tokieFogPointCount:{value:0},tokieFogPointPos:{value:Array.from({length:4},vec4)},
+   tokieFogPointColor:{value:Array.from({length:4},vec4)},tokieFogPointFalloff:{value:vec4()},tokieFogPointMask:{value:array(vec4)}};
   state={uniforms};installed.set(material,state);
   material.onBeforeCompile=function(shader,renderer){original.call(this,shader,renderer);patchShader(shader,uniforms);};
   material.customProgramCacheKey=()=>key+"|tokie-height-fog-1";
@@ -159,16 +229,22 @@ function bind(THREE,material,config){
  }
  const u=state.uniforms,layers=config?.layers||[];
  u.tokieFogCount.value=Math.min(MAX,layers.length);
+ const points=config?.points||[];u.tokieFogPointCount.value=Math.min(4,points.length);
+ for(let k=0;k<Math.min(4,points.length);k++){
+  const p=points[k];u.tokieFogPointPos.value[k].set(...p.pos,p.range);
+  u.tokieFogPointColor.value[k].set(...p.color,p.gain);u.tokieFogPointFalloff.value.setComponent(k,p.falloff);
+ }
  for(let i=0;i<Math.min(MAX,layers.length);i++){
   const p=layers[i],sun=p.sun;
   u.tokieFogParams.value[i].set(p.density,p.base,p.scale,p.variation);
-  u.tokieFogNoise.value[i].set(p.noiseScale,p.offset[0],p.offset[1],0);
+  u.tokieFogNoise.value[i].set(p.noiseScale,p.offset[0],p.offset[1],p.lightG||0);
+  u.tokieFogPointMask.value[i].set(...[0,1,2,3].map(k=>p.points?.[k]||0));
   u.tokieFogTint.value[i].set(...p.color.map(v=>v/255));
   u.tokieFogSun.value[i].set(...(sun?.direction||[0,0,0]),sun?1+sun.g:p.ambient?1:0);
   u.tokieFogAmbient.value[i].set(...(p.ambient||[1,1,1]));
   u.tokieFogSunColor.value[i].set(...(sun?.color||[0,0,0]));
  }
 }
-const api={MAX,STEPS,field,optical,paintBackground,patchShader,bind};
+const api={MAX,STEPS,field,optical,pointScatter,paintBackground,patchShader,bind};
 if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieHeightFog=api;
 })(globalThis);

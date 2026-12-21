@@ -30,6 +30,12 @@ test("JSON creates and validates height fog controls",()=>{
  for(const bad of [{fogProfile:"unknown"},{fogHeightScale:0},{fogVariation:101},{fogDriftZ:10001}])
   assert.throws(()=>plan(command({...props,...bad})));
 });
+
+test("JSON validates point-light fog scattering strength",()=>{
+ const command=value=>[{addLights:[{...light,light:{lightType:"point",props:{volumeStrength:value}}}]}];
+ assert.equal(plan(command(200)).additions[0].light.props.volumeStrength,200);
+ for(const value of [-1,801,"200"])assert.throws(()=>plan(command(value)));
+});
 test("model generation reuses shared geometry; existing synchronous undo stores generated asset IDs",()=>{
  for(const token of ["exportModelFile","inspectAsset(file)","applyCodeText(source,false,prepared)","assets.set(asset","assetId=asset","snapshotCodeClip(clip)","signature!==JSON.stringify","URL.revokeObjectURL(a.url)"])assert.ok(html.includes(token),token);
  assert.ok(typeof M.exportModelFile==="function");

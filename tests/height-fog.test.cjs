@@ -56,3 +56,17 @@ test("height fog retains scoped sky illumination for surface and background scat
  assert.ok(lit.skyIllumination.direct.length);
  assert.ok(R.depthFog([lit]).layers[0].sun);
 });
+
+test("point scattering is opt-in, scoped, bounded and follows the light",()=>{
+ const fog={...row({fogProfile:"height",fogVariation:0}),id:1,layer:0};
+ const light=(id,x,volumeStrength=100,extra={})=>({id,layer:2,item:L.create("point",
+  {x,y:0,z:0,range:500,autoRange:false,intensity:100,volumeStrength,...extra})});
+ assert.equal(R.depthFog([fog],[light(2,0,0)]).points,undefined);
+ const config=R.depthFog([fog],[light(2,0)]),p=config.layers[0];
+ assert.ok(H.pointScatter(p,[0,0,100],[0,0,-1],200,config.points)[0]>0);
+ const moved=R.depthFog([fog],[light(2,10000)]);
+ assert.deepEqual(H.pointScatter(moved.layers[0],[0,0,100],[0,0,-1],200,moved.points),[0,0,0]);
+ const scoped=R.depthFog([fog],[light(2,0,100,{targetMode:"selected",targetIds:"99"})]);
+ assert.deepEqual(H.pointScatter(scoped.layers[0],[0,0,100],[0,0,-1],200,scoped.points),[0,0,0]);
+ assert.equal(R.depthFog([fog],Array.from({length:9},(_,i)=>light(i+2,0))).points.length,4);
+});

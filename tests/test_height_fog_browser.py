@@ -60,12 +60,17 @@ class HeightFogBrowserTests(unittest.TestCase):
                   const uniform=pixel(100,220);
                   TokieHeightFog.bind(T,m,config);r.render(scene,camera);
                   const repeat=pixel(100,220);
-                  r.dispose();return {near,far,high,uniform,repeat};
+                  const light={id:2,layer:1,item:TokieLights.create('point',{
+                    x:-100,y:70,z:900,range:500,autoRange:false,intensity:100,volumeStrength:200,color:'#ffb040'})};
+                  TokieHeightFog.bind(T,m,TokieLightRender.depthFog([row],[light]));r.render(scene,camera);
+                  const lit=pixel(100,80);
+                  r.dispose();return {near,far,high,uniform,repeat,lit};
                 }""")
                 self.assertFalse(errors,errors)
                 self.assertGreater(result["far"][0],result["near"][0]+35,result)
                 self.assertLess(result["high"][0],result["uniform"][0]-15,result)
                 self.assertEqual(result["high"],result["repeat"],result)
+                self.assertGreater(result["lit"][0],result["near"][0]+5,result)
             finally:
                 browser.close()
 

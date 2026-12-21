@@ -18,7 +18,7 @@ const flare={flareStrength:num("光条の強度 %",35,0,100),flareLength:num("�
 const giStrength=num("間接照明（GI）の強度 %",0,0,100,1);
 const volumeStrength=num("体積光の強度 %",100,0,800,1);
 const fields=Object.freeze({
- point:Object.freeze({...pos,...range,...emitter,...flare,giStrength}),
+ point:Object.freeze({...pos,...range,...emitter,...flare,giStrength,volumeStrength:num("霧への散乱強度 %",0,0,800,1)}),
  spot:Object.freeze({...pos,z:num("Z",0,-1000000000000,1000000000000),...rot,...range,...emitter,...flare,angle:num("照射角度",45,1,179),softness:num("境界のぼかし",20,0,100),giStrength,volumeStrength}),
  directional:Object.freeze({...rot,giStrength,volumeStrength,bloomContribution:emitter.bloomContribution,directionalMode:choice("光源モード","normal",["normal","sun","moon"]),celestialVisible:Object.freeze({label:"天体を表示",value:true,kind:"boolean"}),celestialSize:num("天体の視直径（度）",3,.1,30,.1),celestialOpacity:num("天体の表示強度 %",100,0,100),celestialHalo:num("天体の光暈 %",50,0,100),moonPhase:num("月の位相 %（0/100＝新月、50＝満月）",50,0,100,1),moonPhaseRotation:num("月の欠け方の回転（度）",0,-360,360,1)}),
  fluorescent:Object.freeze({...pos,...rot,...range,...emitter,giStrength,z:num("Z",0,-1000000000000,1000000000000),rotationZ:num("Z回転",90,-1000000000000,1000000000000),color:Object.freeze({label:"色",value:"#e0f5ff",kind:"color"}),tubeLength:num("管の長さ",240,2,10000),glassMaterial:Object.freeze({label:"ガラス管材質",value:false,kind:"boolean"}),glassColor:Object.freeze({label:"消灯時のガラス色",value:"#dedfe1",kind:"color"}),glassOpacity:num("ガラス不透明度 %",100,1,100),glassReflection:num("表面反射 %",40,0,100),glassRoughness:num("表面粗さ %",30,0,100),glassHighlight:num("ハイライト強度 %",65,0,100),capVisible:Object.freeze({label:"口金を表示",value:true,kind:"boolean"}),capLengthRatio:num("口金長さ（直径 %）",34,5,100),capColor:Object.freeze({label:"口金色",value:"#c0c0c0",kind:"color"}),insulatorColor:Object.freeze({label:"絶縁部色",value:"#282828",kind:"color"}),pinVisible:Object.freeze({label:"接続ピンを表示",value:true,kind:"boolean"}),pinColor:Object.freeze({label:"ピン色",value:"#c8a55a",kind:"color"}),
@@ -269,7 +269,7 @@ function switchType(item,type){
   const prior=defaults(item.lightType);
   for(const key of ["color","z","emitterSize","rotationZ","emitterVisible"])if(values[key]===prior[key]&&!(item.keys||[]).some(k=>k.field===key))delete values[key];
  }
- const oldPreset=item.lightType==="spot"?200:item.lightType==="directional"?35:100;
+ const oldPreset=item.lightType==="point"?0:item.lightType==="spot"?200:item.lightType==="directional"?35:100;
  if(item.lightType!==type&&(old.volumeStrength===100||old.volumeStrength===oldPreset)&&!(item.keys||[]).some(k=>k.field==="volumeStrength"))delete values.volumeStrength;
  return (item.lightType===type?create:createNew)(type,values,(item.keys||[]).filter(k=>keyFields(type).includes(k.field)));
 }
