@@ -4,6 +4,7 @@ from pathlib import Path
 from effects_render import audio_filters
 from render_project import has_audio
 from win_process import hidden_run
+from ffmpeg_compat import filter_complex_file_args, filter_complex_file_mode
 
 
 def mux_screen_audio(video, output, frames, rate, duration, paths):
@@ -64,7 +65,8 @@ def mux_screen_audio(video, output, frames, rate, duration, paths):
     script=Path(output).with_suffix(".filters.txt")
     script.write_text(";".join(graph),encoding="utf-8")
     codec=["-c:a","aac"] if Path(output).suffix.lower()==".mp4" else ["-c:a","libopus"]
-    # FFmpeg 9 removes -filter_complex_script. The file-option syntax also
-    # avoids the Windows command-line length limit for long envelopes.
-    hidden_run(args+["-/filter_complex",str(script),"-map","0:v:0","-map","[out]","-c:v","copy",*codec,"-n",str(output)],check=True)
+    # Both syntaxes keep long graphs out of the command line. Probe the
+    # installed FFmpeg because older Linux builds lack the newer syntax.
+    command=args+["-filter_complex_script",str(script),"-map","0:v:0","-map","[out]","-c:v","copy",*codec,"-n",str(output)]
+    hidden_run(filter_complex_file_args(command,script,filter_complex_file_mode()),check=True)
     return True

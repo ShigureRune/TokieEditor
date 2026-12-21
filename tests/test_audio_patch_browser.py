@@ -18,7 +18,7 @@ import render_browser
 
 def browser_path():
     edge = Path("C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe")
-    return str(edge) if edge.is_file() else shutil.which("chromium")
+    return str(edge) if edge.is_file() else (shutil.which("google-chrome") or shutil.which("chromium"))
 
 
 def project():
