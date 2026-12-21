@@ -158,3 +158,24 @@ test("noise-free height integral handles base crossings and reversed rays",()=>{
  const p=R.depthFog([row({fogProfile:"height",fogVariation:0,fogHeightScale:100})]).layers[0];
  assert.ok(Math.abs(H.optical(p,[0,-100,0],[0,400,0])-500*p.density*H.meanHeight(-100,400,p.base,p.scale))<1e-12);
 });
+
+
+test("varying height density integrates consistently across long and reversed rays",()=>{
+ const p=R.depthFog([row({fogProfile:"height",fogVariation:85,fogHeightScale:160,
+  fogVariationScale:120,fogBaseHeight:30,fogDriftX:17},2)]).layers[0];
+ for(const [a,b] of [
+  [[-800,-100,20],[1600,500,-900]],
+  [[0,80,0],[2000,80,900]],
+  [[12,30,5],[12.00001,30.00001,5]],
+  [[-10,500,50],[20,900,-80]]
+ ]){
+  const count=100000;let sum=0;
+  for(let i=0;i<count;i++)sum+=H.field(p,...a.map((v,k)=>v+(b[k]-v)*(i+.5)/count))/count;
+  const length=Math.hypot(...b.map((v,k)=>v-a[k]));
+  const actual=H.optical(p,a,b);
+  assert.ok(Math.abs(actual-length*p.density*sum)<1e-7,JSON.stringify({a,b,actual,sum}));
+  assert.ok(Math.abs(actual-H.optical(p,b,a))<1e-10);
+  const mid=a.map((v,k)=>(v+b[k])/2);
+  assert.ok(Math.abs(actual-H.optical(p,a,mid)-H.optical(p,mid,b))<1e-10);
+ }
+});

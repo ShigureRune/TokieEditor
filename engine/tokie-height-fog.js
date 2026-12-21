@@ -23,16 +23,44 @@ function meanHeight(y0,y1,base,scale){
  const start=Math.max(0,low),x=above/scale;
  return (below+above*Math.exp(-start/scale)*(-Math.expm1(-x)/x))/span;
 }
+// The noise is a sum of three sine waves in world space. Integrate each
+// wave against the exponential height profile along a straight ray.
+function fogPhase(p,q){
+ const x=(q[0]-p.offset[0])/p.noiseScale,y=q[1]/p.noiseScale,z=(q[2]-p.offset[1])/p.noiseScale;
+ return [x*1.31+z*.73+y*.91,z*1.71-x*.53+y*1.17,x*2.13-z*1.37+y*.47];
+}
+function fogSegmentMean(p,a,b){
+ const start=Math.max(0,a[1]-p.base),decay=(Math.max(0,b[1]-p.base)-start)/p.scale;
+ const base=Math.exp(-start/p.scale),phase=fogPhase(p,a),end=fogPhase(p,b);
+ let sum=0;
+ for(let k=0;k<3;k++){
+  const d=end[k]-phase[k],den=decay*decay+d*d;
+  let re,im;
+  if(den<.0001){
+   re=1-decay/2+(decay*decay-d*d)/6;
+   im=d/2-decay*d/3;
+  }else{
+   const e=Math.exp(-decay),oneMinusC=-Math.expm1(-decay)+e*2*Math.sin(d/2)**2,v=e*Math.sin(d);
+   re=(decay*oneMinusC+d*v)/den;
+   im=(d*oneMinusC-decay*v)/den;
+  }
+  sum+=[1,.6,.4][k]*(Math.sin(phase[k])*re+Math.cos(phase[k])*im);
+ }
+ return base*((decay<1e-8?1:-Math.expm1(-decay)/decay)+p.variation*.5*sum);
+}
+function variedMean(p,a,b){
+ if(a[1]>b[1])return variedMean(p,b,a);
+ if(a[1]<p.base&&b[1]>p.base){
+  const t=(p.base-a[1])/(b[1]-a[1]),mid=a.map((v,k)=>v+(b[k]-v)*t);
+  return t*fogSegmentMean(p,a,mid)+(1-t)*fogSegmentMean(p,mid,b);
+ }
+ return fogSegmentMean(p,a,b);
+}
 function optical(p,origin,end){
  const d=end.map((v,i)=>v-origin[i]),length=Math.hypot(...d);
  if(!p.scale)return (length*p.density)**2;
  if(!p.variation)return length*p.density*meanHeight(origin[1],end[1],p.base,p.scale);
- let sum=0;
- for(let i=0;i<STEPS;i++){
-  const u=(i+.5)/STEPS,t=u*u;
-  sum+=field(p,...origin.map((v,k)=>v+d[k]*t))*2*u;
- }
- return length*p.density*sum/STEPS;
+ return Math.max(0,length*p.density*variedMean(p,origin,end));
 }
 // Optical depth is dimensionless; transmittance composes multiplicatively.
 function transmittance(tau){return Math.exp(-Math.max(0,tau));}
@@ -249,17 +277,44 @@ float tokieFogMeanHeight(float y0,float y1,float base,float scale){
  float mean=x<.001?1.0-x*.5+x*x/6.0:(1.0-exp(-x))/x;
  return (below+above*exp(-max(0.0,low)/scale)*mean)/span;
 }
-// Same height integral and quadratic noise samples as optical() above.
+vec3 tokieFogPhase(vec3 q,vec4 n){
+ vec3 v=vec3(q.x-n.y,q.y,q.z-n.z)/n.x;
+ return vec3(v.x*1.31+v.z*.73+v.y*.91,v.z*1.71-v.x*.53+v.y*1.17,v.x*2.13-v.z*1.37+v.y*.47);
+}
+float tokieFogSegmentMean(vec3 a,vec3 b,vec4 h,vec4 n){
+ float start=max(0.0,a.y-h.y),decay=max(0.0,(max(0.0,b.y-h.y)-start)/h.z);
+ vec3 phase=tokieFogPhase(a,n),d=tokieFogPhase(b-a,vec4(n.x,0.0,0.0,0.0));
+ float sum=0.0;
+ for(int k=0;k<3;k++){
+  float den=decay*decay+d[k]*d[k],re,im;
+  if(den<.0001){
+   re=1.0-decay*.5+(decay*decay-d[k]*d[k])/6.0;
+   im=d[k]*.5-decay*d[k]/3.0;
+  }else{
+   float e=exp(-decay);
+   float loss=decay<.01?decay*(1.0-decay*.5+decay*decay/6.0):1.0-e;
+   float halfSin=sin(d[k]*.5),oneMinusC=loss+e*2.0*halfSin*halfSin,v=e*sin(d[k]);
+   re=(decay*oneMinusC+d[k]*v)/den;
+   im=(d[k]*oneMinusC-decay*v)/den;
+  }
+  sum+=(k==0?1.0:k==1?.6:.4)*(sin(phase[k])*re+cos(phase[k])*im);
+ }
+ float height=decay<.01?1.0-decay*.5+decay*decay/6.0:(1.0-exp(-decay))/decay;
+ return exp(-start/h.z)*(height+h.w*.5*sum);
+}
+float tokieFogVariedMean(vec3 a,vec3 b,vec4 h,vec4 n){
+ if(a.y>b.y){vec3 tmp=a;a=b;b=tmp;}
+ if(a.y<h.y&&b.y>h.y){
+  float t=(h.y-a.y)/(b.y-a.y);vec3 mid=mix(a,b,t);
+  return t*tokieFogSegmentMean(a,mid,h,n)+(1.0-t)*tokieFogSegmentMean(mid,b,h,n);
+ }
+ return tokieFogSegmentMean(a,b,h,n);
+}
 float tokieFogOptical(vec3 origin,vec3 ray,vec4 h,vec4 n){
  float distanceToEnd=length(ray);
  if(h.z<=0.0)return pow(distanceToEnd*h.x,2.0);
  if(h.w==0.0)return distanceToEnd*h.x*tokieFogMeanHeight(origin.y,origin.y+ray.y,h.y,h.z);
- float sum=0.0;
- for(int j=0;j<8;j++){
-  float u=(float(j)+.5)/8.0;
-  sum+=tokieFogField(origin+ray*u*u,h,n)*(2.0*u)/8.0;
- }
- return max(0.0,distanceToEnd*h.x*sum);
+ return max(0.0,distanceToEnd*h.x*tokieFogVariedMean(origin,origin+ray,h,n));
 }
 vec3 tokieHue(float h){
  vec3 p=abs(fract(vec3(h/360.0)+vec3(0.0,2.0/3.0,1.0/3.0))*6.0-3.0);
