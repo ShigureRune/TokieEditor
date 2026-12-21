@@ -52,9 +52,11 @@ class ProceduralBrowserTests(unittest.TestCase):
                   TokieProcedural.draw(ctx,p,0,64,64);const a=pixels();
                   TokieProcedural.draw(ctx,p,0,64,64);const b=pixels();
                   TokieProcedural.draw(ctx,{...p,mode:'3d'},0,64,64);const d=pixels();
+                  TokieProcedural.draw(ctx,{...p,mode:'3d',clipEnabled:true,clipAxis:'x'},0,64,64);const cut=pixels();
                   const round=EnvironmentParticles.normalize(JSON.parse(JSON.stringify(p)));
                   return {same:JSON.stringify(a)===JSON.stringify(b), opaque:a.some((v,i)=>i%4===3&&v>0),
                     sphere:d.some((v,i)=>i%4===3&&v>0), transparent:d[3]===0, round:round.source===p.source,
+                    cut:JSON.stringify(d)!==JSON.stringify(cut),
                     ui:!!document.querySelector('[data-proc="source"]') && !document.querySelector('[data-proc="source"]').closest('details').hidden};
                 }""")
                 self.assertTrue(all(result.values()), (result, errors))
@@ -65,7 +67,7 @@ class ProceduralBrowserTests(unittest.TestCase):
                     layerCount:4,position:0,initialProjection:'orthographic',assets:[],items:[{
                     id:1,kind:'particle',name:'Procedural',text:'Procedural',asset:null,start:0,length:1,
                     offset:0,fadeIn:0,fadeOut:0,layer:0,props:{},animation:{},effects:{},
-                    particle:{type:'procedural',mode:'3d',width:320,height:180}}]};
+                    particle:{type:'procedural',mode:'3d',width:320,height:180,clipEnabled:true,clipAxis:'x',clipSpeed:1}}]};
                   await TokieOfflineFrames.init(doc,320,180);
                   await TokieOfflineFrames.frameAt(.25);
                   const a=document.querySelector('canvas.particlePlane')?.toDataURL();

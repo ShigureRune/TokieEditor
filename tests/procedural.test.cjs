@@ -11,3 +11,9 @@ test("source is bounded and never evaluated as JavaScript",()=>{
  assert.throws(()=>P.normalize({source:"x".repeat(16001)}));
  assert.deepEqual(P.normalize(JSON.parse(JSON.stringify(P.normalize()))),P.normalize());
 });
+test("clipping settings validate and preserve older projects",()=>{
+ const old=P.normalize({mode:"3d"});assert.equal(old.clipEnabled,false);
+ const cut=P.normalize({clipEnabled:true,clipAxis:"-z",clipOffset:0.25,clipSpeed:1});
+ assert.deepEqual(P.normalize(JSON.parse(JSON.stringify(cut))),cut);
+ for(const input of [{clipEnabled:1},{clipAxis:"w"},{clipOffset:2},{clipSpeed:11}])assert.throws(()=>P.normalize(input));
+});

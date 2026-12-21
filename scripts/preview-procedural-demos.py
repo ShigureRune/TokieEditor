@@ -55,7 +55,7 @@ with sync_playwright() as pw:
             png = base64.b64decode(result["png"].split(",", 1)[1])
             out = dest / (file.stem + ".png")
             out.write_bytes(png)
-            if not result["changed"]:
+            if not result["changed"] and "--allow-static" not in sys.argv:
                 raise RuntimeError(f"No time variation: {file.name}")
             with Image.open(out) as image:
                 image = image.convert("RGB").resize((472, 266))

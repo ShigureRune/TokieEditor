@@ -1,13 +1,14 @@
 /* Bounded, deterministic GLSL procedural surfaces. No project code is evaluated. */
 const TokieProcedural=(()=>{
  "use strict";
- const type="procedural", defaults=Object.freeze({type,mode:"auto",width:1920,height:1080,seed:1,speed:1,scale:1,yaw:30,pitch:15,color:"#d4dce8",source:`vec3 material(vec3 p, float t) {\n  float vein = sin(8.0*p.x + 3.0*sin(4.0*p.y + t));\n  return mix(vec3(0.18,0.23,0.32), uColor, smoothstep(-0.8,0.4,vein));\n}\nfloat sdf(vec3 p) { return length(p)-0.7; }`});
- const ranges=Object.freeze({width:[16,4096,true],height:[16,4096,true],seed:[0,4294967295,true],speed:[-10,10],scale:[0.01,100],yaw:[-360,360],pitch:[-90,90]});
+ const type="procedural", defaults=Object.freeze({type,mode:"auto",clipEnabled:false,clipAxis:"x",clipOffset:0,clipSpeed:0,width:1920,height:1080,seed:1,speed:1,scale:1,yaw:30,pitch:15,color:"#d4dce8",source:`vec3 material(vec3 p, float t) {\n  float vein = sin(8.0*p.x + 3.0*sin(4.0*p.y + t));\n  return mix(vec3(0.18,0.23,0.32), uColor, smoothstep(-0.8,0.4,vein));\n}\nfloat sdf(vec3 p) { return length(p)-0.7; }`});
+ const ranges=Object.freeze({width:[16,4096,true],height:[16,4096,true],seed:[0,4294967295,true],speed:[-10,10],scale:[0.01,100],yaw:[-360,360],pitch:[-90,90],clipOffset:[-1,1],clipSpeed:[-10,10]});
  function normalize(input={}){
   if(!input||typeof input!=="object"||Array.isArray(input))throw Error("プロシージャル設定が不正です。");
   for(const k of Object.keys(input))if(!Object.hasOwn(defaults,k))throw Error("未対応の設定: "+k);
   const p={...defaults,...input};
   if(p.type!==type||!["auto","2d","3d"].includes(p.mode))throw Error("生成モードが不正です。");
+  if(typeof p.clipEnabled!=="boolean"||!["x","-x","y","-y","z","-z"].includes(p.clipAxis))throw Error("切断面設定が不正です。");
   for(const [k,[a,b,integer]] of Object.entries(ranges))if(!Number.isFinite(p[k])||p[k]<a||p[k]>b||integer&&!Number.isInteger(p[k]))throw Error(k+" は "+a+"〜"+b+" で指定してください。");
   if(p.width*p.height>8388608)throw Error("生成範囲は合計838万画素までです。");
   if(!/^#[0-9a-f]{6}$/i.test(p.color)||typeof p.source!=="string"||p.source.length>16000||!p.source.trim())throw Error("色またはGLSLコードが不正です。");
@@ -30,16 +31,17 @@ const TokieProcedural=(()=>{
   const compile=(kind,src)=>{const s=gl.createShader(kind);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)){const msg=gl.getShaderInfoLog(s);gl.deleteShader(s);throw Error(msg||"GLSLコンパイル失敗");}return s;};
   const hasSdf=/\bfloat\s+sdf\s*\(/.test(source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g," "));
   const v=compile(gl.VERTEX_SHADER,"attribute vec2 a; varying vec2 uv; void main(){uv=a;gl_Position=vec4(a,0.,1.);}"),f=compile(gl.FRAGMENT_SHADER,`precision highp float;
-   varying vec2 uv; uniform float uTime,uSeed,uScale,uMode,uYaw,uPitch,uAspect; uniform vec3 uColor;
+   varying vec2 uv; uniform float uTime,uSeed,uScale,uMode,uYaw,uPitch,uAspect,uClipEnabled,uClipOffset; uniform vec3 uColor,uClipNormal;
    ${source}
    ${hasSdf?"":"float sdf(vec3 p){return length(p)-0.7;}"}
+   float field(vec3 p){float s=sdf(p);return uClipEnabled>0.5?max(s,dot(p,uClipNormal)-uClipOffset):s;}
    vec3 rot(vec3 p){float a=uYaw,b=uPitch; p=vec3(cos(a)*p.x+sin(a)*p.z,p.y,-sin(a)*p.x+cos(a)*p.z);return vec3(p.x,cos(b)*p.y-sin(b)*p.z,sin(b)*p.y+cos(b)*p.z);}
    void main(){vec2 q=uv;q.x*=uAspect;
     if(uMode<0.5){gl_FragColor=vec4(clamp(material(vec3(q*uScale,0.),uTime),0.,1.),1.);return;}
     vec3 ro=rot(vec3(q,2.5)),rd=rot(vec3(0.,0.,-1.));float d=0.;bool hit=false;vec3 p=ro;
-    for(int i=0;i<64;i++){p=ro+rd*d;float s=sdf(p);if(abs(s)<0.003){hit=true;break;}d+=max(abs(s)*0.75,0.003);if(d>6.)break;}
+    for(int i=0;i<64;i++){p=ro+rd*d;float s=field(p);if(abs(s)<0.003){hit=true;break;}d+=max(abs(s)*0.75,0.003);if(d>6.)break;}
     if(!hit||any(greaterThan(abs(p),vec3(1.)))){gl_FragColor=vec4(0.);return;}
-    vec2 e=vec2(0.002,0.);vec3 n=normalize(vec3(sdf(p+e.xyy)-sdf(p-e.xyy),sdf(p+e.yxy)-sdf(p-e.yxy),sdf(p+e.yyx)-sdf(p-e.yyx)));
+    vec2 e=vec2(0.002,0.);vec3 n=normalize(vec3(field(p+e.xyy)-field(p-e.xyy),field(p+e.yxy)-field(p-e.yxy),field(p+e.yyx)-field(p-e.yyx)));
     float light=0.28+0.72*max(dot(n,normalize(rot(vec3(-0.4,0.7,1.)))),0.);gl_FragColor=vec4(clamp(material(p*uScale,uTime)*light,0.,1.),1.);
    }`);
   const p=gl.createProgram();gl.attachShader(p,v);gl.attachShader(p,f);gl.linkProgram(p);gl.deleteShader(v);gl.deleteShader(f);
@@ -55,6 +57,9 @@ const TokieProcedural=(()=>{
   const u=(name,value)=>gl.uniform1f(gl.getUniformLocation(prog,name),value);
   const auto3d=p.mode==="auto"&&/\bfloat\s+sdf\s*\(/.test(p.source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g," "));
   u("uTime",time*p.speed);u("uSeed",p.seed%16777216);u("uScale",p.scale);u("uMode",p.mode==="3d"||auto3d?1:0);u("uYaw",p.yaw*Math.PI/180);u("uPitch",p.pitch*Math.PI/180);u("uAspect",rw/rh);
+  u("uClipEnabled",p.clipEnabled?1:0);u("uClipOffset",Math.max(-1,Math.min(1,p.clipOffset+Math.sin(time*p.clipSpeed)*0.75)));
+  const axis=p.clipAxis.replace("-",""),sign=p.clipAxis.startsWith("-")?-1:1;
+  gl.uniform3f(gl.getUniformLocation(prog,"uClipNormal"),axis==="x"?sign:0,axis==="y"?sign:0,axis==="z"?sign:0);
   gl.uniform3f(gl.getUniformLocation(prog,"uColor"),...([1,3,5].map(i=>parseInt(p.color.slice(i,i+2),16)/255)));
   gl.drawArrays(gl.TRIANGLES,0,6);ctx.clearRect(0,0,w,h);ctx.drawImage(canvas,(w-rw)/2,(h-rh)/2);
  }

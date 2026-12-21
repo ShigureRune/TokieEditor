@@ -1472,6 +1472,11 @@ proceduralInspector.innerHTML=`<summary>プロシージャル設定</summary><di
 <label class="ipField">模様の倍率<input data-proc="scale" type="number" min="0.01" max="100" step="0.01"></label>
 <label class="ipField">3D 水平角<input data-proc="yaw" type="number" min="-360" max="360" step="1"></label>
 <label class="ipField">3D 垂直角<input data-proc="pitch" type="number" min="-90" max="90" step="1"></label>
+<label class="ipField">3D 切断を有効<input data-proc="clipEnabled" type="checkbox"></label>
+<label class="ipField">切断面の向き<select data-proc="clipAxis"><option value="x">+X</option><option value="-x">−X</option><option value="y">+Y</option><option value="-y">−Y</option><option value="z">+Z</option><option value="-z">−Z</option></select></label>
+<label class="ipField">切断位置<input data-proc="clipOffset" type="number" min="-1" max="1" step="0.01"></label>
+<label class="ipField">切断面の往復速度<input data-proc="clipSpeed" type="number" min="-10" max="10" step="0.1"></label>
+<div class="ipWide">切断面は3Dモードで有効です。断面にも同じローカル座標の材質を使用します。往復速度 0 で位置を固定します。</div>
 <label class="ipField">基準色<input data-proc="color" type="color"></label>
 <label class="ipField ipWide">GLSL コード<textarea data-proc="source" rows="9" maxlength="16000" spellcheck="false"></textarea></label>
 <div class="ipWide">material(vec3 p, float t) と sdf(vec3 p) を定義します。uColor・uSeed を使用できます。3D は距離場の近似描画です。生成範囲は最大 4096 px、合計 8388608 画素です。</div>
@@ -1483,13 +1488,13 @@ function proceduralRefresh(c){
  proceduralInspector.hidden=!p;if(!p){proceduralShownItem=null;proceduralShownValue=null;return;}
  const value=JSON.stringify(p);if(proceduralShownItem===c.id&&proceduralShownValue===value)return;
  proceduralShownItem=c.id;proceduralShownValue=value;
- for(const el of proceduralInspector.querySelectorAll("[data-proc]"))el.value=String(p[el.dataset.proc]);
+ for(const el of proceduralInspector.querySelectorAll("[data-proc]")){const value=p[el.dataset.proc];if(el.type==="checkbox")el.checked=value;else el.value=String(value);}
  proceduralInspector.querySelector("[data-proc-status]").textContent="";
 }
 proceduralInspector.querySelector('[data-proc-action="apply"]').onclick=()=>{
  const c=find(),status=proceduralInspector.querySelector("[data-proc-status]");if(c?.particle?.type!==TokieProcedural.type||layerClipLocked(c))return;
  try{
-  const draft={type:TokieProcedural.type};for(const el of proceduralInspector.querySelectorAll("[data-proc]")){const k=el.dataset.proc;draft[k]=Object.hasOwn(TokieProcedural.ranges,k)?(el.value.trim()===""?NaN:Number(el.value)):el.value;}
+  const draft={type:TokieProcedural.type};for(const el of proceduralInspector.querySelectorAll("[data-proc]")){const k=el.dataset.proc;draft[k]=el.type==="checkbox"?el.checked:Object.hasOwn(TokieProcedural.ranges,k)?(el.value.trim()===""?NaN:Number(el.value)):el.value;}
   const p=TokieProcedural.normalize(draft),test=document.createElement("canvas");test.width=64;test.height=64;TokieProcedural.draw(test.getContext("2d"),p,0,64,64,64,64);
   const before=beginNormalHistory();c.particle=p;finishNormalHistory(before,"プロシージャル設定変更");render();show();status.textContent="適用しました。";
  }catch(e){status.textContent=e.message;}
