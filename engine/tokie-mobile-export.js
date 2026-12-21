@@ -12,6 +12,7 @@ function unsupportedReason(c,p,solid,spatial,has3D){
  if(c.kind==="model"&&!solid)return "GLB描画面";
  if(c.kind==="text"&&c.ymType==="VoiceItem")return "YMM音声字幕";
  if(c.material&&!solid&&!["text","image","video","psd"].includes(c.kind))return "材質";
+ if(c.material?.captionForest&&!solid)return "字幕の3D森林（WebGL）";
  if(c.material?.captionProcedural&&!solid)return "プロシージャル字幕（WebGL）";
  if(c.material&&!solid&&c.material.reflectionStrength)return "材質の鏡面反射";
  if(has3D&&!solid&&!spatial)return "3D変形";

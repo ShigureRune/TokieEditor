@@ -8,6 +8,10 @@ const baseSchema={
  color:{label:"ベースカラー",kind:"color",value:"#ffffff"},
  opacity:{label:"不透明度 %",kind:"number",value:100,min:0,max:100},
  faceMaterialMode:{label:"3D字幕の材質適用",kind:"select",value:"individual",options:["common","individual"],textOnly:true},
+ captionForest:{label:"字幕に3Dの森を表示",kind:"boolean",value:false,textOnly:true},
+ captionForestDensity:{label:"森の密度",kind:"number",value:60,min:0,max:100,step:1,textOnly:true},
+ captionForestSeed:{label:"森のシード",kind:"number",value:17,min:0,max:16777215,step:1,textOnly:true},
+ captionForestSpeed:{label:"森の動き",kind:"number",value:1,min:0,max:5,step:.01,textOnly:true},
  captionProcedural:{label:"プロシージャル字幕を有効化",kind:"boolean",value:false,textOnly:true},
  captionProceduralSource:{label:"GLSLコード",kind:"code",value:proceduralSurface.defaultSource,textOnly:true},
  captionProceduralScale:{label:"模様の拡大率",kind:"number",value:1,min:.01,max:100,step:.01,textOnly:true},
@@ -138,9 +142,10 @@ function normalize(raw){
   if(r.kind==="boolean"&&typeof v!=="boolean")throw Error("真偽値を指定してください。");
   if(r.kind==="select"&&(!r.options.includes(v)))throw Error(k+" の選択肢が不正です。");
   if(r.kind==="code")proceduralSurface.validateSource(v);
-  if(k==="captionProceduralSeed"&&!Number.isInteger(v))throw Error("シードは整数で指定してください。");
+  if(["captionProceduralSeed","captionForestSeed"].includes(k)&&!Number.isInteger(v))throw Error("シードは整数で指定してください。");
   p[k]=r.kind==="color"?v.toLowerCase():v;
  }
+ if(p.captionForest&&(p.text3D||p.captionProcedural))throw Error("3Dの森は平面字幕専用です。3D字幕とプロシージャル字幕を無効にしてください。");
  // Missing per-face values in old projects inherit the front settings.
  // Keep them even in common mode; only rendering resolves the active mode.
  for(const face of ["side","bevel"])for(const key of facePBRKeys){
