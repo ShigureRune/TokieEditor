@@ -51,6 +51,7 @@ const fields=Object.freeze({
  mirrorBall:Object.freeze({...pos,...rot,...range,...emitter,emitterSize:num("球体の直径",96,1,1000),dotCount:num("光点数",64,1,512),dotSize:num("光点サイズ",12,1,200),spinSpeed:num("回転速度（度/秒）",30,-1000000000000,1000000000000),colorMode:choice("色モード","single",["single","multi","rainbow"]),colorSpeed:num("色変化速度",1,0,20,.1)})
 });
 const heightFogFields=Object.freeze({
+ fogLightGain:num("霧の光源散乱強度 %",100,0,800,1),
  fogSceneLights:Object.freeze({label:"全シーン光源を霧に散乱",value:false,kind:"boolean"}),
  fogSceneShadows:Object.freeze({label:"霧に遮蔽物の影を反映",value:true,kind:"boolean"}),
  fogProfile:choice("霧の分布","uniform",["uniform","height"]),

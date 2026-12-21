@@ -116,7 +116,7 @@ function depthFog(rows,lights=[],occluders=[]){
   extinction+=w;color=color.map((v,i)=>v+rgbValue[i]*w);
   const height=p.fogProfile==="height",illum=row.skyIllumination,source=illum?.direct?.[0];
   layers.push({density:Math.sqrt(w),base:height?(p.fogBaseHeight??0):0,
-   scale:height?Math.max(1,p.fogHeightScale??1400):0,variation:height?clamp((p.fogVariation??35)/100,0,1):0,
+   lightGain:clamp((p.fogLightGain??100)/100,0,8),scale:height?Math.max(1,p.fogHeightScale??1400):0,variation:height?clamp((p.fogVariation??35)/100,0,1):0,
    noiseScale:Math.max(1,p.fogVariationScale??700),
    offset:[(p.fogDriftX??0)*(row.time||0),(p.fogDriftZ??0)*(row.time||0)],color:rgbValue,
    ...(height?{pointScope:{id:row.id,layer:row.layer,g:clamp(p.fogAnisotropy??.35,-.8,.8),world:row.fogWorld||0,universal:!!p.fogSceneLights,shadows:!!p.fogSceneShadows,external:row.fogExternal||[]}}:{}),

@@ -179,3 +179,20 @@ test("varying height density integrates consistently across long and reversed ra
   assert.ok(Math.abs(actual-H.optical(p,a,mid)-H.optical(p,mid,b))<1e-10);
  }
 });
+
+
+test("spot cone clipping and fog light gain",()=>{
+ const aim=[0,-1,0],c=Math.cos(Math.PI/4);
+ const bounds=H.coneRange([-10,-5,0],[1,0,0],[0,0,0],aim,c,0,20);
+ assert.ok(Math.abs(bounds[0]-5)<1e-8&&Math.abs(bounds[1]-15)<1e-8);
+ const miss=H.coneRange([-10,5,0],[1,0,0],[0,0,0],aim,c,0,20);
+ assert.ok(miss[1]<=miss[0]);
+ const fog={...row({fogProfile:"height",fogSceneLights:true,fogLightGain:400,fogVariation:0}),id:1,layer:0};
+ const spot={id:2,layer:1,item:L.create("spot",{x:0,y:0,z:0,range:500,autoRange:false,angle:90})};
+ const cfg=R.depthFog([fog],[spot]),p=cfg.layers[0];
+ const a=H.pointScatter(p,[0,-50,0],[0,-1,0],100,cfg.points);
+ const b=H.pointScatter({...p,lightGain:1},[0,-50,0],[0,-1,0],100,cfg.points);
+ assert.ok(a[0]>0&&Math.abs(a[0]-4*b[0])<1e-12);
+ assert.equal(R.depthFog([row({fogProfile:"height",fogLightGain:0})]).layers[0].lightGain,0);
+ assert.throws(()=>L.create("fog",{fogLightGain:801}));
+});
