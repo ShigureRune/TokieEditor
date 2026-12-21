@@ -70,3 +70,45 @@ test("point scattering is opt-in, scoped, bounded and follows the light",()=>{
  assert.deepEqual(H.pointScatter(scoped.layers[0],[0,0,100],[0,0,-1],200,scoped.points),[0,0,0]);
  assert.equal(R.depthFog([fog],Array.from({length:9},(_,i)=>light(i+2,0))).points.length,4);
 });
+
+test("scene scattering follows spot direction and respects opaque blockers and worlds",()=>{
+ const fog={...row({fogProfile:"height",fogSceneLights:true,fogSceneShadows:true,fogVariation:0}),id:1,layer:0,fogWorld:1};
+ const spot={id:2,layer:1,fogWorld:1,item:L.create("spot",{x:0,y:0,z:0,range:500,autoRange:false,angle:90,softness:20})};
+ const cfg=R.depthFog([fog],[spot]),p=cfg.layers[0];
+ assert.ok(H.pointScatter(p,[0,-50,20],[0,-1,0],100,cfg.points)[0]>0);
+ assert.deepEqual(H.pointScatter(p,[0,50,20],[0,1,0],100,cfg.points),[0,0,0]);
+ const wall={world:1,vertices:[-500,-25,-500,500,-25,-500,0,-25,500]};
+ assert.equal(H.visible(null,[0,0,0],[0,-50,0],[wall],1),0);
+ assert.equal(H.visible(null,[0,0,0],[0,-50,0],[wall],2),1);
+ const scoped=R.depthFog([fog],[{...spot,fogWorld:2}]);
+ assert.deepEqual(H.pointScatter(scoped.layers[0],[0,-50,20],[0,-1,0],100,scoped.points),[0,0,0]);
+ const blocked=R.depthFog([fog],[spot],[wall]);
+ assert.ok(H.pointScatter({...blocked.layers[0],occluders:blocked.occluders},[0,-50,0],[0,-1,0],10,blocked.points)[0] <
+  H.pointScatter(p,[0,-50,0],[0,-1,0],10,cfg.points)[0]);
+});
+test("light inspector and opt-in JSON use Y-up without changing legacy data",()=>{
+ const C=require("../engine/tokie-camera.js");
+ for(const k of ["y","rotationX","rotationZ"])assert.equal(L.inspectorValue(k,L.inspectorValue(k,17)),17);
+ assert.equal(L.inspectorValue("rotationY",17),17);
+ const cmd={coordinateSystem:"y-up",addLights:[{light:{lightType:"point",props:{y:20},keys:[{field:"y",value:30}]}}]};
+ const out=L.worldCommand(cmd,C.worldEditCommand);
+ assert.equal(out.addLights[0].light.props.y,-20);
+ assert.equal(out.addLights[0].light.keys[0].value,-30);
+ assert.equal(cmd.addLights[0].light.props.y,20);
+ const edit=L.worldCommand({coordinateSystem:"y-up",match:{id:1},set:{light:{props:{y:25,rotationZ:45}}}},C.worldEditCommand);
+ assert.deepEqual(edit.set.light.props,{y:-25,rotationZ:-45});
+});
+
+test("scene light types and shadow mesh budget are bounded",()=>{
+ const fog={...row({fogProfile:"height",fogSceneLights:true,fogVariation:0}),id:1,layer:0};
+ for(const type of ["point","spot","directional","area","fluorescent","ambient","mirrorBall"]){
+  const light={id:2,layer:1,time:0,item:L.create(type)};
+  const cfg=R.depthFog([fog],[light]);
+  assert.ok(cfg.points?.length>0,type);
+  assert.ok(cfg.points.length<=8,type);
+  assert.ok(H.pointScatter(cfg.layers[0],[0,-20,100],[0,0,-1],200,cfg.points).every(Number.isFinite),type);
+ }
+ const M=require("../engine/tokie-model-preview.js"),face=[0,0,0,1,0,0,0,1,0];
+ const simplified=M.simplifyFogTriangles(Array.from({length:300},()=>face));
+ assert.equal(simplified.length,1);
+});

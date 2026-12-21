@@ -27,18 +27,32 @@ the fog and provide a directional forward-scattering approximation. Up to eight
 global media are retained separately; additional media are combined into a
 uniform layer. The surface integration uses eight samples per medium.
 
-Point lights can illuminate height fog by setting their 「体積光」 scattering
-strength above zero. The default is zero for existing and new point lights.
-Their position, color, range, intensity and falloff affect the result. Scene
-lights may scatter through height fog in any layer; explicit target IDs and
-lower-layer targeting are respected. The strongest four point lights are
-sampled per frame. For example, add `"volumeStrength": 200` to the point
-light's `props` in an `addLights` command. The fog's `fogAnisotropy` controls
-the scattering directionality.
+Enable 「全シーン光源を霧に散乱」 on a height fog item to scatter scene lights.
+New fog items enable this option; saved projects retain their previous behavior.
+Point, spot, directional, area, fluorescent, ambient and mirror-ball lights
+are evaluated in scene space. Embedded GLB point, spot and directional lights
+are included. The strongest eight samples are retained per frame, so a
+fluorescent tube may occupy five slots. Mirror-ball scattering uses up to
+32 of its projected dots. Ambient light is isotropic. Existing point-light
+「霧への散乱強度 %」 remains available with the new option off.
 
-This is a stylized single-scattering approximation. It does not simulate
-multiple scattering or shadow-map occlusion inside the fog. Point scattering
-currently applies to global height fog. The existing bounded local fog and legacy veil remain available.
+「霧に遮蔽物の影を反映」 tests rays against opaque static GLB geometry.
+The shadow budget is 256 triangles per frame. Models above 128 triangles are
+clustered to a smaller mesh. Unsupported deformation, meshes over 12,000
+triangles, or failed simplification use fitted bounding boxes. Transparent,
+animated, text and planar geometry do not have accurate shadow silhouettes.
+The scene-light pass covers global height fog; bounded local fog, portal
+transmitted lights and indirect lighting retain their existing paths.
+Preview and Chromium fixed-frame export share the scattering calculations.
+FFmpeg-only export rejects light items. Real GPU performance and complex
+scenes require device testing.
+
+Light inspector positions use Y-up, including light keyframes. X/Z rotations
+are reflected with Y. Stored project values retain the legacy convention for
+compatibility. JSON commands can request the inspector convention with
+`coordinateSystem: "y-up"` for addLights and set.light. Commands without
+this flag retain legacy coordinates.
+
 Complex planar effects, some legacy camera modes and screen-container
 combinations retain their existing renderer limitations. Light items require
 the Chromium renderer for PC export; the FFmpeg-only path rejects them.

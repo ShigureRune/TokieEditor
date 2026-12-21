@@ -102,7 +102,7 @@ function volumetricFog(rows){
   return {...medium,density:clamp(medium.density*scale,0,32)};
  }
  // Exponential-squared distance haze; reference distance in project units.
-function depthFog(rows,lights=[]){
+function depthFog(rows,lights=[],occluders=[]){
  let extinction=0,color=[0,0,0];const layers=[];
  for(const row of rows){
   const {item}=row;
@@ -119,7 +119,7 @@ function depthFog(rows,lights=[]){
    scale:height?Math.max(1,p.fogHeightScale??1400):0,variation:height?clamp((p.fogVariation??35)/100,0,1):0,
    noiseScale:Math.max(1,p.fogVariationScale??700),
    offset:[(p.fogDriftX??0)*(row.time||0),(p.fogDriftZ??0)*(row.time||0)],color:rgbValue,
-   ...(height?{pointScope:{id:row.id,layer:row.layer,g:clamp(p.fogAnisotropy??.35,-.8,.8)}}:{}),
+   ...(height?{pointScope:{id:row.id,layer:row.layer,g:clamp(p.fogAnisotropy??.35,-.8,.8),world:row.fogWorld||0,universal:!!p.fogSceneLights,shadows:!!p.fogSceneShadows,external:row.fogExternal||[]}}:{}),
    ...(illum?{ambient:illum.ambient,...(source?{sun:{direction:source.direction,color:source.color,g:clamp(p.fogAnisotropy??.35,-.8,.8)}}:{})}:{})});
  }
  if(!(extinction>0))return null;
@@ -127,19 +127,55 @@ function depthFog(rows,lights=[]){
  if(layers.some(l=>l.scale>0)){
   // Scene point lights can scatter through height fog regardless of timeline
   // ordering. Explicit target lists still restrict the receiving fog item.
-  const points=lights.filter(r=>r.item.lightType==="point"&&r.item.props.enabled&&
-    r.item.props.intensity>0&&r.item.props.volumeStrength>0)
-   .sort((a,b)=>b.item.props.intensity*b.item.props.volumeStrength-a.item.props.intensity*a.item.props.volumeStrength||a.id-b.id)
-   .slice(0,4).map(r=>{const p=r.item.props;return {id:r.id,layer:r.layer,scope:p.targetMode,ids:p.targetIds,
-     pos:[p.x,-p.y,p.z],range:effectiveRange(p),color:rgb(p.color).map(v=>v/255),
-     gain:volumeLightStrength(p.intensity,p.volumeStrength),falloff:Math.max(.1,p.falloff)};}).filter(p=>p.range>0);
+  const universal=layers.some(l=>l.pointScope?.universal);
+  const points=lights.flatMap(r=>{
+   const p=r.item.props,type=r.item.lightType;
+   if(r.skyPreviewOnly||r.mask)return [];
+   if(!p.enabled||!(p.intensity>0))return [];
+   if(!["point","spot","directional","area","fluorescent","ambient","mirrorBall"].includes(type))return [];
+   if(type==="ambient"&&p.ambientMode!=="normal")return [];
+   const legacy=type==="point"&&p.volumeStrength>0;
+   if(!universal&&!legacy)return [];
+   const samples=type==="fluorescent"?fluorescentSamples(r):[r];
+   return samples.map(sample=>{
+    const v=sample.item.props,t=sample.item.lightType,d=direction3(v);
+    const reach=effectiveRange(v),angle=axis(v)-Math.PI/2;
+    const range=t==="directional"||t==="ambient"?1e8:t==="area"?reach+Math.hypot(v.width,v.height)/2:reach;
+    return {id:r.id,layer:r.layer,world:r.fogWorld||0,scope:p.targetMode,ids:p.targetIds,
+     pos:[v.x||0,-(v.y||0),v.z||0],range,color:rgb(v.color).map(n=>n/255),
+     gain:universal?strength(v.intensity):volumeLightStrength(v.intensity,v.volumeStrength),
+     legacy:t==="point"&&type==="point"?volumeLightStrength(v.intensity,v.volumeStrength):0,
+     kind:t==="spot"?1:t==="directional"?2:t==="area"?3:t==="ambient"?4:t==="mirrorBall"?5:0,
+     shape:t==="area"?[v.width/2,v.height/2,Math.cos(angle),Math.sin(angle)]:
+      t==="mirrorBall"?[v.dotSize,Math.min(32,v.dotCount),mirrorPhase(v,r.time||0),v.dotCount]:[0,0,0,0],
+     mirror:t==="mirrorBall"?[v.colorMode==="rainbow"?2:v.colorMode==="multi"?1:0,(r.time||0)*v.colorSpeed*60,0,0]:[0,0,0,0],
+     reach,
+     aim:[d[0],-d[1],d[2]],cone:Math.cos((v.angle||45)*radians/2),
+     inner:Math.cos((v.angle||45)*radians/2*(1-(v.softness||0)/100)),
+     falloff:Math.max(.1,v.falloff||2),rank:p.intensity/samples.length};
+   });
+  });
+  if(universal){
+   for(const l of layers)for(const v of l.pointScope?.external||[]){
+    if(!["point","spot","directional"].includes(v.type))continue;
+    points.push({world:l.pointScope.world,id:"glb:"+v.position.join(","),layer:l.pointScope.layer,scope:"selected",ids:String(l.pointScope.id),
+     pos:v.position,range:v.type==="directional"?1e8:Math.min(v.range,1000000),
+     color:v.color,gain:clamp((v.sourceGain||0)*65536,0,16),legacy:0,
+     kind:v.type==="spot"?1:v.type==="directional"?2:0,aim:v.aim||[0,0,-1],
+     cone:Math.cos(v.cone||Math.PI/4),inner:Math.cos((v.cone||Math.PI/4)*(1-(v.penumbra||0))),
+     falloff:Math.max(.1,v.decay||2),rank:clamp((v.sourceGain||0)*65536,0,16)});
+   }
+  }
+  points.sort((a,b)=>b.rank-a.rank||String(a.id).localeCompare(String(b.id)));
+  points.splice(universal?8:4);
   for(const l of layers){
    if(!l.pointScope)continue;
-   l.points=points.map(p=>p.scope==="scene"||p.scope==="items"&&p.layer>l.pointScope.layer||
-    p.scope==="selected"&&String(p.ids||"").split(",").includes(String(l.pointScope.id))?1:0);
-   l.lightG=l.pointScope.g;delete l.pointScope;
+   l.points=points.map(p=>(!l.pointScope.world||!p.world||l.pointScope.world===p.world)&&(l.pointScope.universal||p.legacy>0)&&(p.scope==="scene"||p.scope==="items"&&p.layer>l.pointScope.layer||
+    p.scope==="selected"&&String(p.ids||"").split(",").includes(String(l.pointScope.id)))?1:0);
+   l.universal=l.pointScope.universal;l.world=l.pointScope.world;l.lightG=l.pointScope.g;l.shadows=!!l.pointScope.universal&&!!l.pointScope.shadows;delete l.pointScope;
   }
   if(points.length)result.points=points;
+  if(occluders.length&&layers.some(l=>l.shadows))result.occluders=occluders.slice(0,256);
   // Bound shader work. Additional media retain their integrated homogeneous
   // extinction and color in the last slot.
   if(layers.length>8){
@@ -994,7 +1030,7 @@ function planeExposure(rows,id,layer){
  // Direction is converted from the existing light Y-down convention to world Y-up.
 function shadowSpec(row){
  const p=row.item.props,type=row.item.lightType;
- if(!p.enabled||!p.shadows||!p.intensity||!p.shadowStrength||!["point","spot","directional","area","fluorescent"].includes(type))return null;
+ if(!p.enabled||!p.shadows||!p.intensity||!p.shadowStrength||!["point","spot","directional","area","fluorescent","ambient","mirrorBall"].includes(type))return null;
  return {id:row.id,type:type==="fluorescent"?"point":type,strength:p.shadowStrength/100,softness:p.shadowSoftness,range:effectiveRange(p)};
 }
 function modelLights(rows,id,point,targetLayer){

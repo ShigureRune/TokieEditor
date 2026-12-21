@@ -2,6 +2,59 @@
 (function(root){
 "use strict";
 const LIMIT=32*1024*1024;
+const fogMeshes=new WeakMap();
+// Cluster nearby vertices in fitted model space. Preserve disconnected openings
+// where the chosen grid can resolve them; discard collapsed/duplicate faces.
+function simplifyFogTriangles(triangles,limit=128){
+ if(triangles.length<=limit)return triangles;
+ const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+ for(const t of triangles)for(let i=0;i<9;i++){const k=i%3;lo[k]=Math.min(lo[k],t[i]);hi[k]=Math.max(hi[k],t[i]);}
+ for(const resolution of [16,12,9,7,5,4,3,2]){
+  const vertices=new Map(),faces=[],seen=new Set();
+  for(const t of triangles){
+   const keys=[];
+   for(let i=0;i<9;i+=3){
+    const v=t.slice(i,i+3),key=v.map((n,k)=>Math.round((n-lo[k])/Math.max(1e-9,hi[k]-lo[k])*resolution)).join(",");
+    let entry=vertices.get(key);if(!entry){entry={sum:[0,0,0],count:0};vertices.set(key,entry);}
+    v.forEach((n,k)=>entry.sum[k]+=n);entry.count++;keys.push(key);
+   }
+   if(new Set(keys).size!==3)continue;
+   const signature=[...keys].sort().join(";");
+   if(!seen.has(signature)){seen.add(signature);faces.push(keys);}
+  }
+  if(faces.length&&faces.length<=limit)return faces.map(keys=>keys.flatMap(key=>{
+   const v=vertices.get(key);return v.sum.map(n=>n/v.count);
+  }));
+ }
+ return null;
+}
+// Keep a compact static shadow mesh; complex or deforming models use their fitted bounds.
+function registerFogMesh(file,loaded){
+ if(fogMeshes.has(file))return;
+ const {T,min,max}=loaded,fit=modelFit(min,max,256);let triangles,approximate=false;
+ try{
+  const original=collisionTriangles(loaded,1,{limit:12000}).map(t=>t.map((v,i)=>i%3===1?-v:v));
+  approximate=original.length>128;triangles=simplifyFogTriangles(original);
+  if(!triangles)throw Error("簡略化できません。");
+ }
+ catch{
+  approximate=true;const lo=min.map((v,i)=>v*fit.scale+fit.offset[i]),hi=max.map((v,i)=>v*fit.scale+fit.offset[i]);
+  const corners=Array.from({length:8},(_,i)=>[0,1,2].map(k=>(i&(1<<k))?hi[k]:lo[k]));
+  triangles=[[0,1,3],[0,3,2],[4,6,7],[4,7,5],[0,4,5],[0,5,1],
+   [2,3,7],[2,7,6],[0,2,6],[0,6,4],[1,5,7],[1,7,3]].map(face=>face.flatMap(i=>corners[i]));
+ }
+ fogMeshes.set(file,{T,triangles,approximate});
+}
+function fogOccluder(file,pose){
+ const data=fogMeshes.get(file);if(!data)return null;
+ const {T,triangles,approximate}=data,rad=Math.PI/180;
+ const q=new T.Quaternion().setFromEuler(new T.Euler(pose.rx*rad,pose.ry*rad,pose.rz*rad,"ZYX"));
+ const origin=new T.Vector3(pose.x,pose.y,pose.z),v=new T.Vector3();
+ return {approximate,triangles:triangles.map(t=>{
+  const out=[];for(let i=0;i<9;i+=3)out.push(...v.fromArray(t,i).multiplyScalar(pose.scale).applyQuaternion(q).add(origin).toArray());
+  return out;
+ })};
+}
 function validate(buffer){
  if(!(buffer instanceof ArrayBuffer)||buffer.byteLength<20||buffer.byteLength>LIMIT)throw Error("GLBは20バイト以上32MiB以下にしてください。");
  const v=new DataView(buffer);
@@ -75,7 +128,8 @@ async function loadModel(f){
   const box=new T.Box3().setFromObject(loaded.scene);
   if(box.isEmpty())throw Error("モデルのサイズが不正です。");
   const min=box.min.toArray(),max=box.max.toArray();modelFit(min,max);
-  return {T,model:loaded.scene,min,max,dispose,entityJoints:entityJoints(doc,loaded.parser?.associations,loaded.scene)};
+  const result={T,model:loaded.scene,min,max,dispose,entityJoints:entityJoints(doc,loaded.parser?.associations,loaded.scene)};
+  registerFogMesh(f,result);root.TokieModelLights?.register(f,result,modelFit(min,max,256));return result;
  }catch(e){dispose();throw e;}
 }
 
@@ -2025,5 +2079,5 @@ function timelineRenderer({host,onChange,onError}){
  function captionBevelReport(id){const n=nodes.get(id);if(!n||n.inactive||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource,outlineIoU:data.outlineIoU,outlineAttempts:data.outlineAttempts?.length||0}))||null;}
  return {draw,clear,settle,hasPending:()=>loading.size>0,captionBevelReport,pickWorldAt,captureSingleSurface,captureOpaqueGroup};
 }
-const api={entityParts,entityHierarchy,normalizeEntityPose,normalizeEntityMotion,newEntityMotion,motionTime,sampleEntityMotion,editEntityMotion,entityMotionForParts,entityJoints,applyEntityPose,mediaSolidGeometry,mediaSolidMaterials,volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,alphaSplitPlane,alphaGroupDraws,planAlphaPairs,pbrAlphaPlaneSafe,nativeRefractionSafe,nativePlaneRefractionSettings,nativePlaneRefractionSafe,retainNativePlanePasses,splitDepthMixedPasses,opaqueDepthGroups,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,sameDepthScope,nativePBRLightKey,orderedDepthRanges,singleDepthBlendPlane,hasTransmission,shareableModel,glbBloomPlan,withGlbEmissionMaterials,sharedUniformBloomGroups,sharedMixedBloomGroups,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,videoPlaneState,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentPhysicsCache,fragmentPhysicsSample,glyphInkBounds,assignGlyphRegions,glyphRegionIndices,buildGlyphShatter,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={simplifyFogTriangles,fogOccluder,entityParts,entityHierarchy,normalizeEntityPose,normalizeEntityMotion,newEntityMotion,motionTime,sampleEntityMotion,editEntityMotion,entityMotionForParts,entityJoints,applyEntityPose,mediaSolidGeometry,mediaSolidMaterials,volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,alphaSplitPlane,alphaGroupDraws,planAlphaPairs,pbrAlphaPlaneSafe,nativeRefractionSafe,nativePlaneRefractionSettings,nativePlaneRefractionSafe,retainNativePlanePasses,splitDepthMixedPasses,opaqueDepthGroups,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,sameDepthScope,nativePBRLightKey,orderedDepthRanges,singleDepthBlendPlane,hasTransmission,shareableModel,glbBloomPlan,withGlbEmissionMaterials,sharedUniformBloomGroups,sharedMixedBloomGroups,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,videoPlaneState,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentPhysicsCache,fragmentPhysicsSample,glyphInkBounds,assignGlyphRegions,glyphRegionIndices,buildGlyphShatter,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);

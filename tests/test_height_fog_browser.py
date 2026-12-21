@@ -64,13 +64,29 @@ class HeightFogBrowserTests(unittest.TestCase):
                     x:-100,y:70,z:900,range:500,autoRange:false,intensity:100,volumeStrength:200,color:'#ffb040'})};
                   TokieHeightFog.bind(T,m,TokieLightRender.depthFog([row],[light]));r.render(scene,camera);
                   const lit=pixel(100,80);
-                  r.dispose();return {near,far,high,uniform,repeat,lit};
+                  const universal={...row,item:TokieLights.create('fog',{...row.item.props,
+                    fogSceneLights:true,fogSceneShadows:true})};
+                  const open=TokieLightRender.depthFog([universal],[light]);
+                  TokieHeightFog.bind(T,m,open);r.render(scene,camera);
+                  const openPixel=pixel(100,80);
+                  const wall={world:1,vertices:[-1000,-1000,925,1000,-1000,925,0,1000,925]};
+                  const shadow=TokieLightRender.depthFog([{...universal,fogWorld:1}],[light],[wall]);
+                  TokieHeightFog.bind(T,m,shadow);r.render(scene,camera);
+                  const shadowPixel=pixel(100,80);
+                  r.dispose();return {near,far,high,uniform,repeat,lit,openPixel,shadowPixel};
                 }""")
+                page.locator("#tlLight").evaluate("(button)=>button.click()")
+                page.wait_for_selector('[data-light-prop="y"]')
+                y=page.locator('[data-light-prop="y"]')
+                y.fill("42")
+                y.dispatch_event("change")
+                self.assertEqual(y.input_value(),"42")
                 self.assertFalse(errors,errors)
                 self.assertGreater(result["far"][0],result["near"][0]+35,result)
                 self.assertLess(result["high"][0],result["uniform"][0]-15,result)
                 self.assertEqual(result["high"],result["repeat"],result)
                 self.assertGreater(result["lit"][0],result["near"][0]+5,result)
+                self.assertGreater(result["openPixel"][0],result["shadowPixel"][0],result)
             finally:
                 browser.close()
 

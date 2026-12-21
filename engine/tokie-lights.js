@@ -51,6 +51,8 @@ const fields=Object.freeze({
  mirrorBall:Object.freeze({...pos,...rot,...range,...emitter,emitterSize:num("球体の直径",96,1,1000),dotCount:num("光点数",64,1,512),dotSize:num("光点サイズ",12,1,200),spinSpeed:num("回転速度（度/秒）",30,-1000000000000,1000000000000),colorMode:choice("色モード","single",["single","multi","rainbow"]),colorSpeed:num("色変化速度",1,0,20,.1)})
 });
 const heightFogFields=Object.freeze({
+ fogSceneLights:Object.freeze({label:"全シーン光源を霧に散乱",value:false,kind:"boolean"}),
+ fogSceneShadows:Object.freeze({label:"霧に遮蔽物の影を反映",value:true,kind:"boolean"}),
  fogProfile:choice("霧の分布","uniform",["uniform","height"]),
  fogBaseHeight:num("霧の基準高度 Y（上が正）",0,-1000000000,1000000000),
  fogHeightScale:num("高度による減衰距離 px",1400,1,1000000),
@@ -103,6 +105,40 @@ function expandEnvironment(row,fade=1){
    starOpacity:p.starOpacity*fade,horizonFade:p.horizonFade})});
  return result;
 }
+// Light data keeps the original Y-down convention for project compatibility.
+// The editor reflects positions and axial rotations into world coordinates.
+function inspectorLabel(field,fallback){
+ const key=field.replace(/^light\./,"");
+ return ({y:"Y位置（上 +）",rotationX:"X軸回転（Y-up）",rotationZ:"Z軸回転（Y-up）"})[key]||fallback;
+}
+function inspectorValue(field,value){
+ const key=field.replace(/^light\./,"");
+ return ["y","rotationX","rotationZ"].includes(key)?(value===0?0:-value):value;
+}
+// JSON commands opt into the same coordinates as the light inspector.
+// Existing commands and saved projects remain in their original convention.
+function worldCommand(command,convertOther){
+ if(command?.coordinateSystem!=="y-up")return convertOther(command);
+ const flipProps=props=>{
+  if(!props||typeof props!=="object"||Array.isArray(props))return props;
+  return Object.fromEntries(Object.entries(props).map(([k,v])=>[k,["y","rotationX","rotationZ"].includes(k)?inspectorValue(k,v):v]));
+ };
+ const flipLight=light=>{
+  if(!light||typeof light!=="object"||Array.isArray(light))return light;
+  return {...light,...(light.props!==undefined?{props:flipProps(light.props)}:{}),
+   ...(Array.isArray(light.keys)?{keys:light.keys.map(k=>k&&["y","rotationX","rotationZ"].includes(k.field)?{...k,value:inspectorValue(k.field,k.value)}:k)}:{})};
+ };
+ if(Array.isArray(command.addLights)){
+  const {coordinateSystem,...rest}=command;
+  return {...rest,addLights:rest.addLights.map(item=>({...item,light:flipLight(item.light)}))};
+ }
+ if(command.set&&Object.hasOwn(command.set,"light")){
+  const {light,...other}=command.set;
+  const rest=Object.keys(other).length?convertOther({...command,set:other}):(()=>{const {coordinateSystem,...r}=command;return {...r,set:{}};})();
+  return {...rest,set:{...rest.set,light:flipLight(light)}};
+ }
+ return convertOther(command);
+}
 function schema(type){
  if(!Object.hasOwn(types,type))throw Error("光源タイプが不正です。");
  return {...common,...(type==="fog"?{intensity:num("霧の濃度",100,0,1000000000000),color:Object.freeze({label:"霧の色",value:"#aab5c5",kind:"color"})}:{}),...fields[type],...(type==="fog"?heightFogFields:{}),...(type==="ambient"?environmentFields:{}),...(["ambient","directional","fog"].includes(type)?skyWindFields:{}),...(["point","spot","directional","area","fluorescent"].includes(type)?shadowFields:{})};
@@ -138,7 +174,7 @@ function keys(type,rows=[]){
 }
 function create(type,props={},frames=[]){const k=keys(type,frames);return {lightType:type,props:normalize(type,props),...(k.length?{keys:k}:{})};}
 function createNew(type,props={},frames=[]){
- const initial=type==="fluorescent"?{glassMaterial:true,emitterVisible:false}:type==="fog"?{fogMode:"volume",fogProfile:"height"}:type==="spot"?{volumeStrength:200}:type==="directional"?{volumeStrength:35}:{};
+ const initial=type==="fluorescent"?{glassMaterial:true,emitterVisible:false}:type==="fog"?{fogMode:"volume",fogProfile:"height",fogSceneLights:true}:type==="spot"?{volumeStrength:200}:type==="directional"?{volumeStrength:35}:{};
  return create(type,{...initial,...props},frames);
 }
 // Sky is an editor-facing family; persisted light clips and rendering stay compatible.
@@ -395,6 +431,6 @@ function remapTargets(item,idMap,keepExternal=false){
  next.props.targetIds=normalize(next.lightType,{targetIds:ids.join(",")}).targetIds;
  return next;
 }
-return Object.freeze({environmentGroups,environmentFields,envKey,expandEnvironment,fluorescentPresets,fluorescentPresetCommand,fluorescentOutput,fixtureParts,types,skyTypes,skyType,windForLayer,editorTypes,editorLabel,createSky,reset,withClockAtmosphere,withClockSun,withClockNight,skyClock,coarseSkyLocation,localSkyTime,clockAtSun,formatSkyTime,applySkyClock,switchEditorType,schema,defaults,normalize,create,createNew,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
+return Object.freeze({worldCommand,inspectorLabel,inspectorValue,environmentGroups,environmentFields,envKey,expandEnvironment,fluorescentPresets,fluorescentPresetCommand,fluorescentOutput,fixtureParts,types,skyTypes,skyType,windForLayer,editorTypes,editorLabel,createSky,reset,withClockAtmosphere,withClockSun,withClockNight,skyClock,coarseSkyLocation,localSkyTime,clockAtSun,formatSkyTime,applySkyClock,switchEditorType,schema,defaults,normalize,create,createNew,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLights;

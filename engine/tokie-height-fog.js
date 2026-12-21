@@ -3,6 +3,7 @@
 "use strict";
 const MAX=8,STEPS=8,clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const installed=new WeakMap();
+const textures=new Map();
 const backgrounds=new WeakMap();
 function field(p,x,y,z){
  const height=Math.exp(-Math.max(0,y-p.base)/p.scale);
@@ -22,31 +23,80 @@ function optical(p,origin,end){
  }
  return length*p.density*sum/STEPS;
 }
+function areaSource(l,q){
+ const [w,h,c,s]=l.shape,dx=q[0]-l.pos[0],dy=q[1]-l.pos[1];
+ const x=clamp(dx*c-dy*s,-w,w),y=clamp(dx*s+dy*c,-h,h);
+ return [l.pos[0]+x*c+y*s,l.pos[1]-x*s+y*c,l.pos[2]];
+}
+function hue(h){
+ const x=((h%360)+360)%360/60,f=n=>1-Math.max(0,Math.min((n+x)%6,4-(n+x)%6,1));
+ return [f(5),f(3),f(1)];
+}
+function mirrorScatter(l,q){
+ const [size,count,base,total]=l.shape,[mode,h]=l.mirror,dx=q[0]-l.pos[0],dy=l.pos[1]-q[1],dz=q[2]-l.pos[2];
+ const cross=Math.sqrt(Math.max(0,l.range*l.range-dz*dz)),out=[0,0,0];
+ if(!cross)return out;
+ for(let j=0;j<count;j++){
+  const i=Math.floor(j*total/count),fraction=(i+.5)/total,theta=i*2.399963229728653+base,r=cross*Math.sqrt(fraction);
+  const hit=Math.max(0,1-Math.hypot(dx-Math.cos(theta)*r,dy-Math.sin(theta)*r)/size);
+  const shade=hit*Math.pow(Math.max(0,1-(dz/l.range)**2),l.falloff*.5)*Math.pow(1-fraction,l.falloff*.5);
+  const col=mode?hue(i*137.508+(mode===2?h:0)).map((v,k)=>v*l.color[k]):l.color;
+  for(let k=0;k<3;k++)out[k]=1-(1-out[k])*(1-col[k]*shade);
+ }
+ return out;
+}
 // Single scattering along a ray, with the same bounded samples as the shader.
 function pointScatter(p,origin,dir,length,points){
  if(!p.scale||!p.points?.some(Boolean)||!points?.length)return [0,0,0];
  const out=[0,0,0],g=p.lightG||0;
  for(let j=0;j<points.length;j++){
   const l=points[j];if(!p.points[j])continue;
+  const directional=l.kind===2||l.kind===4;
   const v=l.pos.map((a,k)=>a-origin[k]),along=v.reduce((s,a,k)=>s+a*dir[k],0);
   const disc=l.range*l.range-(v.reduce((s,a)=>s+a*a,0)-along*along);
-  if(disc<=0)continue;
-  const radius=Math.sqrt(disc),lo=Math.max(0,along-radius),hi=Math.min(length,along+radius);
+  if(!directional&&disc<=0)continue;
+  const radius=directional?0:Math.sqrt(disc),lo=directional?0:Math.max(0,along-radius),hi=directional?length:Math.min(length,along+radius);
   if(hi<=lo)continue;
   const at=t=>origin.map((a,k)=>a+dir[k]*t);
   let depth=lo>0?optical(p,origin,at(lo)):0;
   const step=(hi-lo)/STEPS;
   for(let i=0;i<STEPS;i++){
-   const q=at(lo+(i+.5)*step),to=l.pos.map((a,k)=>a-q[k]),d=Math.hypot(...to);
+   const q=at(lo+(i+.5)*step),source=l.kind===3?areaSource(l,q):l.pos;
+   const to=directional?l.aim.map(a=>-a):source.map((a,k)=>a-q[k]),d=Math.hypot(...to);
    const delta=step*p.density*field(p,...q),weight=Math.exp(-depth)*(-Math.expm1(-delta));
    const mu=d?clamp(-to.reduce((s,a,k)=>s+a*dir[k],0)/d,-1,1):0;
-   const phase=Math.min(4,(1-g*g)/Math.pow(1+g*g-2*g*mu,1.5));
-   const gain=weight*l.gain*Math.pow(1-d/l.range,l.falloff)*phase*.5;
-   for(let k=0;k<3;k++)out[k]+=l.color[k]*gain;
+   const phase=l.kind===4?1:Math.min(4,(1-g*g)/Math.pow(1+g*g-2*g*mu,1.5));
+   let attenuation=directional?1:Math.pow(Math.max(0,1-d/(l.reach||l.range)),l.falloff);
+   if(l.kind===1){
+    const cosine=d?-to.reduce((s,a,k)=>s+a*l.aim[k],0)/d:1;
+    {const t=clamp((cosine-l.cone)/Math.max(.00001,l.inner-l.cone),0,1);attenuation*=t*t*(3-2*t);}
+   }
+   const visibility=p.shadows&&l.kind!==4?visible(l,q,directional?q.map((v,k)=>v+to[k]*100000):source,p.occluders,p.world):1;
+   const color=l.kind===5?mirrorScatter(l,q):l.color;
+   const gain=weight*(p.universal?l.gain:(l.legacy??l.gain))*(l.kind===5?1:attenuation)*phase*.5*visibility;
+   for(let k=0;k<3;k++)out[k]+=color[k]*gain;
    depth+=delta;
   }
  }
  return out;
+}
+// Segment / triangle intersection in world coordinates. Endpoints are biased to
+// avoid self shadowing a surface at the light or the scattering sample.
+function visible(light,a,b,triangles,world=0){
+ const d=b.map((v,k)=>v-a[k]),length=Math.hypot(...d);
+ if(length<.001||!triangles?.length)return 1;
+ const cross=(u,v)=>[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+ const dot=(u,v)=>u.reduce((s,n,k)=>s+n*v[k],0);
+ for(const entry of triangles){
+  if(world&&entry.world&&world!==entry.world)continue;
+  const t=entry.vertices||entry;
+  const v=t.slice(0,3),e1=t.slice(3,6).map((n,k)=>n-v[k]),e2=t.slice(6,9).map((n,k)=>n-v[k]);
+  const h=cross(d,e2),det=dot(e1,h);if(Math.abs(det)<1e-8)continue;
+  const inv=1/det,s=a.map((n,k)=>n-v[k]),u=dot(s,h)*inv;if(u<0||u>1)continue;
+  const q=cross(s,e1),w=dot(d,q)*inv;if(w<0||u+w>1)continue;
+  const x=dot(e2,q)*inv;if(x*length>.5&&(1-x)*length>.5)return 0;
+ }
+ return 1;
 }
 // Sky/background rays use the same camera convention and density as surfaces.
 // The low-resolution result is composited behind geometry.
@@ -78,7 +128,7 @@ function paintBackground(canvas,config,rig,width,height){
     const energy=p.ambient?(p.ambient[k]+(p.sun?.color[k]||0)*phase):1;
     tint[k]+=p.color[k]*Math.pow(Math.max(0,energy),1/2.2)*tau;
    }
-   const local=pointScatter(p,start,dir,far,config.points);
+   const local=pointScatter({...p,occluders:config.occluders},start,dir,far,config.points);
    for(let k=0;k<3;k++)scatter[k]+=local[k]*tau;
    total+=tau;
   }
@@ -113,10 +163,38 @@ uniform vec3 tokieFogTint[8];
 uniform vec4 tokieFogSun[8];
 uniform vec3 tokieFogAmbient[8];
 uniform vec3 tokieFogSunColor[8];
-uniform vec4 tokieFogPointPos[4];
-uniform vec4 tokieFogPointColor[4];
-uniform vec4 tokieFogPointFalloff;
-uniform vec4 tokieFogPointMask[8];
+uniform vec4 tokieFogPointPos[8];
+uniform vec4 tokieFogPointColor[8];
+uniform vec4 tokieFogPointFalloff[2];
+uniform vec4 tokieFogPointAim[8];
+uniform vec4 tokieFogPointCone[8];
+uniform vec4 tokieFogPointShape[8];
+uniform vec4 tokieFogPointMirror[8];
+uniform sampler2D tokieFogTriangles;
+uniform int tokieFogTriangleCount;
+uniform vec4 tokieFogWorldIds[8];
+float tokieFogVisibility(vec3 a,vec3 b,float world){
+ vec3 d=b-a;float len=length(d);
+ for(int j=0;j<256;j++){
+  if(j>=tokieFogTriangleCount)break;
+  float y=(float(j)+.5)/256.0;
+  vec4 vertex=texture2D(tokieFogTriangles,vec2(.16666667,y));
+  if(world>0.0&&vertex.w>0.0&&world!=vertex.w)continue;
+  vec3 v=vertex.xyz;
+  vec3 e1=texture2D(tokieFogTriangles,vec2(.5,y)).xyz-v;
+  vec3 e2=texture2D(tokieFogTriangles,vec2(.83333333,y)).xyz-v;
+  vec3 h=cross(d,e2);float det=dot(e1,h);
+  if(abs(det)<.00000001)continue;
+  float inv=1.0/det;vec3 s=a-v;float u=dot(s,h)*inv;
+  if(u<0.0||u>1.0)continue;
+  vec3 q=cross(s,e1);float w=dot(d,q)*inv;
+  if(w<0.0||u+w>1.0)continue;
+  float t=dot(e2,q)*inv;
+  if(t*len>.5&&(1.0-t)*len>.5)return 0.0;
+ }
+ return 1.0;
+}
+uniform vec4 tokieFogPointMask[16];
 uniform int tokieFogPointCount;
 float tokieFogField(vec3 p, vec4 h, vec4 n) {
  float height=exp(-max(0.0,p.y-h.y)/h.z);
@@ -125,16 +203,37 @@ float tokieFogField(vec3 p, vec4 h, vec4 n) {
    +.4*sin(q.x*2.13-q.z*1.37+q.y*.47))*.5;
  return height*(1.0+h.w*wave);
 }
-vec3 tokiePointScatter(vec3 origin,vec3 direction,float len,vec4 h,vec4 n,vec4 mask) {
+vec3 tokieHue(float h){
+ vec3 p=abs(fract(vec3(h/360.0)+vec3(0.0,2.0/3.0,1.0/3.0))*6.0-3.0);
+ return clamp(p-1.0,0.0,1.0);
+}
+vec3 tokieMirrorScatter(vec3 q,vec3 pos,float range,float falloff,vec3 color,vec4 shape,vec4 mode){
+ float dx=q.x-pos.x,dy=pos.y-q.y,dz=q.z-pos.z;
+ float radius=sqrt(max(0.0,range*range-dz*dz));
  vec3 result=vec3(0.0);
- for(int k=0;k<4;k++){
+ for(int j=0;j<32;j++){
+  if(float(j)>=shape.y)break;
+  float i=floor(float(j)*shape.w/shape.y),fraction=(i+.5)/shape.w;
+  float theta=i*2.399963229728653+shape.z,r=radius*sqrt(fraction);
+  float hit=max(0.0,1.0-length(vec2(dx,dy)-vec2(cos(theta),sin(theta))*r)/shape.x);
+  float shade=hit*pow(max(0.0,1.0-dz*dz/(range*range)),falloff*.5)*pow(1.0-fraction,falloff*.5);
+  vec3 col=mode.x>0.0?tokieHue(i*137.508+(mode.x>1.5?mode.y:0.0))*color:color;
+  result=1.0-(1.0-result)*(1.0-col*shade);
+ }
+ return result;
+}
+vec3 tokiePointScatter(vec3 origin,vec3 direction,float len,vec4 h,vec4 n,vec4 maskA,vec4 maskB,float world) {
+ vec3 result=vec3(0.0);
+ for(int k=0;k<8;k++){
   if(k>=tokieFogPointCount)break;
-  if(mask[k]<.5)continue;
+  float mask=k<4?maskA[k]:maskB[k-4];
+  if(mask<.5)continue;
   vec3 v=tokieFogPointPos[k].xyz-origin;
   float along=dot(v,direction),r=tokieFogPointPos[k].w;
+  float kind=tokieFogPointAim[k].w;
   float disc=r*r-(dot(v,v)-along*along);
-  if(disc<=0.0)continue;
-  float radius=sqrt(disc),lo=max(0.0,along-radius),hi=min(len,along+radius);
+  if(kind!=2.0&&kind!=4.0&&disc<=0.0)continue;
+  float radius=sqrt(max(0.0,disc)),lo=(kind==2.0||kind==4.0)?0.0:max(0.0,along-radius),hi=(kind==2.0||kind==4.0)?len:min(len,along+radius);
   if(hi<=lo)continue;
   float depth=0.0;
   for(int j=0;j<8;j++){
@@ -146,11 +245,27 @@ vec3 tokiePointScatter(vec3 origin,vec3 direction,float len,vec4 h,vec4 n,vec4 m
    vec3 q=origin+direction*(lo+(float(j)+.5)*stepLen);
    float delta=stepLen*h.x*tokieFogField(q,h,n);
    float weight=exp(-depth)*(1.0-exp(-delta));
-   vec3 to=tokieFogPointPos[k].xyz-q;
+   vec3 source=tokieFogPointPos[k].xyz;
+   if(kind==3.0){
+    vec4 shape=tokieFogPointShape[k];vec2 d=q.xy-source.xy;
+    float x=clamp(d.x*shape.z-d.y*shape.w,-shape.x,shape.x);
+    float y=clamp(d.x*shape.w+d.y*shape.z,-shape.y,shape.y);
+    source.xy+=vec2(x*shape.z+y*shape.w,-x*shape.w+y*shape.z);
+   }
+   vec3 to=(kind==2.0||kind==4.0)?-tokieFogPointAim[k].xyz:source-q;
    float d=length(to),mu=d>.00001?clamp(-dot(to,direction)/d,-1.0,1.0):0.0;
-   float g=n.w,phase=min(4.0,(1.0-g*g)/pow(1.0+g*g-2.0*g*mu,1.5));
-   result+=weight*tokieFogPointColor[k].rgb*tokieFogPointColor[k].a*
-    pow(max(0.0,1.0-d/r),tokieFogPointFalloff[k])*phase*.5;
+   float g=n.w,phase=kind==4.0?1.0:min(4.0,(1.0-g*g)/pow(1.0+g*g-2.0*g*mu,1.5));
+   float falloff=tokieFogPointFalloff[k/4][k-4*(k/4)];
+   float reach=kind==3.0?tokieFogPointCone[k].w:r;
+   float attenuation=(kind==2.0||kind==4.0||kind==5.0)?1.0:pow(max(0.0,1.0-d/reach),falloff);
+   if(kind==1.0){
+    float cosine=d>.00001?-dot(to,tokieFogPointAim[k].xyz)/d:1.0;
+    {float t=clamp((cosine-tokieFogPointCone[k].x)/max(.00001,tokieFogPointCone[k].y-tokieFogPointCone[k].x),0.0,1.0);attenuation*=t*t*(3.0-2.0*t);}
+   }
+   float visibility=mask>1.5&&mask<2.5&&kind!=4.0?tokieFogVisibility(q,kind==2.0?q+to*100000.0:source,world):1.0;
+   vec3 color=tokieFogPointColor[k].rgb;
+   if(kind==5.0)color=tokieMirrorScatter(q,source,r,falloff,color,tokieFogPointShape[k],tokieFogPointMirror[k]);
+   result+=weight*color*(mask>2.5?tokieFogPointCone[k].z:tokieFogPointColor[k].a)*attenuation*phase*.5*visibility;
    depth+=delta;
   }
  }
@@ -187,7 +302,7 @@ if (tokieFogCount == 0) {
     float f=tokieFogField(q,h,n)*(2.0*u)/8.0;
     avg+=f;
    }
-   if(tokieFogPointCount>0)pointRadiance+=tokiePointScatter(tokieFogOrigin,direction,distanceUsed,h,n,tokieFogPointMask[i])*(distanceUsed*h.x*avg);
+   if(tokieFogPointCount>0)pointRadiance+=tokiePointScatter(tokieFogOrigin,direction,distanceUsed,h,n,tokieFogPointMask[i*2],tokieFogPointMask[i*2+1],tokieFogWorldIds[i].x)*(distanceUsed*h.x*avg);
   }
   float optical=(h.z>0.0?distanceUsed*h.x:pow(distanceUsed*h.x,2.0))*max(0.0,avg);
   vec3 tint=tokieFogTint[i];
@@ -220,31 +335,56 @@ function bind(THREE,material,config){
   const array=f=>Array.from({length:MAX},f);
   const uniforms={tokieFogCount:{value:0},tokieFogParams:{value:array(vec4)},tokieFogNoise:{value:array(vec4)},
    tokieFogTint:{value:array(vec3)},tokieFogSun:{value:array(vec4)},tokieFogAmbient:{value:array(vec3)},tokieFogSunColor:{value:array(vec3)},
-   tokieFogPointCount:{value:0},tokieFogPointPos:{value:Array.from({length:4},vec4)},
-   tokieFogPointColor:{value:Array.from({length:4},vec4)},tokieFogPointFalloff:{value:vec4()},tokieFogPointMask:{value:array(vec4)}};
+   tokieFogPointCount:{value:0},tokieFogPointPos:{value:Array.from({length:8},vec4)},
+   tokieFogPointShape:{value:Array.from({length:8},vec4)},tokieFogPointMirror:{value:Array.from({length:8},vec4)},
+   tokieFogPointAim:{value:Array.from({length:8},vec4)},tokieFogPointCone:{value:Array.from({length:8},vec4)},
+   tokieFogTriangles:{value:null},tokieFogTriangleCount:{value:0},tokieFogWorldIds:{value:array(vec4)},
+   tokieFogPointColor:{value:Array.from({length:8},vec4)},tokieFogPointFalloff:{value:[vec4(),vec4()]},tokieFogPointMask:{value:Array.from({length:16},vec4)}};
   state={uniforms};installed.set(material,state);
   material.onBeforeCompile=function(shader,renderer){original.call(this,shader,renderer);patchShader(shader,uniforms);};
   material.customProgramCacheKey=()=>key+"|tokie-height-fog-1";
   material.needsUpdate=true;
  }
  const u=state.uniforms,layers=config?.layers||[];
+ const triangles=config?.occluders||[];
+ u.tokieFogTriangleCount.value=Math.min(256,triangles.length);
+ if(triangles.length){
+  const key=JSON.stringify(triangles);let texture=textures.get(key);
+  if(!texture){
+   const data=new Float32Array(3*256*4);
+   triangles.slice(0,256).forEach((entry,i)=>{const t=entry.vertices||entry;
+    for(let v=0;v<3;v++)data.set([...t.slice(v*3,v*3+3),entry.world||0],(i*3+v)*4);});
+   texture=new THREE.DataTexture(data,3,256,THREE.RGBAFormat,THREE.FloatType);
+   texture.needsUpdate=true;
+   if(textures.size>=16){const oldest=textures.keys().next().value;textures.get(oldest).dispose();textures.delete(oldest);}
+   textures.set(key,texture);
+  }
+  u.tokieFogTriangles.value=texture;
+ }else u.tokieFogTriangles.value=null;
  u.tokieFogCount.value=Math.min(MAX,layers.length);
- const points=config?.points||[];u.tokieFogPointCount.value=Math.min(4,points.length);
- for(let k=0;k<Math.min(4,points.length);k++){
+ const points=config?.points||[];u.tokieFogPointCount.value=Math.min(8,points.length);
+ for(let k=0;k<Math.min(8,points.length);k++){
   const p=points[k];u.tokieFogPointPos.value[k].set(...p.pos,p.range);
-  u.tokieFogPointColor.value[k].set(...p.color,p.gain);u.tokieFogPointFalloff.value.setComponent(k,p.falloff);
+  u.tokieFogPointAim.value[k].set(...(p.aim||[0,0,-1]),p.kind||0);
+  u.tokieFogPointCone.value[k].set(p.cone||0,p.inner||0,p.legacy||0,p.reach||p.range);
+  u.tokieFogPointShape.value[k].set(...(p.shape||[0,0,0,0]));
+  u.tokieFogPointMirror.value[k].set(...(p.mirror||[0,0,0,0]));
+  u.tokieFogPointColor.value[k].set(...p.color,p.gain);u.tokieFogPointFalloff.value[Math.floor(k/4)].setComponent(k%4,p.falloff);
  }
  for(let i=0;i<Math.min(MAX,layers.length);i++){
   const p=layers[i],sun=p.sun;
+  u.tokieFogWorldIds.value[i].set(p.world||0,0,0,0);
   u.tokieFogParams.value[i].set(p.density,p.base,p.scale,p.variation);
   u.tokieFogNoise.value[i].set(p.noiseScale,p.offset[0],p.offset[1],p.lightG||0);
-  u.tokieFogPointMask.value[i].set(...[0,1,2,3].map(k=>p.points?.[k]||0));
+  for(let group=0;group<2;group++)u.tokieFogPointMask.value[i*2+group].set(...[0,1,2,3].map(n=>{
+   const k=group*4+n;return p.points?.[k]?(p.universal?(p.shadows?2:1):3):0;
+  }));
   u.tokieFogTint.value[i].set(...p.color.map(v=>v/255));
   u.tokieFogSun.value[i].set(...(sun?.direction||[0,0,0]),sun?1+sun.g:p.ambient?1:0);
   u.tokieFogAmbient.value[i].set(...(p.ambient||[1,1,1]));
   u.tokieFogSunColor.value[i].set(...(sun?.color||[0,0,0]));
  }
 }
-const api={MAX,STEPS,field,optical,pointScatter,paintBackground,patchShader,bind};
+const api={MAX,STEPS,field,optical,visible,pointScatter,paintBackground,patchShader,bind};
 if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieHeightFog=api;
 })(globalThis);
