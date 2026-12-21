@@ -34,7 +34,7 @@ function dispatchHarness(){
  const by=id=>{if(!nodes.has(id))nodes.set(id,{value:"",disabled:false,checked:false,open:false,textContent:"",classList:{remove(){},contains(){return false;}},dispatchEvent(e){calls.push([id,e.type]);},click(){calls.push(id);if(id==="pauseOpen")pauseDialog.open=true;if(id==="projectSizeOpen")by("projectSizeDialog").open=true;if(id==="tlSplit")clips.push({id:99});}});return nodes.get(id);};
  const env={TokieCommands:api,tokieCommandItems:()=>items,clips,selected:12,assets,maxTime:3600,position:0,px:60,labelW:58,rowH:48,scroller:{clientWidth:390,scrollLeft:0,scrollTop:0},stopClock:()=>{},setPosition:t=>calls.push(["seek",t]),select:c=>calls.push(["select",c.id]),note:t=>calls.push(["note",t]),fmt:String,frame:x=>x,fps:60,GroupCore:{path:()=>[],locked:()=>false},confirm:()=>true,by,showCommandReference:(title,lines)=>calls.push([title,lines]),applyCodeText:(json,ask)=>{calls.push(["edit",JSON.parse(json),ask]);return true;},analysisAssetChoices:()=>[[12,assets.get(12)]],pauseDialog,ymDocument:null,presetEdit:false,projectSizeValues:(w,h)=>({width:Number(w),height:Number(h)}),Event:class{constructor(type){this.type=type;}}};
  const start=html.indexOf("function runTokieCommand(source){"),end=html.indexOf("function setupTokieSuggestions(){",start);
- const run=new Function(...Object.keys(env),html.slice(start,end)+";return runTokieCommand;")(...Object.values(env));return {run,by,calls};
+ env.editorCommandConsole=env.tokieConsole;const run=new Function(...Object.keys(env),html.slice(start,end)+";return runTokieCommand;")(...Object.values(env));return {run,by,calls};
 }
 test("TCL analysis selects exact media and starts the existing analyzer",()=>{
  const h=dispatchHarness();assert.equal(h.run("/analysis Item_IMG1942"),true);assert.equal(h.by("analysisAsset").value,"12");assert.ok(h.calls.includes("analysisRun"));assert.throws(()=>h.run("/analysis #13"));
@@ -106,7 +106,7 @@ test("console stores session history and JSON result, clears both and limits ret
 test("query and batch dispatch route through structured output and one confirmation-enabled edit",()=>{
  const outputs=[],edits=[],target={id:12},env={TokieCommands:api,tokieCommandItems:()=>items,clips:[target],selected:12,maxTime:3600,tokieConsole:{result:(command,data)=>outputs.push({command,data}),history:()=>[{command:"/project",status:"OK"}],clear:()=>outputs.push("cleared")},tokieQueryItem:c=>({id:c.id}),tokieQueryProject:()=>({width:1920}),applyCodeText:(json,ask)=>{edits.push([JSON.parse(json),ask]);return true;},analysisResult:{data:{duration:5}},pauseFresh:()=>false};
  const start=html.indexOf("function runTokieCommand(source){"),end=html.indexOf("function setupTokieSuggestions(){",start);
- const run=new Function(...Object.keys(env),html.slice(start,end)+";return runTokieCommand;")(...Object.values(env));
+ env.editorCommandConsole=env.tokieConsole;const run=new Function(...Object.keys(env),html.slice(start,end)+";return runTokieCommand;")(...Object.values(env));
  assert.equal(run("/get @s"),true);assert.deepEqual(outputs[0],{command:"/get @s",data:{id:12}});
  run("/timeline");assert.deepEqual(outputs[1].data.items,[{id:12}]);
  run("/export analysis");assert.deepEqual(outputs[2].data,{mediaAnalysis:{duration:5},sceneAnalysis:null});

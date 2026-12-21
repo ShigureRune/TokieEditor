@@ -23,7 +23,7 @@ test("dispatch requires confirmation and uses preview or existing edit engine",(
  const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
  const source=html.slice(html.indexOf("function runTokiePlugin("),html.indexOf("function runTokieCommand("));
  const s=storage(),outputs=[],edits=[],previews=[];let consent=false;
- const run=new Function("TokiePlugins","TokieCommands","localStorage","confirm","tokieConsole","tokieCommandItems","selected","maxTime","tokiePreviewEdit","applyCodeText",source+";return runTokiePlugin;")(plugins,api,s,()=>consent,{result:(cmd,data)=>outputs.push(data)},()=>[{id:12}],12,3600,j=>{previews.push(j);return {applied:false}},(j,ask)=>{edits.push({j,ask});return true;});
+ const run=new Function("TokiePlugins","TokieCommands","localStorage","confirm","editorCommandConsole","tokieCommandItems","selected","maxTime","tokiePreviewEdit","applyCodeText",source+";return runTokiePlugin;")(plugins,api,s,()=>consent,{result:(cmd,data)=>outputs.push(data)},()=>[{id:12}],12,3600,j=>{previews.push(j);return {applied:false}},(j,ask)=>{edits.push({j,ask});return true;});
  assert.equal(run("plugininstall",[JSON.stringify(def)],""),false);consent=true;run("plugininstall",[JSON.stringify(def)],"");
  assert.throws(()=>run("plugin",["run",def.id],""));consent=false;assert.equal(run("plugin",["enable",def.id],""),false);
  consent=true;run("plugin",["enable",def.id],"");run("plugin",["preview",def.id],"");assert.equal(previews.length,1);assert.equal(edits.length,0);

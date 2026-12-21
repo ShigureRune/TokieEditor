@@ -1395,15 +1395,42 @@ function buildGlyphShatter(T,pivot,source,spec){
   group.visible=false;pivot.add(group);installed=true;return fragmentEffect(T,group,fragments,groups.length,0);
  }finally{if(!installed){group.removeFromParent();group.traverse(o=>{if(o.isMesh)o.geometry.dispose();});}}
 }
+// Flame texture and motion are evaluated deterministically at the requested time.
+function fragmentFirePose(radius,index,time,p){
+ const size=radius*(p.fireSize??3),phase=((p.seed??1)>>>0)*.013+index*2.399963;
+ const flicker=.88+.08*Math.sin(time*13+phase)+.04*Math.sin(time*23+phase*1.7);
+ return {size:size*flicker,opacity:Math.min(1,(p.fireStrength??1)*(.72+.18*Math.sin(time*11+phase)))};
+}
+function fragmentFireTexture(T){
+ const w=32,h=64,data=new Uint8Array(w*h*4);
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const v=y/(h-1),u=x/(w-1)*2-1,center=.11*Math.sin(v*9)*v;
+  const width=Math.max(.025,.8*(1-v)**.7),edge=Math.max(0,1-((u-center)/width)**2);
+  const alpha=edge*edge*Math.min(1,v*15)*(1-v)**.65,i=(y*w+x)*4;
+  data[i]=255;data[i+1]=Math.round(90+145*edge*(1-v));data[i+2]=Math.round(18+105*edge*(1-v));data[i+3]=Math.round(255*alpha);
+ }
+ const tex=new T.DataTexture(data,w,h,T.RGBAFormat);tex.colorSpace=T.SRGBColorSpace;tex.minFilter=tex.magFilter=T.LinearFilter;tex.needsUpdate=true;return tex;
+}
 function fragmentEffect(T,group,fragments,target,attempts){
- let physicsCache=null,physicsKey=null;
+ let physicsCache=null,physicsKey=null,fireTexture=null;const flames=[];
+ function updateFire(p,time,active){
+  if(!p.fragmentFire){for(const sprite of flames)sprite.visible=false;return;}
+  if(!fireTexture)fireTexture=fragmentFireTexture(T);
+  for(let i=0;i<fragments.length;i++){
+   let sprite=flames[i];
+   if(!sprite){const material=new T.SpriteMaterial({map:fireTexture,transparent:true,depthWrite:false,blending:T.AdditiveBlending,toneMapped:false});sprite=new T.Sprite(material);group.add(sprite);flames.push(sprite);}
+   const f=fragments[i],pose=fragmentFirePose(f.radius,i,time,p);sprite.visible=active&&pose.opacity>0;
+   sprite.position.copy(f.fragment.position);sprite.position.y+=pose.size*.48;
+   sprite.scale.set(pose.size*.85,pose.size*1.8,1);sprite.material.opacity=pose.opacity;
+  }
+ }
  return {group,fragments,requestedCount:target,attempts,update(p,time){let opacity=1;
  const key=p.fragmentBounce>=0?JSON.stringify([p.duration,p.hold,p.seed,p.spread,p.gravity,p.fragmentBounce,p.fragmentFriction,p.fragmentRadiusScale,p.floorBounce,p.floorDistance,p.obstacleEnabled,p.obstacleX,p.obstacleY,p.obstacleZ,p.obstacleHX,p.obstacleHY,p.obstacleHZ]):null;
  if(key!==physicsKey){physicsCache=key?fragmentPhysicsCache(p,fragments):null;physicsKey=key;}
  for(let i=0;i<fragments.length;i++){
   const f=fragments[i],pose=meshShatterPose(p,time,f.direction,i);f.fragment.position.copy(f.center).add(new T.Vector3(...(physicsCache?fragmentPhysicsSample(physicsCache,p,time,i):pose.translation)));f.fragment.rotation.set(...pose.rotation);opacity=pose.opacity;
   for(const {mesh,batch} of f.meshes)mesh.material=batch.o.material;
- }return opacity;},dispose(){group.removeFromParent();for(const f of fragments)for(const {mesh} of f.meshes)mesh.geometry.dispose();}};
+ }updateFire(p,time,meshShatterPose(p,time,[0,0,0],0).active);return opacity;},dispose(){group.removeFromParent();for(const f of fragments)for(const {mesh} of f.meshes)mesh.geometry.dispose();for(const sprite of flames)sprite.material.dispose();fireTexture?.dispose();}};
 }
 
 function buildMeshShatter(T,pivot,source,count,seed=1){
@@ -2079,5 +2106,5 @@ function timelineRenderer({host,onChange,onError}){
  function captionBevelReport(id){const n=nodes.get(id);if(!n||n.inactive||n.error||n.kind!=="caption3d")return null;const data=n.loaded?.model?.geometry?.userData;return data?.bevelRegions?.map((r,i)=>({...r,...data.bevelDiagnostics?.[i],source:data.outlineSource,outlineIoU:data.outlineIoU,outlineAttempts:data.outlineAttempts?.length||0}))||null;}
  return {draw,clear,settle,hasPending:()=>loading.size>0,captionBevelReport,pickWorldAt,captureSingleSurface,captureOpaqueGroup};
 }
-const api={simplifyFogTriangles,fogOccluder,entityParts,entityHierarchy,normalizeEntityPose,normalizeEntityMotion,newEntityMotion,motionTime,sampleEntityMotion,editEntityMotion,entityMotionForParts,entityJoints,applyEntityPose,mediaSolidGeometry,mediaSolidMaterials,volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,alphaSplitPlane,alphaGroupDraws,planAlphaPairs,pbrAlphaPlaneSafe,nativeRefractionSafe,nativePlaneRefractionSettings,nativePlaneRefractionSafe,retainNativePlanePasses,splitDepthMixedPasses,opaqueDepthGroups,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,sameDepthScope,nativePBRLightKey,orderedDepthRanges,singleDepthBlendPlane,hasTransmission,shareableModel,glbBloomPlan,withGlbEmissionMaterials,sharedUniformBloomGroups,sharedMixedBloomGroups,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,videoPlaneState,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentPhysicsCache,fragmentPhysicsSample,glyphInkBounds,assignGlyphRegions,glyphRegionIndices,buildGlyphShatter,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
+const api={simplifyFogTriangles,fogOccluder,entityParts,entityHierarchy,normalizeEntityPose,normalizeEntityMotion,newEntityMotion,motionTime,sampleEntityMotion,editEntityMotion,entityMotionForParts,entityJoints,applyEntityPose,mediaSolidGeometry,mediaSolidMaterials,volumeCameraIndependentKey,volumeHistoryPlan,volumeHistoryWeights,accumulateVolumeFrame,validate,modelFit,loadModel,collisionTriangles,inspectAsset,assetMeta,verifyAsset,timelinePose,sharedModelPasses,alphaSplitPlane,alphaGroupDraws,planAlphaPairs,pbrAlphaPlaneSafe,nativeRefractionSafe,nativePlaneRefractionSettings,nativePlaneRefractionSafe,retainNativePlanePasses,splitDepthMixedPasses,opaqueDepthGroups,depthPrepassOccluders,depthReceiverSafe,depthOccluderSafe,sameDepthScope,nativePBRLightKey,orderedDepthRanges,singleDepthBlendPlane,hasTransmission,shareableModel,glbBloomPlan,withGlbEmissionMaterials,sharedUniformBloomGroups,sharedMixedBloomGroups,staticImageFormat,imagePlaneSize,imageAlphaMode,imageAlphaSettings,videoFrameReady,videoPlaneState,captionPlaneLayout,captionRasterScale,canvasPlaneReady,caption3DGeometry,caption3DVersion,loadCaption3D,wrapV6MaterialControls,meshShatterPose,fragmentFirePose,fragmentPhysicsCache,fragmentPhysicsSample,glyphInkBounds,assignGlyphRegions,glyphRegionIndices,buildGlyphShatter,buildMeshShatter,timelineRenderer,setup};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieModelPreview=api;
 })(globalThis);

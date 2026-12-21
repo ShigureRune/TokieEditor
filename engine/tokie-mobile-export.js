@@ -258,7 +258,7 @@ function glyph2DTexture(ctx,row,canvas=null){
  glyph2DCache.delete(key);glyph2DCache.set(key,plan);while(glyph2DCache.size>8)glyph2DCache.delete(glyph2DCache.keys().next().value);
  const frames=glyph2DFrame(plan,time,physics,model),pad=Math.max(2,(p.strokeWidth||0)+2);
  let left=-pad,top=-pad,right=layout.width+pad,bottom=layout.height+pad;
- for(const f of frames){const r=f.extent+pad;left=Math.min(left,f.x-r);right=Math.max(right,f.x+r);top=Math.min(top,f.y-r);bottom=Math.max(bottom,f.y+r);}
+ for(let i=0;i<frames.length;i++){const f=frames[i],fire=settings.fragmentFire&&f.active?model.fragmentFirePose(plan.bodies[i].radius,i,time,settings):null,r=Math.max(f.extent+pad,fire?fire.size*2+pad:0);left=Math.min(left,f.x-r);right=Math.max(right,f.x+r);top=Math.min(top,f.y-r);bottom=Math.max(bottom,f.y+r);}
  const width=Math.max(1,right-left),height=Math.max(1,bottom-top),ratio=Math.min(1,MAX_EDGE/Math.max(width,height)),sw=Math.max(1,Math.ceil(width*ratio)),sh=Math.max(1,Math.ceil(height*ratio));
  if(!canvas){textPlane??=(ctx.canvas.ownerDocument||document).createElement("canvas");canvas=textPlane;}
  const c=scratch(canvas,sw,sh);c.save();try{
@@ -266,6 +266,12 @@ function glyph2DTexture(ctx,row,canvas=null){
   function paint(value,x,y){if(p.strokeWidth>0)c.strokeText(value,x,y);c.fillText(value,x,y);}
   if(!frames[0].active)paint(String(row.text),0,layout.height/2);
   else for(const f of frames){if(f.opacity<=0)continue;c.save();try{c.globalAlpha=f.opacity;c.translate(f.x,f.y);c.rotate(f.rotation);paint(f.char,f.left-f.center,0);}finally{c.restore();}}
+  if(settings.fragmentFire)for(let i=0;i<frames.length;i++){
+   const f=frames[i];if(!f.active)continue;const fire=model.fragmentFirePose(plan.bodies[i].radius,i,time,settings);if(!fire.size||!fire.opacity)continue;
+   c.save();try{c.translate(f.x,f.y-fire.size*.48);c.scale(fire.size*.85,fire.size*1.8);c.globalAlpha=fire.opacity*f.opacity;
+    const g=c.createRadialGradient(0,.15,0,0,0,.5);g.addColorStop(0,"rgba(255,235,155,1)");g.addColorStop(.4,"rgba(255,120,35,.7)");g.addColorStop(1,"rgba(255,60,10,0)");c.fillStyle=g;c.fillRect(-.5,-.5,1,1);
+   }finally{c.restore();}
+  }
  }finally{c.restore();}
  return {source:canvas,sw,sh,width,height,ax:(layout.width*p.anchor[0]/100-left)/width,ay:(layout.height*p.anchor[1]/100-top)/height,left,top,layoutWidth:layout.width,layoutHeight:layout.height};
 }

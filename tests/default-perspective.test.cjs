@@ -26,7 +26,7 @@ test("new projects, save/load, preset return and scoped camera all use calibrate
  assert.match(html,/maxId:0,initialPerspective:true/);
  assert.ok(html.includes('initialPerspective:doc.initialProjection==="perspective"'));
  assert.ok(html.includes('doc.initialProjection=initialPerspective?"perspective":"orthographic"'));
- assert.ok(html.includes('function snapshotMain(){return {initialOrthographic,initialPerspective,'));
+ assert.match(html,/function snapshotMain\(\)\{return \{(?:thumbnailDocument,thumbnailVariants,)?initialOrthographic,initialPerspective,/);
  assert.ok(html.includes('c.cameraItem=projectDefaultCamera()'));
  assert.ok(html.includes('initialPerspective||workspace3D(c)'));
  assert.ok(html.includes('TokieCamera.projectItem(projectHeight)'));

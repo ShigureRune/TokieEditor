@@ -386,6 +386,8 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-compression.js?rev=0.68.4"></script>
 <script src="engine/tokie-look-at.js?rev=0.68.4"></script>
 <script src="engine/device-models.js?rev=device-models-1"></script>
+<script src="engine/tokie-mcp-inspect.js"></script>
+<script src="engine/tokie-mcp-edit.js"></script>
 <script src="engine/tokie-lights.js?rev=scene-fog-4"></script>
 <script src="engine/tokie-celestial3d.js?rev=telescope-camera-v1"></script>
 <script src="engine/tokie-starmap.js?rev=hyg-brightness-v2"></script>
@@ -965,7 +967,7 @@ function burnClipConfig(v){
  const b=attachedBurnSettings(v);
  return EnvironmentParticles.normalizeClip("dissolveBurn",{mode:b.mode??(b.clipping?"auto":"none"),expansion:b.expansion,feather:b.feather,parts:b.parts??{},inverse:b.inverse??false});
 }
-const meshShatterPanel=document.createElement("div");meshShatterPanel.id="meshShatterControls";meshShatterPanel.className="ipGrid";meshShatterPanel.hidden=true;meshShatterPanel.innerHTML='<div class="ipHint ipWide">立体メッシュ破砕（平面切断・断面生成）</div><label class="ipField ipWide" id="glyphModeRow">分割方式<select data-mesh-shatter="glyphMode"><option value="0">平面切断（従来）</option><option value="1">一文字単位（2D / V6・試験版）</option></select></label>'+[["count","分割目安",8,125,1],["duration","時間（秒）",.1,30,.1],["spread","飛散距離",0,4000,1],["gravity","重力",-2000,2000,1],["spin","回転速度",0,1440,1],["hold","待機割合（%）",0,90,1],["seed","シード",0,4294967295,1],["floorBounce","床反発（-1=無効）",-1,1,.01],["floorDistance","床距離（破片中心から）",0,100000,1],["fragmentBounce","破片同士の反発（-1=無効）",-1,1,.01],["fragmentFriction","破片同士の摩擦",0,1,.01],["fragmentRadiusScale","破片判定半径の倍率",.1,1,.01],["obstacleEnabled","固定障害物（0=無効、1=有効）",0,1,1],["obstacleX","障害物 X（局所）",-1000000,1000000,.01],["obstacleY","障害物 Y（局所・上＋）",-1000000,1000000,.01],["obstacleZ","障害物 Z（局所）",-1000000,1000000,.01],["obstacleHX","障害物 X半幅",.01,100000,.01],["obstacleHY","障害物 Y半幅",.01,100000,.01],["obstacleHZ","障害物 Z半幅",.01,100000,.01]].map(([k,label,min,max,step])=>'<label class="ipField">'+label+'<input type="number" data-mesh-shatter="'+k+'" min="'+min+'" max="'+max+'" step="'+step+'"></label>').join("")+'<label class="ipField ipWide">固定障害物の取得元<select id="fragmentObstacleTarget"></select></label><button class="ipWide" type="button" id="fragmentObstacleCapture">他アイテムの箱寸法を取得</button><div class="ipHint ipWide" id="fragmentObstacleStatus">固定・非回転・同一開始/長さの対象から取得。取り込んだ箱は局所座標に固定されます。反発を有効にして適用してください。</div><button class="ipWide" type="button" id="meshShatterApply">破砕設定を適用</button><button class="ipWide" type="button" id="meshShatterRemove">破砕を解除</button><div class="ipHint ipWide" id="meshShatterStatus"></div>';effectGroup.append(meshShatterPanel);
+const meshShatterPanel=document.createElement("div");meshShatterPanel.id="meshShatterControls";meshShatterPanel.className="ipGrid";meshShatterPanel.hidden=true;meshShatterPanel.innerHTML='<div class="ipHint ipWide">立体メッシュ破砕（平面切断・断面生成）</div><label class="ipField ipWide" id="glyphModeRow">分割方式<select data-mesh-shatter="glyphMode"><option value="0">平面切断（従来）</option><option value="1">一文字単位（2D / V6・試験版）</option></select></label>'+[["count","分割目安",8,125,1],["duration","時間（秒）",.1,30,.1],["spread","飛散距離",0,4000,1],["gravity","重力",-2000,2000,1],["spin","回転速度",0,1440,1],["hold","待機割合（%）",0,90,1],["seed","シード",0,4294967295,1],["floorBounce","床反発（-1=無効）",-1,1,.01],["floorDistance","床距離（破片中心から）",0,100000,1],["fragmentBounce","破片同士の反発（-1=無効）",-1,1,.01],["fragmentFriction","破片同士の摩擦",0,1,.01],["fragmentRadiusScale","破片判定半径の倍率",.1,1,.01],["fragmentFire","破片の炎（0=無効、1=有効）",0,1,1],["fireStrength","炎の強さ",0,2,.01],["fireSize","炎の大きさ",.25,8,.25],["obstacleEnabled","固定障害物（0=無効、1=有効）",0,1,1],["obstacleX","障害物 X（局所）",-1000000,1000000,.01],["obstacleY","障害物 Y（局所・上＋）",-1000000,1000000,.01],["obstacleZ","障害物 Z（局所）",-1000000,1000000,.01],["obstacleHX","障害物 X半幅",.01,100000,.01],["obstacleHY","障害物 Y半幅",.01,100000,.01],["obstacleHZ","障害物 Z半幅",.01,100000,.01]].map(([k,label,min,max,step])=>'<label class="ipField">'+label+'<input type="number" data-mesh-shatter="'+k+'" min="'+min+'" max="'+max+'" step="'+step+'"></label>').join("")+'<label class="ipField ipWide">固定障害物の取得元<select id="fragmentObstacleTarget"></select></label><button class="ipWide" type="button" id="fragmentObstacleCapture">他アイテムの箱寸法を取得</button><div class="ipHint ipWide" id="fragmentObstacleStatus">固定・非回転・同一開始/長さの対象から取得。取り込んだ箱は局所座標に固定されます。反発を有効にして適用してください。</div><button class="ipWide" type="button" id="meshShatterApply">破砕設定を適用</button><button class="ipWide" type="button" id="meshShatterRemove">破砕を解除</button><div class="ipHint ipWide" id="meshShatterStatus"></div>';effectGroup.append(meshShatterPanel);
 function chainMeshShatter(c){return c?.workspaceEffects?.visualChain?.find(stage=>stage.type==="meshShatter")||null;}
 function refreshMeshShatter(c){const stage=chainMeshShatter(c),p=stage?.value||c?.workspaceEffects?.meshShatter,eligible=stage?meshEffectTarget(c):meshShatterOwner(c);meshShatterPanel.hidden=!p||!eligible;meshShatterPanel.style.display=meshShatterPanel.hidden?"none":"";if(meshShatterPanel.hidden)return;refreshFragmentObstacleTargets(c);by("glyphModeRow").hidden=c.kind!=="text";by("glyphModeRow").querySelector('option[value="0"]').disabled=c.kind==="text"&&!c.material?.text3D;by("glyphModeRow").style.display=by("glyphModeRow").hidden?"none":"";for(const el of meshShatterPanel.querySelectorAll("[data-mesh-shatter]"))el.value=meshShatterSettings(p)[el.dataset.meshShatter];}
 
@@ -7410,8 +7412,8 @@ function meshShatterOwner(c){return !!c&&(c.kind==="model"||c.kind==="text"&&c.y
 function meshEffectTarget(c){return meshShatterOwner(c)&&(c.kind==="model"||c.material?.text3D===true);}
 function meshShatterSettings(v={}){
  if(!v||typeof v!=="object"||Array.isArray(v))throw Error("立体破砕の設定が不正です。");
- const defaults={count:64,duration:2,spread:470,gravity:300,spin:240,hold:15,seed:1,floorBounce:-1,floorDistance:300,fragmentBounce:-1,fragmentFriction:.2,fragmentRadiusScale:.85,glyphMode:0,obstacleEnabled:0,obstacleX:0,obstacleY:0,obstacleZ:0,obstacleHX:50,obstacleHY:50,obstacleHZ:50},limits={count:[8,125],duration:[.1,30],spread:[0,4000],gravity:[-2000,2000],spin:[0,1440],hold:[0,90],seed:[0,4294967295],floorBounce:[-1,1],floorDistance:[0,100000],fragmentBounce:[-1,1],fragmentFriction:[0,1],fragmentRadiusScale:[.1,1],glyphMode:[0,1],obstacleEnabled:[0,1],obstacleX:[-1000000,1000000],obstacleY:[-1000000,1000000],obstacleZ:[-1000000,1000000],obstacleHX:[.01,100000],obstacleHY:[.01,100000],obstacleHZ:[.01,100000]};
- for(const [k,x] of Object.entries(v)){if(!Object.hasOwn(limits,k)||!Number.isFinite(x)||x<limits[k][0]||x>limits[k][1]||["count","seed","glyphMode","obstacleEnabled"].includes(k)&&!Number.isInteger(x))throw Error("立体破砕の設定が不正です: "+k);}
+ const defaults={count:64,duration:2,spread:470,gravity:300,spin:240,hold:15,seed:1,floorBounce:-1,floorDistance:300,fragmentBounce:-1,fragmentFriction:.2,fragmentRadiusScale:.85,fragmentFire:0,fireStrength:1,fireSize:3,glyphMode:0,obstacleEnabled:0,obstacleX:0,obstacleY:0,obstacleZ:0,obstacleHX:50,obstacleHY:50,obstacleHZ:50},limits={count:[8,125],duration:[.1,30],spread:[0,4000],gravity:[-2000,2000],spin:[0,1440],hold:[0,90],seed:[0,4294967295],floorBounce:[-1,1],floorDistance:[0,100000],fragmentBounce:[-1,1],fragmentFriction:[0,1],fragmentRadiusScale:[.1,1],fragmentFire:[0,1],fireStrength:[0,2],fireSize:[.25,8],glyphMode:[0,1],obstacleEnabled:[0,1],obstacleX:[-1000000,1000000],obstacleY:[-1000000,1000000],obstacleZ:[-1000000,1000000],obstacleHX:[.01,100000],obstacleHY:[.01,100000],obstacleHZ:[.01,100000]};
+ for(const [k,x] of Object.entries(v)){if(!Object.hasOwn(limits,k)||!Number.isFinite(x)||x<limits[k][0]||x>limits[k][1]||["count","seed","glyphMode","obstacleEnabled","fragmentFire"].includes(k)&&!Number.isInteger(x))throw Error("立体破砕の設定が不正です: "+k);}
  return {...defaults,...v};
 }
 const effectCatalog=[
@@ -7895,6 +7897,170 @@ function embeddedThumbnailFile(scene,asset){
  const bytes=Uint8Array.from(atob(entry.base64),c=>c.charCodeAt(0));
  return new File([bytes],asset.path||asset.name,{type:entry.type});
 }
+
+// Main-editor MCP status connection. The thumbnail bridge remains independent.
+{
+ const dialog=document.createElement("dialog");
+ dialog.className="codeDialog";
+ dialog.innerHTML='<form method="dialog" class="codeBody"><p>本編MCP接続キー</p><input type="password" autocomplete="off" minlength="32" required><button value="connect">接続</button><button value="cancel" formnovalidate>閉じる</button></form>';
+ document.body.append(dialog);
+ const button=document.createElement("button");button.type="button";button.textContent="本編MCP接続";
+ const menu=[...document.querySelectorAll(".wsMenu")].find(m=>m.querySelector("summary")?.textContent.includes("ツール"));
+ menu?.querySelector(".wsMenuItems")?.append(button);
+ let token="",generation=0,timer;
+ function disconnect(){generation++;clearTimeout(timer);token="";button.textContent="本編MCP接続";}
+ async function poll(g){
+  if(g!==generation||!token)return;
+  try{
+   const post=async data=>{
+    const response=await fetch("/api/editor-bridge",{method:"POST",headers:{"Content-Type":"application/json","X-Tokie-Editor-Token":token},body:JSON.stringify(data)});
+    if(!response.ok)throw Error("本編MCP接続を確認してください。");
+    return response.json();
+   };
+   const {request}=await post({action:"poll"});
+   if(g!==generation)return;
+   if(request){
+    let result;
+    try{
+     const cmd=request.command;
+     if(cmd.op==="status")result={editor:"main",title:document.title,position,items:clips.length,width:projectWidth,height:projectHeight,thumbnailOpen:!!thumbnailSession};
+     else if(cmd.op==="project")result={schema:"tokie-project/1",width:projectWidth,height:projectHeight,position,layerCount,itemCount:clips.length,thumbnailOpen:!!thumbnailSession};
+     else if(cmd.op==="items")result=TokieMcpInspect.items(clips,cmd.offset??0,cmd.limit??20,cmd.kind??null);
+     else if(["preview_json","apply_json","command"].includes(cmd.op)){
+      const idle=()=>{
+       if(playing||thumbnailSession||presetEdit||nativeBusy||presetBusy||mediaLoading||pauseBusy||dragging||webExportCapturing||
+          analysisJob||pythonWorker||document.querySelector("dialog[open]"))throw Error("本編の編集画面を待機状態にしてください。");
+      };
+      idle();
+      const source=cmd.source;
+      if(typeof source!=="string"||source.length>1000000)throw Error("入力が長すぎます。");
+      const json=cmd.op!=="command";
+      if(json){const parsed=JSON.parse(source);if(!Array.isArray(parsed)||!parsed.length)throw Error("JSONコマンド配列を指定してください。");}
+      else TokieCommands.parse(source);
+      if(cmd.op==="preview_json")result={preview:tokiePreviewEdit(source)};
+      else{
+       const parsed=json?null:TokieCommands.parse(source);
+       const readOnly=parsed&&(["help","items","get","project","timeline","history","find","inspect","preview","previewjson","export"].includes(parsed.name)||
+        parsed.name==="plugin"&&["list","show","preview"].includes(parsed.args[0])||
+        parsed.name==="camera"&&parsed.args[0]==="preview");
+       let approved=!!readOnly;
+       const signature=()=>JSON.stringify([sceneIndex,selected,layerCount,position,clips.map(snapshotCodeClip)]);
+       let before;
+       if(!approved){
+        before=signature();
+        approved=await confirmMcpCommand(json?"JSON編集":"コマンド",source);
+        if(approved){await post({action:"ready",id:request.id});idle();
+         if(g!==generation||before!==signature())throw Error("編集状態が変わりました。再実行してください。");}
+       }
+       if(!approved)result={applied:false};
+       else if(json){
+        const ok=await applyInteractiveCode(source,false);
+        if(!ok)throw Error(by("codeStatus").textContent||"JSON編集を適用できませんでした。");
+        result={applied:true};
+       }else{
+        let output=null;
+        const sink={result:(command,data)=>{output={schema:"tokie-command-result/1",command,data};},
+         history:()=>editorCommandConsole.history(),clear:()=>editorCommandConsole.clear()};
+        const ok=await runTokieCommand(source,{approved:!readOnly,sink});
+        if(!ok)throw Error(by("codeStatus").textContent||"コマンドを実行できませんでした。");
+        if(output&&JSON.stringify(output).length>1000000)result={accepted:true,outputOmitted:true};
+        else result={accepted:true,...(output?{output}:{})};
+       }
+      }
+     }
+     else if(cmd.op==="seek"||cmd.op==="history"){
+      const idle=()=>{if(playing||thumbnailSession||presetEdit||nativeBusy||presetBusy||mediaLoading||pauseBusy||dragging||webExportCapturing)
+       throw Error("本編の操作を停止してから実行してください。");};
+      idle();
+      if(cmd.op==="seek"){
+       if(!Number.isFinite(cmd.time)||cmd.time<0||cmd.time>total())throw Error("時刻がタイムラインの範囲外です。");
+       setPosition(cmd.time);result={position};
+      }else{
+       const direction=cmd.direction;
+       if(!["undo","redo"].includes(direction))throw Error("履歴の指定が不正です。");
+       const history=codeHistory,entry=history?.[direction];
+       if(!entry||history.sceneIndex!==sceneIndex||anyLayerLocked())throw Error("利用できる一括編集履歴がありません。");
+       const action=direction==="undo"?"取り消し":"やり直し";
+       if(!confirm("一括編集を"+action+"ますか？\n"+String(entry.label||"一括編集")))result={applied:false};
+       else {
+        await post({action:"ready",id:request.id});
+        idle();
+        if(g!==generation||codeHistory!==history||history[direction]!==entry)throw Error("履歴が変わりました。");
+        by("codeStatus").classList.remove("error");by("codeStatus").textContent="";
+        applyCodeHistory(direction);
+        if(by("codeStatus").classList.contains("error")||history[direction]===entry)
+         throw Error(by("codeStatus").textContent||"履歴操作を実行できませんでした。");
+        result={applied:true,direction};
+       }
+      }
+     }
+     else if(cmd.op==="preview_edit"||cmd.op==="edit"){
+      const check=()=>{
+       if(playing||thumbnailSession||nativeBusy||webExportCapturing)throw Error("本編を停止し、編集中のサムネや書き出しを閉じてください。");
+       return TokieMcpEdit.preview(cmd.commands,planCodeEdits,layerClipLocked,props);
+      };
+      let changes=check();
+      if(cmd.op==="preview_edit")result={changes};
+      else {
+       const approved=confirm("本編MCPから次の変更が要求されました。適用しますか？\n"+JSON.stringify(changes,null,2));
+       if(!approved)result={applied:false};
+       else {
+        await post({action:"ready",id:request.id});
+        if(g!==generation||JSON.stringify(check())!==JSON.stringify(changes))throw Error("変更対象が変わりました。再確認してください。");
+        if(!applyCodeText(JSON.stringify(cmd.commands),false))throw Error(by("codeStatus").textContent||"適用に失敗しました。");
+        result={applied:true,changes};
+       }
+      }
+     }
+     else if(cmd.op==="frame"){
+      if(playing||thumbnailSession||!thumbnailCaptureFrame)throw Error("Pause playback and close thumbnail editing first.");
+      const at=cmd.time??position;
+      if(!Number.isFinite(at)||at<0||at>total())throw Error("Frame time is outside the timeline.");
+      const png=await thumbnailCaptureFrame(at);
+      if(!(png instanceof Blob)||png.type!=="image/png")throw Error("Frame capture is unavailable or busy.");
+      const data=await new Promise((resolve,reject)=>{
+       const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(",")[1]);
+       reader.onerror=()=>reject(Error("PNG read failed."));reader.readAsDataURL(png);
+      });
+      if(!data||data.length>48*1024*1024)throw Error("PNG exceeds bridge limit.");
+      for(let i=0;i<data.length;i+=65536){
+       if(g!==generation)throw Error("Disconnected.");
+       await post({action:"chunk",id:request.id,chunk:data.slice(i,i+65536)});
+      }
+      result={image:true};
+     }
+     else result={error:"Unsupported operation"};
+    }catch(e){result={error:String(e.message).slice(0,200)};}
+    await post({action:"complete",id:request.id,result});
+   }
+   timer=setTimeout(()=>poll(g),700);
+  }catch(e){if(g===generation){disconnect();note(e.message);}}
+ }
+ button.onclick=()=>{if(token){disconnect();return;}dialog.returnValue="";dialog.querySelector("input").value="";dialog.showModal();};
+ dialog.onclose=()=>{
+  const input=dialog.querySelector("input"),value=input.value;input.value="";
+  if(dialog.returnValue!=="connect"||value.length<32)return;
+  token=value;button.textContent="本編MCP切断";poll(++generation);
+ };
+ window.addEventListener("pagehide",disconnect);
+}
+
+// Show the entire requested source before allowing a remote command to mutate the editor.
+function confirmMcpCommand(kind,source){
+ return new Promise(resolve=>{
+  const d=document.createElement("dialog");d.className="codeDialog";
+  const head=document.createElement("div"),title=document.createElement("strong"),body=document.createElement("div"),
+   text=document.createElement("pre"),actions=document.createElement("div"),yes=document.createElement("button"),no=document.createElement("button");
+  head.className="codeHead";title.textContent="本編MCP · "+kind+"の確認";head.append(title);
+  body.className="codeBody";text.style.cssText="white-space:pre-wrap;overflow-wrap:anywhere;max-height:55vh;overflow:auto";text.textContent=source;body.append(text);
+  actions.className="codeActions";yes.textContent="実行する";no.textContent="キャンセル";yes.type=no.type="button";
+  yes.onclick=()=>d.close("approve");no.onclick=()=>d.close("cancel");actions.append(no,yes);d.append(head,body,actions);
+  document.body.append(d);const timer=setTimeout(()=>{if(d.open)d.close("expired");},285000);
+  d.addEventListener("close",()=>{clearTimeout(timer);const ok=d.returnValue==="approve";d.remove();resolve(ok);},{once:true});
+  d.showModal();no.focus();
+ });
+}
+
 // The bridge is opt-in and keeps the access token in memory only.
 let liveThumbnailToken="",liveThumbnailTimer=null,liveThumbnailGeneration=0;
 const liveButton=document.createElement("button");liveButton.type="button";liveButton.textContent="MCP接続";thumbnailBar.append(liveButton);
@@ -8909,6 +9075,7 @@ function createTokieConsole(){
  return {open,record,result,clear,setup,history:()=>history.map(e=>({...e}))};
 }
 const tokieConsole=createTokieConsole();
+const editorCommandConsole=tokieConsole;
 function tokieQueryItem(c){
  const a=assets.get(c.asset);
  return {id:c.id,kind:c.kind,type:c.ymType||null,name:String(c.name||c.text||""),text:c.kind==="text"?String(c.text??""):undefined,assetId:c.asset??null,assetName:a?basename(a.file?.name||a.name||a.path||"素材"):null,linked:!!a?.url,start:c.start,length:c.length,layer:c.layer,worldId:itemWorldId(c),...(c.worldMoves?.length?{worldMoves:effectCopy(c.worldMoves)}:{}),offset:c.offset||0,fadeIn:c.fadeIn||0,fadeOut:c.fadeOut||0,props:{...props(c)},animation:effectCopy(c.workspaceAnimation||{}),legacyAnimation:effectCopy(c.ymAnim||{}),effects:effectCopy(c.workspaceEffects||{}),groupPath:effectCopy(c.groupPath||[]),...(c.kind==="psd"?{psdLayers:effectCopy(c.psdLayers||{})}:{}),...(c.kind==="particle"?{particle:particleSettings(c)}:{}),...(c.deviceModelVisible===true&&hasDeviceModel(c)?{deviceModelVisible:true}:{}),...(c.kind==="light"?{light:lightSettings(c)}:{}),...(c.kind==="camera"?{cameraItem:cameraItemSettings(c)}:{}),...(c.kind==="camera"&&c.lookAt?{lookAt:lookAtSettings(c)}:{}),...(c.kind==="compression"?{compression:compressionSettings(c)}:{}),...(c.kind==="screen"?{screenItem:screenSettings(c)}:{}),...(["microphone","speaker"].includes(c.kind)?{audioPatch:audioPatchSettings(c)}:{}),...(c.material?{material:TokieMaterials.normalize(c.material)}:{})};
@@ -8932,10 +9099,11 @@ function tokiePreviewEdit(source){
  return result;
 }
 function runTokiePlugin(name,args,source){
+ const context=arguments[3]||null,tokieConsole=context?.sink||(typeof editorCommandConsole!=="undefined"?editorCommandConsole:null),ask=context?.approved?()=>true:typeof window!=="undefined"?window.confirm.bind(window):typeof confirm!=="undefined"?confirm:()=>false;
  const registry=TokiePlugins.registry(localStorage,TokieCommands);
  if(name==="plugininstall"){
   const plugin=TokiePlugins.parse(args[0],TokieCommands);
-  if(!confirm(plugin.name+" ("+plugin.id+") を無効状態で登録しますか？\n"+plugin.commands.join("\n")))return false;
+  if(!ask(plugin.name+" ("+plugin.id+") を無効状態で登録しますか？\n"+plugin.commands.join("\n")))return false;
   registry.install(plugin);tokieConsole.result(source,{id:plugin.id,enabled:false});return true;
  }
  const [action,id]=args;
@@ -8943,12 +9111,12 @@ function runTokiePlugin(name,args,source){
  if(!id||args.length!==2||!["show","enable","disable","remove","preview","run"].includes(action))throw Error("使い方: "+TokieCommands.specs.plugin[0]);
  const row=registry.get(id);
  if(action==="show"){tokieConsole.result(source,row);return true;}
- if(action==="enable"||action==="disable"){if(action==="enable"&&!confirm(row.plugin.name+" を有効にしますか？\n自動実行はされません。\n"+row.plugin.commands.join("\n")))return false;registry.enable(id,action==="enable");if(row.plugin.builtin==="minecraft-ui-importer")minecraftPluginChanged();tokieConsole.result(source,{id,enabled:action==="enable"});return true;}
- if(action==="remove"){if(!confirm(row.plugin.name+" を登録解除しますか？"))return false;registry.remove(id);if(row.plugin.builtin==="minecraft-ui-importer")minecraftPluginChanged();tokieConsole.result(source,{id,removed:true});return true;}
+ if(action==="enable"||action==="disable"){if(action==="enable"&&!ask(row.plugin.name+" を有効にしますか？\n自動実行はされません。\n"+row.plugin.commands.join("\n")))return false;registry.enable(id,action==="enable");if(row.plugin.builtin==="minecraft-ui-importer")minecraftPluginChanged();tokieConsole.result(source,{id,enabled:action==="enable"});return true;}
+ if(action==="remove"){if(!ask(row.plugin.name+" を登録解除しますか？"))return false;registry.remove(id);if(row.plugin.builtin==="minecraft-ui-importer")minecraftPluginChanged();tokieConsole.result(source,{id,removed:true});return true;}
  if(row.plugin.builtin){if(!row.enabled)throw Error("プラグインを有効にしてください。");if(action!=="run")throw Error("組み込みツールは差分確認に対応していません。");openMinecraftUIImporter();return true;}
  const json=registry.compile(id,tokieCommandItems(),selected,maxTime);
  if(action==="preview"){tokieConsole.result(source,tokiePreviewEdit(json));return true;}
- return applyCodeText(json,true);
+ return context?.approved?applyCodeText(json,false):applyCodeText(json,true);
 }
 function cameraBakeJSON(camera){
  if(ymDocument||presetEdit||nativeBusy||presetBusy||mediaLoading||pauseBusy||dragging||analysisJob||pythonWorker)throw Error("時描の通常編集シーンで実行してください。");
@@ -8956,9 +9124,11 @@ function cameraBakeJSON(camera){
  return JSON.stringify(TokieCamera.plan(items,camera));
 }
 function runTokieCommand(source){
+ const context=arguments[1]||null,tokieConsole=context?.sink||(typeof editorCommandConsole!=="undefined"?editorCommandConsole:null),ask=context?.approved?()=>true:typeof window!=="undefined"?window.confirm.bind(window):typeof confirm!=="undefined"?confirm:()=>false;
+ const reference=(title,lines)=>context?tokieConsole.result(source,{title,lines}):showCommandReference(title,lines);
  const {name,args}=TokieCommands.parse(source);
- if(name==="plugin"||name==="plugininstall")return runTokiePlugin(name,args,source);
- if(name==="camera"){const [action,...values]=args;if(!["preview","bake"].includes(action))throw Error("使い方: "+TokieCommands.specs.camera[0]);const camera=Object.fromEntries(Object.entries(TokieCamera.limits).map(([k,range],i)=>[k,TokieCommands.number(values[i],...range)])),json=cameraBakeJSON(camera);const preview=tokiePreviewEdit(json);if(action==="preview"){tokieConsole.result(source,preview);return true;}return applyCodeText(json,true);}
+ if(name==="plugin"||name==="plugininstall")return runTokiePlugin(name,args,source,context);
+ if(name==="camera"){const [action,...values]=args;if(!["preview","bake"].includes(action))throw Error("使い方: "+TokieCommands.specs.camera[0]);const camera=Object.fromEntries(Object.entries(TokieCamera.limits).map(([k,range],i)=>[k,TokieCommands.number(values[i],...range)])),json=cameraBakeJSON(camera);const preview=tokiePreviewEdit(json);if(action==="preview"){tokieConsole.result(source,preview);return true;}return applyCodeText(json,!context?.approved);}
  const target=()=>{const item=TokieCommands.resolve(args[0],tokieCommandItems(),selected);const c=clips.find(x=>x.id===item.id);if(!c)throw Error("対象がありません。");return c;};
  const seek=t=>{stopClock();setPosition(t);const w=Math.max(0,scroller.clientWidth-labelW);if(position*px<scroller.scrollLeft||position*px>scroller.scrollLeft+w)scroller.scrollLeft=Math.max(0,position*px-w/2);};
  if(name==="clear"){tokieConsole.clear();return true;}
@@ -8968,10 +9138,10 @@ function runTokieCommand(source){
  if(name==="get"){tokieConsole.result(source,tokieQueryItem(target()));return true;}
  if(name==="material"){const c=target(),field=args[1];let next;if(field==="preset"){next=TokieMaterials.preset(args[2]);}else if(field==="clear"){if(args[2]!=="true")throw Error("解除は clear true を指定してください。");next=null;}else next=TokieMaterials.normalize({...c.material,[field]:TokieMaterials.commandValue(field,args[2])});commitMaterial(c,next);tokieConsole.result(source,tokieQueryItem(c));return true;}
  if(["light","lightkey","lightclear"].includes(name)){const c=target();if(c.kind!=="light")throw Error("光源アイテムを指定してください。");const item=lightSettings(c),field=args[1];let next;if(name==="light"){next=TokieLights.create(item.lightType,{...item.props,[field]:TokieLights.commandValue(item.lightType,field,args[2])},item.keys||[]);}else{const local=TokieCommands.number(args[2],0,c.length);if(local>=c.length)throw Error("キー時刻はアイテム終了前までです。");const time=Math.round((local+(c.offset||0))*1e6)/1e6;if(name==="lightkey")next=TokieLights.putKey(item,{field,time,value:TokieLights.commandValue(item.lightType,field,args[3]),ease:args[4]||"linear"});else{if(!TokieLights.keyFields(item.lightType).includes(field))throw Error("未対応のキー項目です。");next=TokieLights.removeKey(item,field,time);}}commitLight(c,next,"CLI 光源編集");tokieConsole.result(source,tokieQueryItem(c));return true;}
- if(name==="batch"){return applyCodeText(TokieCommands.batch(args,tokieCommandItems(),selected,maxTime),true);}
+ if(name==="batch"){return context?.approved?applyCodeText(TokieCommands.batch(args,tokieCommandItems(),selected,maxTime),false):applyCodeText(TokieCommands.batch(args,tokieCommandItems(),selected,maxTime),true);}
  if(name==="find"){const found=TokieCommands.findItems(tokieCommandItems(),args[0],args[1]);tokieConsole.result(source,{count:found.length,items:found.slice(0,100),truncated:found.length>100});return true;}
  if(name==="inspect"){const items=clips.map(c=>({id:c.id,kind:c.kind,start:c.start,length:c.length,linked:!!assets.get(c.asset)?.url,locked:layerClipLocked(c)}));tokieConsole.result(source,{...tokieQueryProject(),diagnostics:TokieCommands.inspect(items)});return true;}
- if(name==="setkind"){return applyCodeText(TokieCommands.setKind(args,tokieCommandItems(),maxTime),true);}
+ if(name==="setkind"){return applyCodeText(TokieCommands.setKind(args,tokieCommandItems(),maxTime),!context?.approved);}
  if(name==="preview"||name==="previewjson"){const json=name==="preview"?TokieCommands.batch(args,tokieCommandItems(),selected,maxTime):args[0];tokieConsole.result(source,tokiePreviewEdit(json));return true;}
  if(name==="export"){
   if(args[0]!=="analysis")throw Error("使い方: /export analysis");
@@ -8982,10 +9152,10 @@ function runTokieCommand(source){
  if(name==="help"){
   const keys=args.length?[args[0].replace(/^\//,"").toLowerCase()]:Object.keys(TokieCommands.specs);
   if(keys.some(k=>!Object.hasOwn(TokieCommands.specs,k)))throw Error("不明なコマンドです。");
-  showCommandReference("時描コマンド TCL v2",["対象: #ID / @s（選択中） / 名前 / Item_素材名（拡張子省略可）","空白を含む名前・値は二重引用符で囲みます。秒・レイヤー番号は数値（レイヤー0始まり）。","JSON配列も従来通り利用できます。","",...keys.map(k=>TokieCommands.specs[k][0]+"  —  "+TokieCommands.specs[k][1])]);return true;
+  reference("時描コマンド TCL v2",["対象: #ID / @s（選択中） / 名前 / Item_素材名（拡張子省略可）","空白を含む名前・値は二重引用符で囲みます。秒・レイヤー番号は数値（レイヤー0始まり）。","JSON配列も従来通り利用できます。","",...keys.map(k=>TokieCommands.specs[k][0]+"  —  "+TokieCommands.specs[k][1])]);return true;
  }
- if(name==="items"){showCommandReference("アイテム一覧",tokieCommandItems().map(c=>"#"+c.id+"  ["+c.kind+"]  "+(c.name||c.text||c.assetName||"名称なし")+(c.assetName?"  ("+c.assetName+")":"")));return true;}
- if(name==="move"||name==="set"){const c=target();return applyCodeText(TokieCommands.edit(name,args,c.id,maxTime),true);}
+ if(name==="items"){reference("アイテム一覧",tokieCommandItems().map(c=>"#"+c.id+"  ["+c.kind+"]  "+(c.name||c.text||c.assetName||"名称なし")+(c.assetName?"  ("+c.assetName+")":"")));return true;}
+ if(name==="move"||name==="set"){const c=target();return context?.approved?applyCodeText(TokieCommands.edit(name,args,c.id,maxTime),false):applyCodeText(TokieCommands.edit(name,args,c.id,maxTime),true);}
  if(name==="select"){const c=target();stopClock();select(c);seek(c.start);scrollToTimelineLayer(c.layer);return true;}
  if(name==="duplicate"){
   const c=target();if(GroupCore.path(c).length)throw Error("グループ内アイテムの複製は未対応です。");if(layerClipLocked(c))throw Error("ロック中のアイテムは複製できません。");
@@ -8995,7 +9165,7 @@ function runTokieCommand(source){
  }
  if(name==="delete"){
   const c=target();if(GroupCore.path(c).length)throw Error("グループ内アイテムの削除は未対応です。");if(layerClipLocked(c))throw Error("ロック中のアイテムは削除できません。");
-  if(!confirm("#"+c.id+" を削除しますか？ リップル削除は行わず、通常のUndo/Redo対象です。"))return false;
+  if(!ask("#"+c.id+" を削除しますか？ リップル削除は行わず、通常のUndo/Redo対象です。"))return false;
   const before=clips.length;select(c,true);by("tlDelete").click();if(clips.length!==before-1)throw Error("アイテムを削除できませんでした。");
   tokieConsole.result(source,{deletedId:c.id,ripple:false,undoable:true});return true;
  }
@@ -9003,7 +9173,7 @@ function runTokieCommand(source){
  if(name==="split"){
   const c=target(),at=frame(TokieCommands.number(args[1],0,maxTime));
   if(GroupCore.path(c).length||layerClipLocked(c)||c.kind==="unsupported"||Object.keys(c.ymAnim||{}).length||Object.keys(c.workspaceAnimation||{}).length||Object.keys(c.workspaceEffects||{}).some(k=>k!=="captionStyle")||at<=c.start+1/fps/2||at>=c.start+c.length-1/fps/2)throw Error("グループ・アニメーション付き・未対応アイテム、または範囲外の分割には対応しません。");
-  if(!confirm("#"+c.id+" を "+fmt(at)+" で分割しますか？ 通常の分割は一括編集履歴の対象外です。"))return false;
+  if(!ask("#"+c.id+" を "+fmt(at)+" で分割しますか？ 通常の分割は一括編集履歴の対象外です。"))return false;
   select(c,true);seek(at);if(by("tlSplit").disabled)throw Error("現在のアイテムは分割できません。");const before=clips.length;by("tlSplit").click();if(clips.length!==before+1)throw Error("分割できませんでした。");note("アイテムを分割しました。");return true;
  }
  if(name==="analysis"||name==="highlights"||name==="pauses"){

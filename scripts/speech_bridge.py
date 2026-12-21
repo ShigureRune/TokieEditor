@@ -1,7 +1,14 @@
 """Local Tokie editor and optional AquesTalkPlayer CLI adapter."""
+import sys
+
+# The console worker also serves MCP over stdio in portable builds.
+if __name__ == "__main__" and sys.argv[1:] == ["--mcp"]:
+    from thumbnail_mcp import main as mcp_main
+    mcp_main()
+    raise SystemExit(0)
+
 import argparse
 import os
-import sys
 from speech_cli import voicevox, voicevox_speakers, yukkuri_linux
 import json
 import mimetypes
@@ -28,6 +35,7 @@ ORIGIN = f"http://{HOST}:{PORT}"
 
 from thumbnail_bridge import ThumbnailBridge
 thumbnail_bridge = ThumbnailBridge(os.environ.get("TOKIE_THUMBNAIL_BRIDGE_TOKEN"))
+editor_bridge = ThumbnailBridge(os.environ.get("TOKIE_MCP_TOKEN"), operations=("status", "project", "items", "frame", "preview_edit", "edit", "seek", "history", "preview_json", "apply_json", "command"))
 LIMIT = 32 * 1024 * 1024
 
 def validate_update_apply(payload, jobs=None):
@@ -200,6 +208,26 @@ def serve(exe, presets, linux_voices=None, converter=None, dictionary=None, rend
                         self.send_json(403, {"error": "bridge disabled or unauthorized"})
                         return
                     result = thumbnail_bridge.handle(json.loads(body))
+                    self.send_json(200, result)
+                except (ValueError, TypeError, UnicodeError) as exc:
+                    self.send_json(400, {"error": str(exc)[:200]})
+                return
+            if self.path == "/api/editor-bridge":
+                try:
+                    size = int(self.headers.get("Content-Length", "0"))
+                    if not 0 < size <= 8 * 1024 * 1024:
+                        raise ValueError("Invalid request size")
+                    self.connection.settimeout(5)
+                    body = self.rfile.read(size)
+                    if len(body) != size:
+                        raise ValueError("Incomplete request")
+                    origin = self.headers.get("Origin")
+                    if (not self.allowed_host() or origin not in (None, ORIGIN)
+                            or self.headers.get_content_type() != "application/json"
+                            or not editor_bridge.authorized(self.headers.get("X-Tokie-Editor-Token"))):
+                        self.send_json(403, {"error": "bridge disabled or unauthorized"})
+                        return
+                    result = editor_bridge.handle(json.loads(body))
                     self.send_json(200, result)
                 except (ValueError, TypeError, UnicodeError) as exc:
                     self.send_json(400, {"error": str(exc)[:200]})
