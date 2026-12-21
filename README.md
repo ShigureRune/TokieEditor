@@ -2,7 +2,9 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.68.4 — Automatic Update System and VOICEVOX streaming speaker support**
+**v0.68.5 — プロシージャルアイテム開発版**
+
+GLSL を使った 2D 平面・3D 距離場の生成と設定については [プロシージャルアイテム](docs/procedural-items.md) を参照してください。
 
 **音声合成の接続**
 
