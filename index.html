@@ -376,12 +376,13 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/vendor/clipper-v6.js?rev=6.4.2"></script>
 <script src="engine/vendor/poly2tri-v6.js?rev=1.5.0"></script>
 <script src="engine/tokie-caption-cut.js?rev=1"></script>
-<script src="engine/tokie-caption3d-v6.js?rev=13-caption-cut"></script>
+<script src="engine/tokie-procedural-surface.js?rev=1"></script>
+<script src="engine/tokie-caption3d-v6.js?rev=14-procedural-caption"></script>
 <script src="engine/tokie-physics.js?rev=0.68.5"></script>
 <script src="engine/tokie-model-lights.js"></script>
 <script src="engine/tokie-portal.js?rev=portal-transport-1"></script>
 <script src="engine/tokie-portal-light.js?rev=portal-transport-3"></script>
-<script src="engine/tokie-model-preview.js?rev=caption-cut-1"></script>
+<script src="engine/tokie-model-preview.js?rev=procedural-caption-1"></script>
 <script src="engine/tokie-modeling.js?rev=0.68.5"></script>
 <script src="engine/tokie-camera.js?rev=0.68.5-bloom3b"></script>
 <script src="engine/tokie-compression.js?rev=0.68.5"></script>
@@ -397,7 +398,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-web-export.js?rev=0.68.5"></script>
 <script src="engine/tokie-mobile-export.js?rev=frame-clipboard-1"></script>
 <script src="engine/tokie-frame-export.js?rev=0.68.5-fixed-audio-sync"></script>
-<script src="engine/tokie-materials.js?rev=0.68.5-caption-cut"></script>
+<script src="engine/tokie-materials.js?rev=0.68.5-procedural-caption"></script>
 <script src="engine/tokie-procedural.js"></script><script src="engine/environment-particles.js?rev=0.68.5-sky-environment"></script>
 <script src="engine/subtitle-effects.js?rev=0.68.5"></script>
 <script src="engine/preset-core.js?rev=0.68.5"></script>
@@ -1716,7 +1717,7 @@ by("lightKeyAdd").onclick=()=>{const c=find();try{if(c?.kind!=="light"||by("ligh
 by("lightKeyDelete").onclick=()=>{const c=find();try{const k=c?.light?.keys?.[Number(by("lightKeyList").value)];if(!k)throw Error("キーを選択してください。");commitLight(c,TokieLights.removeKey(lightSettings(c),k.field,k.time),"光源キー削除");}catch(e){by("lightStatus").textContent=e.message;}};
 by("lightKeyLoad").onclick=()=>{const c=find();try{lightControls(TokieLights.sample(lightSettings(c),lightSourceTime(c)));}catch(e){by("lightStatus").textContent=e.message;}};
 const materialGroup=document.createElement("details");materialGroup.className="ipGroup";materialGroup.open=true;materialGroup.hidden=true;
-materialGroup.innerHTML='<summary>マテリアル設定</summary><div class="ipGrid"><label class="ipField ipWide">プリセット<select id="materialPreset"></select></label><div id="materialFields" class="ipGrid ipWide"></div><details id="materialTextGroup" class="ipWide"><summary>3D字幕の形状と光学設定</summary><p class="ipHint">字幕を押し出しメッシュへ変換します。V6はベベル幅・深さで1分割の面取りを調整します。材質適用を全体共通にすると正面・背面の材質を全表面に適用します。細い部分では幅を小さくするとフタが残りやすくなります。従来エンジンの分割数・断面間隔は旧版比較時のみ表示します。表面模様・結晶法線・粗さマップはV6でも使用できます。旧版用の縁取り・発光・影・流れるハイライトなどの値も保存互換性のため保持します。</p><div id="materialTextFields" class="ipGrid"></div><div id="materialBevelStatus" class="ipHint" role="status">面取り実測: 再生位置の3D字幕を表示すると確認できます。</div></details><div class="ipWide" style="display:flex;gap:6px;flex-wrap:wrap"><button id="materialPresetSave" type="button">自作プリセットに保存</button><button id="materialPresetExport" type="button">プリセットJSONを書き出す</button><button id="materialPresetImport" type="button">プリセットJSONを読み込む</button><input id="materialPresetFile" type="file" accept="application/json,.json" hidden></div><button id="materialApply" type="button" class="ipWide">材質を適用</button><button id="materialRemove" type="button" class="ipWide">材質を解除</button><div id="materialStatus" class="ipHint ipWide" role="status">字幕は押し出し3DメッシュとMeshPhysicalMaterialで描画します。HDRIアップロード、専用ブルーム、画像・動画の文字クリッピングは未対応です。</div></div>';lightGroup.after(materialGroup);
+materialGroup.innerHTML='<summary>マテリアル設定</summary><div class="ipGrid"><label class="ipField ipWide">プリセット<select id="materialPreset"></select></label><div id="materialFields" class="ipGrid ipWide"></div><details id="materialTextGroup" class="ipWide"><summary>字幕の形状と光学設定</summary><p class="ipHint">プロシージャル字幕は平面とV6立体字幕に適用できます。3D化すると字幕を押し出しメッシュへ変換します。V6はベベル幅・深さで1分割の面取りを調整します。材質適用を全体共通にすると正面・背面の材質を全表面に適用します。細い部分では幅を小さくするとフタが残りやすくなります。従来エンジンの分割数・断面間隔は旧版比較時のみ表示します。表面模様・結晶法線・粗さマップはV6でも使用できます。旧版用の縁取り・発光・影・流れるハイライトなどの値も保存互換性のため保持します。</p><div id="materialTextFields" class="ipGrid"></div><div id="materialBevelStatus" class="ipHint" role="status">面取り実測: 再生位置の3D字幕を表示すると確認できます。</div></details><div class="ipWide" style="display:flex;gap:6px;flex-wrap:wrap"><button id="materialPresetSave" type="button">自作プリセットに保存</button><button id="materialPresetExport" type="button">プリセットJSONを書き出す</button><button id="materialPresetImport" type="button">プリセットJSONを読み込む</button><input id="materialPresetFile" type="file" accept="application/json,.json" hidden></div><button id="materialApply" type="button" class="ipWide">材質を適用</button><button id="materialRemove" type="button" class="ipWide">材質を解除</button><div id="materialStatus" class="ipHint ipWide" role="status">字幕は押し出し3DメッシュとMeshPhysicalMaterialで描画します。HDRIアップロード、専用ブルーム、画像・動画の文字クリッピングは未対応です。</div></div>';lightGroup.after(materialGroup);
 let materialSpacingPreview=null;
  let captionDebugSession=null,captionDebugRows=[],editorSceneRows=[],captionDebugEpoch=0,captionDebugHost=null,captionDebugMode=null;
  const captionDebugToggle=by("captionDebugToggle"),captionMeshDebugToggle=by("captionMeshDebugToggle");
@@ -1808,7 +1809,18 @@ function exportMaterialPreset(name,material){const blob=new Blob([JSON.stringify
 function materialControls(p,c=find()){
  p=materialDraftBase=TokieMaterials.normalize(p);
  const host=by("materialFields"),textHost=by("materialTextFields");if(host.contains(motionGroup)||textHost.contains(motionGroup))ipForm.append(motionGroup);host.replaceChildren();textHost.replaceChildren();
- const version=TokieModelPreview.caption3DVersion(),faceHosts={};let cutHost=null;
+ const version=TokieModelPreview.caption3DVersion(),faceHosts={};let cutHost=null,procHost=null;
+ function captionProcHost(){
+  if(procHost)return procHost;
+  const details=document.createElement("details"),summary=document.createElement("summary"),fields=document.createElement("div");
+  details.className="ipWide";details.open=!!p.captionProcedural;summary.textContent="プロシージャル字幕";fields.className="ipGrid";
+  const samples=document.createElement("select"),hint=document.createElement("p");
+  samples.className="ipWide";samples.append(new Option("GLSLサンプルを選択",""));
+  for(const [key,name] of Object.entries({marble:"大理石",lava:"溶岩",wood:"木目"}))samples.append(new Option(name,key));
+  samples.onchange=()=>{const input=fields.querySelector('[data-material-prop="captionProceduralSource"]');if(input&&samples.value)input.value=TokieProceduralSurface.sourcePresets[samples.value];};
+  hint.className="ipHint";hint.textContent="material(vec3 p, float t) を定義します。p は字幕のローカル3D座標です。uColor・uSeed・uScale・uTime を利用できます。サンプル選択後は材質設定を適用してください。";
+  details.append(summary,samples,hint,fields);textHost.append(details);return procHost=fields;
+ }
  function captionCutHost(){
   if(cutHost)return cutHost;
   const details=document.createElement("details"),summary=document.createElement("summary"),fields=document.createElement("div");
@@ -1826,7 +1838,8 @@ function materialControls(p,c=find()){
   if(!TokieMaterials.faceControlVisible(key,p,version))continue;
   const label=document.createElement("label");label.className="ipField";label.textContent=rule.label;
   if(rule.mediaOnly&&!['image','video','psd'].includes(c?.kind))label.hidden=true;
-  const input=rule.kind==="select"?document.createElement("select"):document.createElement("input");input.dataset.materialProp=key;if(rule.kind!=="select")input.type=rule.kind==="boolean"?"checkbox":rule.kind;
+  const input=document.createElement(rule.kind==="select"?"select":rule.kind==="code"?"textarea":"input");input.dataset.materialProp=key;if(rule.kind!=="select"&&rule.kind!=="code")input.type=rule.kind==="boolean"?"checkbox":rule.kind;
+  if(rule.kind==="code"){label.className="ipField ipWide";input.rows=10;input.spellcheck=false;input.style.fontFamily="monospace";}
   if(rule.kind==="number"){input.min=rule.min;input.max=rule.max;input.step=rule.step||1;}
   if(rule.kind==="select")for(const value of rule.options)input.append(new Option(({none:"なし",facets:"結晶ファセット",holographic:"ホログラム",opalescent:"オパール干渉",gradient:"色グラデーション",common:"全体共通（正面の材質）",individual:"面ごとに個別設定"})[value]||value,value));
   if(rule.kind==="boolean")input.checked=p[key];else input.value=String(p[key]);
@@ -1839,7 +1852,7 @@ function materialControls(p,c=find()){
   });
   const face=version==="v6"?TokieMaterials.surfaceField(key):null;
   if(face&&key===face+"Color")label.textContent="カラー";
-  label.append(input);(key.startsWith("captionCut")?captionCutHost():face?faceHost(face):rule.textOnly?textHost:host).append(label);
+  label.append(input);(key.startsWith("captionProcedural")?captionProcHost():key.startsWith("captionCut")?captionCutHost():face?faceHost(face):rule.textOnly?textHost:host).append(label);
  }
  by("materialTextGroup").hidden=c?.kind!=="text";by("materialBevelStatus").textContent="面取り実測: 再生位置の3D字幕を表示すると確認できます。";installInspectorSliders(host);installInspectorSliders(textHost);installInlineMotionButtons();refreshInlineMotion(find());
 }
@@ -1851,10 +1864,17 @@ function materialRefresh(c){
  const custom=customMaterialPresets.findIndex(row=>JSON.stringify(row.material)===JSON.stringify(p));
  refreshMaterialPresetOptions(c.material?(builtin||(custom>=0?"user:"+custom:"custom")):"matte");materialControls(p,c);
  by("materialRemove").disabled=!c.material;by("materialStatus").textContent=c.kind==="text"?(p.text3D?"3D字幕を有効化中。保存・Undo/Redo・通常の字幕位置／回転設定を共有し、形状変更時はメッシュを再生成します。現在は折り返しなしの単行に対応し、下線・取り消し線・字幕エフェクト使用時は通常字幕に戻ります。":"通常字幕のままです。『字幕を3Dメッシュ化』を有効にし、材質を適用すると3D形状・PBR材質が使えます。")+" HDRI、専用ブルーム、画像／動画クリッピングは未対応。":(p.media3D?"表裏に元素材を貼った板状3Dメッシュを描画します。側面は独立PBR材質。透過輪郭に沿う押し出し、透過・反射材質、素材エフェクト、全体3D視点では未対応です。":(c.material?"材質設定あり。":"材質未設定。")+"『素材を立体化（板状）』を有効にすると既存の3D/PBR描画パスに接続します。");
+ if(c?.kind==="text"&&p.captionProcedural){
+  const reason=p.text3D?"":proceduralFlatCaptionReason(c);
+  by("materialStatus").textContent=reason?"プロシージャル字幕の未対応条件: "+reason:"プロシージャル字幕を有効化中。GLSLと設定を材質設定から編集できます。";
+ }
 }
 function commitMaterial(c,next){
  if(!c||!TokieMaterials.supported(c.kind)||c.ymType==="VoiceItem"||ymDocument||layerClipLocked(c)||nativeBusy||presetBusy||mediaLoading||pauseBusy||dragging)throw Error("材質を編集できません。");
- const before=beginNormalHistory();stopClock();if(next===null)delete c.material;else c.material=TokieMaterials.normalize(next);pruneSpecialAnimation(c,"material");
+ const normalized=next===null?null:TokieMaterials.normalize(next);
+ if(normalized?.captionProcedural&&c.kind!=="text")throw Error("プロシージャル字幕はテキストアイテム専用です。");
+ if(normalized?.captionProcedural){if(normalized.text3D&&TokieModelPreview.caption3DVersion()!=="v6")throw Error("立体プロシージャル字幕にはV6が必要です。");TokieProceduralSurface.validateGpu(normalized.captionProceduralSource);}
+ const before=beginNormalHistory();stopClock();if(normalized===null)delete c.material;else c.material=normalized;pruneSpecialAnimation(c,"material");
  finishNormalHistory(before,"材質設定変更");render();show();
 }
 by("materialPreset").onchange=()=>{const c=find(),key=by("materialPreset").value,user=key.match(/^user:(\d+)$/);if(user){const row=customMaterialPresets[Number(user[1])];if(row){materialControls(row.material,c);return;}}const p=TokieMaterials.preset(key);if(c?.kind==="text"&&["matte","metal","glass","emissive","custom"].includes(key))p.color=props(c).color;materialControls(p,c);};
@@ -3555,6 +3575,21 @@ function solidCaptionParts(q,p,text,size,ax,ay){
  Object.assign(geometry,{captionCutEnabled:p.captionCutEnabled,captionCutAxis:p.captionCutAxis,captionCutPosition:p.captionCutPosition,captionCutInvert:p.captionCutInvert});
  return {spec,geometry};
 }
+function proceduralFlatCaptionReason(c){
+ const q=props(c),[ax,ay]=anchor(q.basePoint),text=String(c.text);
+ if(ax!==50||ay!==50||q.wrap||q.underline||q.strike||q.letterSpacing!==0||/[\r\n\t]/.test(text)||!text.trim()||text.length>600)return "中央基準・単行・標準字間の字幕を使用してください。";
+ if(Object.keys(c.workspaceEffects||{}).length)return "平面プロシージャル字幕は字幕エフェクト併用に未対応です。";
+ if(document.fonts?.status==="loading")return "フォントを読み込み中です。";
+ return "";
+}
+function proceduralFlatCaptionRow(c,order){
+ const q=props(c),p=materialRenderSettings(c),g=spatialGroupLook(c),size=evaluated(c,"fontSize"),text=String(c.text);
+ const spec={text,size,lineHeight:q.lineHeight/100,stroke:q.strokeWidth,strokeColor:q.strokeColor,color:q.color,font:(q.italic?"italic ":"normal ")+(q.bold?"700 ":"400 ")+size+"px "+fontFamily(q)};
+ const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:renderSpatialZ(c),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
+ const scoped=screenScopedCamera(c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):projectDefaultCamera();
+ const fade=Math.min(c.fadeIn?bounded((position-c.start)/c.fadeIn,0,1):1,c.fadeOut?bounded((c.start+c.length-position)/c.fadeOut,0,1):1);
+ return {id:c.id,kind:"caption",caption:spec,captionKey:JSON.stringify(spec),captionTime:thumbnailEffectTime(c,position),pose,rig,opacity:bounded(g.opacity,0,100)/100*fade,lights:[],exposure:p.receiveLight?planeExposure(c)||[]:[],pbr:p,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),order:order.get(c.id)};
+}
 function deviceDescriptor(c,rig,order=1,lights=objectLightRows){
  const kind=deviceKind(c),screen=kind==="screen"?screenSettings(c):null;
  const p=c.kind==="camera"?cameraRenderSettings(c):c.kind==="light"?TokieCompression.light(sampleSpecialAnimation(c,"light",TokieLights.sample(!offlinePreview&&!webExportCapturing&&lightPreview?.clip===c?lightPreview.value:lightSettings(c),Math.max(0,position-c.start)+(c.offset||0)).props),renderCompressionFactor(c)):props(c);
@@ -3673,6 +3708,12 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
  }
  // Keep the original CSS path for noneligible media, including lighting,
  // material filters, animation effects and older project cameras.
+ const proceduralCaptions=active.filter(c=>c.kind==="text"&&c.material?.captionProcedural&&!c.material?.text3D&&!readLayerSettings(c.layer).hidden&&order.has(c.id));
+ for(const c of proceduralCaptions){
+  const reason=proceduralFlatCaptionReason(c);
+  if(reason){if(exportTimeline)throw Error(reason);continue;}
+  rows.push(proceduralFlatCaptionRow(c,order));
+ }
  if(useThreePlanes(active)&&(!exportTimeline||exportEntries)){
   const eligible=active.filter(c=>!solidMediaEnabled(c)&&["image","video"].includes(c.kind)&&!c.portrait&&!readLayerSettings(c.layer).hidden&&!Object.keys(c.workspaceEffects||{}).length&&assets.get(c.asset)?.file&&assets.get(c.asset)?.url&&order.has(c.id));
   const images=eligible.filter(c=>c.kind==="image").slice(heightFog?-24:-4),videos=eligible.filter(c=>c.kind==="video").slice(heightFog?-24:-2);
@@ -3701,7 +3742,7 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
   }
   // Canvas2D text is an approximation of DOM typography. Restrict the
   // experimental path to simple single-line center-anchored native text.
-  const captions=active.filter(c=>c.kind==="text"&&supportedSpatial(c)&&!materialRenderSettings(c)?.text3D&&!readLayerSettings(c.layer).hidden&&!Object.keys(c.workspaceEffects||{}).length&&order.has(c.id)).slice(heightFog?-24:-4);
+  const captions=active.filter(c=>c.kind==="text"&&supportedSpatial(c)&&!materialRenderSettings(c)?.text3D&&!c.material?.captionProcedural&&!readLayerSettings(c.layer).hidden&&!Object.keys(c.workspaceEffects||{}).length&&order.has(c.id)).slice(heightFog?-24:-4);
   for(const c of captions){
    const q=props(c),g=spatialGroupLook(c),text=String(c.text),[ax,ay]=anchor(q.basePoint);
    if(ax!==50||ay!==50||q.wrap||q.underline||q.strike||q.letterSpacing!==0||g.opacity!==100||c.fadeIn||c.fadeOut||!text.trim()||text.length>600||/[\r\n\t]/.test(text)||!fontState(q).good||document.fonts?.status==="loading")continue;
@@ -3711,7 +3752,7 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
    const pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:renderSpatialZ(c),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
    const scoped=screenScopedCamera(c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):projectDefaultCamera();
    const shadows=shadowParticipation(c),bloom=TokieLightRender.nativePlaneBloomPlan("caption",pbr,rig,exposure,shadows);
-   rows.push({id:c.id,kind:"caption",caption:spec,captionKey:JSON.stringify(spec),pose,rig,opacity:1,lights:[],exposure,pbr,disableStudio:suppressNeutralLight(c),...shadows,order:order.get(c.id),...(bloom?{postEffects:{bloom}}:{})});
+   rows.push({id:c.id,kind:"caption",caption:spec,captionKey:JSON.stringify(spec),captionTime:thumbnailEffectTime(c,position),pose,rig,opacity:1,lights:[],exposure:exposure||[],pbr,disableStudio:suppressNeutralLight(c),...shadows,order:order.get(c.id),...(bloom?{postEffects:{bloom}}:{})});
   }
   // Both paths borrow their own already composited PSD/portrait buffers.
   const portraits=active.filter(c=>!solidMediaEnabled(c)&&(c.kind==="psd"||c.kind==="image"&&c.portrait)&&!readLayerSettings(c.layer).hidden&&!Object.keys(c.workspaceEffects||{}).length&&order.has(c.id)).slice(-4);
@@ -4691,7 +4732,7 @@ function showFrame(){
  const scopes=lowerBurnScopes(active,position,particleRenderSettings);
  const scopedCameraActive=active.some(c=>c.kind==="camera"&&!readLayerSettings(c.layer).hidden);const depthMode=cameraView.enabled||active.some(c=>supportedSpatial(c)&&workspace3D(c))||active.some(c=>c.kind==="text"&&materialRenderSettings(c)?.text3D);
  // Center-depth sorting for planar objects, not a per-pixel Z buffer.
- const groups=active.some(c=>c.kind==="psd"&&assets.get(c.asset)?.psd),stackMode=resolvedRenderOrder()!=="legacy"||active.some(c=>c.kind==="screen")||useThreePlanes(active)||depthMode||groups||active.some(c=>c.kind==="model"||hasDeviceModel(c))||active.some(c=>c.portrait)||media.length>1||active.some(c=>c.kind==="particle"||c.workspaceEffects?.burn||c.workspaceEffects?.attached);
+ const groups=active.some(c=>c.kind==="psd"&&assets.get(c.asset)?.psd),stackMode=resolvedRenderOrder()!=="legacy"||active.some(c=>c.kind==="screen"||c.kind==="text"&&c.material?.captionProcedural)||useThreePlanes(active)||depthMode||groups||active.some(c=>c.kind==="model"||hasDeviceModel(c))||active.some(c=>c.portrait)||media.length>1||active.some(c=>c.kind==="particle"||c.workspaceEffects?.burn||c.workspaceEffects?.attached);
  const visible=active.filter(c=>hasDeviceModel(c)||c.kind==="screen"||c.kind==="text"||c.kind==="psd"||c.kind==="particle"&&c.particle?.type!=="fog"||c.kind==="model"||c.portrait||media.includes(c));
  const depthOrder=stackMode?sceneOrder(visible,depthMode&&!scopedCameraActive&&!active.some(c=>c.kind==="particle"&&c.particle?.type!=="fog")):null;
  caption.style.display=stackMode?"contents":"";pvideo.style.zIndex=stackMode&&visual?String(depthOrder.get(visual.id)||0):"";pimage.style.zIndex=pvideo.style.zIndex;
@@ -4704,7 +4745,7 @@ function showFrame(){
   for(const e of pendingParticleBloom)if(hiddenParticles.has(e.id)||mixedParticleIds.has(e.id))e.source.style.visibility="hidden";
   for(const c of active)if(c.kind==="text"){
    const el=textNodes.get(c.id);if(!el)continue;
-   if(!materialRenderSettings(c)?.text3D){delete el.dataset.caption3dState;continue;}
+   if(!materialRenderSettings(c)?.text3D){el.style.visibility=c.material?.captionProcedural&&planeIds.has(c.id)?"hidden":"";delete el.dataset.caption3dState;continue;}
    const rendered=planeIds.has(c.id);el.style.visibility=rendered?"hidden":"";
    if(caption3DV2Enabled()){
     el.dataset.caption3dState=rendered?"v2-mesh":"flat-fallback";
@@ -6851,7 +6892,7 @@ function validateSpecialAnimationOwner(c,tracks){
 function pruneSpecialAnimation(c,domain){
  for(const key of Object.keys(c.workspaceAnimation||{}))if(key.startsWith(domain+".")&&!specialAnimationRule(c,key))delete c.workspaceAnimation[key];
 }
-const specialIntegerFields=new Set(["light.dotCount","particle.count","particle.seed","particle.loop","particle.shape","particle.direction","particle.applyBelow","particle.fogVolume","particle.fogSeed","particle.fogQuality","material.bevelSegments"]);
+const specialIntegerFields=new Set(["light.dotCount","particle.count","particle.seed","particle.loop","particle.shape","particle.direction","particle.applyBelow","particle.fogVolume","particle.fogSeed","particle.fogQuality","material.bevelSegments","material.captionProceduralSeed"]);
 function sampleColorTrack(track,t){
  const u=track.mode==="hold"?(t>=1?1:0):track.mode==="smooth"?t*t*(3-2*t):t;
  return "#"+[1,3,5].map(i=>Math.round(parseInt(track.values[0].slice(i,i+2),16)*(1-u)+parseInt(track.values[1].slice(i,i+2),16)*u).toString(16).padStart(2,"0")).join("");
@@ -9767,6 +9808,8 @@ function setupOfflineFrames(){
    }
    const missingEmitters=[...lastRequiredEmitterIds].filter(id=>!lastRenderedPlaneIds.has(id));
    if(missingEmitters.length)throw Error("光源描画面を確定できません: "+missingEmitters.join(", "));
+   const missingProcedural=visible.filter(c=>c.kind==="text"&&c.material?.captionProcedural&&!lastRenderedPlaneIds.has(c.id));
+   if(missingProcedural.length)throw Error("プロシージャル字幕の描画を確定できません: "+missingProcedural.map(c=>c.id).join(", "));
    const missingModels=visible.filter(c=>c.kind==="model"&&!lastRenderedPlaneIds.has(c.id));
    if(missingModels.length)throw Error("GLB描画面を確定できません: "+missingModels.map(c=>c.id).join(", "));
    const missingSlabs=visible.filter(solidMediaEnabled).filter(c=>!lastRenderedPlaneIds.has(c.id));

@@ -1,12 +1,19 @@
 /* Planar material appearance. Not a PBR or ray-tracing renderer. */
 const TokieMaterials=(()=>{
 "use strict";
+const proceduralSurface=typeof module==="object"&&module.exports?require("./tokie-procedural-surface.js"):globalThis.TokieProceduralSurface;
 const supported=kind=>["image","video","text","psd"].includes(kind);
 const names=Object.freeze({matte:"つや消し",metal:"金属",glass:"ガラス風",emissive:"発光",gold:"ゴールド",silver:"シルバー",platinum:"プラチナ",chrome:"クロム",diamond:"ダイヤモンド",ruby:"ルビー",sapphire:"サファイア",emerald:"エメラルド",amethyst:"アメジスト",crystal:"クリスタル",rainbowCrystal:"レインボークリスタル",glass3d:"ガラス",ice:"氷",neon:"ネオン",hologram:"ホログラム",opal:"オパール",pearl:"パール",custom:"カスタム"});
 const baseSchema={
  color:{label:"ベースカラー",kind:"color",value:"#ffffff"},
  opacity:{label:"不透明度 %",kind:"number",value:100,min:0,max:100},
  faceMaterialMode:{label:"3D字幕の材質適用",kind:"select",value:"individual",options:["common","individual"],textOnly:true},
+ captionProcedural:{label:"プロシージャル字幕を有効化",kind:"boolean",value:false,textOnly:true},
+ captionProceduralSource:{label:"GLSLコード",kind:"code",value:proceduralSurface.defaultSource,textOnly:true},
+ captionProceduralScale:{label:"模様の拡大率",kind:"number",value:1,min:.01,max:100,step:.01,textOnly:true},
+ captionProceduralSpeed:{label:"アニメーション速度",kind:"number",value:0,min:-10,max:10,step:.01,textOnly:true},
+ captionProceduralSeed:{label:"シード",kind:"number",value:1,min:0,max:16777215,step:1,textOnly:true},
+ captionProceduralStrength:{label:"模様の強さ %",kind:"number",value:100,min:0,max:100,textOnly:true},
  captionCutEnabled:{label:"3D字幕の切り取り",kind:"boolean",value:false,textOnly:true},
  captionCutAxis:{label:"切断面の軸",kind:"select",value:"x",options:["x","y","z"],textOnly:true},
  captionCutPosition:{label:"切断位置 %",kind:"number",value:0,min:-100,max:100,step:0.1,textOnly:true},
@@ -130,6 +137,8 @@ function normalize(raw){
   if(r.kind==="color"&&(typeof v!=="string"||!/^#[0-9a-f]{6}$/i.test(v)))throw Error("色は #RRGGBB 形式です。");
   if(r.kind==="boolean"&&typeof v!=="boolean")throw Error("真偽値を指定してください。");
   if(r.kind==="select"&&(!r.options.includes(v)))throw Error(k+" の選択肢が不正です。");
+  if(r.kind==="code")proceduralSurface.validateSource(v);
+  if(k==="captionProceduralSeed"&&!Number.isInteger(v))throw Error("シードは整数で指定してください。");
   p[k]=r.kind==="color"?v.toLowerCase():v;
  }
  // Missing per-face values in old projects inherit the front settings.

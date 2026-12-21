@@ -124,7 +124,7 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 self.assertLess(max(rms[:15]), maximum * .1)
                 self.assertLess(max(rms[45:]), maximum * .1)
 
-    def check_editor_bloom(self, sky, tube=False, cut=False, fmt="webm"):
+    def check_editor_bloom(self, sky, tube=False, cut=False, fmt="webm", procedural=False):
         # Exercise the actual editor's fixed Canvas/WebGL sampling and pinned
         # WebCodecs encoder, not a synthetic render callback or screen recording.
         sys.path.insert(0, str(ROOT / "scripts"))
@@ -132,7 +132,15 @@ class FixedContainerBrowserTest(unittest.TestCase):
         def clip(i,kind,layer,start,length,**extra):
             return dict(id=i,kind=kind,text=kind,name=kind,asset=None,start=start,length=length,layer=layer,
                 offset=0,fadeIn=0,fadeOut=0,props={"visible":True,"x":0,"y":0},animation={},effects={},**extra)
-        if cut:
+        if procedural:
+            a=clip(1,"text",0,0,3,material={"text3D":True,"captionProcedural":True,
+                "captionProceduralSpeed":1,"captionProceduralSource":
+                "vec3 material(vec3 p,float t){return vec3(0.5+0.45*sin(p.x*8.0+t*2.0),0.2,0.1);}",
+                "faceMaterialMode":"common","color":"#ffffff","receiveLight":False,"castShadow":False})
+            a["text"]="B8O"
+            a["props"].update(fontSize=36,rotationY=30)
+            b=None
+        elif cut:
             a=clip(1,"text",0,0,3,material={"text3D":True,"emission":100,"emissionColor":"#ff0000",
                 "faceMaterialMode":"common","color":"#ff0000","receiveLight":False,"castShadow":False,
                 "captionCutEnabled":True,"captionCutAxis":"x"})
@@ -161,10 +169,10 @@ class FixedContainerBrowserTest(unittest.TestCase):
         camera=clip(3,"camera",2,1,1,cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,
             "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":400,
             "bloomRadius":40,"bloomThreshold":0,"bloomExposure":800})
-        if cut:
+        if cut or procedural:
             camera["cameraItem"]["bloomStrength"]=0
         doc={"schema":"tokie-project/1","name":"Fixed bloom WebM regression","width":160,"height":90,"fps":1,
-            "initialProjection":"orthographic","layerCount":3,"position":0,"assets":[],"items":[a,camera] if tube or cut else [a,b,camera]}
+            "initialProjection":"orthographic","layerCount":3,"position":0,"assets":[],"items":[a,camera] if tube or cut or procedural else [a,b,camera]}
         def route_static(route):
             url=route.request.url
             if url==MODULE_URL:
@@ -225,6 +233,12 @@ class FixedContainerBrowserTest(unittest.TestCase):
             size=160*90*3
             self.assertEqual(len(raw),3*size)
             off,on,again=(raw[n*size:(n+1)*size] for n in range(3))
+        if procedural:
+            for frame in (off,on,again):
+                self.assertGreater(sum(frame),1000)
+            self.assertGreater(sum(abs(a-b) for a,b in zip(off,on)),1000)
+            self.assertGreater(sum(abs(a-b) for a,b in zip(on,again)),1000)
+            return
         if cut:
             self.assertGreater(sum(off),1000)
             self.assertGreater(sum(again),sum(off)+1000)
@@ -241,6 +255,12 @@ class FixedContainerBrowserTest(unittest.TestCase):
 
     def test_editor_fixed_webm_fluorescent_surface_bloom(self):
         self.check_editor_bloom(sky=False,tube=True)
+
+    def test_editor_fixed_webm_procedural_caption(self):
+        self.check_editor_bloom(sky=False,procedural=True)
+
+    def test_editor_fixed_mp4_procedural_caption(self):
+        self.check_editor_bloom(sky=False,procedural=True,fmt="mp4")
 
     def test_editor_fixed_webm_caption_cut(self):
         self.check_editor_bloom(sky=False,cut=True)

@@ -744,8 +744,10 @@ function acquireStudio(T){
  entry.refs++;let released=false;
  return {texture:entry.texture,dispose(){if(released)return;released=true;if(--entry.refs===0){entry.texture.dispose();studioMaps.delete(T);}}};
 }
-function createMaterials(T,settings={},debug=false){
+function createMaterials(T,settings={},debug=false,coordinateScale=1){
  const studio=debug?null:acquireStudio(T),materials=debug?[0xffffff,0x9ba3af,0xd9e0e8].map(color=>new T.MeshBasicMaterial({color,side:T.FrontSide,toneMapped:false})):Array.from({length:3},()=>new T.MeshPhysicalMaterial({side:T.FrontSide,envMap:studio.texture,envMapIntensity:1.35,toneMapped:false}));
+ const procApi=root.TokieProceduralSurface||(typeof module==="object"&&module.exports?require("./tokie-procedural-surface.js"):null);
+ const procedural=debug?[]:materials.map(m=>procApi.attach(T,m,[coordinateScale,coordinateScale,coordinateScale]));
  let disposed=false;
  function update(p={}){
   if(debug||disposed)return;
@@ -754,6 +756,7 @@ function createMaterials(T,settings={},debug=false){
   const colors=[p.color||"#ffffff",p.sideColor||p.color||"#ffffff",p.bevelColor||p.color||"#ffffff"];
   for(let i=0;i<materials.length;i++){
    const m=materials[i],before=[m.transparent,m.transmission>0,m.clearcoat>0,m.iridescence>0,m.anisotropy>0,m.dispersion>0].join(":");
+   procedural[i]?.update({...p,color:colors[i]});
    m.color.set(colors[i]);m.roughness=Math.max(.04,pct("roughness",75));m.metalness=pct("metallic");m.specularIntensity=pct("reflectivity",20);
    m.transmission=pct("transmission");m.ior=num("ior",1.5,1,2.333);m.thickness=num("thickness",1,0,256);
    m.clearcoat=pct("clearcoat");m.clearcoatRoughness=Math.max(.04,pct("clearcoatRoughness",20));
@@ -766,7 +769,7 @@ function createMaterials(T,settings={},debug=false){
   }
  }
  update(settings);
- return {materials,update,setTimelineLighting(active){if(!debug&&!disposed)for(const m of materials)m.envMapIntensity=active ? 0 : 1.35;},dispose(){if(disposed)return;disposed=true;for(const m of materials)m.dispose();studio?.dispose();}};
+ return {materials,update,updateTime(t){for(const p of procedural)p.updateTime(t);},setTimelineLighting(active){if(!debug&&!disposed)for(const m of materials)m.envMapIntensity=active ? 0 : 1.35;},dispose(){if(disposed)return;disposed=true;for(const m of materials)m.dispose();studio?.dispose();}};
 }
 const status=Object.freeze({version:"v6",schema:"tokie-caption3d-v6/1",implemented:true,outlineImplemented:true,stage:"inset-bevel",bevelImplemented:true,message:"V6: 2D内側オフセットによる1分割ベベル。幅の自動縮小なし。生成失敗時は該当領域をベベルなしで表示します。"});
 function describe(){return status;}
@@ -781,10 +784,10 @@ async function load(spec,options={},pbr={},debug=false){
  const doc=extractOutline(spec,captionLayout(spec)),T=await import("three");
  options=collisionOptions(options);
  let depth=Number(options.extrusionDepth??16),key=geometrySettingsKey(options),geometry=flatGeometry(T,doc,depth,options);
- let surface;try{surface=createMaterials(T,pbr,debug);}catch(e){geometry.dispose();throw e;}
+ let surface;try{surface=createMaterials(T,pbr,debug,2/Math.max(1,spec.size));}catch(e){geometry.dispose();throw e;}
  const model=new T.Mesh(geometry,surface.materials);model.frustumCulled=false;
  let disposed=false;
- return {T,model,projectSized3D:true,outlineSource:doc.source,contourCount:doc.ringCount,holeCount:doc.holeCount,debugOutline:debug?doc:undefined,updatePBR:surface.update,setTimelineLighting:surface.setTimelineLighting,updateTime(){},
+ return {T,model,projectSized3D:true,outlineSource:doc.source,contourCount:doc.ringCount,holeCount:doc.holeCount,debugOutline:debug?doc:undefined,updatePBR:surface.update,setTimelineLighting:surface.setTimelineLighting,updateTime:surface.updateTime,
   updateGeometry(next={}){if(disposed)return;next=collisionOptions({...options,...next});const d=Number(next.extrusionDepth??depth),k=geometrySettingsKey(next);if(d===depth&&k===key)return;const replacement=flatGeometry(T,doc,d,next),old=geometry;geometry=replacement;model.geometry=replacement;depth=d;key=k;options=next;old.dispose();},
   dispose(){if(disposed)return;disposed=true;geometry.dispose();surface.dispose();}
  };

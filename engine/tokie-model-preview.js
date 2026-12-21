@@ -763,7 +763,7 @@ function captionRasterScale(width,height,maxPixels=4_194_304,maxScale=3,maxSide=
  if(![width,height,maxPixels,maxScale,maxSide].every(Number.isFinite)||width<1||height<1||maxPixels<1||maxScale<1||maxSide<1)return 1;
  return Math.max(1,Math.min(maxScale,Math.sqrt(maxPixels/(width*height)),maxSide/Math.max(width,height)));
 }
-async function loadCaptionPlane(spec){
+async function loadCaptionPlane(spec,pbr={}){
  if(!spec||typeof spec.text!=="string"||!spec.text.trim()||spec.text.length>600||/[\r\n\t]/.test(spec.text))return null;
  const source=document.createElement("canvas"),ctx=source.getContext("2d");if(!ctx)return null;
  ctx.font=spec.font;
@@ -779,7 +779,9 @@ async function loadCaptionPlane(spec){
  const geometry=new T.PlaneGeometry(1,1),material=new T.MeshBasicMaterial({map:texture,side:T.DoubleSide,toneMapped:false,...imageAlphaSettings("blend")});
  const model=new T.Mesh(geometry,material);
  const setExposure=root.TokieRendererLighting.attachPlaneExposure(T,material);
- return {T,model,imageSize:[layout.width,layout.height],projectSized:true,setExposure,dispose(){geometry.dispose();material.dispose();texture.dispose();source.width=source.height=1;}};
+ let procedural=null,proceduralTime=0;
+ const bindProcedural=target=>{if(!procedural)procedural=root.TokieProceduralSurface.attach(T,target,[layout.width*2/spec.size,layout.height*2/spec.size,0]);procedural.update(pbr);procedural.updateTime(proceduralTime);};
+ return {T,model,imageSize:[layout.width,layout.height],projectSized:true,setExposure,bindProcedural,updatePBR(p){pbr=p;procedural?.update(p);},updateTime(t){proceduralTime=t;procedural?.updateTime(t);},dispose(){geometry.dispose();material.dispose();texture.dispose();source.width=source.height=1;}};
 }
 function caption3DPatternCanvas(style,width,height,settings={},resolution=192){
  if(style==="none")return null;
@@ -1065,6 +1067,7 @@ async function loadCaption3D(spec,geometryOptions,pbr){
  if(!spec||typeof spec.text!=="string"||!spec.text.trim()||spec.text.length>600||/[\r\n\t]/.test(spec.text))return null;
  // V6 is the default; explicit query flags preserve access to the legacy engines.
  const version=caption3DVersion();
+ if(pbr?.captionProcedural&&version!=="v6")throw Error("立体プロシージャル字幕にはV6が必要です。");
  if(geometryOptions?.captionCutEnabled&&version!=="v6")throw Error("字幕の切り取りは3D字幕V6で利用できます。");
  if(version==="v6"){
   if(!root.TokieCaption3DV6)throw Error("3D字幕V6エンジンを読み込めませんでした。");
@@ -1630,7 +1633,7 @@ function timelineRenderer({host,onChange,onError}){
    }else if(row.kind==="device"){
     const T=await import("three");
     loaded=root.TokieDeviceModels.build(T,row.file);
-   }else loaded=row.kind==="canvas"?await loadCanvasPlane(row.source,row.sourceSize):row.kind==="caption"?await loadCaptionPlane(row.caption):row.kind==="caption3d"?await loadCaption3D(row.caption,row.geometry,row.pbr):row.kind==="video"?await loadVideoPlane(row.video):row.kind==="image"?await loadImagePlane(row.file,row.url):await loadModel(row.file);
+   }else loaded=row.kind==="canvas"?await loadCanvasPlane(row.source,row.sourceSize):row.kind==="caption"?await loadCaptionPlane(row.caption,row.pbr):row.kind==="caption3d"?await loadCaption3D(row.caption,row.geometry,row.pbr):row.kind==="video"?await loadVideoPlane(row.video):row.kind==="image"?await loadImagePlane(row.file,row.url):await loadModel(row.file);
    if(token!==revision||nodes.get(n.id)!==n)return;
    if(!loaded){n.unsupported=true;return;}
    const {T,model,min,max}=loaded;
@@ -1683,9 +1686,10 @@ function timelineRenderer({host,onChange,onError}){
    if(!n.loaded||n.error)continue;
    try{
     if(row.kind==="caption3d"&&n.geometryKey!==row.geometryKey){clearMeshShatter(n);n.loaded.updateGeometry(row.geometry);n.geometryKey=row.geometryKey;n.key=null;directKey=null;}
-    if(row.kind==="caption3d"&&n.pbrKey!==JSON.stringify(row.pbr)){n.loaded.updatePBR(row.pbr);n.pbrKey=JSON.stringify(row.pbr);n.highlightTick=null;n.transmissive=hasTransmission(n.loaded.model);n.opaque=shareableModel(n.loaded.model,n.loaded.T);n.key=null;directKey=null;}
-    const highlightTick=row.kind==="caption3d"&&row.pbr?.highlightStrength>0?Math.floor((row.captionTime||0)*highlightFPS)*30/highlightFPS:-1;
-    if(row.kind==="caption3d"&&n.highlightTick!==highlightTick){n.loaded.updateTime(highlightTick<0?row.captionTime||0:highlightTick/30+1e-7,row.pbr);n.highlightTick=highlightTick;}
+    if((row.kind==="caption3d"||row.kind==="caption")&&n.pbrKey!==JSON.stringify(row.pbr)){n.loaded.updatePBR(row.pbr);n.pbrKey=JSON.stringify(row.pbr);n.highlightTick=null;n.transmissive=hasTransmission(n.loaded.model);n.opaque=shareableModel(n.loaded.model,n.loaded.T);n.key=null;directKey=null;}
+    const highlightTick=row.kind==="caption3d"&&row.pbr?.captionProcedural?row.captionTime||0:row.kind==="caption3d"&&row.pbr?.highlightStrength>0?Math.floor((row.captionTime||0)*highlightFPS)*30/highlightFPS:-1;
+    if(row.kind==="caption3d"&&n.highlightTick!==highlightTick){n.loaded.updateTime(row.pbr?.captionProcedural?row.captionTime||0:highlightTick<0?row.captionTime||0:highlightTick/30+1e-7,row.pbr);n.highlightTick=highlightTick;n.key=null;directKey=null;}
+    if(row.kind==="caption"&&row.pbr?.captionProcedural&&n.highlightTick!==(row.captionTime||0)){n.loaded.updateTime(row.captionTime||0);n.highlightTick=row.captionTime||0;n.key=null;directKey=null;}
     const modelLightsKey=JSON.stringify(row.modelLights||[]);
     if(n.modelLightsKey!==modelLightsKey){
      if(row.modelLights?.length&&!n.modelLightState)throw Error("モデル光源を編集できません。");
@@ -1746,6 +1750,7 @@ function timelineRenderer({host,onChange,onError}){
      n.baseMaterial??=mesh.material;
      if(row.pbr){
       n.pbrMaterial??=root.TokieRendererLighting.planePBR(n.loaded.T,n.baseMaterial);
+      n.loaded.bindProcedural?.(n.pbrMaterial);
       root.TokieRendererLighting.updatePlanePBR(n.pbrMaterial,row.pbr,row.exposure||[],row.disableStudio,nativePlaneRefractionSafe(n,row));
       if(n.solidMedia){n.solidSide.color.set(row.pbr.mediaSideColor||"#707070");n.solidSide.roughness=Math.max(.04,row.pbr.roughness/100);n.solidSide.metalness=row.pbr.metallic/100;mesh.material=mediaSolidMaterials(n.solidSide,n.pbrMaterial);}else mesh.material=n.pbrMaterial;
      }else{
