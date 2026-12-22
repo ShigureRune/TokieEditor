@@ -145,3 +145,11 @@ Calendar sky now uses west/down/north (+X/+Y/+Z), matching the legacy camera who
 The Sky dialog includes **3D雲（設定のみ）** under weather and atmosphere. It stores a seed, density, vertical development, detail, sun height, sunset color, shape-change speed and wind speed. The seed is an integer from 0 to 999999. Percentage settings range from 0 to 100, and wind speed ranges from -10 to 10.
 
 The item currently produces no cloud geometry, volume, background or scene illumination. Generation and rendering are reserved for a later update. Numeric settings except the seed can be keyframed. The existing `addSkies` command accepts `skyType: "cloud"` and the `skyCloudSeed`, `skyCloudDensity`, `skyCloudHeight`, `skyCloudDetail`, `skyCloudSun`, `skyCloudSunset`, `skyCloudSpeed`, and `skyCloudWind` properties.
+
+## Temperature sky item
+
+Add **気温** under the Sky dialog's weather and atmosphere group. It stores `skyTemperature` in degrees Celsius, from -100 to 100, with a default of 20 and 0.1-degree input steps. It supports keyframes and project save/load. It currently has no visual effect and does not automatically change cloud or fog settings. No altitude lapse rate or humidity is defined yet.
+
+```json
+[{"addSkies":[{"start":0,"length":5,"layer":1,"sky":{"skyType":"temperature","props":{"skyTemperature":25}}}]}]
+```
