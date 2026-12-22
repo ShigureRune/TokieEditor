@@ -258,7 +258,7 @@ function sharedPassKey(row){
 function nativePBRLightKey(row,captionLighting){
  const exposure=row.pbr?.receiveLight?row.exposure||[]:[];
  const positional=exposure.slice(0,16).some(e=>e.gain>0&&(e.shape[0]===1||e.shape[0]===0&&e.range>0));
- const studio=!!(row.kind==="caption3d"&&row.pbr?.receiveLight&&!row.hasTimelineLights&&!row.disableStudio);
+ const studio=!!((row.kind==="caption3d"&&row.pbr?.receiveLight||(row.pbr?.captionForest||row.pbr?.captionTerrain))&&!row.hasTimelineLights&&!row.disableStudio);
  return JSON.stringify(["pbr",studio,!!(captionLighting&&positional),exposure]);
 }
 function orderedDepthRanges(back,front){
@@ -763,7 +763,7 @@ function captionRasterScale(width,height,maxPixels=4_194_304,maxScale=3,maxSide=
  if(![width,height,maxPixels,maxScale,maxSide].every(Number.isFinite)||width<1||height<1||maxPixels<1||maxScale<1||maxSide<1)return 1;
  return Math.max(1,Math.min(maxScale,Math.sqrt(maxPixels/(width*height)),maxSide/Math.max(width,height)));
 }
-async function loadCaptionPlane(spec){
+async function loadCaptionPlane(spec,pbr={}){
  if(!spec||typeof spec.text!=="string"||!spec.text.trim()||spec.text.length>600||/[\r\n\t]/.test(spec.text))return null;
  const source=document.createElement("canvas"),ctx=source.getContext("2d");if(!ctx)return null;
  ctx.font=spec.font;
@@ -779,7 +779,34 @@ async function loadCaptionPlane(spec){
  const geometry=new T.PlaneGeometry(1,1),material=new T.MeshBasicMaterial({map:texture,side:T.DoubleSide,toneMapped:false,...imageAlphaSettings("blend")});
  const model=new T.Mesh(geometry,material);
  const setExposure=root.TokieRendererLighting.attachPlaneExposure(T,material);
- return {T,model,imageSize:[layout.width,layout.height],projectSized:true,setExposure,dispose(){geometry.dispose();material.dispose();texture.dispose();source.width=source.height=1;}};
+ let procedural=null,proceduralTime=0;
+ const bindProcedural=target=>{if(!procedural)procedural=root.TokieProceduralSurface.attach(T,target,[layout.width*2/spec.size,layout.height*2/spec.size,0]);procedural.update(pbr);procedural.updateTime(proceduralTime);};
+ return {T,model,imageSize:[layout.width,layout.height],projectSized:true,setExposure,bindProcedural,updatePBR(p){pbr=p;procedural?.update(p);},updateTime(t){proceduralTime=t;procedural?.updateTime(t);},dispose(){geometry.dispose();material.dispose();texture.dispose();source.width=source.height=1;}};
+}
+async function loadCaptionEarth(spec,pbr={}){
+ const flat=await loadCaptionPlane(spec,{...pbr,captionEarth:false});if(!flat)return null;
+ let earth;
+ try{
+  const texture=flat.model.material.map;
+  earth=root.TokieEarthCaption.create(texture.image);
+  let settings=pbr,time=0;
+  function render(){texture.image=earth.render(time,settings);texture.needsUpdate=true;}
+  render();
+  return {...flat,updatePBR(p){settings=p;render();},updateTime(t){time=t;render();},
+   dispose(){earth.dispose();flat.dispose();}};
+ }catch(error){earth?.dispose();flat.dispose();throw error;}
+}
+async function loadCaptionForest(spec,pbr={}){
+ const flat=await loadCaptionPlane(spec,{...pbr,captionForest:false,captionTerrain:false});if(!flat)return null;
+ try{
+  const {T}=flat,mask=flat.model.material.map.image,[width,height]=flat.imageSize;
+  const forest=root.TokieCaptionForest.create(T,mask,width,height,spec.size,pbr);
+  let settings=pbr,time=0;
+  return {T,model:forest.model,projectSized3D:true,
+   updatePBR(p){settings=p;forest.updateTime(time,settings);},
+   updateTime(t){time=t;forest.updateTime(t,settings);},
+   dispose(){forest.dispose();flat.dispose();}};
+ }catch(error){flat.dispose();throw error;}
 }
 function caption3DPatternCanvas(style,width,height,settings={},resolution=192){
  if(style==="none")return null;
@@ -1065,6 +1092,8 @@ async function loadCaption3D(spec,geometryOptions,pbr){
  if(!spec||typeof spec.text!=="string"||!spec.text.trim()||spec.text.length>600||/[\r\n\t]/.test(spec.text))return null;
  // V6 is the default; explicit query flags preserve access to the legacy engines.
  const version=caption3DVersion();
+ if(pbr?.captionProcedural&&version!=="v6")throw Error("立体プロシージャル字幕にはV6が必要です。");
+ if(geometryOptions?.captionCutEnabled&&version!=="v6")throw Error("字幕の切り取りは3D字幕V6で利用できます。");
  if(version==="v6"){
   if(!root.TokieCaption3DV6)throw Error("3D字幕V6エンジンを読み込めませんでした。");
   return wrapV6MaterialControls(await root.TokieCaption3DV6.load(spec,geometryOptions,pbr),pbr);
@@ -1629,7 +1658,7 @@ function timelineRenderer({host,onChange,onError}){
    }else if(row.kind==="device"){
     const T=await import("three");
     loaded=root.TokieDeviceModels.build(T,row.file);
-   }else loaded=row.kind==="canvas"?await loadCanvasPlane(row.source,row.sourceSize):row.kind==="caption"?await loadCaptionPlane(row.caption):row.kind==="caption3d"?await loadCaption3D(row.caption,row.geometry,row.pbr):row.kind==="video"?await loadVideoPlane(row.video):row.kind==="image"?await loadImagePlane(row.file,row.url):await loadModel(row.file);
+   }else loaded=row.kind==="canvas"?await loadCanvasPlane(row.source,row.sourceSize):row.kind==="caption"?(row.pbr?.captionEarth?await loadCaptionEarth(row.caption,row.pbr):(row.pbr?.captionForest||row.pbr?.captionTerrain)?await loadCaptionForest(row.caption,row.pbr):await loadCaptionPlane(row.caption,row.pbr)):row.kind==="caption3d"?await loadCaption3D(row.caption,row.geometry,row.pbr):row.kind==="video"?await loadVideoPlane(row.video):row.kind==="image"?await loadImagePlane(row.file,row.url):await loadModel(row.file);
    if(token!==revision||nodes.get(n.id)!==n)return;
    if(!loaded){n.unsupported=true;return;}
    const {T,model,min,max}=loaded;
@@ -1671,8 +1700,8 @@ function timelineRenderer({host,onChange,onError}){
   for(const row of rows){
    let n=nodes.get(row.id);
    const replaceCanvasSource=!!(n&&n.solidMedia&&row.solidMedia&&row.kind==="canvas"&&n.sourceKey===row.sourceKey);
-   if(n&&(n.file!==row.file||n.kind!==row.kind||n.url!==row.url||n.video!==row.video||n.videoSize!==row.videoSize||n.captionKey!==row.captionKey||n.source!==row.source&&!replaceCanvasSource||n.sourceKey!==row.sourceKey||n.solidMedia!==!!row.solidMedia)){remove(row.id,n);n=null;}
-   if(!n){const canvas=document.createElement("canvas");canvas.className="tokieModelPlane";canvas.style.cssText=planeStyle;host.append(canvas);n={id:row.id,file:row.file,kind:row.kind,url:row.url,video:row.video,videoSize:row.videoSize,captionKey:row.captionKey,geometryKey:row.geometryKey||null,pbrKey:row.pbr?JSON.stringify(row.pbr):null,source:row.source,sourceKey:row.sourceKey,solidMedia:!!row.solidMedia,canvas,serial:++serial};nodes.set(row.id,n);}
+   if(n&&(n.file!==row.file||n.kind!==row.kind||n.url!==row.url||n.video!==row.video||n.videoSize!==row.videoSize||n.captionKey!==row.captionKey||n.forest!==!!(row.pbr?.captionForest||row.pbr?.captionTerrain)||n.terrain!==!!row.pbr?.captionTerrain||n.earth!==!!row.pbr?.captionEarth||n.source!==row.source&&!replaceCanvasSource||n.sourceKey!==row.sourceKey||n.solidMedia!==!!row.solidMedia)){remove(row.id,n);n=null;}
+   if(!n){const canvas=document.createElement("canvas");canvas.className="tokieModelPlane";canvas.style.cssText=planeStyle;host.append(canvas);n={id:row.id,file:row.file,kind:row.kind,url:row.url,video:row.video,videoSize:row.videoSize,captionKey:row.captionKey,forest:!!(row.pbr?.captionForest||row.pbr?.captionTerrain),terrain:!!row.pbr?.captionTerrain,earth:!!row.pbr?.captionEarth,geometryKey:row.geometryKey||null,pbrKey:row.pbr?JSON.stringify(row.pbr):null,source:row.source,sourceKey:row.sourceKey,solidMedia:!!row.solidMedia,canvas,serial:++serial};nodes.set(row.id,n);}
    n.inactive=false;
    n.canvas.style.zIndex=String(row.order);n.canvas.style.opacity=String(row.opacity);n.canvas.style.filter=row.glint||"";n.canvas.dataset.dofBlur=String(row.dofBlur||0);n.canvas.dataset.motionTrail=row.motionTrail?JSON.stringify(row.motionTrail):"";n.canvas.hidden=true;
    // Keep an already-presented texture during interactive seeks; do not upload
@@ -1682,9 +1711,10 @@ function timelineRenderer({host,onChange,onError}){
    if(!n.loaded||n.error)continue;
    try{
     if(row.kind==="caption3d"&&n.geometryKey!==row.geometryKey){clearMeshShatter(n);n.loaded.updateGeometry(row.geometry);n.geometryKey=row.geometryKey;n.key=null;directKey=null;}
-    if(row.kind==="caption3d"&&n.pbrKey!==JSON.stringify(row.pbr)){n.loaded.updatePBR(row.pbr);n.pbrKey=JSON.stringify(row.pbr);n.highlightTick=null;n.transmissive=hasTransmission(n.loaded.model);n.opaque=shareableModel(n.loaded.model,n.loaded.T);n.key=null;directKey=null;}
-    const highlightTick=row.kind==="caption3d"&&row.pbr?.highlightStrength>0?Math.floor((row.captionTime||0)*highlightFPS)*30/highlightFPS:-1;
-    if(row.kind==="caption3d"&&n.highlightTick!==highlightTick){n.loaded.updateTime(highlightTick<0?row.captionTime||0:highlightTick/30+1e-7,row.pbr);n.highlightTick=highlightTick;}
+    if((row.kind==="caption3d"||row.kind==="caption")&&n.pbrKey!==JSON.stringify(row.pbr)){n.loaded.updatePBR(row.pbr);n.pbrKey=JSON.stringify(row.pbr);n.highlightTick=null;n.transmissive=hasTransmission(n.loaded.model);n.opaque=shareableModel(n.loaded.model,n.loaded.T);n.key=null;directKey=null;}
+    const highlightTick=row.kind==="caption3d"&&row.pbr?.captionProcedural?row.captionTime||0:row.kind==="caption3d"&&row.pbr?.highlightStrength>0?Math.floor((row.captionTime||0)*highlightFPS)*30/highlightFPS:-1;
+    if(row.kind==="caption3d"&&n.highlightTick!==highlightTick){n.loaded.updateTime(row.pbr?.captionProcedural?row.captionTime||0:highlightTick<0?row.captionTime||0:highlightTick/30+1e-7,row.pbr);n.highlightTick=highlightTick;n.key=null;directKey=null;}
+    if(row.kind==="caption"&&(row.pbr?.captionEarth||row.pbr?.captionProcedural||(row.pbr?.captionForest||row.pbr?.captionTerrain))&&n.highlightTick!==(row.captionTime||0)){n.loaded.updateTime(row.captionTime||0);n.highlightTick=row.captionTime||0;n.key=null;directKey=null;}
     const modelLightsKey=JSON.stringify(row.modelLights||[]);
     if(n.modelLightsKey!==modelLightsKey){
      if(row.modelLights?.length&&!n.modelLightState)throw Error("モデル光源を編集できません。");
@@ -1740,11 +1770,12 @@ function timelineRenderer({host,onChange,onError}){
     }
     if(n.solidMedia&&row.kind==="canvas"&&n.source!==row.source&&n.loaded.canvasTexture){n.loaded.canvasTexture.image=row.source;n.source=row.source;n.sourceRevision=-1;}
     if(n.imagePlane){const [w,h]=n.loaded.projectSized?n.loaded.imageSize:imagePlaneSize(...n.loaded.imageSize,width,height);n.imagePlane.scale.set(w,h,n.solidMedia?(row.pbr?.mediaDepth||32):1);}
-    if(n.imagePlane&&n.loaded.setExposure){
+    if(n.imagePlane&&n.loaded.setExposure&&!row.pbr?.captionEarth){
      const mesh=n.loaded.model;
      n.baseMaterial??=mesh.material;
      if(row.pbr){
       n.pbrMaterial??=root.TokieRendererLighting.planePBR(n.loaded.T,n.baseMaterial);
+      n.loaded.bindProcedural?.(n.pbrMaterial);
       root.TokieRendererLighting.updatePlanePBR(n.pbrMaterial,row.pbr,row.exposure||[],row.disableStudio,nativePlaneRefractionSafe(n,row));
       if(n.solidMedia){n.solidSide.color.set(row.pbr.mediaSideColor||"#707070");n.solidSide.roughness=Math.max(.04,row.pbr.roughness/100);n.solidSide.metalness=row.pbr.metallic/100;mesh.material=mediaSolidMaterials(n.solidSide,n.pbrMaterial);}else mesh.material=n.pbrMaterial;
      }else{
@@ -1808,6 +1839,18 @@ function timelineRenderer({host,onChange,onError}){
     }
     const shatterOpacity=updateMeshShatter(n,row);n.canvas.style.opacity=String(row.opacity*shatterOpacity);
     if(row.shatter&&n.shatterCache&&!n.shatterCache.effect&&!n.shatterCache.warned){n.shatterCache.warned=true;onError(n.id,Error(row.shatter.glyphMode===1?"この字幕は文字境界を安全に分離できません。V6・単一行の対応文字を使用してください。元の字幕を表示します。":"このメッシュは立体破砕の試験版では未対応です。元の形状を表示します。"));}
+    const cloudShadow=(row.pbr?row.exposure||[]:n.imagePlane?row.exposure||[]:lights).find(l=>l.cloudShadow)?.cloudShadow;
+    if(cloudShadow||n.cloudBindingsUsed){
+     n.cloudBindingsUsed=true;
+     n.loaded.model.traverse(mesh=>{
+      if(!mesh.isMesh)return;
+      for(const material of Array.isArray(mesh.material)?mesh.material:[mesh.material]){
+       if(!material||!(material.isMeshStandardMaterial||n.imagePlane&&!row.pbr&&material.isMeshBasicMaterial))continue;
+       root.TokieRendererLighting.bindCloudShadow(n.loaded.T,material,cloudShadow,!!(n.imagePlane&&!row.pbr));
+      }
+     });
+     n.hadCloudShadow=!!cloudShadow;
+    }
     const modelBloom=postprocess&&(!row.kind||row.kind==="model")?glbBloomPlan(n.loaded.model,n.loaded.T,row.rig,{...row,shadowIds}):null;
     const postEffects=modelBloom?{modelBloom}:tubeSurfaceBloom?{modelBloom:tubeSurfaceBloom}:row.postEffects;
     const independent=!!(row.isolate||row.glint&&row.glint!=="none"||row.shatter||row.motionTrail||postEffects||row.dofBlur>0);
@@ -1835,7 +1878,7 @@ function timelineRenderer({host,onChange,onError}){
      !row.distanceFog&&!shadowIds.length&&!n.loaded.model.children.length;
     const solidRange=separatedCaption||opaqueCaption?captionDepthRange(n,v.camera):
      captureGroup&&!independent&&row.kind==="model"&&!actualTransmission&&!row.distanceFog&&!shadowIds.length?separatedModelRange(n,v.camera,depthSafe):null;
-    ready.push({id:row.id,embeddedLights:!!n.embeddedLights,separatedSolid:!!solidRange,solidRange,lightId:row.lightId,kind:row.kind,depthScope:row.depthScope,tubeSurfaceBloom,bloomGroupScope:row.bloomGroupScope,sharedLightKey,depthBlend,depthRange,alphaPlane,pbrAlphaSafe,nativePlaneRefraction:!!row.nativePlaneRefraction,nativeRefractionSafe:refractivePBR,depthSafe,depthReceiverSafe:receiverSafe,giModel:(!row.kind||row.kind==="model")&&!row.shatter&&!row.motionTrail&&!row.glint&&n.opaque&&!n.transmissive,order:row.order,opacity:row.opacity*shatterOpacity,opaque,transmissive:actualTransmission&&!independent,postEffects,glint:row.glint==="none"?"":row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d",receiveLight:row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,volumeBeam:!!row.emitter?.beam?.volume,distanceFog:row.distanceFog,shadowId:shadowIds[0],shadowIds,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
+    ready.push({id:row.id,embeddedLights:!!n.embeddedLights,separatedSolid:!!solidRange,solidRange,lightId:row.lightId,kind:row.kind,depthScope:row.depthScope,tubeSurfaceBloom,bloomGroupScope:row.bloomGroupScope,sharedLightKey,depthBlend,depthRange,alphaPlane,pbrAlphaSafe,nativePlaneRefraction:!!row.nativePlaneRefraction,nativeRefractionSafe:refractivePBR,depthSafe,depthReceiverSafe:receiverSafe,giModel:(!row.kind||row.kind==="model")&&!row.shatter&&!row.motionTrail&&!row.glint&&n.opaque&&!n.transmissive,order:row.order,opacity:row.opacity*shatterOpacity,opaque,transmissive:actualTransmission&&!independent,postEffects,glint:row.glint==="none"?"":row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d"||!!(row.pbr?.captionForest||row.pbr?.captionTerrain),receiveLight:!!(row.pbr?.captionForest||row.pbr?.captionTerrain)||row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,volumeBeam:!!row.emitter?.beam?.volume,distanceFog:row.distanceFog,shadowId:shadowIds[0],shadowIds,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
    }catch(e){n.error=true;n.canvas.width=n.canvas.height=1;onError(n.id,e);}
   }
   if(!renderer){pickRows=[];pickPasses=[];return rendered;}

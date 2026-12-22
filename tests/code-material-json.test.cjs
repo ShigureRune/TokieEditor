@@ -34,6 +34,17 @@ function planHarness({clips=[],ymDocument=null,particleAPI={}}={}){
  return plan;
 }
 
+test("caption cut is accepted by add/set JSON and rejects invalid settings",()=>{
+ const plan=planHarness();
+ const add=plan('[{"add":[{"text":"B","start":0,"length":2,"layer":1,"material":{"preset":"gold","captionCutEnabled":true,"captionCutAxis":"z","captionCutPosition":25}}]}]');
+ assert.equal(add.additions[0].material.captionCutAxis,"z");
+ assert.equal(add.additions[0].material.captionCutPosition,25);
+ const existing={id:8,kind:"text",text:"B",start:0,length:2,layer:1,props:{},workspaceAnimation:{},workspaceEffects:{}};
+ const update=planHarness({clips:[existing]})('[{"match":{"id":8},"set":{"material":{"preset":"gold","captionCutEnabled":true,"captionCutInvert":true}}}]');
+ assert.equal(update.plans[0][1].material.captionCutInvert,true);
+ assert.throws(()=>plan('[{"add":[{"text":"B","start":0,"length":2,"layer":1,"material":{"captionCutPosition":101}}]}]'));
+});
+
 test("material JSON resolves built-in presets with validated per-field overrides",()=>{
  const gold=materials.commandMaterial({preset:"gold",metallic:65,roughness:28,outline1Width:2.5},"text");
  assert.equal(gold.text3D,true);assert.equal(gold.bevelEnabled,true);assert.equal(gold.metallic,65);assert.equal(gold.roughness,28);assert.equal(gold.outline1Width,2.5);

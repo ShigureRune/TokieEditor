@@ -43,6 +43,8 @@ class SkyEnvironmentBrowserTests(unittest.TestCase):
                             fog:enabled=>{const c=clips[0];c.light=TokieLights.create('ambient',{...c.light.props,envFogEnabled:enabled});lightRefresh(c);show();},
                             add:()=>applyCodeText(JSON.stringify([{addSkies:[{start:0,length:1,layer:2,
                               sky:{skyType:'environment',props:{envFogEnabled:true,envMoonEnabled:true}}}]}]),false),
+                            cloud:()=>applyCodeText(JSON.stringify([{addSkies:[{start:0,length:1,layer:4,
+                              sky:{skyType:'cloud',props:{skyCloudWind:0,skyCloudSpeed:0}}}]}]),false),
                             capture:async()=>Array.from(new Uint8Array(await (await thumbnailCaptureFrame(0.25)).arrayBuffer())),
                             save:nativeSnapshot};
                             function setPresetMode(on){""")
@@ -64,6 +66,7 @@ class SkyEnvironmentBrowserTests(unittest.TestCase):
                 self.assertTrue(page.evaluate("()=>skyTest.save().items[0].light.props.envFogEnabled"))
                 self.assertTrue(page.evaluate("()=>skyTest.add()"))
                 self.assertEqual(len(page.evaluate("()=>skyTest.save().items")), 2)
+                self.assertTrue(page.evaluate("()=>skyTest.cloud()"))
                 try:
                     bundle_path = os.environ.get("TOKIE_MEDIABUNNY_BUNDLE")
                     if bundle_path:

@@ -1,12 +1,42 @@
 /* Planar material appearance. Not a PBR or ray-tracing renderer. */
 const TokieMaterials=(()=>{
 "use strict";
+const proceduralSurface=typeof module==="object"&&module.exports?require("./tokie-procedural-surface.js"):globalThis.TokieProceduralSurface;
 const supported=kind=>["image","video","text","psd"].includes(kind);
 const names=Object.freeze({matte:"つや消し",metal:"金属",glass:"ガラス風",emissive:"発光",gold:"ゴールド",silver:"シルバー",platinum:"プラチナ",chrome:"クロム",diamond:"ダイヤモンド",ruby:"ルビー",sapphire:"サファイア",emerald:"エメラルド",amethyst:"アメジスト",crystal:"クリスタル",rainbowCrystal:"レインボークリスタル",glass3d:"ガラス",ice:"氷",neon:"ネオン",hologram:"ホログラム",opal:"オパール",pearl:"パール",custom:"カスタム"});
 const baseSchema={
  color:{label:"ベースカラー",kind:"color",value:"#ffffff"},
  opacity:{label:"不透明度 %",kind:"number",value:100,min:0,max:100},
  faceMaterialMode:{label:"3D字幕の材質適用",kind:"select",value:"individual",options:["common","individual"],textOnly:true},
+ captionEarth:{label:"地球GLSLを表示",kind:"boolean",value:false,textOnly:true},
+ captionEarthSeed:{label:"地球シード",kind:"number",value:42,min:0,max:999999,step:1,textOnly:true},
+ captionEarthSea:{label:"地球の海面 %",kind:"number",value:48,min:0,max:100,step:1,textOnly:true},
+ captionEarthMount:{label:"地球の隆起 %",kind:"number",value:65,min:0,max:100,step:1,textOnly:true},
+ captionEarthTemp:{label:"地球の気温 %",kind:"number",value:50,min:0,max:100,step:1,textOnly:true},
+ captionEarthDetail:{label:"地球の細かさ %",kind:"number",value:65,min:0,max:100,step:1,textOnly:true},
+ captionEarthCloud:{label:"地球の雲 %",kind:"number",value:25,min:0,max:100,step:1,textOnly:true},
+ captionEarthSun:{label:"太陽の方向 %",kind:"number",value:55,min:0,max:100,step:1,textOnly:true},
+ captionEarthYaw:{label:"地球の水平角",kind:"number",value:0,min:-180,max:180,step:1,textOnly:true},
+ captionEarthPitch:{label:"地球の俯角",kind:"number",value:70,min:20,max:90,step:1,textOnly:true},
+ captionEarthSpeed:{label:"地球の再生速度",kind:"number",value:1,min:0,max:3.33,step:.01,textOnly:true},
+ captionTerrain:{label:"字幕に3D地形を表示",kind:"boolean",value:false,textOnly:true},
+ captionTerrainSea:{label:"海面水位",kind:"number",value:50,min:0,max:100,step:1,textOnly:true},
+ captionTerrainMount:{label:"山脈の隆起",kind:"number",value:60,min:0,max:100,step:1,textOnly:true},
+ captionTerrainDetail:{label:"地形の細かさ",kind:"number",value:50,min:0,max:100,step:1,textOnly:true},
+ captionForest:{label:"字幕に3Dの森を表示",kind:"boolean",value:false,textOnly:true},
+ captionForestDensity:{label:"森の密度",kind:"number",value:60,min:0,max:100,step:1,textOnly:true},
+ captionForestSeed:{label:"森のシード",kind:"number",value:17,min:0,max:16777215,step:1,textOnly:true},
+ captionForestSpeed:{label:"森の動き",kind:"number",value:1,min:0,max:5,step:.01,textOnly:true},
+ captionProcedural:{label:"プロシージャル字幕を有効化",kind:"boolean",value:false,textOnly:true},
+ captionProceduralSource:{label:"GLSLコード",kind:"code",value:proceduralSurface.defaultSource,textOnly:true},
+ captionProceduralScale:{label:"模様の拡大率",kind:"number",value:1,min:.01,max:100,step:.01,textOnly:true},
+ captionProceduralSpeed:{label:"アニメーション速度",kind:"number",value:0,min:-10,max:10,step:.01,textOnly:true},
+ captionProceduralSeed:{label:"シード",kind:"number",value:1,min:0,max:16777215,step:1,textOnly:true},
+ captionProceduralStrength:{label:"模様の強さ %",kind:"number",value:100,min:0,max:100,textOnly:true},
+ captionCutEnabled:{label:"3D字幕の切り取り",kind:"boolean",value:false,textOnly:true},
+ captionCutAxis:{label:"切断面の軸",kind:"select",value:"x",options:["x","y","z"],textOnly:true},
+ captionCutPosition:{label:"切断位置 %",kind:"number",value:0,min:-100,max:100,step:0.1,textOnly:true},
+ captionCutInvert:{label:"切り取る側を反転",kind:"boolean",value:false,textOnly:true},
  sideColor:{label:"側面カラー",kind:"color",value:"#ffffff",textOnly:true},
  bevelColor:{label:"ベベルカラー",kind:"color",value:"#ffffff",textOnly:true},
  outline1Color:{label:"縁取り1 色",kind:"color",value:"#ffffff",textOnly:true},
@@ -126,8 +156,12 @@ function normalize(raw){
   if(r.kind==="color"&&(typeof v!=="string"||!/^#[0-9a-f]{6}$/i.test(v)))throw Error("色は #RRGGBB 形式です。");
   if(r.kind==="boolean"&&typeof v!=="boolean")throw Error("真偽値を指定してください。");
   if(r.kind==="select"&&(!r.options.includes(v)))throw Error(k+" の選択肢が不正です。");
+  if(r.kind==="code")proceduralSurface.validateSource(v);
+  if(["captionProceduralSeed","captionForestSeed","captionEarthSeed"].includes(k)&&!Number.isInteger(v))throw Error("シードは整数で指定してください。");
   p[k]=r.kind==="color"?v.toLowerCase():v;
  }
+ if(p.captionEarth&&(p.text3D||p.captionProcedural||p.captionForest||p.captionTerrain))throw Error("地球GLSLは他の字幕生成と併用できません。");
+ if((p.captionForest||p.captionTerrain)&&(p.text3D||p.captionProcedural))throw Error("3Dの森は平面字幕専用です。3D字幕とプロシージャル字幕を無効にしてください。");
  // Missing per-face values in old projects inherit the front settings.
  // Keep them even in common mode; only rendering resolves the active mode.
  for(const face of ["side","bevel"])for(const key of facePBRKeys){
@@ -180,6 +214,7 @@ function commandValue(field,raw){
 // V6 has one straight bevel and no section-spacing control. Preserve the
 // legacy fields in schema/JSON for existing presets and comparison engines.
 function shapeControlVisible(key,version="v6"){
+ if(key.startsWith("captionCut"))return version==="v6";
  if(version==="v6")return !["bevelSegments","sectionSpacing"].includes(key);
  return key!=="faceMaterialMode"&&!Object.hasOwn(faceRules,key);
 }

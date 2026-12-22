@@ -3,6 +3,9 @@
    Overlay compositing does not yet consume scene depth or light shadow maps. */
 (function(root){
 "use strict";
+function cloudRenderer(){
+ return typeof module==="object"&&module.exports?require("./tokie-cumulus.js"):globalThis.TokieCumulus;
+}
 const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)),lerp=(a,b,t)=>a+(b-a)*t,smooth=t=>t*t*(3-2*t);
 const qualities={1:[96,12],2:[160,24],3:[240,40]},MAX_VOLUMES=4;
 const cache=new WeakMap();
@@ -24,6 +27,7 @@ function prepare(row,rig){
  const rotate=(a,b,c)=>{const b1=b*cx-c*sx,c1=b*sx+c*cx,a2=a*cy+c1*sy,c2=-a*sy+c1*cy;return [a2*cz-b1*sz,a2*sz+b1*cz,c2];};
  return {p,center,half,min:center.map((v,i)=>v-half[i]),max:center.map((v,i)=>v+half[i]),wind:[p.fogWindX*t,p.fogWindY*t,p.fogWindZ*t],seed:p.fogSeed>>>0,
   strength:row.item.props.intensity/450/2000, color:[1,3,5].map(i=>parseInt(row.item.props.color.slice(i,i+2),16)),
+  cloudShadow:row.cloudShadows?.length?cloudRenderer().shadowSampler(row.cloudShadows):null,
   illumination:row.skyIllumination||null,tubes:row.tubeIllumination||[],origin,rotate,forward:rotate(0,0,-1),rig,steps:qualities[p.fogQuality]?.[1]||24};
 }
 function ray(v,u,w,projectWidth,projectHeight){
@@ -74,6 +78,16 @@ function integrate(v,r,steps=v.steps,scatter=null){
   const delta=density(v,x,y,z)*step*v.strength;
   if(scatter&&delta>0){
    const weight=Math.exp(-optical)*(-Math.expm1(-delta));
+   if(v.cloudShadow&&v.illumination){
+    const point=[x,-y,z];
+    for(const l of v.illumination.direct){
+     const direction=[l.direction[0],-l.direction[1],l.direction[2]];
+     const transmission=v.cloudShadow(point,direction);
+     const mu=clamp(r.direction.reduce((sum,d,k)=>sum+d*l.direction[k],0),-1,1);
+     const phase=Math.min(4,(1-.65**2)/Math.pow(1+.65**2-2*.65*mu,1.5));
+     for(let k=0;k<3;k++)scatter[k]+=weight*l.color[k]*phase*.5*transmission;
+    }
+   }
    for(const l of v.tubes){
     const g=tubeGain(l,x,y,z)*weight;
     for(let k=0;k<3;k++)scatter[k]+=g*l.color[k];
@@ -102,9 +116,13 @@ function raster(volumes,width,height,projectWidth,projectHeight){
  for(let y=0;y<height;y++)for(let x=0;x<width;x++){
   let alpha=0,r=0,g=0,b=0;
   for(const v of volumes){
-   const view=ray(v,(x+.5)/width,(y+.5)/height,projectWidth,projectHeight),scatter=v.tubes?.length?[0,0,0]:null,a=integrate(v,view,v.steps,scatter),k=1-a;
+   const view=ray(v,(x+.5)/width,(y+.5)/height,projectWidth,projectHeight),scatter=v.tubes?.length||v.cloudShadow?[0,0,0]:null,a=integrate(v,view,v.steps,scatter),k=1-a;
    if(a<=0)continue;
    let color=scatterColor(v,view.direction);
+   if(v.cloudShadow&&v.illumination){
+    color=v.color.map((c,i)=>clamp(c*Math.pow(Math.max(0,v.illumination.ambient[i]+scatter[i]/a),1/2.2),0,255));
+    for(let i=0;i<3;i++)scatter[i]=0;
+   }
    // Visual radiance approximation: bounded screen blend, preserving optical alpha.
    if(scatter)color=color.map((c,i)=>c+(255-c)*(-Math.expm1(-Math.max(0,scatter[i]/a))));
    r=r*k+color[0]*a;g=g*k+color[1]*a;b=b*k+color[2]*a;alpha=alpha*k+a;

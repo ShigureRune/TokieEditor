@@ -2,7 +2,7 @@
 const EnvironmentParticles=(()=>{
 "use strict";
 const presets={
- fog:{"fogDensity":100,"color":"#aab5c5","fogVolume":1,"fogX":0,"fogY":0,"fogZ":500,"fogWidth":4000,"fogHeight":2400,"fogDepth":2000,"fogNoise":85,"fogNoiseScale":400,"fogEdge":15,"fogSeed":1,"fogWindX":0,"fogWindY":0,"fogWindZ":0,"fogQuality":2},
+ fog:{"fogDensity":100,"color":"#aab5c5","fogVolume":1,"fogCloudShadows":0,"fogX":0,"fogY":0,"fogZ":500,"fogWidth":4000,"fogHeight":2400,"fogDepth":2000,"fogNoise":85,"fogNoiseScale":400,"fogEdge":15,"fogSeed":1,"fogWindX":0,"fogWindY":0,"fogWindZ":0,"fogQuality":2},
  snow:{count:180,speed:85,wind:18,size:5,opacity:85,turbulence:32,color:"#ffffff",seed:1},
  rain:{count:360,speed:900,wind:140,size:2,opacity:55,turbulence:12,color:"#b6d5f2",seed:1},
  dust:{count:100,speed:-14,wind:22,size:3,opacity:48,turbulence:24,color:"#f4dfb0",seed:1},
@@ -118,6 +118,7 @@ function particleChainRenderCount(p){return p?.type===particleChainType?Math.max
 function effectLimits(type){return {count:[1,type==="vignette"?1:400,1],size:[.5,600,.5],opacity:[0,100,1],spread:[0,1500,1],lifetime:[.1,30,.1],sourceX:[0,100,1],sourceY:[0,100,1],seed:[0,4294967295,1],loop:[0,1,1],...(isShatter(type)?shatterLimits:{}),...(isDissolve(type)?dissolveLimits:{}),...(type==="dissolveBurn"?burnLimits:{})};}
 // Render-only parameters; never passed back into project normalization.
 function withSkyWind(p,wind){
+ if(p.type==="procedural")return p;
  if(!wind||(!wind.x&&!wind.y&&!wind.z))return p;
  return {...p,skyWindX:wind.x,skyWindY:wind.y,skyWindZ:wind.z};
 }
@@ -458,19 +459,20 @@ const extras={
  petals:{spin:[-720,720,5],flutter:[0,100,1]},
  fireflies:{glow:[0,100,1],blinkHz:[0,8,.05],roam:[0,500,1]}
 };
-const fogLimits={"fogDensity":[0,1000000000000,1],"fogVolume":[0,1,1],"fogX":[-1000000000000,1000000000000,1],"fogY":[-1000000000000,1000000000000,1],"fogZ":[-1000000000000,1000000000000,1],"fogWidth":[1,1000000000000,1],"fogHeight":[1,1000000000000,1],"fogDepth":[1,1000000000000,1],"fogNoise":[0,100,1],"fogNoiseScale":[1,1000000000000,1],"fogEdge":[0,50,1],"fogSeed":[0,4294967295,1],"fogWindX":[-1000000,1000000,1],"fogWindY":[-1000000,1000000,1],"fogWindZ":[-1000000,1000000,1],"fogQuality":[1,3,1]};
+const fogLimits={"fogDensity":[0,1000000000000,1],"fogVolume":[0,1,1],"fogCloudShadows":[0,1,1],"fogX":[-1000000000000,1000000000000,1],"fogY":[-1000000000000,1000000000000,1],"fogZ":[-1000000000000,1000000000000,1],"fogWidth":[1,1000000000000,1],"fogHeight":[1,1000000000000,1],"fogDepth":[1,1000000000000,1],"fogNoise":[0,100,1],"fogNoiseScale":[1,1000000000000,1],"fogEdge":[0,50,1],"fogSeed":[0,4294967295,1],"fogWindX":[-1000000,1000000,1],"fogWindY":[-1000000,1000000,1],"fogWindZ":[-1000000,1000000,1],"fogQuality":[1,3,1]};
 function limitsFor(type){if(type==="fog")return fogLimits;if(type===particleChainType)return {};if(type===billboardType)return {count:[1,400,1],size:[.5,600,.5],opacity:[0,100,1],spread:[0,1500,1],depth:[0,1500,1],lifetime:[.1,30,.1],gravity:[-1500,1500,5],wind:[-2000,2000,5],speed:[-2000,2000,1],seed:[0,4294967295,1],loop:[0,1,1]};return isEffect(type)?effectLimits(type):{...limits,...(Object.hasOwn(extras,type)?extras[type]:{})};}
 const allLimits={...limits,...fogLimits,...extras.mist,...extras.smoke,...extras.petals,...extras.fireflies,...shatterLimits,...dissolveLimits,...burnLimits,size:[.5,600,.5],loop:[0,1,1]};
-function cost(type){if(type===particleChainType||type===billboardType)return 12;if(type==="dissolveBurn")return 12;if(isDissolve(type))return ["dissolveSmoke","dissolveLight","dissolveRebuild"].includes(type)?8:4;if(isShatter(type))return 12;if(isEffect(type))return ["explosion","flame","aura","vignette","lightPillar"].includes(type)?12:4;return type==="mist"||type==="smoke"?12:type==="fireflies"?4:1;}
+function cost(type){if(type==="procedural")return 12;if(type===particleChainType||type===billboardType)return 12;if(type==="dissolveBurn")return 12;if(isDissolve(type))return ["dissolveSmoke","dissolveLight","dissolveRebuild"].includes(type)?8:4;if(isShatter(type))return 12;if(isEffect(type))return ["explosion","flame","aura","vignette","lightPillar"].includes(type)?12:4;return type==="mist"||type==="smoke"?12:type==="fireflies"?4:1;}
 function normalize(input={},base){
  if(!input||typeof input!=="object"||Array.isArray(input))throw Error("particle は設定オブジェクトです。");
  const type=input.type===undefined?(base?.type??"snow"):input.type;
+ if(type==="procedural")return TokieProcedural.normalize({...((base?.type===type)?base:{}),...input});
  if(type===particleChainType){if(Object.keys(input).some(k=>!["type","stages"].includes(k)))throw Error("連鎖エフェクトには種類と連鎖段だけ指定できます。");return {type,stages:normalizeParticleChain(input.stages??(base?.type===type?base.stages:undefined))};}
  if(type==="none"){if(Object.keys(input).some(k=>k!=="type"))throw Error("未設定エフェクトには追加設定を指定できません。");return {type:"none"};}if(typeof type!=="string"||!Object.hasOwn(presets,type))throw Error("粒子の種類が不正です。");
  const spec=limitsFor(type);
  for(const k of Object.keys(input))if(k!=="type"&&k!=="color"&&!(type===billboardType&&["sprite","spriteFrames","motion","motionVersion"].includes(k))&&!(type==="dissolveBurn"&&k==="flameColor")&&!Object.hasOwn(spec,k))throw Error("この種類では使えない粒子設定: "+k);
  const p={type,...presets[type],...(base?.type===type?base:{}),...input};
- for(const [k,[lo,hi]] of Object.entries(spec))if(typeof p[k]!=="number"||!Number.isFinite(p[k])||p[k]<lo||p[k]>hi||(["count","seed","loop","shape","direction","applyBelow","fogVolume","fogSeed","fogQuality"].includes(k)&&!Number.isInteger(p[k])))throw Error(k+" は "+lo+"〜"+hi+" の範囲で指定してください。");
+ for(const [k,[lo,hi]] of Object.entries(spec))if(typeof p[k]!=="number"||!Number.isFinite(p[k])||p[k]<lo||p[k]>hi||(["count","seed","loop","shape","direction","applyBelow","fogVolume","fogCloudShadows","fogSeed","fogQuality"].includes(k)&&!Number.isInteger(p[k])))throw Error(k+" は "+lo+"〜"+hi+" の範囲で指定してください。");
  if(typeof p.color!=="string"||!/^#[0-9a-f]{6}$/i.test(p.color))throw Error("color は #RRGGBB 形式です。");
  if(type==="dissolveBurn"&&(typeof p.flameColor!=="string"||!/^#[0-9a-f]{6}$/i.test(p.flameColor)))throw Error("flameColor は #RRGGBB 形式です。");
  if(type===billboardType){parseSprite(p.sprite);if(p.motionVersion!==undefined&&p.motionVersion!==5)throw Error("粒子モーションバージョンが不正です。");if(p.motion!==undefined&&!["generic","flame","smoke","heart","portal","float","spark","burst","fall","leaf","drip","drop","land","bubble","splash","down","reverse","travel","wave","orbit"].includes(p.motion))throw Error("粒子モーションが不正です。");if(p.spriteFrames!==undefined){if(!Array.isArray(p.spriteFrames)||!p.spriteFrames.length||p.spriteFrames.length>32||p.spriteFrames.reduce((n,s)=>n+(typeof s==="string"?s.length:262145),0)>262144)throw Error("粒子フレームの上限を超えています。");p.spriteFrames.forEach(parseSprite);}}

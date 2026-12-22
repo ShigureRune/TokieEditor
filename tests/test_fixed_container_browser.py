@@ -124,15 +124,57 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 self.assertLess(max(rms[:15]), maximum * .1)
                 self.assertLess(max(rms[45:]), maximum * .1)
 
-    def check_editor_bloom(self, sky, tube=False):
+    def test_editor_fixed_parcel_lifecycle(self):
+        # No cloud clip. A single updraft begins dry, condenses, then mixes out.
+        from test_weather_browser import weather_project
+        doc = weather_project()
+        doc.update(width=160, height=90, fps=1)
+        doc["items"] = [doc["items"][-1]]
+        doc["items"][0]["length"] = 3
+        doc["items"][0]["light"]["props"].update(
+            skyWeatherCondensation=True, skyWeatherPhysicalClouds=True,
+            skyWeatherCloudCount=1, skyWeatherOpacity=0, skyWeatherCloudAge=0,
+            skyWeatherPressureVariation=0, skyWeatherVapor=14, skyWeatherVaporVariation=0,
+            skyWeatherUpdraft=5, skyWeatherUpdraftVariation=0, skyWeatherWindSpeed=0,
+            skyWeatherLiftDuration=120, skyWeatherTimeScale=120,
+            skyWeatherZ=-140000, skyWeatherWidth=200000, skyWeatherDepth=200000)
+        for fmt in ("webm", "mp4"):
+            with self.subTest(format=fmt):
+                before, peak, after = self.editor_fixed_frames(doc, fmt)
+                change = sum(abs(a-b) for a, b in zip(before, peak))
+                self.assertGreater(change, 10000)
+                self.assertLess(sum(abs(a-b) for a, b in zip(before, after)), change * .1)
+
+    def check_editor_bloom(self, sky, tube=False, cut=False, fmt="webm", procedural=False, forest=False, terrain=False, earth=False):
         # Exercise the actual editor's fixed Canvas/WebGL sampling and pinned
         # WebCodecs encoder, not a synthetic render callback or screen recording.
-        sys.path.insert(0, str(ROOT / "scripts"))
-        import render_browser as renderer
         def clip(i,kind,layer,start,length,**extra):
             return dict(id=i,kind=kind,text=kind,name=kind,asset=None,start=start,length=length,layer=layer,
                 offset=0,fadeIn=0,fadeOut=0,props={"visible":True,"x":0,"y":0},animation={},effects={},**extra)
-        if tube:
+        if forest:
+            a=clip(1,"text",0,0,3,material={"text3D":False,"captionForest":True,
+                "captionForestDensity":80,"captionForestSpeed":5,"captionForestSeed":17,"captionTerrain":terrain,"captionEarth":earth})
+            if earth:a["material"]["captionForest"]=False
+            a["text"]="B8O"
+            a["props"].update(fontSize=64)
+            b=None
+        elif procedural:
+            a=clip(1,"text",0,0,3,material={"text3D":True,"captionProcedural":True,
+                "captionProceduralSpeed":1,"captionProceduralSource":
+                "vec3 material(vec3 p,float t){return vec3(0.5+0.45*sin(p.x*8.0+t*2.0),0.2,0.1);}",
+                "faceMaterialMode":"common","color":"#ffffff","receiveLight":False,"castShadow":False})
+            a["text"]="B8O"
+            a["props"].update(fontSize=36,rotationY=30)
+            b=None
+        elif cut:
+            a=clip(1,"text",0,0,3,material={"text3D":True,"emission":100,"emissionColor":"#ff0000",
+                "faceMaterialMode":"common","color":"#ff0000","receiveLight":False,"castShadow":False,
+                "captionCutEnabled":True,"captionCutAxis":"x"})
+            a["text"]="B8O"
+            a["props"].update(fontSize=36,rotationY=35)
+            a["animation"]={"material.captionCutPosition":{"values":[-75,75],"easing":"linear"}}
+            b=None
+        elif tube:
             a=clip(1,"light",0,0,3,light={"lightType":"fluorescent","props":{
                 "tubeLength":100,"emitterSize":8,"rotationZ":90,"intensity":1000,"glassMaterial":True,
                 "tubeBloomStrength":0,"color":"#e0f5ff"},"keys":[]})
@@ -153,8 +195,16 @@ class FixedContainerBrowserTest(unittest.TestCase):
         camera=clip(3,"camera",2,1,1,cameraItem={"projection":"orthographic","x":0,"y":0,"z":2000,
             "rotationX":0,"rotationY":0,"rotationZ":0,"zoom":100,"fov":45,"bloomStrength":400,
             "bloomRadius":40,"bloomThreshold":0,"bloomExposure":800})
+        if cut or procedural or forest:
+            camera["cameraItem"]["bloomStrength"]=0
         doc={"schema":"tokie-project/1","name":"Fixed bloom WebM regression","width":160,"height":90,"fps":1,
-            "initialProjection":"orthographic","layerCount":3,"position":0,"assets":[],"items":[a,camera] if tube else [a,b,camera]}
+            "initialProjection":"orthographic","layerCount":3,"position":0,"assets":[],"items":[a,camera] if tube or cut or procedural or forest else [a,b,camera]}
+        off,on,again=self.editor_fixed_frames(doc,fmt)
+        self.assert_bloom_frames(off,on,again,sky,tube,cut,procedural,forest)
+
+    def editor_fixed_frames(self,doc,fmt):
+        sys.path.insert(0, str(ROOT / "scripts"))
+        import render_browser as renderer
         def route_static(route):
             url=route.request.url
             if url==MODULE_URL:
@@ -176,15 +226,15 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 self.assertTrue(page.evaluate("isSecureContext && typeof VideoEncoder === 'function' && typeof VideoFrame === 'function'"))
                 awaitable="doc=>TokieOfflineFrames.init(doc,160,90)"
                 page.evaluate(awaitable,doc)
-                page.evaluate("""()=>{
+                page.evaluate("""(fmt)=>{
                     document.getElementById("renderOpen").click();
                     const format=document.getElementById("renderFormat");
-                    format.value="webm";format.dispatchEvent(new Event("change"));
+                    format.value=fmt;format.dispatchEvent(new Event("change"));
                     const audio=document.getElementById("renderWebAudio");
                     audio.checked=false;audio.dispatchEvent(new Event("change"));
                     const fps=document.getElementById("renderFps");
                     fps.value="1";fps.dispatchEvent(new Event("input"));
-                }""")
+                }""",fmt)
                 self.assertFalse(page.locator("#renderStart").is_disabled(),page.locator("#renderLocalHint").inner_text())
                 page.evaluate("()=>document.getElementById('renderStart').click()")
                 page.wait_for_function("""()=>{
@@ -199,10 +249,10 @@ class FixedContainerBrowserTest(unittest.TestCase):
                     const blob=await (await fetch(link.href)).blob();
                     return {bytes:Array.from(new Uint8Array(await blob.arrayBuffer())),type:blob.type};
                 }""")
-                self.assertEqual(result["type"],"video/webm")
+                self.assertEqual(result["type"],"video/"+fmt)
             finally:instance.close()
         with tempfile.TemporaryDirectory() as folder:
-            path=Path(folder)/"bloom.webm"
+            path=Path(folder)/("bloom."+fmt)
             path.write_bytes(bytes(result["bytes"]))
             self.assertGreater(path.stat().st_size,100)
             probe=json.loads(subprocess.check_output(["ffprobe","-v","error","-show_streams","-show_format","-of","json",str(path)],timeout=30))
@@ -214,7 +264,21 @@ class FixedContainerBrowserTest(unittest.TestCase):
             raw=decode_video_frames(["ffmpeg","-v","error","-i",str(path),"-map","0:v:0","-fps_mode","passthrough","-f","rawvideo","-pix_fmt","rgb24","-"],timeout=30)
             size=160*90*3
             self.assertEqual(len(raw),3*size)
-            off,on,again=(raw[n*size:(n+1)*size] for n in range(3))
+            return tuple(raw[n*size:(n+1)*size] for n in range(3))
+
+    def assert_bloom_frames(self,off,on,again,sky,tube,cut,procedural,forest):
+        size=len(off)
+        if procedural or forest:
+            for frame in (off,on,again):
+                self.assertGreater(sum(frame),1000)
+            self.assertGreater(sum(abs(a-b) for a,b in zip(off,on)),1000)
+            self.assertGreater(sum(abs(a-b) for a,b in zip(on,again)),1000)
+            return
+        if cut:
+            self.assertGreater(sum(off),1000)
+            self.assertGreater(sum(again),sum(off)+1000)
+            self.assertGreater(sum(again),sum(on)+1000)
+            return
             # Inspect encoded pixels outside the unbloomed geometry; allow
             # lossy-codec drift, but require a visible increase only on frame 1.
             lit=sum(1 for i in range(0,size,3) if max(off[i:i+3])<=8 and max(again[i:i+3])<=8 and max(on[i:i+3])>24)
@@ -226,6 +290,36 @@ class FixedContainerBrowserTest(unittest.TestCase):
 
     def test_editor_fixed_webm_fluorescent_surface_bloom(self):
         self.check_editor_bloom(sky=False,tube=True)
+
+    def test_editor_fixed_webm_earth_caption(self):
+        self.check_editor_bloom(sky=False,forest=True,earth=True)
+
+    def test_editor_fixed_mp4_earth_caption(self):
+        self.check_editor_bloom(sky=False,forest=True,earth=True,fmt="mp4")
+
+    def test_editor_fixed_webm_terrain_caption(self):
+        self.check_editor_bloom(sky=False,forest=True,terrain=True)
+
+    def test_editor_fixed_mp4_terrain_caption(self):
+        self.check_editor_bloom(sky=False,forest=True,terrain=True,fmt="mp4")
+
+    def test_editor_fixed_webm_forest_caption(self):
+        self.check_editor_bloom(sky=False,forest=True)
+
+    def test_editor_fixed_mp4_forest_caption(self):
+        self.check_editor_bloom(sky=False,forest=True,fmt="mp4")
+
+    def test_editor_fixed_webm_procedural_caption(self):
+        self.check_editor_bloom(sky=False,procedural=True)
+
+    def test_editor_fixed_mp4_procedural_caption(self):
+        self.check_editor_bloom(sky=False,procedural=True,fmt="mp4")
+
+    def test_editor_fixed_webm_caption_cut(self):
+        self.check_editor_bloom(sky=False,cut=True)
+
+    def test_editor_fixed_mp4_caption_cut(self):
+        self.check_editor_bloom(sky=False,cut=True,fmt="mp4")
 
     def check_editor_screen(self, fmt, invalid=None, video=False, boundary=None, portrait=False, psd=None, caption=False, glb=False):
         # Normal hosted editor (not offlineRender mode). Only fixture loading is

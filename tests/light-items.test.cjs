@@ -279,7 +279,9 @@ test("editor timeline scopes neutral illumination for 3D and planar rows",()=>{
  assert.ok(h.includes("...modelSceneLighting(c,{lights,hasTimelineLights}),exposure,disableStudio:suppressNeutralLight(c)"));
  assert.ok(h.includes("lights:[...(lighting.lights||[]),...external]"));
  assert.ok(h.includes("hasTimelineLights:exposure.length>0,disableStudio:suppressNeutralLight(c)"));
- assert.equal((h.match(/disableStudio:suppressNeutralLight\(c\)/g)||[]).length,6);
+ assert.equal((h.match(/disableStudio:suppressNeutralLight\(c\)/g)||[]).length,7);
+ const procedural=h.slice(h.indexOf("function proceduralFlatCaptionRow("),h.indexOf("function deviceDescriptor("));
+ assert.ok(procedural.includes("disableStudio:suppressNeutralLight(c)"));
  const screenLighting=h.slice(h.indexOf("function screenSolidLighting("),h.indexOf("function screenCaptionDescriptor("));
  const screenMedia=h.slice(h.indexOf("function screenMediaSolidRow("),h.indexOf("function screenModelRow("));
  assert.ok(screenLighting.includes("disableStudio:TokieLightRender.suppressesNeutralLight(lights,c.layer)"));
