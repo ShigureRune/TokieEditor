@@ -1673,21 +1673,27 @@ function timelineRenderer({host,onChange,onError}){
     float earthNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
      return mix(mix(earthHash(i),earthHash(i+vec2(1,0)),f.x),
                 mix(earthHash(i+vec2(0,1)),earthHash(i+vec2(1,1)),f.x),f.y);}
+    float oceanNoise(vec2 p){
+     mat2 rot=mat2(1.6,1.2,-1.2,1.6);
+     return 0.57*earthNoise(p)+0.29*earthNoise(rot*p+17.3)+0.14*earthNoise(rot*rot*p-8.1);
+    }
     // Directional wave spectrum and short ripples adapted from Ocean v4.
     vec2 worldOceanWaves(vec2 p,float dist,float footprint){
      float lod=1.0-smoothstep(30.0,105.0,dist);
      if(lod<=0.0)return vec2(0.0);
      vec2 drift=vec2(worldTime*0.037,worldTime*0.021);
-     vec2 warp=vec2(earthNoise(p*0.13+drift),earthNoise(p*0.17-drift+17.0))-0.5;
-     vec2 q=p+warp*worldOceanA.z*2.8;
-     float envelope=0.65+0.7*earthNoise(p*0.18+drift*0.7);
+     vec2 broad=vec2(oceanNoise(p*0.018+drift*0.12),oceanNoise(p*0.021-drift*0.1+41.0))-0.5;
+     vec2 warp=vec2(oceanNoise(p*0.13+drift),oceanNoise(p*0.17-drift+17.0))-0.5;
+     vec2 q=p+(broad*14.0+warp*3.5)*worldOceanA.z;
+     float envelope=0.45+1.1*oceanNoise(p*0.065+drift*0.4);
      float h=0.0,crest=0.0,amp=0.19,fr=0.68;
      for(int i=0;i<7;i++){
       float k=float(i),r=earthHash(vec2(k,9.0)),angle=k*2.399963+r*0.7;
       vec2 dir=normalize(vec2(cos(angle),sin(angle))+vec2(worldOceanA.y*0.55,0.0));
       float phase=dot(q,dir)*fr-worldTime*sqrt(fr)*(0.8+r*0.65)+r*35.0;
       phase+=(earthNoise(p*0.23+vec2(k*7.0,worldTime*0.035))-0.5)*worldOceanA.z*2.5;
-      float s=sin(phase),a=amp*(0.65+0.7*r);
+      float packet=0.65+0.7*earthNoise(q*0.045+vec2(k*13.7,worldTime*0.012));
+      float s=sin(phase),a=amp*(0.65+0.7*r)*mix(1.0,packet,worldOceanA.z);
       float aa=1.0-smoothstep(0.25,1.5,max(footprint,dist*0.001)*fr);
       h+=a*(s+0.17*(s*s-0.5))*aa;
       if(i<3)crest+=a*fr*fr*s*aa;
@@ -1696,8 +1702,8 @@ function timelineRenderer({host,onChange,onError}){
      float micro=0.0;amp=0.007;fr=17.0;
      for(int i=0;i<4;i++){
       float k=float(i);vec2 dir=vec2(cos(k*2.399+0.7),sin(k*2.399+0.7));
-      float phase=dot(p,dir)*fr-worldTime*sqrt(fr)*1.1+earthHash(vec2(k,21.0))*30.0;
-      phase+=(earthNoise(p*2.0+k*7.0+worldTime*0.08)-0.5)*3.0;
+      float phase=dot(q,dir)*fr-worldTime*sqrt(fr)*1.1+earthHash(vec2(k,21.0))*30.0;
+      phase+=(oceanNoise(p*1.3+k*7.0+worldTime*0.08)-0.5)*4.0;
       float aa=1.0-smoothstep(0.25,1.5,max(footprint,dist*0.001)*fr);
       micro+=sin(phase)*amp*exp(-dist*fr*0.0018)*aa; amp*=0.45;fr*=1.73;
      }
@@ -1730,7 +1736,10 @@ function timelineRenderer({host,onChange,onError}){
      vec3 oceanColor=mix(vec3(0.012,0.15,0.19),vec3(0.015,0.32,0.35),worldOceanB.y);
      float path=worldWaterDepth*(0.35+worldOceanB.x*12.0);
      vec3 transmission=exp(-vec3(0.48,0.14,0.065)*(1.6-worldOceanB.y)*path);
-     float caustic=pow(max(0.0,1.0-abs(2.0*earthNoise(earthP*2.0+vec2(worldTime*0.07,-worldTime*0.09))-1.0)),12.0);
+     vec2 causticP=earthP*2.0+vec2(worldTime*0.07,-worldTime*0.09);
+     causticP+=2.0*vec2(earthNoise(causticP*0.37+11.0),earthNoise(causticP*0.41-19.0));
+     float caustic=pow(max(0.0,1.0-abs(2.0*oceanNoise(causticP)-1.0)),12.0)
+       *(1.0-smoothstep(0.15,0.7,oceanFootprint*2.0));
      vec3 floorColor=vec3(0.42,0.36,0.23)*(0.75+caustic*0.35);
      vec3 waterColor=floorColor*transmission+oceanColor*(1.0-transmission);
      float foam=smoothstep(0.15,0.7,ocean.y)*smoothstep(0.08,0.28,ocean.x)
@@ -1752,8 +1761,8 @@ function timelineRenderer({host,onChange,onError}){
     .replace("#include <opaque_fragment>",`
      if(worldWet>0.01&&worldReflectionReady>0.5&&worldReflectionPass<0.5){
       vec2 uv=worldReflectUV.xy/worldReflectUV.w;
-      vec2 ripple=vec2(sin(dot(earthP,vec2(1.7,0.6))+worldTime*1.4),
-                       sin(dot(earthP,vec2(-0.8,2.9))-worldTime*1.1))*0.002;
+      // Use the same perturbed water normal for reflections and highlights.
+      vec2 ripple=(normal-nonPerturbedNormal).xy*0.018;
       uv+=ripple*worldOceanA.w;
       vec4 reflected=texture2D(worldReflectionMap,clamp(uv,vec2(0.001),vec2(0.999)));
       float valid=step(0.0,uv.x)*step(uv.x,1.0)*step(0.0,uv.y)*step(uv.y,1.0)*step(0.0,worldReflectUV.w);
