@@ -229,6 +229,12 @@ volume renderer and its approximate sunlight scattering.
 [{"addSkies":[{"start":0,"length":5,"layer":4,"sky":{"skyType":"weather","props":{"skyWeatherCondensation":true,"skyWeatherOpacity":0,"skyWeatherVapor":14,"skyWeatherUpdraft":2.5,"skyWeatherCloudAge":900,"skyWeatherCloudCount":8}}},{"start":0,"length":5,"layer":5,"sky":{"skyType":"temperature","props":{"skyTemperature":20}}}]}]
 ```
 
+## 雲の自然な分布
+
+「雲の配置」を自動にして「雲の分布方式」を「自然な群れ」にすると、湿った領域に雲が集まり、離れた雲と晴れ間ができます。近い雲の大きさと雲底高度には緩やかな相関があり、寿命を設定した場合は発生・消散の時刻も雲ごとに変わります。分布幅・奥行き・高度・大きさのばらつきで調整できます。同じシードと設定では配置が再現されます。
+
+新しく追加する天空・積雲は自然な群れを使用します。既存プロジェクトは従来の分布を維持し、設定から切り替えられます。JSONでは `skyCloudDistribution` に `natural` または `classic` を指定します。
+
 ## 積乱雲・降雨・雷
 
 「積雲（3D）」の「積乱雲モード」を有効にすると、上昇する雲の上部に広がるかなとこ状の雲を描画する。「積乱雲の降雨量」で雨の密度を調整し、「積乱雲の雷を表示」で枝分かれした雷を有効にする。地表高度は Y 上向きを正として px で指定する。雷の発生間隔は秒単位で、実際の発生時刻はシードから決まる。

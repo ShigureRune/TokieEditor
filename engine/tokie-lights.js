@@ -90,6 +90,7 @@ const cloudFields=Object.freeze({
  skyCloudStormGround:num("降雨の地表高度 Y（上＋、px）",0,-1000000000,1000000000,1),
  skyCloudGroundShadows:Object.freeze({label:"雲の地上影を表示",value:false,kind:"boolean"}),
  skyCloudMode:choice("雲の配置", "single",["single","field"]),
+ skyCloudDistribution:choice("雲の分布方式","classic",["classic","natural"]),
  skyCloudCount:num("雲の数",16,0,48,1),
  skyCloudSpreadX:num("分布の幅 X（px）",800000,100,1000000000,1),
  skyCloudSpreadZ:num("分布の奥行き Z（px）",1200000,100,1000000000,1),
@@ -251,7 +252,7 @@ function normalize(type,props={}){
  return out;
 }
 const easings=Object.freeze(["linear","smooth","hold"]);
-function keyFields(type){return Object.keys(schema(type)).filter(k=>!["spinSpeed","colorSpeed","targetMode","targetIds","skyTimeStart","skyTimeRate","skyOrbitMode","skyDate","skyLatitude","skyLongitude","skyUtcOffset","skyAxialTilt","starMapMode","starMapQuality","skyCloudSeed","skyCloudCount","skyCloudMode","skyWeatherSeed","skyWeatherCloudCount"].includes(k));}
+function keyFields(type){return Object.keys(schema(type)).filter(k=>!["spinSpeed","colorSpeed","targetMode","targetIds","skyTimeStart","skyTimeRate","skyOrbitMode","skyDate","skyLatitude","skyLongitude","skyUtcOffset","skyAxialTilt","starMapMode","starMapQuality","skyCloudSeed","skyCloudCount","skyCloudMode","skyCloudDistribution","skyWeatherSeed","skyWeatherCloudCount"].includes(k));}
 function keys(type,rows=[]){
  if(!Array.isArray(rows)||rows.length>128)throw Error("光源キーは128件以内です。");
  const allowed=keyFields(type),seen=new Set();
@@ -296,7 +297,7 @@ function createSky(type,props={},frames=[]){
  if(type==="fog")return createNew("fog",props,frames);
  const celestial=!["stars","atmosphere","environment","time","system","cloud","temperature","weather"].includes(type),mode=celestial?"directionalMode":"ambientMode";
  if(Object.hasOwn(props,mode)&&props[mode]!==type)throw Error("Skyタイプとモードが一致しません。");
- return createNew(celestial?"directional":"ambient",{...(["atmosphere","environment"].includes(type)?{intensity:30,skyCloudZ:-600000}:type==="time"?{intensity:0,skyOrbitMode:"calendar",skyAutoLighting:true}:["system","cloud","temperature","weather"].includes(type)?{intensity:0}:type==="sun"?{rotationX:75,rotationY:-12}:type==="moon"?{rotationX:80,rotationY:12}:{}),...(type==="cloud"?{skyCloudMode:"field",skyCloudZ:-600000}:{}),...(type==="weather"?{skyWeatherZ:-600000,skyWeatherWidth:800000,skyWeatherDepth:800000}:{}),...props,[mode]:type},frames);
+ return createNew(celestial?"directional":"ambient",{...(["atmosphere","environment"].includes(type)?{intensity:30,skyCloudZ:-600000}:type==="time"?{intensity:0,skyOrbitMode:"calendar",skyAutoLighting:true}:["system","cloud","temperature","weather"].includes(type)?{intensity:0}:type==="sun"?{rotationX:75,rotationY:-12}:type==="moon"?{rotationX:80,rotationY:12}:{}),...(["cloud","atmosphere","environment"].includes(type)?{skyCloudDistribution:"natural"}:{}),...(type==="cloud"?{skyCloudMode:"field",skyCloudZ:-600000}:{}),...(type==="weather"?{skyWeatherZ:-600000,skyWeatherWidth:800000,skyWeatherDepth:800000}:{}),...props,[mode]:type},frames);
 }
 // Only the atmosphere owns the toggle. The generated row is a visual-only sky layer.
 function expandSkyCloud(row){

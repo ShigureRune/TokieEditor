@@ -12,6 +12,32 @@ from test_screen_container_browser import project, render_browser
 
 @unittest.skipUnless(find_spec('playwright'), 'Playwright unavailable')
 class SkyCloudBrowserTests(unittest.TestCase):
+    def test_natural_distribution_fixed_export(self):
+        if not all(shutil.which(tool) for tool in ('ffmpeg', 'ffprobe')):
+            if os.environ.get('TOKIE_REQUIRE_BROWSER_TEST') == '1':
+                self.fail('FFmpeg and ffprobe required')
+            self.skipTest('FFmpeg and ffprobe required')
+        doc = project()
+        doc['assets'] = []
+        doc['items'] = [dict(id=9, kind='light', text='clouds', name='clouds', asset=None,
+            start=0, length=1, layer=4, worldId=1, offset=0, fadeIn=0, fadeOut=0,
+            props={'visible': True}, animation={}, effects={}, light={'lightType': 'ambient',
+            'props': {'ambientMode': 'cloud', 'skyCloudMode': 'field', 'skyCloudCount': 8,
+                'skyCloudBase': 1000, 'skyCloudZ': -140000, 'skyCloudWidth': 40000,
+                'skyCloudDepth': 30000, 'skyCloudThickness': 20000, 'skyCloudSpreadX': 240000,
+                'skyCloudSpreadZ': 180000, 'skyCloudWind': 0}, 'keys': []})]
+        with tempfile.TemporaryDirectory() as tmp:
+            for ext in ('mp4', 'webm'):
+                frames = []
+                for mode in ('classic', 'natural'):
+                    doc['items'][0]['light']['props']['skyCloudDistribution'] = mode
+                    output = Path(tmp) / (mode + '.' + ext)
+                    render_browser.render(doc, Path(tmp), output, fps=1)
+                    frames.append(subprocess.check_output(['ffmpeg', '-v', 'error', '-i', str(output),
+                        '-map', '0:v:0', '-pix_fmt', 'rgb24', '-threads', '1', '-f', 'rawvideo', 'pipe:1']))
+                self.assertEqual(len(frames[0]), len(frames[1]))
+                self.assertGreater(sum(abs(a-b) for a,b in zip(*frames)), 10000, ext)
+
     def test_storm_fixed_export(self):
         if not all(shutil.which(tool) for tool in ('ffmpeg', 'ffprobe')):
             if os.environ.get('TOKIE_REQUIRE_BROWSER_TEST') == '1':
@@ -252,6 +278,12 @@ class SkyCloudBrowserTests(unittest.TestCase):
                 self.assertTrue(regenerate.is_visible())
                 self.assertFalse(regenerate.is_checked())
                 self.assertFalse(page.locator('[data-light-prop="skyCloudInteractions"]').is_checked())
+                distribution = page.locator('[data-light-prop="skyCloudDistribution"]')
+                self.assertTrue(distribution.is_visible())
+                self.assertEqual(distribution.input_value(), 'natural')
+                distribution.select_option('classic')
+                self.assertTrue(page.evaluate("()=>cloudTest.save().items.some(i=>i.light?.props?.skyCloudDistribution==='classic')"))
+                distribution.select_option('natural')
                 storm = page.locator('[data-light-prop="skyCloudStorm"]')
                 self.assertTrue(storm.is_visible())
                 self.assertFalse(storm.is_checked())

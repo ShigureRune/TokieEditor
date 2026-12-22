@@ -252,7 +252,57 @@ function bounds(p,time){
 }
 // Clustered placement leaves clear areas between groups of rising cells.
 function rndAge(seed,i){return random(seed^Math.imul(i,0x85ebca6b))();}
+// Sample humid regions at several scales. A few independent cells break up
+// the groups, while correlated height and size keep neighbours related.
+function naturalInstances(p){
+ const count=p.skyCloudCount;if(!count)return [];
+ const rnd=random(p.skyCloudSeed^0x35e719ab),normal=()=>Math.sqrt(-2*Math.log(Math.max(1e-9,rnd())))*Math.cos(2*Math.PI*rnd());
+ const groupCount=Math.min(count,Math.max(2,Math.ceil(Math.sqrt(count)*.65))),groups=[];
+ for(let i=0;i<groupCount;i++){
+  let x,z;
+  for(let attempt=0;attempt<24;attempt++){
+   x=rnd()-.5;z=rnd()-.5;
+   if(groups.every(g=>Math.hypot(x-g.x,z-g.z)>.19))break;
+  }
+  const angle=(rnd()-.5)*1.1;
+  groups.push({x,z,cos:Math.cos(angle),sin:Math.sin(angle),sx:.055+rnd()*.105,sz:.035+rnd()*.075,
+   size:.72+rnd()*.56,weight:.4+rnd()});
+ }
+ const total=groups.reduce((a,g)=>a+g.weight,0),result=[],placed=[];
+ const spanX=Math.max(1,p.skyCloudSpreadX),spanZ=Math.max(1,p.skyCloudSpreadZ),variation=p.skyCloudSizeVariation/100;
+ for(let i=0;i<count;i++){
+  let pick=rnd()*total,g=groups.at(-1);
+  for(const candidate of groups){pick-=candidate.weight;if(pick<=0){g=candidate;break;}}
+  const isolated=rnd()<.20;
+  let best=null,bestGap=-1;
+  for(let attempt=0;attempt<18;attempt++){
+   const a=normal()*g.sx,b=normal()*g.sz;
+   const x=isolated?rnd()-.5:g.x+a*g.cos-b*g.sin,z=isolated?rnd()-.5:g.z+a*g.sin+b*g.cos;
+   if(Math.abs(x)>.5||Math.abs(z)>.5)continue;
+   const gap=placed.reduce((m,q)=>Math.min(m,Math.hypot((x-q[0])*spanX/Math.max(1,p.skyCloudWidth),
+    (z-q[1])*spanZ/Math.max(1,p.skyCloudDepth))),Infinity);
+   if(gap>bestGap){best=[x,z];bestGap=gap;}
+   if(gap>.48)break;
+  }
+  if(!best)best=[rnd()-.5,rnd()-.5];
+  placed.push(best);
+  const [x,z]=best,variant=Math.floor(rnd()*6),mirror=rnd()<.5;
+  const humid=noiseApi.noise((x+.5)*3.1,.7,(z+.5)*3.1,p.skyCloudSeed^281);
+  const scale=clamp(1+variation*((isolated?0:g.size-1)+normal()*.48+(humid-.5)*.7),1-variation,1+variation);
+  const aspect=variation*(rnd()-.5)*.45;
+  const altitude=clamp((humid-.5)*1.45+normal()*.25,-1,1);
+  const timing=p.skyCloudLifetime>0?{_birth:i===0?0:rndAge(p.skyCloudSeed,i+401)*.25,_death:.73+rndAge(p.skyCloudSeed,i+903)*.27}:{};
+  result.push({...p,...timing,skyCloudSeed:(p.skyCloudSeed+variant*104729)%1000000,_cloudMirrorX:mirror,
+   skyCloudHeight:clamp(p.skyCloudHeight*[.65,.8,.95,1.05,1.2,1.4][variant],0,100),
+   skyCloudX:p.skyCloudX+x*p.skyCloudSpreadX,skyCloudZ:p.skyCloudZ+z*p.skyCloudSpreadZ,
+   skyCloudBase:p.skyCloudBase+altitude*p.skyCloudAltitudeVariation,
+   skyCloudWidth:p.skyCloudWidth*scale*(1+aspect),skyCloudDepth:p.skyCloudDepth*scale*(1-aspect),
+   skyCloudThickness:p.skyCloudThickness*scale*[.72,.85,.95,1.06,1.20,1.38][variant]});
+ }
+ return result;
+}
 function instances(p){
+ if(p.skyCloudMode==="field"&&p.skyCloudDistribution==="natural")return naturalInstances(p);
  if(p.skyCloudMode!=="field")return [p];
  const count=p.skyCloudCount;if(!count)return [];
  const rnd=random(p.skyCloudSeed^0x6d2b79f5),groups=Array.from({length:Math.min(5,Math.max(2,Math.ceil(count/5)))},()=>[rnd()-.5,rnd()-.5]);
