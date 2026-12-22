@@ -1647,11 +1647,84 @@ function timelineRenderer({host,onChange,onError}){
   for(const n of nodes.values()){n.key=null;n.videoPresented=false;}
   onChange();
  }
+ async function loadWorldTerrain(settings){
+  const T=await import("three"),world=root.TokieWorldTerrain,p=world.settings(settings),cache=new Map();
+  const geometry=new T.BufferGeometry(),material=new T.MeshStandardMaterial({vertexColors:true,roughness:.9,metalness:0});
+  const model=new T.Mesh(geometry,material),eye={value:new T.Vector2()},radius={value:p.worldRadius*100},offset={value:new T.Vector2()},clock={value:0},haze={value:new T.Color(p.worldHazeColor)};
+  material.onBeforeCompile=shader=>{
+   shader.uniforms.worldEye=eye;shader.uniforms.worldRadius=radius;shader.uniforms.worldOffset=offset;shader.uniforms.worldTime=clock;shader.uniforms.worldHaze=haze;
+   shader.vertexShader=shader.vertexShader.replace("#include <common>","#include <common>\nvarying vec2 worldXZ; attribute float wetness; attribute float vegetation; varying float worldWet; varying float worldPlant; varying float worldY;")
+    .replace("#include <begin_vertex>","#include <begin_vertex>\nworldXZ=position.xz; worldWet=wetness; worldPlant=vegetation; worldY=position.y*0.01;");
+   shader.fragmentShader=shader.fragmentShader.replace("#include <common>",`#include <common>
+    varying vec2 worldXZ; varying float worldWet; varying float worldPlant; varying float worldY; uniform vec2 worldEye; uniform vec2 worldOffset; uniform vec3 worldHaze;
+    uniform float worldRadius; uniform float worldTime;
+    float earthHash(vec2 p){vec3 q=fract(p.xyx*0.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+    float earthNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
+     return mix(mix(earthHash(i),earthHash(i+vec2(1,0)),f.x),
+                mix(earthHash(i+vec2(0,1)),earthHash(i+vec2(1,1)),f.x),f.y);}
+   `)
+    .replace("#include <color_fragment>",`#include <color_fragment>
+     float worldDistance=length(worldXZ-worldEye);
+     float edge=1.0-smoothstep(worldRadius*0.98,worldRadius,worldDistance);
+     vec2 cell=floor((worldXZ+worldOffset)*0.2);
+     float stipple=fract(sin(dot(cell,vec2(12.9898,78.233)))*43758.5453);
+     if(edge<=stipple) discard;
+     vec2 earthP=(worldXZ+mod(worldOffset,819200.0))*0.01;
+     mat2 turn=mat2(0.8,0.6,-0.6,0.8);
+     vec2 warped=earthP+vec2(earthNoise(earthP*0.07),earthNoise(earthP*0.07+31.0))*2.0;
+     float earthGrain=earthNoise(warped*0.12)*0.35+earthNoise(turn*warped*0.65)*0.30
+       +earthNoise(turn*turn*warped*3.1)*0.22+earthNoise(turn*warped*9.3)*0.13;
+     float strata=sin(worldY*4.0+earthNoise(earthP*0.18)*5.0)*0.5+0.5;
+     float leaf=earthNoise(earthP*2.6+worldY*vec2(1.7,2.3))*0.6+earthNoise(earthP*8.1+worldY*3.7)*0.4;
+     if(worldPlant>0.8&&leaf<0.19)discard;
+     float earthWave=sin(dot(earthP,vec2(1.7,0.6))+worldTime*1.4)*0.045
+                    +sin(dot(earthP,vec2(-0.8,2.9))-worldTime*1.1)*0.025;
+     float rock=1.0-smoothstep(0.0,0.035,diffuseColor.g-diffuseColor.r);
+     float landDetail=mix(0.72+0.62*earthGrain,0.70+0.58*earthGrain+0.04*strata,rock);
+     landDetail=mix(landDetail,0.58+0.83*leaf,worldPlant);
+     diffuseColor.rgb*=mix(landDetail,1.0,worldWet);
+     float earthBump=mix(mix(earthGrain*0.16,leaf*0.20,worldPlant),earthWave,worldWet);
+    `)
+    .replace("#include <roughnessmap_fragment>","#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,0.16,worldWet);")
+    .replace("#include <normal_fragment_maps>",`#include <normal_fragment_maps>
+     vec3 qx=normalize(dFdx(-vViewPosition)),qy=normalize(dFdy(-vViewPosition));
+     vec3 rx=cross(qy,normal),ry=cross(normal,qx);float det=dot(qx,rx);
+     normal=normalize(abs(det)*normal-sign(det)*(dFdx(earthBump)*rx+dFdy(earthBump)*ry));
+    `)
+    .replace("#include <opaque_fragment>","outgoingLight=mix(outgoingLight,worldHaze,smoothstep(worldRadius*0.72,worldRadius*0.98,worldDistance));\n#include <opaque_fragment>");
+  };
+  material.customProgramCacheKey=()=>"tokie-world-terrain-1";
+  let cell="";
+  const matrix=new T.Matrix4(),rotation=new T.Quaternion(),euler=new T.Euler(),scale=new T.Vector3(),position=new T.Vector3(),eyeWorld=new T.Vector3();
+  function updateWorld(v,time=0){
+   const timeChanged=clock.value!==time;clock.value=time;
+   position.set(...v.position);euler.set(...v.rotation,"ZYX");rotation.setFromEuler(euler);scale.setScalar(v.scale);
+   matrix.compose(position,rotation,scale).invert();
+   // The current camera is expressed in the same world coordinates as the item.
+   eyeWorld.set(...v.camera.position).applyMatrix4(matrix);
+   const plan=world.tilesFor(eyeWorld.x,eyeWorld.z,p),key=plan.cell.join(",");
+   const size=world.tileSize(p),ox=plan.cell[0]*size,oz=plan.cell[1]*size;
+   eye.value.set(eyeWorld.x-ox,eyeWorld.z-oz);offset.value.set(ox,oz);
+   if(key===cell)return timeChanged;
+   const data=world.build(eyeWorld.x,eyeWorld.z,p,cache);
+   geometry.dispose();
+   geometry.setAttribute("position",new T.BufferAttribute(data.positions,3));
+   geometry.setAttribute("normal",new T.BufferAttribute(data.normals,3));
+   geometry.setAttribute("color",new T.BufferAttribute(data.colors,3));
+   geometry.setAttribute("wetness",new T.BufferAttribute(data.wet,1));
+   geometry.setAttribute("vegetation",new T.BufferAttribute(data.vegetation,1));
+   geometry.setIndex(new T.BufferAttribute(data.indices,1));geometry.computeBoundingSphere();
+   model.position.set(data.origin[0],0,data.origin[1]);cell=key;return true;
+  }
+  return {T,model,projectSized3D:true,updateWorld,dispose(){geometry.dispose();material.dispose();cache.clear();}};
+ }
  function start(n,row){
   if(n.loading||n.loaded||n.error||n.unsupported||pending>=4)return;
   n.loading=true;pending++;const token=revision;
   const task=(async()=>{let loaded=null;try{
-   if(row.kind==="emitter"){
+   if(row.kind==="world"){
+    loaded=await loadWorldTerrain(row.world);
+   }else if(row.kind==="emitter"){
     const T=await import("three");
     if(token!==revision||nodes.get(n.id)!==n)return;
     loaded=root.TokieRendererLighting.emitter(T);
@@ -1711,7 +1784,7 @@ function timelineRenderer({host,onChange,onError}){
    if(!n.loaded||n.error)continue;
    try{
     if(row.kind==="caption3d"&&n.geometryKey!==row.geometryKey){clearMeshShatter(n);n.loaded.updateGeometry(row.geometry);n.geometryKey=row.geometryKey;n.key=null;directKey=null;}
-    if((row.kind==="caption3d"||row.kind==="caption")&&n.pbrKey!==JSON.stringify(row.pbr)){n.loaded.updatePBR(row.pbr);n.pbrKey=JSON.stringify(row.pbr);n.highlightTick=null;n.transmissive=hasTransmission(n.loaded.model);n.opaque=shareableModel(n.loaded.model,n.loaded.T);n.key=null;directKey=null;}
+   if((row.kind==="caption3d"||row.kind==="caption")&&n.pbrKey!==JSON.stringify(row.pbr)){n.loaded.updatePBR(row.pbr);n.pbrKey=JSON.stringify(row.pbr);n.highlightTick=null;n.transmissive=hasTransmission(n.loaded.model);n.opaque=shareableModel(n.loaded.model,n.loaded.T);n.key=null;directKey=null;}
     const highlightTick=row.kind==="caption3d"&&row.pbr?.captionProcedural?row.captionTime||0:row.kind==="caption3d"&&row.pbr?.highlightStrength>0?Math.floor((row.captionTime||0)*highlightFPS)*30/highlightFPS:-1;
     if(row.kind==="caption3d"&&n.highlightTick!==highlightTick){n.loaded.updateTime(row.pbr?.captionProcedural?row.captionTime||0:highlightTick<0?row.captionTime||0:highlightTick/30+1e-7,row.pbr);n.highlightTick=highlightTick;n.key=null;directKey=null;}
     if(row.kind==="caption"&&(row.pbr?.captionEarth||row.pbr?.captionProcedural||(row.pbr?.captionForest||row.pbr?.captionTerrain))&&n.highlightTick!==(row.captionTime||0)){n.loaded.updateTime(row.captionTime||0);n.highlightTick=row.captionTime||0;n.key=null;directKey=null;}
@@ -1725,6 +1798,7 @@ function timelineRenderer({host,onChange,onError}){
      n.modelLightsApplied=!!row.modelLights?.length;n.modelLightsKey=modelLightsKey;n.lightScale=null;n.key=null;
     }
     const v=timelinePose(row.pose,width,height,row.rig,rasterSize),lights=row.lights||[];
+    if(row.kind==="world"&&n.loaded.updateWorld(v,row.worldTime||0)){n.key=null;directKey=null;}
     const planes=row.portalPlanes||rasterSize?.portalPlanes;
     if(planes?.length)v.camera.portalPlanes=planes;
     if(n.lightPhotometry){

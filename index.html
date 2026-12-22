@@ -404,7 +404,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-mobile-export.js?rev=frame-clipboard-1"></script>
 <script src="engine/tokie-frame-export.js?rev=0.70.0-fixed-audio-sync"></script>
 <script src="engine/tokie-materials.js?rev=0.70.0-procedural-caption"></script>
-<script src="engine/tokie-terrain.js"></script><script src="engine/tokie-procedural.js"></script><script src="engine/environment-particles.js?rev=0.70.0-sky-environment"></script>
+<script src="engine/tokie-terrain.js"></script><script src="engine/tokie-world-terrain.js"></script><script src="engine/tokie-procedural.js"></script><script src="engine/environment-particles.js?rev=0.70.0-sky-environment"></script>
 <script src="engine/subtitle-effects.js?rev=0.70.0"></script>
 <script src="engine/preset-core.js?rev=0.70.0"></script>
 <script src="engine/pause-analysis.js?rev=0.70.0"></script>
@@ -1472,11 +1472,17 @@ const chainOptionGroup=document.createElement("optgroup");chainOptionGroup.label
 const proceduralInspector=document.createElement("details");
 proceduralInspector.className="ipGroup";proceduralInspector.open=true;proceduralInspector.hidden=true;
 proceduralInspector.innerHTML=`<summary>プロシージャル設定</summary><div class="ipGrid">
-<label class="ipField">生成モード<select data-proc="mode"><option value="auto">コードから自動判定</option><option value="2d">2D 平面</option><option value="3d">3D 距離場</option><option value="terrain">3D 地形</option></select></label>
+<label class="ipField">生成モード<select data-proc="mode"><option value="auto">コードから自動判定</option><option value="2d">2D 平面</option><option value="3d">3D 距離場</option><option value="terrain">3D 地形</option><option value="world">地球環境・無限地形</option></select></label>
 <label class="ipField">地形の海面水位<input data-proc="terrainSea" type="number" min="0" max="100"></label>
 <label class="ipField">地形の隆起<input data-proc="terrainMount" type="number" min="0" max="100"></label>
 <label class="ipField">地形の細かさ<input data-proc="terrainDetail" type="number" min="0" max="100"></label>
 <label class="ipField">地形の植生<input data-proc="terrainPlants" type="number" min="0" max="100" step="1"></label>
+<label class="ipField">地球環境の描画半径 m<input data-proc="worldRadius" type="number" min="50" max="1000"></label>
+<label class="ipField">大陸の尺度 m<input data-proc="worldScale" type="number" min="50" max="10000"></label>
+<label class="ipField">地形の起伏 m<input data-proc="worldRelief" type="number" min="0" max="500"></label>
+<label class="ipField">樹木密度<input data-proc="worldTrees" type="number" min="0" max="100"></label>
+<label class="ipField">地形の分割精度<input data-proc="worldResolution" type="number" min="8" max="32" step="1"></label>
+<label class="ipField">遠景の霞の色<input data-proc="worldHazeColor" type="color"></label><div class="ipWide">地球環境はカメラアイテムの周囲を3D描画します。太陽・霧・雲は天空アイテムで設定してください。</div>
 <label class="ipField">生成幅 px<input data-proc="width" type="number" min="16" max="4096"></label>
 <label class="ipField">生成高さ px<input data-proc="height" type="number" min="16" max="4096"></label>
 <label class="ipField">シード<input data-proc="seed" type="number" min="0" max="4294967295" step="1"></label>
@@ -3350,7 +3356,7 @@ function sharedBillboardScope(active,c,p,rig,scoped,look){
 }
 function drawParticles(active,order){
  const pendingBloom=[];
- const groups=TokieRenderEffects.particlePlan(active,c=>scopedBurnSettings(particleRenderSettings(c),projectWidth,projectHeight),minecraftParticleAllowed,EnvironmentParticles),keep=new Set(groups.map(({c})=>c.id));
+ const groups=TokieRenderEffects.particlePlan(active,c=>scopedBurnSettings(particleRenderSettings(c),projectWidth,projectHeight),minecraftParticleAllowed,EnvironmentParticles).filter(({p})=>!(p.type==="procedural"&&p.mode==="world")),keep=new Set(groups.map(({c})=>c.id));
  for(const [id,node] of particleNodes)if(!keep.has(id)){disposePreviewCanvas(node.canvas);particleNodes.delete(id);}
  for(const {c,p,n} of groups){
   let node=particleNodes.get(c.id);if(!node){const canvas=document.createElement("canvas");canvas.className="particlePlane";overlay.append(canvas);node={canvas};particleNodes.set(c.id,node);}
@@ -3705,6 +3711,15 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
   const chainShatter=chainMeshShatter(c),effects=modelFrameEffects(c,!!exportTimeline);
   return {id:c.id,file:a.modelPreviewFile.file,modelLights:c.modelLights,pose,rig,...effects,entityPose:minecraftFeatureEnabled("entityPose")?c.workspaceEffects?.minecraftEntityPose:undefined,entityMotion:minecraftFeatureEnabled("entityMotion")?c.workspaceEffects?.minecraftEntityMotion:undefined,start:c.start,isolate:!!exportTimeline&&(!useThreePlanes(active)||Object.keys(c.workspaceEffects||{}).some(k=>!["minecraftEntityPose","minecraftEntityMotion"].includes(k))),opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,...modelSceneLighting(c,{lights,hasTimelineLights}),exposure,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),shatter:chainShatter?meshShatterSettings(chainShatter.value):c.workspaceEffects?.meshShatter?meshShatterSettings(c.workspaceEffects.meshShatter):null,shatterTime:thumbnailEffectTime(c,position),order:order.get(c.id)||1};
  });
+ const worlds=active.filter(c=>c.kind==="particle"&&c.particle?.type==="procedural"&&c.particle.mode==="world"&&!readLayerSettings(c.layer).hidden&&order.has(c.id));
+ for(const c of worlds){
+  const p=TokieProcedural.normalize(c.particle),g=spatialGroupLook(c),pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:renderSpatialZ(c),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
+  const scoped=screenScopedCamera(c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):projectDefaultCamera();
+  const world=TokieWorldTerrain.settings(p),lights=TokieLightRender.modelLights(objectLightRows,c.id,{x:rig.x,y:rig.y,z:rig.z},c.layer).filter(l=>l.type!=="mirrorBall");
+  const fade=Math.min(c.fadeIn?bounded((position-c.start)/c.fadeIn,0,1):1,c.fadeOut?bounded((c.start+c.length-position)/c.fadeOut,0,1):1);
+  rows.push({id:c.id,kind:"world",world,worldTime:visualSourceTime(c,position)*p.speed,captionKey:JSON.stringify(world),pose,rig,opacity:bounded(g.opacity,0,100)/100*fade,
+   ...modelSceneLighting(c,{lights,hasTimelineLights:lights.length>0,disableStudio:TokieLightRender.suppressesNeutralLight(objectLightRows,c.layer)}),...shadowParticipation(c),order:order.get(c.id)});
+ }
  const text3D=active.filter(c=>c.kind==="text"&&c.ymType!=="VoiceItem"&&!readLayerSettings(c.layer).hidden&&materialRenderSettings(c)?.text3D&&Object.keys(c.workspaceEffects||{}).every(k=>["meshShatter","blink","visualChain","blur","color","shadow","glow","outline","attached","burn","minecraftGlint"].includes(k))&&order.has(c.id)).slice(-4);
  for(const c of text3D){
   const q=props(c),p=materialRenderSettings(c),g=spatialGroupLook(c),text=String(c.text),[ax,ay]=anchor(q.basePoint),size=evaluated(c,"fontSize");
@@ -10017,7 +10032,7 @@ function setupRenderExport(){
    const canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;canvas.style.cssText="display:block;width:100%;max-height:35vh;object-fit:contain;background:#000;";
    host=document.createElement("div");host.append(canvas);if(!capture)progress.before(host);const ctx=canvas.getContext("2d");if(!ctx)throw Error("Canvas描画に非対応です。");
    const solidErrors=new Map();
-   if(list.some(mobileSolid)||list.some(hasDeviceModel)||initialOrthographic&&list.some(c=>c.material||c.kind==="light")){
+   if(list.some(mobileSolid)||list.some(hasDeviceModel)||list.some(c=>c.kind==="particle"&&c.particle?.type==="procedural"&&c.particle.mode==="world")||initialOrthographic&&list.some(c=>c.material||c.kind==="light")){
     solidHost=document.createElement("div");
     solidTimeline=TokieModelPreview.timelineRenderer({host:solidHost,onChange:()=>{},onError:(id,e)=>{solidErrors.set(id,e);console.warn("V6 Canvas export",id,e);}});
    }
@@ -10066,7 +10081,7 @@ function setupRenderExport(){
    function sampleParticles(active,at,comp){
     const saved=[position,compressionFrame];try{
      position=at;compressionFrame=comp;
-     const plan=TokieRenderEffects.particlePlan(active,c=>scopedBurnSettings(particleRenderSettings(c),projectWidth,projectHeight),minecraftParticleAllowed,EnvironmentParticles);
+     const plan=TokieRenderEffects.particlePlan(active,c=>scopedBurnSettings(particleRenderSettings(c),projectWidth,projectHeight),minecraftParticleAllowed,EnvironmentParticles).filter(({p})=>!(p.type==="procedural"&&p.mode==="world"));
      const scopes=lowerBurnScopes(active,at,particleRenderSettings);
      const ratio=Math.min(1,960/Math.max(projectWidth,projectHeight)),w=Math.max(1,Math.round(projectWidth*ratio)),h=Math.max(1,Math.round(projectHeight*ratio));
      const rows=[];
@@ -10140,7 +10155,7 @@ function setupRenderExport(){
     const rows=[],visuals=active.filter(c=>["text","image","video","psd","model"].includes(c.kind));
     const keepAssets=new Set(visuals.filter(c=>c.kind==="psd"||c.portrait).map(c=>c.id));for(const [id,surface] of assetSurfaces)if(!keepAssets.has(id)){surface.width=surface.height=1;assetSurfaces.delete(id);}
     const assetPlanes=new Map(visuals.filter(c=>c.kind==="psd"||c.portrait).map(c=>[c.id,sampleAssetPlane(c,active,at,comp)]));
-    const solids=visuals.filter(mobileSolid),particleIds=new Set([...visuals.map(c=>c.id),...particleFrame.rows.map(row=>row.clipId)]),particleOrder=particleFrame.rows.length?new Map(active.filter(c=>particleIds.has(c.id)).map((c,i)=>[c.id,i+1])):null;let order=particleOrder,result=null;
+    const solids=visuals.filter(mobileSolid),worldIds=active.filter(c=>c.kind==="particle"&&c.particle?.type==="procedural"&&c.particle.mode==="world").map(c=>c.id),particleIds=new Set([...visuals.map(c=>c.id),...particleFrame.rows.map(row=>row.clipId),...worldIds]),particleOrder=particleFrame.rows.length||worldIds.length?new Map(active.filter(c=>particleIds.has(c.id)).map((c,i)=>[c.id,i+1])):null;let order=particleOrder,result=null;
     if(solidTimeline||lightCanvas||cameraItems||spatialPlanes||visuals.some(c=>c.material)){
      if(solids.filter(mobileCaption3D).length>4||solids.filter(c=>c.kind==="model").length>4)throw Error("同時描画はV6立体字幕4個・GLB4個までです。");
      result=sampleSolid(active,visuals,at,comp,particleOrder,assetPlanes,particleFrame.rows);
