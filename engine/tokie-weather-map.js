@@ -2,7 +2,95 @@
 "use strict";
 (function(root){
  const field=typeof module==="object"&&module.exports?require("./tokie-weather-field.js"):root.TokieWeatherField;
+ const synoptic=typeof module==="object"&&module.exports?require("./tokie-synoptic.js"):root.TokieSynoptic;
+ const terrain=typeof module==="object"&&module.exports?require("./tokie-terrain.js"):null;
+ const world=typeof module==="object"&&module.exports?require("./tokie-world-terrain.js"):null;
  const cache=new WeakMap(),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+ const landCache=new Map();
+ function chartLand(p,config){
+  const key=JSON.stringify([p.skyWeatherSeed,p.skyWeatherX,p.skyWeatherZ,p.skyWeatherWidth,p.skyWeatherDepth,config]);
+  if(landCache.has(key))return landCache.get(key);
+  const w=80,h=48,values=new Float32Array(w*h),wld=world||root.TokieWorldTerrain,tr=terrain||root.TokieTerrain;
+  const settings=config&&wld?wld.settings(config):null;
+  for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+   const u=i/(w-1)-.5,v=j/(h-1)-.5;
+   values[j*w+i]=settings?wld.surface(p.skyWeatherX+u*p.skyWeatherWidth,p.skyWeatherZ+v*p.skyWeatherDepth,settings).bed:
+    tr.sample(u*4+3.1,v*4-1.7,0,{seed:p.skyWeatherSeed}).bed;
+  }
+  const result={w,h,values};landCache.set(key,result);if(landCache.size>6)landCache.delete(landCache.keys().next().value);
+  return result;
+ }
+ function drawChart(surface,p,time,config){
+  const ctx=surface.getContext("2d",{willReadFrequently:true}),w=surface.width,h=surface.height,s=field.settings(p,time);
+  const image=ctx.createImageData(w,h),land=p.skyWeatherChartLand!==false?chartLand(p,config):null;
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+   let bed=-1;
+   if(land){
+    const u=x/(w-1)*(land.w-1),v=y/(h-1)*(land.h-1),i=Math.min(land.w-2,Math.floor(u)),j=Math.min(land.h-2,Math.floor(v));
+    const a=u-i,b=v-j,k=j*land.w+i,ar=land.values;
+    bed=(ar[k]*(1-a)+ar[k+1]*a)*(1-b)+(ar[k+land.w]*(1-a)+ar[k+land.w+1]*a)*b;
+   }
+   const grain=((Math.imul(x+13,73856093)^Math.imul(y+29,19349663))>>>0)%11-5;
+   const blend=(a,b,t)=>a.map((c,i)=>c+(b[i]-c)*clamp(t,0,1));
+   const color=bed>0?blend(blend([120,148,110],[99,132,96],bed/.06),[124,123,105],(bed-.07)/.13):
+    blend([76,126,150],[58,100,133],-bed/.12);
+   const k=4*(y*w+x);for(let c=0;c<3;c++)image.data[k+c]=color[c]+grain*.5;image.data[k+3]=255;
+  }
+  ctx.putImageData(image,0,0);
+  const nx=65,nz=41,press=new Float64Array(nx*nz);
+  for(let j=0;j<nz;j++)for(let i=0;i<nx;i++)press[j*nx+i]=field.pressure(i/(nx-1)-.5,j/(nz-1)-.5,s);
+  const g={nx,nz,press},step=p.skyWeatherContour,lo=Math.min(...press),hi=Math.max(...press);
+  const contourLabels=[];
+  ctx.strokeStyle="rgba(244,248,255,.92)";ctx.lineWidth=1.25;ctx.beginPath();
+  if(step>0)for(let level=Math.ceil(lo/step)*step,index=0;level<=hi;level+=step,index++){
+   let candidate=null,score=Infinity;
+   const tx=(.18+((index*37)%65)/100)*w,ty=(.17+((index*23)%65)/100)*h;
+   contours(g,level,step,(x,y,u,v)=>{
+    ctx.moveTo(x*w,y*h);ctx.lineTo(u*w,v*h);
+    const mx=(x+u)*w/2,my=(y+v)*h/2,d=Math.hypot(mx-tx,my-ty);
+    if(mx>22&&mx<w-22&&my>30&&my<h-28&&d<score){candidate=[mx,my,level];score=d;}
+   });
+   if(index%4===0&&candidate)contourLabels.push(candidate);
+  }
+  ctx.stroke();
+  if(p.skyWeatherChartLabels!==false){
+   const labels=[];ctx.font="bold 10px sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";
+   for(const [x,y,level] of contourLabels){
+    if(labels.length>=7||labels.some(([a,b])=>Math.hypot(a-x,b-y)<35))continue;
+    labels.push([x,y]);const text=String(Number(level.toFixed(1))),tw=ctx.measureText(text).width;
+    ctx.fillStyle="rgba(38,63,80,.88)";ctx.fillRect(x-tw/2-2,y-6,tw+4,12);
+    ctx.fillStyle="#f5f8ff";ctx.fillText(text,x,y);
+   }
+   for(const f of synoptic.fronts(s)){
+    const pts=f.points.map(([x,z])=>[(x+.5)*w,(z+.5)*h]),cold=f.type==="cold";
+    ctx.strokeStyle=cold?"#287cf1":"#ee464c";ctx.fillStyle=ctx.strokeStyle;ctx.lineWidth=2.3;ctx.beginPath();
+    pts.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.stroke();
+    for(let i=4;i<pts.length-1;i+=5){
+     const [x,y]=pts[i],[ax,ay]=pts[i-1],[bx,by]=pts[i+1],len=Math.hypot(bx-ax,by-ay)||1;
+     ctx.save();ctx.translate(x,y);ctx.rotate(Math.atan2(by-ay,bx-ax));ctx.beginPath();
+     if(cold){ctx.moveTo(-4,0);ctx.lineTo(0,-7*f.turn);ctx.lineTo(4,0);}
+     else {ctx.arc(0,0,4,Math.PI,0,f.turn>0);}
+     ctx.closePath();ctx.fill();ctx.restore();
+    }
+   }
+   const placed=[];
+   for(const e of synoptic.extrema(s)){
+    const x=(e.x+.5)*w,y=(e.z+.5)*h;
+    if(x<15||x>w-15||y<28||y>h-25||placed.some(([a,b])=>Math.hypot(a-x,b-y)<28))continue;
+    placed.push([x,y]);ctx.textAlign="center";ctx.textBaseline="middle";
+    ctx.font="bold 17px sans-serif";ctx.lineWidth=3;ctx.strokeStyle="#243749";
+    const label=e.type==="high"?"高":e.type==="low"?"低":"台";
+    ctx.strokeText(label,x,y);ctx.fillStyle=e.type==="high"?"#80b8ff":"#ff9692";ctx.fillText(label,x,y);
+    ctx.font="bold 10px sans-serif";ctx.strokeText(String(Math.round(e.pressure)),x,y+12);ctx.fillStyle="#fff";ctx.fillText(String(Math.round(e.pressure)),x,y+12);
+   }
+   ctx.textAlign="start";
+  }
+  ctx.fillStyle="rgba(18,35,49,.82)";ctx.fillRect(0,0,w,19);ctx.fillRect(0,h-17,w,17);
+  ctx.fillStyle="#f0f6ff";ctx.font="11px sans-serif";ctx.textBaseline="middle";
+  ctx.fillText("プロシージャル天気図  /  海面更正気圧",7,10);
+  ctx.fillText(lo.toFixed(1)+"–"+hi.toFixed(1)+" hPa  ·  模式図",7,h-8);
+  return surface;
+ }
  function contours(g,level,step,emit){
   const {nx,nz,press}=g;
   for(let j=0;j<nz-1;j++)for(let i=0;i<nx-1;i++){
@@ -24,7 +112,8 @@
    }
   }
  }
- function draw(surface,p,time){
+ function draw(surface,p,time,config=null){
+  if(p.skyWeatherView==="chart")return drawChart(surface,p,time,config);
   const ctx=surface.getContext("2d",{willReadFrequently:true}),w=surface.width,h=surface.height,s=field.settings(p),g=field.grid(s,time);
   const mode=p.skyWeatherView,showWater=mode==="all"||mode==="vapor",showPressure=mode==="all"||mode==="pressure",showWind=mode==="all"||mode==="wind";
   ctx.clearRect(0,0,w,h);ctx.fillStyle="#102334";ctx.fillRect(0,0,w,h);
@@ -88,15 +177,15 @@
   let entry=cache.get(canvas);
   if(!entry){entry={surface:canvas.ownerDocument.createElement("canvas")};cache.set(canvas,entry);}
   const row=rows[rows.length-1],p=row.item.props,t=row.time||0,s=entry.surface;
-  const key=JSON.stringify([field.settings(p),p.skyWeatherView,p.skyWeatherContour,t]);
+  const key=JSON.stringify([field.settings(p,t),p.skyWeatherView,p.skyWeatherContour,p.skyWeatherChartLand,p.skyWeatherChartLabels,row.chartTerrain,t]);
   if(entry.key!==key){
-   s.width=320;s.height=192;draw(s,p,t);entry.key=key;
+   s.width=p.skyWeatherView==="chart"?480:320;s.height=p.skyWeatherView==="chart"?288:192;draw(s,p,t,row.chartTerrain);entry.key=key;
   }
-  const width=w*.46,height=width*192/320,x=w-width-w*.025,y=h*.035;
+  const width=w*(p.skyWeatherView==="chart"?.68:.46),height=width*192/320,x=w-width-w*.025,y=h*.035;
   ctx.save();ctx.globalAlpha=clamp(p.skyWeatherOpacity/100*(row.envFade??1),0,1);
   ctx.drawImage(s,x,y,width,height);ctx.strokeStyle="#a8c6db";ctx.lineWidth=1;ctx.strokeRect(x,y,width,height);ctx.restore();
   return true;
  }
- const api={contours,draw,paint};
+ const api={contours,draw,drawChart,paint};
  if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieWeatherMap=api;
 })(globalThis);

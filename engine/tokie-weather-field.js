@@ -1,6 +1,7 @@
 /* Deterministic horizontal weather fields. World distances use metres here. */
 "use strict";
 (function(root){
+ const synoptic=typeof module==="object"&&module.exports?require("./tokie-synoptic.js"):root.TokieSynoptic;
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>a+(b-a)*t;
  const smooth=t=>t*t*(3-2*t);
  function hash(x,z,seed){
@@ -19,6 +20,7 @@
  }
  // x,z are normalized coordinates in the field's horizontal plane.
  function pressure(x,z,p){
+  if(p.synoptic)return synoptic.pressure(x,z,p);
   const seed=p.seed|0;
   const broad=fbm(x*1.8+13,z*1.8-7,seed);
   const wave=Math.sin(x*4.1+z*2.3+seed*.013)*.12;
@@ -46,10 +48,12 @@
   return clamp(p.vapor+ p.vaporVariation*(fbm(x*2.1+41,z*2.1-19,(p.seed|0)+7001)*2-1),0,30);
  }
  function sample(x,z,time,p){return {pressure:pressure(x,z,p),wind:wind(x,z,p),vapor:vapor(x,z,time,p)};}
- function settings(props){return {seed:props.skyWeatherSeed,pressure:props.skyWeatherPressure,pressureVariation:props.skyWeatherPressureVariation,
+ function settings(props,time=0){return {seed:props.skyWeatherSeed,pressure:props.skyWeatherPressure,pressureVariation:props.skyWeatherPressureVariation,
   vapor:props.skyWeatherVapor,vaporVariation:props.skyWeatherVaporVariation,windSpeed:props.skyWeatherWindSpeed,
   windDirection:props.skyWeatherWindDirection,hemisphere:props.skyWeatherHemisphere,timeScale:props.skyWeatherTimeScale,
-  width:props.skyWeatherWidth/100,depth:props.skyWeatherDepth/100};}
+  width:props.skyWeatherWidth/100,depth:props.skyWeatherDepth/100,
+  synoptic:!!props.skyWeatherSynoptic||props.skyWeatherView==="chart",storms:props.skyWeatherStorms??1,
+  fronts:props.skyWeatherFronts!==false,synopticTime:time*(props.skyWeatherTimeScale??1)};}
  // Build a reusable grid. The wind is stationary, so midpoint advection can
  // interpolate it instead of evaluating four pressure derivatives per step.
  function grid(p,time,nx=49,nz=33){
@@ -76,11 +80,11 @@
   return {nx,nz,press,vx,vz,water,interp};
  }
  function sampleWorld(x,z,time,props){
-  const p=settings(props),u=(x-props.skyWeatherX/100)/p.width,v=(z-props.skyWeatherZ/100)/p.depth;
+  const p=settings(props,time),u=(x-props.skyWeatherX/100)/p.width,v=(z-props.skyWeatherZ/100)/p.depth;
   return sample(u,v,time,p);
  }
  function advectWorld(x,z,time,props){
-  const p=settings(props),cx=props.skyWeatherX/100,cz=props.skyWeatherZ/100;
+  const p=settings(props,time),cx=props.skyWeatherX/100,cz=props.skyWeatherZ/100;
   let u=(x-cx)/p.width,v=(z-cz)/p.depth;
   const duration=time*p.timeScale,steps=Math.min(12,Math.max(1,Math.ceil(Math.abs(duration)/120))),dt=duration/steps;
   for(let i=0;i<steps&&dt!==0;i++){
@@ -100,7 +104,7 @@
   const pos=advectWorld(p.skyCloudX/100,p.skyCloudZ/100,time,nearest.item.props);
   const moved={...p,skyCloudX:pos.x*100,skyCloudZ:pos.z*100,skyCloudWind:0};
   if(p.skyCloudLifetime>0){
-   const props=nearest.item.props,s=settings(props);
+   const props=nearest.item.props,s=settings(props,time);
    const flow=wind((pos.x-props.skyWeatherX/100)/s.width,(pos.z-props.skyWeatherZ/100)/s.depth,s);
    moved._cloudFlow=[flow.x,flow.z];
   }
@@ -220,9 +224,10 @@
   return {base,depth:top-base,liquid,columns:{n,levels,weights},speeds};
  }
  function condensedCloud(row,p,time){
-  const {props,temperature}=row.weatherCondensation;
+  const {props}=row.weatherCondensation;
   const pos=advectWorld(p.skyCloudX/100,p.skyCloudZ/100,time,props);
-  const s=settings(props),u=(pos.x-props.skyWeatherX/100)/s.width,v=(pos.z-props.skyWeatherZ/100)/s.depth;
+  const s=settings(props,time),u=(pos.x-props.skyWeatherX/100)/s.width,v=(pos.z-props.skyWeatherZ/100)/s.depth;
+  const temperature=row.weatherCondensation.temperature+(s.synoptic?synoptic.temperature(u,v,s)-22:0);
   const q=vapor(u,v,time,s),pressureHPa=pressure(u,v,s);
   const variation=fbm(u*3+71,v*3-28,s.seed+9109)*2-1;
   const updraft=props.skyWeatherUpdraft*clamp(1+variation*props.skyWeatherUpdraftVariation/100*1.8,.1,2.8);

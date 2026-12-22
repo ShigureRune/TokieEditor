@@ -119,7 +119,12 @@ const cloudFields=Object.freeze({
 });
 const shadowFields=Object.freeze({shadows:Object.freeze({label:"落ち影を有効化",value:false,kind:"boolean"}),shadowStrength:num("影の濃さ %",65,0,100),shadowSoftness:num("影のぼかし px",16,0,100),shadowDistance:num("影の距離 px",30,0,200)});
 const weatherFields=Object.freeze({
- skyWeatherView:choice("解析表示","all",["all","pressure","vapor","wind"]),
+ skyWeatherView:choice("解析表示","all",["all","pressure","vapor","wind","chart"]),
+ skyWeatherSynoptic:Object.freeze({label:"高低気圧を含む気象場",value:false,kind:"boolean"}),
+ skyWeatherFronts:Object.freeze({label:"前線を生成",value:true,kind:"boolean"}),
+ skyWeatherStorms:num("熱帯低気圧の数",1,0,4,1),
+ skyWeatherChartLand:Object.freeze({label:"天気図に地形を表示",value:true,kind:"boolean"}),
+ skyWeatherChartLabels:Object.freeze({label:"気圧・前線の記号を表示",value:true,kind:"boolean"}),
  skyWeatherSeed:num("気象シード",42,0,999999,1),
  skyWeatherX:num("中心 X（px）",0,-1000000000,1000000000,1),
  skyWeatherZ:num("中心 Z（px）",0,-1000000000,1000000000,1),
@@ -189,15 +194,17 @@ function expandEnvironment(row,fade=1,sharedClock=null){
   item:createSky("stars",{starVisible:p.starVisible,starDensity:p.starDensity,starSize:p.starSize,starTwinkle:p.starTwinkle,
    starRotation:p.starRotation,starColorMode:p.starColorMode,starMapMode:p.starMapMode,starMapExposure:p.starMapExposure,
    starOpacity:p.starOpacity*fade,horizonFade:p.horizonFade})});
- if(p.envWeatherEnabled){
+ if(p.envWeatherEnabled||p.envWeatherChart){
   const weather=Object.fromEntries(Object.keys(weatherFields).map(k=>[k,p[k]]));
-  weather.skyWeatherOpacity=0; // The analysis overlay remains available as a separate item.
+  weather.skyWeatherOpacity=p.envWeatherChart?p.envWeatherChartOpacity:0;
+  if(p.envWeatherChart){weather.skyWeatherView="chart";weather.skyWeatherSynoptic=true;}
   if(p.envClimateEnabled){
    const clock=sharedClock||{props:p,totalSeconds:skyClock(p,row.time||0).totalSeconds};
    weather.skyWeatherSurfaceTemperature=worldEnvironment.climate(clock.props,clock.totalSeconds).temperature;
    weather.skyWeatherHemisphere=(clock.props.skyLatitude||0)<0?"south":"north";
   }
-  result.push({id:-row.id*8-5,layer:row.layer,time:row.time,item:createSky("weather",weather)});
+  result.push({id:-row.id*8-5,layer:row.layer,time:row.time,item:createSky("weather",weather),
+   chartTerrain:p.envTerrainEnabled?worldEnvironment.terrainSettings(p):null});
  }
  return result;
 }
@@ -261,6 +268,7 @@ function normalize(type,props={}){
  if(type==="ambient"&&["cloud","temperature","weather"].includes(out.ambientMode))out.intensity=0;
  if(type==="ambient"&&out.ambientMode==="weather"&&!Number.isInteger(out.skyWeatherSeed))throw Error("気象シードは整数で指定してください。");
  if(type==="ambient"&&out.ambientMode==="weather"&&!Number.isInteger(out.skyWeatherCloudCount))throw Error("積雲の候補数は整数で指定してください。");
+ if(type==="ambient"&&!Number.isInteger(out.skyWeatherStorms))throw Error("熱帯低気圧の数は整数で指定してください。");
  if(type==="ambient"&&["cloud","atmosphere","environment"].includes(out.ambientMode)){
   if(!Number.isInteger(out.skyCloudSeed)||!Number.isInteger(out.skyCloudCount))throw Error("雲のシードと数は整数で指定してください。");
  }
@@ -268,7 +276,7 @@ function normalize(type,props={}){
  return out;
 }
 const easings=Object.freeze(["linear","smooth","hold"]);
-function keyFields(type){return Object.keys(schema(type)).filter(k=>!["spinSpeed","colorSpeed","targetMode","targetIds","skyTimeStart","skyTimeRate","skyOrbitMode","skyDate","skyLatitude","skyLongitude","skyUtcOffset","skyAxialTilt","starMapMode","starMapQuality","skyCloudSeed","skyCloudCount","skyCloudMode","skyCloudDistribution","skyCloudShapeVariation","skyWeatherSeed","skyWeatherCloudCount","envTerrainEnabled"].includes(k));}
+function keyFields(type){return Object.keys(schema(type)).filter(k=>!["spinSpeed","colorSpeed","targetMode","targetIds","skyTimeStart","skyTimeRate","skyOrbitMode","skyDate","skyLatitude","skyLongitude","skyUtcOffset","skyAxialTilt","starMapMode","starMapQuality","skyCloudSeed","skyCloudCount","skyCloudMode","skyCloudDistribution","skyCloudShapeVariation","skyWeatherSeed","skyWeatherCloudCount","skyWeatherStorms","envTerrainEnabled"].includes(k));}
 function keys(type,rows=[]){
  if(!Array.isArray(rows)||rows.length>128)throw Error("光源キーは128件以内です。");
  const allowed=keyFields(type),seen=new Set();

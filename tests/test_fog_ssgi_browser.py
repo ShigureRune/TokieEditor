@@ -24,7 +24,7 @@ class FogSSGIBrowserTests(unittest.TestCase):
             try:
                 page=instance.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
                 page.set_content("<canvas id='fog'></canvas>")
-                for name in ("environment-particles.js","tokie-lights.js","tokie-volume-fog.js","tokie-cumulus.js","tokie-light-render.js","tokie-camera.js"):
+                for name in ("environment-particles.js","tokie-world-environment.js","tokie-lights.js","tokie-volume-fog.js","tokie-cumulus.js","tokie-light-render.js","tokie-camera.js"):
                     page.add_script_tag(content=(ROOT/"engine"/name).read_text(encoding="utf-8"))
                 values=page.evaluate("""()=>{
                     const canvas=document.querySelector('#fog'),clip={kind:'particle',id:1,layer:1,start:0,length:5};
@@ -246,7 +246,7 @@ class FogSSGIBrowserTests(unittest.TestCase):
             try:
                 page=instance.new_page()
                 page.set_content("<canvas id='sky'></canvas>")
-                for name in ("tokie-lights.js","tokie-volume-fog.js","tokie-cumulus.js","tokie-light-render.js","tokie-camera.js"):
+                for name in ("tokie-world-environment.js","tokie-lights.js","tokie-volume-fog.js","tokie-cumulus.js","tokie-light-render.js","tokie-camera.js"):
                     page.add_script_tag(content=(ROOT/"engine"/name).read_text(encoding="utf-8"))
                 values=page.evaluate("""()=>{
                     const canvas=document.querySelector('#sky'),rig=TokieCamera.defaultItem(),ctx=canvas.getContext('2d');
@@ -293,7 +293,7 @@ class FogSSGIBrowserTests(unittest.TestCase):
             try:
                 page=instance.new_page(viewport={"width":390,"height":844},is_mobile=True,has_touch=True)
                 page.set_content("<canvas id='sky'></canvas>")
-                for name in ("tokie-lights.js","tokie-volume-fog.js","tokie-cumulus.js","tokie-light-render.js","tokie-camera.js"):
+                for name in ("tokie-world-environment.js","tokie-lights.js","tokie-volume-fog.js","tokie-cumulus.js","tokie-light-render.js","tokie-camera.js"):
                     page.add_script_tag(content=(ROOT/"engine"/name).read_text(encoding="utf-8"))
                 values=page.evaluate("""()=>{
                     const canvas=document.querySelector('#sky'),ctx=canvas.getContext('2d'),rig=TokieCamera.defaultItem();
