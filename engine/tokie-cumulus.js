@@ -3,7 +3,7 @@
 "use strict";
 const noiseApi=typeof module==="object"&&module.exports?require("./tokie-volume-fog.js"):root.TokieVolumeFog;
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};
-const NX=80,NY=56,NZ=64,COUNT=NX*NY*NZ,LX=32,LY=24,LZ=28,volumes=new Map(),shapes=new Map(),surfaces=new WeakMap();
+const NX=96,NY=68,NZ=76,COUNT=NX*NY*NZ,LX=40,LY=30,LZ=36,volumes=new Map(),shapes=new Map(),surfaces=new WeakMap();
 const idx=(x,y,z)=>x+NX*(y+NY*z);
 function random(seed){let s=seed>>>0;return ()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296;};}
 function lobes(seed,height){
@@ -37,18 +37,34 @@ function sampleGrid(grid,x,y,z,nx,ny,nz){
 }
 const sample=(grid,x,y,z)=>sampleGrid(grid,x,y,z,NX,NY,NZ);
 const sampleLight=(grid,x,y,z)=>sampleGrid(grid,x,y,z,LX,LY,LZ);
+// Polynomial smooth union removes creases where adjacent rising cells meet.
+function smoothUnion(a,b,k){
+ const h=clamp(.5+.5*(a-b)/k,0,1);
+ return b+(a-b)*h+k*h*(1-h);
+}
+// Cornette-Shanks phase, bounded for stable highlights in this single-scatter approximation.
+function sunPhase(mu){
+ const g=.65,m=clamp(mu,-1,1);
+ const p=1.5*(1-g*g)/(2+g*g)*(1+m*m)/Math.pow(1+g*g-2*g*m,1.5);
+ return .72+.28*(1.25*p/(1+p/4));
+}
 function densityGrid(seed,detail,height){
  const balls=lobes(seed,height),grid=new Float32Array(COUNT),noise=noiseApi.noise;
  for(let z=1;z<NZ-1;z++)for(let y=1;y<NY-1;y++)for(let x=1;x<NX-1;x++){
   const u=x/(NX-1),v=y/(NY-1),w=z/(NZ-1);let shape=-10;
+  // Gentle coherent deformation keeps the shared base flatter than the towers.
+  const rise=smooth(v/.25),wu=u+.018*rise*Math.sin(11*v+7*w),
+   wv=v+.014*rise*Math.sin(9*u-8*w),ww=w+.018*rise*Math.sin(8*u+10*v);
   for(const [a,b,c,rx,ry,rz] of balls){
-   const dx=(u-a)/rx,dy=(v-b)/ry,dz=(w-c)/rz;
-   shape=Math.max(shape,1-Math.sqrt(dx*dx+dy*dy+dz*dz));
+   const dx=(wu-a)/rx,dy=(wv-b)/ry,dz=(ww-c)/rz;
+   const cell=1-Math.sqrt(dx*dx+dy*dy+dz*dz);
+   shape=shape<-.4?Math.max(shape,cell):smoothUnion(shape,cell,.10);
   }
   if(shape<-.5)continue;
   const n=noise(u*8,v*6,w*7,seed)*.51+noise(u*17+9,v*13,w*15,seed)*.27+noise(u*35,v*27+4,w*31,seed)*.15+noise(u*63+4,v*49,w*55,seed)*.07;
-  const d=smooth((shape+(n-.5)*(.30+detail*1.15)+.045)/.11)*smooth(v/.045)*smooth((1-v)/.045);
-  grid[idx(x,y,z)]=d*smooth(u/.035)*smooth((1-u)/.035)*smooth(w/.035)*smooth((1-w)/.035);
+  // Fine-scale erosion softens the outer boundary while keeping a dense core.
+  const d=smooth((shape+(n-.52)*(.30+detail*.95)+.045)/.17)*smooth(v/.045)*smooth((1-v)/.045);
+  grid[idx(x,y,z)]=d*(.72+.56*n)*smooth(u/.035)*smooth((1-u)/.035)*smooth(w/.035)*smooth((1-w)/.035);
  }
  return grid;
 }
@@ -69,9 +85,9 @@ function volume(p,sun){
  const dx=sun[0]*height/width,dy=-sun[1],dz=sun[2]*height/depth;
  for(let z=0;z<LZ;z++)for(let y=0;y<LY;y++)for(let x=0;x<LX;x++){
   const i=x+LX*(y+LY*z),u=x/(LX-1),v=y/(LY-1),w=z/(LZ-1);
-  if(sample(grid,u,v,w)<.001){light[i]=1;continue;}
-  const end=exitDistance(u,v,w,dx,dy,dz),step=end/8;let tau=0;
-  for(let k=0;k<8;k++){const t=(k+.5)*step;tau+=sample(grid,u+dx*t,v+dy*t,w+dz*t)*step;}
+  // Evaluate even outside the cloud so interpolation at its edge retains shadow.
+  const end=exitDistance(u,v,w,dx,dy,dz),step=end/12;let tau=0;
+  for(let k=0;k<12;k++){const t=(k+.5)*step;tau+=sample(grid,u+dx*t,v+dy*t,w+dz*t)*step;}
   light[i]=Math.exp(-tau*3.8*density);
  }
  const value={grid,light};volumes.set(key,value);if(volumes.size>24)volumes.delete(volumes.keys().next().value);return value;
@@ -138,14 +154,16 @@ function raster(p,time,origin,basis,f,width,height,w,h,sun,fade=1,air=null){
  for(let py=rect[1];py<rect[3];py++)for(let px=rect[0];px<rect[2];px++){
   const sx=(px+.5)*width/w-width/2,sy=(py+.5)*height/h-height/2,a=sx/f,b=sy/f,n=Math.hypot(a,b,1);
   const d=[0,1,2].map(i=>(a*basis[i][0]+b*basis[i][1]+basis[i][2])/n),hit=intersect(origin,d,lo,hi);if(!hit)continue;
-  const step=(hit[1]-hit[0])/40,dt=step/size[1];let trans=1,r=0,g=0,bl=0;
-  for(let k=0;k<40&&trans>.012;k++){
+  const step=(hit[1]-hit[0])/48,dt=step/size[1],phaseGain=sunPhase(d[0]*sun[0]+d[1]*sun[1]+d[2]*sun[2]);let trans=1,r=0,g=0,bl=0;
+  for(let k=0;k<48&&trans>.012;k++){
    const t=hit[0]+(k+.5)*step,x=(origin[0]+d[0]*t-lo[0])/size[0],y=(hi[1]-(origin[1]+d[1]*t))/size[1],z=(origin[2]+d[2]*t-lo[2])/size[2];
    const warped=x+amp*Math.sin(y*9+z*5),u=p._cloudMirrorX?1-warped:warped,q=z+amp2*Math.sin(x*8+y*6);
    const rho=sample(v.grid,u,y,q);if(rho<.001)continue;
    const alpha=1-Math.exp(-rho*dt*3.8*density),lit=sampleLight(v.light,u,y,q),weight=trans*alpha;
-   const direct=.09+.91*lit,ambient=.075+.075*y;
-   r+=weight*(ambient+direct*tint[0]*.82);g+=weight*(ambient+direct*tint[1]*.82);bl+=weight*(ambient+direct*tint[2]*.82);trans*=1-alpha;
+   const direct=.82*lit*phaseGain,ambient=.055+.075*y;
+   // Longer attenuation lengths approximate soft higher-order illumination.
+   const diffuse=.11*Math.sqrt(lit)+.055*Math.sqrt(Math.sqrt(lit));
+   r+=weight*(ambient*.88+(direct+diffuse)*tint[0]);g+=weight*(ambient+(direct+diffuse)*tint[1]);bl+=weight*(ambient*1.15+(direct+diffuse)*tint[2]);trans*=1-alpha;
   }
   const alpha=1-trans;if(alpha<.001)continue;const i=(py*w+px)*4;
   const rgb=[r,g,bl];for(let c=0;c<3;c++){
@@ -192,5 +210,5 @@ function paint(canvas,ctx,rows,cameraFor,basisFor,width,height,w,h,sunFor,airFor
  if(!ordered.length)return false;
  ctx.save();ctx.globalCompositeOperation="source-over";ctx.imageSmoothingEnabled=true;ctx.drawImage(surface,0,0,w,h);ctx.restore();return true;
 }
-const api={sample,densityGrid,bounds,instances,intersect,raster,paint};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCumulus=api;
+const api={sample,densityGrid,sunPhase,bounds,instances,intersect,raster,paint};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCumulus=api;
 })(globalThis);
