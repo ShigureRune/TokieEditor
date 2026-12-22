@@ -1655,19 +1655,21 @@ function timelineRenderer({host,onChange,onError}){
   const reflectionMatrix={value:new T.Matrix4()},reflectionMap={value:null},reflectionPass={value:0},reflectionReady={value:0};
   const oceanA={value:new T.Vector4(p.worldWave,p.worldWind,p.worldChaos,p.worldRipple).multiplyScalar(.01)};
   const oceanB={value:new T.Vector4(p.worldDepth,p.worldClarity,p.worldFoam,p.worldRoughness).multiplyScalar(.01)};
+  const environment={value:new T.Vector4(15,0,0,0.7)};
+  const wind={value:new T.Vector2(0,-1)};
   let reflectionTarget=null,mirrorCamera=null;
   material.onBeforeCompile=shader=>{
    shader.uniforms.worldEye=eye;shader.uniforms.worldRadius=radius;shader.uniforms.worldOffset=offset;shader.uniforms.worldTime=clock;shader.uniforms.worldHaze=haze;
    shader.uniforms.worldReflectionMatrix=reflectionMatrix;shader.uniforms.worldReflectionMap=reflectionMap;
    shader.uniforms.worldReflectionPass=reflectionPass;shader.uniforms.worldReflectionReady=reflectionReady;
-   shader.uniforms.worldOceanA=oceanA;shader.uniforms.worldOceanB=oceanB;
+   shader.uniforms.worldOceanA=oceanA;shader.uniforms.worldOceanB=oceanB;shader.uniforms.worldEnvironment=environment;shader.uniforms.worldWind=wind;
    shader.vertexShader=shader.vertexShader.replace("#include <common>","#include <common>\nuniform mat4 worldReflectionMatrix; varying vec4 worldReflectUV; varying vec2 worldXZ; attribute float vegetation; attribute float terrainBed; varying float worldBed; varying float worldPlant; varying float worldY;")
     .replace("#include <begin_vertex>","#include <begin_vertex>\nworldXZ=position.xz; worldBed=terrainBed; worldPlant=vegetation; worldY=position.y*0.01; worldReflectUV=worldReflectionMatrix*modelMatrix*vec4(position,1.0);");
    shader.fragmentShader=shader.fragmentShader.replace("#include <common>",`#include <common>
     varying vec2 worldXZ; varying float worldBed; varying float worldPlant; varying float worldY; uniform vec2 worldEye; uniform vec2 worldOffset; uniform vec3 worldHaze;
     varying vec4 worldReflectUV; uniform sampler2D worldReflectionMap;
     uniform float worldReflectionPass; uniform float worldReflectionReady;
-    uniform vec4 worldOceanA,worldOceanB;
+    uniform vec4 worldOceanA,worldOceanB,worldEnvironment; uniform vec2 worldWind;
     uniform float worldRadius; uniform float worldTime;
     float earthHash(vec2 p){vec3 q=fract(p.xyx*0.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
     float earthNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
@@ -1689,7 +1691,8 @@ function timelineRenderer({host,onChange,onError}){
      float h=0.0,crest=0.0,amp=0.19,fr=0.68;
      for(int i=0;i<7;i++){
       float k=float(i),r=earthHash(vec2(k,9.0)),angle=k*2.399963+r*0.7;
-      vec2 dir=normalize(vec2(cos(angle),sin(angle))+vec2(worldOceanA.y*0.55,0.0));
+      vec2 bias=worldWind.y>=0.0?vec2(cos(worldWind.x),sin(worldWind.x))*worldWind.y:vec2(worldOceanA.y,0.0);
+      vec2 dir=normalize(vec2(cos(angle),sin(angle))+bias*0.55);
       float phase=dot(q,dir)*fr-worldTime*sqrt(fr)*(0.8+r*0.65)+r*35.0;
       phase+=(earthNoise(p*0.23+vec2(k*7.0,worldTime*0.035))-0.5)*worldOceanA.z*2.5;
       float packet=0.65+0.7*earthNoise(q*0.045+vec2(k*13.7,worldTime*0.012));
@@ -1733,6 +1736,19 @@ function timelineRenderer({host,onChange,onError}){
      float landDetail=mix(0.72+0.62*earthGrain,0.70+0.58*earthGrain+0.04*strata,rock);
      landDetail=mix(landDetail,0.58+0.83*leaf,worldPlant);
      diffuseColor.rgb*=mix(landDetail,1.0,worldWet);
+     float dormant=worldEnvironment.y*(1.0-smoothstep(0.0,14.0,worldEnvironment.x))
+       *smoothstep(0.01,0.06,diffuseColor.g-diffuseColor.r)*(1.0-worldWet);
+     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.16,0.14,0.075),dormant*0.55);
+     // Wind-aligned sand ripples and grains on beaches, with seasonal snow at altitude.
+     vec2 sandDir=vec2(cos(worldEnvironment.w),sin(worldEnvironment.w));
+     float sandPhase=dot(earthP,sandDir)*25.0+earthNoise(earthP*1.7)*5.0;
+     float sandRipple=pow(0.5+0.5*sin(sandPhase),2.5);
+     float sandMask=(1.0-smoothstep(0.004,0.022,worldBed))*worldEnvironment.z*(1.0-worldWet)*(1.0-worldPlant);
+     diffuseColor.rgb*=1.0+sandMask*(sandRipple-0.35)*0.18;
+     float snowLine=max(0.0,worldEnvironment.x*140.0);
+     float seasonalSnow=worldEnvironment.y*(1.0-worldWet)*smoothstep(snowLine-15.0,snowLine+25.0,worldY)
+       *(1.0-smoothstep(0.6,1.0,worldPlant));
+     diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.78,0.84,0.89),seasonalSnow*0.85);
      vec3 oceanColor=mix(vec3(0.012,0.15,0.19),vec3(0.015,0.32,0.35),worldOceanB.y);
      float path=worldWaterDepth*(0.35+worldOceanB.x*12.0);
      vec3 transmission=exp(-vec3(0.48,0.14,0.065)*(1.6-worldOceanB.y)*path);
@@ -1746,7 +1762,7 @@ function timelineRenderer({host,onChange,onError}){
        *smoothstep(0.32,0.68,earthNoise(earthP*2.0+worldTime*0.1))*worldOceanB.z;
      waterColor=mix(waterColor,vec3(0.87,0.95,0.96),foam);
      diffuseColor.rgb=mix(diffuseColor.rgb,waterColor,worldWet);
-     float earthBump=mix(earthGrain*0.16,leaf*0.20,worldPlant);
+     float earthBump=mix(earthGrain*0.16,leaf*0.20,worldPlant)+sandMask*sandRipple*0.025;
     `)
     .replace("#include <roughnessmap_fragment>","#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,0.08+worldOceanB.w*0.27+worldOceanA.y*0.04+min(worldDistance*0.00001,0.13),worldWet);")
     .replace("#include <normal_fragment_maps>",`#include <normal_fragment_maps>
@@ -1821,8 +1837,11 @@ function timelineRenderer({host,onChange,onError}){
   };
   let cell="",hasWater=false;
   const matrix=new T.Matrix4(),rotation=new T.Quaternion(),euler=new T.Euler(),scale=new T.Vector3(),position=new T.Vector3(),eyeWorld=new T.Vector3();
-  function updateWorld(v,time=0){
-   const timeChanged=clock.value!==time;clock.value=time;
+  function updateWorld(v,time=0,climate=null){
+   const next=[climate?.temperature??15,climate?.enabled?1:0,climate?.sand??0,climate?.wind??0.7];
+   const nextWind=[climate?.wind??0,climate?.windSpeed==null?-1:Math.max(0,Math.min(1,climate.windSpeed/20))];
+   const timeChanged=clock.value!==time||next.some((x,i)=>environment.value.getComponent(i)!==x)||nextWind.some((x,i)=>wind.value.getComponent(i)!==x);
+   clock.value=time;environment.value.set(...next);wind.value.set(...nextWind);
    position.set(...v.position);euler.set(...v.rotation,"ZYX");rotation.setFromEuler(euler);scale.setScalar(v.scale);
    matrix.compose(position,rotation,scale).invert();
    // The current camera is expressed in the same world coordinates as the item.
@@ -1937,7 +1956,7 @@ function timelineRenderer({host,onChange,onError}){
      lights=lights.map(l=>({...l,shadow:l===source?{id:l.shadow?.id??(-2000000000-row.id),type:l.type,
       strength:l.shadow?.strength??1,softness:l.shadow?.softness??10,range:l.type==="directional"?0:l.range}:undefined}));
     }
-    if(row.kind==="world"&&n.loaded.updateWorld(v,row.worldTime||0)){n.key=null;directKey=null;}
+    if(row.kind==="world"&&n.loaded.updateWorld(v,row.worldTime||0,row.worldClimate)){n.key=null;directKey=null;}
     const planes=row.portalPlanes||rasterSize?.portalPlanes;
     if(planes?.length)v.camera.portalPlanes=planes;
     if(n.lightPhotometry){

@@ -391,7 +391,8 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/device-models.js?rev=device-models-1"></script>
 <script src="engine/tokie-mcp-inspect.js"></script>
 <script src="engine/tokie-mcp-edit.js"></script>
-<script src="engine/tokie-lights.js?rev=scene-fog-4-cloud-water"></script>
+<script src="engine/tokie-world-environment.js"></script>
+<script src="engine/tokie-lights.js?rev=world-environment"></script>
 <script src="engine/tokie-celestial3d.js?rev=telescope-camera-v1"></script>
 <script src="engine/tokie-starmap.js?rev=hyg-brightness-v2"></script>
 
@@ -1560,6 +1561,9 @@ function lightControls(item){
  selector.replaceChildren(...Object.entries(TokieLights.editorTypes(item)).map(([type,label])=>new Option(label,type)));
  selector.value=item.lightType;const host=by("lightFields");if(host.contains(motionGroup))ipForm.append(motionGroup);host.replaceChildren();
  const fieldGroups=[
+  ["有効化",["envSkyEnabled","envTerrainEnabled"]],
+  ["統合地形",TokieLights.worldEnvironment.terrainKeys.concat("envClimateEnabled")],
+  ["統合天空・気象",["envWeatherEnabled"]],
   ["基本",["enabled","color","intensity"]],["照射対象",["targetMode","targetIds"]],
   ["気象場・凝結",["skyWeatherCondensation","skyWeatherPhysicalClouds","skyWeatherLapseRate","skyWeatherEntrainment","skyWeatherSurfaceTemperature","skyWeatherGround","skyWeatherUpdraft","skyWeatherUpdraftVariation","skyWeatherCloudAge","skyWeatherLiftDuration","skyWeatherCloudCycles","skyWeatherCloudCount"]],
   ["気象場（解析）",["skyWeatherView","skyWeatherSeed","skyWeatherX","skyWeatherZ","skyWeatherWidth","skyWeatherDepth","skyWeatherPressure","skyWeatherPressureVariation","skyWeatherContour","skyWeatherVapor","skyWeatherVaporVariation","skyWeatherWindSpeed","skyWeatherWindDirection","skyWeatherHemisphere","skyWeatherTimeScale","skyWeatherOpacity"]],
@@ -1594,7 +1598,7 @@ function lightControls(item){
  const groups=new Map();
  for(const [title,keys] of fieldGroups){const fieldset=document.createElement("fieldset"),legend=document.createElement("legend"),grid=document.createElement("div");fieldset.className="ipAxisGroup ipWide";legend.textContent=title;grid.className="ipGrid";fieldset.append(legend,grid);groups.set(title,{fieldset,grid,keys:new Set(keys)});}
  for(const [key,rule] of Object.entries(TokieLights.schema(item.lightType))){
-  if(key.startsWith("skyWeather")&&sky!=="weather"||sky==="weather"&&!(["enabled","ambientMode"].includes(key)||key.startsWith("skyWeather"))||key.startsWith("skyCloud")&&(!["cloud","atmosphere","environment"].includes(sky)||key==="skyCloudEnabled"&&sky==="cloud"||key==="skyCloudMode"&&sky!=="cloud")||key==="skyTemperature"&&sky!=="temperature"||sky==="cloud"&&!["enabled","ambientMode"].includes(key)&&!key.startsWith("skyCloud")||sky==="temperature"&&!["enabled","ambientMode","skyTemperature"].includes(key))continue;
+  if(key.startsWith("skyWeather")&&!["weather","environment"].includes(sky)||sky==="weather"&&!(["enabled","ambientMode"].includes(key)||key.startsWith("skyWeather"))||key.startsWith("skyCloud")&&(!["cloud","atmosphere","environment"].includes(sky)||key==="skyCloudEnabled"&&sky==="cloud"||key==="skyCloudMode"&&sky!=="cloud")||key==="skyTemperature"&&sky!=="temperature"||sky==="cloud"&&!["enabled","ambientMode"].includes(key)&&!key.startsWith("skyCloud")||sky==="temperature"&&!["enabled","ambientMode","skyTemperature"].includes(key))continue;
   const group=fieldGroups.map(([title])=>groups.get(title)).find(entry=>entry.keys.has(key));if(!group)continue;
   const label=document.createElement("label");label.className="ipField";label.textContent=TokieLights.inspectorLabel(key,rule.label);
   const input=document.createElement(rule.kind==="select"?"select":"input");input.dataset.lightProp=key;
@@ -1666,8 +1670,10 @@ function lightControls(item){
  for(const [title,{fieldset,grid}] of groups)if(grid.childElementCount){
   // Keep hidden inputs in the draft to preserve old saved visual parameters.
   if(title==="環境風（下位レイヤー）"?!sky:title==="実物大3D天体"&&sky!=="system"||sky==="system"&&!["基本","Skyモード","実物大3D天体","惑星テクスチャ"].includes(title)||["時刻制御","暦・観測地点","天空照明"].includes(title)&&sky!=="time"||sky==="time"&&!["基本","照射対象","Skyモード","時刻制御","暦・観測地点","天空照明","恒星カタログ","惑星テクスチャ"].includes(title)||title==="惑星テクスチャ"&&!["time","system"].includes(sky)||title==="恒星カタログ"&&!["stars","time"].includes(sky)||!legacyModeKeys&&((!sky&&["太陽・月（外観）","Skyモード"].includes(title))||(title==="星空（外観）"&&sky!=="stars")||(title==="大気（外観）"&&sky!=="atmosphere")))fieldset.hidden=true;
-  if(title.startsWith("統合天空・"))fieldset.hidden=sky!=="environment";
-  if(sky==="environment")fieldset.hidden=!(title.startsWith("統合天空・")||["基本","照射対象","Skyモード","大気（外観）","星空（外観）","恒星カタログ"].includes(title));
+  if(title.startsWith("統合天空・")||["有効化","統合地形"].includes(title))fieldset.hidden=sky!=="environment";
+  if(sky==="environment")fieldset.hidden=!(title.startsWith("統合天空・")||["有効化","統合地形","基本","照射対象","Skyモード","大気（外観）","星空（外観）","恒星カタログ","時刻制御","暦・観測地点","天空照明","積雲の分布","積雲（3D）","気象場・凝結","気象場（解析）"].includes(title));
+  if(sky==="environment")for(const key of ["skyWeatherView","skyWeatherOpacity"]){const input=grid.querySelector('[data-light-prop="'+key+'"]');if(input)input.parentElement.hidden=true;}
+  if(sky==="environment"&&title==="暦・観測地点")for(const key of ["skyOrbitMode","skyPlanetsVisible"]){const input=grid.querySelector('[data-light-prop="'+key+'"]');if(input)input.parentElement.hidden=true;}
   if(["time","system"].includes(sky)&&title==="基本")for(const key of ["color","intensity"]){const input=grid.querySelector('[data-light-prop="'+key+'"]');if(input)input.parentElement.hidden=true;}
   if(title==="体積光"&&grid.querySelector('[data-light-prop="volumeMode"]')){
    const box=document.createElement("details"),heading=document.createElement("summary");
@@ -1692,6 +1698,10 @@ function lightControls(item){
    const hint=document.createElement("p");hint.className="ipHint ipWide";
    hint.textContent="霧なしで光の筋を出すには「専用の薄い霧」を選択。背景の霞は0%から調整できます。体積光は同時8灯まで。";
    box.append(hint);
+  }else if(title==="有効化"||title==="統合地形"){
+   const box=document.createElement("details"),heading=document.createElement("summary");
+   box.className="ipWide";heading.textContent=title;box.hidden=fieldset.hidden;
+   box.append(heading,grid);host.append(box);
   }else host.append(fieldset);
  }
  const mode=host.querySelector('[data-light-prop="targetMode"]'),ids=host.querySelector('[data-light-prop="targetIds"]');if(mode&&ids){const toggle=()=>{ids.parentElement.hidden=mode.value!=="selected";};mode.onchange=toggle;toggle();}installInspectorSliders(host);
@@ -3081,6 +3091,13 @@ function sampleLightRows(active){
   if(raw.props.enabled!==false&&c.props?.visible!==false&&(!controller||c.layer>controller.clip.layer||c.layer===controller.clip.layer&&c.id>controller.clip.id))controller={clip:c,props:raw.props};
   return false;
  });
+ // A terrain-enabled integrated sky can supply the shared calendar itself.
+ // A dedicated clock item retains precedence when present.
+ if(!controller){
+  const c=lights.filter(c=>TokieLights.skyType(c.light)==="environment"&&c.light.props.enabled&&c.light.props.envSkyEnabled&&c.light.props.envTerrainEnabled&&c.props?.visible!==false)
+   .sort((a,b)=>b.layer-a.layer||b.id-a.id)[0];
+  if(c)controller={clip:c,props:{...c.light.props,skyOrbitMode:"calendar"}};
+ }
  let clock=controller?TokieLights.skyClock(controller.props,Math.max(0,position-controller.clip.start)+(controller.clip.offset||0)):null;
  const rows=lights.map(c=>{
   const time=Math.max(0,position-c.start)+(c.offset||0),local=position-c.start,sampled=TokieLights.sample(!offlinePreview&&!webExportCapturing&&lightPreview?.clip===c?lightPreview.value:lightSettings(c),time),item={...sampled,props:TokieCompression.light(sampleSpecialAnimation(c,"light",sampled.props),renderCompressionFactor(c))};
@@ -3093,7 +3110,7 @@ function sampleLightRows(active){
   if(TokieLights.skyType(item)==="system"){item.props.intensity=0;item.props.systemOpacity*=Math.max(0,fade);return {id:c.id,item,layer:c.layer,time:0,systemSeconds:clock?.totalSeconds??time};}
   return {id:c.id,item,layer:c.layer,envFade:Math.max(0,fade),time:item.lightType==="mirrorBall"||item.lightType==="fog"||item.lightType==="ambient"&&["stars","environment","atmosphere","cloud","weather"].includes(item.props.ambientMode)?time:0};
  });
- const expanded=rows.flatMap(row=>TokieLights.expandEnvironment(row,row.envFade??1)).flatMap(TokieLights.expandSkyCloud);
+ const expanded=rows.flatMap(row=>TokieLights.expandEnvironment(row,row.envFade??1,controller&&clock?{props:controller.props,totalSeconds:clock.totalSeconds}:null)).flatMap(TokieLights.expandSkyCloud);
  const weatherExpanded=TokieLights.expandSkyCondensation(expanded);
  const physical=weatherExpanded.filter(TokieLightRender.hasCelestialSystem).sort((a,b)=>b.layer-a.layer||b.id-a.id)[0];
  const filtered=TokieLights.withClockNight(TokieLights.withClockSun(TokieLights.withClockAtmosphere(weatherExpanded,controller?.clip),controller?.clip),controller?.clip,controller?Math.max(0,position-controller.clip.start):0).filter(v=>TokieLights.skyType(v.item)!=="system"&&(!physical||!["sun","moon"].includes(TokieLights.skyType(v.item))));
@@ -3711,6 +3728,24 @@ function modelSceneLighting(c,lighting){
  const external=externalModelLights(c);
  return {...lighting,lights:[...(lighting.lights||[]),...external],hasTimelineLights:!!lighting.hasTimelineLights||external.length>0};
 }
+// The integrated sky owns its terrain settings. Render it through the same world renderer
+// used by standalone terrain items, with the sky item's timeline identity and transform.
+function environmentWorldClips(active){
+ const clock=active.filter(c=>c.kind==="light"&&TokieLights.skyType(c.light)==="time"&&c.light.props.enabled!==false&&c.props?.visible!==false&&!readLayerSettings(c.layer).hidden)
+  .sort((a,b)=>b.layer-a.layer||b.id-a.id)[0];
+ return active.filter(c=>c.kind==="light"&&TokieLights.skyType(c.light)==="environment"&&!readLayerSettings(c.layer).hidden&&c.light.props.enabled!==false&&c.light.props.envTerrainEnabled).map(c=>{
+  const time=Math.max(0,position-c.start)+(c.offset||0),p=TokieLights.sample(lightSettings(c),time).props;
+  const cp=clock?lightSettings(clock).props:p,elapsed=clock?Math.max(0,position-clock.start)+(clock.offset||0):time;
+  const climate=TokieLights.worldEnvironment.climate(cp,TokieLights.skyClock(cp,elapsed).totalSeconds);
+  climate.enabled=p.envClimateEnabled!==false;
+  climate.sand=p.envTerrainSand===false?0:p.envTerrainSandAmount/100;
+  const weather=active.filter(v=>v.kind==="light"&&TokieLights.skyType(v.light)==="weather"&&v.light.props.enabled!==false&&!readLayerSettings(v.layer).hidden)
+   .sort((a,b)=>b.layer-a.layer||b.id-a.id)[0];
+  climate.wind=(p.envWeatherEnabled?p.skyWeatherWindDirection:weather?.light.props.skyWeatherWindDirection??40)*Math.PI/180;
+  climate.windSpeed=p.envWeatherEnabled?p.skyWeatherWindSpeed:weather?.light.props.skyWeatherWindSpeed??null;
+  return {...c,kind:"particle",particle:{...TokieLights.worldEnvironment.terrainSettings(p),speed:1},environmentClimate:climate};
+ });
+}
 function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRequired=null,exportAssetPlanes=null,particleBloomEntries=[],mixedParticleIds=null){
  const sharedFog=sceneDepthFog(fogRows,objectLightRows),heightFog=!!sharedFog?.layers;
  const sharedScatter=row=>TokieLightRender.customVolume(row.item.props)||!!sharedFog?.layers?.some(l=>l.universal&&l.points?.some((on,i)=>on&&sharedFog.points?.[i]?.id===row.id));
@@ -3730,13 +3765,13 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
   const chainShatter=chainMeshShatter(c),effects=modelFrameEffects(c,!!exportTimeline);
   return {id:c.id,file:a.modelPreviewFile.file,modelLights:c.modelLights,pose,rig,...effects,entityPose:minecraftFeatureEnabled("entityPose")?c.workspaceEffects?.minecraftEntityPose:undefined,entityMotion:minecraftFeatureEnabled("entityMotion")?c.workspaceEffects?.minecraftEntityMotion:undefined,start:c.start,isolate:!!exportTimeline&&(!useThreePlanes(active)||Object.keys(c.workspaceEffects||{}).some(k=>!["minecraftEntityPose","minecraftEntityMotion"].includes(k))),opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,...modelSceneLighting(c,{lights,hasTimelineLights}),exposure,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),shatter:chainShatter?meshShatterSettings(chainShatter.value):c.workspaceEffects?.meshShatter?meshShatterSettings(c.workspaceEffects.meshShatter):null,shatterTime:thumbnailEffectTime(c,position),order:order.get(c.id)||1};
  });
- const worlds=active.filter(c=>c.kind==="particle"&&c.particle?.type==="procedural"&&c.particle.mode==="world"&&!readLayerSettings(c.layer).hidden&&order.has(c.id));
+ const worlds=[...active.filter(c=>c.kind==="particle"&&c.particle?.type==="procedural"&&c.particle.mode==="world"),...environmentWorldClips(active)].filter(c=>!readLayerSettings(c.layer).hidden&&order.has(c.id));
  for(const c of worlds){
   const p=TokieProcedural.normalize(c.particle),g=spatialGroupLook(c),pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:renderSpatialZ(c),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
   const scoped=screenScopedCamera(c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):projectDefaultCamera();
   const world=TokieWorldTerrain.settings(p),lights=TokieLightRender.modelLights(objectLightRows,c.id,{x:rig.x,y:rig.y,z:rig.z},c.layer).filter(l=>l.type!=="mirrorBall");
   const fade=Math.min(c.fadeIn?bounded((position-c.start)/c.fadeIn,0,1):1,c.fadeOut?bounded((c.start+c.length-position)/c.fadeOut,0,1):1);
-  rows.push({id:c.id,kind:"world",world,worldTime:visualSourceTime(c,position)*p.speed,captionKey:JSON.stringify(world),pose,rig,opacity:bounded(g.opacity,0,100)/100*fade,
+  rows.push({id:c.id,kind:"world",world,worldClimate:c.environmentClimate,worldTime:visualSourceTime(c,position)*p.speed,captionKey:JSON.stringify(world),pose,rig,opacity:bounded(g.opacity,0,100)/100*fade,
    ...modelSceneLighting(c,{lights,hasTimelineLights:lights.length>0,disableStudio:TokieLightRender.suppressesNeutralLight(objectLightRows,c.layer)}),...shadowParticipation(c),order:order.get(c.id)});
  }
  const text3D=active.filter(c=>c.kind==="text"&&c.ymType!=="VoiceItem"&&!readLayerSettings(c.layer).hidden&&materialRenderSettings(c)?.text3D&&Object.keys(c.workspaceEffects||{}).every(k=>["meshShatter","blink","visualChain","blur","color","shadow","glow","outline","attached","burn","minecraftGlint"].includes(k))&&order.has(c.id)).slice(-4);
@@ -4803,9 +4838,10 @@ function showFrame(){
  const scopes=lowerBurnScopes(active,position,particleRenderSettings);
  const scopedCameraActive=active.some(c=>c.kind==="camera"&&!readLayerSettings(c.layer).hidden);const depthMode=cameraView.enabled||active.some(c=>supportedSpatial(c)&&workspace3D(c))||active.some(c=>c.kind==="text"&&materialRenderSettings(c)?.text3D);
  // Center-depth sorting for planar objects, not a per-pixel Z buffer.
- const groups=active.some(c=>c.kind==="psd"&&assets.get(c.asset)?.psd),stackMode=resolvedRenderOrder()!=="legacy"||active.some(c=>c.kind==="screen"||c.kind==="text"&&(c.material?.captionProcedural||c.material?.captionForest||c.material?.captionTerrain||c.material?.captionEarth))||useThreePlanes(active)||depthMode||groups||active.some(c=>c.kind==="model"||hasDeviceModel(c))||active.some(c=>c.portrait)||media.length>1||active.some(c=>c.kind==="particle"||c.workspaceEffects?.burn||c.workspaceEffects?.attached);
- const visible=active.filter(c=>hasDeviceModel(c)||c.kind==="screen"||c.kind==="text"||c.kind==="psd"||c.kind==="particle"&&c.particle?.type!=="fog"||c.kind==="model"||c.portrait||media.includes(c));
- const depthOrder=stackMode?sceneOrder(visible,depthMode&&!scopedCameraActive&&!active.some(c=>c.kind==="particle"&&c.particle?.type!=="fog")):null;
+ const environmentWorlds=environmentWorldClips(active);
+ const groups=active.some(c=>c.kind==="psd"&&assets.get(c.asset)?.psd),stackMode=environmentWorlds.length>0||resolvedRenderOrder()!=="legacy"||active.some(c=>c.kind==="screen"||c.kind==="text"&&(c.material?.captionProcedural||c.material?.captionForest||c.material?.captionTerrain||c.material?.captionEarth))||useThreePlanes(active)||depthMode||groups||active.some(c=>c.kind==="model"||hasDeviceModel(c))||active.some(c=>c.portrait)||media.length>1||active.some(c=>c.kind==="particle"||c.workspaceEffects?.burn||c.workspaceEffects?.attached);
+ const visible=[...active.filter(c=>hasDeviceModel(c)||c.kind==="screen"||c.kind==="text"||c.kind==="psd"||c.kind==="particle"&&c.particle?.type!=="fog"||c.kind==="model"||c.portrait||media.includes(c)),...environmentWorlds];
+ const depthOrder=stackMode||environmentWorlds.length?sceneOrder(visible,depthMode&&!scopedCameraActive&&!active.some(c=>c.kind==="particle"&&c.particle?.type!=="fog")&&!environmentWorlds.length):null;
  caption.style.display=stackMode?"contents":"";pvideo.style.zIndex=stackMode&&visual?String(depthOrder.get(visual.id)||0):"";pimage.style.zIndex=pvideo.style.zIndex;
  drawScreens(active,depthOrder,worldIndex);drawText(active,depthOrder);drawPortraits(active,depthOrder||new Map());drawPsd(active,depthOrder||new Map());const pendingParticleBloom=drawParticles(active,depthOrder||new Map());drawExtraMedia(media,visual,depthOrder||new Map());
  // Render after the existing video source/seek/play operations, never before.
@@ -10053,7 +10089,7 @@ function setupRenderExport(){
    const canvas=document.createElement("canvas");canvas.width=w;canvas.height=h;canvas.style.cssText="display:block;width:100%;max-height:35vh;object-fit:contain;background:#000;";
    host=document.createElement("div");host.append(canvas);if(!capture)progress.before(host);const ctx=canvas.getContext("2d");if(!ctx)throw Error("Canvas描画に非対応です。");
    const solidErrors=new Map();
-   if(list.some(mobileSolid)||list.some(hasDeviceModel)||list.some(c=>c.kind==="particle"&&c.particle?.type==="procedural"&&c.particle.mode==="world")||initialOrthographic&&list.some(c=>c.material||c.kind==="light")){
+   if(list.some(mobileSolid)||list.some(hasDeviceModel)||list.some(c=>c.kind==="particle"&&c.particle?.type==="procedural"&&c.particle.mode==="world"||c.kind==="light"&&TokieLights.skyType(c.light)==="environment"&&c.light.props.envTerrainEnabled)||initialOrthographic&&list.some(c=>c.material||c.kind==="light")){
     solidHost=document.createElement("div");
     solidTimeline=TokieModelPreview.timelineRenderer({host:solidHost,onChange:()=>{},onError:(id,e)=>{solidErrors.set(id,e);console.warn("V6 Canvas export",id,e);}});
    }
@@ -10176,7 +10212,7 @@ function setupRenderExport(){
     const rows=[],visuals=active.filter(c=>["text","image","video","psd","model"].includes(c.kind));
     const keepAssets=new Set(visuals.filter(c=>c.kind==="psd"||c.portrait).map(c=>c.id));for(const [id,surface] of assetSurfaces)if(!keepAssets.has(id)){surface.width=surface.height=1;assetSurfaces.delete(id);}
     const assetPlanes=new Map(visuals.filter(c=>c.kind==="psd"||c.portrait).map(c=>[c.id,sampleAssetPlane(c,active,at,comp)]));
-    const solids=visuals.filter(mobileSolid),worldIds=active.filter(c=>c.kind==="particle"&&c.particle?.type==="procedural"&&c.particle.mode==="world").map(c=>c.id),particleIds=new Set([...visuals.map(c=>c.id),...particleFrame.rows.map(row=>row.clipId),...worldIds]),particleOrder=particleFrame.rows.length||worldIds.length?new Map(active.filter(c=>particleIds.has(c.id)).map((c,i)=>[c.id,i+1])):null;let order=particleOrder,result=null;
+    const solids=visuals.filter(mobileSolid),worldIds=[...active.filter(c=>c.kind==="particle"&&c.particle?.type==="procedural"&&c.particle.mode==="world"),...environmentWorldClips(active)].map(c=>c.id),particleIds=new Set([...visuals.map(c=>c.id),...particleFrame.rows.map(row=>row.clipId),...worldIds]),particleOrder=particleFrame.rows.length||worldIds.length?new Map(active.filter(c=>particleIds.has(c.id)).map((c,i)=>[c.id,i+1])):null;let order=particleOrder,result=null;
     if(solidTimeline||lightCanvas||cameraItems||spatialPlanes||visuals.some(c=>c.material)){
      if(solids.filter(mobileCaption3D).length>4||solids.filter(c=>c.kind==="model").length>4)throw Error("同時描画はV6立体字幕4個・GLB4個までです。");
      result=sampleSolid(active,visuals,at,comp,particleOrder,assetPlanes,particleFrame.rows);

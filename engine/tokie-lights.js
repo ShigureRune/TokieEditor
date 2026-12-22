@@ -1,6 +1,7 @@
 /* Light item property model. Rendering and editor integration are separate. */
 const TokieLights=(()=>{
 "use strict";
+const worldEnvironment=typeof module==="object"&&module.exports?require("./tokie-world-environment.js"):globalThis.TokieWorldEnvironment;
 const types=Object.freeze({point:"ポイントライト",spot:"スポットライト",directional:"ディレクショナルライト",area:"エリアライト",fluorescent:"線光源",ambient:"アンビエントライト",mirrorBall:"ミラーボールライト",fog:"霧（フォグ）"});
 const num=(label,value,min,max,step=1)=>Object.freeze({label,value,min,max,step,kind:"number"});
 const choice=(label,value,values)=>Object.freeze({label,value,values:Object.freeze(values),kind:"select"});
@@ -155,7 +156,7 @@ const environmentGroups=Object.freeze({
  fog:["enabled","color","intensity","fogMode","fogDistance","fogAnisotropy","fogMultipleScattering","fogVolumeReference","fogSurfaceStrength",...Object.keys(heightFogFields)]
 });
 const envKey=(part,key)=>part==="fog"&&Object.hasOwn(heightFogFields,key)?"envFog"+key[3].toUpperCase()+key.slice(4):"env"+part[0].toUpperCase()+part.slice(1)+key[0].toUpperCase()+key.slice(1);
-const environmentFields={envStarsEnabled:Object.freeze({label:"星空を有効化",value:false,kind:"boolean"})};
+const environmentFields={...worldEnvironment.fields,envStarsEnabled:Object.freeze({label:"星空を有効化",value:false,kind:"boolean"})};
 for(const [part,keys] of Object.entries(environmentGroups)){
  const source={...common,...fields[part==="fog"?"fog":"directional"],...(part==="fog"?heightFogFields:{})};
  for(const key of keys){
@@ -170,10 +171,10 @@ for(const [part,keys] of Object.entries(environmentGroups)){
  }
 }
 Object.freeze(environmentFields);
-function expandEnvironment(row,fade=1){
+function expandEnvironment(row,fade=1,sharedClock=null){
  const p=row.item.props;
  if(row.item.lightType!=="ambient"||p.ambientMode!=="environment")return [row];
- if(!p.enabled)return [];
+ if(!p.enabled||!p.envSkyEnabled)return [];
  const atmosphere=createSky("atmosphere",{...p,ambientMode:"atmosphere",skyOpacity:p.skyOpacity*fade});
  const result=[{...row,item:atmosphere}];
  for(const part of ["sun","moon","fog"]){
@@ -188,6 +189,16 @@ function expandEnvironment(row,fade=1){
   item:createSky("stars",{starVisible:p.starVisible,starDensity:p.starDensity,starSize:p.starSize,starTwinkle:p.starTwinkle,
    starRotation:p.starRotation,starColorMode:p.starColorMode,starMapMode:p.starMapMode,starMapExposure:p.starMapExposure,
    starOpacity:p.starOpacity*fade,horizonFade:p.horizonFade})});
+ if(p.envWeatherEnabled){
+  const weather=Object.fromEntries(Object.keys(weatherFields).map(k=>[k,p[k]]));
+  weather.skyWeatherOpacity=0; // The analysis overlay remains available as a separate item.
+  if(p.envClimateEnabled){
+   const clock=sharedClock||{props:p,totalSeconds:skyClock(p,row.time||0).totalSeconds};
+   weather.skyWeatherSurfaceTemperature=worldEnvironment.climate(clock.props,clock.totalSeconds).temperature;
+   weather.skyWeatherHemisphere=(clock.props.skyLatitude||0)<0?"south":"north";
+  }
+  result.push({id:-row.id*8-5,layer:row.layer,time:row.time,item:createSky("weather",weather)});
+ }
  return result;
 }
 // Light data keeps the original Y-down convention for project compatibility.
@@ -253,10 +264,11 @@ function normalize(type,props={}){
  if(type==="ambient"&&["cloud","atmosphere","environment"].includes(out.ambientMode)){
   if(!Number.isInteger(out.skyCloudSeed)||!Number.isInteger(out.skyCloudCount))throw Error("雲のシードと数は整数で指定してください。");
  }
+ if(type==="ambient"&&(!Number.isInteger(out.envTerrainSeed)||!Number.isInteger(out.envTerrainResolution)))throw Error("地形のシードと解像度は整数で指定してください。");
  return out;
 }
 const easings=Object.freeze(["linear","smooth","hold"]);
-function keyFields(type){return Object.keys(schema(type)).filter(k=>!["spinSpeed","colorSpeed","targetMode","targetIds","skyTimeStart","skyTimeRate","skyOrbitMode","skyDate","skyLatitude","skyLongitude","skyUtcOffset","skyAxialTilt","starMapMode","starMapQuality","skyCloudSeed","skyCloudCount","skyCloudMode","skyCloudDistribution","skyCloudShapeVariation","skyWeatherSeed","skyWeatherCloudCount"].includes(k));}
+function keyFields(type){return Object.keys(schema(type)).filter(k=>!["spinSpeed","colorSpeed","targetMode","targetIds","skyTimeStart","skyTimeRate","skyOrbitMode","skyDate","skyLatitude","skyLongitude","skyUtcOffset","skyAxialTilt","starMapMode","starMapQuality","skyCloudSeed","skyCloudCount","skyCloudMode","skyCloudDistribution","skyCloudShapeVariation","skyWeatherSeed","skyWeatherCloudCount","envTerrainEnabled"].includes(k));}
 function keys(type,rows=[]){
  if(!Array.isArray(rows)||rows.length>128)throw Error("光源キーは128件以内です。");
  const allowed=keyFields(type),seen=new Set();
@@ -430,7 +442,7 @@ function removeKey(item,field,time){return create(item.lightType,item.props,(ite
 function interpolate(a,b,u,rule,field){
  if(rule.kind==="color"){let out="#";for(const i of [1,3,5])out+=Math.round(parseInt(a.slice(i,i+2),16)+(parseInt(b.slice(i,i+2),16)-parseInt(a.slice(i,i+2),16))*u).toString(16).padStart(2,"0");return out;}
  if(rule.kind!=="number")return a;
- const v=a+(b-a)*u;return field==="dotCount"?Math.round(v):v;
+ const v=a+(b-a)*u;return ["dotCount","envTerrainSeed","envTerrainResolution"].includes(field)?Math.round(v):v;
 }
 function sample(item,time){
  if(!Number.isFinite(time))throw Error("光源評価時刻が不正です。");
@@ -547,6 +559,6 @@ function remapTargets(item,idMap,keepExternal=false){
  next.props.targetIds=normalize(next.lightType,{targetIds:ids.join(",")}).targetIds;
  return next;
 }
-return Object.freeze({worldCommand,inspectorLabel,inspectorValue,environmentGroups,environmentFields,envKey,expandEnvironment,expandSkyCloud,expandSkyCondensation,fluorescentPresets,fluorescentPresetCommand,fluorescentOutput,fixtureParts,types,skyTypes,skyType,windForLayer,editorTypes,editorLabel,createSky,reset,withClockAtmosphere,withClockSun,withClockNight,skyClock,coarseSkyLocation,localSkyTime,clockAtSun,formatSkyTime,applySkyClock,switchEditorType,schema,defaults,normalize,create,createNew,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
+return Object.freeze({worldCommand,inspectorLabel,inspectorValue,environmentGroups,environmentFields,worldEnvironment,envKey,expandEnvironment,expandSkyCloud,expandSkyCondensation,fluorescentPresets,fluorescentPresetCommand,fluorescentOutput,fixtureParts,types,skyTypes,skyType,windForLayer,editorTypes,editorLabel,createSky,reset,withClockAtmosphere,withClockSun,withClockNight,skyClock,coarseSkyLocation,localSkyTime,clockAtSun,formatSkyTime,applySkyClock,switchEditorType,schema,defaults,normalize,create,createNew,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLights;
