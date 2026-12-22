@@ -204,7 +204,7 @@ function raster(p,time,origin,basis,f,width,height,w,h,sun,fade=1,air=null){
  }
  return out;
 }
-function paint(canvas,ctx,rows,cameraFor,basisFor,width,height,w,h,sunFor,airFor=null){
+function paint(canvas,ctx,rows,cameraFor,basisFor,width,height,w,h,sunFor,airFor=null,weatherFor=null){
  if(!rows.length)return false;
  let cached=surfaces.get(canvas);
  const rw=Math.max(1,Math.round(w*Math.min(1,800/Math.max(w,h)))),rh=Math.max(1,Math.round(h*Math.min(1,800/Math.max(w,h))));
@@ -218,7 +218,8 @@ function paint(canvas,ctx,rows,cameraFor,basisFor,width,height,w,h,sunFor,airFor
  for(const row of rows){
   const rig=cameraFor(row),t=row.time||0,origin=[rig.x,-rig.y,rig.z],basis=basisFor(rig).map(b=>[b.x,b.y,b.distance]);
   const f=height/(2*Math.tan(rig.fov*Math.PI/360))*rig.zoom/100,fade=row.envFade??1;
-  for(const [i,p] of instances(row.item.props).entries()){
+  for(const [i,initial] of instances(row.item.props).entries()){
+   const p=weatherFor?weatherFor(row,initial,t):initial;
    if(p.skyCloudDensity<=0||fade<=0)continue;
    const box=bounds(p,t);if(!screenBounds(box,origin,basis,f,width,height,rw,rh))continue;
    const elev=p.skyCloudSun/100*Math.PI/2,raw=sunFor(row)||[Math.cos(elev)*.7071,-Math.sin(elev),Math.cos(elev)*.7071],len=Math.hypot(...raw)||1,sun=raw.map(v=>v/len);

@@ -161,3 +161,41 @@ Add **気温** under the Sky dialog's weather and atmosphere group. It stores `s
 ```json
 [{"addSkies":[{"start":0,"length":5,"layer":1,"sky":{"skyType":"temperature","props":{"skyTemperature":25}}}]}]
 ```
+
+## Procedural weather field
+
+Add **気象場（等圧線・水蒸気・風）** from Sky. Its analysis inset is a
+top-down view of the horizontal field, independent of camera position. Gold
+lines show equal pressure in hPa, blue shades show water-vapor mixing ratio
+in g/kg, and white arrows show wind direction and relative speed. Select
+individual views to inspect each field. The inset is included in fixed-frame
+exports; disable the item or set its opacity to zero to hide it. When multiple
+weather items overlap, the last visible one supplies the inset.
+
+The seed defines a stationary, smooth pressure field. Wind follows an
+approximation of flow along isobars with a component toward lower pressure,
+plus a configurable background wind. The hemisphere changes the turning
+direction. Water vapor is backtraced through this field using midpoint
+integration. The time multiplier controls simulated seconds per timeline
+second. Pressure, wind and vapor are procedural approximations, with bounded
+integration steps for deterministic random-access frames. They do not solve
+the full atmospheric equations, enforce saturation, or generate clouds.
+Field position and dimensions use project coordinates, with 100 px = 1 m.
+
+For a cloud to follow the field, enable **気象場の風で移動** on its
+積雲 item (or on the atmosphere that generates clouds). The nearest enabled
+weather item at a higher layer supplies the wind. If none exists, the cloud
+retains its X movement setting. Cloud trajectories are integrated from the
+cloud's start position using its local timeline time and the weather time
+multiplier. The field is evaluated beyond the inset bounds when needed.
+Existing clouds retain their previous motion by default. Temperature remains
+independent.
+
+```json
+[{"addSkies":[{"start":0,"length":5,"layer":4,"sky":{"skyType":"weather","props":{"skyWeatherSeed":42,"skyWeatherView":"all","skyWeatherPressureVariation":12,"skyWeatherContour":2,"skyWeatherVapor":10,"skyWeatherWindSpeed":8}}}]}]
+```
+
+All settings are stored in the sky item. Numeric settings support light
+keyframes except the seed. The inset uses the most recent sampled settings.
+Use the Chromium renderer for video output. The FFmpeg-only renderer does
+not support light/sky items and rejects such projects.

@@ -1,0 +1,85 @@
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from importlib.util import find_spec
+from pathlib import Path
+
+from test_audio_patch_browser import browser_path
+from test_screen_container_browser import project, render_browser
+
+
+def weather_project():
+    doc = project()
+    doc["assets"] = []
+    doc["items"] = [doc["items"][1]]
+    doc["items"][0]["props"]["visible"] = False
+    doc["items"].append(dict(id=9, kind="light", text="weather", name="weather", asset=None,
+        start=0, length=1, layer=4, worldId=1, offset=0, fadeIn=0, fadeOut=0,
+        props={"visible": True}, animation={}, effects={}, light={"lightType": "ambient",
+        "props": {"ambientMode": "weather", "skyWeatherView": "all"}, "keys": []}))
+    return doc
+
+
+@unittest.skipUnless(find_spec("playwright"), "Playwright unavailable")
+class WeatherBrowserTests(unittest.TestCase):
+    def test_weather_ui_json_and_fixed_capture(self):
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True, executable_path=browser_path())
+            try:
+                page = browser.new_page()
+                errors = []
+                page.on("pageerror", lambda error: errors.append(str(error)))
+
+                def serve(route):
+                    path = render_browser.local_static(route.request.url.split("127.0.0.1:8765/", 1)[-1].split("?")[0])
+                    if not path:
+                        route.abort()
+                    elif path.name == "index.html":
+                        html = path.read_text(encoding="utf8").replace("function setPresetMode(on){",
+                            "globalThis.weatherTest={load:d=>nativeInstall(nativeValidate(d)),save:nativeSnapshot,"
+                            "add:d=>applyCodeText(JSON.stringify(d),false),capture:async()=>Array.from(new Uint8Array("
+                            "await (await thumbnailCaptureFrame(0.25)).arrayBuffer()))};\nfunction setPresetMode(on){")
+                        route.fulfill(content_type="text/html", body=html)
+                    else:
+                        route.fulfill(path=str(path))
+
+                page.route("**/*", serve)
+                page.goto(render_browser.render_url())
+                doc = weather_project()
+                page.evaluate("d=>weatherTest.load(d)", doc)
+                first = page.evaluate("()=>weatherTest.capture()")
+                self.assertEqual(first, page.evaluate("()=>weatherTest.capture()"))
+                view = page.locator('[data-light-prop="skyWeatherView"]')
+                page.locator("#tlSky").click()
+                page.locator("#skyChoice").select_option("weather")
+                page.locator("#skyApply").click()
+                self.assertTrue(view.is_visible())
+                view.select_option("wind")
+                view.dispatch_event("change", {"bubbles": True})
+                self.assertTrue(page.evaluate("()=>weatherTest.save().items.some(i=>i.light?.props?.skyWeatherView==='wind')"))
+                self.assertTrue(page.evaluate("""()=>weatherTest.add([{addSkies:[{start:0,length:1,layer:5,
+                    sky:{skyType:'weather',props:{skyWeatherSeed:123,skyWeatherVapor:14}}}]}])"""))
+                self.assertFalse(page.evaluate("""()=>weatherTest.add([{addSkies:[{start:0,length:1,layer:6,
+                    sky:{skyType:'weather',props:{skyWeatherSeed:1.5}}}]}])"""))
+                self.assertNotEqual(first, page.evaluate("()=>weatherTest.capture()"))
+                self.assertFalse(errors)
+            finally:
+                browser.close()
+
+    def test_mp4_webm_fixed_exports(self):
+        if not all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe")):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                self.fail("FFmpeg and ffprobe required")
+            self.skipTest("FFmpeg and ffprobe required")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for ext in ("mp4", "webm"):
+                output = root / ("weather." + ext)
+                self.assertEqual(render_browser.render(weather_project(), root, output, fps=1), output)
+                frame = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(output),
+                    "-map", "0:v:0", "-frames:v", "1", "-pix_fmt", "rgb24", "-threads", "1",
+                    "-f", "rawvideo", "pipe:1"])
+                self.assertGreater(sum(frame), 10000)

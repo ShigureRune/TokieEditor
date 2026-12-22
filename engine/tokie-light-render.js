@@ -2,6 +2,8 @@
 const TokieLightRender=(()=>{
 "use strict";
 const portalLight=typeof module==="object"&&module.exports?require("./tokie-portal-light.js"):globalThis.TokiePortalLight;
+const weatherField=typeof module==="object"&&module.exports?require("./tokie-weather-field.js"):globalThis.TokieWeatherField;
+const weatherMap=typeof module==="object"&&module.exports?require("./tokie-weather-map.js"):globalThis.TokieWeatherMap;
 const cumulus=typeof module==="object"&&module.exports?require("./tokie-cumulus.js"):globalThis.TokieCumulus;
 const radians=Math.PI/180, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const strength=n=>1-Math.exp(-n/100);
@@ -549,6 +551,7 @@ function hasAtmosphere(row){
 function hasCelestialSystem(row){const p=row.item.props;return row.item.lightType==="ambient"&&p.enabled&&p.ambientMode==="system"&&p.systemOpacity>0;}
 function hasSkyVisual(row){
  const {lightType,props:p}=row.item;
+ if(lightType==="ambient"&&p.ambientMode==="weather")return !!p.enabled&&p.skyWeatherOpacity>0&&(row.envFade??1)>0;
  if(lightType==="ambient"&&p.ambientMode==="cloud")return !!p.enabled&&p.skyCloudDensity>0&&(row.envFade??1)>0;
  return hasCelestialSystem(row)||hasAtmosphere(row)||!!p.enabled&&p.intensity>0&&((lightType==="ambient"&&p.ambientMode==="stars"&&p.starVisible&&(p.starDensity>0||p.starMapMode==="catalog"||p.starMapMode==="hdr")&&p.starOpacity>0)||(lightType==="directional"&&["sun","moon"].includes(p.directionalMode)&&p.celestialVisible&&p.celestialOpacity>0));
 }
@@ -939,8 +942,13 @@ function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint,shared=nul
  const cloudPalette=atmosphere?atmospherePalette(atmosphere.item.props):null,cloudSun=atmosphere?atmosphereSun(atmosphere,rows):null;
  const cloudTwilight=cloudPalette?twilightState(cloudPalette,cloudSun,!!atmosphere.skyGeographic):null;
  const cloudAir=cloudPalette?ray=>({color:atmosphereRGB(ray,cloudPalette,cloudSun,cloudTwilight),haze:cloudPalette.haze,opacity:clamp(atmosphere.item.props.skyOpacity/100,0,1)}):null;
- const clouds=()=>cumulus.paint(canvas,ctx,rows.filter(r=>r.item.lightType==="ambient"&&r.item.props.ambientMode==="cloud"&&r.item.props.enabled),cameraFor,rig=>skyBasis(rig,viewPoint),width,height,w,h,row=>atmosphereSun(row,rows),cloudAir);
- if(physical&&typeof TokieCelestial3D!=="undefined"){const rig=aim?cameraFor(physical):baseRig;const body=TokieCelestial3D.paint(canvas,ctx,aim?{...physical,telescopeGround:true}:physical,rig,skyBasis(rig,viewPoint),width,height,w,h,atmosphereOpacity)||painted;return clouds()||body;}
+ const weather=()=>{
+  const items=rows.filter(r=>r.item.lightType==="ambient"&&r.item.props.ambientMode==="weather"&&r.item.props.enabled&&r.item.props.skyWeatherOpacity>0&&(r.envFade??1)>0);
+  return items.length>0&&weatherMap.paint(canvas,ctx,items,w,h);
+ };
+ const cloudWeather=(row,p,t)=>p.skyCloudUseWeatherWind&&weatherField?weatherField.cloudPosition(rows,row,p,t):p;
+ const clouds=()=>cumulus.paint(canvas,ctx,rows.filter(r=>r.item.lightType==="ambient"&&r.item.props.ambientMode==="cloud"&&r.item.props.enabled),cameraFor,rig=>skyBasis(rig,viewPoint),width,height,w,h,row=>atmosphereSun(row,rows),cloudAir,cloudWeather);
+ if(physical&&typeof TokieCelestial3D!=="undefined"){const rig=aim?cameraFor(physical):baseRig;const body=TokieCelestial3D.paint(canvas,ctx,aim?{...physical,telescopeGround:true}:physical,rig,skyBasis(rig,viewPoint),width,height,w,h,atmosphereOpacity)||painted;const cloudPaint=clouds();return weather()||cloudPaint||body;}
  // At most four visible disks, independent of the two-light volume budget.
  // Hidden or disabled disks must not consume the visible-disk budget.
  const disks=rows.filter(r=>r.item.lightType==="directional"&&hasSkyVisual(r)).slice(0,4);
@@ -996,7 +1004,7 @@ function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint,shared=nul
   }
   ctx.restore();painted=true;
  }
- return clouds()||painted;
+ const cloudPaint=clouds();return weather()||cloudPaint||painted;
 }
 // Bounded, project-centered region for parallel-light scattering.
 function directionalVolume(p,width,height){
