@@ -27,7 +27,42 @@
   const wave=Math.sin(x*4.1+z*2.3+seed*.013)*.12;
   return p.pressure+p.pressureVariation*((broad-.5)*2+wave);
  }
+ // Geographic wind uses fixed metre-based differences, independent of the
+ // displayed map extent. Positive y is upward in the weather coordinate system.
+ function geographicWind(x,z,p){
+  const wx=p.centerX+x*p.width,wz=p.centerZ+z*p.depth,h=10000;
+  const xp=h/p.width,zp=h/p.depth;
+  let dx=0,dz=0,lap=0;
+  if(p.windPressure||p.windVertical){
+   const c=pressure(x,z,p),a=pressure(x+xp,z,p),b=pressure(x-xp,z,p),
+    d=pressure(x,z+zp,p),e=pressure(x,z-zp,p);
+   dx=(a-b)/(2*h);dz=(d-e)/(2*h);lap=(a+b+d+e-4*c)/(h*h);
+  }
+  // Taper rotation near the equator, where geostrophic balance breaks down.
+  const turn=clamp((p.climate.latitude-wz/111195)/5,-1,1);
+  const k=p.windSpeed/(12/300000*1.8),a=p.windDirection*Math.PI/180;
+  let vx=Math.cos(a)*p.windSpeed+(p.windPressure?(turn*dz-.25*dx)*k:0);
+  let vz=Math.sin(a)*p.windSpeed+(p.windPressure?(-turn*dx-.25*dz)*k:0);
+  let gx=0,gz=0;
+  if(p.windTerrain){
+   const r=25000,g=(xx,zz)=>climate.ground(xx,zz,p.climate)[1];
+   gx=(g(wx+r,wz)-g(wx-r,wz))/(2*r);
+   gz=(g(wx,wz+r)-g(wx,wz-r))/(2*r);
+  }
+  const slope=Math.hypot(gx,gz),alt=p.windAltitude;
+  if(p.windTerrain&&slope>1e-8){
+   // Reduce the uphill component near the surface, preserving flow along contours.
+   const uphill=Math.max(0,vx*gx+vz*gz);
+   const block=p.windTerrainStrength/100*Math.min(.85,slope*20)*Math.exp(-alt/2000);
+   vx-=block*uphill*gx/(slope*slope);vz-=block*uphill*gz/(slope*slope);
+  }
+  const orographic=(vx*gx+vz*gz)*Math.exp(-alt/5000);
+  const convergence=p.windPressure?clamp(.25*k*lap*800*Math.exp(-alt/4000),-2,2):0;
+  const y=p.windVertical?clamp(orographic+convergence,-10,10):0;
+  return {x:vx,z:vz,y,speed:Math.hypot(vx,vz),gradient:Math.hypot(dx,dz),terrainSlope:slope};
+ }
  function wind(x,z,p){
+  if(p.climate)return geographicWind(x,z,p);
   const e=.002,dx=(pressure(x+e,z,p)-pressure(x-e,z,p))/(2*e*Math.max(1,p.width));
   const dz=(pressure(x,z+e,p)-pressure(x,z-e,p))/(2*e*Math.max(1,p.depth));
   // Approximate horizontal flow around isobars, with a small component toward low pressure.
@@ -55,6 +90,9 @@
   return {seed:props.skyWeatherSeed,pressure:props.skyWeatherPressure,pressureVariation:props.skyWeatherPressureVariation,
   vapor:props.skyWeatherVapor,vaporVariation:props.skyWeatherVaporVariation,windSpeed:props.skyWeatherWindSpeed,
   windDirection:props.skyWeatherWindDirection,hemisphere:props.skyWeatherHemisphere,timeScale:props.skyWeatherTimeScale,
+  windPressure:props.skyWeatherWindPressure!==false,windTerrain:props.skyWeatherWindTerrain!==false,
+  windVertical:props.skyWeatherWindVertical!==false,windTerrainStrength:props.skyWeatherWindTerrainStrength??65,
+  windAltitude:props.skyWeatherWindAltitude??0,
   width:props.skyWeatherWidth/100,depth:props.skyWeatherDepth/100,
   centerX:(props.skyWeatherX??0)/100,centerZ:(props.skyWeatherZ??0)/100,climate:context,
   synoptic:physical||!!props.skyWeatherSynoptic||props.skyWeatherView==="chart",storms:props.skyWeatherStorms??1,
@@ -62,10 +100,10 @@
  // Build a reusable grid. The wind is stationary, so midpoint advection can
  // interpolate it instead of evaluating four pressure derivatives per step.
  function grid(p,time,nx=49,nz=33){
-  const count=nx*nz,press=new Float64Array(count),vx=new Float64Array(count),vz=new Float64Array(count),water=new Float64Array(count);
+  const count=nx*nz,press=new Float64Array(count),vx=new Float64Array(count),vz=new Float64Array(count),vy=new Float64Array(count),water=new Float64Array(count);
   for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){
    const k=i+nx*j,x=i/(nx-1)-.5,z=j/(nz-1)-.5,w=wind(x,z,p);
-   press[k]=pressure(x,z,p);vx[k]=w.x;vz[k]=w.z;
+   press[k]=pressure(x,z,p);vx[k]=w.x;vz[k]=w.z;vy[k]=w.y||0;
   }
   function interp(a,x,z){
    const u=clamp((x+.5)*(nx-1),0,nx-1),v=clamp((z+.5)*(nz-1),0,nz-1);
@@ -82,7 +120,7 @@
    }
    water[i+nx*j]=clamp(p.vapor+p.vaporVariation*(fbm(x*2.1+41,z*2.1-19,(p.seed|0)+7001)*2-1),0,30);
   }
-  return {nx,nz,press,vx,vz,water,interp};
+  return {nx,nz,press,vx,vz,vy,water,interp};
  }
  function sampleWorld(x,z,time,props){
   const p=settings(props,time),u=(x-props.skyWeatherX/100)/p.width,v=(z-props.skyWeatherZ/100)/p.depth;
@@ -210,7 +248,8 @@
    // coherent field so neighbouring parts can rise at different rates.
    const local=fbm(x/(n-1)*2.4+17,z/(n-1)*2.4-9,s.seed^p.skyCloudSeed^2741)*2-1;
    const variation=.30*regional+.70*local;
-   const speed=props.skyWeatherUpdraft*clamp(1+variation*strength*1.8,.1,2.8);
+   const lift=s.climate&&s.windVertical?wind(u,v,s).y:0;
+   const speed=clamp(props.skyWeatherUpdraft*clamp(1+variation*strength*1.8,.1,2.8)+lift,0,15);
    speeds.push(speed);
    const c=entrainingParcel(q,temperature,pressureHPa,speed,age,decay,
     {lapse:props.skyWeatherLapseRate,mixing:props.skyWeatherEntrainment,replacement});
@@ -239,7 +278,8 @@
    :row.weatherCondensation.temperature+(s.synoptic?synoptic.temperature(u,v,s)-22:0);
   const q=vapor(u,v,time,s),pressureHPa=pressure(u,v,s);
   const variation=fbm(u*3+71,v*3-28,s.seed+9109)*2-1;
-  const updraft=props.skyWeatherUpdraft*clamp(1+variation*props.skyWeatherUpdraftVariation/100*1.8,.1,2.8);
+  const lift=s.climate&&s.windVertical?wind(u,v,s).y:0;
+  const updraft=clamp(props.skyWeatherUpdraft*clamp(1+variation*props.skyWeatherUpdraftVariation/100*1.8,.1,2.8)+lift,0,15);
   const elapsed=props.skyWeatherCloudAge+Math.max(0,time)*s.timeScale;
   const duration=props.skyWeatherLiftDuration;
   let age=Math.min(duration,elapsed),dissipation=1,decay=Math.max(0,elapsed-duration),replacement=0;

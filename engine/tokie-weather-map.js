@@ -115,9 +115,18 @@
  }
  function draw(surface,p,time,config=null){
   if(p.skyWeatherView==="chart")return drawChart(surface,p,time,config);
-  const ctx=surface.getContext("2d",{willReadFrequently:true}),w=surface.width,h=surface.height,s=field.settings(p),g=field.grid(s,time);
+  const ctx=surface.getContext("2d",{willReadFrequently:true}),w=surface.width,h=surface.height,s=field.settings(p,time),g=field.grid(s,time);
   const mode=p.skyWeatherView,showWater=mode==="all"||mode==="vapor",showPressure=mode==="all"||mode==="pressure",showWind=mode==="all"||mode==="wind";
   ctx.clearRect(0,0,w,h);ctx.fillStyle="#102334";ctx.fillRect(0,0,w,h);
+  if(mode==="verticalWind"){
+   const image=ctx.createImageData(w,h);
+   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const v=clamp(g.interp(g.vy,x/(w-1)-.5,y/(h-1)-.5)/2,-1,1),k=4*(x+w*y);
+    image.data[k]=35+210*Math.max(0,v);image.data[k+1]=45+110*Math.abs(v);
+    image.data[k+2]=60+190*Math.max(0,-v);image.data[k+3]=255;
+   }
+   ctx.putImageData(image,0,0);
+  }
   if(showWater){
    const image=ctx.createImageData(w,h);
    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
@@ -166,10 +175,10 @@
   }
   ctx.fillStyle="rgba(10,24,37,.82)";ctx.fillRect(0,0,w,20);ctx.fillRect(0,h-20,w,20);
   ctx.font="12px sans-serif";ctx.textBaseline="middle";ctx.fillStyle="#f0f6ff";
-  ctx.fillText("気象場  /  "+({all:"総合",pressure:"等圧線",vapor:"水蒸気",wind:"風"})[mode],8,10);
+  ctx.fillText("気象場  /  "+({all:"総合",pressure:"等圧線",vapor:"水蒸気",wind:"風",verticalWind:"上昇・下降気流"})[mode],8,10);
   const lo=Math.min(...g.press),hi=Math.max(...g.press);
   const legend=mode==="pressure"||mode==="all"?lo.toFixed(1)+"–"+hi.toFixed(1)+" hPa":
-   mode==="vapor"?"水蒸気  0–30 g/kg":"風速  基準 "+s.windSpeed.toFixed(1)+" m/s";
+   mode==="vapor"?"水蒸気  0–30 g/kg":mode==="verticalWind"?(s.climate?"青：下降 / 赤：上昇  ±2 m/s":"実距離・地形に連動する気圧を有効にしてください"):"風速  基準 "+s.windSpeed.toFixed(1)+" m/s";
   ctx.fillText(legend,8,h-10);
   return surface;
  }

@@ -36,3 +36,15 @@ JSONからの追加例です。
 ```json
 [{"match":{"id":1},"set":{"light":{"props":{"envTerrainEnabled":true,"envTerrainScale":5000000,"envTerrainPlateSize":2000000,"envTerrainRelief":250,"envWeatherEnabled":true,"envWeatherChart":true,"skyWeatherPhysical":true,"skyWeatherLandSea":true,"skyWeatherLatitudePressure":true,"skyWeatherMountains":true,"skyWeatherWidth":200000000,"skyWeatherDepth":200000000}}}}]
 ```
+
+## 気圧風と地形風
+
+「実距離・地形に連動する気圧」を有効にすると、気圧勾配と半球から水平風を求めます。「気圧場・風」で気圧風、地形による迂回、上昇・下降気流の利用を切り替えられます。地表からの高度が上がると地形の影響は弱まります。地形の傾斜と風向から山越えの鉛直速度を近似し、気圧風の収束・発散も加えます。地形を有効にした統合天空では同じ地形を参照します。独立した気象場ではシードから生成した地形を使用します。
+
+凝結雲では鉛直速度を既存の上昇気流に加えます。独立した天空の気象場で解析表示を「上昇・下降気流」にすると、赤が上昇、青が下降を示します。風は決定的な近似で、流体方程式の時間積分や突風の乱流計算は行いません。FFmpeg単独経路では気象場の画像を描画できません。
+
+JSONで設定を変更する例です。
+
+```json
+[{"match":{"id":1},"set":{"light":{"props":{"skyWeatherPhysical":true,"skyWeatherWindPressure":true,"skyWeatherWindTerrain":true,"skyWeatherWindVertical":true,"skyWeatherWindTerrainStrength":65,"skyWeatherWindAltitude":0}}}}]
+```

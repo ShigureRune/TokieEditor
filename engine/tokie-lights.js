@@ -120,7 +120,7 @@ const cloudFields=Object.freeze({
 });
 const shadowFields=Object.freeze({shadows:Object.freeze({label:"落ち影を有効化",value:false,kind:"boolean"}),shadowStrength:num("影の濃さ %",65,0,100),shadowSoftness:num("影のぼかし px",16,0,100),shadowDistance:num("影の距離 px",30,0,200)});
 const weatherFields=Object.freeze({
- skyWeatherView:choice("解析表示","all",["all","pressure","vapor","wind","chart"]),
+ skyWeatherView:choice("解析表示","all",["all","pressure","vapor","wind","verticalWind","chart"]),
  skyWeatherSynoptic:Object.freeze({label:"高低気圧を含む気象場",value:false,kind:"boolean"}),
  skyWeatherPhysical:Object.freeze({label:"実距離・地形に連動する気圧",value:false,kind:"boolean"}),
  skyWeatherLandSea:Object.freeze({label:"陸と海の季節差",value:true,kind:"boolean"}),
@@ -142,6 +142,11 @@ const weatherFields=Object.freeze({
  skyWeatherVaporVariation:num("水蒸気の変動幅（g/kg）",6,0,30,.1),
  skyWeatherWindSpeed:num("風の基準速度（m/s）",8,0,50,.1),
  skyWeatherWindDirection:num("背景風の方向（度、+Xから+Z）",0,-360,360,1),
+ skyWeatherWindPressure:Object.freeze({label:"気圧による風",value:true,kind:"boolean"}),
+ skyWeatherWindTerrain:Object.freeze({label:"地形による風の変化",value:true,kind:"boolean"}),
+ skyWeatherWindVertical:Object.freeze({label:"上昇・下降気流を凝結に反映",value:true,kind:"boolean"}),
+ skyWeatherWindTerrainStrength:num("地形による迂回の強さ %",65,0,100,1),
+ skyWeatherWindAltitude:num("地表からの風の高度（m）",0,0,20000,1),
  skyWeatherHemisphere:choice("半球","north",["north","south"]),
  skyWeatherTimeScale:num("気象時間倍率",30,0,120,.1),
  skyWeatherCondensation:Object.freeze({label:"凝結から積雲を生成",value:false,kind:"boolean"}),

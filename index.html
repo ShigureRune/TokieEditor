@@ -1570,6 +1570,7 @@ function lightControls(item){
   ["気象場・凝結",["skyWeatherCondensation","skyWeatherPhysicalClouds","skyWeatherLapseRate","skyWeatherEntrainment","skyWeatherSurfaceTemperature","skyWeatherGround","skyWeatherUpdraft","skyWeatherUpdraftVariation","skyWeatherCloudAge","skyWeatherLiftDuration","skyWeatherCloudCycles","skyWeatherCloudCount"]],
   ["気象場（解析）",["skyWeatherView","skyWeatherSeed","skyWeatherX","skyWeatherZ","skyWeatherWidth","skyWeatherDepth","skyWeatherPressure","skyWeatherPressureVariation","skyWeatherContour","skyWeatherVapor","skyWeatherVaporVariation","skyWeatherWindSpeed","skyWeatherWindDirection","skyWeatherHemisphere","skyWeatherTimeScale","skyWeatherOpacity"]],
   ["気象場・天気図",["skyWeatherPhysical","skyWeatherLandSea","skyWeatherLatitudePressure","skyWeatherMountains","skyWeatherSynoptic","skyWeatherFronts","skyWeatherStorms","skyWeatherChartLand","skyWeatherChartLabels"]],
+  ["気象場・風",["skyWeatherWindPressure","skyWeatherWindTerrain","skyWeatherWindVertical","skyWeatherWindTerrainStrength","skyWeatherWindAltitude"]],
   ["積雲の分布",["skyCloudEnabled","skyCloudMode","skyCloudDistribution","skyCloudCount","skyCloudSpreadX","skyCloudSpreadZ","skyCloudAltitudeVariation","skyCloudSizeVariation","skyCloudShapeVariation"]],
   ["位置",["x","y","z"]],["向き",["rotationX","rotationY","rotationZ"]],["環境風（下位レイヤー）",["skyWindEnabled","skyWindX","skyWindY","skyWindZ"]],
   ["太陽・月（外観）",["directionalMode","celestialVisible","celestialSize","celestialOpacity","celestialHalo","moonPhase","moonPhaseRotation"]],
@@ -1607,7 +1608,7 @@ function lightControls(item){
   const input=document.createElement(rule.kind==="select"?"select":"input");input.dataset.lightProp=key;
   if(rule.kind==="select"){const choices=sky&&!legacyModeKeys&&key==="directionalMode"?["sun","moon"]:sky&&!legacyModeKeys&&key==="ambientMode"?["stars","atmosphere","environment","time","system","cloud","temperature","weather"]:rule.values;for(const v of choices)input.append(new Option(({classic:"従来の分布",natural:"自然な群れ",off:"無効",medium:"シーンの霧",air:"専用の薄い霧",both:"両方",native:"標準配光",smooth:"滑らか",focus:"中心集中",draft:"軽量",standard:"標準",fine:"高精細",uniform:"均一",height:"高度・空間濃淡",normal:"通常",environment:"統合天空",procedural:"従来の生成星空",catalog:"実在恒星（HYG）",auto:"自動（スマホ2K／PC4K）","2k":"2K","4k":"4K",mean:"従来の平均円軌道",calendar:"暦・楕円軌道",sun:"太陽",moon:"月",stars:"星空",atmosphere:"大気（青空）",time:"時刻",system:"実物大3D天体",cloud:"積雲（3D）",temperature:"気温",earth:"地球（宇宙から）",earthMoon:"地球から月を観測",earthSun:"地球から太陽を観測",white:"白色",cool:"寒色",mixed:"色温度ミックス",legacy:"従来の霧",volume:"3D体積散乱（試験版）",single:"単色",multi:"多色",rainbow:"虹色",scene:"下位素材（全対象）",items:"下位素材（3D距離）",selected:"下位素材の指定ID（3D距離）",none:"なし",socket:"挟み込み・ソケット",trough:"トラフ（笠なし）",invertedV:"逆富士",reflector:"反射笠",waterproof:"円筒防水",waterproofTunnel:"地下鉄トンネル",ceiling:"天井直付け",wall:"壁面直付け",chain:"チェーン吊り",clear:"透明カバー"})[v]||v,v));if(key==="volumeMode")input.options[0].text="従来の描画";}
   else{input.type=rule.kind==="boolean"?"checkbox":rule.kind==="ids"?"text":rule.kind;if(rule.kind==="ids")input.placeholder="例: 3, 7, 12";if(rule.kind==="number"){input.min=rule.min;input.max=rule.max;input.step=rule.step;}if(rule.kind==="date"){input.min=rule.min;input.max=rule.max;}}
-  if(key==="skyWeatherView"||key==="skyWeatherHemisphere")for(const option of input.options)option.text=({all:"すべて",pressure:"等圧線",vapor:"水蒸気",wind:"風",chart:"天気図",north:"北半球",south:"南半球"})[option.value];
+  if(key==="skyWeatherView"||key==="skyWeatherHemisphere")for(const option of input.options)option.text=({all:"すべて",pressure:"等圧線",vapor:"水蒸気",wind:"風",verticalWind:"上昇・下降気流",chart:"天気図",north:"北半球",south:"南半球"})[option.value];
   if(key==="skyCloudMode"&&rule.kind==="select")for(const option of input.options)option.text=({single:"雲を1個",field:"空に自動配置"})[option.value];
   if(rule.kind==="boolean")input.checked=item.props[key];else input.value=String(TokieLights.inspectorValue(key,item.props[key]));
   label.append(input);group.grid.append(label);
@@ -1674,8 +1675,8 @@ function lightControls(item){
   // Keep hidden inputs in the draft to preserve old saved visual parameters.
   if(title==="環境風（下位レイヤー）"?!sky:title==="実物大3D天体"&&sky!=="system"||sky==="system"&&!["基本","Skyモード","実物大3D天体","惑星テクスチャ"].includes(title)||["時刻制御","暦・観測地点","天空照明"].includes(title)&&sky!=="time"||sky==="time"&&!["基本","照射対象","Skyモード","時刻制御","暦・観測地点","天空照明","恒星カタログ","惑星テクスチャ"].includes(title)||title==="惑星テクスチャ"&&!["time","system"].includes(sky)||title==="恒星カタログ"&&!["stars","time"].includes(sky)||!legacyModeKeys&&((!sky&&["太陽・月（外観）","Skyモード"].includes(title))||(title==="星空（外観）"&&sky!=="stars")||(title==="大気（外観）"&&sky!=="atmosphere")))fieldset.hidden=true;
   if(title.startsWith("統合天空・")||["有効化","統合地形"].includes(title))fieldset.hidden=sky!=="environment";
-  if(title==="気象場・天気図")fieldset.hidden=!["weather","environment"].includes(sky);
-  if(sky==="environment")fieldset.hidden=!(title.startsWith("統合天空・")||["有効化","統合地形","基本","照射対象","Skyモード","大気（外観）","星空（外観）","恒星カタログ","時刻制御","暦・観測地点","天空照明","積雲の分布","積雲（3D）","気象場・凝結","気象場（解析）","気象場・天気図"].includes(title));
+  if(["気象場・天気図","気象場・風"].includes(title))fieldset.hidden=!["weather","environment"].includes(sky);
+  if(sky==="environment")fieldset.hidden=!(title.startsWith("統合天空・")||["有効化","統合地形","基本","照射対象","Skyモード","大気（外観）","星空（外観）","恒星カタログ","時刻制御","暦・観測地点","天空照明","積雲の分布","積雲（3D）","気象場・凝結","気象場（解析）","気象場・天気図","気象場・風"].includes(title));
   if(sky==="environment")for(const key of ["skyWeatherView","skyWeatherOpacity"]){const input=grid.querySelector('[data-light-prop="'+key+'"]');if(input)input.parentElement.hidden=true;}
   if(sky==="environment"&&title==="暦・観測地点")for(const key of ["skyOrbitMode","skyPlanetsVisible"]){const input=grid.querySelector('[data-light-prop="'+key+'"]');if(input)input.parentElement.hidden=true;}
   if(["time","system"].includes(sky)&&title==="基本")for(const key of ["color","intensity"]){const input=grid.querySelector('[data-light-prop="'+key+'"]');if(input)input.parentElement.hidden=true;}
@@ -3740,13 +3741,21 @@ function environmentWorldClips(active){
  return active.filter(c=>c.kind==="light"&&TokieLights.skyType(c.light)==="environment"&&!readLayerSettings(c.layer).hidden&&c.light.props.enabled!==false&&c.light.props.envTerrainEnabled).map(c=>{
   const time=Math.max(0,position-c.start)+(c.offset||0),p=TokieLights.sample(lightSettings(c),time).props;
   const cp=clock?lightSettings(clock).props:p,elapsed=clock?Math.max(0,position-clock.start)+(clock.offset||0):time;
-  const climate=TokieLights.worldEnvironment.climate(cp,TokieLights.skyClock(cp,elapsed).totalSeconds);
+  const seconds=TokieLights.skyClock(cp,elapsed).totalSeconds;
+  const climate=TokieLights.worldEnvironment.climate(cp,seconds);
   climate.enabled=p.envClimateEnabled!==false;
   climate.sand=p.envTerrainSand===false?0:p.envTerrainSandAmount/100;
   const weather=active.filter(v=>v.kind==="light"&&TokieLights.skyType(v.light)==="weather"&&v.light.props.enabled!==false&&!readLayerSettings(v.layer).hidden)
    .sort((a,b)=>b.layer-a.layer||b.id-a.id)[0];
   climate.wind=(p.envWeatherEnabled?p.skyWeatherWindDirection:weather?.light.props.skyWeatherWindDirection??40)*Math.PI/180;
   climate.windSpeed=p.envWeatherEnabled?p.skyWeatherWindSpeed:weather?.light.props.skyWeatherWindSpeed??null;
+  if((p.envWeatherEnabled||p.envWeatherChart)&&p.skyWeatherPhysical){
+   const terrain=TokieLights.worldEnvironment.terrainSettings(p);
+   const context=TokieWeatherClimate.context({...p,skyDate:cp.skyDate,skyLatitude:cp.skyLatitude},seconds,terrain);
+   const s=TokieWeatherField.settings({...p,_weatherClimate:context},time);
+   const wind=TokieWeatherField.wind(((p.x??0)-s.centerX*100)/100/s.width,((p.z??0)-s.centerZ*100)/100/s.depth,s);
+   climate.wind=Math.atan2(wind.z,wind.x);climate.windSpeed=wind.speed;
+  }
   return {...c,kind:"particle",particle:{...TokieLights.worldEnvironment.terrainSettings(p),speed:1},environmentClimate:climate};
  });
 }

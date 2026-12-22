@@ -91,12 +91,12 @@ class SynopticChartBrowserTests(unittest.TestCase):
             root = Path(tmp)
             for ext in ("mp4", "webm"):
                 frames = []
-                for mode in ("pressure", "chart", "geographic"):
+                for mode in ("pressure", "chart", "geographic", "verticalWind"):
                     doc = weather_project()
                     doc["items"][-1]["light"]["props"].update(
                         skyWeatherView="chart" if mode == "geographic" else mode,
                         skyWeatherOpacity=100, skyWeatherStorms=2, skyWeatherSeed=42)
-                    if mode == "geographic":
+                    if mode in ("geographic", "verticalWind"):
                         doc["items"][-1]["light"]["props"].update(
                             skyWeatherPhysical=True, skyWeatherWidth=200000000,
                             skyWeatherDepth=200000000, skyLatitude=20, skyDate="2026-07-01")
@@ -107,3 +107,4 @@ class SynopticChartBrowserTests(unittest.TestCase):
                         "-f", "rawvideo", "pipe:1"]))
                 self.assertGreater(sum(abs(a-b) for a, b in zip(frames[0], frames[1])), 10000)
                 self.assertGreater(sum(abs(a-b) for a, b in zip(frames[1], frames[2])), 10000)
+                self.assertGreater(sum(abs(a-b) for a, b in zip(frames[2], frames[3])), 10000)
