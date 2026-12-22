@@ -1,4 +1,5 @@
 import os
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -75,6 +76,14 @@ class WorldTerrainBrowserTests(unittest.TestCase):
                 self.assertFalse(errors, errors)
                 self.assertFalse(shader_errors, shader_errors)
                 if os.environ.get("TOKIE_WORLD_PREVIEW"):
+                    doc = json.loads((ROOT / "examples/earth-world.tkie").read_text(encoding="utf-8"))
+                    page.goto(browser.render_url("v6"), wait_until="load")
+                    await_result = page.evaluate("""async doc => {
+                      await TokieOfflineFrames.init(doc,960,540);
+                      await TokieOfflineFrames.frameAt(0);
+                      return true;
+                    }""", doc)
+                    self.assertTrue(await_result)
                     page.locator("#cameraStage").screenshot(path=os.environ["TOKIE_WORLD_PREVIEW"])
             finally:
                 instance.close()

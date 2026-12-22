@@ -13,7 +13,11 @@ const doc={schema:"tokie-project/1",name:"地球環境デモ",fps:24,width:1920,
   keys:[{time:0,frame:first,ease:"smooth"},{time:7,frame:last,ease:"smooth"}]}},
  {...base,id:3,kind:"light",name:"太陽と大気",layer:2,props:{},light:lights.createSky("environment",{
   envSunEnabled:true,envSunRotationX:55,envSunRotationY:150,envSunColor:"#fff1d9",
-  envFogEnabled:true,envFogIntensity:8,envFogFogDistance:100000})},
+  envFogEnabled:true,envFogIntensity:8,envFogFogDistance:100000,
+  skyCloudEnabled:true,skyCloudDistribution:"natural",skyCloudCount:10,skyCloudSeed:42,
+  skyCloudX:0,skyCloudBase:20000,skyCloudZ:-200000,skyCloudSpreadX:330000,skyCloudSpreadZ:280000,
+  skyCloudWidth:32000,skyCloudDepth:26000,skyCloudThickness:16000,skyCloudAltitudeVariation:6000,
+  skyCloudDensity:65,skyCloudHeight:65,skyCloudDetail:60})},
  {...base,id:4,kind:"light",name:"環境光",layer:3,props:{},light:lights.create("ambient",{intensity:35,color:"#c9e3ff"})}
  ]};
 const target=path.join(__dirname,"..","examples","earth-world.tkie");
