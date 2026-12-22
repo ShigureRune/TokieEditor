@@ -23,3 +23,24 @@ test('cumulus remains visible when the camera turns toward world X',()=>{
  const back=cloud.raster(side,0,[0,0,0],[[0,0,-1],[0,1,0],[-1,0,0]],1080,1920,1080,160,90,sun);
  assert.ok(!back.some(v=>v!==0));
 });
+test('cloud fields are deterministic, bounded and vary size and altitude',()=>{
+ const field={...p,skyCloudMode:'field',skyCloudCount:16,skyCloudSpreadX:800000,skyCloudSpreadZ:1200000,skyCloudAltitudeVariation:20000,skyCloudSizeVariation:35};
+ const a=cloud.instances(field);assert.equal(a.length,16);assert.deepEqual(a,cloud.instances(field));
+ assert.notDeepEqual(a,cloud.instances({...field,skyCloudSeed:79}));
+ assert.ok(new Set(a.map(v=>v.skyCloudX)).size>1&&new Set(a.map(v=>v.skyCloudBase)).size>1);
+ for(const v of a){assert.ok(Math.abs(v.skyCloudX-field.skyCloudX)<=400000);assert.ok(Math.abs(v.skyCloudZ-field.skyCloudZ)<=600000);assert.ok(Math.abs(v.skyCloudBase-field.skyCloudBase)<=20000);}
+ assert.deepEqual(cloud.instances({...field,skyCloudCount:0}),[]);
+ assert.equal(cloud.instances({...field,skyCloudSpreadX:1e9,skyCloudSpreadZ:100}).length,16);
+ assert.deepEqual(cloud.instances({...field,skyCloudMode:'single'}).length,1);
+});
+test('atmosphere and integrated sky create a field only when enabled',()=>{
+ for(const type of ['atmosphere','environment']){
+  const sky=lights.createSky(type),row={id:4,layer:2,time:1,item:sky};
+  assert.equal(lights.expandSkyCloud(row).length,1);
+  const enabled=lights.createSky(type,{skyCloudEnabled:true,skyCloudCount:7});
+  const rows=lights.expandEnvironment({...row,item:enabled}).flatMap(lights.expandSkyCloud);
+  const generated=rows.filter(r=>lights.skyType(r.item)==='cloud');assert.equal(generated.length,1);
+  assert.equal(generated[0].item.props.skyCloudMode,'field');assert.equal(generated[0].item.props.skyCloudCount,7);
+ }
+ assert.throws(()=>lights.createSky('cloud',{skyCloudCount:1.5}));
+});

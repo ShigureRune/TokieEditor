@@ -3,7 +3,7 @@
 "use strict";
 const noiseApi=typeof module==="object"&&module.exports?require("./tokie-volume-fog.js"):root.TokieVolumeFog;
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),smooth=x=>{x=clamp(x,0,1);return x*x*(3-2*x);};
-const NX=80,NY=56,NZ=64,COUNT=NX*NY*NZ,volumes=new Map(),surfaces=new WeakMap();
+const NX=80,NY=56,NZ=64,COUNT=NX*NY*NZ,LX=32,LY=24,LZ=28,volumes=new Map(),shapes=new Map(),surfaces=new WeakMap();
 const idx=(x,y,z)=>x+NX*(y+NY*z);
 function random(seed){let s=seed>>>0;return ()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296;};}
 function lobes(seed,height){
@@ -22,14 +22,16 @@ function lobes(seed,height){
  }
  return balls;
 }
-function sample(grid,x,y,z){
+function sampleGrid(grid,x,y,z,nx,ny,nz){
  if(x<0||x>1||y<0||y>1||z<0||z>1)return 0;
- const ax=x*(NX-1),ay=y*(NY-1),az=z*(NZ-1),ix=Math.min(NX-2,Math.floor(ax)),iy=Math.min(NY-2,Math.floor(ay)),iz=Math.min(NZ-2,Math.floor(az));
- const u=ax-ix,v=ay-iy,w=az-iz,i=idx(ix,iy,iz),dy=NX,dz=NX*NY;
+ const ax=x*(nx-1),ay=y*(ny-1),az=z*(nz-1),ix=Math.min(nx-2,Math.floor(ax)),iy=Math.min(ny-2,Math.floor(ay)),iz=Math.min(nz-2,Math.floor(az));
+ const u=ax-ix,v=ay-iy,w=az-iz,i=ix+nx*(iy+ny*iz),dy=nx,dz=nx*ny;
  const a=(grid[i]*(1-u)+grid[i+1]*u)*(1-v)+(grid[i+dy]*(1-u)+grid[i+dy+1]*u)*v;
  const b=(grid[i+dz]*(1-u)+grid[i+dz+1]*u)*(1-v)+(grid[i+dz+dy]*(1-u)+grid[i+dz+dy+1]*u)*v;
  return a*(1-w)+b*w;
 }
+const sample=(grid,x,y,z)=>sampleGrid(grid,x,y,z,NX,NY,NZ);
+const sampleLight=(grid,x,y,z)=>sampleGrid(grid,x,y,z,LX,LY,LZ);
 function densityGrid(seed,detail,height){
  const balls=lobes(seed,height),grid=new Float32Array(COUNT),noise=noiseApi.noise;
  for(let z=1;z<NZ-1;z++)for(let y=1;y<NY-1;y++)for(let x=1;x<NX-1;x++){
@@ -52,18 +54,22 @@ function exitDistance(x,y,z,dx,dy,dz){
 }
 function volume(p,sun){
  const width=p.skyCloudWidth,depth=p.skyCloudDepth,height=p.skyCloudThickness,density=p.skyCloudDensity/65;
- const key=JSON.stringify([p.skyCloudSeed,p.skyCloudDetail,p.skyCloudHeight,width,height,depth,density,sun]);
+ const key=JSON.stringify([p.skyCloudSeed,p.skyCloudDetail,p.skyCloudHeight,(width/height).toFixed(6),(depth/height).toFixed(6),density,sun]);
  if(volumes.has(key)){const v=volumes.get(key);volumes.delete(key);volumes.set(key,v);return v;}
- const grid=densityGrid(p.skyCloudSeed,p.skyCloudDetail/100,p.skyCloudHeight/100),light=new Float32Array(COUNT);
+ const shapeKey=JSON.stringify([p.skyCloudSeed,p.skyCloudDetail,p.skyCloudHeight]);
+ let grid=shapes.get(shapeKey);
+ if(!grid){grid=densityGrid(p.skyCloudSeed,p.skyCloudDetail/100,p.skyCloudHeight/100);shapes.set(shapeKey,grid);if(shapes.size>8)shapes.delete(shapes.keys().next().value);}
+ const light=new Float32Array(LX*LY*LZ);
  // The march parameter is in cloud-height units, so extinction scales with size.
  const dx=sun[0]*height/width,dy=-sun[1],dz=sun[2]*height/depth;
- for(let z=0;z<NZ;z++)for(let y=0;y<NY;y++)for(let x=0;x<NX;x++){
-  const i=idx(x,y,z);if(grid[i]===0){light[i]=1;continue;}
-  const u=x/(NX-1),v=y/(NY-1),w=z/(NZ-1),end=exitDistance(u,v,w,dx,dy,dz),step=end/8;let tau=0;
+ for(let z=0;z<LZ;z++)for(let y=0;y<LY;y++)for(let x=0;x<LX;x++){
+  const i=x+LX*(y+LY*z),u=x/(LX-1),v=y/(LY-1),w=z/(LZ-1);
+  if(sample(grid,u,v,w)<.001){light[i]=1;continue;}
+  const end=exitDistance(u,v,w,dx,dy,dz),step=end/8;let tau=0;
   for(let k=0;k<8;k++){const t=(k+.5)*step;tau+=sample(grid,u+dx*t,v+dy*t,w+dz*t)*step;}
   light[i]=Math.exp(-tau*3.8*density);
  }
- const value={grid,light};volumes.set(key,value);if(volumes.size>6)volumes.delete(volumes.keys().next().value);return value;
+ const value={grid,light};volumes.set(key,value);if(volumes.size>12)volumes.delete(volumes.keys().next().value);return value;
 }
 function intersect(o,d,lo,hi){
  let a=0,b=Infinity;
@@ -76,6 +82,23 @@ function intersect(o,d,lo,hi){
 function bounds(p,time){
  const x=p.skyCloudX+p.skyCloudWind*100*time,z=p.skyCloudZ,base=p.skyCloudBase;
  return {lo:[x-p.skyCloudWidth/2,-base-p.skyCloudThickness,z-p.skyCloudDepth/2],hi:[x+p.skyCloudWidth/2,-base,z+p.skyCloudDepth/2]};
+}
+// Stratified placement gives broad coverage without a regular grid silhouette.
+// Four reusable density shapes keep a whole sky practical to render.
+function instances(p){
+ if(p.skyCloudMode!=="field")return [p];
+ const count=p.skyCloudCount;if(!count)return [];
+ const rnd=random(p.skyCloudSeed^0x6d2b79f5),nx=Math.min(count,Math.max(1,Math.ceil(Math.sqrt(count*p.skyCloudSpreadX/p.skyCloudSpreadZ)))),nz=Math.ceil(count/nx);
+ const cells=[];for(let z=0;z<nz;z++)for(let x=0;x<nx;x++)cells.push([x,z]);
+ for(let i=cells.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[cells[i],cells[j]]=[cells[j],cells[i]];}
+ return cells.slice(0,count).map(([x,z],i)=>{
+  const scale=1+(rnd()*2-1)*p.skyCloudSizeVariation/100;
+  return {...p,skyCloudSeed:(p.skyCloudSeed+(i%4)*104729)%1000000,
+   skyCloudX:p.skyCloudX+((x+.15+.70*rnd())/nx-.5)*p.skyCloudSpreadX,
+   skyCloudZ:p.skyCloudZ+((z+.15+.70*rnd())/nz-.5)*p.skyCloudSpreadZ,
+   skyCloudBase:p.skyCloudBase+(rnd()*2-1)*p.skyCloudAltitudeVariation,
+   skyCloudWidth:p.skyCloudWidth*scale,skyCloudDepth:p.skyCloudDepth*scale,skyCloudThickness:p.skyCloudThickness*scale};
+ });
 }
 function screenBounds(box,origin,basis,f,width,height,w,h){
  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity,front=0;
@@ -104,7 +127,7 @@ function raster(p,time,origin,basis,f,width,height,w,h,sun,fade=1){
    const t=hit[0]+(k+.5)*step,x=(origin[0]+d[0]*t-lo[0])/size[0],y=(hi[1]-(origin[1]+d[1]*t))/size[1],z=(origin[2]+d[2]*t-lo[2])/size[2];
    const u=x+amp*Math.sin(y*9+z*5),q=z+amp2*Math.sin(x*8+y*6);
    const rho=sample(v.grid,u,y,q);if(rho<.001)continue;
-   const alpha=1-Math.exp(-rho*dt*3.8*density),lit=sample(v.light,u,y,q),weight=trans*alpha;
+   const alpha=1-Math.exp(-rho*dt*3.8*density),lit=sampleLight(v.light,u,y,q),weight=trans*alpha;
    const direct=.09+.91*lit,ambient=.075+.075*y;
    r+=weight*(ambient+direct*tint[0]*.82);g+=weight*(ambient+direct*tint[1]*.82);bl+=weight*(ambient+direct*tint[2]*.82);trans*=1-alpha;
   }
@@ -117,21 +140,36 @@ function paint(canvas,ctx,rows,cameraFor,basisFor,width,height,w,h,sunFor){
  if(!rows.length)return false;
  let cached=surfaces.get(canvas);
  const rw=Math.max(1,Math.round(w*Math.min(1,800/Math.max(w,h)))),rh=Math.max(1,Math.round(h*Math.min(1,800/Math.max(w,h))));
- if(!cached){cached={surface:canvas.ownerDocument.createElement("canvas")};surfaces.set(canvas,cached);}
+ if(!cached){cached={surface:canvas.ownerDocument.createElement("canvas"),scratch:canvas.ownerDocument.createElement("canvas")};surfaces.set(canvas,cached);}
  const surface=cached.surface;
- if(surface.width!==rw||surface.height!==rh){surface.width=rw;surface.height=rh;}
+ const scratch=cached.scratch;
+ if(surface.width!==rw||surface.height!==rh){surface.width=rw;surface.height=rh;cached.key=null;}
+ if(scratch.width!==rw||scratch.height!==rh){scratch.width=rw;scratch.height=rh;}
  const g=surface.getContext("2d");if(!g)return false;
- const ordered=rows.map(row=>{const rig=cameraFor(row),p=row.item.props,t=row.time||0,b=bounds(p,t);return {row,rig,p,t,b,dist:Math.hypot(...b.lo.map((v,i)=>(v+b.hi[i])/2-[rig.x,-rig.y,rig.z][i]))};}).sort((a,b)=>b.dist-a.dist||a.row.id-b.row.id);
- let painted=false;
- for(const {row,rig,p,t} of ordered){
-  const basis=basisFor(rig).map(b=>[b.x,b.y,b.distance]),f=height/(2*Math.tan(rig.fov*Math.PI/360))*rig.zoom/100;
-  const elev=p.skyCloudSun/100*Math.PI/2,raw=sunFor(row)||[Math.cos(elev)*.7071,-Math.sin(elev),Math.cos(elev)*.7071],len=Math.hypot(...raw)||1,sun=raw.map(v=>v/len);
-  // Sky layers use the same perspective ray convention as the atmosphere and celestial disks.
-  const origin=[rig.x,-rig.y,rig.z],fade=row.envFade??1,key=JSON.stringify([p,t,origin,basis,f,width,height,rw,rh,sun,fade]);
-  if(cached.key!==key){const pixels=g.createImageData(rw,rh);pixels.data.set(raster(p,t,origin,basis,f,width,height,rw,rh,sun,fade));g.putImageData(pixels,0,0);cached.key=key;}
-  ctx.save();ctx.globalCompositeOperation="source-over";ctx.imageSmoothingEnabled=true;ctx.drawImage(surface,0,0,w,h);ctx.restore();painted=true;
+ const ordered=[];
+ for(const row of rows){
+  const rig=cameraFor(row),t=row.time||0,origin=[rig.x,-rig.y,rig.z],basis=basisFor(rig).map(b=>[b.x,b.y,b.distance]);
+  const f=height/(2*Math.tan(rig.fov*Math.PI/360))*rig.zoom/100,fade=row.envFade??1;
+  for(const [i,p] of instances(row.item.props).entries()){
+   if(p.skyCloudDensity<=0||fade<=0)continue;
+   const box=bounds(p,t);if(!screenBounds(box,origin,basis,f,width,height,rw,rh))continue;
+   const elev=p.skyCloudSun/100*Math.PI/2,raw=sunFor(row)||[Math.cos(elev)*.7071,-Math.sin(elev),Math.cos(elev)*.7071],len=Math.hypot(...raw)||1,sun=raw.map(v=>v/len);
+   const dist=Math.hypot(...box.lo.map((v,k)=>(v+box.hi[k])/2-origin[k]));
+   ordered.push({id:row.id,i,p,t,origin,basis,f,sun,fade,dist});
+  }
  }
- return painted;
+ ordered.sort((a,b)=>b.dist-a.dist||a.id-b.id||a.i-b.i);
+ const key=JSON.stringify([width,height,rw,rh,ordered]);
+ if(cached.key!==key){
+  g.clearRect(0,0,rw,rh);const s=scratch.getContext("2d");if(!s)return false;
+  for(const {p,t,origin,basis,f,sun,fade} of ordered){
+   const pixels=s.createImageData(rw,rh);pixels.data.set(raster(p,t,origin,basis,f,width,height,rw,rh,sun,fade));
+   s.putImageData(pixels,0,0);g.drawImage(scratch,0,0);
+  }
+  cached.key=key;
+ }
+ if(!ordered.length)return false;
+ ctx.save();ctx.globalCompositeOperation="source-over";ctx.imageSmoothingEnabled=true;ctx.drawImage(surface,0,0,w,h);ctx.restore();return true;
 }
-const api={sample,densityGrid,bounds,intersect,raster,paint};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCumulus=api;
+const api={sample,densityGrid,bounds,instances,intersect,raster,paint};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCumulus=api;
 })(globalThis);
