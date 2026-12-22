@@ -12,6 +12,33 @@ from test_screen_container_browser import project, render_browser
 
 @unittest.skipUnless(find_spec('playwright'), 'Playwright unavailable')
 class SkyCloudBrowserTests(unittest.TestCase):
+    def test_storm_fixed_export(self):
+        if not all(shutil.which(tool) for tool in ('ffmpeg', 'ffprobe')):
+            if os.environ.get('TOKIE_REQUIRE_BROWSER_TEST') == '1':
+                self.fail('FFmpeg and ffprobe required')
+            self.skipTest('FFmpeg and ffprobe required')
+        doc = project()
+        doc['assets'] = []
+        doc['items'] = [dict(id=9, kind='light', text='storm', name='storm', asset=None,
+            start=0, length=1, layer=4, worldId=1, offset=0, fadeIn=0, fadeOut=0,
+            props={'visible': True}, animation={}, effects={}, light={'lightType': 'ambient',
+            'props': {'ambientMode': 'cloud', 'skyCloudMode': 'single', 'skyCloudStorm': True,
+                'skyCloudStormLightning': True, 'skyCloudStormInterval': 1,
+                'skyCloudStormRain': 90, 'skyCloudBase': 500, 'skyCloudZ': -3000,
+                'skyCloudWidth': 2600, 'skyCloudDepth': 2200, 'skyCloudThickness': 1800,
+                'skyCloudWind': 0, 'skyCloudSeed': 42}, 'keys': []})]
+        with tempfile.TemporaryDirectory() as tmp:
+            for ext in ('mp4', 'webm'):
+                frames = []
+                for enabled in (False, True):
+                    doc['items'][0]['light']['props']['skyCloudStormLightning'] = enabled
+                    output = Path(tmp) / (str(enabled) + '.' + ext)
+                    render_browser.render(doc, Path(tmp), output, fps=8)
+                    frames.append(subprocess.check_output(['ffmpeg', '-v', 'error', '-i', str(output),
+                        '-map', '0:v:0', '-pix_fmt', 'rgb24', '-threads', '1', '-f', 'rawvideo', 'pipe:1']))
+                self.assertEqual(len(frames[0]), len(frames[1]))
+                self.assertGreater(sum(abs(a-b) for a,b in zip(*frames)), 1000, ext)
+
     def test_cumulus_pc_fixed_export(self):
         if not all(shutil.which(tool) for tool in ('ffmpeg', 'ffprobe')):
             if os.environ.get('TOKIE_REQUIRE_BROWSER_TEST') == '1':
@@ -225,6 +252,12 @@ class SkyCloudBrowserTests(unittest.TestCase):
                 self.assertTrue(regenerate.is_visible())
                 self.assertFalse(regenerate.is_checked())
                 self.assertFalse(page.locator('[data-light-prop="skyCloudInteractions"]').is_checked())
+                storm = page.locator('[data-light-prop="skyCloudStorm"]')
+                self.assertTrue(storm.is_visible())
+                self.assertFalse(storm.is_checked())
+                storm.check()
+                self.assertTrue(page.evaluate("()=>cloudTest.save().items.some(i=>i.light?.props?.skyCloudStorm)"))
+                storm.uncheck()
                 density.fill('80')
                 density.dispatch_event('change', {'bubbles': True})
                 saved = page.evaluate('()=>cloudTest.save()')
@@ -261,10 +294,11 @@ class SkyCloudBrowserTests(unittest.TestCase):
                 page.evaluate('d=>cloudTest.load(d)', document)
                 self.assertTrue(page.evaluate("""()=>cloudTest.add([{addSkies:[{start:0,length:1,layer:4,
                     sky:{skyType:'cloud',props:{skyCloudMode:'single',skyCloudLifetime:.6,skyCloudRegenerate:true,
-                    skyCloudBase:1000,skyCloudZ:-140000}}}]}])"""))
+                    skyCloudBase:1000,skyCloudZ:-140000,skyCloudStorm:true,skyCloudStormLightning:true}}}]}])"""))
                 snapshot = page.evaluate('()=>cloudTest.save()')
                 self.assertEqual(snapshot['items'][-1]['light']['props']['skyCloudLifetime'], .6)
                 self.assertTrue(snapshot['items'][-1]['light']['props']['skyCloudRegenerate'])
+                self.assertTrue(snapshot['items'][-1]['light']['props']['skyCloudStormLightning'])
                 animated = page.evaluate('()=>cloudTest.capture()')
                 self.assertNotEqual(animated, empty_sky)
                 page.evaluate('d=>cloudTest.load(d)', snapshot)

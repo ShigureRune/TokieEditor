@@ -228,3 +228,15 @@ volume renderer and its approximate sunlight scattering.
 ```json
 [{"addSkies":[{"start":0,"length":5,"layer":4,"sky":{"skyType":"weather","props":{"skyWeatherCondensation":true,"skyWeatherOpacity":0,"skyWeatherVapor":14,"skyWeatherUpdraft":2.5,"skyWeatherCloudAge":900,"skyWeatherCloudCount":8}}},{"start":0,"length":5,"layer":5,"sky":{"skyType":"temperature","props":{"skyTemperature":20}}}]}]
 ```
+
+## 積乱雲・降雨・雷
+
+「積雲（3D）」の「積乱雲モード」を有効にすると、上昇する雲の上部に広がるかなとこ状の雲を描画する。「積乱雲の降雨量」で雨の密度を調整し、「積乱雲の雷を表示」で枝分かれした雷を有効にする。地表高度は Y 上向きを正として px で指定する。雷の発生間隔は秒単位で、実際の発生時刻はシードから決まる。
+
+寿命を設定した場合、発達後半に雨と雷が現れ、消散時に弱まる。寿命が 0 の場合は一定の強さで動作する。座標、雨、雷の時刻は同じシードと時間から再現できる。既存の雲では積乱雲モードは初期無効。
+
+```json
+[{"addSkies":[{"start":0,"length":12,"layer":4,"sky":{"skyType":"cloud","props":{"skyCloudMode":"single","skyCloudStorm":true,"skyCloudStormRain":75,"skyCloudStormLightning":true,"skyCloudStormInterval":4,"skyCloudStormGround":0,"skyCloudBase":100000,"skyCloudThickness":120000,"skyCloudZ":-400000}}}]}]
+```
+
+プレビューとブラウザ・PC Chromium 固定フレームで同じ描画を使用する。FFmpeg 単独経路は天空描画に対応しない。降雨は上限180本の線分による近似で、地面・物体との衝突や水滴の反射は計算しない。雷の発光は雲の内部と稲妻に限り、地表への照明や音は含まない。気象流体・氷晶・降水の厳密な計算は行わない。

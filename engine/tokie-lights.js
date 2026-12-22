@@ -83,6 +83,11 @@ const heightFogFields=Object.freeze({
 const temperatureFields=Object.freeze({skyTemperature:num("気温（℃）",20,-100,100,.1)});
 const cloudFields=Object.freeze({
  skyCloudEnabled:Object.freeze({label:"積雲を表示",value:false,kind:"boolean"}),
+ skyCloudStorm:Object.freeze({label:"積乱雲モード",value:false,kind:"boolean"}),
+ skyCloudStormRain:num("積乱雲の降雨量 %",65,0,100,1),
+ skyCloudStormLightning:Object.freeze({label:"積乱雲の雷を表示",value:false,kind:"boolean"}),
+ skyCloudStormInterval:num("雷の発生間隔（秒）",8,1,120,.1),
+ skyCloudStormGround:num("降雨の地表高度 Y（上＋、px）",0,-1000000000,1000000000,1),
  skyCloudGroundShadows:Object.freeze({label:"雲の地上影を表示",value:false,kind:"boolean"}),
  skyCloudMode:choice("雲の配置", "single",["single","field"]),
  skyCloudCount:num("雲の数",16,0,48,1),
