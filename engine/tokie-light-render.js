@@ -20,7 +20,7 @@ function fogEffectRow(clip,settings,position){
  const elapsed=position-clip.start,remaining=clip.length-elapsed;
  const fade=clamp(Math.min(1,clip.fadeIn?elapsed/clip.fadeIn:1,clip.fadeOut?remaining/clip.fadeOut:1),0,1);
  const intensity=Math.max(0,settings.fogDensity)*fade;
- return intensity>0?{id:clip.id,layer:clip.layer,time:settings.fogVolume===1&&(settings.fogWindX||settings.fogWindY||settings.fogWindZ)?elapsed+(clip.offset||0):0,item:{lightType:"fog",props:{enabled:true,intensity,color:settings.color}},...(settings.fogVolume===1?{volume:{...settings}}:{})}:null;
+ return intensity>0?{id:clip.id,layer:clip.layer,time:settings.fogVolume===1&&(settings.fogWindX||settings.fogWindY||settings.fogWindZ)?elapsed+(clip.offset||0):0,item:{lightType:"fog",props:{enabled:true,intensity,color:settings.color,fogCloudShadows:settings.fogCloudShadows===1}},...(settings.fogVolume===1?{volume:{...settings}}:{})}:null;
 }
 // Scope sky illumination to the fog receiver, not to the entire timeline.
 // Keep the old veil untouched. Bounded fog consumes directional scattering
@@ -29,7 +29,8 @@ function skyFogRows(fogs,lights){
  const sky=lights.filter(row=>!row.skyPreviewOnly&&!customVolume(row.item.props)&&(row.skyAutoLight||["sun","moon"].includes(row.item.props.directionalMode)||["atmosphere","stars"].includes(row.item.props.ambientMode)));
  return fogs.map(row=>{
   if(!row.volume&&row.item.props.fogMode!=="volume")return row;
-  const selected=sky.filter(light=>affectsRow(light,row.id,row.layer)&&light.item.props.enabled&&light.item.props.intensity>0);
+  const sameWorld=light=>!row.item.props.fogCloudShadows||row.fogWorld==null||light.fogWorld==null||row.fogWorld===light.fogWorld;
+  const selected=sky.filter(light=>sameWorld(light)&&affectsRow(light,row.id,row.layer)&&light.item.props.enabled&&light.item.props.intensity>0);
   if(!selected.length)return row;
   const ambient=[0,0,0],direct=[];
   for(const light of selected){
@@ -42,6 +43,12 @@ function skyFogRows(fogs,lights){
   }
   direct.sort((a,b)=>b.gain-a.gain);
   const illumination={ambient,direct:direct.slice(0,2).map(({direction,color})=>({direction,color}))};
+  if(row.volume&&row.item.props.fogCloudShadows){
+   const cloudRows=lights.filter(light=>sameWorld(light)&&light.item.props.enabled&&light.item.props.ambientMode==="cloud"
+    &&affectsRow(light,row.id,row.layer));
+   const weatherFor=(r,p,t)=>r.weatherCondensation?weatherField.condensedCloud(r,p,t):weatherField.cloudPosition(lights,r,p,t);
+   return {...row,skyIllumination:illumination,cloudShadows:cumulus.shadowSources(cloudRows,weatherFor)};
+  }
   if(row.volume||row.item.props.fogProfile==="height")return {...row,skyIllumination:illumination};
   const p=row.item.props,base=rgb(p.color);
   const color="#"+base.map((x,k)=>{

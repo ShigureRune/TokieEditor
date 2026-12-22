@@ -450,5 +450,37 @@ function paint(canvas,ctx,rows,cameraFor,basisFor,width,height,w,h,sunFor,airFor
  if(!ordered.length)return false;
  ctx.save();ctx.globalCompositeOperation="source-over";ctx.imageSmoothingEnabled=true;ctx.drawImage(surface,0,0,w,h);ctx.restore();return true;
 }
-const api={sample,densityGrid,sunPhase,bounds,instances,generations,interactionMotion,overlap,joinedVolume,intersect,raster,paint};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCumulus=api;
+// Prepare the same bounded density fields used for visible clouds.
+function shadowSources(rows,weatherFor){
+ const result=[];
+ for(const row of rows){
+  const time=row.time||0,settings=row.item.props;
+  for(const slot of instances(settings))for(const entry of generations(slot,time,settings)){
+   let p=weatherFor?weatherFor(row,entry.cloud,entry.time):entry.cloud;
+   if(settings.skyCloudInteractions&&settings.skyCloudMode==="field")p=interactionMotion(p,time);
+   if(p.skyCloudDensity>0){result.push({p,t:entry.time});if(result.length===12)return result;}
+  }
+ }
+ return result;
+}
+function shadowSampler(sources){
+ const prepared=sources.map(({p,t})=>({p,box:bounds(p,t),grid:volume(p,[0,-1,0],cloudAge(p,t)).grid}));
+ return (point,direction)=>{
+  let optical=0;
+  for(const {p,box,grid} of prepared){
+   const hit=intersect(point,direction,box.lo,box.hi);if(!hit)continue;
+   const size=box.hi.map((v,i)=>v-box.lo[i]),step=(hit[1]-hit[0])/8;
+   for(let i=0;i<8;i++){
+    const t=hit[0]+(i+.5)*step;
+    const x=(point[0]+direction[0]*t-box.lo[0])/size[0];
+    const y=(box.hi[1]-point[1]-direction[1]*t)/size[1];
+    const z=(point[2]+direction[2]*t-box.lo[2])/size[2];
+    optical+=sample(grid,p._cloudMirrorX?1-x:x,y,z)*(p._condensation?condensationProfile(y):1)
+     *p.skyCloudDensity/65*extinction*step/size[1];
+   }
+  }
+  return Math.exp(-optical);
+ };
+}
+const api={shadowSources,shadowSampler,sample,densityGrid,sunPhase,bounds,instances,generations,interactionMotion,overlap,joinedVolume,intersect,raster,paint};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCumulus=api;
 })(globalThis);

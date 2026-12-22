@@ -37,6 +37,38 @@ class SkyCloudBrowserTests(unittest.TestCase):
             self.assertEqual(len(frames[0]), len(frames[1]))
             self.assertGreater(sum(abs(a-b) for a,b in zip(*frames)), 10000)
 
+    def test_cloud_shadow_in_fog_fixed_export(self):
+        if not all(shutil.which(tool) for tool in ('ffmpeg', 'ffprobe')):
+            if os.environ.get('TOKIE_REQUIRE_BROWSER_TEST') == '1':
+                self.fail('FFmpeg and ffprobe required')
+            self.skipTest('FFmpeg and ffprobe required')
+        doc = project()
+        doc['assets'] = []
+        doc['items'] = [
+            dict(id=10, kind='light', text='sun', name='sun', asset=None, start=0, length=1,
+                 layer=5, worldId=1, offset=0, fadeIn=0, fadeOut=0, props={'visible': True},
+                 animation={}, effects={}, light={'lightType':'directional',
+                 'props':{'directionalMode':'sun','rotationX':0,'intensity':100},'keys':[]}),
+            dict(id=11, kind='light', text='cloud', name='cloud', asset=None, start=0, length=1,
+                 layer=6, worldId=1, offset=0, fadeIn=0, fadeOut=0, props={'visible': True},
+                 animation={}, effects={}, light={'lightType':'ambient','props':{'ambientMode':'cloud',
+                 'skyCloudMode':'single','skyCloudBase':1000,'skyCloudZ':-3000,
+                 'skyCloudWidth':9000,'skyCloudDepth':9000,'skyCloudThickness':2000},'keys':[]}),
+            dict(id=12, kind='particle', text='fog', name='fog', asset=None, start=0, length=1,
+                 layer=3, worldId=1, offset=0, fadeIn=0, fadeOut=0, props={'visible':True},
+                 animation={}, effects={}, particle={'type':'fog','fogVolume':1,'fogDensity':100,
+                 'fogX':0,'fogY':0,'fogZ':-3000,'fogWidth':6000,'fogHeight':2000,'fogDepth':2000,
+                 'fogNoise':0,'fogEdge':0,'fogQuality':1})]
+        frames = []
+        with tempfile.TemporaryDirectory() as tmp:
+            for enabled in (0, 1):
+                doc['items'][-1]['particle']['fogCloudShadows'] = enabled
+                output = Path(tmp) / (str(enabled) + '.webm')
+                render_browser.render(doc, Path(tmp), output, fps=1)
+                frames.append(subprocess.check_output(['ffmpeg','-v','error','-i',str(output),
+                    '-map','0:v:0','-pix_fmt','rgb24','-threads','1','-f','rawvideo','pipe:1']))
+        self.assertGreater(sum(abs(a-b) for a,b in zip(*frames)), 1000)
+
     def test_cloud_interactions_in_fixed_exports(self):
         if not all(shutil.which(tool) for tool in ('ffmpeg', 'ffprobe')):
             if os.environ.get('TOKIE_REQUIRE_BROWSER_TEST') == '1':
