@@ -98,7 +98,13 @@
   }
   if(!nearest)return p;
   const pos=advectWorld(p.skyCloudX/100,p.skyCloudZ/100,time,nearest.item.props);
-  return {...p,skyCloudX:pos.x*100,skyCloudZ:pos.z*100,skyCloudWind:0};
+  const moved={...p,skyCloudX:pos.x*100,skyCloudZ:pos.z*100,skyCloudWind:0};
+  if(p.skyCloudLifetime>0){
+   const props=nearest.item.props,s=settings(props);
+   const flow=wind((pos.x-props.skyWeatherX/100)/s.width,(pos.z-props.skyWeatherZ/100)/s.depth,s);
+   moved._cloudFlow=[flow.x,flow.z];
+  }
+  return moved;
  }
  // Saturation mixing ratio over liquid water (g/kg of dry air).
  function saturation(temperature,pressureHPa){

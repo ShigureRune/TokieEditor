@@ -120,18 +120,91 @@ function exitDistance(x,y,z,dx,dy,dz){
 }
 const condensationProfile=y=>smooth(y/.18)*(.22+.78*Math.sqrt(clamp(y,0,1)));
 const extinction=8.4;
-function volume(p,sun){
+// Normalized clip age. Each field member has its own birth and evaporation
+// times inside the configured lifetime. No simulation history is required.
+function cloudAge(p,time){
+ if(!(p.skyCloudLifetime>0))return null;
+ const t=time/p.skyCloudLifetime;
+ const start=p._birth??0,end=p._death??1;
+ return clamp((t-start)/(end-start),0,1);
+}
+// Deposit a moving parcel across its eight neighbours for continuous sub-voxel motion.
+function deposit(grid,x,y,z,mass){
+ const i=Math.floor(x),j=Math.floor(y),k=Math.floor(z);
+ if(i<1||j<1||k<1||i>=NX-2||j>=NY-2||k>=NZ-2)return;
+ const u=x-i,v=y-j,w=z-k;
+ for(let n=0;n<2;n++){
+  const offset=idx(i,j,k+n),m=mass*(n?w:1-w),a=m*(1-v),b=m*v;
+  grid[offset]+=a*(1-u);grid[offset+1]+=a*u;
+  grid[offset+NX]+=b*(1-u);grid[offset+NX+1]+=b*u;
+ }
+}
+// Locate the downstream edge relative to the actual cloud, even for off-centre seeds.
+const moments=new WeakMap();
+function cloudMoments(grid){
+ if(moments.has(grid))return moments.get(grid);
+ let mass=0,x=0,z=0,xx=0,zz=0,xz=0;
+ for(let i=0;i<COUNT;i++){
+  const r=grid[i];if(!r)continue;
+  const a=(i%NX)/(NX-1)-.5,b=Math.floor(i/(NX*NY))/(NZ-1)-.5;
+  mass+=r;x+=a*r;z+=b*r;xx+=a*a*r;zz+=b*b*r;xz+=a*b*r;
+ }
+ const value=[x,z,xx,zz,xz].map(v=>v/(mass||1));
+ moments.set(grid,value);return value;
+}
+function evolve(grid,p,age,flow){
+ const out=new Float32Array(COUNT),seed=p.skyCloudSeed,noise=noiseApi.noise;
+ const rise=smooth(age/.42),shed=smooth((age-.38)/.38),dry=smooth((age-.47)/.53);
+ const scale=.6+.4*rise-.24*shed,height=.23+.77*rise;
+ const ax=flow[0],az=flow[1],gain=smooth(age/.28)*(1-dry)*scale*scale*height;
+ const [cx,cz,xx,zz,xz]=cloudMoments(grid),center=cx*ax+cz*az;
+ const deviation=Math.sqrt(Math.max(0,xx*ax*ax+zz*az*az+2*xz*ax*az-center*center));
+ const split=center+.88*deviation;
+ for(let k=1;k<NZ-1;k++)for(let j=1;j<NY-1;j++)for(let i=1;i<NX-1;i++){
+  const rho=grid[idx(i,j,k)];if(!rho)continue;
+  const x=i/(NX-1)-.5,y=j/(NY-1),z=k/(NZ-1)-.5;
+  const cell=noise(x*6,y*5,z*6,seed^173)-.5;
+  const curl=noise(x*16+cell,y*12,z*14,seed^397)-.5;
+  const wet=.425+.58*cell+.44*curl+.16*Math.min(1,rho);
+  const mass=rho*gain*smooth((wet-dry+.09)/.22)*smooth((rise-y*.65+.22*cell)/.24);
+  if(mass<=0)continue;
+  // Partition mass before transporting the detached piece. Stretching a
+  // single set of voxels across the gap would leave a visible lattice.
+  const edge=x*ax+z*az+.19*cell+.09*curl+.22*(y-.20)-split;
+  const fringe=smooth((edge+.035)/.07);
+  const drift=shed*(-.035+.036*y+.035*cell);
+  const lift=.045*(1-rise)*rise*cell+shed*(.055+.075*cell+.012*curl);
+  const u=.5+x*scale+ax*drift,v=.05+(y-.05)*height+lift,w=.5+z*scale+az*drift;
+  const core=mass*(1-fringe)*smooth(Math.min(u,1-u,v,1-v,w,1-w)/.045);
+  if(core>0)deposit(out,u*(NX-1),v*(NY-1),w*(NZ-1),core);
+  if(fringe>0){
+   const offset=shed*(.166+.024*cell);
+   const a=u+ax*offset,b=v+shed*(.055+.012*curl),c=w+az*offset;
+   const tail=mass*fringe*(1-.68*shed)*smooth(Math.min(a,1-a,b,1-b,c,1-c)/.055);
+   if(tail>0)deposit(out,a*(NX-1),b*(NY-1),c*(NZ-1),tail);
+  }
+ }
+ return out;
+}
+function volume(p,sun,age){
  const width=p.skyCloudWidth,depth=p.skyCloudDepth,height=p.skyCloudThickness;
  // Condensing parcels change size continuously. Cache their optical-depth
  // grids by a reproducible, fine ratio and sun-direction approximation.
  const quantRatio=v=>Math.pow(2,Math.round(Math.log2(v)*16)/16);
  const rw=p._condensation?quantRatio(width/height):width/height,rd=p._condensation?quantRatio(depth/height):depth/height;
  const direction=p._condensation?sun.map(v=>Math.round(v*64)/64):sun;
- const key=JSON.stringify([p.skyCloudSeed,p.skyCloudDetail,p.skyCloudHeight,p._condensation?rw:rw.toFixed(6),p._condensation?rd:rd.toFixed(6),direction,!!p._condensation]);
+ let flow=null;
+ if(age!==null){
+  const [vx,vz]=p._cloudFlow??[p.skyCloudWind,0];
+  const x=vx/width,z=vz/depth,n=Math.hypot(x,z);
+  flow=[(p._cloudMirrorX?-1:1)*(n?x/n:1),n?z/n:0];
+ }
+ const key=JSON.stringify([age,flow,p.skyCloudSeed,p.skyCloudDetail,p.skyCloudHeight,p._condensation?rw:rw.toFixed(6),p._condensation?rd:rd.toFixed(6),direction,!!p._condensation]);
  if(volumes.has(key)){const v=volumes.get(key);volumes.delete(key);volumes.set(key,v);return v;}
  const shapeKey=JSON.stringify([p.skyCloudSeed,p.skyCloudDetail,p.skyCloudHeight]);
  let grid=shapes.get(shapeKey);
  if(!grid){grid=densityGrid(p.skyCloudSeed,p.skyCloudDetail/100,p.skyCloudHeight/100);shapes.set(shapeKey,grid);if(shapes.size>8)shapes.delete(shapes.keys().next().value);}
+ if(age!==null)grid=evolve(grid,p,age,flow);
  const light=new Float32Array(LX*LY*LZ);
  // The march parameter is in cloud-height units, so extinction scales with size.
  const dx=direction[0]/rw,dy=-direction[1],dz=direction[2]/rd;
@@ -157,6 +230,7 @@ function bounds(p,time){
  return {lo:[x-p.skyCloudWidth/2,-base-p.skyCloudThickness,z-p.skyCloudDepth/2],hi:[x+p.skyCloudWidth/2,-base,z+p.skyCloudDepth/2]};
 }
 // Clustered placement leaves clear areas between groups of rising cells.
+function rndAge(seed,i){return random(seed^Math.imul(i,0x85ebca6b))();}
 function instances(p){
  if(p.skyCloudMode!=="field")return [p];
  const count=p.skyCloudCount;if(!count)return [];
@@ -174,7 +248,10 @@ function instances(p){
   if(!best)best=[rnd()-.5,rnd()-.5];placed.push(best);
   const variant=Math.floor(rnd()*6),mirror=rnd()<.5;
   const localHeight=clamp((noiseApi.noise((best[0]+.5)*2.2,.4,(best[1]+.5)*2.2,p.skyCloudSeed)-.5)*1.4+(rnd()*2-1)*.3,-1,1);
-  result.push({...p,skyCloudSeed:(p.skyCloudSeed+variant*104729)%1000000,_cloudMirrorX:mirror,
+  // Share animated volumes across repeated variants without disturbing the placement RNG.
+  const timing=p.skyCloudLifetime>0?{_birth:variant===0?0:rndAge(p.skyCloudSeed,variant)*.23,
+   _death:variant===0?1:1-rndAge(p.skyCloudSeed,variant+64)*.23}:{};
+  result.push({...p,...timing,skyCloudSeed:(p.skyCloudSeed+variant*104729)%1000000,_cloudMirrorX:mirror,
    skyCloudHeight:clamp(p.skyCloudHeight*[.65,.8,.95,1.05,1.2,1.4][variant],0,100),
    skyCloudX:p.skyCloudX+best[0]*p.skyCloudSpreadX,
    skyCloudZ:p.skyCloudZ+best[1]*p.skyCloudSpreadZ,
@@ -199,8 +276,9 @@ function screenBounds(box,origin,basis,f,width,height,w,h){
 }
 function raster(p,time,origin,basis,f,width,height,w,h,sun,fade=1,air=null){
  const out=new Uint8ClampedArray(w*h*4);if(p.skyCloudDensity<=0||fade<=0)return out;
+ const age=cloudAge(p,time);if(age===0||age===1)return out;
  const box=bounds(p,time),rect=screenBounds(box,origin,basis,f,width,height,w,h);if(!rect)return out;
- const {lo,hi}=box,size=hi.map((v,i)=>v-lo[i]),v=volume(p,p._cloudMirrorX?[-sun[0],sun[1],sun[2]]:sun),density=p.skyCloudDensity/65;
+ const {lo,hi}=box,size=hi.map((v,i)=>v-lo[i]),v=volume(p,p._cloudMirrorX?[-sun[0],sun[1],sun[2]]:sun,age),density=p.skyCloudDensity/65;
  const phase=time*p.skyCloudSpeed*.012,amp=Math.sin(phase)*.014,amp2=Math.sin(phase*.73)*.012;
  // Fade sub-grid turbulence below pixel scale for distant clouds.
  const distance=Math.max(1,Math.hypot(...lo.map((v,k)=>v+size[k]/2-origin[k])));
@@ -257,7 +335,7 @@ function paint(canvas,ctx,rows,cameraFor,basisFor,width,height,w,h,sunFor,airFor
   const f=height/(2*Math.tan(rig.fov*Math.PI/360))*rig.zoom/100,fade=row.envFade??1;
   for(const [i,initial] of instances(row.item.props).entries()){
    const p=weatherFor?weatherFor(row,initial,t):initial;
-   if(p.skyCloudDensity<=0||fade<=0)continue;
+   const age=cloudAge(p,t);if(p.skyCloudDensity<=0||fade<=0||age===0||age===1)continue;
    const box=bounds(p,t);if(!screenBounds(box,origin,basis,f,width,height,rw,rh))continue;
    const elev=p.skyCloudSun/100*Math.PI/2,raw=sunFor(row)||[Math.cos(elev)*.7071,-Math.sin(elev),Math.cos(elev)*.7071],len=Math.hypot(...raw)||1,sun=raw.map(v=>v/len);
    const dist=Math.hypot(...box.lo.map((v,k)=>(v+box.hi[k])/2-origin[k]));
