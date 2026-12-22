@@ -27,22 +27,43 @@
   const wave=Math.sin(x*4.1+z*2.3+seed*.013)*.12;
   return p.pressure+p.pressureVariation*((broad-.5)*2+wave);
  }
+ // Idealized near-surface circulation. +X is east and +Z is south.
+ function windBelts(latitude,day,speed){
+  const smoothRange=(a,b,v)=>smooth(clamp((v-a)/(b-a),0,1));
+  const lat=clamp(latitude,-89.9,89.9),abs=Math.abs(lat);
+  const midStart=smoothRange(25,35,abs),polar=smoothRange(55,65,abs);
+  const mid=midStart*(1-polar),tropical=1-mid-polar;
+  const itcz=5.5*Math.cos(2*Math.PI*(day-172)/365.2422);
+  const x=speed*(-.8*tropical+mid-.65*polar);
+  const z=speed*(.22*tropical*Math.tanh((lat-itcz)/5)
+   -.18*mid*Math.tanh(lat/8)+.18*polar*Math.tanh(lat/8));
+  return {x,z,tropical,mid,polar,itcz};
+ }
  // Geographic wind uses fixed metre-based differences, independent of the
  // displayed map extent. Positive y is upward in the weather coordinate system.
  function geographicWind(x,z,p){
   const wx=p.centerX+x*p.width,wz=p.centerZ+z*p.depth,h=10000;
   const xp=h/p.width,zp=h/p.depth;
   let dx=0,dz=0,lap=0;
+  const beltWeight=p.windBelts?clamp(p.windBeltStrength/100,0,1)*Math.exp(-p.windAltitude/12000):0;
   if(p.windPressure||p.windVertical){
    const c=pressure(x,z,p),a=pressure(x+xp,z,p),b=pressure(x-xp,z,p),
     d=pressure(x,z+zp,p),e=pressure(x,z-zp,p);
    dx=(a-b)/(2*h);dz=(d-e)/(2*h);lap=(a+b+d+e-4*c)/(h*h);
+   // The prescribed circulation already represents the broad latitude belts.
+   // Remove their pressure contribution from the residual wind to avoid counting it twice.
+   if(beltWeight&&p.climate.latitudePressure){
+    const belt=zz=>p.pressureVariation*climate.latitudeBelt(climate.latitudeAt(zz,p.climate));
+    const north=belt(wz-h),south=belt(wz+h),center=belt(wz),weight=beltWeight;
+    dz-=weight*(south-north)/(2*h);lap-=weight*(north+south-2*center)/(h*h);
+   }
   }
   // Taper rotation near the equator, where geostrophic balance breaks down.
   const turn=clamp((p.climate.latitude-wz/111195)/5,-1,1);
   const k=p.windSpeed/(12/300000*1.8),a=p.windDirection*Math.PI/180;
-  let vx=Math.cos(a)*p.windSpeed+(p.windPressure?(turn*dz-.25*dx)*k:0);
-  let vz=Math.sin(a)*p.windSpeed+(p.windPressure?(-turn*dx-.25*dz)*k:0);
+  const belt=windBelts(climate.latitudeAt(wz,p.climate),p.climate.day,p.windSpeed);
+  let vx=(1-beltWeight)*Math.cos(a)*p.windSpeed+beltWeight*belt.x+(p.windPressure?(turn*dz-.25*dx)*k:0);
+  let vz=(1-beltWeight)*Math.sin(a)*p.windSpeed+beltWeight*belt.z+(p.windPressure?(-turn*dx-.25*dz)*k:0);
   let gx=0,gz=0;
   if(p.windTerrain){
    const r=25000,g=(xx,zz)=>climate.ground(xx,zz,p.climate)[1];
@@ -91,6 +112,7 @@
   vapor:props.skyWeatherVapor,vaporVariation:props.skyWeatherVaporVariation,windSpeed:props.skyWeatherWindSpeed,
   windDirection:props.skyWeatherWindDirection,hemisphere:props.skyWeatherHemisphere,timeScale:props.skyWeatherTimeScale,
   windPressure:props.skyWeatherWindPressure!==false,windTerrain:props.skyWeatherWindTerrain!==false,
+  windBelts:props.skyWeatherWindBelts===true,windBeltStrength:props.skyWeatherWindBeltStrength??100,
   windVertical:props.skyWeatherWindVertical!==false,windTerrainStrength:props.skyWeatherWindTerrainStrength??65,
   windAltitude:props.skyWeatherWindAltitude??0,
   width:props.skyWeatherWidth/100,depth:props.skyWeatherDepth/100,
@@ -323,6 +345,6 @@
    ...(c.columns?{_cloudColumns:c.columns,skyCloudWidth:p.skyCloudWidth*radius,skyCloudDepth:p.skyCloudDepth*radius}:
     c.weights?{_cloudWater:c.weights,skyCloudWidth:p.skyCloudWidth*radius,skyCloudDepth:p.skyCloudDepth*radius}:{})};
  }
- const api={noise,fbm,pressure,wind,vapor,sample,settings,grid,sampleWorld,advectWorld,cloudPosition,saturation,parcel,equilibrate,entrainingParcel,condensedCloud};
+ const api={noise,fbm,pressure,windBelts,wind,vapor,sample,settings,grid,sampleWorld,advectWorld,cloudPosition,saturation,parcel,equilibrate,entrainingParcel,condensedCloud};
  if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieWeatherField=api;
 })(globalThis);

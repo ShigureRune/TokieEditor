@@ -48,3 +48,17 @@ JSONで設定を変更する例です。
 ```json
 [{"match":{"id":1},"set":{"light":{"props":{"skyWeatherPhysical":true,"skyWeatherWindPressure":true,"skyWeatherWindTerrain":true,"skyWeatherWindVertical":true,"skyWeatherWindTerrainStrength":65,"skyWeatherWindAltitude":0}}}}]
 ```
+
+## 緯度による風帯
+
+「実距離・地形に連動する気圧」と「緯度による風帯」を有効にすると、天空の緯度を原点の緯度として貿易風・偏西風・極偏東風を計算します。新規の統合天空では風帯を有効にします。既存プロジェクトと独立した気象場では手動で有効にしてください。
+
+目安は赤道から約30度までが貿易風、30〜60度が偏西風、60度以上が極偏東風です。境界は滑らかにつなぎ、熱帯収束帯は暦に応じて南北に移動します。+X が東、+Z が南です。風帯の影響は高度とともに弱まります。風帯と背景風の混合率、気圧風、地形風は個別に調整できます。
+
+気象場の解析表示を「風帯」にすると、青緑が貿易風、黄が偏西風、紫が極偏東風です。矢印は地形や気圧の影響も含む風向を示します。これは地表付近の模式的な近似で、全球の大気循環やジェット気流を解くものではありません。
+
+既存アイテムの設定例です。
+
+```json
+[{"match":{"id":1},"set":{"light":{"props":{"skyWeatherPhysical":true,"skyWeatherWindBelts":true,"skyWeatherWindBeltStrength":100,"skyWeatherView":"windBelts"}}}}]
+```

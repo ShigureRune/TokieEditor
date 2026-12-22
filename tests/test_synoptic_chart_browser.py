@@ -50,9 +50,12 @@ class SynopticChartBrowserTests(unittest.TestCase):
                     sky:{skyType:'weather',props:{skyWeatherStorms:1.5}}}]}])"""))
                 self.assertTrue(page.evaluate("""()=>chartTest.add([{addSkies:[{start:0,length:1,layer:6,
                     sky:{skyType:'weather',props:{skyWeatherPhysical:true,skyWeatherLandSea:false,
+                    skyWeatherWindBelts:true,skyWeatherWindBeltStrength:75,
                     skyWeatherWidth:200000000,skyWeatherDepth:200000000}}}]}])"""))
                 self.assertFalse(page.evaluate("""()=>chartTest.add([{addSkies:[{start:0,length:1,layer:7,
                     sky:{skyType:'weather',props:{skyWeatherPhysical:'yes'}}}]}])"""))
+                self.assertFalse(page.evaluate("""()=>chartTest.add([{addSkies:[{start:0,length:1,layer:7,
+                    sky:{skyType:'weather',props:{skyWeatherWindBeltStrength:101}}}]}])"""))
                 page.evaluate("d=>chartTest.load(d)", saved)
                 def capture():
                     data = bytes(page.evaluate("()=>chartTest.capture()"))
@@ -66,6 +69,9 @@ class SynopticChartBrowserTests(unittest.TestCase):
                 view.select_option("chart")
                 view.dispatch_event("change", {"bubbles": True})
                 self.assertTrue(page.locator('[data-light-prop="skyWeatherStorms"]').is_visible())
+                view.select_option("windBelts")
+                view.dispatch_event("change", {"bubbles": True})
+                self.assertTrue(page.locator('[data-light-prop="skyWeatherWindBelts"]').is_visible())
                 integrated = weather_project()
                 integrated["items"][-1]["light"]["props"] = {
                     "ambientMode": "environment", "envTerrainEnabled": True,
@@ -91,15 +97,17 @@ class SynopticChartBrowserTests(unittest.TestCase):
             root = Path(tmp)
             for ext in ("mp4", "webm"):
                 frames = []
-                for mode in ("pressure", "chart", "geographic", "verticalWind"):
+                for mode in ("pressure", "chart", "geographic", "verticalWind", "windBelts"):
                     doc = weather_project()
                     doc["items"][-1]["light"]["props"].update(
                         skyWeatherView="chart" if mode == "geographic" else mode,
                         skyWeatherOpacity=100, skyWeatherStorms=2, skyWeatherSeed=42)
-                    if mode in ("geographic", "verticalWind"):
+                    if mode in ("geographic", "verticalWind", "windBelts"):
                         doc["items"][-1]["light"]["props"].update(
                             skyWeatherPhysical=True, skyWeatherWidth=200000000,
                             skyWeatherDepth=200000000, skyLatitude=20, skyDate="2026-07-01")
+                    if mode == "windBelts":
+                        doc["items"][-1]["light"]["props"].update(skyWeatherWindBelts=True)
                     output = root / (mode + "." + ext)
                     render_browser.render(doc, root, output, fps=1)
                     frames.append(subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(output),
@@ -108,3 +116,4 @@ class SynopticChartBrowserTests(unittest.TestCase):
                 self.assertGreater(sum(abs(a-b) for a, b in zip(frames[0], frames[1])), 10000)
                 self.assertGreater(sum(abs(a-b) for a, b in zip(frames[1], frames[2])), 10000)
                 self.assertGreater(sum(abs(a-b) for a, b in zip(frames[2], frames[3])), 10000)
+                self.assertGreater(sum(abs(a-b) for a, b in zip(frames[3], frames[4])), 10000)

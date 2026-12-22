@@ -3,7 +3,7 @@ const field=require("../engine/tokie-weather-field.js"),lights=require("../engin
 const climate=require("../engine/tokie-weather-climate.js"),world=require("../engine/tokie-world-terrain.js");
 function settings(){
  const props=lights.createSky("weather",{skyWeatherPhysical:true,skyLatitude:35,skyDate:"2026-07-01",
-  skyWeatherWidth:200000000,skyWeatherDepth:200000000,skyWeatherWindPressure:false,
+  skyWeatherWidth:200000000,skyWeatherDepth:200000000,skyWeatherWindPressure:false,skyWeatherWindBelts:false,
   skyWeatherWindTerrainStrength:0}).props;
  const terrain=world.settings({worldTectonics:true,worldPlateSize:2000000,worldScale:5000000,worldRelief:250,seed:42});
  return field.settings({...props,_weatherClimate:climate.context(props,0,terrain)});
@@ -39,7 +39,7 @@ test("rotation changes smoothly across the equator",()=>{
 });
 test("terrain vertical velocity reaches the cloud parcel calculation",()=>{
  const s=settings(),props=lights.createSky("weather",{skyWeatherPhysical:true,skyWeatherWindPressure:false,
-  skyWeatherWindTerrainStrength:0,skyWeatherPhysicalClouds:true,skyWeatherVapor:25,skyWeatherVaporVariation:0,
+  skyWeatherWindTerrainStrength:0,skyWeatherWindBelts:false,skyWeatherPhysicalClouds:true,skyWeatherVapor:25,skyWeatherVaporVariation:0,
   skyWeatherWindSpeed:20,skyWeatherWidth:200000000,skyWeatherDepth:200000000,skyLatitude:35}).props;
  props._weatherClimate=s.climate;
  const cloud=lights.createSky("cloud",{skyCloudX:22500000,skyCloudZ:10000000,skyCloudWidth:100000,skyCloudDepth:100000}).props;

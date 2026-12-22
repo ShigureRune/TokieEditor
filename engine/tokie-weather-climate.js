@@ -21,8 +21,10 @@
   return {terrain:config,latitude:p.skyLatitude??0,day,landSea:p.skyWeatherLandSea!==false,
    latitudePressure:p.skyWeatherLatitudePressure!==false,mountains:p.skyWeatherMountains!==false};
  }
+ function latitudeAt(z,g){return clamp(g.latitude-z/EARTH_DEG,-89.9,89.9);}
+ function latitudeBelt(lat){return .42*Math.cos((Math.abs(lat)*Math.PI/180-30*Math.PI/180)*6);}
  function conditions(x,z,p){
-  const g=p.climate,lat=clamp(g.latitude-z/EARTH_DEG,-89.9,89.9),day=g.day;
+  const g=p.climate,lat=latitudeAt(z,g),day=g.day;
   const season=Math.cos(2*Math.PI*(day-172)/365.2422)*Math.sin(lat*Math.PI/180);
   const [land,elevation]=ground(x,z,g);
   const baseline=29.5-.12*Math.abs(lat)-.0045*lat*lat;
@@ -31,13 +33,13 @@
   return {latitude:lat,land,elevation,season,oceanTemp,temperature:mix(oceanTemp,landTemp,land)};
  }
  function anomaly(x,z,p){
-  const g=p.climate,c=conditions(x,z,p),lat=Math.abs(c.latitude)*Math.PI/180;
+  const g=p.climate,c=conditions(x,z,p);
   // Broad circulation belts and seasonal land/sea contrast, in units of pressureVariation.
-  const belt=.42*Math.cos((lat-30*Math.PI/180)*6);
+  const belt=latitudeBelt(c.latitude);
   const thermal=g.landSea?-.055*c.land*(c.temperature-c.oceanTemp):0;
   let mountain=0;
   if(g.mountains){const up=ground(x-50000,z,g)[1],down=ground(x+50000,z,g)[1];mountain=clamp((up-down)/2500,-.25,.25);}
   return (g.latitudePressure?belt:0)+thermal+mountain;
  }
- return Object.freeze({hash,context,ground,conditions,anomaly});
+ return Object.freeze({hash,context,ground,latitudeAt,latitudeBelt,conditions,anomaly});
 });

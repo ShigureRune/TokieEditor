@@ -120,7 +120,7 @@ const cloudFields=Object.freeze({
 });
 const shadowFields=Object.freeze({shadows:Object.freeze({label:"落ち影を有効化",value:false,kind:"boolean"}),shadowStrength:num("影の濃さ %",65,0,100),shadowSoftness:num("影のぼかし px",16,0,100),shadowDistance:num("影の距離 px",30,0,200)});
 const weatherFields=Object.freeze({
- skyWeatherView:choice("解析表示","all",["all","pressure","vapor","wind","verticalWind","chart"]),
+ skyWeatherView:choice("解析表示","all",["all","pressure","vapor","wind","verticalWind","windBelts","chart"]),
  skyWeatherSynoptic:Object.freeze({label:"高低気圧を含む気象場",value:false,kind:"boolean"}),
  skyWeatherPhysical:Object.freeze({label:"実距離・地形に連動する気圧",value:false,kind:"boolean"}),
  skyWeatherLandSea:Object.freeze({label:"陸と海の季節差",value:true,kind:"boolean"}),
@@ -143,6 +143,8 @@ const weatherFields=Object.freeze({
  skyWeatherWindSpeed:num("風の基準速度（m/s）",8,0,50,.1),
  skyWeatherWindDirection:num("背景風の方向（度、+Xから+Z）",0,-360,360,1),
  skyWeatherWindPressure:Object.freeze({label:"気圧による風",value:true,kind:"boolean"}),
+ skyWeatherWindBelts:Object.freeze({label:"緯度による風帯",value:false,kind:"boolean"}),
+ skyWeatherWindBeltStrength:num("風帯と背景風の混合 %",100,0,100,1),
  skyWeatherWindTerrain:Object.freeze({label:"地形による風の変化",value:true,kind:"boolean"}),
  skyWeatherWindVertical:Object.freeze({label:"上昇・下降気流を凝結に反映",value:true,kind:"boolean"}),
  skyWeatherWindTerrainStrength:num("地形による迂回の強さ %",65,0,100,1),
@@ -334,6 +336,7 @@ function createSky(type,props={},frames=[]){
  if(type==="fog")return createNew("fog",props,frames);
  const celestial=!["stars","atmosphere","environment","time","system","cloud","temperature","weather"].includes(type),mode=celestial?"directionalMode":"ambientMode";
  if(Object.hasOwn(props,mode)&&props[mode]!==type)throw Error("Skyタイプとモードが一致しません。");
+ if(type==="environment")props={skyWeatherWindBelts:true,...props};
  return createNew(celestial?"directional":"ambient",{...(["atmosphere","environment"].includes(type)?{intensity:30,skyCloudZ:-600000}:type==="time"?{intensity:0,skyOrbitMode:"calendar",skyAutoLighting:true}:["system","cloud","temperature","weather"].includes(type)?{intensity:0}:type==="sun"?{rotationX:75,rotationY:-12}:type==="moon"?{rotationX:80,rotationY:12}:{}),...(["cloud","atmosphere","environment"].includes(type)?{skyCloudDistribution:"natural"}:{}),...(type==="environment"?{envTerrainScale:5000000,envTerrainPlateSize:2000000,envTerrainRelief:250,skyWeatherPhysical:true,skyWeatherWidth:200000000,skyWeatherDepth:200000000}:{}),...(type==="cloud"?{skyCloudMode:"field",skyCloudZ:-600000}:{}),...(type==="weather"?{skyWeatherZ:-600000,skyWeatherWidth:800000,skyWeatherDepth:800000}:{}),...props,[mode]:type},frames);
 }
 // Only the atmosphere owns the toggle. The generated row is a visual-only sky layer.
