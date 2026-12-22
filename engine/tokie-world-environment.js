@@ -7,6 +7,9 @@
  const fields={
   envSkyEnabled:{label:"空",value:true,kind:"boolean"},
   envTerrainEnabled:{label:"地形",value:false,kind:"boolean"},
+  envBiomesEnabled:{label:"バイオームを生成",value:false,kind:"boolean"},
+  envBiomeVegetation:{label:"植生をバイオームに合わせる",value:true,kind:"boolean"},
+  envBiomeWeatherWeight:{label:"水蒸気の影響 %",value:65,min:0,max:100,step:1,kind:"number"},
   envWeatherEnabled:{label:"気象場を使用",value:false,kind:"boolean"},
   envWeatherChart:{label:"天気図をプレビューに表示",value:false,kind:"boolean"},
   envWeatherVaporPreview:{label:"水蒸気の流れをプレビューに表示",value:false,kind:"boolean"},

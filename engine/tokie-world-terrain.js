@@ -1,9 +1,10 @@
 /* Camera-centred, deterministic terrain tiles. Coordinates are project units (100 units/m). */
 (function(root,factory){
  const common=typeof module==="object"&&module.exports;
- const api=factory(common?require("./tokie-terrain.js"):root.TokieTerrain,common?require("./tokie-tectonics.js"):root.TokieTectonics);
+ const api=factory(common?require("./tokie-terrain.js"):root.TokieTerrain,common?require("./tokie-tectonics.js"):root.TokieTectonics,
+  common?require("./tokie-biomes.js"):root.TokieBiomes,root,common);
  if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieWorldTerrain=api;
-})(globalThis,(terrain,tectonics)=>{
+})(globalThis,(terrain,tectonics,biomes,root,common)=>{
  "use strict";
  const clamp=x=>Math.max(0,Math.min(1,x));
  const smooth=(a,b,x)=>{const u=clamp((x-a)/(b-a));return u*u*(3-2*u);};
@@ -19,6 +20,7 @@
   };
   const haze=p.worldHazeColor??"#91b9df";if(!/^#[0-9a-f]{6}$/i.test(haze))throw Error("地球環境の霞の色が不正です。");
   if(typeof (p.worldShadows??true)!=="boolean"||typeof (p.worldReflections??true)!=="boolean"||typeof (p.worldTectonics??false)!=="boolean")throw Error("地球環境の影・反射・プレート設定が不正です。");
+  for(const k of ["worldBiomes","biomeVegetation","biomeWeather"])if(p[k]!==undefined&&typeof p[k]!=="boolean")throw Error("バイオーム設定が不正です。");
   return {seed:bounded(p.seed,1,0,4294967295,true),terrainSea:bounded(p.terrainSea,50,0,100),
    terrainMount:bounded(p.terrainMount,60,0,100),terrainDetail:bounded(p.terrainDetail,50,0,100),
    worldRadius:bounded(p.worldRadius,150,50,1000),worldScale:bounded(p.worldScale,500,50,10000000),
@@ -28,6 +30,10 @@
    worldPlateSize:bounded(p.worldPlateSize,700,100,10000000),worldContinents:bounded(p.worldContinents,30,5,95),
    worldPlateWarp:bounded(p.worldPlateWarp,55,0,100),worldPlateRotation:bounded(p.worldPlateRotation,30,0,100),
    worldPlateWidth:bounded(p.worldPlateWidth,55,0,100),worldPlateUplift:bounded(p.worldPlateUplift,100,0,200),
+   worldBiomes:p.worldBiomes??false,biomeVegetation:p.biomeVegetation??true,biomeWeather:p.biomeWeather??false,
+   biomeLatitude:bounded(p.biomeLatitude,0,-90,90),biomeWeatherWeight:bounded(p.biomeWeatherWeight,65,0,100),
+   biomeVapor:bounded(p.biomeVapor,10,0,30),biomeVariation:bounded(p.biomeVariation,6,0,30),
+   biomeScale:bounded(p.biomeScale,200000,100,2000000),biomeSeed:bounded(p.biomeSeed,42,0,999999,true),
    ...Object.fromEntries(Object.entries({worldWave:45,worldWind:40,worldDepth:100,worldClarity:35,worldFoam:25,worldChaos:75,worldRipple:75,worldRoughness:35}).map(([k,d])=>[k,bounded(p[k],d,0,100)]))};
  }
  function tileSize(p){return p.worldRadius*100/4;}
@@ -53,15 +59,27 @@
   const detail=reliefScale>1?(terrain.fb(x/5000,z/5000,p.seed)-.48)*500*smooth(0,.01,a.bed):0;
   const height=water?0:Math.max(0,a.bed*p.worldRelief*300*reliefScale+detail);
   const moisture=terrain.fb(x*f*.7+61,z*f*.7+19,p.seed);
-  return {height,bed:a.bed,water,moisture};
+  const s={height,bed:a.bed,water,moisture};
+  if(p.worldBiomes&&!water){
+   // Use the same unadvected vapor field as the weather map for climate normals.
+   const weather=p.biomeWeather?(common?require("./tokie-weather-field.js"):root.TokieWeatherField):null;
+   const vapor=weather?weather.vaporWorld(x/100,z/100,p.biomeSeed,p.biomeVapor,p.biomeVariation,p.biomeScale):p.biomeVapor;
+   s.biomeClimate=biomes.climate(z/100,height/100,moisture,vapor,p.biomeLatitude,p.biomeWeather?p.biomeWeatherWeight:0);
+  }
+  return s;
  }
  function colorAt(a,slope){
   // The water shader supplies sea color per fragment. Keep submerged vertex
   // colors at the beach tone so they cannot bleed up interpolated slopes.
   if(a.water)return linear([.65,.58,.38]);
-  let c=mix([.65,.58,.38],mix([.34,.48,.20],[.12,.32,.15],smooth(.39,.66,a.moisture)),smooth(.004,.035,a.bed));
-  c=mix(c,[.40,.39,.36],Math.max(smooth(.09,.20,a.bed),smooth(.35,.9,slope)));
-  c=mix(c,[.88,.91,.92],smooth(.19,.27,a.bed)*(1-smooth(.9,1.8,slope)));
+  let c=a.biomeClimate?mix([.65,.58,.38],biomes.classify({...a.biomeClimate,elevation:a.height/100,slope}).color,smooth(.004,.035,a.bed)):
+   mix([.65,.58,.38],mix([.34,.48,.20],[.12,.32,.15],smooth(.39,.66,a.moisture)),smooth(.004,.035,a.bed));
+  if(a.biomeClimate){
+   c=mix(c,[.40,.39,.36],Math.max(.45*smooth(900,2200,a.height/100),smooth(.35,.9,slope)));
+  }else{
+   c=mix(c,[.40,.39,.36],Math.max(smooth(.09,.20,a.bed),smooth(.35,.9,slope)));
+   c=mix(c,[.88,.91,.92],smooth(.19,.27,a.bed)*(1-smooth(.9,1.8,slope)));
+  }
   return linear(c);
  }
  function makeTile(i,j,input){
@@ -112,13 +130,20 @@
     const wx=x*spacing+hash(x,z,p.seed)*spacing*.7,wz=z*spacing+hash(z,x,p.seed^731)*spacing*.7;
     if(wx<ox||wx>=ox+size||wz<oz||wz>=oz+size)continue;
     const s=surface(wx,wz,p);
-    if(s.water||s.bed<.025||s.bed>.17||hash(x,z,p.seed^991)>p.worldTrees/100*s.moisture)continue;
+    const biome=s.biomeClimate?biomes.classify({...s.biomeClimate,elevation:s.height/100}):null;
+    const treeFactor=biome&&p.biomeVegetation?biome.trees:s.moisture;
+    if(s.water||s.bed<.025||s.bed>.17||hash(x,z,p.seed^991)>p.worldTrees/100*treeFactor)continue;
     const px=wx-ox,pz=wz-oz,gx=Math.min(n-1,Math.floor(px/step)),gz=Math.min(n-1,Math.floor(pz/step)),
      u=px/step-gx,v=pz/step-gz;
     const h00=grid[gz+1][gx+1].height,h10=grid[gz+1][gx+2].height,h01=grid[gz+2][gx+1].height,h11=grid[gz+2][gx+2].height;
     const y=u+v<=1?h00*(1-u-v)+h10*u+h01*v:h11*(u+v-1)+h01*(1-u)+h10*(1-v);
     const h=600+hash(x,z,p.seed^13)*650;
     cone(px,y,pz,h*.045,h*.55,h*.025,linear([.31,.20,.12]));
+    if(biome&&p.biomeVegetation&&biome.name==="boreal"){
+     const green=linear([.14,.30,.21]);
+     for(let k=0;k<3;k++)cone(px,y+h*(.27+k*.19),pz,h*(.25-k*.055),h*.42,0,green);
+     continue;
+    }
     const green=linear(mix([.12,.30,.13],[.34,.49,.20],hash(x,z,p.seed^27)));
     crown(px,y+h*.76,pz,h*.23,h*.23,green,p.seed^x^z);
     const turn=hash(x,z,p.seed^54)*Math.PI*2;

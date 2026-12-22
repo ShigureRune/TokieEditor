@@ -57,6 +57,10 @@ class SynopticChartBrowserTests(unittest.TestCase):
                     sky:{skyType:'weather',props:{skyWeatherPhysical:'yes'}}}]}])"""))
                 self.assertFalse(page.evaluate("""()=>chartTest.add([{addSkies:[{start:0,length:1,layer:7,
                     sky:{skyType:'weather',props:{skyWeatherWindBeltStrength:101}}}]}])"""))
+                self.assertTrue(page.evaluate("""()=>chartTest.add([{addSkies:[{start:0,length:1,layer:8,
+                    sky:{skyType:'environment',props:{envTerrainEnabled:true,envBiomesEnabled:true,envBiomeWeatherWeight:80}}}]}])"""))
+                self.assertFalse(page.evaluate("""()=>chartTest.add([{addSkies:[{start:0,length:1,layer:9,
+                    sky:{skyType:'environment',props:{envBiomeWeatherWeight:101}}}]}])"""))
                 page.evaluate("d=>chartTest.load(d)", saved)
                 def capture():
                     data = bytes(page.evaluate("()=>chartTest.capture()"))

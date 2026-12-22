@@ -1,5 +1,9 @@
 import os
+import json
+import shutil
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from urllib.parse import unquote
@@ -10,6 +14,36 @@ import render_browser as browser
 
 
 class WorldEnvironmentBrowserTests(unittest.TestCase):
+    def test_biomes_fixed_mp4_webm(self):
+        if not all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe")):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                self.fail("FFmpeg and ffprobe required")
+            self.skipTest("FFmpeg and ffprobe unavailable")
+        source = json.loads((ROOT / "examples/earth-world.tkie").read_text(encoding="utf-8"))
+        source.update(width=320, height=180, fps=1)
+        source["items"] = [item for item in source["items"] if item.get("kind") == "camera" or
+                           item.get("light", {}).get("props", {}).get("ambientMode") == "environment"]
+        next(item for item in source["items"] if item["kind"] == "light")["layer"] = 0
+        sky = next(item["light"]["props"] for item in source["items"]
+                   if item.get("light", {}).get("props", {}).get("ambientMode") == "environment")
+        for item in source["items"]:
+            item["length"] = 1
+        sky.update(envSkyEnabled=True, envTerrainEnabled=True, envTerrainSeed=42, envTerrainTectonics=False,
+                   envTerrainPlateSize=2000000,
+                   envTerrainScale=900, envTerrainRadius=200,
+                   envTerrainRelief=120, skyLatitude=65, envWeatherEnabled=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for ext in ("mp4", "webm"):
+                frames = []
+                for enabled in (False, True):
+                    sky["envBiomesEnabled"] = enabled
+                    output = root / (str(enabled) + "." + ext)
+                    browser.render(source, root, output, fps=1, start=0, end=1)
+                    frames.append(subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(output),
+                        "-map", "0:v:0", "-frames:v", "1", "-pix_fmt", "rgb24", "-threads", "1", "-f", "rawvideo", "pipe:1"]))
+                self.assertGreater(sum(abs(a-b) for a, b in zip(*frames)), 10000)
+
     def test_integrated_sky_and_terrain_fixed_frames(self):
         try:
             from playwright.sync_api import sync_playwright
@@ -50,9 +84,10 @@ class WorldEnvironmentBrowserTests(unittest.TestCase):
                 page.on("console", lambda m: errors.append(m.text) if m.type == "error" and ("shader" in m.text.lower() or "webglprogram" in m.text.lower()) else None)
                 page.context.route("**/*", route_static)
                 page.goto(browser.render_url("v6"), wait_until="load")
-                result = page.evaluate("""async () => {
-                  const sky=TokieLights.createSky('environment',{envTerrainEnabled:true,envTerrainSeed:42,
-                    envTerrainRadius:200,envTerrainScale:900,envTerrainRelief:120,skyDate:'2026-07-01',skyLatitude:35});
+                script = """async enabled => {
+                  const sky=TokieLights.createSky('environment',{envTerrainEnabled:true,envTerrainSeed:42,envTerrainTectonics:false,
+                    envTerrainRadius:200,envTerrainScale:900,envTerrainRelief:120,skyDate:'2026-07-01',skyLatitude:65,
+                    envBiomesEnabled:enabled,envWeatherEnabled:true,skyWeatherVaporFlow:true});
                   const base={start:0,length:2,offset:0,fadeIn:0,fadeOut:0,asset:null,text:'',animation:{},effects:{}};
                   const camera={...TokieCamera.defaultItem(),projection:'perspective',x:0,y:8000,z:20000,rotationX:-8,far:80000};
                   const doc={schema:'tokie-project/1',name:'Integrated',fps:24,width:320,height:180,layerCount:3,position:0,
@@ -65,10 +100,15 @@ class WorldEnvironmentBrowserTests(unittest.TestCase):
                   if(!canvas)return {rendered:false};
                   const gl=canvas.getContext('webgl2'),read=()=>{const p=new Uint8Array(canvas.width*canvas.height*4);gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,p);return p;};
                   const first=read();await TokieOfflineFrames.frameAt(0);const second=read();
-                  return {rendered:first.some((v,i)=>i%4===3&&v>0),repeat:first.every((v,i)=>v===second[i]),glError:gl.getError()};
-                }""")
+                  const hash=first.reduce((h,v)=>Math.imul(h^v,16777619)>>>0,2166136261);
+                  return {rendered:first.some((v,i)=>i%4===3&&v>0),repeat:first.every((v,i)=>v===second[i]),hash,glError:gl.getError()};
+                }"""
+                result = page.evaluate(script, True)
+                page.reload(wait_until="load")
+                legacy = page.evaluate(script, False)
                 self.assertTrue(result.get("rendered"), (result, errors))
                 self.assertTrue(result.get("repeat"), result)
+                self.assertNotEqual(result.get("hash"), legacy.get("hash"), (result, legacy))
                 self.assertEqual(result.get("glError"), 0, result)
                 self.assertFalse(errors, errors)
             finally:

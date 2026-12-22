@@ -94,10 +94,13 @@
   const vz=(-turn*dx-.25*dz)*k+Math.sin(a)*p.windSpeed;
   return {x:vx,z:vz,speed:Math.hypot(vx,vz),gradient:magnitude};
  }
+ function vaporWorld(x,z,seed,base,variation,scale){
+  return clamp(base+variation*(fbm(x/scale*2.1+41,z/scale*2.1-19,(seed|0)+7001)*2-1),0,30);
+ }
  function vaporAt(x,z,p){
   // Optional metre-based texture stays fixed in world space when the map is resized.
-  const u=p.vaporFlow?(p.centerX+x*p.width)/p.vaporScale:x;
-  const v=p.vaporFlow?(p.centerZ+z*p.depth)/p.vaporScale:z;
+  if(p.vaporFlow)return vaporWorld(p.centerX+x*p.width,p.centerZ+z*p.depth,p.seed,p.vapor,p.vaporVariation,p.vaporScale);
+  const u=x,v=z;
   return clamp(p.vapor+p.vaporVariation*(fbm(u*2.1+41,v*2.1-19,(p.seed|0)+7001)*2-1),0,30);
  }
  function vapor(x,z,time,p){
@@ -372,6 +375,6 @@
    ...(c.columns?{_cloudColumns:c.columns,skyCloudWidth:p.skyCloudWidth*radius,skyCloudDepth:p.skyCloudDepth*radius}:
     c.weights?{_cloudWater:c.weights,skyCloudWidth:p.skyCloudWidth*radius,skyCloudDepth:p.skyCloudDepth*radius}:{})};
  }
- const api={noise,fbm,pressure,windBelts,wind,vapor,vaporPaths,sample,settings,grid,sampleWorld,advectWorld,cloudPosition,saturation,parcel,equilibrate,entrainingParcel,condensedCloud};
+ const api={noise,fbm,pressure,windBelts,wind,vapor,vaporWorld,vaporPaths,sample,settings,grid,sampleWorld,advectWorld,cloudPosition,saturation,parcel,equilibrate,entrainingParcel,condensedCloud};
  if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieWeatherField=api;
 })(globalThis);
