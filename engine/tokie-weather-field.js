@@ -124,6 +124,50 @@
   const liquid=Math.max(0,q-saturation(topTemperature,pressureAt(height)));
   return {base,depth:height-base,liquid,topTemperature};
  }
+ // Saturation adjustment conserves total water and approximates latent heating.
+ // q and liquid are in g/kg; temperature is in degrees Celsius.
+ function equilibrate(q,temperature,liquid,pressureHPa){
+  q=Math.max(0,q);liquid=clamp(liquid,0,q);
+  const enthalpy=temperature-2.5*liquid;
+  let lo=enthalpy,hi=enthalpy+2.5*q;
+  for(let i=0;i<18;i++){
+   const t=(lo+hi)/2,l=Math.max(0,q-saturation(t,pressureHPa));
+   if(t-2.5*l>enthalpy)hi=t;else lo=t;
+  }
+  const t=(lo+hi)/2,l=Math.max(0,q-saturation(t,pressureHPa));
+  return {temperature:t,liquid:l,vapor:q-l};
+ }
+ // A bounded, deterministic rising parcel. The environment is prescribed;
+ // this is an entraining column approximation, not a fluid solver.
+ function entrainingParcel(q,temperature,pressureHPa,updraft,liftSeconds,decaySeconds,options={}){
+  if(![q,temperature,pressureHPa,updraft,liftSeconds,decaySeconds].every(Number.isFinite)||
+     q<=0||pressureHPa<=0||updraft<=0||liftSeconds<=0)return null;
+  const height=clamp(updraft*liftSeconds,0,10000);
+  if(height<1)return null;
+  const lapse=clamp(options.lapse??6.5,0,12)/1000;
+  const mixing=clamp(options.mixing??0.8,0,5)/1000;
+  const pressure=h=>pressureHPa*Math.exp(-h/8434);
+  const ambient=h=>{
+   const t=temperature-lapse*h;
+   return {temperature:t,water:Math.min(q*Math.exp(-h/2200),.98*saturation(t,pressure(h)))};
+  };
+  let water=q,t=temperature,liquid=0,base=null,top=0,peak=0;
+  const steps=40,dz=height/steps,stationaryMix=1-Math.exp(-Math.max(0,decaySeconds)*(1/300+mixing*updraft));
+  for(let i=1;i<=steps;i++){
+   const h=i*dz,env=ambient(h),fraction=1-Math.exp(-mixing*dz);
+   t=mix(t-.0098*dz,env.temperature,fraction);
+   water=mix(water,env.water,fraction);liquid*=1-fraction;
+   const eq=equilibrate(water,t,liquid,pressure(h));t=eq.temperature;liquid=eq.liquid;
+   // After the updraft ends, mix the cloud layer with its surroundings.
+   const faded=equilibrate(mix(water,env.water,stationaryMix),mix(t,env.temperature,stationaryMix),liquid*(1-stationaryMix),pressure(h));
+   if(faded.liquid>.02){
+    if(base===null)base=Math.max(0,h-dz);
+    top=h;peak=Math.max(peak,faded.liquid);
+   }
+  }
+  if(base===null||top<=base)return null;
+  return {base,depth:top-base,liquid:peak};
+ }
  function condensedCloud(row,p,time){
   const {props,temperature}=row.weatherCondensation;
   const pos=advectWorld(p.skyCloudX/100,p.skyCloudZ/100,time,props);
@@ -133,13 +177,17 @@
   const updraft=props.skyWeatherUpdraft*clamp(1+variation*props.skyWeatherUpdraftVariation/100*1.8,.1,2.8);
   const elapsed=props.skyWeatherCloudAge+Math.max(0,time)*s.timeScale;
   const duration=props.skyWeatherLiftDuration;
-  let age=Math.min(duration,elapsed),dissipation=1;
+  let age=Math.min(duration,elapsed),dissipation=1,physicalLift=age,physicalDecay=Math.max(0,elapsed-duration);
   if(props.skyWeatherCloudCycles&&duration>0){
    // Give each rising parcel a deterministic phase within the weather field.
    const phase=noise(p.skyCloudX/100000,p.skyCloudZ/100000,s.seed+3181);
    const cycle=elapsed/duration+phase;
    const generation=Math.floor(cycle);
    const progress=cycle-generation;
+   if(props.skyWeatherPhysicalClouds){
+    physicalLift=Math.min(progress,.65)*duration;
+    physicalDecay=Math.max(0,progress-.65)*duration;
+   }else{
    const active=clamp(progress/.85,0,1);
    age=duration*Math.min(1,active/.58);
    const fade=clamp((active-.58)/.42,0,1);
@@ -147,13 +195,17 @@
    if(dissipation<.001)return {...p,skyCloudDensity:0};
    const formation=clamp(active/.12,0,1);
    dissipation*=smooth(formation);
+   }
   }
-  const c=parcel(q,temperature,pressureHPa,updraft*age);
+  const c=props.skyWeatherPhysicalClouds
+   ?entrainingParcel(q,temperature,pressureHPa,updraft,physicalLift,physicalDecay,
+      {lapse:props.skyWeatherLapseRate,mixing:props.skyWeatherEntrainment})
+   :parcel(q,temperature,pressureHPa,updraft*age);
   if(!c||c.depth<1||c.liquid<.001)return {...p,skyCloudDensity:0};
   return {...p,skyCloudX:pos.x*100,skyCloudZ:pos.z*100,skyCloudWind:0,
    skyCloudBase:props.skyWeatherGround*100+c.base*100,skyCloudThickness:c.depth*100,
-   skyCloudDensity:clamp(65*Math.sqrt(c.liquid/2)*dissipation,0,100),_condensation:true};
+   skyCloudDensity:clamp(65*Math.sqrt(c.liquid/2)*(props.skyWeatherPhysicalClouds?1:dissipation),0,100),_condensation:true};
  }
- const api={noise,fbm,pressure,wind,vapor,sample,settings,grid,sampleWorld,advectWorld,cloudPosition,saturation,parcel,condensedCloud};
+ const api={noise,fbm,pressure,wind,vapor,sample,settings,grid,sampleWorld,advectWorld,cloudPosition,saturation,parcel,equilibrate,entrainingParcel,condensedCloud};
  if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieWeatherField=api;
 })(globalThis);

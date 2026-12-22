@@ -1536,7 +1536,7 @@ function lightControls(item){
  selector.value=item.lightType;const host=by("lightFields");if(host.contains(motionGroup))ipForm.append(motionGroup);host.replaceChildren();
  const fieldGroups=[
   ["基本",["enabled","color","intensity"]],["照射対象",["targetMode","targetIds"]],
-  ["気象場・凝結",["skyWeatherCondensation","skyWeatherSurfaceTemperature","skyWeatherGround","skyWeatherUpdraft","skyWeatherUpdraftVariation","skyWeatherCloudAge","skyWeatherLiftDuration","skyWeatherCloudCycles","skyWeatherCloudCount"]],
+  ["気象場・凝結",["skyWeatherCondensation","skyWeatherPhysicalClouds","skyWeatherLapseRate","skyWeatherEntrainment","skyWeatherSurfaceTemperature","skyWeatherGround","skyWeatherUpdraft","skyWeatherUpdraftVariation","skyWeatherCloudAge","skyWeatherLiftDuration","skyWeatherCloudCycles","skyWeatherCloudCount"]],
   ["気象場（解析）",["skyWeatherView","skyWeatherSeed","skyWeatherX","skyWeatherZ","skyWeatherWidth","skyWeatherDepth","skyWeatherPressure","skyWeatherPressureVariation","skyWeatherContour","skyWeatherVapor","skyWeatherVaporVariation","skyWeatherWindSpeed","skyWeatherWindDirection","skyWeatherHemisphere","skyWeatherTimeScale","skyWeatherOpacity"]],
   ["積雲の分布",["skyCloudEnabled","skyCloudMode","skyCloudDistribution","skyCloudCount","skyCloudSpreadX","skyCloudSpreadZ","skyCloudAltitudeVariation","skyCloudSizeVariation","skyCloudShapeVariation"]],
   ["位置",["x","y","z"]],["向き",["rotationX","rotationY","rotationZ"]],["環境風（下位レイヤー）",["skyWindEnabled","skyWindX","skyWindY","skyWindZ"]],

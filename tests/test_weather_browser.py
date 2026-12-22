@@ -24,6 +24,32 @@ def weather_project():
 
 @unittest.skipUnless(find_spec("playwright"), "Playwright unavailable")
 class WeatherBrowserTests(unittest.TestCase):
+    def test_entraining_cloud_fixed_exports(self):
+        if not all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe")):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                self.fail("FFmpeg and ffprobe required")
+            self.skipTest("FFmpeg and ffprobe required")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for ext in ("mp4", "webm"):
+                frames = []
+                for wet in (False, True):
+                    doc = weather_project()
+                    doc["items"][-1]["light"]["props"].update(
+                        skyWeatherCondensation=True, skyWeatherPhysicalClouds=True,
+                        skyWeatherOpacity=0, skyWeatherCloudCount=1, skyWeatherVapor=18 if wet else 0,
+                        skyWeatherVaporVariation=0, skyWeatherSurfaceTemperature=20,
+                        skyWeatherUpdraft=2, skyWeatherUpdraftVariation=0, skyWeatherCloudAge=500,
+                        skyWeatherLiftDuration=1000, skyWeatherPressureVariation=0,
+                        skyWeatherWindSpeed=0, skyWeatherTimeScale=0, skyWeatherZ=-140000,
+                        skyWeatherWidth=200000, skyWeatherDepth=200000)
+                    output = root / (("wet." if wet else "dry.") + ext)
+                    render_browser.render(doc, root, output, fps=1)
+                    frames.append(subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(output),
+                        "-map", "0:v:0", "-frames:v", "1", "-pix_fmt", "rgb24", "-threads", "1",
+                        "-f", "rawvideo", "pipe:1"]))
+                self.assertGreater(sum(abs(a-b) for a,b in zip(*frames)), 10000)
+
     def test_weather_cycles_export(self):
         if not all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe")):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":

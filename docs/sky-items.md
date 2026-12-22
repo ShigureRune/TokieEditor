@@ -202,6 +202,26 @@ not support light/sky items and rejects such projects.
 
 ## Condensation and cumulus
 
+For an entraining parcel approximation, enable **凝結から積雲を生成** and
+**混合・蒸発を含む空気塊計算** on the weather item. The rising parcel cools,
+mixes with the surrounding air and adjusts its temperature and liquid water
+for condensation or evaporation. **周囲の気温減率** controls the ambient
+temperature profile and **周囲の空気との混合** controls mixing per kilometre.
+When cloud cycles are enabled, the updraft stops during the last part of each
+cycle and mixing gradually removes cloud water. Without cycles, mixing after
+the lift duration can dissipate the cloud as well.
+
+This opt-in approximation uses prescribed updrafts and a simplified ambient
+moisture profile. It does not solve fluid motion, predict precipitation or ice,
+or simulate feedback between clouds. Candidate positions and fine 3D shapes
+still come from the existing cloud renderer. The same time-based evaluation is
+used in preview and Chromium fixed-frame export. Existing projects retain the
+previous calculation until the new option is enabled.
+
+```json
+[{"addSkies":[{"start":0,"length":10,"layer":4,"sky":{"skyType":"weather","props":{"skyWeatherCondensation":true,"skyWeatherPhysicalClouds":true,"skyWeatherCloudCycles":true,"skyWeatherOpacity":0,"skyWeatherVapor":14,"skyWeatherLapseRate":6.5,"skyWeatherEntrainment":0.8}}}]}]
+```
+
 Enable **凝結から積雲を生成** on a weather item. Candidate clouds are placed
 within its horizontal area. A parcel uses the local pressure and advected
 water-vapor mixing ratio, rises at the configured updraft speed, and starts
