@@ -1536,6 +1536,7 @@ function lightControls(item){
  selector.value=item.lightType;const host=by("lightFields");if(host.contains(motionGroup))ipForm.append(motionGroup);host.replaceChildren();
  const fieldGroups=[
   ["基本",["enabled","color","intensity"]],["照射対象",["targetMode","targetIds"]],
+  ["気象場・凝結",["skyWeatherCondensation","skyWeatherSurfaceTemperature","skyWeatherGround","skyWeatherUpdraft","skyWeatherUpdraftVariation","skyWeatherCloudAge","skyWeatherLiftDuration","skyWeatherCloudCount"]],
   ["気象場（解析）",["skyWeatherView","skyWeatherSeed","skyWeatherX","skyWeatherZ","skyWeatherWidth","skyWeatherDepth","skyWeatherPressure","skyWeatherPressureVariation","skyWeatherContour","skyWeatherVapor","skyWeatherVaporVariation","skyWeatherWindSpeed","skyWeatherWindDirection","skyWeatherHemisphere","skyWeatherTimeScale","skyWeatherOpacity"]],
   ["積雲の分布",["skyCloudEnabled","skyCloudMode","skyCloudCount","skyCloudSpreadX","skyCloudSpreadZ","skyCloudAltitudeVariation","skyCloudSizeVariation"]],
   ["位置",["x","y","z"]],["向き",["rotationX","rotationY","rotationZ"]],["環境風（下位レイヤー）",["skyWindEnabled","skyWindX","skyWindY","skyWindZ"]],
@@ -3068,8 +3069,9 @@ function sampleLightRows(active){
   return {id:c.id,item,layer:c.layer,envFade:Math.max(0,fade),time:item.lightType==="mirrorBall"||item.lightType==="fog"||item.lightType==="ambient"&&["stars","environment","atmosphere","cloud","weather"].includes(item.props.ambientMode)?time:0};
  });
  const expanded=rows.flatMap(row=>TokieLights.expandEnvironment(row,row.envFade??1)).flatMap(TokieLights.expandSkyCloud);
- const physical=expanded.filter(TokieLightRender.hasCelestialSystem).sort((a,b)=>b.layer-a.layer||b.id-a.id)[0];
- const filtered=TokieLights.withClockNight(TokieLights.withClockSun(TokieLights.withClockAtmosphere(expanded,controller?.clip),controller?.clip),controller?.clip,controller?Math.max(0,position-controller.clip.start):0).filter(v=>TokieLights.skyType(v.item)!=="system"&&(!physical||!["sun","moon"].includes(TokieLights.skyType(v.item))));
+ const weatherExpanded=TokieLights.expandSkyCondensation(expanded);
+ const physical=weatherExpanded.filter(TokieLightRender.hasCelestialSystem).sort((a,b)=>b.layer-a.layer||b.id-a.id)[0];
+ const filtered=TokieLights.withClockNight(TokieLights.withClockSun(TokieLights.withClockAtmosphere(weatherExpanded,controller?.clip),controller?.clip),controller?.clip,controller?Math.max(0,position-controller.clip.start):0).filter(v=>TokieLights.skyType(v.item)!=="system"&&(!physical||!["sun","moon"].includes(TokieLights.skyType(v.item))));
  const cp=controller?.props,calendar=clock&&!physical&&cp.skyOrbitMode==="calendar"?{skyDate:cp.skyDate,skyLatitude:cp.skyLatitude,skyLongitude:cp.skyLongitude,skyUtcOffset:cp.skyUtcOffset,skyAxialTilt:cp.skyAxialTilt}:null;
  const frame=clock&&!physical?(calendar?TokieCelestial3D.calendarFrame(clock.totalSeconds,calendar):TokieCelestial3D.clockFrame(clock.totalSeconds,cp.systemPhase,cp.systemDay)):null;
  if(calendar)clock=TokieLights.clockAtSun(clock,frame.sun);

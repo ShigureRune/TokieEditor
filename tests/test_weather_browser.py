@@ -24,7 +24,35 @@ def weather_project():
 
 @unittest.skipUnless(find_spec("playwright"), "Playwright unavailable")
 class WeatherBrowserTests(unittest.TestCase):
+    def test_condensation_appears_in_fixed_export(self):
+        if not all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe")):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                self.fail("FFmpeg and ffprobe required")
+            self.skipTest("FFmpeg and ffprobe required")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for ext in ("mp4", "webm"):
+                frames = []
+                for enabled in (False, True):
+                    doc = weather_project()
+                    props = doc["items"][-1]["light"]["props"]
+                    props.update(skyWeatherCondensation=enabled, skyWeatherOpacity=0,
+                        skyWeatherCloudCount=1, skyWeatherVapor=20, skyWeatherVaporVariation=0,
+                        skyWeatherSurfaceTemperature=20, skyWeatherUpdraft=1,
+                        skyWeatherUpdraftVariation=0, skyWeatherCloudAge=300,
+                        skyWeatherLiftDuration=300, skyWeatherPressureVariation=0,
+                        skyWeatherWindSpeed=0, skyWeatherTimeScale=0, skyWeatherZ=-140000,
+                        skyWeatherWidth=200000, skyWeatherDepth=200000)
+                    output = root / (("wet." if enabled else "dry.") + ext)
+                    render_browser.render(doc, root, output, fps=1)
+                    frames.append(subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(output),
+                        "-map", "0:v:0", "-frames:v", "1", "-pix_fmt", "rgb24", "-threads", "1",
+                        "-f", "rawvideo", "pipe:1"]))
+                self.assertGreater(sum(abs(a-b) for a, b in zip(*frames)), 10000)
+
     def test_weather_ui_json_and_fixed_capture(self):
+        from io import BytesIO
+        from PIL import Image
         from playwright.sync_api import sync_playwright
         with sync_playwright() as pw:
             browser = pw.chromium.launch(headless=True, executable_path=browser_path())
@@ -50,8 +78,11 @@ class WeatherBrowserTests(unittest.TestCase):
                 page.goto(render_browser.render_url())
                 doc = weather_project()
                 page.evaluate("d=>weatherTest.load(d)", doc)
-                first = page.evaluate("()=>weatherTest.capture()")
-                self.assertEqual(first, page.evaluate("()=>weatherTest.capture()"))
+                def capture_pixels():
+                    data = bytes(page.evaluate("()=>weatherTest.capture()"))
+                    return Image.open(BytesIO(data)).convert("RGBA").tobytes()
+                first = capture_pixels()
+                self.assertEqual(first, capture_pixels())
                 view = page.locator('[data-light-prop="skyWeatherView"]')
                 page.locator("#tlSky").click()
                 page.locator("#skyChoice").select_option("weather")
@@ -64,7 +95,7 @@ class WeatherBrowserTests(unittest.TestCase):
                     sky:{skyType:'weather',props:{skyWeatherSeed:123,skyWeatherVapor:14}}}]}])"""))
                 self.assertFalse(page.evaluate("""()=>weatherTest.add([{addSkies:[{start:0,length:1,layer:6,
                     sky:{skyType:'weather',props:{skyWeatherSeed:1.5}}}]}])"""))
-                self.assertNotEqual(first, page.evaluate("()=>weatherTest.capture()"))
+                self.assertNotEqual(first, capture_pixels())
                 self.assertFalse(errors)
             finally:
                 browser.close()

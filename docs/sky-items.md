@@ -179,7 +179,7 @@ direction. Water vapor is backtraced through this field using midpoint
 integration. The time multiplier controls simulated seconds per timeline
 second. Pressure, wind and vapor are procedural approximations, with bounded
 integration steps for deterministic random-access frames. They do not solve
-the full atmospheric equations, enforce saturation, or generate clouds.
+the full atmospheric equations. Cloud generation is optional as described below.
 Field position and dimensions use project coordinates, with 100 px = 1 m.
 
 For a cloud to follow the field, enable **気象場の風で移動** on its
@@ -199,3 +199,32 @@ All settings are stored in the sky item. Numeric settings support light
 keyframes except the seed. The inset uses the most recent sampled settings.
 Use the Chromium renderer for video output. The FFmpeg-only renderer does
 not support light/sky items and rejects such projects.
+
+## Condensation and cumulus
+
+Enable **凝結から積雲を生成** on a weather item. Candidate clouds are placed
+within its horizontal area. A parcel uses the local pressure and advected
+water-vapor mixing ratio, rises at the configured updraft speed, and starts
+condensing when its mixing ratio reaches saturation. The calculated lifting
+condensation level sets the cloud base. The remaining rise sets cloud depth.
+Liquid water at the parcel top controls optical density, which increases
+above the base. Dry or insufficiently lifted parcels produce no cloud.
+
+The temperature comes from the nearest enabled **気温** item above the
+weather item, or from **地表の気温** when none is present. Ground altitude is
+in metres. Initial rise age makes clouds visible at the first frame; timeline
+time advances it by the weather time multiplier up to the configured limit.
+The updraft varies smoothly in space. Existing manually placed clouds remain
+unchanged. Set the analysis opacity to zero to hide the inset while retaining
+the weather field and generated clouds.
+
+This is a bounded parcel approximation. It uses a liquid-water saturation
+formula, an exponential pressure profile, dry and moist lapse rates, and a
+10 km maximum rise. It does not solve fluid dynamics, precipitation, ice
+microphysics, or feedback between neighboring parcels. The temperature used
+by the parcel is limited to -60–60 °C. Generated clouds use the existing 3D
+volume renderer and its approximate sunlight scattering.
+
+```json
+[{"addSkies":[{"start":0,"length":5,"layer":4,"sky":{"skyType":"weather","props":{"skyWeatherCondensation":true,"skyWeatherOpacity":0,"skyWeatherVapor":14,"skyWeatherUpdraft":2.5,"skyWeatherCloudAge":900,"skyWeatherCloudCount":8}}},{"start":0,"length":5,"layer":5,"sky":{"skyType":"temperature","props":{"skyTemperature":20}}}]}]
+```

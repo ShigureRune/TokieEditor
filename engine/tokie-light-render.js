@@ -946,7 +946,7 @@ function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint,shared=nul
   const items=rows.filter(r=>r.item.lightType==="ambient"&&r.item.props.ambientMode==="weather"&&r.item.props.enabled&&r.item.props.skyWeatherOpacity>0&&(r.envFade??1)>0);
   return items.length>0&&weatherMap.paint(canvas,ctx,items,w,h);
  };
- const cloudWeather=(row,p,t)=>p.skyCloudUseWeatherWind&&weatherField?weatherField.cloudPosition(rows,row,p,t):p;
+ const cloudWeather=(row,p,t)=>row.weatherCondensation?weatherField.condensedCloud(row,p,t):p.skyCloudUseWeatherWind&&weatherField?weatherField.cloudPosition(rows,row,p,t):p;
  const clouds=()=>cumulus.paint(canvas,ctx,rows.filter(r=>r.item.lightType==="ambient"&&r.item.props.ambientMode==="cloud"&&r.item.props.enabled),cameraFor,rig=>skyBasis(rig,viewPoint),width,height,w,h,row=>atmosphereSun(row,rows),cloudAir,cloudWeather);
  if(physical&&typeof TokieCelestial3D!=="undefined"){const rig=aim?cameraFor(physical):baseRig;const body=TokieCelestial3D.paint(canvas,ctx,aim?{...physical,telescopeGround:true}:physical,rig,skyBasis(rig,viewPoint),width,height,w,h,atmosphereOpacity)||painted;const cloudPaint=clouds();return weather()||cloudPaint||body;}
  // At most four visible disks, independent of the two-light volume budget.

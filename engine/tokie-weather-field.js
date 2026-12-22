@@ -100,6 +100,38 @@
   const pos=advectWorld(p.skyCloudX/100,p.skyCloudZ/100,time,nearest.item.props);
   return {...p,skyCloudX:pos.x*100,skyCloudZ:pos.z*100,skyCloudWind:0};
  }
- const api={noise,fbm,pressure,wind,vapor,sample,settings,grid,sampleWorld,advectWorld,cloudPosition};
+ // Saturation mixing ratio over liquid water (g/kg of dry air).
+ function saturation(temperature,pressureHPa){
+  const t=clamp(temperature,-80,60),e=Math.min(pressureHPa*.99,6.112*Math.exp(17.67*t/(t+243.5)));
+  return 621.97*e/Math.max(.01,pressureHPa-e);
+ }
+ function parcel(q,temperature,pressureHPa,lift){
+  temperature=clamp(temperature,-60,60);
+  const height=clamp(lift,0,10000),pressureAt=h=>pressureHPa*Math.exp(-h/8434);
+  const dryTemp=h=>temperature-.0098*h;
+  const deficit=h=>q-saturation(dryTemp(h),pressureAt(h));
+  if(height<=0||deficit(height)<=0)return null;
+  let lo=0,hi=height;
+  if(deficit(0)>0)hi=0;
+  else for(let i=0;i<20;i++){const mid=(lo+hi)/2;if(deficit(mid)>0)hi=mid;else lo=mid;}
+  const base=hi,topTemperature=dryTemp(base)-.006*(height-base);
+  const liquid=Math.max(0,q-saturation(topTemperature,pressureAt(height)));
+  return {base,depth:height-base,liquid,topTemperature};
+ }
+ function condensedCloud(row,p,time){
+  const {props,temperature}=row.weatherCondensation;
+  const pos=advectWorld(p.skyCloudX/100,p.skyCloudZ/100,time,props);
+  const s=settings(props),u=(pos.x-props.skyWeatherX/100)/s.width,v=(pos.z-props.skyWeatherZ/100)/s.depth;
+  const q=vapor(u,v,time,s),pressureHPa=pressure(u,v,s);
+  const variation=fbm(u*3+71,v*3-28,s.seed+9109)*2-1;
+  const updraft=props.skyWeatherUpdraft*clamp(1+variation*props.skyWeatherUpdraftVariation/100*1.8,.1,2.8);
+  const age=Math.min(props.skyWeatherLiftDuration,props.skyWeatherCloudAge+Math.max(0,time)*s.timeScale);
+  const c=parcel(q,temperature,pressureHPa,updraft*age);
+  if(!c||c.depth<1||c.liquid<.001)return {...p,skyCloudDensity:0};
+  return {...p,skyCloudX:pos.x*100,skyCloudZ:pos.z*100,skyCloudWind:0,
+   skyCloudBase:props.skyWeatherGround*100+c.base*100,skyCloudThickness:c.depth*100,
+   skyCloudDensity:clamp(65*Math.sqrt(c.liquid/2),0,100),_condensation:true};
+ }
+ const api={noise,fbm,pressure,wind,vapor,sample,settings,grid,sampleWorld,advectWorld,cloudPosition,saturation,parcel,condensedCloud};
  if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieWeatherField=api;
 })(globalThis);

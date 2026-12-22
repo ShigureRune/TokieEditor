@@ -104,22 +104,28 @@ function exitDistance(x,y,z,dx,dy,dz){
  for(const [p,d] of [[x,dx],[y,dy],[z,dz]])if(d>1e-15)t=Math.min(t,(1-p)/d);else if(d< -1e-15)t=Math.min(t,-p/d);
  return Math.max(0,t);
 }
+const condensationProfile=y=>smooth(y/.18)*(.22+.78*Math.sqrt(clamp(y,0,1)));
 function volume(p,sun){
  const width=p.skyCloudWidth,depth=p.skyCloudDepth,height=p.skyCloudThickness,density=p.skyCloudDensity/65;
- const key=JSON.stringify([p.skyCloudSeed,p.skyCloudDetail,p.skyCloudHeight,(width/height).toFixed(6),(depth/height).toFixed(6),density,sun]);
+ // Condensing parcels change size continuously. Cache their optical-depth
+ // grids by a reproducible, fine ratio and sun-direction approximation.
+ const quantRatio=v=>Math.pow(2,Math.round(Math.log2(v)*16)/16);
+ const rw=p._condensation?quantRatio(width/height):width/height,rd=p._condensation?quantRatio(depth/height):depth/height;
+ const direction=p._condensation?sun.map(v=>Math.round(v*64)/64):sun;
+ const key=JSON.stringify([p.skyCloudSeed,p.skyCloudDetail,p.skyCloudHeight,p._condensation?rw:rw.toFixed(6),p._condensation?rd:rd.toFixed(6),p._condensation?0:density,direction,!!p._condensation]);
  if(volumes.has(key)){const v=volumes.get(key);volumes.delete(key);volumes.set(key,v);return v;}
  const shapeKey=JSON.stringify([p.skyCloudSeed,p.skyCloudDetail,p.skyCloudHeight]);
  let grid=shapes.get(shapeKey);
  if(!grid){grid=densityGrid(p.skyCloudSeed,p.skyCloudDetail/100,p.skyCloudHeight/100);shapes.set(shapeKey,grid);if(shapes.size>8)shapes.delete(shapes.keys().next().value);}
  const light=new Float32Array(LX*LY*LZ);
  // The march parameter is in cloud-height units, so extinction scales with size.
- const dx=sun[0]*height/width,dy=-sun[1],dz=sun[2]*height/depth;
+ const dx=direction[0]/rw,dy=-direction[1],dz=direction[2]/rd;
  for(let z=0;z<LZ;z++)for(let y=0;y<LY;y++)for(let x=0;x<LX;x++){
   const i=x+LX*(y+LY*z),u=x/(LX-1),v=y/(LY-1),w=z/(LZ-1);
   // Evaluate even outside the cloud so interpolation at its edge retains shadow.
   const end=exitDistance(u,v,w,dx,dy,dz),step=end/12;let tau=0;
-  for(let k=0;k<12;k++){const t=(k+.5)*step;tau+=sample(grid,u+dx*t,v+dy*t,w+dz*t)*step;}
-  light[i]=Math.exp(-tau*3.8*density);
+  for(let k=0;k<12;k++){const t=(k+.5)*step,vy=v+dy*t;tau+=sample(grid,u+dx*t,vy,w+dz*t)*(p._condensation?condensationProfile(vy):1)*step;}
+  light[i]=p._condensation?tau*3.8:Math.exp(-tau*3.8*density);
  }
  const value={grid,light};volumes.set(key,value);if(volumes.size>24)volumes.delete(volumes.keys().next().value);return value;
 }
@@ -189,8 +195,9 @@ function raster(p,time,origin,basis,f,width,height,w,h,sun,fade=1,air=null){
   for(let k=0;k<48&&trans>.012;k++){
    const t=hit[0]+(k+.5)*step,x=(origin[0]+d[0]*t-lo[0])/size[0],y=(hi[1]-(origin[1]+d[1]*t))/size[1],z=(origin[2]+d[2]*t-lo[2])/size[2];
    const warped=x+amp*Math.sin(y*9+z*5),u=p._cloudMirrorX?1-warped:warped,q=z+amp2*Math.sin(x*8+y*6);
-   const rho=sample(v.grid,u,y,q);if(rho<.001)continue;
-   const alpha=1-Math.exp(-rho*dt*3.8*density),lit=sampleLight(v.light,u,y,q),weight=trans*alpha;
+   const rho=sample(v.grid,u,y,q)*(p._condensation?condensationProfile(y):1);if(rho<.001)continue;
+   const alpha=1-Math.exp(-rho*dt*3.8*density),lightSample=sampleLight(v.light,u,y,q),
+    lit=p._condensation?Math.exp(-lightSample*density):lightSample,weight=trans*alpha;
    const direct=.82*lit*phaseGain,ambient=.055+.075*y;
    // Longer attenuation lengths approximate soft higher-order illumination.
    const diffuse=.11*Math.sqrt(lit)+.055*Math.sqrt(Math.sqrt(lit));

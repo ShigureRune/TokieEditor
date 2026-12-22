@@ -122,6 +122,14 @@ const weatherFields=Object.freeze({
  skyWeatherWindDirection:num("背景風の方向（度、+Xから+Z）",0,-360,360,1),
  skyWeatherHemisphere:choice("半球","north",["north","south"]),
  skyWeatherTimeScale:num("気象時間倍率",30,0,120,.1),
+ skyWeatherCondensation:Object.freeze({label:"凝結から積雲を生成",value:false,kind:"boolean"}),
+ skyWeatherSurfaceTemperature:num("地表の気温（℃・気温アイテム優先）",20,-60,60,.1),
+ skyWeatherGround:num("地表高度（m）",0,-500,6000,1),
+ skyWeatherUpdraft:num("上昇気流（m/s）",2.5,0,10,.1),
+ skyWeatherUpdraftVariation:num("上昇気流の空間変動 %",70,0,100,1),
+ skyWeatherCloudAge:num("開始時の上昇時間（秒）",900,0,3600,1),
+ skyWeatherLiftDuration:num("上昇時間の上限（秒）",1800,0,3600,1),
+ skyWeatherCloudCount:num("積雲の候補数",8,0,24,1),
  skyWeatherOpacity:num("解析表示の不透明度 %",90,0,100,1)
 });
 const skyWindFields=Object.freeze({skyWindEnabled:Object.freeze({label:"環境風を有効化",value:false,kind:"boolean"}),skyWindX:num("風 X（1080p px/s）",0,-2000,2000,5),skyWindY:num("風 Y（下＋）",0,-2000,2000,5),skyWindZ:num("風 Z（奥行き）",0,-2000,2000,5)});
@@ -226,13 +234,14 @@ function normalize(type,props={}){
  }
  if(type==="ambient"&&["cloud","temperature","weather"].includes(out.ambientMode))out.intensity=0;
  if(type==="ambient"&&out.ambientMode==="weather"&&!Number.isInteger(out.skyWeatherSeed))throw Error("気象シードは整数で指定してください。");
+ if(type==="ambient"&&out.ambientMode==="weather"&&!Number.isInteger(out.skyWeatherCloudCount))throw Error("積雲の候補数は整数で指定してください。");
  if(type==="ambient"&&["cloud","atmosphere","environment"].includes(out.ambientMode)){
   if(!Number.isInteger(out.skyCloudSeed)||!Number.isInteger(out.skyCloudCount))throw Error("雲のシードと数は整数で指定してください。");
  }
  return out;
 }
 const easings=Object.freeze(["linear","smooth","hold"]);
-function keyFields(type){return Object.keys(schema(type)).filter(k=>!["spinSpeed","colorSpeed","targetMode","targetIds","skyTimeStart","skyTimeRate","skyOrbitMode","skyDate","skyLatitude","skyLongitude","skyUtcOffset","skyAxialTilt","starMapMode","starMapQuality","skyCloudSeed","skyCloudCount","skyCloudMode","skyWeatherSeed"].includes(k));}
+function keyFields(type){return Object.keys(schema(type)).filter(k=>!["spinSpeed","colorSpeed","targetMode","targetIds","skyTimeStart","skyTimeRate","skyOrbitMode","skyDate","skyLatitude","skyLongitude","skyUtcOffset","skyAxialTilt","starMapMode","starMapQuality","skyCloudSeed","skyCloudCount","skyCloudMode","skyWeatherSeed","skyWeatherCloudCount"].includes(k));}
 function keys(type,rows=[]){
  if(!Array.isArray(rows)||rows.length>128)throw Error("光源キーは128件以内です。");
  const allowed=keyFields(type),seen=new Set();
@@ -277,7 +286,7 @@ function createSky(type,props={},frames=[]){
  if(type==="fog")return createNew("fog",props,frames);
  const celestial=!["stars","atmosphere","environment","time","system","cloud","temperature","weather"].includes(type),mode=celestial?"directionalMode":"ambientMode";
  if(Object.hasOwn(props,mode)&&props[mode]!==type)throw Error("Skyタイプとモードが一致しません。");
- return createNew(celestial?"directional":"ambient",{...(["atmosphere","environment"].includes(type)?{intensity:30,skyCloudZ:-600000}:type==="time"?{intensity:0,skyOrbitMode:"calendar",skyAutoLighting:true}:["system","cloud","temperature","weather"].includes(type)?{intensity:0}:type==="sun"?{rotationX:75,rotationY:-12}:type==="moon"?{rotationX:80,rotationY:12}:{}),...(type==="cloud"?{skyCloudMode:"field",skyCloudZ:-600000}:{}),...props,[mode]:type},frames);
+ return createNew(celestial?"directional":"ambient",{...(["atmosphere","environment"].includes(type)?{intensity:30,skyCloudZ:-600000}:type==="time"?{intensity:0,skyOrbitMode:"calendar",skyAutoLighting:true}:["system","cloud","temperature","weather"].includes(type)?{intensity:0}:type==="sun"?{rotationX:75,rotationY:-12}:type==="moon"?{rotationX:80,rotationY:12}:{}),...(type==="cloud"?{skyCloudMode:"field",skyCloudZ:-600000}:{}),...(type==="weather"?{skyWeatherZ:-600000,skyWeatherWidth:800000,skyWeatherDepth:800000}:{}),...props,[mode]:type},frames);
 }
 // Only the atmosphere owns the toggle. The generated row is a visual-only sky layer.
 function expandSkyCloud(row){
@@ -285,6 +294,21 @@ function expandSkyCloud(row){
  if(skyType(row.item)!=="atmosphere"||!p.enabled||!p.skyCloudEnabled)return [row];
  const props=Object.fromEntries(Object.keys(cloudFields).map(k=>[k,p[k]]));
  return [row,{...row,id:-Math.abs(row.id)*16-9,item:createSky("cloud",{...props,skyCloudMode:"field"})}];
+}
+function expandSkyCondensation(rows){
+ return rows.flatMap(row=>{
+  const p=row.item.props;
+  if(skyType(row.item)!=="weather"||!p.enabled||!p.skyWeatherCondensation||!p.skyWeatherCloudCount)return [row];
+  const temperature=rows.filter(r=>r.layer>row.layer&&skyType(r.item)==="temperature"&&r.item.props.enabled)
+   .sort((a,b)=>a.layer-b.layer||b.id-a.id)[0]?.item.props.skyTemperature??p.skyWeatherSurfaceTemperature;
+  const scale=.8/Math.sqrt(p.skyWeatherCloudCount);
+  const cloud=createSky("cloud",{skyCloudMode:"field",skyCloudCount:p.skyWeatherCloudCount,
+   skyCloudSeed:p.skyWeatherSeed,skyCloudX:p.skyWeatherX,skyCloudZ:p.skyWeatherZ,
+   skyCloudSpreadX:Math.max(100,p.skyWeatherWidth*.9),skyCloudSpreadZ:Math.max(100,p.skyWeatherDepth*.9),
+   skyCloudWidth:Math.max(100,p.skyWeatherWidth*scale),skyCloudDepth:Math.max(100,p.skyWeatherDepth*scale),
+   skyCloudWind:0,skyCloudSizeVariation:15,skyCloudHeight:45});
+  return [row,{...row,id:-Math.abs(row.id)*16-10,item:cloud,weatherCondensation:{props:p,temperature}}];
+ });
 }
 // Stateless clock: a real second at 1x equals one simulated second.
 const clamp01=x=>Math.max(0,Math.min(1,x));
@@ -508,6 +532,6 @@ function remapTargets(item,idMap,keepExternal=false){
  next.props.targetIds=normalize(next.lightType,{targetIds:ids.join(",")}).targetIds;
  return next;
 }
-return Object.freeze({worldCommand,inspectorLabel,inspectorValue,environmentGroups,environmentFields,envKey,expandEnvironment,expandSkyCloud,fluorescentPresets,fluorescentPresetCommand,fluorescentOutput,fixtureParts,types,skyTypes,skyType,windForLayer,editorTypes,editorLabel,createSky,reset,withClockAtmosphere,withClockSun,withClockNight,skyClock,coarseSkyLocation,localSkyTime,clockAtSun,formatSkyTime,applySkyClock,switchEditorType,schema,defaults,normalize,create,createNew,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
+return Object.freeze({worldCommand,inspectorLabel,inspectorValue,environmentGroups,environmentFields,envKey,expandEnvironment,expandSkyCloud,expandSkyCondensation,fluorescentPresets,fluorescentPresetCommand,fluorescentOutput,fixtureParts,types,skyTypes,skyType,windForLayer,editorTypes,editorLabel,createSky,reset,withClockAtmosphere,withClockSun,withClockNight,skyClock,coarseSkyLocation,localSkyTime,clockAtSun,formatSkyTime,applySkyClock,switchEditorType,schema,defaults,normalize,create,createNew,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLights;

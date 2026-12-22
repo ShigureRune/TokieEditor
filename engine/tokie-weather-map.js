@@ -25,7 +25,7 @@
   }
  }
  function draw(surface,p,time){
-  const ctx=surface.getContext("2d"),w=surface.width,h=surface.height,s=field.settings(p),g=field.grid(s,time);
+  const ctx=surface.getContext("2d",{willReadFrequently:true}),w=surface.width,h=surface.height,s=field.settings(p),g=field.grid(s,time);
   const mode=p.skyWeatherView,showWater=mode==="all"||mode==="vapor",showPressure=mode==="all"||mode==="pressure",showWind=mode==="all"||mode==="wind";
   ctx.clearRect(0,0,w,h);ctx.fillStyle="#102334";ctx.fillRect(0,0,w,h);
   if(showWater){
