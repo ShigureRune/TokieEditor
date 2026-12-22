@@ -1839,6 +1839,18 @@ function timelineRenderer({host,onChange,onError}){
     }
     const shatterOpacity=updateMeshShatter(n,row);n.canvas.style.opacity=String(row.opacity*shatterOpacity);
     if(row.shatter&&n.shatterCache&&!n.shatterCache.effect&&!n.shatterCache.warned){n.shatterCache.warned=true;onError(n.id,Error(row.shatter.glyphMode===1?"この字幕は文字境界を安全に分離できません。V6・単一行の対応文字を使用してください。元の字幕を表示します。":"このメッシュは立体破砕の試験版では未対応です。元の形状を表示します。"));}
+    const cloudShadow=(row.pbr?row.exposure||[]:n.imagePlane?row.exposure||[]:lights).find(l=>l.cloudShadow)?.cloudShadow;
+    if(cloudShadow||n.cloudBindingsUsed){
+     n.cloudBindingsUsed=true;
+     n.loaded.model.traverse(mesh=>{
+      if(!mesh.isMesh)return;
+      for(const material of Array.isArray(mesh.material)?mesh.material:[mesh.material]){
+       if(!material||!(material.isMeshStandardMaterial||n.imagePlane&&!row.pbr&&material.isMeshBasicMaterial))continue;
+       root.TokieRendererLighting.bindCloudShadow(n.loaded.T,material,cloudShadow,!!(n.imagePlane&&!row.pbr));
+      }
+     });
+     n.hadCloudShadow=!!cloudShadow;
+    }
     const modelBloom=postprocess&&(!row.kind||row.kind==="model")?glbBloomPlan(n.loaded.model,n.loaded.T,row.rig,{...row,shadowIds}):null;
     const postEffects=modelBloom?{modelBloom}:tubeSurfaceBloom?{modelBloom:tubeSurfaceBloom}:row.postEffects;
     const independent=!!(row.isolate||row.glint&&row.glint!=="none"||row.shatter||row.motionTrail||postEffects||row.dofBlur>0);

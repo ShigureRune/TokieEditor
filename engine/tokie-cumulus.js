@@ -458,7 +458,8 @@ function shadowSources(rows,weatherFor){
   for(const slot of instances(settings))for(const entry of generations(slot,time,settings)){
    let p=weatherFor?weatherFor(row,entry.cloud,entry.time):entry.cloud;
    if(settings.skyCloudInteractions&&settings.skyCloudMode==="field")p=interactionMotion(p,time);
-   if(p.skyCloudDensity>0){result.push({p,t:entry.time});if(result.length===12)return result;}
+   const age=cloudAge(p,entry.time);
+   if(p.skyCloudDensity>0&&age!==0&&age!==1){result.push({p,t:entry.time});if(result.length===12)return result;}
   }
  }
  return result;
@@ -482,5 +483,46 @@ function shadowSampler(sources){
   return Math.exp(-optical);
  };
 }
-const api={shadowSources,shadowSampler,sample,densityGrid,sunPhase,bounds,instances,generations,interactionMotion,overlap,joinedVolume,intersect,raster,paint};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCumulus=api;
+// Project cloud extinction onto the ground plane along the sun direction.
+// Receivers below the lowest cloud can reuse this field at any elevation.
+const groundMaps=new Map(),groundMapRefs=new WeakMap();
+function groundShadowMap(shadow){
+ if(groundMapRefs.has(shadow))return groundMapRefs.get(shadow);
+ const key=JSON.stringify(shadow);
+ if(groundMaps.has(key)){const map=groundMaps.get(key);groundMaps.delete(key);groundMaps.set(key,map);groundMapRefs.set(shadow,map);return map;}
+ const d=shadow.direction;
+ if(!(d[1]>.0001))return null;
+ const sources=shadow.sources.filter(({p,t})=>p.skyCloudBase>0&&cloudAge(p,t)!==0&&cloudAge(p,t)!==1);
+ if(!sources.length)return null;
+ let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity,maxY=Infinity;
+ for(const {p,t} of sources){
+  const box=bounds(p,t);maxY=Math.min(maxY,p.skyCloudBase);
+  for(const x of [box.lo[0],box.hi[0]])for(const y of [box.lo[1],box.hi[1]])for(const z of [box.lo[2],box.hi[2]]){
+   const gx=x+d[0]*y/d[1],gz=z+d[2]*y/d[1];
+   x0=Math.min(x0,gx);x1=Math.max(x1,gx);z0=Math.min(z0,gz);z1=Math.max(z1,gz);
+  }
+ }
+ const px=Math.max(1,(x1-x0)*.02),pz=Math.max(1,(z1-z0)*.02);
+ x0-=px;x1+=px;z0-=pz;z1+=pz;
+ const size=128,data=new Uint8Array(size*size*4),sampleShadow=shadowSampler(sources),dir=[d[0],-d[1],d[2]];
+ for(let z=0;z<size;z++)for(let x=0;x<size;x++){
+  const v=Math.round(255*sampleShadow([x0+(x+.5)/size*(x1-x0),0,z0+(z+.5)/size*(z1-z0)],dir));
+  const i=(z*size+x)*4;data[i]=data[i+1]=data[i+2]=v;data[i+3]=255;
+ }
+ const map={size,data,bounds:[x0,z0,1/(x1-x0),1/(z1-z0)],direction:d,maxY};
+ groundMapRefs.set(shadow,map);groundMaps.set(key,map);if(groundMaps.size>4)groundMaps.delete(groundMaps.keys().next().value);
+ return map;
+}
+function groundTransmission(map,point){
+ if(!map||point[1]>=map.maxY)return 1;
+ const [dx,dy,dz]=map.direction,x=point[0]-dx*point[1]/dy,z=point[2]-dz*point[1]/dy;
+ const u=(x-map.bounds[0])*map.bounds[2],v=(z-map.bounds[1])*map.bounds[3];
+ if(u<=0||u>=1||v<=0||v>=1)return 1;
+ const fx=clamp(u*map.size-.5,0,map.size-1),fz=clamp(v*map.size-.5,0,map.size-1);
+ const ix=Math.floor(fx),iz=Math.floor(fz),jx=Math.min(ix+1,map.size-1),jz=Math.min(iz+1,map.size-1);
+ const at=(a,b)=>map.data[(b*map.size+a)*4]/255;
+ const mix=(a,b,t)=>a+(b-a)*t;
+ return mix(mix(at(ix,iz),at(jx,iz),fx-ix),mix(at(ix,jz),at(jx,jz),fx-ix),fz-iz);
+}
+const api={groundTransmission,groundShadowMap,shadowSources,shadowSampler,sample,densityGrid,sunPhase,bounds,instances,generations,interactionMotion,overlap,joinedVolume,intersect,raster,paint};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCumulus=api;
 })(globalThis);

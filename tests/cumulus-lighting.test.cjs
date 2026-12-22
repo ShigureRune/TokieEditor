@@ -76,3 +76,31 @@ test("cloud shadows do not cross world boundaries",()=>{
  cloudRow.fogWorld=1;
  assert.ok(render.skyFogRows([fog],[sun,cloudRow])[0].cloudShadows.length>0);
 });
+
+test("projected cloud shadows move with the sun and remain clear above the cloud",()=>{
+ const p=lights.createSky("cloud",{skyCloudMode:"single",skyCloudBase:1000,skyCloudZ:-3000,
+  skyCloudWidth:3000,skyCloudDepth:3000,skyCloudThickness:1500,skyCloudWind:0}).props;
+ const shadow={sources:[{p,t:0}],direction:[0,1,0]};
+ const map=cloud.groundShadowMap(shadow);
+ assert.equal(cloud.groundShadowMap(shadow),map);
+ let darkest=1,point;
+ for(let x=-1500;x<=1500;x+=100)for(let z=-4500;z<=-1500;z+=100){
+  const t=cloud.groundTransmission(map,[x,0,z]);if(t<darkest){darkest=t;point=[x,0,z];}
+ }
+ assert.ok(darkest<.9);
+ assert.equal(cloud.groundTransmission(map,[100000,0,0]),1);
+ assert.equal(cloud.groundTransmission(map,[point[0],1000,point[2]]),1);
+ assert.equal(cloud.groundTransmission({...map,direction:[.6,.8,0]},[point[0]+750,1000,point[2]]),1);
+ assert.equal(cloud.groundShadowMap({...shadow,direction:[1,0,0]}),null);
+});
+test("ground shadows are opt-in and scoped to the sun's world",()=>{
+ const render=require("../engine/tokie-light-render.js");
+ const sun={id:1,layer:5,item:lights.createSky("sun",{rotationX:0})};
+ const c={id:2,layer:6,item:lights.createSky("cloud",{skyCloudMode:"single",skyCloudGroundShadows:true})};
+ const world=l=>l===6?2:1;
+ assert.equal(render.withCloudShadows([sun,c],world)[0].cloudShadow,undefined);
+ const rows=render.withCloudShadows([sun,c],()=>1);
+ assert.ok(rows[0].cloudShadow.sources.length);
+ c.item.props.skyCloudGroundShadows=false;
+ assert.equal(render.withCloudShadows([sun,c],()=>1)[0].cloudShadow,undefined);
+});

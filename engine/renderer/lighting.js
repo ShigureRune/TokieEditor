@@ -712,13 +712,74 @@
         sources[i].set(x, y, z, range);
         colors[i].set(color).multiplyScalar(gain);
         directions[i].set(...direction, falloff);
-        shapes[i].set(shape[0],shape[1],shape[2],rows[i].mirrorColorMode||0);
+        shapes[i].set(shape[0],shape[1],shape[2],rows[i].cloudShadow?2:rows[i].mirrorColorMode||0);
       }
     };
   }
 
   // Physical BRDF with an editor-specific neutral base: the video stays visible
   // without incident lights. Real specular highlights depend on N, L and V.
+  // Bind a projected cloud extinction field to the direct sunlight only.
+  // The same ground field is shared by planar and native PBR materials.
+  const cloudBindings=new WeakMap();
+  function bindCloudShadow(THREE,material,shadow,legacy=false){
+    let state=cloudBindings.get(material);
+    if(!state&&!shadow)return;
+    if(!state){
+      const texture=new THREE.DataTexture(new Uint8Array([255,255,255,255]),1,1,THREE.RGBAFormat);
+      texture.minFilter=texture.magFilter=THREE.LinearFilter;texture.needsUpdate=true;
+      state={texture,map:null,enabled:{value:0},bounds:{value:new THREE.Vector4()},direction:{value:new THREE.Vector3(0,1,0)},maxY:{value:0},legacy};
+      cloudBindings.set(material,state);
+      const prior=material.onBeforeCompile,priorKey=material.customProgramCacheKey;
+      material.customProgramCacheKey=function(){return (priorKey?.call(this)??"")+"|tokie-cloud-shadow-v1-"+legacy;};
+      material.onBeforeCompile=function(shader,renderer){
+        prior?.call(this,shader,renderer);
+        shader.uniforms.tokieCloudMap=state.sampler??={value:state.texture};
+        shader.uniforms.tokieCloudEnabled=state.enabled;
+        shader.uniforms.tokieCloudBounds=state.bounds;
+        shader.uniforms.tokieCloudDirection=state.direction;
+        shader.uniforms.tokieCloudMaxY=state.maxY;
+        shader.vertexShader="varying vec3 tokieCloudWorld;\n"+shader.vertexShader.replace("#include <project_vertex>",
+          "tokieCloudWorld=(modelMatrix*vec4(transformed,1.0)).xyz;\n#include <project_vertex>");
+        shader.fragmentShader=`
+          varying vec3 tokieCloudWorld;
+          uniform sampler2D tokieCloudMap;
+          uniform float tokieCloudEnabled,tokieCloudMaxY;
+          uniform vec4 tokieCloudBounds;
+          uniform vec3 tokieCloudDirection;
+          float tokieCloudTransmission(){
+            if(tokieCloudEnabled<0.5 || tokieCloudWorld.y>=tokieCloudMaxY)return 1.0;
+            vec2 p=tokieCloudWorld.xz-tokieCloudDirection.xz*tokieCloudWorld.y/tokieCloudDirection.y;
+            vec2 uv=(p-tokieCloudBounds.xy)*tokieCloudBounds.zw;
+            if(any(lessThanEqual(uv,vec2(0.0)))||any(greaterThanEqual(uv,vec2(1.0))))return 1.0;
+            return texture2D(tokieCloudMap,uv).r;
+          }
+        `+shader.fragmentShader;
+        if(legacy){
+          shader.fragmentShader=shader.fragmentShader.replace("remaining *= 1.0 - tokieLightColors[i] * gain;",
+            "if(shape.x==2.0 && shape.w==2.0)gain*=tokieCloudTransmission();\n          remaining *= 1.0 - tokieLightColors[i] * gain;");
+        }else if(shader.fragmentShader.includes("#include <lights_fragment_begin>")){
+          const chunk=THREE.ShaderChunk.lights_fragment_begin.replace("getDirectionalLightInfo( directionalLight, directLight );",`
+            getDirectionalLightInfo( directionalLight, directLight );
+            if(tokieCloudEnabled>0.5 && dot(directLight.direction,normalize((viewMatrix*vec4(tokieCloudDirection,0.0)).xyz))>0.99999)
+              directLight.color*=tokieCloudTransmission();
+          `);
+          shader.fragmentShader=shader.fragmentShader.replace("#include <lights_fragment_begin>",chunk);
+        }
+      };
+      material.addEventListener("dispose",()=>{state.texture.dispose();cloudBindings.delete(material);});
+      material.needsUpdate=true;
+    }
+    const map=shadow?globalThis.TokieCumulus?.groundShadowMap(shadow):null;
+    state.enabled.value=map?1:0;
+    if(map&&state.map!==map){
+      state.texture.dispose();state.texture=new THREE.DataTexture(map.data,map.size,map.size,THREE.RGBAFormat);
+      state.texture.minFilter=state.texture.magFilter=THREE.LinearFilter;state.texture.needsUpdate=true;
+      // Keep the uniform object alive across material recompilation.
+      if(state.sampler)state.sampler.value=state.texture;
+      state.bounds.set(...map.bounds);state.direction.set(...map.direction);state.maxY.value=map.maxY;state.map=map;
+    }
+  }
   function planePBR(THREE, base) {
     const material = new THREE.MeshPhysicalMaterial({
       map: base.map, side: base.side, transparent: base.transparent,
@@ -989,5 +1050,5 @@
     }
   }
 
-  root.TokieRendererLighting = {createVolumeNoiseTile,volumeNoisePhase,emitter, attachPlaneExposure, planePBR, updatePlanePBR, addPlanePBRLights, strongestShadow, selectShadows, selectedShadowFor, shadowMapSettings, installContactShadows, configureShadow, transmissionTint, transmissionShader, transmissionAvailable, setTransmission, clearLights};
+  root.TokieRendererLighting = {bindCloudShadow,createVolumeNoiseTile,volumeNoisePhase,emitter, attachPlaneExposure, planePBR, updatePlanePBR, addPlanePBRLights, strongestShadow, selectShadows, selectedShadowFor, shadowMapSettings, installContactShadows, configureShadow, transmissionTint, transmissionShader, transmissionAvailable, setTransmission, clearLights};
 })(globalThis);

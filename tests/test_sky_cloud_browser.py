@@ -37,6 +37,45 @@ class SkyCloudBrowserTests(unittest.TestCase):
             self.assertEqual(len(frames[0]), len(frames[1]))
             self.assertGreater(sum(abs(a-b) for a,b in zip(*frames)), 10000)
 
+    def test_ground_cloud_shadow_fixed_export(self):
+        if not all(shutil.which(tool) for tool in ('ffmpeg', 'ffprobe')):
+            if os.environ.get('TOKIE_REQUIRE_BROWSER_TEST') == '1':
+                self.fail('FFmpeg and ffprobe required')
+            self.skipTest('FFmpeg and ffprobe required')
+        from PIL import Image
+        doc=project()
+        doc['assets']=[dict(id=20,kind='image',name='ground.png',duration=1)]
+        doc['items']=[
+            dict(id=1,kind='image',text='ground',name='ground',asset=20,start=0,length=1,
+                 layer=1,worldId=1,offset=0,fadeIn=0,fadeOut=0,animation={},effects={},
+                 props=dict(visible=True,x=0,y=0,z=-3000,scale=1000,rotationX=60)),
+            dict(id=10,kind='light',text='sun',name='sun',asset=None,start=0,length=1,
+                 layer=5,worldId=1,offset=0,fadeIn=0,fadeOut=0,props={'visible':True},animation={},effects={},
+                 light={'lightType':'directional','props':{'directionalMode':'sun','rotationX':0,'intensity':100},'keys':[]}),
+            dict(id=11,kind='light',text='cloud',name='cloud',asset=None,start=0,length=1,
+                 layer=6,worldId=1,offset=0,fadeIn=0,fadeOut=0,props={'visible':True},animation={},effects={},
+                 light={'lightType':'ambient','props':{'ambientMode':'cloud','skyCloudMode':'single',
+                 'skyCloudBase':1000,'skyCloudZ':-3000,'skyCloudWidth':3000,'skyCloudDepth':3000,
+                 'skyCloudThickness':1500,'skyCloudWind':0},'keys':[]})]
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            Image.new('RGB',(320,180),'white').save(root/'ground.png')
+            for pbr in (False,True):
+                if pbr:
+                    doc['items'][0]['material']={'color':'#ffffff','receiveLight':True,'roughness':100}
+                for ext in ('mp4','webm'):
+                    frames=[]
+                    for enabled in (False,True):
+                        doc['items'][-1]['light']['props']['skyCloudGroundShadows']=enabled
+                        output=root/(str(pbr)+str(enabled)+'.'+ext)
+                        render_browser.render(doc,root,output,fps=1)
+                        frames.append(subprocess.check_output(['ffmpeg','-v','error','-i',str(output),
+                            '-map','0:v:0','-pix_fmt','rgb24','-threads','1','-f','rawvideo','pipe:1']))
+                    self.assertEqual(len(frames[0]),len(frames[1]))
+                    self.assertGreater(max(frames[0]),80,(pbr,ext))
+                    self.assertGreater(max(frames[1]),20,(pbr,ext))
+                    self.assertGreater(sum(abs(a-b) for a,b in zip(*frames)),10000, (pbr,ext))
+
     def test_cloud_shadow_in_fog_fixed_export(self):
         if not all(shutil.which(tool) for tool in ('ffmpeg', 'ffprobe')):
             if os.environ.get('TOKIE_REQUIRE_BROWSER_TEST') == '1':

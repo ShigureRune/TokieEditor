@@ -83,6 +83,7 @@ const heightFogFields=Object.freeze({
 const temperatureFields=Object.freeze({skyTemperature:num("気温（℃）",20,-100,100,.1)});
 const cloudFields=Object.freeze({
  skyCloudEnabled:Object.freeze({label:"積雲を表示",value:false,kind:"boolean"}),
+ skyCloudGroundShadows:Object.freeze({label:"雲の地上影を表示",value:false,kind:"boolean"}),
  skyCloudMode:choice("雲の配置", "single",["single","field"]),
  skyCloudCount:num("雲の数",16,0,48,1),
  skyCloudSpreadX:num("分布の幅 X（px）",800000,100,1000000000,1),

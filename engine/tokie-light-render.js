@@ -25,6 +25,27 @@ function fogEffectRow(clip,settings,position){
 // Scope sky illumination to the fog receiver, not to the entire timeline.
 // Keep the old veil untouched. Bounded fog consumes directional scattering
 // in its own ray pass; global distance fog only receives a diffuse tint.
+// Render-only cloud shadow descriptors. Each sun sees clouds from its own world.
+function withCloudShadows(rows,worldFor,weatherFor){
+ const clouds=rows.filter(r=>r.item.lightType==="ambient"&&r.item.props.ambientMode==="cloud"&&r.item.props.enabled&&r.item.props.skyCloudGroundShadows);
+ if(!clouds.length)return rows;
+ const winners=new Map();
+ for(const row of rows){
+  const p=row.item.props;
+  if(row.item.lightType!=="directional"||p.directionalMode!=="sun"&&!row.skySunlight||!p.enabled||!(p.intensity>0))continue;
+  const d=direction3(p);if(d[1]<=.0001)continue;
+  const world=row.fogWorld??worldFor(row.layer),best=winners.get(world);
+  if(!best||p.intensity>best.item.props.intensity||p.intensity===best.item.props.intensity&&row.layer>best.layer)winners.set(world,row);
+ }
+ return rows.map(row=>{
+  const world=row.fogWorld??worldFor(row.layer);
+  if(winners.get(world)!==row)return row;
+  const d=direction3(row.item.props),direction=[-d[0],d[1],-d[2]];
+  const selected=clouds.filter(c=>(c.fogWorld??worldFor(c.layer))===world);
+  const sources=cumulus.shadowSources(selected,weatherFor);
+  return sources.length?{...row,cloudShadow:{sources,direction}}:row;
+ });
+}
 function skyFogRows(fogs,lights){
  const sky=lights.filter(row=>!row.skyPreviewOnly&&!customVolume(row.item.props)&&(row.skyAutoLight||["sun","moon"].includes(row.item.props.directionalMode)||["atmosphere","stars"].includes(row.item.props.ambientMode)));
  return fogs.map(row=>{
@@ -753,7 +774,7 @@ function clockSceneLights(rows,controller,clock,frame,rotationForDirection,creat
  const palette=atmospherePalette(atmosphere?.item.props??createLight("ambient",{}).props);
  const sun=frame.sun,mu=clamp(-sun[1],-1,1),haze=palette.haze;
  const output=[],hex=rgb=>"#"+rgb.map(v=>Math.round(clamp(v,0,255)).toString(16).padStart(2,"0")).join("");
- const add=(type,slot,props)=>{if(props.intensity>0)output.push({id:-(clip.id*4+slot),layer:clip.layer,time:0,skyAutoLight:true,item:createLight(type,{targetMode:p.targetMode,targetIds:p.targetIds,...props})});};
+ const add=(type,slot,props)=>{if(props.intensity>0)output.push({id:-(clip.id*4+slot),layer:clip.layer,time:0,skyAutoLight:true,...(slot===1?{skySunlight:true}:{}),item:createLight(type,{targetMode:p.targetMode,targetIds:p.targetIds,...props})});};
  if(!explicit("sun")&&mu>0){
   const depth=[0,0,0];skyDepthAt(skyDepthLut(),SKY_R,mu,depth);
   const trans=SKY_RAY.map((_,k)=>skyExtinction(depth,k,.003+.019*haze)),peak=Math.max(...trans);
@@ -1076,7 +1097,11 @@ function accumulateLight(selected,point){
  let out=[0,0,0],seen;
  for(const row of selected){
   if(row.portalMasks&&(seen?.has(row.id)||!row.portalMasks.some(m=>portalLight.hit(m,[point.x,-point.y,point.z]))))continue;
-  const v=atPoint(row,point);
+  let v=atPoint(row,point);
+  if(row.cloudShadow){
+   const map=cumulus.groundShadowMap(row.cloudShadow),t=cumulus.groundTransmission(map,[point.x,-point.y,point.z]);
+   v=v.map(n=>n*t);
+  }
   if(row.portalMasks&&v.some(x=>x>0))(seen??=new Set()).add(row.id);
   out=out.map((a,i)=>1-(1-a)*(1-v[i]));
  }
@@ -1109,7 +1134,7 @@ function planeExposure(rows,id,layer){
    shape=[4,p.dotSize,p.dotCount];mirrorColorMode=p.colorMode==="rainbow"?2:p.colorMode==="multi"?1:0;
   }
   return {...(row.mask?{portalMasks:lightMasks(row,id)}:{}),x:p.x??0,y:-(p.y??0),z:p.z??0,range:effectiveRange(p),color:p.color,
-   gain:strength(p.intensity),falloff:Math.max(.1,p.falloff??1),direction,shape,mirrorColorMode,shadow:shadowSpec(row)};
+   gain:strength(p.intensity),falloff:Math.max(.1,p.falloff??1),direction,shape,mirrorColorMode,shadow:shadowSpec(row),...(row.cloudShadow?{cloudShadow:row.cloudShadow}:{})};
  });
 }
 // Model lights use the same XYZ coverage as planar items.
@@ -1144,7 +1169,7 @@ function modelLights(rows,id,point,targetLayer){
   // Ambient and mirror-ball samples, or a coincident source, are uniform fill.
   const d=direction3(p);
   (giOnly?indirect:out).push({...(row.mask?{portalMasks:lightMasks(row,id)}:{}),color,gain:giOnly?0:gain,direction,type,position:[p.x??0,(-(p.y??0)||0),p.z??0],
-   range:effectiveRange(p),decay:p.falloff??2,sourceGain:strength(p.intensity),
+   ...(row.cloudShadow?{cloudShadow:row.cloudShadow}:{}),range:effectiveRange(p),decay:p.falloff??2,sourceGain:strength(p.intensity),
    cone:type==="spot"?p.angle*radians/2:0,penumbra:type==="spot"?p.softness/100:0,
    aim:type==="spot"?[d[0],-d[1],d[2]]:null,...(giActive?{giId:row.id,giStrength:clamp(p.giStrength/100,0,1)}:{}),...(giOnly?{giOnly:true}:shadowSpec(row)?{shadow:shadowSpec(row)}:{})});
  }
@@ -1210,6 +1235,6 @@ function facesCamera(origin,target,angle,perspective=false){
  const alignment=(dx*cx+dy*cy+dz*cz)/(lightLength*cameraLength);
  return alignment>=Math.cos(clamp(angle,0,360)*radians/2)-1e-7;
 }
-return Object.freeze({usesBeam,customVolume,cameraBloomActive,tubeSurfaceBloomPlan,cameraBloomSamples,cameraBloomAlpha,celestialBloomSamples,particleBloomPlan,captionBloomPlan,imageBloomPlan,nativePlaneBloomPlan,fluorescentVolume,fluorescentFogRows,fluorescentBloom,fluorescentBloomAlpha,fluorescentSamples,effectiveRange,fogEffectRow,skyFogRows,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,clockSceneLights,skyAmbientEstimate,twilightStrength,twilightState,solarTint,atmosphereSun,tintAtmosphereLights,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,materialResponse,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
+return Object.freeze({withCloudShadows,usesBeam,customVolume,cameraBloomActive,tubeSurfaceBloomPlan,cameraBloomSamples,cameraBloomAlpha,celestialBloomSamples,particleBloomPlan,captionBloomPlan,imageBloomPlan,nativePlaneBloomPlan,fluorescentVolume,fluorescentFogRows,fluorescentBloom,fluorescentBloomAlpha,fluorescentSamples,effectiveRange,fogEffectRow,skyFogRows,legacyFogAppearance,fogDensity,volumetricFog,depthFog,fogAppearance,draw,drawOne,drawMirrorBall,mirrorTileColor,mirrorPhase,mirrorDepthGain,strength,volumeLightStrength,volumeMediumForRange,axis,direction3,directionalVolume,celestialProjection,moonLight,paintCelestials,hasSkyVisual,hasAtmosphere,hasCelestialSystem,atmosphereRay,atmospherePalette,atmosphereRGB,clockSceneLights,skyAmbientEstimate,twilightStrength,twilightState,solarTint,atmosphereSun,tintAtmosphereLights,skyStars,skyBasis,starProjection,starAlpha,affects,affectsRow,appliesToLayer,suppressesNeutralLight,scopedRows,receiverRows,atPoint,objectLight,materialResponse,planeExposure,prepareExposure,modelLights,shadowSpec,shadowFor,localShadow,surfacePoint,spatialExposure,exposureMap,emitterProjection,facesCamera});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLightRender;
