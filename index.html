@@ -400,7 +400,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-mobile-export.js?rev=frame-clipboard-1"></script>
 <script src="engine/tokie-frame-export.js?rev=0.68.5-fixed-audio-sync"></script>
 <script src="engine/tokie-materials.js?rev=0.68.5-procedural-caption"></script>
-<script src="engine/tokie-procedural.js"></script><script src="engine/environment-particles.js?rev=0.68.5-sky-environment"></script>
+<script src="engine/tokie-terrain.js"></script><script src="engine/tokie-procedural.js"></script><script src="engine/environment-particles.js?rev=0.68.5-sky-environment"></script>
 <script src="engine/subtitle-effects.js?rev=0.68.5"></script>
 <script src="engine/preset-core.js?rev=0.68.5"></script>
 <script src="engine/pause-analysis.js?rev=0.68.5"></script>
@@ -1468,7 +1468,11 @@ const chainOptionGroup=document.createElement("optgroup");chainOptionGroup.label
 const proceduralInspector=document.createElement("details");
 proceduralInspector.className="ipGroup";proceduralInspector.open=true;proceduralInspector.hidden=true;
 proceduralInspector.innerHTML=`<summary>プロシージャル設定</summary><div class="ipGrid">
-<label class="ipField">生成モード<select data-proc="mode"><option value="auto">コードから自動判定</option><option value="2d">2D 平面</option><option value="3d">3D 距離場</option></select></label>
+<label class="ipField">生成モード<select data-proc="mode"><option value="auto">コードから自動判定</option><option value="2d">2D 平面</option><option value="3d">3D 距離場</option><option value="terrain">3D 地形</option></select></label>
+<label class="ipField">地形の海面水位<input data-proc="terrainSea" type="number" min="0" max="100"></label>
+<label class="ipField">地形の隆起<input data-proc="terrainMount" type="number" min="0" max="100"></label>
+<label class="ipField">地形の細かさ<input data-proc="terrainDetail" type="number" min="0" max="100"></label>
+<label class="ipField">地形の植生<input data-proc="terrainPlants" type="number" min="0" max="100" step="1"></label>
 <label class="ipField">生成幅 px<input data-proc="width" type="number" min="16" max="4096"></label>
 <label class="ipField">生成高さ px<input data-proc="height" type="number" min="16" max="4096"></label>
 <label class="ipField">シード<input data-proc="seed" type="number" min="0" max="4294967295" step="1"></label>
@@ -1810,7 +1814,7 @@ function exportMaterialPreset(name,material){const blob=new Blob([JSON.stringify
 function materialControls(p,c=find()){
  p=materialDraftBase=TokieMaterials.normalize(p);
  const host=by("materialFields"),textHost=by("materialTextFields");if(host.contains(motionGroup)||textHost.contains(motionGroup))ipForm.append(motionGroup);host.replaceChildren();textHost.replaceChildren();
- const version=TokieModelPreview.caption3DVersion(),faceHosts={};let cutHost=null,procHost=null,forestHost=null;
+ const version=TokieModelPreview.caption3DVersion(),faceHosts={};let cutHost=null,procHost=null,forestHost=null,terrainHost=null;
  function captionProcHost(){
   if(procHost)return procHost;
   const details=document.createElement("details"),summary=document.createElement("summary"),fields=document.createElement("div");
@@ -1821,6 +1825,12 @@ function materialControls(p,c=find()){
   samples.onchange=()=>{const input=fields.querySelector('[data-material-prop="captionProceduralSource"]');if(input&&samples.value)input.value=TokieProceduralSurface.sourcePresets[samples.value];};
   hint.className="ipHint";hint.textContent="material(vec3 p, float t) を定義します。p は字幕のローカル3D座標です。uColor・uSeed・uScale・uTime を利用できます。サンプル選択後は材質設定を適用してください。";
   details.append(summary,samples,hint,fields);textHost.append(details);return procHost=fields;
+ }
+ function captionTerrainHost(){
+  if(terrainHost)return terrainHost;
+  const details=document.createElement("details"),summary=document.createElement("summary"),fields=document.createElement("div");
+  details.className="ipWide";details.open=!!p.captionTerrain;summary.textContent="字幕の3D地形";fields.className="ipGrid";
+  details.append(summary,fields);textHost.append(details);return terrainHost=fields;
  }
  function captionForestHost(){
   if(forestHost)return forestHost;
@@ -1859,7 +1869,7 @@ function materialControls(p,c=find()){
   });
   const face=version==="v6"?TokieMaterials.surfaceField(key):null;
   if(face&&key===face+"Color")label.textContent="カラー";
-  label.append(input);(key.startsWith("captionForest")?captionForestHost():key.startsWith("captionProcedural")?captionProcHost():key.startsWith("captionCut")?captionCutHost():face?faceHost(face):rule.textOnly?textHost:host).append(label);
+  label.append(input);(key.startsWith("captionTerrain")?captionTerrainHost():key.startsWith("captionForest")?captionForestHost():key.startsWith("captionProcedural")?captionProcHost():key.startsWith("captionCut")?captionCutHost():face?faceHost(face):rule.textOnly?textHost:host).append(label);
  }
  by("materialTextGroup").hidden=c?.kind!=="text";by("materialBevelStatus").textContent="面取り実測: 再生位置の3D字幕を表示すると確認できます。";installInspectorSliders(host);installInspectorSliders(textHost);installInlineMotionButtons();refreshInlineMotion(find());
 }
@@ -1879,7 +1889,7 @@ function materialRefresh(c){
 function commitMaterial(c,next){
  if(!c||!TokieMaterials.supported(c.kind)||c.ymType==="VoiceItem"||ymDocument||layerClipLocked(c)||nativeBusy||presetBusy||mediaLoading||pauseBusy||dragging)throw Error("材質を編集できません。");
  const normalized=next===null?null:TokieMaterials.normalize(next);
- if((normalized?.captionProcedural||normalized?.captionForest)&&c.kind!=="text")throw Error("プロシージャル字幕はテキストアイテム専用です。");
+ if((normalized?.captionProcedural||normalized?.captionForest||normalized?.captionTerrain)&&c.kind!=="text")throw Error("プロシージャル字幕はテキストアイテム専用です。");
  if(normalized?.captionProcedural){if(normalized.text3D&&TokieModelPreview.caption3DVersion()!=="v6")throw Error("立体プロシージャル字幕にはV6が必要です。");TokieProceduralSurface.validateGpu(normalized.captionProceduralSource);}
  const before=beginNormalHistory();stopClock();if(normalized===null)delete c.material;else c.material=normalized;pruneSpecialAnimation(c,"material");
  finishNormalHistory(before,"材質設定変更");render();show();
@@ -3715,7 +3725,7 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
  }
  // Keep the original CSS path for noneligible media, including lighting,
  // material filters, animation effects and older project cameras.
- const proceduralCaptions=active.filter(c=>c.kind==="text"&&(c.material?.captionProcedural||c.material?.captionForest)&&!c.material?.text3D&&!readLayerSettings(c.layer).hidden&&order.has(c.id));
+ const proceduralCaptions=active.filter(c=>c.kind==="text"&&(c.material?.captionProcedural||c.material?.captionForest||c.material?.captionTerrain)&&!c.material?.text3D&&!readLayerSettings(c.layer).hidden&&order.has(c.id));
  for(const c of proceduralCaptions){
   const reason=proceduralFlatCaptionReason(c);
   if(reason){if(exportTimeline)throw Error(reason);continue;}
@@ -3749,7 +3759,7 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
   }
   // Canvas2D text is an approximation of DOM typography. Restrict the
   // experimental path to simple single-line center-anchored native text.
-  const captions=active.filter(c=>c.kind==="text"&&supportedSpatial(c)&&!materialRenderSettings(c)?.text3D&&!c.material?.captionProcedural&&!c.material?.captionForest&&!readLayerSettings(c.layer).hidden&&!Object.keys(c.workspaceEffects||{}).length&&order.has(c.id)).slice(heightFog?-24:-4);
+  const captions=active.filter(c=>c.kind==="text"&&supportedSpatial(c)&&!materialRenderSettings(c)?.text3D&&!c.material?.captionProcedural&&!c.material?.captionForest&&!c.material?.captionTerrain&&!readLayerSettings(c.layer).hidden&&!Object.keys(c.workspaceEffects||{}).length&&order.has(c.id)).slice(heightFog?-24:-4);
   for(const c of captions){
    const q=props(c),g=spatialGroupLook(c),text=String(c.text),[ax,ay]=anchor(q.basePoint);
    if(ax!==50||ay!==50||q.wrap||q.underline||q.strike||q.letterSpacing!==0||g.opacity!==100||c.fadeIn||c.fadeOut||!text.trim()||text.length>600||/[\r\n\t]/.test(text)||!fontState(q).good||document.fonts?.status==="loading")continue;
@@ -4739,7 +4749,7 @@ function showFrame(){
  const scopes=lowerBurnScopes(active,position,particleRenderSettings);
  const scopedCameraActive=active.some(c=>c.kind==="camera"&&!readLayerSettings(c.layer).hidden);const depthMode=cameraView.enabled||active.some(c=>supportedSpatial(c)&&workspace3D(c))||active.some(c=>c.kind==="text"&&materialRenderSettings(c)?.text3D);
  // Center-depth sorting for planar objects, not a per-pixel Z buffer.
- const groups=active.some(c=>c.kind==="psd"&&assets.get(c.asset)?.psd),stackMode=resolvedRenderOrder()!=="legacy"||active.some(c=>c.kind==="screen"||c.kind==="text"&&(c.material?.captionProcedural||c.material?.captionForest))||useThreePlanes(active)||depthMode||groups||active.some(c=>c.kind==="model"||hasDeviceModel(c))||active.some(c=>c.portrait)||media.length>1||active.some(c=>c.kind==="particle"||c.workspaceEffects?.burn||c.workspaceEffects?.attached);
+ const groups=active.some(c=>c.kind==="psd"&&assets.get(c.asset)?.psd),stackMode=resolvedRenderOrder()!=="legacy"||active.some(c=>c.kind==="screen"||c.kind==="text"&&(c.material?.captionProcedural||c.material?.captionForest||c.material?.captionTerrain))||useThreePlanes(active)||depthMode||groups||active.some(c=>c.kind==="model"||hasDeviceModel(c))||active.some(c=>c.portrait)||media.length>1||active.some(c=>c.kind==="particle"||c.workspaceEffects?.burn||c.workspaceEffects?.attached);
  const visible=active.filter(c=>hasDeviceModel(c)||c.kind==="screen"||c.kind==="text"||c.kind==="psd"||c.kind==="particle"&&c.particle?.type!=="fog"||c.kind==="model"||c.portrait||media.includes(c));
  const depthOrder=stackMode?sceneOrder(visible,depthMode&&!scopedCameraActive&&!active.some(c=>c.kind==="particle"&&c.particle?.type!=="fog")):null;
  caption.style.display=stackMode?"contents":"";pvideo.style.zIndex=stackMode&&visual?String(depthOrder.get(visual.id)||0):"";pimage.style.zIndex=pvideo.style.zIndex;
@@ -4752,7 +4762,7 @@ function showFrame(){
   for(const e of pendingParticleBloom)if(hiddenParticles.has(e.id)||mixedParticleIds.has(e.id))e.source.style.visibility="hidden";
   for(const c of active)if(c.kind==="text"){
    const el=textNodes.get(c.id);if(!el)continue;
-   if(!materialRenderSettings(c)?.text3D){el.style.visibility=(c.material?.captionProcedural||c.material?.captionForest)&&planeIds.has(c.id)?"hidden":"";delete el.dataset.caption3dState;continue;}
+   if(!materialRenderSettings(c)?.text3D){el.style.visibility=(c.material?.captionProcedural||c.material?.captionForest||c.material?.captionTerrain)&&planeIds.has(c.id)?"hidden":"";delete el.dataset.caption3dState;continue;}
    const rendered=planeIds.has(c.id);el.style.visibility=rendered?"hidden":"";
    if(caption3DV2Enabled()){
     el.dataset.caption3dState=rendered?"v2-mesh":"flat-fallback";
@@ -9815,7 +9825,7 @@ function setupOfflineFrames(){
    }
    const missingEmitters=[...lastRequiredEmitterIds].filter(id=>!lastRenderedPlaneIds.has(id));
    if(missingEmitters.length)throw Error("光源描画面を確定できません: "+missingEmitters.join(", "));
-   const missingProcedural=visible.filter(c=>c.kind==="text"&&(c.material?.captionProcedural||c.material?.captionForest)&&!lastRenderedPlaneIds.has(c.id));
+   const missingProcedural=visible.filter(c=>c.kind==="text"&&(c.material?.captionProcedural||c.material?.captionForest||c.material?.captionTerrain)&&!lastRenderedPlaneIds.has(c.id));
    if(missingProcedural.length)throw Error("プロシージャル字幕の描画を確定できません: "+missingProcedural.map(c=>c.id).join(", "));
    const missingModels=visible.filter(c=>c.kind==="model"&&!lastRenderedPlaneIds.has(c.id));
    if(missingModels.length)throw Error("GLB描画面を確定できません: "+missingModels.map(c=>c.id).join(", "));
@@ -9904,7 +9914,7 @@ function setupRenderExport(){
   }else controls();
  }
  const mobileCaption3D=c=>c.kind==="text"&&c.material?.text3D===true;
- const mobileSolid=c=>c.kind==="model"||mobileCaption3D(c)||c.kind==="text"&&c.material?.captionForest===true;
+ const mobileSolid=c=>c.kind==="model"||mobileCaption3D(c)||c.kind==="text"&&(c.material?.captionForest===true||c.material?.captionTerrain===true);
  function mobileClips(start,end){
   const screenMode=clips.some(c=>c.kind==="screen"||["microphone","speaker"].includes(c.kind));
   if(screenMode)validateOfflineScreenProject(nativeValidate(nativeSnapshot()));

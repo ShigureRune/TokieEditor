@@ -1,13 +1,14 @@
 /* Bounded, deterministic GLSL procedural surfaces. No project code is evaluated. */
 const TokieProcedural=(()=>{
  "use strict";
- const type="procedural", defaults=Object.freeze({type,mode:"auto",clipEnabled:false,clipAxis:"x",clipOffset:0,clipSpeed:0,width:1920,height:1080,seed:1,speed:1,scale:1,yaw:30,pitch:15,color:"#d4dce8",source:`vec3 material(vec3 p, float t) {\n  float vein = sin(8.0*p.x + 3.0*sin(4.0*p.y + t));\n  return mix(vec3(0.18,0.23,0.32), uColor, smoothstep(-0.8,0.4,vein));\n}\nfloat sdf(vec3 p) { return length(p)-0.7; }`});
- const ranges=Object.freeze({width:[16,4096,true],height:[16,4096,true],seed:[0,4294967295,true],speed:[-10,10],scale:[0.01,100],yaw:[-360,360],pitch:[-90,90],clipOffset:[-1,1],clipSpeed:[-10,10]});
+ const terrain=typeof module==="object"&&module.exports?require("./tokie-terrain.js"):globalThis.TokieTerrain;
+ const type="procedural", defaults=Object.freeze({type,mode:"auto",terrainSea:50,terrainMount:60,terrainDetail:50,terrainPlants:0,clipEnabled:false,clipAxis:"x",clipOffset:0,clipSpeed:0,width:1920,height:1080,seed:1,speed:1,scale:1,yaw:30,pitch:15,color:"#d4dce8",source:`vec3 material(vec3 p, float t) {\n  float vein = sin(8.0*p.x + 3.0*sin(4.0*p.y + t));\n  return mix(vec3(0.18,0.23,0.32), uColor, smoothstep(-0.8,0.4,vein));\n}\nfloat sdf(vec3 p) { return length(p)-0.7; }`});
+ const ranges=Object.freeze({terrainSea:[0,100],terrainMount:[0,100],terrainDetail:[0,100],terrainPlants:[0,100,true],width:[16,4096,true],height:[16,4096,true],seed:[0,4294967295,true],speed:[-10,10],scale:[0.01,100],yaw:[-360,360],pitch:[-90,90],clipOffset:[-1,1],clipSpeed:[-10,10]});
  function normalize(input={}){
   if(!input||typeof input!=="object"||Array.isArray(input))throw Error("プロシージャル設定が不正です。");
   for(const k of Object.keys(input))if(!Object.hasOwn(defaults,k))throw Error("未対応の設定: "+k);
   const p={...defaults,...input};
-  if(p.type!==type||!["auto","2d","3d"].includes(p.mode))throw Error("生成モードが不正です。");
+  if(p.type!==type||!["auto","2d","3d","terrain"].includes(p.mode))throw Error("生成モードが不正です。");
   if(typeof p.clipEnabled!=="boolean"||!["x","-x","y","-y","z","-z"].includes(p.clipAxis))throw Error("切断面設定が不正です。");
   for(const [k,[a,b,integer]] of Object.entries(ranges))if(!Number.isFinite(p[k])||p[k]<a||p[k]>b||integer&&!Number.isInteger(p[k]))throw Error(k+" は "+a+"〜"+b+" で指定してください。");
   if(p.width*p.height>8388608)throw Error("生成範囲は合計838万画素までです。");
@@ -49,7 +50,7 @@ const TokieProcedural=(()=>{
   if(lastProgram)gl.deleteProgram(lastProgram);lastSource=source;return lastProgram=p;
  }
  function draw(ctx,input,time,w,h,projectW=w,projectH=h){
-  const p=normalize(input);init();const prog=program(p.source);
+  const p=normalize(input);if(p.mode==="terrain"){terrain.draw(ctx,p,time,w,h,projectW,projectH);return;}init();const prog=program(p.source);
   const dw=Math.max(1,Math.round(p.width*w/projectW)),dh=Math.max(1,Math.round(p.height*h/projectH));
   const factor=Math.min(1,w/dw,h/dh),rw=Math.max(1,Math.round(dw*factor)),rh=Math.max(1,Math.round(dh*factor));
   if(canvas.width!==rw||canvas.height!==rh){canvas.width=rw;canvas.height=rh;}
