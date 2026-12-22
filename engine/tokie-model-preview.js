@@ -783,6 +783,19 @@ async function loadCaptionPlane(spec,pbr={}){
  const bindProcedural=target=>{if(!procedural)procedural=root.TokieProceduralSurface.attach(T,target,[layout.width*2/spec.size,layout.height*2/spec.size,0]);procedural.update(pbr);procedural.updateTime(proceduralTime);};
  return {T,model,imageSize:[layout.width,layout.height],projectSized:true,setExposure,bindProcedural,updatePBR(p){pbr=p;procedural?.update(p);},updateTime(t){proceduralTime=t;procedural?.updateTime(t);},dispose(){geometry.dispose();material.dispose();texture.dispose();source.width=source.height=1;}};
 }
+async function loadCaptionEarth(spec,pbr={}){
+ const flat=await loadCaptionPlane(spec,{...pbr,captionEarth:false});if(!flat)return null;
+ let earth;
+ try{
+  const texture=flat.model.material.map;
+  earth=root.TokieEarthCaption.create(texture.image);
+  let settings=pbr,time=0;
+  function render(){texture.image=earth.render(time,settings);texture.needsUpdate=true;}
+  render();
+  return {...flat,updatePBR(p){settings=p;render();},updateTime(t){time=t;render();},
+   dispose(){earth.dispose();flat.dispose();}};
+ }catch(error){earth?.dispose();flat.dispose();throw error;}
+}
 async function loadCaptionForest(spec,pbr={}){
  const flat=await loadCaptionPlane(spec,{...pbr,captionForest:false,captionTerrain:false});if(!flat)return null;
  try{
@@ -1645,7 +1658,7 @@ function timelineRenderer({host,onChange,onError}){
    }else if(row.kind==="device"){
     const T=await import("three");
     loaded=root.TokieDeviceModels.build(T,row.file);
-   }else loaded=row.kind==="canvas"?await loadCanvasPlane(row.source,row.sourceSize):row.kind==="caption"?((row.pbr?.captionForest||row.pbr?.captionTerrain)?await loadCaptionForest(row.caption,row.pbr):await loadCaptionPlane(row.caption,row.pbr)):row.kind==="caption3d"?await loadCaption3D(row.caption,row.geometry,row.pbr):row.kind==="video"?await loadVideoPlane(row.video):row.kind==="image"?await loadImagePlane(row.file,row.url):await loadModel(row.file);
+   }else loaded=row.kind==="canvas"?await loadCanvasPlane(row.source,row.sourceSize):row.kind==="caption"?(row.pbr?.captionEarth?await loadCaptionEarth(row.caption,row.pbr):(row.pbr?.captionForest||row.pbr?.captionTerrain)?await loadCaptionForest(row.caption,row.pbr):await loadCaptionPlane(row.caption,row.pbr)):row.kind==="caption3d"?await loadCaption3D(row.caption,row.geometry,row.pbr):row.kind==="video"?await loadVideoPlane(row.video):row.kind==="image"?await loadImagePlane(row.file,row.url):await loadModel(row.file);
    if(token!==revision||nodes.get(n.id)!==n)return;
    if(!loaded){n.unsupported=true;return;}
    const {T,model,min,max}=loaded;
@@ -1687,8 +1700,8 @@ function timelineRenderer({host,onChange,onError}){
   for(const row of rows){
    let n=nodes.get(row.id);
    const replaceCanvasSource=!!(n&&n.solidMedia&&row.solidMedia&&row.kind==="canvas"&&n.sourceKey===row.sourceKey);
-   if(n&&(n.file!==row.file||n.kind!==row.kind||n.url!==row.url||n.video!==row.video||n.videoSize!==row.videoSize||n.captionKey!==row.captionKey||n.forest!==!!(row.pbr?.captionForest||row.pbr?.captionTerrain)||n.terrain!==!!row.pbr?.captionTerrain||n.source!==row.source&&!replaceCanvasSource||n.sourceKey!==row.sourceKey||n.solidMedia!==!!row.solidMedia)){remove(row.id,n);n=null;}
-   if(!n){const canvas=document.createElement("canvas");canvas.className="tokieModelPlane";canvas.style.cssText=planeStyle;host.append(canvas);n={id:row.id,file:row.file,kind:row.kind,url:row.url,video:row.video,videoSize:row.videoSize,captionKey:row.captionKey,forest:!!(row.pbr?.captionForest||row.pbr?.captionTerrain),terrain:!!row.pbr?.captionTerrain,geometryKey:row.geometryKey||null,pbrKey:row.pbr?JSON.stringify(row.pbr):null,source:row.source,sourceKey:row.sourceKey,solidMedia:!!row.solidMedia,canvas,serial:++serial};nodes.set(row.id,n);}
+   if(n&&(n.file!==row.file||n.kind!==row.kind||n.url!==row.url||n.video!==row.video||n.videoSize!==row.videoSize||n.captionKey!==row.captionKey||n.forest!==!!(row.pbr?.captionForest||row.pbr?.captionTerrain)||n.terrain!==!!row.pbr?.captionTerrain||n.earth!==!!row.pbr?.captionEarth||n.source!==row.source&&!replaceCanvasSource||n.sourceKey!==row.sourceKey||n.solidMedia!==!!row.solidMedia)){remove(row.id,n);n=null;}
+   if(!n){const canvas=document.createElement("canvas");canvas.className="tokieModelPlane";canvas.style.cssText=planeStyle;host.append(canvas);n={id:row.id,file:row.file,kind:row.kind,url:row.url,video:row.video,videoSize:row.videoSize,captionKey:row.captionKey,forest:!!(row.pbr?.captionForest||row.pbr?.captionTerrain),terrain:!!row.pbr?.captionTerrain,earth:!!row.pbr?.captionEarth,geometryKey:row.geometryKey||null,pbrKey:row.pbr?JSON.stringify(row.pbr):null,source:row.source,sourceKey:row.sourceKey,solidMedia:!!row.solidMedia,canvas,serial:++serial};nodes.set(row.id,n);}
    n.inactive=false;
    n.canvas.style.zIndex=String(row.order);n.canvas.style.opacity=String(row.opacity);n.canvas.style.filter=row.glint||"";n.canvas.dataset.dofBlur=String(row.dofBlur||0);n.canvas.dataset.motionTrail=row.motionTrail?JSON.stringify(row.motionTrail):"";n.canvas.hidden=true;
    // Keep an already-presented texture during interactive seeks; do not upload
@@ -1701,7 +1714,7 @@ function timelineRenderer({host,onChange,onError}){
     if((row.kind==="caption3d"||row.kind==="caption")&&n.pbrKey!==JSON.stringify(row.pbr)){n.loaded.updatePBR(row.pbr);n.pbrKey=JSON.stringify(row.pbr);n.highlightTick=null;n.transmissive=hasTransmission(n.loaded.model);n.opaque=shareableModel(n.loaded.model,n.loaded.T);n.key=null;directKey=null;}
     const highlightTick=row.kind==="caption3d"&&row.pbr?.captionProcedural?row.captionTime||0:row.kind==="caption3d"&&row.pbr?.highlightStrength>0?Math.floor((row.captionTime||0)*highlightFPS)*30/highlightFPS:-1;
     if(row.kind==="caption3d"&&n.highlightTick!==highlightTick){n.loaded.updateTime(row.pbr?.captionProcedural?row.captionTime||0:highlightTick<0?row.captionTime||0:highlightTick/30+1e-7,row.pbr);n.highlightTick=highlightTick;n.key=null;directKey=null;}
-    if(row.kind==="caption"&&(row.pbr?.captionProcedural||(row.pbr?.captionForest||row.pbr?.captionTerrain))&&n.highlightTick!==(row.captionTime||0)){n.loaded.updateTime(row.captionTime||0);n.highlightTick=row.captionTime||0;n.key=null;directKey=null;}
+    if(row.kind==="caption"&&(row.pbr?.captionEarth||row.pbr?.captionProcedural||(row.pbr?.captionForest||row.pbr?.captionTerrain))&&n.highlightTick!==(row.captionTime||0)){n.loaded.updateTime(row.captionTime||0);n.highlightTick=row.captionTime||0;n.key=null;directKey=null;}
     const modelLightsKey=JSON.stringify(row.modelLights||[]);
     if(n.modelLightsKey!==modelLightsKey){
      if(row.modelLights?.length&&!n.modelLightState)throw Error("モデル光源を編集できません。");
@@ -1757,7 +1770,7 @@ function timelineRenderer({host,onChange,onError}){
     }
     if(n.solidMedia&&row.kind==="canvas"&&n.source!==row.source&&n.loaded.canvasTexture){n.loaded.canvasTexture.image=row.source;n.source=row.source;n.sourceRevision=-1;}
     if(n.imagePlane){const [w,h]=n.loaded.projectSized?n.loaded.imageSize:imagePlaneSize(...n.loaded.imageSize,width,height);n.imagePlane.scale.set(w,h,n.solidMedia?(row.pbr?.mediaDepth||32):1);}
-    if(n.imagePlane&&n.loaded.setExposure){
+    if(n.imagePlane&&n.loaded.setExposure&&!row.pbr?.captionEarth){
      const mesh=n.loaded.model;
      n.baseMaterial??=mesh.material;
      if(row.pbr){

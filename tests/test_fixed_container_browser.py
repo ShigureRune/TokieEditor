@@ -124,7 +124,7 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 self.assertLess(max(rms[:15]), maximum * .1)
                 self.assertLess(max(rms[45:]), maximum * .1)
 
-    def check_editor_bloom(self, sky, tube=False, cut=False, fmt="webm", procedural=False, forest=False, terrain=False):
+    def check_editor_bloom(self, sky, tube=False, cut=False, fmt="webm", procedural=False, forest=False, terrain=False, earth=False):
         # Exercise the actual editor's fixed Canvas/WebGL sampling and pinned
         # WebCodecs encoder, not a synthetic render callback or screen recording.
         sys.path.insert(0, str(ROOT / "scripts"))
@@ -134,7 +134,8 @@ class FixedContainerBrowserTest(unittest.TestCase):
                 offset=0,fadeIn=0,fadeOut=0,props={"visible":True,"x":0,"y":0},animation={},effects={},**extra)
         if forest:
             a=clip(1,"text",0,0,3,material={"text3D":False,"captionForest":True,
-                "captionForestDensity":80,"captionForestSpeed":5,"captionForestSeed":17,"captionTerrain":terrain})
+                "captionForestDensity":80,"captionForestSpeed":5,"captionForestSeed":17,"captionTerrain":terrain,"captionEarth":earth})
+            if earth:a["material"]["captionForest"]=False
             a["text"]="B8O"
             a["props"].update(fontSize=64)
             b=None
@@ -261,6 +262,12 @@ class FixedContainerBrowserTest(unittest.TestCase):
 
     def test_editor_fixed_webm_fluorescent_surface_bloom(self):
         self.check_editor_bloom(sky=False,tube=True)
+
+    def test_editor_fixed_webm_earth_caption(self):
+        self.check_editor_bloom(sky=False,forest=True,earth=True)
+
+    def test_editor_fixed_mp4_earth_caption(self):
+        self.check_editor_bloom(sky=False,forest=True,earth=True,fmt="mp4")
 
     def test_editor_fixed_webm_terrain_caption(self):
         self.check_editor_bloom(sky=False,forest=True,terrain=True)

@@ -8,6 +8,17 @@ const baseSchema={
  color:{label:"ベースカラー",kind:"color",value:"#ffffff"},
  opacity:{label:"不透明度 %",kind:"number",value:100,min:0,max:100},
  faceMaterialMode:{label:"3D字幕の材質適用",kind:"select",value:"individual",options:["common","individual"],textOnly:true},
+ captionEarth:{label:"地球GLSLを表示",kind:"boolean",value:false,textOnly:true},
+ captionEarthSeed:{label:"地球シード",kind:"number",value:42,min:0,max:999999,step:1,textOnly:true},
+ captionEarthSea:{label:"地球の海面 %",kind:"number",value:48,min:0,max:100,step:1,textOnly:true},
+ captionEarthMount:{label:"地球の隆起 %",kind:"number",value:65,min:0,max:100,step:1,textOnly:true},
+ captionEarthTemp:{label:"地球の気温 %",kind:"number",value:50,min:0,max:100,step:1,textOnly:true},
+ captionEarthDetail:{label:"地球の細かさ %",kind:"number",value:65,min:0,max:100,step:1,textOnly:true},
+ captionEarthCloud:{label:"地球の雲 %",kind:"number",value:25,min:0,max:100,step:1,textOnly:true},
+ captionEarthSun:{label:"太陽の方向 %",kind:"number",value:55,min:0,max:100,step:1,textOnly:true},
+ captionEarthYaw:{label:"地球の水平角",kind:"number",value:0,min:-180,max:180,step:1,textOnly:true},
+ captionEarthPitch:{label:"地球の俯角",kind:"number",value:70,min:20,max:90,step:1,textOnly:true},
+ captionEarthSpeed:{label:"地球の再生速度",kind:"number",value:1,min:0,max:3.33,step:.01,textOnly:true},
  captionTerrain:{label:"字幕に3D地形を表示",kind:"boolean",value:false,textOnly:true},
  captionTerrainSea:{label:"海面水位",kind:"number",value:50,min:0,max:100,step:1,textOnly:true},
  captionTerrainMount:{label:"山脈の隆起",kind:"number",value:60,min:0,max:100,step:1,textOnly:true},
@@ -146,9 +157,10 @@ function normalize(raw){
   if(r.kind==="boolean"&&typeof v!=="boolean")throw Error("真偽値を指定してください。");
   if(r.kind==="select"&&(!r.options.includes(v)))throw Error(k+" の選択肢が不正です。");
   if(r.kind==="code")proceduralSurface.validateSource(v);
-  if(["captionProceduralSeed","captionForestSeed"].includes(k)&&!Number.isInteger(v))throw Error("シードは整数で指定してください。");
+  if(["captionProceduralSeed","captionForestSeed","captionEarthSeed"].includes(k)&&!Number.isInteger(v))throw Error("シードは整数で指定してください。");
   p[k]=r.kind==="color"?v.toLowerCase():v;
  }
+ if(p.captionEarth&&(p.text3D||p.captionProcedural||p.captionForest||p.captionTerrain))throw Error("地球GLSLは他の字幕生成と併用できません。");
  if((p.captionForest||p.captionTerrain)&&(p.text3D||p.captionProcedural))throw Error("3Dの森は平面字幕専用です。3D字幕とプロシージャル字幕を無効にしてください。");
  // Missing per-face values in old projects inherit the front settings.
  // Keep them even in common mode; only rendering resolves the active mode.
