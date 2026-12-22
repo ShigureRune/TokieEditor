@@ -261,6 +261,35 @@ function instances(p){
  }
  return result;
 }
+// Start the next cloud while its predecessor is breaking up. An interval
+// greater than half a lifetime bounds the number alive in each slot to two.
+const generationInterval=.60;
+function generations(cloud,time,field=cloud){
+ if(!cloud.skyCloudRegenerate||!(cloud.skyCloudLifetime>0)||time<0)return [{cloud,time}];
+ const interval=cloud.skyCloudLifetime*generationInterval;
+ const latest=Math.floor(time/interval);
+ if(!Number.isSafeInteger(latest))return [];
+ const result=[];
+ const local=Math.max(0,time-latest*interval);
+ for(const index of latest===0?[0]:[latest-1,latest]){
+  const age=local+(index===latest?0:interval);
+  const progress=cloudAge(cloud,age);
+  if(progress===0||progress===1)continue;
+  if(index===0){result.push({cloud,time:age});continue;}
+
+  // Use the seed and generation number directly so scrubbing needs no history.
+  const angle=rndAge(cloud.skyCloudSeed,0x6bd)*Math.PI*2+index*2.399963229728653;
+  const x=cloud.skyCloudX+.66*cloud.skyCloudWidth*Math.cos(angle);
+  const z=cloud.skyCloudZ+.52*cloud.skyCloudDepth*Math.sin(angle);
+  result.push({time:age,cloud:{
+   ...cloud,
+   skyCloudSeed:(cloud.skyCloudSeed+(index%1000000)*7919)%1000000,
+   skyCloudX:field.skyCloudMode==="field"?clamp(x,field.skyCloudX-field.skyCloudSpreadX/2,field.skyCloudX+field.skyCloudSpreadX/2):x,
+   skyCloudZ:field.skyCloudMode==="field"?clamp(z,field.skyCloudZ-field.skyCloudSpreadZ/2,field.skyCloudZ+field.skyCloudSpreadZ/2):z
+  }});
+ }
+ return result;
+}
 function screenBounds(box,origin,basis,f,width,height,w,h){
  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity,front=0;
  for(let i=0;i<8;i++){
@@ -331,9 +360,10 @@ function paint(canvas,ctx,rows,cameraFor,basisFor,width,height,w,h,sunFor,airFor
  const g=surface.getContext("2d");if(!g)return false;
  const ordered=[];
  for(const row of rows){
-  const rig=cameraFor(row),t=row.time||0,origin=[rig.x,-rig.y,rig.z],basis=basisFor(rig).map(b=>[b.x,b.y,b.distance]);
+  const rig=cameraFor(row),time=row.time||0,origin=[rig.x,-rig.y,rig.z],basis=basisFor(rig).map(b=>[b.x,b.y,b.distance]);
   const f=height/(2*Math.tan(rig.fov*Math.PI/360))*rig.zoom/100,fade=row.envFade??1;
-  for(const [i,initial] of instances(row.item.props).entries()){
+  const settings=row.item.props;
+  for(const [i,slot] of instances(settings).entries())for(const {cloud:initial,time:t} of generations(slot,time,settings)){
    const p=weatherFor?weatherFor(row,initial,t):initial;
    const age=cloudAge(p,t);if(p.skyCloudDensity<=0||fade<=0||age===0||age===1)continue;
    const box=bounds(p,t);if(!screenBounds(box,origin,basis,f,width,height,rw,rh))continue;
@@ -357,5 +387,5 @@ function paint(canvas,ctx,rows,cameraFor,basisFor,width,height,w,h,sunFor,airFor
  if(!ordered.length)return false;
  ctx.save();ctx.globalCompositeOperation="source-over";ctx.imageSmoothingEnabled=true;ctx.drawImage(surface,0,0,w,h);ctx.restore();return true;
 }
-const api={sample,densityGrid,sunPhase,bounds,instances,intersect,raster,paint};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCumulus=api;
+const api={sample,densityGrid,sunPhase,bounds,instances,generations,intersect,raster,paint};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCumulus=api;
 })(globalThis);

@@ -61,6 +61,33 @@ class SkyCloudBrowserTests(unittest.TestCase):
                 self.assertGreater(diff[3], 10000)
                 self.assertLess(diff[-1], diff[3]*.1)
 
+    def test_regenerating_clouds_show_new_generations_in_fixed_export(self):
+        if not all(shutil.which(tool) for tool in ('ffmpeg', 'ffprobe')):
+            if os.environ.get('TOKIE_REQUIRE_BROWSER_TEST') == '1':
+                self.fail('FFmpeg and ffprobe required')
+            self.skipTest('FFmpeg and ffprobe required')
+        doc = project()
+        doc['assets'] = []
+        doc['items'] = [dict(id=9, kind='light', text='cloud', name='cloud', asset=None,
+            start=0, length=2, layer=4, offset=0, fadeIn=0, fadeOut=0,
+            props={'visible': True}, animation={}, effects={}, light={'lightType': 'ambient',
+            'props': {'ambientMode': 'cloud', 'intensity': 0, 'skyCloudMode': 'single',
+                      'skyCloudBase': 1000, 'skyCloudZ': -165000, 'skyCloudLifetime': .75,
+                      'skyCloudRegenerate': True, 'skyCloudWind': 0}, 'keys': []})]
+        with tempfile.TemporaryDirectory() as tmp:
+            for ext in ('mp4', 'webm'):
+                output = Path(tmp) / ('regenerate.' + ext)
+                render_browser.render(doc, Path(tmp), output, fps=8)
+                raw = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', str(output),
+                    '-map', '0:v:0', '-pix_fmt', 'rgb24', '-threads', '1', '-f', 'rawvideo', 'pipe:1'])
+                size = doc['width'] * doc['height'] * 3
+                self.assertEqual(len(raw), 16 * size)
+                def frame(i):
+                    return raw[size*i:size*(i+1)]
+                for i in (3, 7, 11):
+                    self.assertGreater(sum(abs(a-b) for a,b in zip(frame(0),frame(i))), 10000)
+                self.assertGreater(sum(abs(a-b) for a,b in zip(frame(3),frame(7))), 10000)
+
     def test_cloud_settings_persist_without_lighting(self):
         from playwright.sync_api import sync_playwright
         with sync_playwright() as pw:
@@ -99,6 +126,9 @@ class SkyCloudBrowserTests(unittest.TestCase):
                 lifetime = page.locator('[data-light-prop="skyCloudLifetime"]')
                 self.assertTrue(lifetime.is_visible())
                 self.assertEqual(float(lifetime.input_value()), 0)
+                regenerate = page.locator('[data-light-prop="skyCloudRegenerate"]')
+                self.assertTrue(regenerate.is_visible())
+                self.assertFalse(regenerate.is_checked())
                 density.fill('80')
                 density.dispatch_event('change', {'bubbles': True})
                 saved = page.evaluate('()=>cloudTest.save()')
@@ -134,10 +164,11 @@ class SkyCloudBrowserTests(unittest.TestCase):
                 self.assertEqual(without_clouds, page.evaluate('()=>cloudTest.capture()'))
                 page.evaluate('d=>cloudTest.load(d)', document)
                 self.assertTrue(page.evaluate("""()=>cloudTest.add([{addSkies:[{start:0,length:1,layer:4,
-                    sky:{skyType:'cloud',props:{skyCloudMode:'single',skyCloudLifetime:.6,
+                    sky:{skyType:'cloud',props:{skyCloudMode:'single',skyCloudLifetime:.6,skyCloudRegenerate:true,
                     skyCloudBase:1000,skyCloudZ:-140000}}}]}])"""))
                 snapshot = page.evaluate('()=>cloudTest.save()')
                 self.assertEqual(snapshot['items'][-1]['light']['props']['skyCloudLifetime'], .6)
+                self.assertTrue(snapshot['items'][-1]['light']['props']['skyCloudRegenerate'])
                 animated = page.evaluate('()=>cloudTest.capture()')
                 self.assertNotEqual(animated, empty_sky)
                 page.evaluate('d=>cloudTest.load(d)', snapshot)

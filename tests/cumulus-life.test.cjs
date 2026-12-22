@@ -49,3 +49,41 @@ test("weather wind supplies a local drift direction only when lifetime is enable
  assert.ok(Math.abs(x)<1e-6&&Math.abs(z-6)<1e-6);
  assert.equal(move(0)._cloudFlow,undefined);
 });
+
+test("regeneration overlaps lifetimes at new seeded origins and restarts local drift",()=>{
+ const recurring={...props,skyCloudRegenerate:true};
+ const initial=cloud.generations(recurring,3);
+ assert.deepEqual(initial,[{cloud:recurring,time:3}]);
+ const later=cloud.generations(recurring,6);
+ assert.equal(later.length,2);
+ assert.equal(later[0].time,6);
+ assert.ok(Math.abs(later[1].time-1.2)<1e-9);
+ assert.notEqual(later[1].cloud.skyCloudSeed,later[0].cloud.skyCloudSeed);
+ assert.notDeepEqual([later[1].cloud.skyCloudX,later[1].cloud.skyCloudZ],[props.skyCloudX,props.skyCloudZ]);
+ const after=cloud.generations(recurring,8.1);
+ assert.equal(after.length,1);
+ assert.deepEqual(after[0].cloud,later[1].cloud);
+ assert.ok(render(after[0].time,after[0].cloud).some((v,i)=>i%4===3&&v>40));
+ assert.equal(measure(render(8.1,props)).mass,0);
+ assert.deepEqual(cloud.generations(recurring,6),later);
+ for(const t of [10,3600,360000]){
+  const active=cloud.generations(recurring,t);
+  assert.ok(active.length>0&&active.length<=2);
+  assert.ok(active.every(entry=>entry.time>0&&entry.time<props.skyCloudLifetime));
+ }
+ assert.equal(lights.createSky("cloud").props.skyCloudRegenerate,false);
+ assert.deepEqual(cloud.generations({...recurring,skyCloudLifetime:0},100),
+  [{cloud:{...recurring,skyCloudLifetime:0},time:100}]);
+});
+test("regenerating fields keep spawn positions inside the configured area",()=>{
+ const field={...props,skyCloudMode:"field",skyCloudCount:16,skyCloudSpreadX:200000,
+  skyCloudSpreadZ:240000,skyCloudRegenerate:true};
+ for(const slot of cloud.instances(field)){
+  const generations=cloud.generations(slot,21.7,field);
+  assert.ok(generations.length<=2);
+  for(const {cloud:p} of generations){
+   assert.ok(Math.abs(p.skyCloudX-field.skyCloudX)<=field.skyCloudSpreadX/2);
+   assert.ok(Math.abs(p.skyCloudZ-field.skyCloudZ)<=field.skyCloudSpreadZ/2);
+  }
+ }
+});
