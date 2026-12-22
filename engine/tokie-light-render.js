@@ -2,6 +2,7 @@
 const TokieLightRender=(()=>{
 "use strict";
 const portalLight=typeof module==="object"&&module.exports?require("./tokie-portal-light.js"):globalThis.TokiePortalLight;
+const cumulus=typeof module==="object"&&module.exports?require("./tokie-cumulus.js"):globalThis.TokieCumulus;
 const radians=Math.PI/180, clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const strength=n=>1-Math.exp(-n/100);
 // Volume radiance responds linearly to timeline intensity until a bounded
@@ -548,6 +549,7 @@ function hasAtmosphere(row){
 function hasCelestialSystem(row){const p=row.item.props;return row.item.lightType==="ambient"&&p.enabled&&p.ambientMode==="system"&&p.systemOpacity>0;}
 function hasSkyVisual(row){
  const {lightType,props:p}=row.item;
+ if(lightType==="ambient"&&p.ambientMode==="cloud")return !!p.enabled&&p.skyCloudDensity>0&&(row.envFade??1)>0;
  return hasCelestialSystem(row)||hasAtmosphere(row)||!!p.enabled&&p.intensity>0&&((lightType==="ambient"&&p.ambientMode==="stars"&&p.starVisible&&(p.starDensity>0||p.starMapMode==="catalog"||p.starMapMode==="hdr")&&p.starOpacity>0)||(lightType==="directional"&&["sun","moon"].includes(p.directionalMode)&&p.celestialVisible&&p.celestialOpacity>0));
 }
 function skyBasis(rig,viewPoint){
@@ -934,7 +936,8 @@ function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint,shared=nul
   if(["catalog","hdr"].includes(row.item.props.starMapMode)&&typeof TokieStarMap!=="undefined"&&TokieStarMap.paint(canvas,ctx,row,rig,skyBasis(rig,viewPoint),width,height,w,h))painted=true;
   else if(paintStars(ctx,row,rig,width,height,scale,viewPoint))painted=true;
  }
- if(physical&&typeof TokieCelestial3D!=="undefined"){const rig=aim?cameraFor(physical):baseRig;return TokieCelestial3D.paint(canvas,ctx,aim?{...physical,telescopeGround:true}:physical,rig,skyBasis(rig,viewPoint),width,height,w,h,atmosphereOpacity)||painted;}
+ const clouds=()=>cumulus.paint(canvas,ctx,rows.filter(r=>r.item.lightType==="ambient"&&r.item.props.ambientMode==="cloud"&&r.item.props.enabled),cameraFor,rig=>skyBasis(rig,viewPoint),width,height,w,h,row=>atmosphereSun(row,rows));
+ if(physical&&typeof TokieCelestial3D!=="undefined"){const rig=aim?cameraFor(physical):baseRig;const body=TokieCelestial3D.paint(canvas,ctx,aim?{...physical,telescopeGround:true}:physical,rig,skyBasis(rig,viewPoint),width,height,w,h,atmosphereOpacity)||painted;return clouds()||body;}
  // At most four visible disks, independent of the two-light volume budget.
  // Hidden or disabled disks must not consume the visible-disk budget.
  const disks=rows.filter(r=>r.item.lightType==="directional"&&hasSkyVisual(r)).slice(0,4);
@@ -990,7 +993,7 @@ function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint,shared=nul
   }
   ctx.restore();painted=true;
  }
- return painted;
+ return clouds()||painted;
 }
 // Bounded, project-centered region for parallel-light scattering.
 function directionalVolume(p,width,height){

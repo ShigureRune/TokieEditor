@@ -140,11 +140,17 @@ Time inspector offers two explicit buttons: current time only, and current locat
 
 ## Geographic sky orientation (v0.58.4)
 Calendar sky now uses west/down/north (+X/+Y/+Z), matching the legacy camera whose forward is -Z. A south-facing observer sees east on the left and west on the right. The previous east/down/north mapping reflected the sky horizontally. The same corrected matrix drives stars, bodies, atmospheric direction and explicit scene lighting; geographic twilight uses the east/west X component, while legacy modes retain their prior Z convention. Geographic azimuth is atan2(-x,z), measured clockwise from north. Orbital elements, phase fraction, location fields, raster quality and manual/mean/space modes are unchanged. Existing calendar-mode camera keyframes may need horizontal re-aiming after the fix.
-## 3D cloud settings foundation
+## Cumulus clouds (3D)
 
-The Sky dialog includes **3D雲（設定のみ）** under weather and atmosphere. It stores a seed, density, vertical development, detail, sun height, sunset color, shape-change speed and wind speed. The seed is an integer from 0 to 999999. Percentage settings range from 0 to 100, and wind speed ranges from -10 to 10.
+Select **積雲（3D）** in the Sky dialog. Cloud position and dimensions use project pixels, with 100 px = 1 m. The base altitude is positive upward. The default base is 1,000 m, with an 800 × 600 m footprint and a 500 m height envelope. Wind moves the cloud along X in metres per second. Position, dimensions and numeric settings support keyframes; the seed is fixed per item.
 
-The item currently produces no cloud geometry, volume, background or scene illumination. Generation and rendering are reserved for a later update. Numeric settings except the seed can be keyframed. The existing `addSkies` command accepts `skyType: "cloud"` and the `skyCloudSeed`, `skyCloudDensity`, `skyCloudHeight`, `skyCloudDetail`, `skyCloudSun`, `skyCloudSunset`, `skyCloudSpeed`, and `skyCloudWind` properties.
+The renderer builds a seeded, bounded density field with a flatter base and rising lobes. It integrates density and approximate sunlight transmission along camera rays. An explicit Sun or Sky Time controls the lighting direction; otherwise the cloud's sun-height setting is used. Sunset color is an artistic tint. The same deterministic frame evaluation is used for preview and fixed-frame export. Sky layers use perspective rays even in orthographic projects. Cloud items are visual and do not add scene lighting or collision geometry. The CPU cloud raster is capped at 800 px on its longest side. Clouds are composited as sky layers behind scene objects; ground shadows, scene-depth intersections and full atmospheric multiple scattering are not implemented. Temperature remains independent.
+
+`addSkies` accepts `skyType: "cloud"` with the properties above and `skyCloudX`, `skyCloudBase`, `skyCloudZ`, `skyCloudWidth`, `skyCloudDepth`, `skyCloudThickness`. For example
+
+```json
+[{"addSkies":[{"start":0,"length":5,"layer":4,"sky":{"skyType":"cloud","props":{"skyCloudBase":100000,"skyCloudZ":-400000,"skyCloudSeed":42}}}]}]
+```
 
 ## Temperature sky item
 

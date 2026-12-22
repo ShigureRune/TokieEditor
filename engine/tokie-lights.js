@@ -82,6 +82,12 @@ const heightFogFields=Object.freeze({
 });
 const temperatureFields=Object.freeze({skyTemperature:num("気温（℃）",20,-100,100,.1)});
 const cloudFields=Object.freeze({
+ skyCloudX:num("雲の中心 X（px）",0,-1000000000,1000000000,1),
+ skyCloudBase:num("雲底高度 Y（上＋、px）",100000,-1000000000,1000000000,1),
+ skyCloudZ:num("雲の中心 Z（px）",-400000,-1000000000,1000000000,1),
+ skyCloudWidth:num("雲の幅（px）",80000,100,1000000000,1),
+ skyCloudDepth:num("雲の奥行き（px）",60000,100,1000000000,1),
+ skyCloudThickness:num("雲の厚さ（px）",50000,100,1000000000,1),
  skyCloudSeed:num("雲のシード",42,0,999999,1),
  skyCloudDensity:num("雲の密度 %",65,0,100,1),
  skyCloudHeight:num("垂直方向の発達 %",65,0,100,1),
@@ -89,7 +95,7 @@ const cloudFields=Object.freeze({
  skyCloudSun:num("太陽の高さ %",65,0,100,1),
  skyCloudSunset:num("夕焼けの色 %",10,0,100,1),
  skyCloudSpeed:num("形状変化速度 %",25,0,100,1),
- skyCloudWind:num("雲の移動速度",1,-10,10,.01)
+ skyCloudWind:num("雲の移動速度 X（m/s）",1,-10,10,.01)
 });
 const shadowFields=Object.freeze({shadows:Object.freeze({label:"落ち影を有効化",value:false,kind:"boolean"}),shadowStrength:num("影の濃さ %",65,0,100),shadowSoftness:num("影のぼかし px",16,0,100),shadowDistance:num("影の距離 px",30,0,200)});
 const skyWindFields=Object.freeze({skyWindEnabled:Object.freeze({label:"環境風を有効化",value:false,kind:"boolean"}),skyWindX:num("風 X（1080p px/s）",0,-2000,2000,5),skyWindY:num("風 Y（下＋）",0,-2000,2000,5),skyWindZ:num("風 Z（奥行き）",0,-2000,2000,5)});
@@ -213,7 +219,7 @@ function createNew(type,props={},frames=[]){
  return create(type,{...initial,...props},frames);
 }
 // Sky is an editor-facing family; persisted light clips and rendering stay compatible.
-const skyTypes=Object.freeze({sun:"太陽",moon:"月",stars:"星空",fog:"霧（フォグ）",atmosphere:"大気（青空）",time:"時刻",cloud:"3D雲（設定のみ）",temperature:"気温",system:"太陽・地球・月（実物大3D）",environment:"統合天空"});
+const skyTypes=Object.freeze({sun:"太陽",moon:"月",stars:"星空",fog:"霧（フォグ）",atmosphere:"大気（青空）",time:"時刻",cloud:"積雲（3D）",temperature:"気温",system:"太陽・地球・月（実物大3D）",environment:"統合天空"});
 const skyLightTypes=Object.freeze({directional:"太陽・月",ambient:"統合天空・星空・大気・時刻・実物大3D",fog:"霧（フォグ）"});
 function skyType(item){
  const p=item?.props||{};

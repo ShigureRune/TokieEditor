@@ -1,4 +1,9 @@
 import unittest
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
 from importlib.util import find_spec
 
 from test_audio_patch_browser import browser_path
@@ -7,6 +12,31 @@ from test_screen_container_browser import project, render_browser
 
 @unittest.skipUnless(find_spec('playwright'), 'Playwright unavailable')
 class SkyCloudBrowserTests(unittest.TestCase):
+    def test_cumulus_pc_fixed_export(self):
+        if not all(shutil.which(tool) for tool in ('ffmpeg', 'ffprobe')):
+            if os.environ.get('TOKIE_REQUIRE_BROWSER_TEST') == '1':
+                self.fail('FFmpeg and ffprobe required')
+            self.skipTest('FFmpeg and ffprobe required')
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            frames = []
+            for density in (0, 80):
+                doc = project()
+                doc['assets'] = []
+                doc['items'] = [doc['items'][1]]
+                doc['items'][0]['props']['visible'] = False
+                doc['items'].append(dict(id=9, kind='light', text='cloud', name='cloud', asset=None,
+                    start=0, length=1, layer=4, offset=0, fadeIn=0, fadeOut=0,
+                    props={'visible': True}, animation={}, effects={}, light={'lightType': 'ambient',
+                    'props': {'ambientMode': 'cloud', 'intensity': 0, 'skyCloudDensity': density,
+                              'skyCloudBase': 12000, 'skyCloudZ': -140000, 'skyCloudWind': 0}, 'keys': []}))
+                output = root / f'cloud-{density}.webm'
+                self.assertEqual(render_browser.render(doc, root, output, fps=1), output)
+                frames.append(subprocess.check_output(['ffmpeg', '-v', 'error', '-i', str(output),
+                    '-map', '0:v:0', '-pix_fmt', 'rgb24', '-threads', '1', '-f', 'rawvideo', 'pipe:1']))
+            self.assertEqual(len(frames[0]), len(frames[1]))
+            self.assertGreater(sum(abs(a-b) for a,b in zip(*frames)), 10000)
+
     def test_cloud_settings_persist_without_lighting(self):
         from playwright.sync_api import sync_playwright
         with sync_playwright() as pw:
@@ -34,11 +64,13 @@ class SkyCloudBrowserTests(unittest.TestCase):
                 document['assets'] = []
                 document['items'] = [document['items'][1]]
                 page.evaluate('d=>cloudTest.load(d)', document)
+                empty_sky = page.evaluate('()=>cloudTest.capture()')
                 page.locator('#tlSky').click()
                 page.locator('#skyChoice').select_option('cloud')
                 page.locator('#skyApply').click()
                 seed = page.locator('[data-light-prop="skyCloudSeed"]')
                 self.assertTrue(seed.is_visible())
+                self.assertTrue(empty_sky != page.evaluate('()=>cloudTest.capture()'), 'Cloud must appear in fixed-frame capture')
                 density = page.locator('[data-light-prop="skyCloudDensity"]')
                 density.fill('80')
                 density.dispatch_event('change', {'bubbles': True})
