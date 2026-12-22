@@ -87,3 +87,21 @@ test("regenerating fields keep spawn positions inside the configured area",()=>{
   }
  }
 });
+
+test("overlapping cumulus volumes combine in world space and separate again",()=>{
+ const a={...props,skyCloudLifetime:0,skyCloudWind:0,skyCloudSpeed:0};
+ const b={...a,skyCloudSeed:85,skyCloudX:a.skyCloudX+a.skyCloudWidth*.35};
+ const far={...b,skyCloudX:a.skyCloudX+a.skyCloudWidth*2};
+ assert.ok(cloud.overlap(cloud.bounds(a,0),cloud.bounds(b,0)));
+ assert.ok(!cloud.overlap(cloud.bounds(a,0),cloud.bounds(far,0)));
+ const joined=cloud.joinedVolume([{p:a,t:0},{p:b,t:0}],[0,-1,0]);
+ assert.ok(joined.grid.some(v=>v>1));
+ assert.ok(joined.light.every(v=>Number.isFinite(v)&&v>=0));
+ const frame=cloud.raster(a,0,[0,-29700,0],[[1,0,0],[0,1,0],[0,0,-1]],
+  216*1.28,384,216,384,216,[0,-1,0],1,null,joined);
+ assert.ok(frame.some((v,i)=>i%4===3&&v>40));
+ const moving={...a,skyCloudSpeed:50};
+ assert.notDeepEqual(cloud.interactionMotion(moving,0),cloud.interactionMotion(moving,8));
+ assert.deepEqual(cloud.interactionMotion(moving,8),cloud.interactionMotion(moving,8));
+ assert.equal(lights.createSky("cloud").props.skyCloudInteractions,false);
+});

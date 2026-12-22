@@ -303,16 +303,61 @@ function screenBounds(box,origin,basis,f,width,height,w,h){
  const rect=[clamp(Math.floor(minX)-2,0,w),clamp(Math.floor(minY)-2,0,h),clamp(Math.ceil(maxX)+2,0,w),clamp(Math.ceil(maxY)+2,0,h)];
  return rect[0]<rect[2]&&rect[1]<rect[3]?rect:null;
 }
-function raster(p,time,origin,basis,f,width,height,w,h,sun,fade=1,air=null){
+// Relative motion of neighbouring clouds allows their volumes to meet and part.
+function interactionMotion(p,time){
+ const phase=rndAge(p.skyCloudSeed,23)*Math.PI*2;
+ const speed=p.skyCloudSpeed/100;
+ return {...p,skyCloudX:p.skyCloudX+Math.sin(time*speed*.35+phase)*p.skyCloudWidth*.42,
+  skyCloudZ:p.skyCloudZ+Math.cos(time*speed*.28+phase)*p.skyCloudDepth*.30};
+}
+function overlap(a,b){
+ return [0,1,2].every(i=>a.lo[i]<b.hi[i]&&b.lo[i]<a.hi[i]);
+}
+// Regrid two overlapping clouds in world space and integrate their combined
+// optical depth. The original volumes are retained outside the overlap.
+function joinedVolume(parts,sun){
+ const boxes=parts.map(({p,t})=>bounds(p,t));
+ const lo=[0,1,2].map(i=>Math.min(...boxes.map(b=>b.lo[i])));
+ const hi=[0,1,2].map(i=>Math.max(...boxes.map(b=>b.hi[i])));
+ const size=hi.map((v,i)=>v-lo[i]);
+ const sources=parts.map(({p,t},i)=>({
+  p,t,box:boxes[i],grid:volume(p,p._cloudMirrorX?[-sun[0],sun[1],sun[2]]:sun,cloudAge(p,t)).grid
+ }));
+ const grid=new Float32Array(COUNT);
+ for(let z=1;z<NZ-1;z++)for(let y=1;y<NY-1;y++)for(let x=1;x<NX-1;x++){
+  const world=[lo[0]+x/(NX-1)*size[0],hi[1]-y/(NY-1)*size[1],lo[2]+z/(NZ-1)*size[2]];
+  let density=0;
+  for(const {p,t,box,grid:source} of sources){
+   const span=box.hi.map((v,i)=>v-box.lo[i]);
+   const u=(world[0]-box.lo[0])/span[0],v=(box.hi[1]-world[1])/span[1],w=(world[2]-box.lo[2])/span[2];
+   const rho=sample(source,p._cloudMirrorX?1-u:u,v,w)*(p._condensation?condensationProfile(v):1)*p.skyCloudDensity/65;
+   density+=rho;
+  }
+  grid[idx(x,y,z)]=Math.min(2,density);
+ }
+ const light=new Float32Array(LX*LY*LZ);
+ const dx=sun[0]*size[1]/size[0],dy=-sun[1],dz=sun[2]*size[1]/size[2];
+ for(let z=0;z<LZ;z++)for(let y=0;y<LY;y++)for(let x=0;x<LX;x++){
+  const u=x/(LX-1),v=y/(LY-1),w=z/(LZ-1),step=exitDistance(u,v,w,dx,dy,dz)/12;
+  let tau=0;
+  for(let k=0;k<12;k++){
+   const t=(k+.5)*step;
+   tau+=sample(grid,u+dx*t,v+dy*t,w+dz*t)*step;
+  }
+  light[x+LX*(y+LY*z)]=tau*extinction;
+ }
+ return {box:{lo,hi},grid,light};
+}
+function raster(p,time,origin,basis,f,width,height,w,h,sun,fade=1,air=null,joined=null){
  const out=new Uint8ClampedArray(w*h*4);if(p.skyCloudDensity<=0||fade<=0)return out;
  const age=cloudAge(p,time);if(age===0||age===1)return out;
- const box=bounds(p,time),rect=screenBounds(box,origin,basis,f,width,height,w,h);if(!rect)return out;
- const {lo,hi}=box,size=hi.map((v,i)=>v-lo[i]),v=volume(p,p._cloudMirrorX?[-sun[0],sun[1],sun[2]]:sun,age),density=p.skyCloudDensity/65;
+ const box=joined?.box??bounds(p,time),rect=screenBounds(box,origin,basis,f,width,height,w,h);if(!rect)return out;
+ const {lo,hi}=box,size=hi.map((v,i)=>v-lo[i]),v=joined??volume(p,p._cloudMirrorX?[-sun[0],sun[1],sun[2]]:sun,age),density=joined?1:p.skyCloudDensity/65;
  const phase=time*p.skyCloudSpeed*.012,amp=Math.sin(phase)*.014,amp2=Math.sin(phase*.73)*.012;
  // Fade sub-grid turbulence below pixel scale for distant clouds.
  const distance=Math.max(1,Math.hypot(...lo.map((v,k)=>v+size[k]/2-origin[k])));
  const pixels=f*h/height*Math.min(...size)/distance;
- const micro=p.skyCloudDetail/100*smooth((pixels-50)/140),noise=noiseApi.noise;
+ const micro=joined?0:p.skyCloudDetail/100*smooth((pixels-50)/140),noise=noiseApi.noise;
  const sunset=p.skyCloudSunset/100,tint=[1,1-.30*sunset,1-.55*sunset];
  for(let py=rect[1];py<rect[3];py++)for(let px=rect[0];px<rect[2];px++){
   const sx=(px+.5)*width/w-width/2,sy=(py+.5)*height/h-height/2,a=sx/f,b=sy/f,n=Math.hypot(a,b,1);
@@ -364,7 +409,8 @@ function paint(canvas,ctx,rows,cameraFor,basisFor,width,height,w,h,sunFor,airFor
   const f=height/(2*Math.tan(rig.fov*Math.PI/360))*rig.zoom/100,fade=row.envFade??1;
   const settings=row.item.props;
   for(const [i,slot] of instances(settings).entries())for(const {cloud:initial,time:t} of generations(slot,time,settings)){
-   const p=weatherFor?weatherFor(row,initial,t):initial;
+   let p=weatherFor?weatherFor(row,initial,t):initial;
+   if(settings.skyCloudInteractions&&settings.skyCloudMode==="field")p=interactionMotion(p,time);
    const age=cloudAge(p,t);if(p.skyCloudDensity<=0||fade<=0||age===0||age===1)continue;
    const box=bounds(p,t);if(!screenBounds(box,origin,basis,f,width,height,rw,rh))continue;
    const elev=p.skyCloudSun/100*Math.PI/2,raw=sunFor(row)||[Math.cos(elev)*.7071,-Math.sin(elev),Math.cos(elev)*.7071],len=Math.hypot(...raw)||1,sun=raw.map(v=>v/len);
@@ -374,12 +420,29 @@ function paint(canvas,ctx,rows,cameraFor,basisFor,width,height,w,h,sunFor,airFor
    ordered.push({id:row.id,i,p,t,origin,basis,f,sun,fade,dist,air});
   }
  }
+ // Pair overlapping members of the same field. Each member participates
+ // in at most one pair per frame, in stable placement order.
+ const paired=new Set(),combined=[];
+ for(let i=0;i<ordered.length;i++){
+  if(paired.has(i))continue;
+  const a=ordered[i];
+  if(!a.p.skyCloudInteractions||a.p.skyCloudMode!=="field"){combined.push(a);continue;}
+  const j=ordered.findIndex((b,k)=>k>i&&!paired.has(k)&&b.id===a.id&&overlap(bounds(a.p,a.t),bounds(b.p,b.t)));
+  if(j<0){combined.push(a);continue;}
+  const b=ordered[j];paired.add(j);
+  const parts=[{p:a.p,t:a.t},{p:b.p,t:b.t}];
+  combined.push({...a,parts,dist:(a.dist+b.dist)/2});
+ }
+ ordered.length=0;ordered.push(...combined);
  ordered.sort((a,b)=>b.dist-a.dist||a.id-b.id||a.i-b.i);
  const key=JSON.stringify([width,height,rw,rh,ordered]);
  if(cached.key!==key){
   g.clearRect(0,0,rw,rh);const s=scratch.getContext("2d");if(!s)return false;
-  for(const {p,t,origin,basis,f,sun,fade,air} of ordered){
-   const pixels=s.createImageData(rw,rh);pixels.data.set(raster(p,t,origin,basis,f,width,height,rw,rh,sun,fade,air));
+  for(const {p,t,origin,basis,f,sun,fade,air,parts} of ordered){
+   const pixels=s.createImageData(rw,rh);
+   const joined=parts?joinedVolume(parts,sun):null;
+   const renderProps=joined?{...p,skyCloudLifetime:0,skyCloudDensity:65,_cloudMirrorX:false,_condensation:false}:p;
+   pixels.data.set(raster(renderProps,parts?0:t,origin,basis,f,width,height,rw,rh,sun,fade,air,joined));
    s.putImageData(pixels,0,0);g.drawImage(scratch,0,0);
   }
   cached.key=key;
@@ -387,5 +450,5 @@ function paint(canvas,ctx,rows,cameraFor,basisFor,width,height,w,h,sunFor,airFor
  if(!ordered.length)return false;
  ctx.save();ctx.globalCompositeOperation="source-over";ctx.imageSmoothingEnabled=true;ctx.drawImage(surface,0,0,w,h);ctx.restore();return true;
 }
-const api={sample,densityGrid,sunPhase,bounds,instances,generations,intersect,raster,paint};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCumulus=api;
+const api={sample,densityGrid,sunPhase,bounds,instances,generations,interactionMotion,overlap,joinedVolume,intersect,raster,paint};if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieCumulus=api;
 })(globalThis);

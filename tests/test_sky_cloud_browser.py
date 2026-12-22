@@ -37,6 +37,30 @@ class SkyCloudBrowserTests(unittest.TestCase):
             self.assertEqual(len(frames[0]), len(frames[1]))
             self.assertGreater(sum(abs(a-b) for a,b in zip(*frames)), 10000)
 
+    def test_cloud_interactions_in_fixed_exports(self):
+        if not all(shutil.which(tool) for tool in ('ffmpeg', 'ffprobe')):
+            if os.environ.get('TOKIE_REQUIRE_BROWSER_TEST') == '1':
+                self.fail('FFmpeg and ffprobe required')
+            self.skipTest('FFmpeg and ffprobe required')
+        doc = project()
+        doc['assets'] = []
+        doc['items'] = [dict(id=9, kind='light', text='cloud', name='cloud', asset=None,
+            start=0, length=1, layer=4, worldId=1, offset=0, fadeIn=0, fadeOut=0,
+            props={'visible': True}, animation={}, effects={}, light={'lightType': 'ambient',
+            'props': {'ambientMode': 'cloud', 'intensity': 0, 'skyCloudMode': 'field',
+                      'skyCloudInteractions': True, 'skyCloudCount': 2, 'skyCloudSpreadX': 1000,
+                      'skyCloudSpreadZ': 1000, 'skyCloudBase': 1000, 'skyCloudZ': -140000,
+                      'skyCloudSpeed': 50, 'skyCloudWind': 0}, 'keys': []})]
+        with tempfile.TemporaryDirectory() as tmp:
+            for ext in ('mp4', 'webm'):
+                output = Path(tmp) / ('interactions.' + ext)
+                render_browser.render(doc, Path(tmp), output, fps=4)
+                raw = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', str(output),
+                    '-map', '0:v:0', '-pix_fmt', 'rgb24', '-threads', '1', '-f', 'rawvideo', 'pipe:1'])
+                size = doc['width'] * doc['height'] * 3
+                self.assertEqual(len(raw), 4 * size)
+                self.assertGreater(sum(abs(a-b) for a,b in zip(raw[:size], raw[-size:])), 10000)
+
     def test_cloud_lifetime_in_both_containers(self):
         if not all(shutil.which(tool) for tool in ('ffmpeg', 'ffprobe')):
             if os.environ.get('TOKIE_REQUIRE_BROWSER_TEST') == '1':
@@ -129,6 +153,7 @@ class SkyCloudBrowserTests(unittest.TestCase):
                 regenerate = page.locator('[data-light-prop="skyCloudRegenerate"]')
                 self.assertTrue(regenerate.is_visible())
                 self.assertFalse(regenerate.is_checked())
+                self.assertFalse(page.locator('[data-light-prop="skyCloudInteractions"]').is_checked())
                 density.fill('80')
                 density.dispatch_event('change', {'bubbles': True})
                 saved = page.evaluate('()=>cloudTest.save()')

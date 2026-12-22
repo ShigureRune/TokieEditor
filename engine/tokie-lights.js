@@ -102,6 +102,7 @@ const cloudFields=Object.freeze({
  skyCloudSun:num("太陽の高さ %",65,0,100,1),
  skyCloudSunset:num("夕焼けの色 %",10,0,100,1),
  skyCloudLifetime:num("積雲の寿命（秒・0で無効）",0,0,86400,.1),
+ skyCloudInteractions:Object.freeze({label:"積雲の合体・分裂（自動配置）",value:false,kind:"boolean"}),
  skyCloudRegenerate:Object.freeze({label:"積雲を繰り返し発生",value:false,kind:"boolean"}),
  skyCloudSpeed:num("形状変化速度 %",25,0,100,1),
  skyCloudUseWeatherWind:Object.freeze({label:"気象場の風で移動",value:false,kind:"boolean"}),
