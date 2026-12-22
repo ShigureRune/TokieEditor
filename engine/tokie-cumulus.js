@@ -7,11 +7,15 @@ const NX=80,NY=56,NZ=64,COUNT=NX*NY*NZ,LX=32,LY=24,LZ=28,volumes=new Map(),shape
 const idx=(x,y,z)=>x+NX*(y+NY*z);
 function random(seed){let s=seed>>>0;return ()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296;};}
 function lobes(seed,height){
- const rnd=random(seed),balls=[];
- // A common condensation level supports unequal, overlapping rising turrets.
- for(let i=0;i<4;i++)balls.push([.19+i*.205,.15,.39+rnd()*.20,.19+rnd()*.035,.15+rnd()*.045,.27+rnd()*.06]);
- const peakX=.36+rnd()*.22;
- const towers=[[.19,.35,.14],[peakX,.47+height*.25,.22],[.69,.34+height*.18,.18],[.83,.29,.13]];
+ const rnd=random(seed),balls=[],count=2+Math.floor(rnd()*4),peakX=.28+rnd()*.43,peak=.42+height*(.22+rnd()*.13);
+ // Unequal condensation cells share a base and grow to different heights.
+ balls.push([.5,.145,.5,.36,.145,.27]);
+ for(let i=0;i<count+1;i++){
+  const x=.15+i*.70/count;
+  balls.push([x,.12+rnd()*.055,.38+rnd()*.23,.14+rnd()*.09,.13+rnd()*.055,.23+rnd()*.09]);
+ }
+ const towers=[[peakX,peak,.17+rnd()*.07]];
+ for(let i=0;i<count;i++)towers.push([.15+i*.70/(count-1)+(rnd()-.5)*.08,.24+rnd()*(.12+height*.16),.11+rnd()*.08]);
  for(const [x,top,rx] of towers){
   const z=.36+rnd()*.25,rz=.19+rnd()*.07,cy=top*.56,ry=top*.44;
   balls.push([x,cy,z,rx,ry,rz]);
@@ -20,7 +24,8 @@ function lobes(seed,height){
    balls.push([x+Math.cos(a)*rx*side*.8,cy+ry*vertical*.83,z+Math.sin(a)*rz*side*.8,rx*s,ry*s,rz*s]);
   }
  }
- return balls;
+ // Keep lobes inside the volume so no flat sides appear at its bounds.
+ return balls.map(([x,y,z,rx,ry,rz])=>[clamp(x,rx+.035,1-rx-.035),y,clamp(z,rz+.035,1-rz-.035),rx,ry,rz]);
 }
 function sampleGrid(grid,x,y,z,nx,ny,nz){
  if(x<0||x>1||y<0||y>1||z<0||z>1)return 0;
@@ -69,7 +74,7 @@ function volume(p,sun){
   for(let k=0;k<8;k++){const t=(k+.5)*step;tau+=sample(grid,u+dx*t,v+dy*t,w+dz*t)*step;}
   light[i]=Math.exp(-tau*3.8*density);
  }
- const value={grid,light};volumes.set(key,value);if(volumes.size>12)volumes.delete(volumes.keys().next().value);return value;
+ const value={grid,light};volumes.set(key,value);if(volumes.size>24)volumes.delete(volumes.keys().next().value);return value;
 }
 function intersect(o,d,lo,hi){
  let a=0,b=Infinity;
@@ -83,22 +88,33 @@ function bounds(p,time){
  const x=p.skyCloudX+p.skyCloudWind*100*time,z=p.skyCloudZ,base=p.skyCloudBase;
  return {lo:[x-p.skyCloudWidth/2,-base-p.skyCloudThickness,z-p.skyCloudDepth/2],hi:[x+p.skyCloudWidth/2,-base,z+p.skyCloudDepth/2]};
 }
-// Stratified placement gives broad coverage without a regular grid silhouette.
-// Four reusable density shapes keep a whole sky practical to render.
+// Clustered placement leaves clear areas between groups of rising cells.
 function instances(p){
  if(p.skyCloudMode!=="field")return [p];
  const count=p.skyCloudCount;if(!count)return [];
- const rnd=random(p.skyCloudSeed^0x6d2b79f5),nx=Math.min(count,Math.max(1,Math.ceil(Math.sqrt(count*p.skyCloudSpreadX/p.skyCloudSpreadZ)))),nz=Math.ceil(count/nx);
- const cells=[];for(let z=0;z<nz;z++)for(let x=0;x<nx;x++)cells.push([x,z]);
- for(let i=cells.length-1;i>0;i--){const j=Math.floor(rnd()*(i+1));[cells[i],cells[j]]=[cells[j],cells[i]];}
- return cells.slice(0,count).map(([x,z],i)=>{
-  const scale=1+(rnd()*2-1)*p.skyCloudSizeVariation/100;
-  return {...p,skyCloudSeed:(p.skyCloudSeed+(i%4)*104729)%1000000,
-   skyCloudX:p.skyCloudX+((x+.15+.70*rnd())/nx-.5)*p.skyCloudSpreadX,
-   skyCloudZ:p.skyCloudZ+((z+.15+.70*rnd())/nz-.5)*p.skyCloudSpreadZ,
-   skyCloudBase:p.skyCloudBase+(rnd()*2-1)*p.skyCloudAltitudeVariation,
-   skyCloudWidth:p.skyCloudWidth*scale,skyCloudDepth:p.skyCloudDepth*scale,skyCloudThickness:p.skyCloudThickness*scale};
- });
+ const rnd=random(p.skyCloudSeed^0x6d2b79f5),groups=Array.from({length:Math.min(5,Math.max(2,Math.ceil(count/5)))},()=>[rnd()-.5,rnd()-.5]);
+ const placed=[],result=[];
+ for(let i=0;i<count;i++){
+  const scale=1+(rnd()*2-1)*p.skyCloudSizeVariation/100;let best=null,bestGap=-1;
+  for(let attempt=0;attempt<20;attempt++){
+   const group=groups[Math.floor(rnd()*groups.length)],cluster=rnd()<.70;
+   const x=cluster?group[0]+(rnd()+rnd()-1)*.40:rnd()-.5,z=cluster?group[1]+(rnd()+rnd()-1)*.25:rnd()-.5;
+   if(Math.abs(x)>.5||Math.abs(z)>.5)continue;
+   const gap=placed.reduce((m,q)=>Math.min(m,Math.hypot((x-q[0])*p.skyCloudSpreadX/Math.max(1,p.skyCloudWidth),(z-q[1])*p.skyCloudSpreadZ/Math.max(1,p.skyCloudDepth))),Infinity);
+   if(gap>bestGap){best=[x,z];bestGap=gap;}if(gap>1.05)break;
+  }
+  if(!best)best=[rnd()-.5,rnd()-.5];placed.push(best);
+  const variant=Math.floor(rnd()*6),mirror=rnd()<.5;
+  const localHeight=clamp((noiseApi.noise((best[0]+.5)*2.2,.4,(best[1]+.5)*2.2,p.skyCloudSeed)-.5)*1.4+(rnd()*2-1)*.3,-1,1);
+  result.push({...p,skyCloudSeed:(p.skyCloudSeed+variant*104729)%1000000,_cloudMirrorX:mirror,
+   skyCloudHeight:clamp(p.skyCloudHeight*[.65,.8,.95,1.05,1.2,1.4][variant],0,100),
+   skyCloudX:p.skyCloudX+best[0]*p.skyCloudSpreadX,
+   skyCloudZ:p.skyCloudZ+best[1]*p.skyCloudSpreadZ,
+   skyCloudBase:p.skyCloudBase+localHeight*p.skyCloudAltitudeVariation,
+   skyCloudWidth:p.skyCloudWidth*scale,skyCloudDepth:p.skyCloudDepth*scale,
+   skyCloudThickness:p.skyCloudThickness*scale*[.72,.85,.95,1.06,1.20,1.38][variant]});
+ }
+ return result;
 }
 function screenBounds(box,origin,basis,f,width,height,w,h){
  let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity,front=0;
@@ -113,10 +129,10 @@ function screenBounds(box,origin,basis,f,width,height,w,h){
  const rect=[clamp(Math.floor(minX)-2,0,w),clamp(Math.floor(minY)-2,0,h),clamp(Math.ceil(maxX)+2,0,w),clamp(Math.ceil(maxY)+2,0,h)];
  return rect[0]<rect[2]&&rect[1]<rect[3]?rect:null;
 }
-function raster(p,time,origin,basis,f,width,height,w,h,sun,fade=1){
+function raster(p,time,origin,basis,f,width,height,w,h,sun,fade=1,air=null){
  const out=new Uint8ClampedArray(w*h*4);if(p.skyCloudDensity<=0||fade<=0)return out;
  const box=bounds(p,time),rect=screenBounds(box,origin,basis,f,width,height,w,h);if(!rect)return out;
- const {lo,hi}=box,size=hi.map((v,i)=>v-lo[i]),v=volume(p,sun),density=p.skyCloudDensity/65;
+ const {lo,hi}=box,size=hi.map((v,i)=>v-lo[i]),v=volume(p,p._cloudMirrorX?[-sun[0],sun[1],sun[2]]:sun),density=p.skyCloudDensity/65;
  const phase=time*p.skyCloudSpeed*.012,amp=Math.sin(phase)*.014,amp2=Math.sin(phase*.73)*.012;
  const sunset=p.skyCloudSunset/100,tint=[1,1-.30*sunset,1-.55*sunset];
  for(let py=rect[1];py<rect[3];py++)for(let px=rect[0];px<rect[2];px++){
@@ -125,18 +141,21 @@ function raster(p,time,origin,basis,f,width,height,w,h,sun,fade=1){
   const step=(hit[1]-hit[0])/40,dt=step/size[1];let trans=1,r=0,g=0,bl=0;
   for(let k=0;k<40&&trans>.012;k++){
    const t=hit[0]+(k+.5)*step,x=(origin[0]+d[0]*t-lo[0])/size[0],y=(hi[1]-(origin[1]+d[1]*t))/size[1],z=(origin[2]+d[2]*t-lo[2])/size[2];
-   const u=x+amp*Math.sin(y*9+z*5),q=z+amp2*Math.sin(x*8+y*6);
+   const warped=x+amp*Math.sin(y*9+z*5),u=p._cloudMirrorX?1-warped:warped,q=z+amp2*Math.sin(x*8+y*6);
    const rho=sample(v.grid,u,y,q);if(rho<.001)continue;
    const alpha=1-Math.exp(-rho*dt*3.8*density),lit=sampleLight(v.light,u,y,q),weight=trans*alpha;
    const direct=.09+.91*lit,ambient=.075+.075*y;
    r+=weight*(ambient+direct*tint[0]*.82);g+=weight*(ambient+direct*tint[1]*.82);bl+=weight*(ambient+direct*tint[2]*.82);trans*=1-alpha;
   }
   const alpha=1-trans;if(alpha<.001)continue;const i=(py*w+px)*4;
-  out[i]=255*Math.sqrt(clamp(r/alpha,0,1));out[i+1]=255*Math.sqrt(clamp(g/alpha,0,1));out[i+2]=255*Math.sqrt(clamp(bl/alpha,0,1));out[i+3]=255*alpha*clamp(fade,0,1);
+  const rgb=[r,g,bl];for(let c=0;c<3;c++){
+   const value=255*Math.sqrt(clamp(rgb[c]/alpha,0,1));out[i+c]=air?value*(1-air.strength)+air.color[c]*air.strength:value;
+  }
+  out[i+3]=255*alpha*clamp(fade,0,1);
  }
  return out;
 }
-function paint(canvas,ctx,rows,cameraFor,basisFor,width,height,w,h,sunFor){
+function paint(canvas,ctx,rows,cameraFor,basisFor,width,height,w,h,sunFor,airFor=null){
  if(!rows.length)return false;
  let cached=surfaces.get(canvas);
  const rw=Math.max(1,Math.round(w*Math.min(1,800/Math.max(w,h)))),rh=Math.max(1,Math.round(h*Math.min(1,800/Math.max(w,h))));
@@ -155,15 +174,17 @@ function paint(canvas,ctx,rows,cameraFor,basisFor,width,height,w,h,sunFor){
    const box=bounds(p,t);if(!screenBounds(box,origin,basis,f,width,height,rw,rh))continue;
    const elev=p.skyCloudSun/100*Math.PI/2,raw=sunFor(row)||[Math.cos(elev)*.7071,-Math.sin(elev),Math.cos(elev)*.7071],len=Math.hypot(...raw)||1,sun=raw.map(v=>v/len);
    const dist=Math.hypot(...box.lo.map((v,k)=>(v+box.hi[k])/2-origin[k]));
-   ordered.push({id:row.id,i,p,t,origin,basis,f,sun,fade,dist});
+   const ray=box.lo.map((v,k)=>((v+box.hi[k])/2-origin[k])/(dist||1)),sky=airFor?.(ray);
+   const air=sky?{color:sky.color,strength:(1-Math.exp(-dist/2000000*(.35+1.8*sky.haze)))*sky.opacity}:null;
+   ordered.push({id:row.id,i,p,t,origin,basis,f,sun,fade,dist,air});
   }
  }
  ordered.sort((a,b)=>b.dist-a.dist||a.id-b.id||a.i-b.i);
  const key=JSON.stringify([width,height,rw,rh,ordered]);
  if(cached.key!==key){
   g.clearRect(0,0,rw,rh);const s=scratch.getContext("2d");if(!s)return false;
-  for(const {p,t,origin,basis,f,sun,fade} of ordered){
-   const pixels=s.createImageData(rw,rh);pixels.data.set(raster(p,t,origin,basis,f,width,height,rw,rh,sun,fade));
+  for(const {p,t,origin,basis,f,sun,fade,air} of ordered){
+   const pixels=s.createImageData(rw,rh);pixels.data.set(raster(p,t,origin,basis,f,width,height,rw,rh,sun,fade,air));
    s.putImageData(pixels,0,0);g.drawImage(scratch,0,0);
   }
   cached.key=key;

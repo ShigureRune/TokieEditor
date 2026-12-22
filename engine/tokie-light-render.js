@@ -936,7 +936,10 @@ function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint,shared=nul
   if(["catalog","hdr"].includes(row.item.props.starMapMode)&&typeof TokieStarMap!=="undefined"&&TokieStarMap.paint(canvas,ctx,row,rig,skyBasis(rig,viewPoint),width,height,w,h))painted=true;
   else if(paintStars(ctx,row,rig,width,height,scale,viewPoint))painted=true;
  }
- const clouds=()=>cumulus.paint(canvas,ctx,rows.filter(r=>r.item.lightType==="ambient"&&r.item.props.ambientMode==="cloud"&&r.item.props.enabled),cameraFor,rig=>skyBasis(rig,viewPoint),width,height,w,h,row=>atmosphereSun(row,rows));
+ const cloudPalette=atmosphere?atmospherePalette(atmosphere.item.props):null,cloudSun=atmosphere?atmosphereSun(atmosphere,rows):null;
+ const cloudTwilight=cloudPalette?twilightState(cloudPalette,cloudSun,!!atmosphere.skyGeographic):null;
+ const cloudAir=cloudPalette?ray=>({color:atmosphereRGB(ray,cloudPalette,cloudSun,cloudTwilight),haze:cloudPalette.haze,opacity:clamp(atmosphere.item.props.skyOpacity/100,0,1)}):null;
+ const clouds=()=>cumulus.paint(canvas,ctx,rows.filter(r=>r.item.lightType==="ambient"&&r.item.props.ambientMode==="cloud"&&r.item.props.enabled),cameraFor,rig=>skyBasis(rig,viewPoint),width,height,w,h,row=>atmosphereSun(row,rows),cloudAir);
  if(physical&&typeof TokieCelestial3D!=="undefined"){const rig=aim?cameraFor(physical):baseRig;const body=TokieCelestial3D.paint(canvas,ctx,aim?{...physical,telescopeGround:true}:physical,rig,skyBasis(rig,viewPoint),width,height,w,h,atmosphereOpacity)||painted;return clouds()||body;}
  // At most four visible disks, independent of the two-light volume budget.
  // Hidden or disabled disks must not consume the visible-disk budget.

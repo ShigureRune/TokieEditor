@@ -44,3 +44,9 @@ test('atmosphere and integrated sky create a field only when enabled',()=>{
  }
  assert.throws(()=>lights.createSky('cloud',{skyCloudCount:1.5}));
 });
+test('aerial perspective changes cloud color while preserving opacity',()=>{
+ const clear=image(),hazy=cloud.raster(p,0,[0,0,2000],basis,1080,1920,1080,160,90,sun,1,{color:[110,170,220],strength:.6});
+ assert.ok(clear.some((v,i)=>i%4===3&&v>30));
+ assert.ok(clear.every((v,i)=>i%4!==3||v===hazy[i]));assert.notDeepEqual(clear,hazy);
+ const mirrored=image({...p,_cloudMirrorX:true});assert.notDeepEqual(clear,mirrored);
+});
