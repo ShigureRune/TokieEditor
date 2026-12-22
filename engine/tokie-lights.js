@@ -131,6 +131,7 @@ const weatherFields=Object.freeze({
  skyWeatherUpdraftVariation:num("上昇気流の空間変動 %",70,0,100,1),
  skyWeatherCloudAge:num("開始時の上昇時間（秒）",900,0,3600,1),
  skyWeatherLiftDuration:num("上昇時間の上限（秒）",1800,0,3600,1),
+ skyWeatherCloudCycles:Object.freeze({label:"凝結雲の発生・消散を繰り返す",value:false,kind:"boolean"}),
  skyWeatherCloudCount:num("積雲の候補数",8,0,24,1),
  skyWeatherOpacity:num("解析表示の不透明度 %",90,0,100,1)
 });

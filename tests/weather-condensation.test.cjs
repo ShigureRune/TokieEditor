@@ -35,3 +35,23 @@ test("condensation changes cloud geometry, suppresses dry clouds and follows win
  const dry=field.condensedCloud({weatherCondensation:{props:{...props,skyWeatherVapor:0},temperature:20}},cloud,2);
  assert.equal(dry.skyCloudDensity,0);
 });
+
+test("weather cloud cycles repeat with deterministic phases and respond to humidity",()=>{
+ const props=lights.createSky("weather",{skyWeatherCondensation:true,skyWeatherCloudCycles:true,
+  skyWeatherVapor:20,skyWeatherVaporVariation:0,skyWeatherUpdraft:2,
+  skyWeatherUpdraftVariation:0,skyWeatherPressureVariation:0,skyWeatherWindSpeed:0,
+  skyWeatherTimeScale:1,skyWeatherCloudAge:0,skyWeatherLiftDuration:1800}).props;
+ const cloud=lights.createSky("cloud",{skyCloudX:0,skyCloudZ:0}).props;
+ const render=(time,settings=props)=>field.condensedCloud({weatherCondensation:{props:settings,temperature:20}},cloud,time);
+ const samples=Array.from({length:18},(_,i)=>render(i*100));
+ assert.ok(samples.some(p=>p.skyCloudDensity>0));
+ assert.ok(samples.some(p=>p.skyCloudDensity===0));
+ for(const t of [0,250,900,1500]){
+  const a=render(t),b=render(t+1800);
+  assert.ok(Math.abs(a.skyCloudDensity-b.skyCloudDensity)<1e-7);
+  assert.deepEqual(a,render(t));
+ }
+ assert.equal(render(900,{...props,skyWeatherVapor:0}).skyCloudDensity,0);
+ assert.equal(render(3600,{...props,skyWeatherLiftDuration:0}).skyCloudDensity,0);
+ assert.equal(lights.createSky("weather").props.skyWeatherCloudCycles,false);
+});

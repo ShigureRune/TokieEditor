@@ -131,12 +131,28 @@
   const q=vapor(u,v,time,s),pressureHPa=pressure(u,v,s);
   const variation=fbm(u*3+71,v*3-28,s.seed+9109)*2-1;
   const updraft=props.skyWeatherUpdraft*clamp(1+variation*props.skyWeatherUpdraftVariation/100*1.8,.1,2.8);
-  const age=Math.min(props.skyWeatherLiftDuration,props.skyWeatherCloudAge+Math.max(0,time)*s.timeScale);
+  const elapsed=props.skyWeatherCloudAge+Math.max(0,time)*s.timeScale;
+  const duration=props.skyWeatherLiftDuration;
+  let age=Math.min(duration,elapsed),dissipation=1;
+  if(props.skyWeatherCloudCycles&&duration>0){
+   // Give each rising parcel a deterministic phase within the weather field.
+   const phase=noise(p.skyCloudX/100000,p.skyCloudZ/100000,s.seed+3181);
+   const cycle=elapsed/duration+phase;
+   const generation=Math.floor(cycle);
+   const progress=cycle-generation;
+   const active=clamp(progress/.85,0,1);
+   age=duration*Math.min(1,active/.58);
+   const fade=clamp((active-.58)/.42,0,1);
+   dissipation=1-smooth(fade);
+   if(dissipation<.001)return {...p,skyCloudDensity:0};
+   const formation=clamp(active/.12,0,1);
+   dissipation*=smooth(formation);
+  }
   const c=parcel(q,temperature,pressureHPa,updraft*age);
   if(!c||c.depth<1||c.liquid<.001)return {...p,skyCloudDensity:0};
   return {...p,skyCloudX:pos.x*100,skyCloudZ:pos.z*100,skyCloudWind:0,
    skyCloudBase:props.skyWeatherGround*100+c.base*100,skyCloudThickness:c.depth*100,
-   skyCloudDensity:clamp(65*Math.sqrt(c.liquid/2),0,100),_condensation:true};
+   skyCloudDensity:clamp(65*Math.sqrt(c.liquid/2)*dissipation,0,100),_condensation:true};
  }
  const api={noise,fbm,pressure,wind,vapor,sample,settings,grid,sampleWorld,advectWorld,cloudPosition,saturation,parcel,condensedCloud};
  if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieWeatherField=api;

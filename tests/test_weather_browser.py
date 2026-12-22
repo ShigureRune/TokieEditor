@@ -24,6 +24,31 @@ def weather_project():
 
 @unittest.skipUnless(find_spec("playwright"), "Playwright unavailable")
 class WeatherBrowserTests(unittest.TestCase):
+    def test_weather_cycles_export(self):
+        if not all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe")):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                self.fail("FFmpeg and ffprobe required")
+            self.skipTest("FFmpeg and ffprobe required")
+        doc = weather_project()
+        props = doc["items"][-1]["light"]["props"]
+        props.update(skyWeatherCondensation=True, skyWeatherCloudCycles=True,
+            skyWeatherOpacity=0, skyWeatherCloudCount=1, skyWeatherVapor=20,
+            skyWeatherVaporVariation=0, skyWeatherSurfaceTemperature=20,
+            skyWeatherUpdraft=3, skyWeatherUpdraftVariation=0, skyWeatherCloudAge=0,
+            skyWeatherLiftDuration=100, skyWeatherPressureVariation=0,
+            skyWeatherWindSpeed=0, skyWeatherTimeScale=120,
+            skyWeatherZ=-140000, skyWeatherWidth=200000, skyWeatherDepth=200000)
+        with tempfile.TemporaryDirectory() as tmp:
+            for ext in ("mp4", "webm"):
+                output = Path(tmp) / ("cycles." + ext)
+                render_browser.render(doc, Path(tmp), output, fps=8)
+                raw = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(output),
+                    "-map", "0:v:0", "-pix_fmt", "rgb24", "-threads", "1", "-f", "rawvideo", "pipe:1"])
+                size = doc["width"] * doc["height"] * 3
+                self.assertEqual(len(raw), size * 8)
+                frames = [raw[i*size:(i+1)*size] for i in range(8)]
+                self.assertGreater(max(sum(abs(a-b) for a,b in zip(frames[0], f)) for f in frames[1:]), 10000)
+
     def test_condensation_appears_in_fixed_export(self):
         if not all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe")):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
