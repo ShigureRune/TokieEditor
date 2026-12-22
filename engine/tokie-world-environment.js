@@ -9,7 +9,8 @@
   envTerrainEnabled:{label:"地形",value:false,kind:"boolean"},
   envWeatherEnabled:{label:"気象場を使用",value:false,kind:"boolean"},
   envWeatherChart:{label:"天気図をプレビューに表示",value:false,kind:"boolean"},
-  envWeatherChartOpacity:{label:"天気図の不透明度 %",value:95,min:0,max:100,step:1,kind:"number"},
+  envWeatherVaporPreview:{label:"水蒸気の流れをプレビューに表示",value:false,kind:"boolean"},
+  envWeatherChartOpacity:{label:"気象表示の不透明度 %",value:95,min:0,max:100,step:1,kind:"number"},
   envClimateEnabled:{label:"暦に合わせて気温・地表を変化",value:true,kind:"boolean"},
   envTerrainSand:{label:"砂の質感を表示",value:true,kind:"boolean"},
   envTerrainSandAmount:{label:"砂の模様の強さ %",value:75,min:0,max:100,step:1,kind:"number"}

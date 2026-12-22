@@ -120,7 +120,7 @@ const cloudFields=Object.freeze({
 });
 const shadowFields=Object.freeze({shadows:Object.freeze({label:"落ち影を有効化",value:false,kind:"boolean"}),shadowStrength:num("影の濃さ %",65,0,100),shadowSoftness:num("影のぼかし px",16,0,100),shadowDistance:num("影の距離 px",30,0,200)});
 const weatherFields=Object.freeze({
- skyWeatherView:choice("解析表示","all",["all","pressure","vapor","wind","verticalWind","windBelts","chart"]),
+ skyWeatherView:choice("解析表示","all",["all","pressure","vapor","vaporFlow","wind","verticalWind","windBelts","chart"]),
  skyWeatherSynoptic:Object.freeze({label:"高低気圧を含む気象場",value:false,kind:"boolean"}),
  skyWeatherPhysical:Object.freeze({label:"実距離・地形に連動する気圧",value:false,kind:"boolean"}),
  skyWeatherLandSea:Object.freeze({label:"陸と海の季節差",value:true,kind:"boolean"}),
@@ -140,6 +140,8 @@ const weatherFields=Object.freeze({
  skyWeatherContour:num("等圧線の間隔（hPa）",2,.5,20,.5),
  skyWeatherVapor:num("水蒸気混合比（g/kg）",10,0,30,.1),
  skyWeatherVaporVariation:num("水蒸気の変動幅（g/kg）",6,0,30,.1),
+ skyWeatherVaporFlow:Object.freeze({label:"水蒸気の実距離分布",value:false,kind:"boolean"}),
+ skyWeatherVaporScale:num("水蒸気の分布尺度（m）",200000,100,2000000,1),
  skyWeatherWindSpeed:num("風の基準速度（m/s）",8,0,50,.1),
  skyWeatherWindDirection:num("背景風の方向（度、+Xから+Z）",0,-360,360,1),
  skyWeatherWindPressure:Object.freeze({label:"気圧による風",value:true,kind:"boolean"}),
@@ -206,10 +208,11 @@ function expandEnvironment(row,fade=1,sharedClock=null){
   item:createSky("stars",{starVisible:p.starVisible,starDensity:p.starDensity,starSize:p.starSize,starTwinkle:p.starTwinkle,
    starRotation:p.starRotation,starColorMode:p.starColorMode,starMapMode:p.starMapMode,starMapExposure:p.starMapExposure,
    starOpacity:p.starOpacity*fade,horizonFade:p.horizonFade})});
- if(p.envWeatherEnabled||p.envWeatherChart){
+ if(p.envWeatherEnabled||p.envWeatherChart||p.envWeatherVaporPreview){
   const weather=Object.fromEntries(Object.keys(weatherFields).map(k=>[k,p[k]]));
-  weather.skyWeatherOpacity=p.envWeatherChart?p.envWeatherChartOpacity:0;
+  weather.skyWeatherOpacity=p.envWeatherChart||p.envWeatherVaporPreview?p.envWeatherChartOpacity:0;
   if(p.envWeatherChart){weather.skyWeatherView="chart";weather.skyWeatherSynoptic=true;}
+  else if(p.envWeatherVaporPreview)weather.skyWeatherView="vaporFlow";
   const clock=sharedClock||{props:p,totalSeconds:skyClock(p,row.time||0).totalSeconds};
   if(p.envClimateEnabled){
    weather.skyWeatherSurfaceTemperature=worldEnvironment.climate(clock.props,clock.totalSeconds).temperature;

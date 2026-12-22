@@ -62,3 +62,17 @@ JSONで設定を変更する例です。
 ```json
 [{"match":{"id":1},"set":{"light":{"props":{"skyWeatherPhysical":true,"skyWeatherWindBelts":true,"skyWeatherWindBeltStrength":100,"skyWeatherView":"windBelts"}}}}]
 ```
+
+## 水蒸気の流れ
+
+「水蒸気の実距離分布」を有効にすると、水蒸気の濃淡をワールド座標とメートル単位の分布尺度で生成し、既存の風で移動させます。解析範囲を変えても同じ場所の分布を保ちます。風速、気象時間倍率、シード、変動幅で流れを調整できます。既存プロジェクトでは従来の分布を維持します。
+
+独立した気象場では解析表示を「水蒸気の流れ」にします。統合天空では「水蒸気の流れをプレビューに表示」を有効にしてください。色が水蒸気量、点の進行方向が風向です。天気図の表示を同時に有効にした場合は天気図を優先します。表示はブラウザと PC Chromium の確定フレームに含まれます。FFmpeg 単独経路は気象場を描画できません。
+
+これは風による手続き的な移流の近似です。蒸発、降水、水蒸気の保存を解く流体計算は追加していません。
+
+統合天空の設定例です。
+
+```json
+[{"match":{"id":1},"set":{"light":{"props":{"envWeatherEnabled":true,"envWeatherVaporPreview":true,"skyWeatherVaporFlow":true,"skyWeatherVaporScale":200000}}}}]
+```

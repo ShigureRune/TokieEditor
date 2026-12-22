@@ -1565,10 +1565,10 @@ function lightControls(item){
  const fieldGroups=[
   ["有効化",["envSkyEnabled","envTerrainEnabled"]],
   ["統合地形",TokieLights.worldEnvironment.terrainKeys.concat("envClimateEnabled")],
-  ["統合天空・気象",["envWeatherEnabled","envWeatherChart","envWeatherChartOpacity"]],
+  ["統合天空・気象",["envWeatherEnabled","envWeatherChart","envWeatherVaporPreview","envWeatherChartOpacity"]],
   ["基本",["enabled","color","intensity"]],["照射対象",["targetMode","targetIds"]],
   ["気象場・凝結",["skyWeatherCondensation","skyWeatherPhysicalClouds","skyWeatherLapseRate","skyWeatherEntrainment","skyWeatherSurfaceTemperature","skyWeatherGround","skyWeatherUpdraft","skyWeatherUpdraftVariation","skyWeatherCloudAge","skyWeatherLiftDuration","skyWeatherCloudCycles","skyWeatherCloudCount"]],
-  ["気象場（解析）",["skyWeatherView","skyWeatherSeed","skyWeatherX","skyWeatherZ","skyWeatherWidth","skyWeatherDepth","skyWeatherPressure","skyWeatherPressureVariation","skyWeatherContour","skyWeatherVapor","skyWeatherVaporVariation","skyWeatherWindSpeed","skyWeatherWindDirection","skyWeatherHemisphere","skyWeatherTimeScale","skyWeatherOpacity"]],
+  ["気象場（解析）",["skyWeatherView","skyWeatherSeed","skyWeatherX","skyWeatherZ","skyWeatherWidth","skyWeatherDepth","skyWeatherPressure","skyWeatherPressureVariation","skyWeatherContour","skyWeatherVapor","skyWeatherVaporVariation","skyWeatherVaporFlow","skyWeatherVaporScale","skyWeatherWindSpeed","skyWeatherWindDirection","skyWeatherHemisphere","skyWeatherTimeScale","skyWeatherOpacity"]],
   ["気象場・天気図",["skyWeatherPhysical","skyWeatherLandSea","skyWeatherLatitudePressure","skyWeatherMountains","skyWeatherSynoptic","skyWeatherFronts","skyWeatherStorms","skyWeatherChartLand","skyWeatherChartLabels"]],
   ["気象場・風",["skyWeatherWindBelts","skyWeatherWindBeltStrength","skyWeatherWindPressure","skyWeatherWindTerrain","skyWeatherWindVertical","skyWeatherWindTerrainStrength","skyWeatherWindAltitude"]],
   ["積雲の分布",["skyCloudEnabled","skyCloudMode","skyCloudDistribution","skyCloudCount","skyCloudSpreadX","skyCloudSpreadZ","skyCloudAltitudeVariation","skyCloudSizeVariation","skyCloudShapeVariation"]],
@@ -1608,7 +1608,7 @@ function lightControls(item){
   const input=document.createElement(rule.kind==="select"?"select":"input");input.dataset.lightProp=key;
   if(rule.kind==="select"){const choices=sky&&!legacyModeKeys&&key==="directionalMode"?["sun","moon"]:sky&&!legacyModeKeys&&key==="ambientMode"?["stars","atmosphere","environment","time","system","cloud","temperature","weather"]:rule.values;for(const v of choices)input.append(new Option(({classic:"従来の分布",natural:"自然な群れ",off:"無効",medium:"シーンの霧",air:"専用の薄い霧",both:"両方",native:"標準配光",smooth:"滑らか",focus:"中心集中",draft:"軽量",standard:"標準",fine:"高精細",uniform:"均一",height:"高度・空間濃淡",normal:"通常",environment:"統合天空",procedural:"従来の生成星空",catalog:"実在恒星（HYG）",auto:"自動（スマホ2K／PC4K）","2k":"2K","4k":"4K",mean:"従来の平均円軌道",calendar:"暦・楕円軌道",sun:"太陽",moon:"月",stars:"星空",atmosphere:"大気（青空）",time:"時刻",system:"実物大3D天体",cloud:"積雲（3D）",temperature:"気温",earth:"地球（宇宙から）",earthMoon:"地球から月を観測",earthSun:"地球から太陽を観測",white:"白色",cool:"寒色",mixed:"色温度ミックス",legacy:"従来の霧",volume:"3D体積散乱（試験版）",single:"単色",multi:"多色",rainbow:"虹色",scene:"下位素材（全対象）",items:"下位素材（3D距離）",selected:"下位素材の指定ID（3D距離）",none:"なし",socket:"挟み込み・ソケット",trough:"トラフ（笠なし）",invertedV:"逆富士",reflector:"反射笠",waterproof:"円筒防水",waterproofTunnel:"地下鉄トンネル",ceiling:"天井直付け",wall:"壁面直付け",chain:"チェーン吊り",clear:"透明カバー"})[v]||v,v));if(key==="volumeMode")input.options[0].text="従来の描画";}
   else{input.type=rule.kind==="boolean"?"checkbox":rule.kind==="ids"?"text":rule.kind;if(rule.kind==="ids")input.placeholder="例: 3, 7, 12";if(rule.kind==="number"){input.min=rule.min;input.max=rule.max;input.step=rule.step;}if(rule.kind==="date"){input.min=rule.min;input.max=rule.max;}}
-  if(key==="skyWeatherView"||key==="skyWeatherHemisphere")for(const option of input.options)option.text=({all:"すべて",pressure:"等圧線",vapor:"水蒸気",wind:"風",verticalWind:"上昇・下降気流",windBelts:"風帯",chart:"天気図",north:"北半球",south:"南半球"})[option.value];
+  if(key==="skyWeatherView"||key==="skyWeatherHemisphere")for(const option of input.options)option.text=({all:"すべて",pressure:"等圧線",vapor:"水蒸気",vaporFlow:"水蒸気の流れ",wind:"風",verticalWind:"上昇・下降気流",windBelts:"風帯",chart:"天気図",north:"北半球",south:"南半球"})[option.value];
   if(key==="skyCloudMode"&&rule.kind==="select")for(const option of input.options)option.text=({single:"雲を1個",field:"空に自動配置"})[option.value];
   if(rule.kind==="boolean")input.checked=item.props[key];else input.value=String(TokieLights.inspectorValue(key,item.props[key]));
   label.append(input);group.grid.append(label);
@@ -3749,7 +3749,7 @@ function environmentWorldClips(active){
    .sort((a,b)=>b.layer-a.layer||b.id-a.id)[0];
   climate.wind=(p.envWeatherEnabled?p.skyWeatherWindDirection:weather?.light.props.skyWeatherWindDirection??40)*Math.PI/180;
   climate.windSpeed=p.envWeatherEnabled?p.skyWeatherWindSpeed:weather?.light.props.skyWeatherWindSpeed??null;
-  if((p.envWeatherEnabled||p.envWeatherChart)&&p.skyWeatherPhysical){
+  if((p.envWeatherEnabled||p.envWeatherChart||p.envWeatherVaporPreview)&&p.skyWeatherPhysical){
    const terrain=TokieLights.worldEnvironment.terrainSettings(p);
    const context=TokieWeatherClimate.context({...p,skyDate:cp.skyDate,skyLatitude:cp.skyLatitude},seconds,terrain);
    const s=TokieWeatherField.settings({...p,_weatherClimate:context},time);

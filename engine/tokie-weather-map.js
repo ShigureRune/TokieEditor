@@ -116,7 +116,7 @@
  function draw(surface,p,time,config=null){
   if(p.skyWeatherView==="chart")return drawChart(surface,p,time,config);
   const ctx=surface.getContext("2d",{willReadFrequently:true}),w=surface.width,h=surface.height,s=field.settings(p,time),g=field.grid(s,time);
-  const mode=p.skyWeatherView,showWater=mode==="all"||mode==="vapor",showPressure=mode==="all"||mode==="pressure",showWind=mode==="all"||mode==="wind"||mode==="windBelts"&&s.climate&&s.windBelts;
+  const mode=p.skyWeatherView,showWater=mode==="all"||mode==="vapor"||mode==="vaporFlow",showPressure=mode==="all"||mode==="pressure",showWind=mode==="all"||mode==="wind"||mode==="windBelts"&&s.climate&&s.windBelts;
   ctx.clearRect(0,0,w,h);ctx.fillStyle="#102334";ctx.fillRect(0,0,w,h);
   if(mode==="windBelts"&&s.climate&&s.windBelts){
    const image=ctx.createImageData(w,h),colors=[[35,160,177],[232,169,68],[139,113,211]];
@@ -143,6 +143,19 @@
     image.data[k]=20+v*52;image.data[k+1]=42+v*145;image.data[k+2]=62+v*155;image.data[k+3]=255;
    }
    ctx.putImageData(image,0,0);
+  }
+  if(mode==="vaporFlow"){
+   for(const {points,phase,dt} of field.vaporPaths(g,s)){
+    const moisture=clamp(points.reduce((sum,v)=>sum+v.water,0)/(points.length*30),0,1);
+    if(moisture<=0)continue;
+    ctx.beginPath();
+    points.forEach((v,i)=>{const x=(v.x+.5)*w,y=(v.z+.5)*h;if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y);});
+    ctx.strokeStyle="rgba(195,242,255,"+(.15+.65*moisture)+")";ctx.lineWidth=1.2;ctx.stroke();
+    const n=points.length-1,offset=((phase*n+time*s.timeScale/dt)%n+n)%n,i=Math.floor(offset),f=offset-i;
+    const a=points[n-i],b=points[n-i-1],x=(a.x+(b.x-a.x)*f+.5)*w,y=(a.z+(b.z-a.z)*f+.5)*h;
+    ctx.fillStyle="rgba(238,253,255,"+Math.min(1,offset/2,(n-offset)/2)+")";
+    ctx.beginPath();ctx.arc(x,y,2.2,0,Math.PI*2);ctx.fill();
+   }
   }
   const labels=[];
   if(showPressure&&s.pressureVariation>0){
@@ -184,10 +197,10 @@
   }
   ctx.fillStyle="rgba(10,24,37,.82)";ctx.fillRect(0,0,w,20);ctx.fillRect(0,h-20,w,20);
   ctx.font="12px sans-serif";ctx.textBaseline="middle";ctx.fillStyle="#f0f6ff";
-  ctx.fillText("気象場  /  "+({all:"総合",pressure:"等圧線",vapor:"水蒸気",wind:"風",verticalWind:"上昇・下降気流",windBelts:"風帯"})[mode],8,10);
+  ctx.fillText("気象場  /  "+({all:"総合",pressure:"等圧線",vapor:"水蒸気",vaporFlow:"水蒸気の流れ",wind:"風",verticalWind:"上昇・下降気流",windBelts:"風帯"})[mode],8,10);
   const lo=Math.min(...g.press),hi=Math.max(...g.press);
   const legend=mode==="pressure"||mode==="all"?lo.toFixed(1)+"–"+hi.toFixed(1)+" hPa":
-   mode==="vapor"?"水蒸気  0–30 g/kg":mode==="windBelts"?(s.climate&&s.windBelts?"青緑：貿易風 / 黄：偏西風 / 紫：極偏東風":"実距離モードと風帯を有効にしてください"):mode==="verticalWind"?(s.climate?"青：下降 / 赤：上昇  ±2 m/s":"実距離・地形に連動する気圧を有効にしてください"):"風速  基準 "+s.windSpeed.toFixed(1)+" m/s";
+   mode==="vaporFlow"?"水蒸気 0–30 g/kg / 点の進行方向が風向":mode==="vapor"?"水蒸気  0–30 g/kg":mode==="windBelts"?(s.climate&&s.windBelts?"青緑：貿易風 / 黄：偏西風 / 紫：極偏東風":"実距離モードと風帯を有効にしてください"):mode==="verticalWind"?(s.climate?"青：下降 / 赤：上昇  ±2 m/s":"実距離・地形に連動する気圧を有効にしてください"):"風速  基準 "+s.windSpeed.toFixed(1)+" m/s";
   ctx.fillText(legend,8,h-10);
   return surface;
  }

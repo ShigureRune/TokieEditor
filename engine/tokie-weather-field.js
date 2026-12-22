@@ -94,6 +94,12 @@
   const vz=(-turn*dx-.25*dz)*k+Math.sin(a)*p.windSpeed;
   return {x:vx,z:vz,speed:Math.hypot(vx,vz),gradient:magnitude};
  }
+ function vaporAt(x,z,p){
+  // Optional metre-based texture stays fixed in world space when the map is resized.
+  const u=p.vaporFlow?(p.centerX+x*p.width)/p.vaporScale:x;
+  const v=p.vaporFlow?(p.centerZ+z*p.depth)/p.vaporScale:z;
+  return clamp(p.vapor+p.vaporVariation*(fbm(u*2.1+41,v*2.1-19,(p.seed|0)+7001)*2-1),0,30);
+ }
  function vapor(x,z,time,p){
   // Backtrace in the stationary wind field using midpoint integration.
   // The fixed upper bound keeps random frame access affordable.
@@ -102,7 +108,7 @@
    const a=wind(x,z,p),mx=x-a.x*dt/(2*p.width),mz=z-a.z*dt/(2*p.depth),b=wind(mx,mz,p);
    x-=b.x*dt/p.width;z-=b.z*dt/p.depth;
   }
-  return clamp(p.vapor+ p.vaporVariation*(fbm(x*2.1+41,z*2.1-19,(p.seed|0)+7001)*2-1),0,30);
+  return vaporAt(x,z,p);
  }
  function sample(x,z,time,p){return {pressure:pressure(x,z,p),wind:wind(x,z,p),vapor:vapor(x,z,time,p)};}
  function settings(props,time=0){
@@ -110,6 +116,7 @@
   const context=physical?(props._weatherClimate||climate.context(props,(props.skyTimeStart??720)*60+time*(props.skyTimeRate??1))):null;
   return {seed:props.skyWeatherSeed,pressure:props.skyWeatherPressure,pressureVariation:props.skyWeatherPressureVariation,
   vapor:props.skyWeatherVapor,vaporVariation:props.skyWeatherVaporVariation,windSpeed:props.skyWeatherWindSpeed,
+  vaporFlow:props.skyWeatherVaporFlow===true,vaporScale:props.skyWeatherVaporScale??200000,
   windDirection:props.skyWeatherWindDirection,hemisphere:props.skyWeatherHemisphere,timeScale:props.skyWeatherTimeScale,
   windPressure:props.skyWeatherWindPressure!==false,windTerrain:props.skyWeatherWindTerrain!==false,
   windBelts:props.skyWeatherWindBelts===true,windBeltStrength:props.skyWeatherWindBeltStrength??100,
@@ -140,9 +147,29 @@
     const a=flow(x,z),b=flow(x-a.x*dt/(2*p.width),z-a.z*dt/(2*p.depth));
     x-=b.x*dt/p.width;z-=b.z*dt/p.depth;
    }
-   water[i+nx*j]=clamp(p.vapor+p.vaporVariation*(fbm(x*2.1+41,z*2.1-19,(p.seed|0)+7001)*2-1),0,30);
+   water[i+nx*j]=vaporAt(x,z,p);
   }
   return {nx,nz,press,vx,vz,vy,water,interp};
+ }
+ // Trace short display paths through the wind grid. This is kinematic advection,
+ // with no evaporation, condensation or fluid solver.
+ function vaporPaths(g,p){
+  const dt=Math.min(p.width,p.depth)/(24*Math.max(1,p.windSpeed));
+  const paths=[];
+  for(let j=0;j<5;j++)for(let i=0;i<8;i++){
+   let x=(i+.2+.6*hash(i,j,p.seed))/8-.5,z=(j+.2+.6*hash(i+71,j-19,p.seed))/5-.5;
+   const points=[];
+   for(let n=0;n<13;n++){
+    if(Math.abs(x)>.5||Math.abs(z)>.5)break;
+    points.push({x,z,water:g.interp(g.water,x,z)});
+    const vx=g.interp(g.vx,x,z),vz=g.interp(g.vz,x,z);
+    const mx=x-vx*dt/(2*p.width),mz=z-vz*dt/(2*p.depth);
+    x-=g.interp(g.vx,mx,mz)*dt/p.width;z-=g.interp(g.vz,mx,mz)*dt/p.depth;
+   }
+   if(points.length>1&&Math.hypot(points[0].x-x,points[0].z-z)>1e-8)
+    paths.push({points,phase:hash(i-31,j+43,p.seed),dt});
+  }
+  return paths;
  }
  function sampleWorld(x,z,time,props){
   const p=settings(props,time),u=(x-props.skyWeatherX/100)/p.width,v=(z-props.skyWeatherZ/100)/p.depth;
@@ -345,6 +372,6 @@
    ...(c.columns?{_cloudColumns:c.columns,skyCloudWidth:p.skyCloudWidth*radius,skyCloudDepth:p.skyCloudDepth*radius}:
     c.weights?{_cloudWater:c.weights,skyCloudWidth:p.skyCloudWidth*radius,skyCloudDepth:p.skyCloudDepth*radius}:{})};
  }
- const api={noise,fbm,pressure,windBelts,wind,vapor,sample,settings,grid,sampleWorld,advectWorld,cloudPosition,saturation,parcel,equilibrate,entrainingParcel,condensedCloud};
+ const api={noise,fbm,pressure,windBelts,wind,vapor,vaporPaths,sample,settings,grid,sampleWorld,advectWorld,cloudPosition,saturation,parcel,equilibrate,entrainingParcel,condensedCloud};
  if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieWeatherField=api;
 })(globalThis);
