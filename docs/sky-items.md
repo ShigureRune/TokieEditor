@@ -140,3 +140,8 @@ Time inspector offers two explicit buttons: current time only, and current locat
 
 ## Geographic sky orientation (v0.58.4)
 Calendar sky now uses west/down/north (+X/+Y/+Z), matching the legacy camera whose forward is -Z. A south-facing observer sees east on the left and west on the right. The previous east/down/north mapping reflected the sky horizontally. The same corrected matrix drives stars, bodies, atmospheric direction and explicit scene lighting; geographic twilight uses the east/west X component, while legacy modes retain their prior Z convention. Geographic azimuth is atan2(-x,z), measured clockwise from north. Orbital elements, phase fraction, location fields, raster quality and manual/mean/space modes are unchanged. Existing calendar-mode camera keyframes may need horizontal re-aiming after the fix.
+## 3D cloud settings foundation
+
+The Sky dialog includes **3D雲（設定のみ）** under weather and atmosphere. It stores a seed, density, vertical development, detail, sun height, sunset color, shape-change speed and wind speed. The seed is an integer from 0 to 999999. Percentage settings range from 0 to 100, and wind speed ranges from -10 to 10.
+
+The item currently produces no cloud geometry, volume, background or scene illumination. Generation and rendering are reserved for a later update. Numeric settings except the seed can be keyframed. The existing `addSkies` command accepts `skyType: "cloud"` and the `skyCloudSeed`, `skyCloudDensity`, `skyCloudHeight`, `skyCloudDetail`, `skyCloudSun`, `skyCloudSunset`, `skyCloudSpeed`, and `skyCloudWind` properties.
