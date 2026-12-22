@@ -391,12 +391,12 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/device-models.js?rev=device-models-1"></script>
 <script src="engine/tokie-mcp-inspect.js"></script>
 <script src="engine/tokie-mcp-edit.js"></script>
-<script src="engine/tokie-lights.js?rev=scene-fog-4-cloud-natural"></script>
+<script src="engine/tokie-lights.js?rev=scene-fog-4-cloud-shapes"></script>
 <script src="engine/tokie-celestial3d.js?rev=telescope-camera-v1"></script>
 <script src="engine/tokie-starmap.js?rev=hyg-brightness-v2"></script>
 
 <script src="engine/tokie-volume-fog.js?rev=0.68.5"></script>
-<script src="engine/tokie-cumulus.js?rev=5"></script>
+<script src="engine/tokie-cumulus.js?rev=6"></script>
 <script src="engine/tokie-weather-field.js?rev=1"></script>
 <script src="engine/tokie-weather-map.js?rev=1"></script>
 <script src="engine/tokie-light-render.js?rev=scene-fog-4-cloud-haze"></script>
@@ -1538,10 +1538,10 @@ function lightControls(item){
   ["基本",["enabled","color","intensity"]],["照射対象",["targetMode","targetIds"]],
   ["気象場・凝結",["skyWeatherCondensation","skyWeatherSurfaceTemperature","skyWeatherGround","skyWeatherUpdraft","skyWeatherUpdraftVariation","skyWeatherCloudAge","skyWeatherLiftDuration","skyWeatherCloudCycles","skyWeatherCloudCount"]],
   ["気象場（解析）",["skyWeatherView","skyWeatherSeed","skyWeatherX","skyWeatherZ","skyWeatherWidth","skyWeatherDepth","skyWeatherPressure","skyWeatherPressureVariation","skyWeatherContour","skyWeatherVapor","skyWeatherVaporVariation","skyWeatherWindSpeed","skyWeatherWindDirection","skyWeatherHemisphere","skyWeatherTimeScale","skyWeatherOpacity"]],
-  ["積雲の分布",["skyCloudEnabled","skyCloudMode","skyCloudDistribution","skyCloudCount","skyCloudSpreadX","skyCloudSpreadZ","skyCloudAltitudeVariation","skyCloudSizeVariation"]],
+  ["積雲の分布",["skyCloudEnabled","skyCloudMode","skyCloudDistribution","skyCloudCount","skyCloudSpreadX","skyCloudSpreadZ","skyCloudAltitudeVariation","skyCloudSizeVariation","skyCloudShapeVariation"]],
   ["位置",["x","y","z"]],["向き",["rotationX","rotationY","rotationZ"]],["環境風（下位レイヤー）",["skyWindEnabled","skyWindX","skyWindY","skyWindZ"]],
   ["太陽・月（外観）",["directionalMode","celestialVisible","celestialSize","celestialOpacity","celestialHalo","moonPhase","moonPhaseRotation"]],
-   ["気温",["skyTemperature"]],["積雲（3D）",["skyCloudDistribution","skyCloudX","skyCloudBase","skyCloudZ","skyCloudWidth","skyCloudDepth","skyCloudThickness","skyCloudSeed","skyCloudDensity","skyCloudHeight","skyCloudDetail","skyCloudSun","skyCloudSunset","skyCloudSpeed","skyCloudLifetime","skyCloudStorm","skyCloudStormRain","skyCloudStormLightning","skyCloudStormInterval","skyCloudStormGround","skyCloudGroundShadows","skyCloudInteractions","skyCloudRegenerate","skyCloudUseWeatherWind","skyCloudWind"]],["Skyモード",["ambientMode"]],["時刻制御",["skyTimeStart","skyTimeRate"]],["天空照明",["skyAutoLighting","skyDirectStrength","skyMoonStrength","skyAmbientStrength","skyAutoShadows"]],["暦・観測地点",["skyOrbitMode","skyDate","skyLatitude","skyLongitude","skyUtcOffset","skyAxialTilt","skyPlanetsVisible"]],["実物大3D天体",["systemView","systemPhase","systemDay","systemSunLight","systemOpacity","systemEclipses"]],["統合天空・太陽",TokieLights.environmentGroups.sun.map(k=>TokieLights.envKey("sun",k))],
+   ["気温",["skyTemperature"]],["積雲（3D）",["skyCloudDistribution","skyCloudShapeVariation","skyCloudX","skyCloudBase","skyCloudZ","skyCloudWidth","skyCloudDepth","skyCloudThickness","skyCloudSeed","skyCloudDensity","skyCloudHeight","skyCloudDetail","skyCloudSun","skyCloudSunset","skyCloudSpeed","skyCloudLifetime","skyCloudStorm","skyCloudStormRain","skyCloudStormLightning","skyCloudStormInterval","skyCloudStormGround","skyCloudGroundShadows","skyCloudInteractions","skyCloudRegenerate","skyCloudUseWeatherWind","skyCloudWind"]],["Skyモード",["ambientMode"]],["時刻制御",["skyTimeStart","skyTimeRate"]],["天空照明",["skyAutoLighting","skyDirectStrength","skyMoonStrength","skyAmbientStrength","skyAutoShadows"]],["暦・観測地点",["skyOrbitMode","skyDate","skyLatitude","skyLongitude","skyUtcOffset","skyAxialTilt","skyPlanetsVisible"]],["実物大3D天体",["systemView","systemPhase","systemDay","systemSunLight","systemOpacity","systemEclipses"]],["統合天空・太陽",TokieLights.environmentGroups.sun.map(k=>TokieLights.envKey("sun",k))],
   ["統合天空・月",TokieLights.environmentGroups.moon.map(k=>TokieLights.envKey("moon",k))],
   ["統合天空・霧",TokieLights.environmentGroups.fog.map(k=>TokieLights.envKey("fog",k))],
   ["統合天空・星空",["envStarsEnabled"]],

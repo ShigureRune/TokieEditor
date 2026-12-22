@@ -48,6 +48,45 @@ function lobes(seed,height){
  }
  return balls.map(([x,y,z,rx,ry,rz])=>[clamp(x,rx+.025,1-rx-.025),y,clamp(z,rz+.025,1-rz-.025),rx,ry,rz]);
 }
+// Continuous cell shapes vary the height, direction and spacing of updrafts.
+function variedLobes(seed,height,amount){
+ let s=seed>>>0;s=Math.imul(s^(s>>>16),0x7feb352d);s=Math.imul(s^(s>>>15),0x846ca68b);
+ const rnd=random((s^(s>>>16))>>>0),mix=(a,b)=>a+(b-a)*amount,balls=[];
+ const flat=rnd(),asym=rnd(),scatter=rnd(),angle=rnd()*Math.PI*2;
+ const cx=.42+(rnd()-.5)*.22*amount,cz=.43+(rnd()-.5)*.24*amount;
+ const sx=mix(.32,.20+.19*flat),sz=mix(.26,.16+.18*rnd());
+ const peak=clamp((.27+height*height*.49)*mix(1,(.52+.72*(1-flat))*(.85+.27*rnd())),.20,.96);
+ const leanX=Math.cos(angle)*amount*(.035+.12*asym),leanZ=Math.sin(angle)*amount*(.03+.11*asym);
+ balls.push([cx,.078,cz,sx,mix(.105,.07+.055*rnd()),sz]);
+ const count=clamp(1+Math.floor(rnd()*3+flat*3),1,6),turn=rnd()*Math.PI*2;
+ for(let i=0;i<count;i++){
+  const a=turn+i*2.399963+rnd()*.7,rad=i===0?0:Math.sqrt(i/count)*mix(.21,.09+.22*scatter);
+  const x=clamp(cx+Math.cos(a)*rad,.16,.84),z=clamp(cz+Math.sin(a)*rad*.85,.16,.84);
+  const top=peak*(i===0?1:mix(.72,.28+.70*rnd()));
+  const rx=mix(.16,.09+.13*rnd()),rz=mix(.18,.10+.14*rnd());
+  const cy=top*mix(.46,.36+.18*rnd()),ry=top-cy;
+  const tx=leanX*top,tz=leanZ*top;
+  balls.push([x,cy,z,rx,ry,rz],[x+tx*.8,top*.73,z+tz*.8,rx*.82,top*.27,rz*.82]);
+  const buds=6+Math.floor(rnd()*14),phase=rnd()*Math.PI*2;
+  for(let j=0;j<buds;j++){
+   const b=phase+j*2.399963+rnd()*.6,up=.05+.91*(j+rnd()*.6)/buds,side=Math.sqrt(1-up*up);
+   const scale=mix(.30,.13+.34*rnd()),dx=Math.cos(b)*side,dz=Math.sin(b)*side;
+   const bx=x+tx*up+dx*rx*.94,by=cy+up*ry*.92,bz=z+tz*up+dz*rz*.94;
+   balls.push([bx,by,bz,rx*scale,ry*scale*mix(.8,.55+.55*rnd()),rz*scale]);
+   if(rnd()<.38*amount&&up>.25){
+    const r=scale*(.35+.17*rnd());
+    balls.push([bx+dx*rx*scale*.6,by+ry*scale*.6,bz+dz*rz*scale*.6,rx*r,ry*r*.8,rz*r]);
+   }
+  }
+ }
+ const wisps=3+Math.floor(scatter*9);
+ for(let i=0;i<wisps;i++){
+  const a=turn+i*2.399963,rad=.75+.34*rnd();
+  balls.push([cx+Math.cos(a)*sx*rad,.07+rnd()*.09,cz+Math.sin(a)*sz*rad,
+   .045+rnd()*.08,.04+rnd()*.09,.045+rnd()*.08]);
+ }
+ return balls.map(([x,y,z,rx,ry,rz])=>[clamp(x,rx+.025,1-rx-.025),y,clamp(z,rz+.025,1-rz-.025),rx,ry,rz]);
+}
 function sampleGrid(grid,x,y,z,nx,ny,nz){
  if(x<0||x>1||y<0||y>1||z<0||z>1)return 0;
  const ax=x*(nx-1),ay=y*(ny-1),az=z*(nz-1),ix=Math.min(nx-2,Math.floor(ax)),iy=Math.min(ny-2,Math.floor(ay)),iz=Math.min(nz-2,Math.floor(az));
@@ -69,8 +108,8 @@ function sunPhase(mu){
  const p=1.5*(1-g*g)/(2+g*g)*(1+m*m)/Math.pow(1+g*g-2*g*m,1.5);
  return .72+.28*(1.25*p/(1+p/4));
 }
-function densityGrid(seed,detail,height){
- const balls=lobes(seed,height),grid=new Float32Array(COUNT),noise=noiseApi.noise;
+function densityGrid(seed,detail,height,variation=0){
+ const balls=variation>0?variedLobes(seed,height,clamp(variation,0,1)):lobes(seed,height),grid=new Float32Array(COUNT),noise=noiseApi.noise;
  // Bin cells conservatively, including the deformation and the 1.5-radius cutoff.
  const BX=8,BY=6,BZ=8,bins=Array.from({length:BX*BY*BZ},()=>[]);
  const bin=(v,n)=>clamp(Math.floor(v*n),0,n-1);
@@ -207,6 +246,7 @@ function evolve(grid,p,age,flow){
   }
   return grid;
  }
+function shapeVariation(p){return p._cloudShapeVariation??(p.skyCloudDistribution==="natural"?clamp(p.skyCloudShapeVariation||0,0,100)/100:0);}
 function volume(p,sun,age){
  const width=p.skyCloudWidth,depth=p.skyCloudDepth,height=p.skyCloudThickness;
  // Condensing parcels change size continuously. Cache their optical-depth
@@ -220,11 +260,11 @@ function volume(p,sun,age){
   const x=vx/width,z=vz/depth,n=Math.hypot(x,z);
   flow=[(p._cloudMirrorX?-1:1)*(n?x/n:1),n?z/n:0];
  }
- const key=JSON.stringify([age,flow,p.skyCloudSeed,p.skyCloudDetail,p.skyCloudHeight,p._condensation?rw:rw.toFixed(6),p._condensation?rd:rd.toFixed(6),direction,!!p._condensation,!!p.skyCloudStorm]);
+ const key=JSON.stringify([age,flow,p.skyCloudSeed,p.skyCloudDetail,p.skyCloudHeight,p._condensation?rw:rw.toFixed(6),p._condensation?rd:rd.toFixed(6),direction,!!p._condensation,!!p.skyCloudStorm,shapeVariation(p)]);
  if(volumes.has(key)){const v=volumes.get(key);volumes.delete(key);volumes.set(key,v);return v;}
- const shapeKey=JSON.stringify([p.skyCloudSeed,p.skyCloudDetail,p.skyCloudHeight,!!p.skyCloudStorm]);
+ const shapeKey=JSON.stringify([p.skyCloudSeed,p.skyCloudDetail,p.skyCloudHeight,!!p.skyCloudStorm,shapeVariation(p)]);
  let grid=shapes.get(shapeKey);
- if(!grid){grid=densityGrid(p.skyCloudSeed,p.skyCloudDetail/100,p.skyCloudStorm?1:p.skyCloudHeight/100);if(p.skyCloudStorm)grid=stormGrid(grid,p.skyCloudSeed);shapes.set(shapeKey,grid);if(shapes.size>8)shapes.delete(shapes.keys().next().value);}
+ if(!grid){grid=densityGrid(p.skyCloudSeed,p.skyCloudDetail/100,p.skyCloudStorm?1:p.skyCloudHeight/100,shapeVariation(p));if(p.skyCloudStorm)grid=stormGrid(grid,p.skyCloudSeed);shapes.set(shapeKey,grid);if(shapes.size>48)shapes.delete(shapes.keys().next().value);}
  if(age!==null)grid=evolve(grid,p,age,flow);
  const light=new Float32Array(LX*LY*LZ);
  // The march parameter is in cloud-height units, so extinction scales with size.
@@ -236,7 +276,7 @@ function volume(p,sun,age){
   for(let k=0;k<12;k++){const t=(k+.5)*step,vy=v+dy*t;tau+=sample(grid,u+dx*t,vy,w+dz*t)*(p._condensation?condensationProfile(vy):1)*step;}
   light[i]=tau*extinction;
  }
- const value={grid,light};volumes.set(key,value);if(volumes.size>24)volumes.delete(volumes.keys().next().value);return value;
+ const value={grid,light};volumes.set(key,value);if(volumes.size>64)volumes.delete(volumes.keys().next().value);return value;
 }
 function intersect(o,d,lo,hi){
  let a=0,b=Infinity;
@@ -292,8 +332,12 @@ function naturalInstances(p){
   const aspect=variation*(rnd()-.5)*.45;
   const altitude=clamp((humid-.5)*1.45+normal()*.25,-1,1);
   const timing=p.skyCloudLifetime>0?{_birth:i===0?0:rndAge(p.skyCloudSeed,i+401)*.25,_death:.73+rndAge(p.skyCloudSeed,i+903)*.27}:{};
-  result.push({...p,...timing,skyCloudSeed:(p.skyCloudSeed+variant*104729)%1000000,_cloudMirrorX:mirror,
-   skyCloudHeight:clamp(p.skyCloudHeight*[.65,.8,.95,1.05,1.2,1.4][variant],0,100),
+  const morph=clamp(p.skyCloudShapeVariation||0,0,100)/100;
+  const shapeSeed=(p.skyCloudSeed+(morph>0?i:variant)*104729)%1000000;
+  const heightScale=morph>0?1+([.65,.8,.95,1.05,1.2,1.4][variant]-1)*(1-morph)
+   +(.65+.75*rndAge(p.skyCloudSeed,i+2100)-1)*morph:[.65,.8,.95,1.05,1.2,1.4][variant];
+  result.push({...p,...timing,skyCloudSeed:shapeSeed,_cloudMirrorX:mirror,_cloudShapeVariation:morph,
+   skyCloudHeight:clamp(p.skyCloudHeight*heightScale,0,100),
    skyCloudX:p.skyCloudX+x*p.skyCloudSpreadX,skyCloudZ:p.skyCloudZ+z*p.skyCloudSpreadZ,
    skyCloudBase:p.skyCloudBase+altitude*p.skyCloudAltitudeVariation,
    skyCloudWidth:p.skyCloudWidth*scale*(1+aspect),skyCloudDepth:p.skyCloudDepth*scale*(1-aspect),

@@ -96,6 +96,7 @@ const cloudFields=Object.freeze({
  skyCloudSpreadZ:num("分布の奥行き Z（px）",1200000,100,1000000000,1),
  skyCloudAltitudeVariation:num("高度のばらつき（±px）",20000,0,1000000000,1),
  skyCloudSizeVariation:num("大きさのばらつき %",35,0,90,1),
+ skyCloudShapeVariation:num("形状のばらつき %",75,0,100,1),
  skyCloudX:num("雲の中心 X（px）",0,-1000000000,1000000000,1),
  skyCloudBase:num("雲底高度 Y（上＋、px）",100000,-1000000000,1000000000,1),
  skyCloudZ:num("分布の中心 Z（px）",-400000,-1000000000,1000000000,1),
@@ -252,7 +253,7 @@ function normalize(type,props={}){
  return out;
 }
 const easings=Object.freeze(["linear","smooth","hold"]);
-function keyFields(type){return Object.keys(schema(type)).filter(k=>!["spinSpeed","colorSpeed","targetMode","targetIds","skyTimeStart","skyTimeRate","skyOrbitMode","skyDate","skyLatitude","skyLongitude","skyUtcOffset","skyAxialTilt","starMapMode","starMapQuality","skyCloudSeed","skyCloudCount","skyCloudMode","skyCloudDistribution","skyWeatherSeed","skyWeatherCloudCount"].includes(k));}
+function keyFields(type){return Object.keys(schema(type)).filter(k=>!["spinSpeed","colorSpeed","targetMode","targetIds","skyTimeStart","skyTimeRate","skyOrbitMode","skyDate","skyLatitude","skyLongitude","skyUtcOffset","skyAxialTilt","starMapMode","starMapQuality","skyCloudSeed","skyCloudCount","skyCloudMode","skyCloudDistribution","skyCloudShapeVariation","skyWeatherSeed","skyWeatherCloudCount"].includes(k));}
 function keys(type,rows=[]){
  if(!Array.isArray(rows)||rows.length>128)throw Error("光源キーは128件以内です。");
  const allowed=keyFields(type),seen=new Set();

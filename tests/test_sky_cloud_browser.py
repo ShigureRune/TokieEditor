@@ -29,14 +29,16 @@ class SkyCloudBrowserTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             for ext in ('mp4', 'webm'):
                 frames = []
-                for mode in ('classic', 'natural'):
+                for mode, variation in (('classic', 0), ('natural', 0), ('natural', 95)):
                     doc['items'][0]['light']['props']['skyCloudDistribution'] = mode
-                    output = Path(tmp) / (mode + '.' + ext)
+                    doc['items'][0]['light']['props']['skyCloudShapeVariation'] = variation
+                    output = Path(tmp) / (mode + str(variation) + '.' + ext)
                     render_browser.render(doc, Path(tmp), output, fps=1)
                     frames.append(subprocess.check_output(['ffmpeg', '-v', 'error', '-i', str(output),
                         '-map', '0:v:0', '-pix_fmt', 'rgb24', '-threads', '1', '-f', 'rawvideo', 'pipe:1']))
                 self.assertEqual(len(frames[0]), len(frames[1]))
-                self.assertGreater(sum(abs(a-b) for a,b in zip(*frames)), 10000, ext)
+                self.assertGreater(sum(abs(a-b) for a,b in zip(frames[0], frames[1])), 10000, ext)
+                self.assertGreater(sum(abs(a-b) for a,b in zip(frames[1], frames[2])), 10000, ext)
 
     def test_storm_fixed_export(self):
         if not all(shutil.which(tool) for tool in ('ffmpeg', 'ffprobe')):
@@ -281,6 +283,11 @@ class SkyCloudBrowserTests(unittest.TestCase):
                 distribution = page.locator('[data-light-prop="skyCloudDistribution"]')
                 self.assertTrue(distribution.is_visible())
                 self.assertEqual(distribution.input_value(), 'natural')
+                shape = page.locator('[data-light-prop="skyCloudShapeVariation"]')
+                self.assertTrue(shape.is_visible())
+                shape.fill('90')
+                shape.dispatch_event('change', {'bubbles': True})
+                self.assertTrue(page.evaluate("()=>cloudTest.save().items.some(i=>i.light?.props?.skyCloudShapeVariation===90)"))
                 distribution.select_option('classic')
                 self.assertTrue(page.evaluate("()=>cloudTest.save().items.some(i=>i.light?.props?.skyCloudDistribution==='classic')"))
                 distribution.select_option('natural')

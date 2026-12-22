@@ -23,6 +23,23 @@ test("natural fields are reproducible, bounded and seed-dependent",()=>{
  assert.ok(new Set(a.map(c=>Math.round(c.skyCloudWidth/1000))).size>8);
  assert.deepEqual(cloud.instances({...p,skyCloudCount:0}),[]);
 });
+test("shape variation gives each cloud its own reproducible updraft structure",()=>{
+ const varied=cloud.instances({...p,skyCloudShapeVariation:95});
+ const simple=cloud.instances({...p,skyCloudShapeVariation:0});
+ assert.equal(new Set(varied.map(c=>c.skyCloudSeed)).size,32);
+ assert.ok(new Set(simple.map(c=>c.skyCloudSeed)).size<=6);
+ assert.ok(varied.every(c=>c._cloudShapeVariation===.95));
+ assert.ok(simple.every(c=>c._cloudShapeVariation===0));
+ assert.deepEqual(varied,cloud.instances({...p,skyCloudShapeVariation:95}));
+});
+test("varied density grids are deterministic and differ from classic geometry",()=>{
+ const a=cloud.densityGrid(42,.6,.65,.95),b=cloud.densityGrid(42,.6,.65,.95);
+ assert.deepEqual(a,b);
+ const old=cloud.densityGrid(42,.6,.65);
+ let difference=0;
+ for(let i=0;i<a.length;i++){assert.ok(Number.isFinite(a[i])&&a[i]>=0);difference+=Math.abs(a[i]-old[i]);}
+ assert.ok(difference>1000);
+});
 test("lifetime offsets preserve placements and vary by cloud",()=>{
  const base=cloud.instances(p),animated=cloud.instances({...p,skyCloudLifetime:12});
  assert.deepEqual(animated.map(({_birth,_death,skyCloudLifetime,...v})=>v),

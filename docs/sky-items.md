@@ -142,7 +142,7 @@ Time inspector offers two explicit buttons: current time only, and current locat
 Calendar sky now uses west/down/north (+X/+Y/+Z), matching the legacy camera whose forward is -Z. A south-facing observer sees east on the left and west on the right. The previous east/down/north mapping reflected the sky horizontally. The same corrected matrix drives stars, bodies, atmospheric direction and explicit scene lighting; geographic twilight uses the east/west X component, while legacy modes retain their prior Z convention. Geographic azimuth is atan2(-x,z), measured clockwise from north. Orbital elements, phase fraction, location fields, raster quality and manual/mean/space modes are unchanged. Existing calendar-mode camera keyframes may need horizontal re-aiming after the fix.
 ## Cumulus clouds (3D)
 
-In **大気（青空）** or **統合天空**, enable **積雲を表示** under **積雲の分布** to populate the sky automatically. A newly added **積雲（3D）** item also defaults to a field, with a single-cloud mode available. Existing single-cloud projects retain their original mode. Cloud count (0–48), distribution width/depth, altitude and size variation, and seed control placement. The same seed and settings produce the same positions on every frame. Clouds cluster into irregular groups with clear gaps, using six reusable shapes and mirrored variants. When an atmosphere is visible, distant cloud colors blend toward the local sky color using its haze setting.
+In **大気（青空）** or **統合天空**, enable **積雲を表示** under **積雲の分布** to populate the sky automatically. A newly added **積雲（3D）** item also defaults to a field, with a single-cloud mode available. Existing single-cloud projects retain their original mode. Cloud count (0–48), distribution width/depth, altitude and size variation, and seed control placement. The same seed and settings produce the same positions on every frame. Clouds cluster into irregular groups with clear gaps. Natural distribution supports per-cloud procedural shapes; classic distribution uses six reusable shapes and mirrored variants. When an atmosphere is visible, distant cloud colors blend toward the local sky color using its haze setting.
 
 Cloud position and dimensions use project pixels, with 100 px = 1 m. The base altitude is positive upward. The default base is 1,000 m, with an 800 × 600 m footprint and a 500 m height envelope per cloud. Wind moves the clouds along X in metres per second. Position, dimensions and numeric settings support keyframes except the seed and count.
 
@@ -233,7 +233,7 @@ volume renderer and its approximate sunlight scattering.
 
 「雲の配置」を自動にして「雲の分布方式」を「自然な群れ」にすると、湿った領域に雲が集まり、離れた雲と晴れ間ができます。近い雲の大きさと雲底高度には緩やかな相関があり、寿命を設定した場合は発生・消散の時刻も雲ごとに変わります。分布幅・奥行き・高度・大きさのばらつきで調整できます。同じシードと設定では配置が再現されます。
 
-新しく追加する天空・積雲は自然な群れを使用します。既存プロジェクトは従来の分布を維持し、設定から切り替えられます。JSONでは `skyCloudDistribution` に `natural` または `classic` を指定します。
+新しく追加する天空・積雲は自然な群れを使用します。既存プロジェクトは従来の分布を維持し、設定から切り替えられます。JSONでは `skyCloudDistribution` に `natural` または `classic` を指定します。自然な群れの「形状のばらつき」は `skyCloudShapeVariation`（0〜100）で調整できます。0では6種類の形状を使い、値を上げると雲ごとに上昇気流の位置、塔の数、高さ、傾き、膨らみが変わります。形状を増やすほど初回描画の計算量が増えます。
 
 ## 積乱雲・降雨・雷
 
