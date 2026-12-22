@@ -1653,22 +1653,53 @@ function timelineRenderer({host,onChange,onError}){
   const geometry=new T.BufferGeometry(),material=new T.MeshStandardMaterial({vertexColors:true,roughness:.9,metalness:0});
   const model=new T.Mesh(geometry,material),eye={value:new T.Vector2()},radius={value:p.worldRadius*100},offset={value:new T.Vector2()},clock={value:0},haze={value:new T.Color(p.worldHazeColor)};
   const reflectionMatrix={value:new T.Matrix4()},reflectionMap={value:null},reflectionPass={value:0},reflectionReady={value:0};
+  const oceanA={value:new T.Vector4(p.worldWave,p.worldWind,p.worldChaos,p.worldRipple).multiplyScalar(.01)};
+  const oceanB={value:new T.Vector4(p.worldDepth,p.worldClarity,p.worldFoam,p.worldRoughness).multiplyScalar(.01)};
   let reflectionTarget=null,mirrorCamera=null;
   material.onBeforeCompile=shader=>{
    shader.uniforms.worldEye=eye;shader.uniforms.worldRadius=radius;shader.uniforms.worldOffset=offset;shader.uniforms.worldTime=clock;shader.uniforms.worldHaze=haze;
    shader.uniforms.worldReflectionMatrix=reflectionMatrix;shader.uniforms.worldReflectionMap=reflectionMap;
    shader.uniforms.worldReflectionPass=reflectionPass;shader.uniforms.worldReflectionReady=reflectionReady;
-   shader.vertexShader=shader.vertexShader.replace("#include <common>","#include <common>\nuniform mat4 worldReflectionMatrix; varying vec4 worldReflectUV; varying vec2 worldXZ; attribute float wetness; attribute float vegetation; varying float worldWet; varying float worldPlant; varying float worldY;")
-    .replace("#include <begin_vertex>","#include <begin_vertex>\nworldXZ=position.xz; worldWet=wetness; worldPlant=vegetation; worldY=position.y*0.01; worldReflectUV=worldReflectionMatrix*modelMatrix*vec4(position,1.0);");
+   shader.uniforms.worldOceanA=oceanA;shader.uniforms.worldOceanB=oceanB;
+   shader.vertexShader=shader.vertexShader.replace("#include <common>","#include <common>\nuniform mat4 worldReflectionMatrix; varying vec4 worldReflectUV; varying vec2 worldXZ; attribute float wetness; attribute float vegetation; attribute float waterDepth; varying float worldWet; varying float worldPlant; varying float worldY; varying float worldWaterDepth;")
+    .replace("#include <begin_vertex>","#include <begin_vertex>\nworldXZ=position.xz; worldWet=wetness; worldPlant=vegetation; worldY=position.y*0.01; worldWaterDepth=waterDepth; worldReflectUV=worldReflectionMatrix*modelMatrix*vec4(position,1.0);");
    shader.fragmentShader=shader.fragmentShader.replace("#include <common>",`#include <common>
     varying vec2 worldXZ; varying float worldWet; varying float worldPlant; varying float worldY; uniform vec2 worldEye; uniform vec2 worldOffset; uniform vec3 worldHaze;
     varying vec4 worldReflectUV; uniform sampler2D worldReflectionMap;
     uniform float worldReflectionPass; uniform float worldReflectionReady;
+    varying float worldWaterDepth; uniform vec4 worldOceanA,worldOceanB;
     uniform float worldRadius; uniform float worldTime;
     float earthHash(vec2 p){vec3 q=fract(p.xyx*0.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
     float earthNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
      return mix(mix(earthHash(i),earthHash(i+vec2(1,0)),f.x),
                 mix(earthHash(i+vec2(0,1)),earthHash(i+vec2(1,1)),f.x),f.y);}
+    // Directional wave spectrum and short ripples adapted from Ocean v4.
+    vec2 worldOceanWaves(vec2 p,float dist){
+     float lod=1.0-smoothstep(30.0,105.0,dist);
+     if(lod<=0.0)return vec2(0.0);
+     vec2 drift=vec2(worldTime*0.037,worldTime*0.021);
+     vec2 warp=vec2(earthNoise(p*0.13+drift),earthNoise(p*0.17-drift+17.0))-0.5;
+     vec2 q=p+warp*worldOceanA.z*2.8;
+     float envelope=0.65+0.7*earthNoise(p*0.18+drift*0.7);
+     float h=0.0,crest=0.0,amp=0.19,fr=0.68;
+     for(int i=0;i<7;i++){
+      float k=float(i),r=earthHash(vec2(k,9.0)),angle=k*2.399963+r*0.7;
+      vec2 dir=normalize(vec2(cos(angle),sin(angle))+vec2(worldOceanA.y*0.55,0.0));
+      float phase=dot(q,dir)*fr-worldTime*sqrt(fr)*(0.8+r*0.65)+r*35.0;
+      phase+=(earthNoise(p*0.23+vec2(k*7.0,worldTime*0.035))-0.5)*worldOceanA.z*2.5;
+      float s=sin(phase),a=amp*(0.65+0.7*r);
+      h+=a*(s+0.17*(s*s-0.5));crest+=a*fr*fr*s;
+      fr*=1.49+r*0.37;amp*=0.57;
+     }
+     float micro=0.0;amp=0.007;fr=17.0;
+     for(int i=0;i<4;i++){
+      float k=float(i);vec2 dir=vec2(cos(k*2.399+0.7),sin(k*2.399+0.7));
+      float phase=dot(p,dir)*fr-worldTime*sqrt(fr)*1.1+earthHash(vec2(k,21.0))*30.0;
+      phase+=(earthNoise(p*2.0+k*7.0+worldTime*0.08)-0.5)*3.0;
+      micro+=sin(phase)*amp*exp(-dist*fr*0.0018);amp*=0.45;fr*=1.73;
+     }
+     return vec2(h*worldOceanA.x*2.3*mix(1.0,envelope,worldOceanA.z)+micro*worldOceanA.w*(0.35+0.65*worldOceanA.y),crest*worldOceanA.x)*lod;
+    }
    `)
     .replace("#include <color_fragment>",`#include <color_fragment>
      if(worldReflectionPass>0.5&&worldWet>0.5)discard;
@@ -1685,26 +1716,38 @@ function timelineRenderer({host,onChange,onError}){
      float strata=sin(worldY*4.0+earthNoise(earthP*0.18)*5.0)*0.5+0.5;
      float leaf=earthNoise(earthP*2.6+worldY*vec2(1.7,2.3))*0.6+earthNoise(earthP*8.1+worldY*3.7)*0.4;
      if(worldPlant>0.8&&leaf<0.19)discard;
-     float earthWave=sin(dot(earthP,vec2(1.7,0.6))+worldTime*1.4)*0.045
-                    +sin(dot(earthP,vec2(-0.8,2.9))-worldTime*1.1)*0.025;
+     vec2 ocean=worldWet>0.01?worldOceanWaves(earthP,worldDistance*0.01):vec2(0.0);
      float rock=1.0-smoothstep(0.0,0.035,diffuseColor.g-diffuseColor.r);
      float landDetail=mix(0.72+0.62*earthGrain,0.70+0.58*earthGrain+0.04*strata,rock);
      landDetail=mix(landDetail,0.58+0.83*leaf,worldPlant);
      diffuseColor.rgb*=mix(landDetail,1.0,worldWet);
-     float earthBump=mix(mix(earthGrain*0.16,leaf*0.20,worldPlant),earthWave,worldWet);
+     vec3 oceanColor=mix(vec3(0.012,0.15,0.19),vec3(0.015,0.32,0.35),worldOceanB.y);
+     float path=worldWaterDepth*(0.35+worldOceanB.x*12.0);
+     vec3 transmission=exp(-vec3(0.48,0.14,0.065)*(1.6-worldOceanB.y)*path);
+     float caustic=pow(max(0.0,1.0-abs(2.0*earthNoise(earthP*2.0+vec2(worldTime*0.07,-worldTime*0.09))-1.0)),12.0);
+     vec3 floorColor=vec3(0.42,0.36,0.23)*(0.75+caustic*0.35);
+     vec3 waterColor=floorColor*transmission+oceanColor*(1.0-transmission);
+     float foam=smoothstep(0.15,0.7,ocean.y)*worldOceanB.z;
+     waterColor=mix(waterColor,vec3(0.87,0.95,0.96),foam);
+     diffuseColor.rgb=mix(diffuseColor.rgb,waterColor,worldWet);
+     float earthBump=mix(earthGrain*0.16,leaf*0.20,worldPlant);
     `)
-    .replace("#include <roughnessmap_fragment>","#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,0.16,worldWet);")
+    .replace("#include <roughnessmap_fragment>","#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,0.08+worldOceanB.w*0.27+worldOceanA.y*0.04+min(worldDistance*0.00001,0.13),worldWet);")
     .replace("#include <normal_fragment_maps>",`#include <normal_fragment_maps>
      vec3 qx=normalize(dFdx(-vViewPosition)),qy=normalize(dFdy(-vViewPosition));
      vec3 rx=cross(qy,normal),ry=cross(normal,qx);float det=dot(qx,rx);
      normal=normalize(abs(det)*normal-sign(det)*(dFdx(earthBump)*rx+dFdy(earthBump)*ry));
+     vec3 sx=dFdx(-vViewPosition),sy=dFdy(-vViewPosition);
+     vec3 ax=cross(sy,normal),ay=cross(normal,sx);float ad=dot(sx,ax);
+     vec3 waterNormal=normalize(abs(ad)*normal-sign(ad)*(dFdx(ocean.x*100.0)*ax+dFdy(ocean.x*100.0)*ay));
+     normal=normalize(mix(normal,waterNormal,worldWet));
     `)
     .replace("#include <opaque_fragment>",`
      if(worldWet>0.01&&worldReflectionReady>0.5&&worldReflectionPass<0.5){
       vec2 uv=worldReflectUV.xy/worldReflectUV.w;
       vec2 ripple=vec2(sin(dot(earthP,vec2(1.7,0.6))+worldTime*1.4),
                        sin(dot(earthP,vec2(-0.8,2.9))-worldTime*1.1))*0.002;
-      uv+=ripple;
+      uv+=ripple*worldOceanA.w;
       vec4 reflected=texture2D(worldReflectionMap,clamp(uv,vec2(0.001),vec2(0.999)));
       float valid=step(0.0,uv.x)*step(uv.x,1.0)*step(0.0,uv.y)*step(uv.y,1.0)*step(0.0,worldReflectUV.w);
       vec3 skyReflection=mix(worldHaze,vec3(0.12,0.32,0.62),0.42);
@@ -1780,6 +1823,7 @@ function timelineRenderer({host,onChange,onError}){
    geometry.setAttribute("color",new T.BufferAttribute(data.colors,3));
    geometry.setAttribute("wetness",new T.BufferAttribute(data.wet,1));
    geometry.setAttribute("vegetation",new T.BufferAttribute(data.vegetation,1));
+   geometry.setAttribute("waterDepth",new T.BufferAttribute(data.waterDepth,1));
    geometry.setIndex(new T.BufferAttribute(data.indices,1));geometry.computeBoundingSphere();
    model.position.set(data.origin[0],0,data.origin[1]);cell=key;return true;
   }

@@ -23,7 +23,8 @@
    worldRadius:bounded(p.worldRadius,150,50,1000),worldScale:bounded(p.worldScale,500,50,10000),
    worldRelief:bounded(p.worldRelief,80,0,500),worldTrees:bounded(p.worldTrees,35,0,100),
    worldResolution:bounded(p.worldResolution,16,8,32,true),worldHazeColor:haze,
-   worldShadows:p.worldShadows??true,worldReflections:p.worldReflections??true};
+   worldShadows:p.worldShadows??true,worldReflections:p.worldReflections??true,
+   ...Object.fromEntries(Object.entries({worldWave:45,worldWind:40,worldDepth:100,worldClarity:35,worldFoam:25,worldChaos:75,worldRipple:75,worldRoughness:35}).map(([k,d])=>[k,bounded(p[k],d,0,100)]))};
  }
  function tileSize(p){return p.worldRadius*100/4;}
  function tilesFor(x,z,input){
@@ -54,20 +55,20 @@
  }
  function makeTile(i,j,input){
   const p=settings(input),size=tileSize(p),n=p.worldResolution,step=size/n,ox=i*size,oz=j*size;
-  const pos=[],norm=[],colors=[],wet=[],vegetation=[],index=[],grid=[];
+  const pos=[],norm=[],colors=[],wet=[],vegetation=[],waterDepth=[],index=[],grid=[];
   // Sample a one-vertex border for matching normals on adjacent tiles.
   for(let b=-1;b<=n+1;b++){const row=[];for(let a=-1;a<=n+1;a++)row.push(surface(ox+a*step,oz+b*step,p));grid.push(row);}
   for(let b=0;b<=n;b++)for(let a=0;a<=n;a++){
    const s=grid[b+1][a+1],dx=(grid[b+1][a+2].height-grid[b+1][a].height)/(2*step),
     dz=(grid[b+2][a+1].height-grid[b][a+1].height)/(2*step),len=Math.hypot(dx,1,dz);
    pos.push(a*step,s.height,b*step);norm.push(-dx/len,1/len,-dz/len);colors.push(...colorAt(s,Math.hypot(dx,dz)));
-   wet.push(1-smooth(-.004,.004,s.bed));vegetation.push(0);
+   wet.push(1-smooth(-.004,.004,s.bed));vegetation.push(0);waterDepth.push(clamp(-s.bed*12));
   }
   for(let b=0;b<n;b++)for(let a=0;a<n;a++){const k=b*(n+1)+a;index.push(k,k+n+1,k+1,k+1,k+n+1,k+n+2);}
   function tri(a,b,c,col){
    const u=b.map((v,k)=>v-a[k]),v=c.map((q,k)=>q-a[k]);
    const no=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],l=Math.hypot(...no)||1,k=pos.length/3;
-   for(const q of [a,b,c]){pos.push(...q);norm.push(...no.map(t=>t/l));colors.push(...col);wet.push(0);vegetation.push(1);}index.push(k,k+1,k+2);
+   for(const q of [a,b,c]){pos.push(...q);norm.push(...no.map(t=>t/l));colors.push(...col);wet.push(0);vegetation.push(1);waterDepth.push(0);}index.push(k,k+1,k+2);
   }
   function cone(x,y,z,r,h,top,col,sides=6){
    for(let k=0;k<sides;k++){
@@ -85,7 +86,7 @@
      const a=2*Math.PI*k/sides,cs=Math.cos(a),sn=Math.sin(a),jitter=.85+.25*hash(k,j,seed);
      pos.push(x+r*rr*cs*jitter,y+h*sy,z+r*rr*sn*jitter);
      const n=Math.hypot(rr,sy*r/h);norm.push(rr*cs/n,sy*r/h/n,rr*sn/n);
-     colors.push(...col);wet.push(0);vegetation.push(1);
+     colors.push(...col);wet.push(0);vegetation.push(1);waterDepth.push(0);
     }
    }
    for(let j=0;j<rings;j++)for(let k=0;k<sides;k++){
@@ -117,21 +118,21 @@
     }
    }
   }
-  return {positions:pos,normals:norm,colors,wet,vegetation,indices:index};
+  return {positions:pos,normals:norm,colors,wet,vegetation,waterDepth,indices:index};
  }
  function build(x,z,input,cache=new Map()){
   const p=settings(input),size=tileSize(p),plan=tilesFor(x,z,p),origin=plan.cell.map(v=>v*size);
-  const positions=[],normals=[],colors=[],wet=[],vegetation=[],indices=[],prefix=JSON.stringify(p)+":";
+  const positions=[],normals=[],colors=[],wet=[],vegetation=[],waterDepth=[],indices=[],prefix=JSON.stringify(p)+":";
   for(const [i,j] of plan.tiles){
    const key=prefix+i+","+j;let t=cache.get(key);
    if(!t){t=makeTile(i,j,p);cache.set(key,t);if(cache.size>256)cache.delete(cache.keys().next().value);}
    const base=positions.length/3,dx=i*size-origin[0],dz=j*size-origin[1];
    for(let k=0;k<t.positions.length;k+=3)positions.push(t.positions[k]+dx,t.positions[k+1],t.positions[k+2]+dz);
-   for(const v of t.normals)normals.push(v);for(const v of t.colors)colors.push(v);for(const v of t.wet)wet.push(v);for(const v of t.vegetation)vegetation.push(v);
+   for(const v of t.normals)normals.push(v);for(const v of t.colors)colors.push(v);for(const v of t.wet)wet.push(v);for(const v of t.vegetation)vegetation.push(v);for(const v of t.waterDepth)waterDepth.push(v);
    for(const k of t.indices)indices.push(base+k);
   }
   return {origin,cell:plan.cell,positions:new Float32Array(positions),normals:new Float32Array(normals),
-   colors:new Float32Array(colors),wet:new Float32Array(wet),vegetation:new Float32Array(vegetation),indices:new Uint32Array(indices)};
+   colors:new Float32Array(colors),wet:new Float32Array(wet),vegetation:new Float32Array(vegetation),waterDepth:new Float32Array(waterDepth),indices:new Uint32Array(indices)};
  }
  return Object.freeze({settings,tileSize,tilesFor,surface,makeTile,build});
 });

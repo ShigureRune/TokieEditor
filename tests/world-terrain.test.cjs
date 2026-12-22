@@ -52,3 +52,17 @@ test("water stays on the reflection plane while land remains above it",()=>{
  }
  assert.ok(water>0&&land>0);
 });
+
+test("ocean controls and depth data are bounded and deterministic",()=>{
+ const p=procedural.normalize({mode:"world",worldWave:0,worldClarity:80,worldFoam:100});
+ assert.equal(world.settings(p).worldClarity,80);
+ for(const k of ["worldWave","worldWind","worldDepth","worldClarity","worldFoam","worldChaos","worldRipple","worldRoughness"]){
+  assert.throws(()=>procedural.normalize({mode:"world",[k]:101}));
+  assert.throws(()=>world.settings({[k]:-1}));
+ }
+ const tile=world.makeTile(0,0,{worldResolution:8,worldTrees:50});
+ assert.equal(tile.waterDepth.length,tile.wet.length);
+ assert.ok(tile.waterDepth.every(v=>Number.isFinite(v)&&v>=0&&v<=1));
+ const scene=world.build(0,0,{worldResolution:8,worldTrees:0});
+ assert.equal(scene.waterDepth.length,scene.positions.length/3);
+});

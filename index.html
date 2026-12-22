@@ -1485,6 +1485,15 @@ proceduralInspector.innerHTML=`<summary>プロシージャル設定</summary><di
 <label class="ipField">遠景の霞の色<input data-proc="worldHazeColor" type="color"></label><div class="ipWide">地球環境はカメラアイテムの周囲を3D描画します。太陽・霧・雲は天空アイテムで設定してください。</div>
 <label class="ipField">地形・樹木の落ち影<input data-proc="worldShadows" type="checkbox"></label>
 <label class="ipField">水面の平面反射<input data-proc="worldReflections" type="checkbox"></label>
+<div class="ipWide">海洋の設定</div>
+<label class="ipField">波の強さ<input data-proc="worldWave" type="number" min="0" max="100"></label>
+<label class="ipField">海面の風<input data-proc="worldWind" type="number" min="0" max="100"></label>
+<label class="ipField">水の深さ補正<input data-proc="worldDepth" type="number" min="0" max="100"></label>
+<label class="ipField">透明度<input data-proc="worldClarity" type="number" min="0" max="100"></label>
+<label class="ipField">波の泡<input data-proc="worldFoam" type="number" min="0" max="100"></label>
+<label class="ipField">波の不規則さ<input data-proc="worldChaos" type="number" min="0" max="100"></label>
+<label class="ipField">さざ波<input data-proc="worldRipple" type="number" min="0" max="100"></label>
+<label class="ipField">水面の粗さ<input data-proc="worldRoughness" type="number" min="0" max="100"></label>
 <label class="ipField">生成幅 px<input data-proc="width" type="number" min="16" max="4096"></label>
 <label class="ipField">生成高さ px<input data-proc="height" type="number" min="16" max="4096"></label>
 <label class="ipField">シード<input data-proc="seed" type="number" min="0" max="4294967295" step="1"></label>
