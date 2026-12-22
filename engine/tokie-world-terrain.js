@@ -21,11 +21,11 @@
   if(typeof (p.worldShadows??true)!=="boolean"||typeof (p.worldReflections??true)!=="boolean"||typeof (p.worldTectonics??false)!=="boolean")throw Error("地球環境の影・反射・プレート設定が不正です。");
   return {seed:bounded(p.seed,1,0,4294967295,true),terrainSea:bounded(p.terrainSea,50,0,100),
    terrainMount:bounded(p.terrainMount,60,0,100),terrainDetail:bounded(p.terrainDetail,50,0,100),
-   worldRadius:bounded(p.worldRadius,150,50,1000),worldScale:bounded(p.worldScale,500,50,10000),
+   worldRadius:bounded(p.worldRadius,150,50,1000),worldScale:bounded(p.worldScale,500,50,10000000),
    worldRelief:bounded(p.worldRelief,80,0,500),worldTrees:bounded(p.worldTrees,35,0,100),
    worldResolution:bounded(p.worldResolution,16,8,32,true),worldHazeColor:haze,
    worldShadows:p.worldShadows??true,worldReflections:p.worldReflections??true,worldTectonics:p.worldTectonics??false,
-   worldPlateSize:bounded(p.worldPlateSize,700,100,10000),worldContinents:bounded(p.worldContinents,30,5,95),
+   worldPlateSize:bounded(p.worldPlateSize,700,100,10000000),worldContinents:bounded(p.worldContinents,30,5,95),
    worldPlateWarp:bounded(p.worldPlateWarp,55,0,100),worldPlateRotation:bounded(p.worldPlateRotation,30,0,100),
    worldPlateWidth:bounded(p.worldPlateWidth,55,0,100),worldPlateUplift:bounded(p.worldPlateUplift,100,0,200),
    ...Object.fromEntries(Object.entries({worldWave:45,worldWind:40,worldDepth:100,worldClarity:35,worldFoam:25,worldChaos:75,worldRipple:75,worldRoughness:35}).map(([k,d])=>[k,bounded(p[k],d,0,100)]))};
@@ -48,7 +48,10 @@
   const f=4/(p.worldScale*100),plateScale=1/(p.worldPlateSize*100);
   const a=p.worldTectonics?tectonics.sample(x*plateScale,z*plateScale,p):terrain.sample(x*f,z*f,0,p);
   const water=p.worldTectonics?a.bed<0:a.water;
-  const height=water?0:Math.max(0,a.bed*p.worldRelief*300);
+  // Preserve legacy heights up to the old 10 km scale limit.
+  const reliefScale=Math.sqrt(Math.max(1,(p.worldTectonics?p.worldPlateSize:p.worldScale)/10000));
+  const detail=reliefScale>1?(terrain.fb(x/5000,z/5000,p.seed)-.48)*500*smooth(0,.01,a.bed):0;
+  const height=water?0:Math.max(0,a.bed*p.worldRelief*300*reliefScale+detail);
   const moisture=terrain.fb(x*f*.7+61,z*f*.7+19,p.seed);
   return {height,bed:a.bed,water,moisture};
  }

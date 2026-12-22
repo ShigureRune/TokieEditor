@@ -2,6 +2,7 @@
 const TokieLights=(()=>{
 "use strict";
 const worldEnvironment=typeof module==="object"&&module.exports?require("./tokie-world-environment.js"):globalThis.TokieWorldEnvironment;
+const weatherClimate=typeof module==="object"&&module.exports?require("./tokie-weather-climate.js"):globalThis.TokieWeatherClimate;
 const types=Object.freeze({point:"ポイントライト",spot:"スポットライト",directional:"ディレクショナルライト",area:"エリアライト",fluorescent:"線光源",ambient:"アンビエントライト",mirrorBall:"ミラーボールライト",fog:"霧（フォグ）"});
 const num=(label,value,min,max,step=1)=>Object.freeze({label,value,min,max,step,kind:"number"});
 const choice=(label,value,values)=>Object.freeze({label,value,values:Object.freeze(values),kind:"select"});
@@ -121,8 +122,12 @@ const shadowFields=Object.freeze({shadows:Object.freeze({label:"落ち影を有�
 const weatherFields=Object.freeze({
  skyWeatherView:choice("解析表示","all",["all","pressure","vapor","wind","chart"]),
  skyWeatherSynoptic:Object.freeze({label:"高低気圧を含む気象場",value:false,kind:"boolean"}),
+ skyWeatherPhysical:Object.freeze({label:"実距離・地形に連動する気圧",value:false,kind:"boolean"}),
+ skyWeatherLandSea:Object.freeze({label:"陸と海の季節差",value:true,kind:"boolean"}),
+ skyWeatherLatitudePressure:Object.freeze({label:"緯度による気圧帯",value:true,kind:"boolean"}),
+ skyWeatherMountains:Object.freeze({label:"山地の風上・風下の影響",value:true,kind:"boolean"}),
  skyWeatherFronts:Object.freeze({label:"前線を生成",value:true,kind:"boolean"}),
- skyWeatherStorms:num("熱帯低気圧の数",1,0,4,1),
+ skyWeatherStorms:num("熱帯低気圧の数・発生頻度",1,0,4,1),
  skyWeatherChartLand:Object.freeze({label:"天気図に地形を表示",value:true,kind:"boolean"}),
  skyWeatherChartLabels:Object.freeze({label:"気圧・前線の記号を表示",value:true,kind:"boolean"}),
  skyWeatherSeed:num("気象シード",42,0,999999,1),
@@ -198,12 +203,15 @@ function expandEnvironment(row,fade=1,sharedClock=null){
   const weather=Object.fromEntries(Object.keys(weatherFields).map(k=>[k,p[k]]));
   weather.skyWeatherOpacity=p.envWeatherChart?p.envWeatherChartOpacity:0;
   if(p.envWeatherChart){weather.skyWeatherView="chart";weather.skyWeatherSynoptic=true;}
+  const clock=sharedClock||{props:p,totalSeconds:skyClock(p,row.time||0).totalSeconds};
   if(p.envClimateEnabled){
-   const clock=sharedClock||{props:p,totalSeconds:skyClock(p,row.time||0).totalSeconds};
    weather.skyWeatherSurfaceTemperature=worldEnvironment.climate(clock.props,clock.totalSeconds).temperature;
    weather.skyWeatherHemisphere=(clock.props.skyLatitude||0)<0?"south":"north";
   }
-  result.push({id:-row.id*8-5,layer:row.layer,time:row.time,item:createSky("weather",weather),
+  const weatherItem=createSky("weather",weather);
+  if(weather.skyWeatherPhysical)Object.defineProperty(weatherItem.props,"_weatherClimate",{value:{...weatherClimate.context(
+   {...clock.props,...weather,skyDate:clock.props.skyDate,skyLatitude:clock.props.skyLatitude},clock.totalSeconds,p.envTerrainEnabled?worldEnvironment.terrainSettings(p):null),autoTemperature:p.envClimateEnabled}});
+  result.push({id:-row.id*8-5,layer:row.layer,time:row.time,item:weatherItem,
    chartTerrain:p.envTerrainEnabled?worldEnvironment.terrainSettings(p):null});
  }
  return result;
@@ -321,7 +329,7 @@ function createSky(type,props={},frames=[]){
  if(type==="fog")return createNew("fog",props,frames);
  const celestial=!["stars","atmosphere","environment","time","system","cloud","temperature","weather"].includes(type),mode=celestial?"directionalMode":"ambientMode";
  if(Object.hasOwn(props,mode)&&props[mode]!==type)throw Error("Skyタイプとモードが一致しません。");
- return createNew(celestial?"directional":"ambient",{...(["atmosphere","environment"].includes(type)?{intensity:30,skyCloudZ:-600000}:type==="time"?{intensity:0,skyOrbitMode:"calendar",skyAutoLighting:true}:["system","cloud","temperature","weather"].includes(type)?{intensity:0}:type==="sun"?{rotationX:75,rotationY:-12}:type==="moon"?{rotationX:80,rotationY:12}:{}),...(["cloud","atmosphere","environment"].includes(type)?{skyCloudDistribution:"natural"}:{}),...(type==="cloud"?{skyCloudMode:"field",skyCloudZ:-600000}:{}),...(type==="weather"?{skyWeatherZ:-600000,skyWeatherWidth:800000,skyWeatherDepth:800000}:{}),...props,[mode]:type},frames);
+ return createNew(celestial?"directional":"ambient",{...(["atmosphere","environment"].includes(type)?{intensity:30,skyCloudZ:-600000}:type==="time"?{intensity:0,skyOrbitMode:"calendar",skyAutoLighting:true}:["system","cloud","temperature","weather"].includes(type)?{intensity:0}:type==="sun"?{rotationX:75,rotationY:-12}:type==="moon"?{rotationX:80,rotationY:12}:{}),...(["cloud","atmosphere","environment"].includes(type)?{skyCloudDistribution:"natural"}:{}),...(type==="environment"?{envTerrainScale:5000000,envTerrainPlateSize:2000000,envTerrainRelief:250,skyWeatherPhysical:true,skyWeatherWidth:200000000,skyWeatherDepth:200000000}:{}),...(type==="cloud"?{skyCloudMode:"field",skyCloudZ:-600000}:{}),...(type==="weather"?{skyWeatherZ:-600000,skyWeatherWidth:800000,skyWeatherDepth:800000}:{}),...props,[mode]:type},frames);
 }
 // Only the atmosphere owns the toggle. The generated row is a visual-only sky layer.
 function expandSkyCloud(row){
@@ -334,15 +342,16 @@ function expandSkyCondensation(rows){
  return rows.flatMap(row=>{
   const p=row.item.props;
   if(skyType(row.item)!=="weather"||!p.enabled||!p.skyWeatherCondensation||!p.skyWeatherCloudCount)return [row];
-  const temperature=rows.filter(r=>r.layer>row.layer&&skyType(r.item)==="temperature"&&r.item.props.enabled)
-   .sort((a,b)=>a.layer-b.layer||b.id-a.id)[0]?.item.props.skyTemperature??p.skyWeatherSurfaceTemperature;
+  const temperatureItem=rows.filter(r=>r.layer>row.layer&&skyType(r.item)==="temperature"&&r.item.props.enabled)
+   .sort((a,b)=>a.layer-b.layer||b.id-a.id)[0];
+  const temperature=temperatureItem?.item.props.skyTemperature??p.skyWeatherSurfaceTemperature;
   const scale=.8/Math.sqrt(p.skyWeatherCloudCount);
   const cloud=createSky("cloud",{skyCloudMode:"field",skyCloudCount:p.skyWeatherCloudCount,
    skyCloudSeed:p.skyWeatherSeed,skyCloudX:p.skyWeatherX,skyCloudZ:p.skyWeatherZ,
    skyCloudSpreadX:Math.max(100,p.skyWeatherWidth*.9),skyCloudSpreadZ:Math.max(100,p.skyWeatherDepth*.9),
    skyCloudWidth:Math.max(100,p.skyWeatherWidth*scale),skyCloudDepth:Math.max(100,p.skyWeatherDepth*scale),
    skyCloudWind:0,skyCloudSizeVariation:15,skyCloudHeight:45});
-  return [row,{...row,id:-Math.abs(row.id)*16-10,item:cloud,weatherCondensation:{props:p,temperature}}];
+  return [row,{...row,id:-Math.abs(row.id)*16-10,item:cloud,weatherCondensation:{props:p,temperature,temperatureOverride:!!temperatureItem}}];
  });
 }
 // Stateless clock: a real second at 1x equals one simulated second.

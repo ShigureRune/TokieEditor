@@ -16,10 +16,10 @@
  };
  const controls=[
   ["Seed","seed","シード",1,0,4294967295],["Radius","worldRadius","描画半径 m",150,50,1000],
-  ["Scale","worldScale","地形の尺度 m",500,50,10000],["Relief","worldRelief","起伏",80,0,500],
+  ["Scale","worldScale","地形の尺度 m",500,50,10000000],["Relief","worldRelief","起伏",80,0,500],
   ["Trees","worldTrees","樹木の密度",35,0,100],["Resolution","worldResolution","地形の解像度",16,8,32],
   ["Sea","terrainSea","海面水位",50,0,100],["Mount","terrainMount","山地の隆起",60,0,100],
-  ["Detail","terrainDetail","地形の細かさ",50,0,100],["PlateSize","worldPlateSize","プレートの尺度 m",700,100,10000],
+  ["Detail","terrainDetail","地形の細かさ",50,0,100],["PlateSize","worldPlateSize","プレートの尺度 m",700,100,10000000],
   ["Continents","worldContinents","大陸プレートの比率 %",30,5,95],["PlateWarp","worldPlateWarp","境界の複雑さ",55,0,100],
   ["PlateRotation","worldPlateRotation","プレートの回転",30,0,100],["PlateWidth","worldPlateWidth","境界の影響幅",55,0,100],
   ["PlateUplift","worldPlateUplift","衝突による隆起",100,0,200],

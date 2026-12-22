@@ -48,6 +48,11 @@ class SynopticChartBrowserTests(unittest.TestCase):
                 self.assertTrue(any(i.get("light", {}).get("props", {}).get("skyWeatherView") == "chart" for i in saved["items"]))
                 self.assertFalse(page.evaluate("""()=>chartTest.add([{addSkies:[{start:0,length:1,layer:6,
                     sky:{skyType:'weather',props:{skyWeatherStorms:1.5}}}]}])"""))
+                self.assertTrue(page.evaluate("""()=>chartTest.add([{addSkies:[{start:0,length:1,layer:6,
+                    sky:{skyType:'weather',props:{skyWeatherPhysical:true,skyWeatherLandSea:false,
+                    skyWeatherWidth:200000000,skyWeatherDepth:200000000}}}]}])"""))
+                self.assertFalse(page.evaluate("""()=>chartTest.add([{addSkies:[{start:0,length:1,layer:7,
+                    sky:{skyType:'weather',props:{skyWeatherPhysical:'yes'}}}]}])"""))
                 page.evaluate("d=>chartTest.load(d)", saved)
                 def capture():
                     data = bytes(page.evaluate("()=>chartTest.capture()"))
@@ -64,9 +69,15 @@ class SynopticChartBrowserTests(unittest.TestCase):
                 integrated = weather_project()
                 integrated["items"][-1]["light"]["props"] = {
                     "ambientMode": "environment", "envTerrainEnabled": True,
-                    "envWeatherChart": True, "envWeatherEnabled": True}
+                    "envWeatherChart": True, "envWeatherEnabled": True,
+                    "envTerrainScale": 5000000, "envTerrainPlateSize": 2000000,
+                    "envTerrainRelief": 250, "skyWeatherPhysical": True,
+                    "skyWeatherWidth": 200000000, "skyWeatherDepth": 200000000,
+                    "skyLatitude": 35, "skyDate": "2026-07-01"}
                 page.evaluate("d=>chartTest.load(d)", integrated)
-                self.assertNotEqual(first, capture())
+                geographic = capture()
+                self.assertNotEqual(first, geographic)
+                self.assertEqual(geographic, capture())
                 self.assertFalse(errors, errors)
             finally:
                 browser.close()
@@ -80,13 +91,19 @@ class SynopticChartBrowserTests(unittest.TestCase):
             root = Path(tmp)
             for ext in ("mp4", "webm"):
                 frames = []
-                for mode in ("pressure", "chart"):
+                for mode in ("pressure", "chart", "geographic"):
                     doc = weather_project()
                     doc["items"][-1]["light"]["props"].update(
-                        skyWeatherView=mode, skyWeatherOpacity=100, skyWeatherStorms=2, skyWeatherSeed=42)
+                        skyWeatherView="chart" if mode == "geographic" else mode,
+                        skyWeatherOpacity=100, skyWeatherStorms=2, skyWeatherSeed=42)
+                    if mode == "geographic":
+                        doc["items"][-1]["light"]["props"].update(
+                            skyWeatherPhysical=True, skyWeatherWidth=200000000,
+                            skyWeatherDepth=200000000, skyLatitude=20, skyDate="2026-07-01")
                     output = root / (mode + "." + ext)
                     render_browser.render(doc, root, output, fps=1)
                     frames.append(subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(output),
                         "-map", "0:v:0", "-frames:v", "1", "-pix_fmt", "rgb24", "-threads", "1",
                         "-f", "rawvideo", "pipe:1"]))
-                self.assertGreater(sum(abs(a-b) for a, b in zip(*frames)), 10000)
+                self.assertGreater(sum(abs(a-b) for a, b in zip(frames[0], frames[1])), 10000)
+                self.assertGreater(sum(abs(a-b) for a, b in zip(frames[1], frames[2])), 10000)

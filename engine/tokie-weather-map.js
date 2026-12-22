@@ -8,6 +8,7 @@
  const cache=new WeakMap(),clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
  const landCache=new Map();
  function chartLand(p,config){
+  if(p.skyWeatherPhysical){config=config||field.settings(p).climate.terrain;if(!config)return null;}
   const key=JSON.stringify([p.skyWeatherSeed,p.skyWeatherX,p.skyWeatherZ,p.skyWeatherWidth,p.skyWeatherDepth,config]);
   if(landCache.has(key))return landCache.get(key);
   const w=80,h=48,values=new Float32Array(w*h),wld=world||root.TokieWorldTerrain,tr=terrain||root.TokieTerrain;

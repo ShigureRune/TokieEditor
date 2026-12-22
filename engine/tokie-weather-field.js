@@ -2,6 +2,7 @@
 "use strict";
 (function(root){
  const synoptic=typeof module==="object"&&module.exports?require("./tokie-synoptic.js"):root.TokieSynoptic;
+ const climate=typeof module==="object"&&module.exports?require("./tokie-weather-climate.js"):root.TokieWeatherClimate;
  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),mix=(a,b,t)=>a+(b-a)*t;
  const smooth=t=>t*t*(3-2*t);
  function hash(x,z,seed){
@@ -30,8 +31,8 @@
   const e=.002,dx=(pressure(x+e,z,p)-pressure(x-e,z,p))/(2*e*Math.max(1,p.width));
   const dz=(pressure(x,z+e,p)-pressure(x,z-e,p))/(2*e*Math.max(1,p.depth));
   // Approximate horizontal flow around isobars, with a small component toward low pressure.
-  const magnitude=Math.hypot(dx,dz),ref=Math.max(.000001,12/Math.max(1,Math.sqrt(p.width*p.depth)));
-  const k=p.windSpeed/(ref*1.8),turn=p.hemisphere==="south"?-1:1;
+  const magnitude=Math.hypot(dx,dz),ref=p.climate?12/300000:Math.max(.000001,12/Math.max(1,Math.sqrt(p.width*p.depth)));
+  const k=p.windSpeed/(ref*1.8),turn=p.climate?(p.climate.latitude-(p.centerZ+z*p.depth)/111195<0?-1:1):p.hemisphere==="south"?-1:1;
   const a=p.windDirection*Math.PI/180;
   const vx=(turn*dz-.25*dx)*k+Math.cos(a)*p.windSpeed;
   const vz=(-turn*dx-.25*dz)*k+Math.sin(a)*p.windSpeed;
@@ -48,11 +49,15 @@
   return clamp(p.vapor+ p.vaporVariation*(fbm(x*2.1+41,z*2.1-19,(p.seed|0)+7001)*2-1),0,30);
  }
  function sample(x,z,time,p){return {pressure:pressure(x,z,p),wind:wind(x,z,p),vapor:vapor(x,z,time,p)};}
- function settings(props,time=0){return {seed:props.skyWeatherSeed,pressure:props.skyWeatherPressure,pressureVariation:props.skyWeatherPressureVariation,
+ function settings(props,time=0){
+  const physical=!!props.skyWeatherPhysical;
+  const context=physical?(props._weatherClimate||climate.context(props,(props.skyTimeStart??720)*60+time*(props.skyTimeRate??1))):null;
+  return {seed:props.skyWeatherSeed,pressure:props.skyWeatherPressure,pressureVariation:props.skyWeatherPressureVariation,
   vapor:props.skyWeatherVapor,vaporVariation:props.skyWeatherVaporVariation,windSpeed:props.skyWeatherWindSpeed,
   windDirection:props.skyWeatherWindDirection,hemisphere:props.skyWeatherHemisphere,timeScale:props.skyWeatherTimeScale,
   width:props.skyWeatherWidth/100,depth:props.skyWeatherDepth/100,
-  synoptic:!!props.skyWeatherSynoptic||props.skyWeatherView==="chart",storms:props.skyWeatherStorms??1,
+  centerX:(props.skyWeatherX??0)/100,centerZ:(props.skyWeatherZ??0)/100,climate:context,
+  synoptic:physical||!!props.skyWeatherSynoptic||props.skyWeatherView==="chart",storms:props.skyWeatherStorms??1,
   fronts:props.skyWeatherFronts!==false,synopticTime:time*(props.skyWeatherTimeScale??1)};}
  // Build a reusable grid. The wind is stationary, so midpoint advection can
  // interpolate it instead of evaluating four pressure derivatives per step.
@@ -227,7 +232,11 @@
   const {props}=row.weatherCondensation;
   const pos=advectWorld(p.skyCloudX/100,p.skyCloudZ/100,time,props);
   const s=settings(props,time),u=(pos.x-props.skyWeatherX/100)/s.width,v=(pos.z-props.skyWeatherZ/100)/s.depth;
-  const temperature=row.weatherCondensation.temperature+(s.synoptic?synoptic.temperature(u,v,s)-22:0);
+  const localTemperature=s.climate?synoptic.temperature(u,v,s):null;
+  const temperature=s.climate?(row.weatherCondensation.temperatureOverride
+   ?row.weatherCondensation.temperature+localTemperature-synoptic.temperature(0,0,s)
+   :localTemperature+(s.climate.autoTemperature?0:props.skyWeatherSurfaceTemperature-20))
+   :row.weatherCondensation.temperature+(s.synoptic?synoptic.temperature(u,v,s)-22:0);
   const q=vapor(u,v,time,s),pressureHPa=pressure(u,v,s);
   const variation=fbm(u*3+71,v*3-28,s.seed+9109)*2-1;
   const updraft=props.skyWeatherUpdraft*clamp(1+variation*props.skyWeatherUpdraftVariation/100*1.8,.1,2.8);

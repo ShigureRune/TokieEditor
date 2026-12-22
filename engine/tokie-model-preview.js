@@ -1650,6 +1650,10 @@ function timelineRenderer({host,onChange,onError}){
  }
  async function loadWorldTerrain(settings){
   const T=await import("three"),world=root.TokieWorldTerrain,p=world.settings(settings),cache=new Map();
+  // Keep the item origin near ground level on geographic scales. The terrain
+  // remains in sea-level coordinates for sampling and the reflection plane.
+  const geographicScale=(p.worldTectonics?p.worldPlateSize:p.worldScale)>10000;
+  const seaOffset=geographicScale?Math.max(0,world.surface(0,0,p).height-200):0;
   const geometry=new T.BufferGeometry(),material=new T.MeshStandardMaterial({vertexColors:true,roughness:.9,metalness:0});
   const model=new T.Mesh(geometry,material),eye={value:new T.Vector2()},radius={value:p.worldRadius*100},offset={value:new T.Vector2()},clock={value:0},haze={value:new T.Color(p.worldHazeColor)};
   const reflectionMatrix={value:new T.Matrix4()},reflectionMap={value:null},reflectionPass={value:0},reflectionReady={value:0};
@@ -1860,7 +1864,7 @@ function timelineRenderer({host,onChange,onError}){
    geometry.setAttribute("vegetation",new T.BufferAttribute(data.vegetation,1));
    geometry.setAttribute("terrainBed",new T.BufferAttribute(data.terrainBed,1));
    geometry.setIndex(new T.BufferAttribute(data.indices,1));geometry.computeBoundingSphere();
-   model.position.set(data.origin[0],0,data.origin[1]);cell=key;return true;
+   model.position.set(data.origin[0],-seaOffset,data.origin[1]);cell=key;return true;
   }
   return {T,model,projectSized3D:true,updateWorld,dispose(){reflectionTarget?.dispose();geometry.dispose();material.dispose();cache.clear();}};
  }
