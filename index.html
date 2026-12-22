@@ -404,7 +404,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-mobile-export.js?rev=frame-clipboard-1"></script>
 <script src="engine/tokie-frame-export.js?rev=0.70.0-fixed-audio-sync"></script>
 <script src="engine/tokie-materials.js?rev=0.70.0-procedural-caption"></script>
-<script src="engine/tokie-terrain.js"></script><script src="engine/tokie-world-terrain.js"></script><script src="engine/tokie-procedural.js"></script><script src="engine/environment-particles.js?rev=0.70.0-sky-environment"></script>
+<script src="engine/tokie-terrain.js"></script><script src="engine/tokie-tectonics.js"></script><script src="engine/tokie-world-terrain.js"></script><script src="engine/tokie-procedural.js"></script><script src="engine/environment-particles.js?rev=0.70.0-sky-environment"></script>
 <script src="engine/subtitle-effects.js?rev=0.70.0"></script>
 <script src="engine/preset-core.js?rev=0.70.0"></script>
 <script src="engine/pause-analysis.js?rev=0.70.0"></script>
@@ -1494,6 +1494,14 @@ proceduralInspector.innerHTML=`<summary>プロシージャル設定</summary><di
 <label class="ipField">波の不規則さ<input data-proc="worldChaos" type="number" min="0" max="100"></label>
 <label class="ipField">さざ波<input data-proc="worldRipple" type="number" min="0" max="100"></label>
 <label class="ipField">水面の粗さ<input data-proc="worldRoughness" type="number" min="0" max="100"></label>
+<div class="ipWide">プレートと地形</div>
+<label class="ipField">プレートから地形を生成<input data-proc="worldTectonics" type="checkbox"></label>
+<label class="ipField">プレートの尺度 m<input data-proc="worldPlateSize" type="number" min="100" max="10000"></label>
+<label class="ipField">大陸プレートの比率 %<input data-proc="worldContinents" type="number" min="5" max="95"></label>
+<label class="ipField">境界の複雑さ<input data-proc="worldPlateWarp" type="number" min="0" max="100"></label>
+<label class="ipField">プレートの回転<input data-proc="worldPlateRotation" type="number" min="0" max="100"></label>
+<label class="ipField">境界の影響幅<input data-proc="worldPlateWidth" type="number" min="0" max="100"></label>
+<label class="ipField">衝突による隆起<input data-proc="worldPlateUplift" type="number" min="0" max="200"></label>
 <label class="ipField">生成幅 px<input data-proc="width" type="number" min="16" max="4096"></label>
 <label class="ipField">生成高さ px<input data-proc="height" type="number" min="16" max="4096"></label>
 <label class="ipField">シード<input data-proc="seed" type="number" min="0" max="4294967295" step="1"></label>

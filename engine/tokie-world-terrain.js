@@ -1,8 +1,9 @@
 /* Camera-centred, deterministic terrain tiles. Coordinates are project units (100 units/m). */
 (function(root,factory){
- const api=factory(typeof module==="object"&&module.exports?require("./tokie-terrain.js"):root.TokieTerrain);
+ const common=typeof module==="object"&&module.exports;
+ const api=factory(common?require("./tokie-terrain.js"):root.TokieTerrain,common?require("./tokie-tectonics.js"):root.TokieTectonics);
  if(typeof module==="object"&&module.exports)module.exports=api;else root.TokieWorldTerrain=api;
-})(globalThis,terrain=>{
+})(globalThis,(terrain,tectonics)=>{
  "use strict";
  const clamp=x=>Math.max(0,Math.min(1,x));
  const smooth=(a,b,x)=>{const u=clamp((x-a)/(b-a));return u*u*(3-2*u);};
@@ -17,13 +18,16 @@
    v=v??d;if(!Number.isFinite(v)||v<lo||v>hi||(integer&&!Number.isInteger(v)))throw Error("地球環境の設定が範囲外です。");return v;
   };
   const haze=p.worldHazeColor??"#91b9df";if(!/^#[0-9a-f]{6}$/i.test(haze))throw Error("地球環境の霞の色が不正です。");
-  if(typeof (p.worldShadows??true)!=="boolean"||typeof (p.worldReflections??true)!=="boolean")throw Error("地球環境の影・反射設定が不正です。");
+  if(typeof (p.worldShadows??true)!=="boolean"||typeof (p.worldReflections??true)!=="boolean"||typeof (p.worldTectonics??false)!=="boolean")throw Error("地球環境の影・反射・プレート設定が不正です。");
   return {seed:bounded(p.seed,1,0,4294967295,true),terrainSea:bounded(p.terrainSea,50,0,100),
    terrainMount:bounded(p.terrainMount,60,0,100),terrainDetail:bounded(p.terrainDetail,50,0,100),
    worldRadius:bounded(p.worldRadius,150,50,1000),worldScale:bounded(p.worldScale,500,50,10000),
    worldRelief:bounded(p.worldRelief,80,0,500),worldTrees:bounded(p.worldTrees,35,0,100),
    worldResolution:bounded(p.worldResolution,16,8,32,true),worldHazeColor:haze,
-   worldShadows:p.worldShadows??true,worldReflections:p.worldReflections??true,
+   worldShadows:p.worldShadows??true,worldReflections:p.worldReflections??true,worldTectonics:p.worldTectonics??false,
+   worldPlateSize:bounded(p.worldPlateSize,700,100,10000),worldContinents:bounded(p.worldContinents,30,5,95),
+   worldPlateWarp:bounded(p.worldPlateWarp,55,0,100),worldPlateRotation:bounded(p.worldPlateRotation,30,0,100),
+   worldPlateWidth:bounded(p.worldPlateWidth,55,0,100),worldPlateUplift:bounded(p.worldPlateUplift,100,0,200),
    ...Object.fromEntries(Object.entries({worldWave:45,worldWind:40,worldDepth:100,worldClarity:35,worldFoam:25,worldChaos:75,worldRipple:75,worldRoughness:35}).map(([k,d])=>[k,bounded(p[k],d,0,100)]))};
  }
  function tileSize(p){return p.worldRadius*100/4;}
@@ -41,10 +45,12 @@
   return {cell:[cx,cz],tiles};
  }
  function surface(x,z,p){
-  const f=4/(p.worldScale*100),a=terrain.sample(x*f,z*f,0,p);
-  const height=a.water?0:Math.max(0,a.bed*p.worldRelief*300);
+  const f=4/(p.worldScale*100),plateScale=1/(p.worldPlateSize*100);
+  const a=p.worldTectonics?tectonics.sample(x*plateScale,z*plateScale,p):terrain.sample(x*f,z*f,0,p);
+  const water=p.worldTectonics?a.bed<0:a.water;
+  const height=water?0:Math.max(0,a.bed*p.worldRelief*300);
   const moisture=terrain.fb(x*f*.7+61,z*f*.7+19,p.seed);
-  return {height,bed:a.bed,water:a.water,moisture};
+  return {height,bed:a.bed,water,moisture};
  }
  function colorAt(a,slope){
   // The water shader supplies sea color per fragment. Keep submerged vertex
