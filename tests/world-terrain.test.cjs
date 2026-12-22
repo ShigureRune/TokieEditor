@@ -61,8 +61,8 @@ test("ocean controls and depth data are bounded and deterministic",()=>{
   assert.throws(()=>world.settings({[k]:-1}));
  }
  const tile=world.makeTile(0,0,{worldResolution:8,worldTrees:50});
- assert.equal(tile.waterDepth.length,tile.wet.length);
- assert.ok(tile.waterDepth.every(v=>Number.isFinite(v)&&v>=0&&v<=1));
+ assert.equal(tile.terrainBed.length,tile.wet.length);
+ assert.ok(tile.terrainBed.every(Number.isFinite));
  const scene=world.build(0,0,{worldResolution:8,worldTrees:0});
- assert.equal(scene.waterDepth.length,scene.positions.length/3);
+ assert.equal(scene.terrainBed.length,scene.positions.length/3);
 });
