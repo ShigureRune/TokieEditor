@@ -7,25 +7,43 @@ const NX=96,NY=68,NZ=76,COUNT=NX*NY*NZ,LX=40,LY=30,LZ=36,volumes=new Map(),shape
 const idx=(x,y,z)=>x+NX*(y+NY*z);
 function random(seed){let s=seed>>>0;return ()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s/4294967296;};}
 function lobes(seed,height){
- const rnd=random(seed),balls=[],count=2+Math.floor(rnd()*4),peakX=.28+rnd()*.43,peak=.42+height*(.22+rnd()*.13);
- // Unequal condensation cells share a base and grow to different heights.
- balls.push([.5,.145,.5,.36,.145,.27]);
- for(let i=0;i<count+1;i++){
-  const x=.15+i*.70/count;
-  balls.push([x,.12+rnd()*.055,.38+rnd()*.23,.14+rnd()*.09,.13+rnd()*.055,.23+rnd()*.09]);
+ let mixed=seed>>>0;
+ mixed=Math.imul(mixed^(mixed>>>16),0x7feb352d);
+ mixed=Math.imul(mixed^(mixed>>>15),0x846ca68b);
+ const rnd=random((mixed^(mixed>>>16))>>>0),balls=[];
+ // A broad condensation base feeds an irregular group of rising cells.
+ const cx=.34+rnd()*.32,cz=.37+rnd()*.26,peak=.37+height*.39+rnd()*.06;
+ balls.push([cx,.085,cz,.27+rnd()*.10,.105,.23+rnd()*.07]);
+ const towers=[[cx,cz,peak,.17+rnd()*.035,.18+rnd()*.035]];
+ const count=2+Math.floor(rnd()*4),turn=rnd()*Math.PI*2;
+ for(let i=0;i<count;i++){
+  const a=turn+i*2.399963+rnd()*.35,spread=.15+rnd()*.12;
+  const x=clamp(cx+Math.cos(a)*spread,.16,.84),z=clamp(cz+Math.sin(a)*spread*.85,.17,.83);
+  towers.push([x,z,peak*(.40+rnd()*.57),.10+rnd()*.055,.12+rnd()*.055]);
  }
- const towers=[[peakX,peak,.17+rnd()*.07]];
- for(let i=0;i<count;i++)towers.push([.15+i*.70/(count-1)+(rnd()-.5)*.08,.24+rnd()*(.12+height*.16),.11+rnd()*.08]);
- for(const [x,top,rx] of towers){
-  const z=.36+rnd()*.25,rz=.19+rnd()*.07,cy=top*.56,ry=top*.44;
+ for(const [x,z,top,rx,rz] of towers){
+  const cy=top*.48,ry=top*.52;
   balls.push([x,cy,z,rx,ry,rz]);
-  for(let j=0;j<6;j++){
-   const a=j*Math.PI/3+rnd()*.55,vertical=.15+rnd()*.75,side=Math.sqrt(1-vertical*vertical),s=.38+rnd()*.22;
-   balls.push([x+Math.cos(a)*rx*side*.8,cy+ry*vertical*.83,z+Math.sin(a)*rz*side*.8,rx*s,ry*s,rz*s]);
+  // Smaller billows grow across the top and sides of each rising cell.
+  const count=7+Math.floor(rnd()*3),phase=rnd()*Math.PI*2;
+  for(let j=0;j<count;j++){
+   const a=phase+j*2.399963,up=.10+.88*(j+.5)/count,side=Math.sqrt(1-up*up);
+   const dx=Math.cos(a)*side,dz=Math.sin(a)*side,scale=.25+rnd()*.20;
+   const bx=x+dx*rx*.86,by=cy+up*ry*.86,bz=z+dz*rz*.86;
+   balls.push([bx,by,bz,rx*scale,ry*scale*.78,rz*scale]);
+   if(up>.48&&j%2===0){
+    const s=scale*(.35+rnd()*.12);
+    balls.push([bx+dx*rx*scale*.55,by+ry*scale*.55,bz+dz*rz*scale*.55,rx*s,ry*s*.8,rz*s]);
+   }
   }
  }
- // Keep lobes inside the volume so no flat sides appear at its bounds.
- return balls.map(([x,y,z,rx,ry,rz])=>[clamp(x,rx+.035,1-rx-.035),y,clamp(z,rz+.035,1-rz-.035),rx,ry,rz]);
+ // Low fragments soften the perimeter without making a straight row.
+ for(let i=0;i<7;i++){
+  const a=turn+i*2.399963,rad=.72+rnd()*.20;
+  balls.push([cx+Math.cos(a)*.32*rad,.09+rnd()*.045,cz+Math.sin(a)*.26*rad,
+   .07+rnd()*.055,.07+rnd()*.065,.08+rnd()*.055]);
+ }
+ return balls.map(([x,y,z,rx,ry,rz])=>[clamp(x,rx+.025,1-rx-.025),y,clamp(z,rz+.025,1-rz-.025),rx,ry,rz]);
 }
 function sampleGrid(grid,x,y,z,nx,ny,nz){
  if(x<0||x>1||y<0||y>1||z<0||z>1)return 0;
@@ -50,15 +68,28 @@ function sunPhase(mu){
 }
 function densityGrid(seed,detail,height){
  const balls=lobes(seed,height),grid=new Float32Array(COUNT),noise=noiseApi.noise;
+ // Bin cells conservatively, including the deformation and the 1.5-radius cutoff.
+ const BX=8,BY=6,BZ=8,bins=Array.from({length:BX*BY*BZ},()=>[]);
+ const bin=(v,n)=>clamp(Math.floor(v*n),0,n-1);
+ for(const ball of balls){
+  const [x,y,z,rx,ry,rz]=ball;
+  for(let k=bin(z-1.5*rz-.02,BZ);k<=bin(z+1.5*rz+.02,BZ);k++)
+   for(let j=bin(y-1.5*ry-.02,BY);j<=bin(y+1.5*ry+.02,BY);j++)
+    for(let i=bin(x-1.5*rx-.02,BX);i<=bin(x+1.5*rx+.02,BX);i++)
+     bins[i+BX*(j+BY*k)].push(ball);
+ }
  for(let z=1;z<NZ-1;z++)for(let y=1;y<NY-1;y++)for(let x=1;x<NX-1;x++){
   const u=x/(NX-1),v=y/(NY-1),w=z/(NZ-1);let shape=-10;
   // Gentle coherent deformation keeps the shared base flatter than the towers.
   const rise=smooth(v/.25),wu=u+.018*rise*Math.sin(11*v+7*w),
    wv=v+.014*rise*Math.sin(9*u-8*w),ww=w+.018*rise*Math.sin(8*u+10*v);
-  for(const [a,b,c,rx,ry,rz] of balls){
+  const nearby=bins[bin(u,BX)+BX*(bin(v,BY)+BY*bin(w,BZ))];
+  for(const [a,b,c,rx,ry,rz] of nearby){
    const dx=(wu-a)/rx,dy=(wv-b)/ry,dz=(ww-c)/rz;
-   const cell=1-Math.sqrt(dx*dx+dy*dy+dz*dz);
-   shape=shape<-.4?Math.max(shape,cell):smoothUnion(shape,cell,.10);
+   const rr=dx*dx+dy*dy+dz*dz;
+   if(rr>2.25)continue;
+   const cell=1-Math.sqrt(rr);
+   shape=shape<-.4?Math.max(shape,cell):smoothUnion(shape,cell,.07);
   }
   if(shape<-.5)continue;
   const n=noise(u*8,v*6,w*7,seed)*.51+noise(u*17+9,v*13,w*15,seed)*.27+noise(u*35,v*27+4,w*31,seed)*.15+noise(u*63+4,v*49,w*55,seed)*.07;
