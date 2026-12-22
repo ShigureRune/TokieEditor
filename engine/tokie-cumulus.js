@@ -12,7 +12,7 @@ function lobes(seed,height){
  mixed=Math.imul(mixed^(mixed>>>15),0x846ca68b);
  const rnd=random((mixed^(mixed>>>16))>>>0),balls=[];
  // A broad condensation base feeds an irregular group of rising cells.
- const cx=.34+rnd()*.32,cz=.37+rnd()*.26,peak=.37+height*.39+rnd()*.06;
+ const cx=.34+rnd()*.32,cz=.37+rnd()*.26,peak=.27+height*height*.49+rnd()*.055;
  balls.push([cx,.085,cz,.27+rnd()*.10,.105,.23+rnd()*.07]);
  const towers=[[cx,cz,peak,.17+rnd()*.035,.18+rnd()*.035]];
  const count=2+Math.floor(rnd()*4),turn=rnd()*Math.PI*2;
@@ -22,16 +22,19 @@ function lobes(seed,height){
   towers.push([x,z,peak*(.40+rnd()*.57),.10+rnd()*.055,.12+rnd()*.055]);
  }
  for(const [x,z,top,rx,rz] of towers){
-  const cy=top*.48,ry=top*.52;
+  // Broad, shallow stems share a condensation level. Offset caps break radial symmetry.
+  const cy=top*.46,ry=top*.54;
+  const lean=(x-cx)*.16;
+  balls.push([x+lean,top*.69,z,rx*.83,top*.31,rz*.85]);
   balls.push([x,cy,z,rx,ry,rz]);
   // Smaller billows grow across the top and sides of each rising cell.
-  const count=7+Math.floor(rnd()*3),phase=rnd()*Math.PI*2;
+  const count=12+Math.floor(rnd()*4),phase=rnd()*Math.PI*2;
   for(let j=0;j<count;j++){
    const a=phase+j*2.399963,up=.10+.88*(j+.5)/count,side=Math.sqrt(1-up*up);
-   const dx=Math.cos(a)*side,dz=Math.sin(a)*side,scale=.25+rnd()*.20;
-   const bx=x+dx*rx*.86,by=cy+up*ry*.86,bz=z+dz*rz*.86;
+   const dx=Math.cos(a)*side,dz=Math.sin(a)*side,scale=.19+rnd()*.24;
+   const bx=x+lean+dx*rx*.93,by=cy+up*ry*.86,bz=z+dz*rz*.86;
    balls.push([bx,by,bz,rx*scale,ry*scale*.78,rz*scale]);
-   if(up>.48&&j%2===0){
+   if(up>.24){
     const s=scale*(.35+rnd()*.12);
     balls.push([bx+dx*rx*scale*.55,by+ry*scale*.55,bz+dz*rz*scale*.55,rx*s,ry*s*.8,rz*s]);
    }
@@ -94,7 +97,9 @@ function densityGrid(seed,detail,height){
   if(shape<-.5)continue;
   const n=noise(u*8,v*6,w*7,seed)*.51+noise(u*17+9,v*13,w*15,seed)*.27+noise(u*35,v*27+4,w*31,seed)*.15+noise(u*63+4,v*49,w*55,seed)*.07;
   // Fine-scale erosion softens the outer boundary while keeping a dense core.
-  const d=smooth((shape+(n-.52)*(.30+detail*.95)+.045)/.17)*smooth(v/.045)*smooth((1-v)/.045);
+  const base=.035+.032*noise(u*9,0,w*8,seed);
+  const edge=(n-.51)*(.35+detail*1.28);
+  const d=smooth((shape+edge+.035)/.135)*smooth((v-base)/.037)*smooth((1-v)/.045);
   grid[idx(x,y,z)]=d*(.72+.56*n)*smooth(u/.035)*smooth((1-u)/.035)*smooth(w/.035)*smooth((1-w)/.035);
  }
  return grid;
@@ -198,10 +203,10 @@ function raster(p,time,origin,basis,f,width,height,w,h,sun,fade=1,air=null){
    const rho=sample(v.grid,u,y,q)*(p._condensation?condensationProfile(y):1);if(rho<.001)continue;
    const alpha=1-Math.exp(-rho*dt*3.8*density),lightSample=sampleLight(v.light,u,y,q),
     lit=p._condensation?Math.exp(-lightSample*density):lightSample,weight=trans*alpha;
-   const direct=.82*lit*phaseGain,ambient=.055+.075*y;
+   const direct=1.04*lit*phaseGain,ambient=.047+.065*y;
    // Longer attenuation lengths approximate soft higher-order illumination.
    const diffuse=.11*Math.sqrt(lit)+.055*Math.sqrt(Math.sqrt(lit));
-   r+=weight*(ambient*.88+(direct+diffuse)*tint[0]);g+=weight*(ambient+(direct+diffuse)*tint[1]);bl+=weight*(ambient*1.15+(direct+diffuse)*tint[2]);trans*=1-alpha;
+   r+=weight*(ambient*.88+(direct+diffuse)*tint[0]);g+=weight*(ambient+(direct+diffuse)*tint[1]);bl+=weight*(ambient*1.55+(direct+diffuse)*tint[2]);trans*=1-alpha;
   }
   const alpha=1-trans;if(alpha<.001)continue;const i=(py*w+px)*4;
   const rgb=[r,g,bl];for(let c=0;c<3;c++){
