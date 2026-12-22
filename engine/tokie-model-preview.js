@@ -1614,6 +1614,7 @@ function sharedMixedBloomGroups(passes,particles,reserved=new Set()){
  return groups;
 }
 function timelineRenderer({host,onChange,onError}){
+ const worldReflectionRenderers=new WeakSet();
  const nodes=new Map(),loading=new Set();
  // Keep a small, bounded set of recently hidden 3D captions. Geometry and
  // materials survive a short seek, but inactive canvases release their pixels.
@@ -1651,12 +1652,18 @@ function timelineRenderer({host,onChange,onError}){
   const T=await import("three"),world=root.TokieWorldTerrain,p=world.settings(settings),cache=new Map();
   const geometry=new T.BufferGeometry(),material=new T.MeshStandardMaterial({vertexColors:true,roughness:.9,metalness:0});
   const model=new T.Mesh(geometry,material),eye={value:new T.Vector2()},radius={value:p.worldRadius*100},offset={value:new T.Vector2()},clock={value:0},haze={value:new T.Color(p.worldHazeColor)};
+  const reflectionMatrix={value:new T.Matrix4()},reflectionMap={value:null},reflectionPass={value:0},reflectionReady={value:0};
+  let reflectionTarget=null,mirrorCamera=null;
   material.onBeforeCompile=shader=>{
    shader.uniforms.worldEye=eye;shader.uniforms.worldRadius=radius;shader.uniforms.worldOffset=offset;shader.uniforms.worldTime=clock;shader.uniforms.worldHaze=haze;
-   shader.vertexShader=shader.vertexShader.replace("#include <common>","#include <common>\nvarying vec2 worldXZ; attribute float wetness; attribute float vegetation; varying float worldWet; varying float worldPlant; varying float worldY;")
-    .replace("#include <begin_vertex>","#include <begin_vertex>\nworldXZ=position.xz; worldWet=wetness; worldPlant=vegetation; worldY=position.y*0.01;");
+   shader.uniforms.worldReflectionMatrix=reflectionMatrix;shader.uniforms.worldReflectionMap=reflectionMap;
+   shader.uniforms.worldReflectionPass=reflectionPass;shader.uniforms.worldReflectionReady=reflectionReady;
+   shader.vertexShader=shader.vertexShader.replace("#include <common>","#include <common>\nuniform mat4 worldReflectionMatrix; varying vec4 worldReflectUV; varying vec2 worldXZ; attribute float wetness; attribute float vegetation; varying float worldWet; varying float worldPlant; varying float worldY;")
+    .replace("#include <begin_vertex>","#include <begin_vertex>\nworldXZ=position.xz; worldWet=wetness; worldPlant=vegetation; worldY=position.y*0.01; worldReflectUV=worldReflectionMatrix*modelMatrix*vec4(position,1.0);");
    shader.fragmentShader=shader.fragmentShader.replace("#include <common>",`#include <common>
     varying vec2 worldXZ; varying float worldWet; varying float worldPlant; varying float worldY; uniform vec2 worldEye; uniform vec2 worldOffset; uniform vec3 worldHaze;
+    varying vec4 worldReflectUV; uniform sampler2D worldReflectionMap;
+    uniform float worldReflectionPass; uniform float worldReflectionReady;
     uniform float worldRadius; uniform float worldTime;
     float earthHash(vec2 p){vec3 q=fract(p.xyx*0.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
     float earthNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
@@ -1664,6 +1671,7 @@ function timelineRenderer({host,onChange,onError}){
                 mix(earthHash(i+vec2(0,1)),earthHash(i+vec2(1,1)),f.x),f.y);}
    `)
     .replace("#include <color_fragment>",`#include <color_fragment>
+     if(worldReflectionPass>0.5&&worldWet>0.5)discard;
      float worldDistance=length(worldXZ-worldEye);
      float edge=1.0-smoothstep(worldRadius*0.98,worldRadius,worldDistance);
      vec2 cell=floor((worldXZ+worldOffset)*0.2);
@@ -1691,10 +1699,68 @@ function timelineRenderer({host,onChange,onError}){
      vec3 rx=cross(qy,normal),ry=cross(normal,qx);float det=dot(qx,rx);
      normal=normalize(abs(det)*normal-sign(det)*(dFdx(earthBump)*rx+dFdy(earthBump)*ry));
     `)
-    .replace("#include <opaque_fragment>","outgoingLight=mix(outgoingLight,worldHaze,smoothstep(worldRadius*0.72,worldRadius*0.98,worldDistance));\n#include <opaque_fragment>");
+    .replace("#include <opaque_fragment>",`
+     if(worldWet>0.01&&worldReflectionReady>0.5&&worldReflectionPass<0.5){
+      vec2 uv=worldReflectUV.xy/worldReflectUV.w;
+      vec2 ripple=vec2(sin(dot(earthP,vec2(1.7,0.6))+worldTime*1.4),
+                       sin(dot(earthP,vec2(-0.8,2.9))-worldTime*1.1))*0.002;
+      uv+=ripple;
+      vec4 reflected=texture2D(worldReflectionMap,clamp(uv,vec2(0.001),vec2(0.999)));
+      float valid=step(0.0,uv.x)*step(uv.x,1.0)*step(0.0,uv.y)*step(uv.y,1.0)*step(0.0,worldReflectUV.w);
+      vec3 skyReflection=mix(worldHaze,vec3(0.12,0.32,0.62),0.42);
+      vec3 reflection=mix(skyReflection,reflected.rgb,reflected.a*valid);
+      float fresnel=0.035+0.965*pow(1.0-clamp(dot(normal,normalize(vViewPosition)),0.0,1.0),5.0);
+      outgoingLight=mix(outgoingLight,reflection,worldWet*fresnel);
+     }
+     outgoingLight=mix(outgoingLight,worldHaze,smoothstep(worldRadius*0.72,worldRadius*0.98,worldDistance));
+     #include <opaque_fragment>`);
   };
-  material.customProgramCacheKey=()=>"tokie-world-terrain-1";
-  let cell="";
+  material.customProgramCacheKey=()=>"tokie-world-terrain-2";
+  // Render the reflected scene across the local sea-level plane. Water is
+  // discarded in that pass, preventing recursive reflections and feedback.
+  if(p.worldReflections)model.onBeforeRender=(gl,scene,camera)=>{
+   if(worldReflectionRenderers.has(gl)||scene.overrideMaterial||!camera?.isCamera||!hasWater)return;
+   const planePoint=new T.Vector3().setFromMatrixPosition(model.matrixWorld);
+   const planeNormal=new T.Vector3(0,1,0).applyNormalMatrix(new T.Matrix3().getNormalMatrix(model.matrixWorld)).normalize();
+   const eyePosition=new T.Vector3().setFromMatrixPosition(camera.matrixWorld);
+   if(eyePosition.clone().sub(planePoint).dot(planeNormal)<=0){reflectionReady.value=0;return;}
+   const size=gl.getDrawingBufferSize(new T.Vector2()),ratio=Math.min(.5,1024/Math.max(size.x,size.y));
+   const rw=Math.max(1,Math.round(size.x*ratio)),rh=Math.max(1,Math.round(size.y*ratio));
+   if(!reflectionTarget)reflectionTarget=new T.WebGLRenderTarget(rw,rh,{depthBuffer:true});
+   else if(reflectionTarget.width!==rw||reflectionTarget.height!==rh)reflectionTarget.setSize(rw,rh);
+   if(!mirrorCamera||mirrorCamera.type!==camera.type)mirrorCamera=camera.clone();
+   const rotationMatrix=new T.Matrix4().extractRotation(camera.matrixWorld);
+   const look=new T.Vector3(0,0,-1).applyMatrix4(rotationMatrix).add(eyePosition);
+   const mirrorPoint=q=>q.sub(planePoint).reflect(planeNormal).add(planePoint);
+   mirrorCamera.position.copy(mirrorPoint(eyePosition.clone()));
+   mirrorCamera.up.set(0,1,0).applyMatrix4(rotationMatrix).reflect(planeNormal);
+   mirrorCamera.lookAt(mirrorPoint(look));mirrorCamera.updateMatrixWorld(true);
+   mirrorCamera.projectionMatrix.copy(camera.projectionMatrix);
+   reflectionMatrix.value.set(.5,0,0,.5, 0,.5,0,.5, 0,0,.5,.5, 0,0,0,1)
+    .multiply(mirrorCamera.projectionMatrix).multiply(mirrorCamera.matrixWorldInverse);
+   const clip=new T.Plane().setFromNormalAndCoplanarPoint(planeNormal,planePoint).applyMatrix4(mirrorCamera.matrixWorldInverse);
+   const cp=new T.Vector4(clip.normal.x,clip.normal.y,clip.normal.z,clip.constant);
+   const q=new T.Vector4(Math.sign(cp.x)||1,Math.sign(cp.y)||1,1,1).applyMatrix4(mirrorCamera.projectionMatrix.clone().invert());
+   const dot=cp.dot(q);if(Math.abs(dot)<1e-8){reflectionReady.value=0;return;}
+   cp.multiplyScalar(2/dot);
+   const e=mirrorCamera.projectionMatrix.elements;
+   e[2]=cp.x-e[3];e[6]=cp.y-e[7];e[10]=cp.z-e[11];e[14]=cp.w-e[15];
+   mirrorCamera.projectionMatrixInverse.copy(mirrorCamera.projectionMatrix).invert();
+   const target=gl.getRenderTarget(),face=gl.getActiveCubeFace(),mip=gl.getActiveMipmapLevel();
+   const viewport=gl.getViewport(new T.Vector4()),scissor=gl.getScissor(new T.Vector4()),scissorTest=gl.getScissorTest();
+   const xr=gl.xr.enabled,autoShadow=gl.shadowMap.autoUpdate,autoClear=gl.autoClear;
+   worldReflectionRenderers.add(gl);reflectionPass.value=1;reflectionMap.value=null;reflectionReady.value=0;
+   try{
+    gl.xr.enabled=false;gl.shadowMap.autoUpdate=false;gl.autoClear=true;
+    gl.setRenderTarget(reflectionTarget);gl.clear();gl.render(scene,mirrorCamera);
+    reflectionMap.value=reflectionTarget.texture;reflectionReady.value=1;
+   }finally{
+    gl.setRenderTarget(target,face,mip);gl.setViewport(viewport);gl.setScissor(scissor);gl.setScissorTest(scissorTest);
+    gl.xr.enabled=xr;gl.shadowMap.autoUpdate=autoShadow;gl.autoClear=autoClear;
+    reflectionPass.value=0;worldReflectionRenderers.delete(gl);
+   }
+  };
+  let cell="",hasWater=false;
   const matrix=new T.Matrix4(),rotation=new T.Quaternion(),euler=new T.Euler(),scale=new T.Vector3(),position=new T.Vector3(),eyeWorld=new T.Vector3();
   function updateWorld(v,time=0){
    const timeChanged=clock.value!==time;clock.value=time;
@@ -1707,6 +1773,7 @@ function timelineRenderer({host,onChange,onError}){
    eye.value.set(eyeWorld.x-ox,eyeWorld.z-oz);offset.value.set(ox,oz);
    if(key===cell)return timeChanged;
    const data=world.build(eyeWorld.x,eyeWorld.z,p,cache);
+   hasWater=data.wet.some(v=>v>.5);
    geometry.dispose();
    geometry.setAttribute("position",new T.BufferAttribute(data.positions,3));
    geometry.setAttribute("normal",new T.BufferAttribute(data.normals,3));
@@ -1716,7 +1783,7 @@ function timelineRenderer({host,onChange,onError}){
    geometry.setIndex(new T.BufferAttribute(data.indices,1));geometry.computeBoundingSphere();
    model.position.set(data.origin[0],0,data.origin[1]);cell=key;return true;
   }
-  return {T,model,projectSized3D:true,updateWorld,dispose(){geometry.dispose();material.dispose();cache.clear();}};
+  return {T,model,projectSized3D:true,updateWorld,dispose(){reflectionTarget?.dispose();geometry.dispose();material.dispose();cache.clear();}};
  }
  function start(n,row){
   if(n.loading||n.loaded||n.error||n.unsupported||pending>=4)return;
@@ -1797,7 +1864,19 @@ function timelineRenderer({host,onChange,onError}){
      }
      n.modelLightsApplied=!!row.modelLights?.length;n.modelLightsKey=modelLightsKey;n.lightScale=null;n.key=null;
     }
-    const v=timelinePose(row.pose,width,height,row.rig,rasterSize),lights=row.lights||[];
+    const v=timelinePose(row.pose,width,height,row.rig,rasterSize);
+    const shadowStep=row.kind==="world"?Math.max(1,row.world.worldRadius*100*v.scale/8):1;
+    const worldShadowCenter=row.kind==="world"?[Math.round(v.camera.position[0]/shadowStep)*shadowStep,v.position[1],
+     Math.round(v.camera.position[2]/shadowStep)*shadowStep]:null;
+    let lights=row.lights||[];
+    if(row.kind==="world"){
+     // One bounded shadow map follows the camera. Prefer the sun, then a
+     // spot/point source. Other lights still contribute unshadowed lighting.
+     const source=row.world.worldShadows?lights.filter(l=>["directional","spot","point"].includes(l.type)&&l.gain>0)
+      .sort((a,b)=>(Number(b.type==="directional")-Number(a.type==="directional"))||b.gain-a.gain)[0]:null;
+     lights=lights.map(l=>({...l,shadow:l===source?{id:l.shadow?.id??(-2000000000-row.id),type:l.type,
+      strength:l.shadow?.strength??1,softness:l.shadow?.softness??10,range:l.type==="directional"?0:l.range}:undefined}));
+    }
     if(row.kind==="world"&&n.loaded.updateWorld(v,row.worldTime||0)){n.key=null;directKey=null;}
     const planes=row.portalPlanes||rasterSize?.portalPlanes;
     if(planes?.length)v.camera.portalPlanes=planes;
@@ -1807,7 +1886,7 @@ function timelineRenderer({host,onChange,onError}){
     }
     const animation=row.entityMotion?sampleEntityMotion(row.entityMotion,Math.max(0,(timelineTime??row.start)-row.start)):[];applyEntityPose(n.loaded.entityJoints,row.entityPose,n.loaded.T,animation??[]);
     const shadows=root.TokieRendererLighting.selectShadows(row.pbr?(row.pbr.receiveLight?row.exposure||[]:[]):lights,rows),shadowIds=shadows.map(s=>s.id);
-    const lightKey=JSON.stringify([lights,v.position,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadows,width,height]),key=JSON.stringify([v,modelLightsKey,lights,shadowIds,row.distanceFog,!!row.hasTimelineLights,!!row.disableStudio,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope,highlightTick,row.entityPose??null,row.entityMotion??null,animation,row.shatter,row.shatter?row.shatterTime:0,row.geometryKey,row.opacity]);
+    const lightKey=JSON.stringify([lights,v.position,worldShadowCenter,row.pbr?row.exposure:null,row.pbr?.receiveLight,shadows,width,height]),key=JSON.stringify([v,modelLightsKey,lights,shadowIds,row.distanceFog,!!row.hasTimelineLights,!!row.disableStudio,row.kind==="video"?frame:0,row.sourceRevision??0,row.emitter,row.exposure,row.pbr,row.shadowCaster,row.shadowScope,highlightTick,row.entityPose??null,row.entityMotion??null,animation,row.shatter,row.shatter?row.shatterTime:0,row.geometryKey,row.opacity]);
     if(!renderer){
      scene=root.TokieRendererScene.create(n.loaded.T);
      renderer=root.TokieRendererCore.create(n.loaded.T,invalidateSurface);
@@ -1896,8 +1975,19 @@ function timelineRenderer({host,onChange,onError}){
        const spec=root.TokieRendererLighting.selectedShadowFor(shadows,entry.shadow?.id);if(spec)root.TokieRendererLighting.configureShadow(light,spec,Math.max(width,height));n.extraLights.add(light,light.target);
       }else if(entry.type==="directional"){
        const light=new T.DirectionalLight(color,intensity);
-       light.position.set(...v.position.map((p,i)=>p+entry.direction[i]*1000));
-       light.target.position.set(...v.position);const spec=root.TokieRendererLighting.selectedShadowFor(shadows,entry.shadow?.id);if(spec)root.TokieRendererLighting.configureShadow(light,spec,Math.max(width,height));n.extraLights.add(light,light.target);
+       const center=worldShadowCenter||v.position;
+       const reach=row.kind==="world"?row.world.worldRadius*100*v.scale*3:1000;
+       light.position.set(...center.map((p,i)=>p+entry.direction[i]*reach));
+       light.target.position.set(...center);const spec=root.TokieRendererLighting.selectedShadowFor(shadows,entry.shadow?.id);
+       if(spec){
+        root.TokieRendererLighting.configureShadow(light,spec,Math.max(width,height));
+        if(row.kind==="world"){
+         const r=reach*.5,cam=light.shadow.camera;
+         light.shadow.mapSize.set(2048,2048);light.shadow.normalBias=Math.max(1,r/20000);light.shadow.bias=-0.00005;
+         Object.assign(cam,{left:-r,right:r,top:r,bottom:-r,near:1,far:reach*3});cam.updateProjectionMatrix();
+        }
+       }
+       n.extraLights.add(light,light.target);
       }else n.extraLights.add(new T.AmbientLight(color,entry.gain));
      }
      n.lightKey=lightKey;
@@ -1952,7 +2042,7 @@ function timelineRenderer({host,onChange,onError}){
      !row.distanceFog&&!shadowIds.length&&!n.loaded.model.children.length;
     const solidRange=separatedCaption||opaqueCaption?captionDepthRange(n,v.camera):
      captureGroup&&!independent&&row.kind==="model"&&!actualTransmission&&!row.distanceFog&&!shadowIds.length?separatedModelRange(n,v.camera,depthSafe):null;
-    ready.push({id:row.id,embeddedLights:!!n.embeddedLights,separatedSolid:!!solidRange,solidRange,lightId:row.lightId,kind:row.kind,depthScope:row.depthScope,tubeSurfaceBloom,bloomGroupScope:row.bloomGroupScope,sharedLightKey,depthBlend,depthRange,alphaPlane,pbrAlphaSafe,nativePlaneRefraction:!!row.nativePlaneRefraction,nativeRefractionSafe:refractivePBR,depthSafe,depthReceiverSafe:receiverSafe,giModel:(!row.kind||row.kind==="model")&&!row.shatter&&!row.motionTrail&&!row.glint&&n.opaque&&!n.transmissive,order:row.order,opacity:row.opacity*shatterOpacity,opaque,transmissive:actualTransmission&&!independent,postEffects,glint:row.glint==="none"?"":row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d"||!!(row.pbr?.captionForest||row.pbr?.captionTerrain),receiveLight:!!(row.pbr?.captionForest||row.pbr?.captionTerrain)||row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,volumeBeam:!!row.emitter?.beam?.volume,distanceFog:row.distanceFog,shadowId:shadowIds[0],shadowIds,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.shadowScope||[]});
+    ready.push({id:row.id,embeddedLights:!!n.embeddedLights,separatedSolid:!!solidRange,solidRange,lightId:row.lightId,kind:row.kind,depthScope:row.depthScope,tubeSurfaceBloom,bloomGroupScope:row.bloomGroupScope,sharedLightKey,depthBlend,depthRange,alphaPlane,pbrAlphaSafe,nativePlaneRefraction:!!row.nativePlaneRefraction,nativeRefractionSafe:refractivePBR,depthSafe,depthReceiverSafe:receiverSafe,giModel:(!row.kind||row.kind==="model")&&!row.shatter&&!row.motionTrail&&!row.glint&&n.opaque&&!n.transmissive,order:row.order,opacity:row.opacity*shatterOpacity,opaque,transmissive:actualTransmission&&!independent,postEffects,glint:row.glint==="none"?"":row.glint||"",dofBlur:row.dofBlur||0,motionTrail:row.motionTrail,camera:v.camera,lights,hasTimelineLights:!!row.hasTimelineLights,disableStudio:!!row.disableStudio,node:n,v,key,pbr:!!row.pbr,text3d:row.kind==="caption3d"||!!(row.pbr?.captionForest||row.pbr?.captionTerrain),receiveLight:!!(row.pbr?.captionForest||row.pbr?.captionTerrain)||row.pbr?.receiveLight!==false,emitter:n.loaded.emitter,volumeBeam:!!row.emitter?.beam?.volume,distanceFog:row.distanceFog,shadowId:shadowIds[0],shadowIds,shadowCaster:row.shadowCaster!==false&&!n.loaded.emitter,shadowScope:row.kind==="world"?shadowIds:(row.shadowScope||[])});
    }catch(e){n.error=true;n.canvas.width=n.canvas.height=1;onError(n.id,e);}
   }
   if(!renderer){pickRows=[];pickPasses=[];return rendered;}

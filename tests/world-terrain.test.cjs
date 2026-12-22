@@ -28,3 +28,27 @@ test("world geometry is deterministic, finite and cached",()=>{
  assert.ok(a.positions.every(Number.isFinite));assert.ok(a.normals.every(Number.isFinite));
  assert.ok(a.indices.every(i=>i<a.positions.length/3));assert.ok(cache.size>0&&cache.size<=160);
 });
+
+test("world shadows and reflections are independently configurable",()=>{
+ const defaults=procedural.normalize({mode:"world"});
+ assert.equal(world.settings(defaults).worldShadows,true);
+ assert.equal(world.settings(defaults).worldReflections,true);
+ const off=procedural.normalize({mode:"world",worldShadows:false,worldReflections:false});
+ assert.equal(world.settings(off).worldShadows,false);
+ assert.equal(world.settings(off).worldReflections,false);
+ for(const key of ["worldShadows","worldReflections"]){
+  assert.throws(()=>procedural.normalize({mode:"world",[key]:1}));
+  assert.throws(()=>world.settings({[key]:"false"}));
+ }
+});
+
+test("water stays on the reflection plane while land remains above it",()=>{
+ const p=world.settings({seed:42,worldRelief:140});
+ let water=0,land=0;
+ for(let x=-20;x<=20;x++)for(let z=-20;z<=20;z++){
+  const s=world.surface(x*1000,z*1000,p);
+  if(s.water){water++;assert.equal(s.height,0);}
+  else{land++;assert.ok(s.height>=0);}
+ }
+ assert.ok(water>0&&land>0);
+});

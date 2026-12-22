@@ -17,11 +17,13 @@
    v=v??d;if(!Number.isFinite(v)||v<lo||v>hi||(integer&&!Number.isInteger(v)))throw Error("地球環境の設定が範囲外です。");return v;
   };
   const haze=p.worldHazeColor??"#91b9df";if(!/^#[0-9a-f]{6}$/i.test(haze))throw Error("地球環境の霞の色が不正です。");
+  if(typeof (p.worldShadows??true)!=="boolean"||typeof (p.worldReflections??true)!=="boolean")throw Error("地球環境の影・反射設定が不正です。");
   return {seed:bounded(p.seed,1,0,4294967295,true),terrainSea:bounded(p.terrainSea,50,0,100),
    terrainMount:bounded(p.terrainMount,60,0,100),terrainDetail:bounded(p.terrainDetail,50,0,100),
    worldRadius:bounded(p.worldRadius,150,50,1000),worldScale:bounded(p.worldScale,500,50,10000),
    worldRelief:bounded(p.worldRelief,80,0,500),worldTrees:bounded(p.worldTrees,35,0,100),
-   worldResolution:bounded(p.worldResolution,16,8,32,true),worldHazeColor:haze};
+   worldResolution:bounded(p.worldResolution,16,8,32,true),worldHazeColor:haze,
+   worldShadows:p.worldShadows??true,worldReflections:p.worldReflections??true};
  }
  function tileSize(p){return p.worldRadius*100/4;}
  function tilesFor(x,z,input){
@@ -39,7 +41,7 @@
  }
  function surface(x,z,p){
   const f=4/(p.worldScale*100),a=terrain.sample(x*f,z*f,0,p);
-  const height=a.height*p.worldRelief*300;
+  const height=a.water?0:Math.max(0,a.bed*p.worldRelief*300);
   const moisture=terrain.fb(x*f*.7+61,z*f*.7+19,p.seed);
   return {height,bed:a.bed,water:a.water,moisture};
  }

@@ -41,6 +41,8 @@
         "worldTrees": 55,
         "worldResolution": 24,
         "worldHazeColor": "#91b9df",
+        "worldShadows": true,
+        "worldReflections": true,
         "clipEnabled": false,
         "clipAxis": "x",
         "clipOffset": 0,

@@ -1483,6 +1483,8 @@ proceduralInspector.innerHTML=`<summary>プロシージャル設定</summary><di
 <label class="ipField">樹木密度<input data-proc="worldTrees" type="number" min="0" max="100"></label>
 <label class="ipField">地形の分割精度<input data-proc="worldResolution" type="number" min="8" max="32" step="1"></label>
 <label class="ipField">遠景の霞の色<input data-proc="worldHazeColor" type="color"></label><div class="ipWide">地球環境はカメラアイテムの周囲を3D描画します。太陽・霧・雲は天空アイテムで設定してください。</div>
+<label class="ipField">地形・樹木の落ち影<input data-proc="worldShadows" type="checkbox"></label>
+<label class="ipField">水面の平面反射<input data-proc="worldReflections" type="checkbox"></label>
 <label class="ipField">生成幅 px<input data-proc="width" type="number" min="16" max="4096"></label>
 <label class="ipField">生成高さ px<input data-proc="height" type="number" min="16" max="4096"></label>
 <label class="ipField">シード<input data-proc="seed" type="number" min="0" max="4294967295" step="1"></label>
@@ -9864,6 +9866,8 @@ function setupOfflineFrames(){
    if(missingProcedural.length)throw Error("プロシージャル字幕の描画を確定できません: "+missingProcedural.map(c=>c.id).join(", "));
    const missingModels=visible.filter(c=>c.kind==="model"&&!lastRenderedPlaneIds.has(c.id));
    if(missingModels.length)throw Error("GLB描画面を確定できません: "+missingModels.map(c=>c.id).join(", "));
+   const missingWorlds=visible.filter(c=>c.kind==="particle"&&c.particle?.type==="procedural"&&c.particle.mode==="world"&&!lastRenderedPlaneIds.has(c.id));
+   if(missingWorlds.length)throw Error("地球環境の描画面を確定できません: "+missingWorlds.map(c=>c.id).join(", "));
    const missingSlabs=visible.filter(solidMediaEnabled).filter(c=>!lastRenderedPlaneIds.has(c.id));
    if(missingSlabs.length)throw Error("立体素材の確定描画に失敗しました: "+missingSlabs.map(c=>c.id).join(", "));
    for(const c of visible){

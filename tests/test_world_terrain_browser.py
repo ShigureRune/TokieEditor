@@ -75,6 +75,21 @@ class WorldTerrainBrowserTests(unittest.TestCase):
                 self.assertTrue(all(result.values()), (result, errors, shader_errors))
                 self.assertFalse(errors, errors)
                 self.assertFalse(shader_errors, shader_errors)
+                # The same fixed frame must change when either feature is disabled.
+                source = json.loads((ROOT / "examples/earth-world.tkie").read_text(encoding="utf-8"))
+                frames = []
+                for shadows, reflections in ((True, True), (False, True), (True, False)):
+                    doc = json.loads(json.dumps(source))
+                    world = next(c["particle"] for c in doc["items"] if c.get("kind") == "particle")
+                    world.update(worldShadows=shadows, worldReflections=reflections)
+                    next(c["light"]["props"] for c in doc["items"] if c.get("name") == "太陽と大気")["skyCloudEnabled"] = False
+                    page.goto(browser.render_url("v6"), wait_until="load")
+                    page.evaluate("async doc => { await TokieOfflineFrames.init(doc,320,180); await TokieOfflineFrames.frameAt(0); }", doc)
+                    frames.append(page.locator("#cameraStage").screenshot())
+                self.assertNotEqual(frames[0], frames[1], "terrain shadows must affect the frame")
+                self.assertNotEqual(frames[0], frames[2], "water reflections must affect the frame")
+                self.assertFalse(errors, errors)
+                self.assertFalse(shader_errors, shader_errors)
                 if os.environ.get("TOKIE_WORLD_PREVIEW"):
                     doc = json.loads((ROOT / "examples/earth-world.tkie").read_text(encoding="utf-8"))
                     page.goto(browser.render_url("v6"), wait_until="load")
