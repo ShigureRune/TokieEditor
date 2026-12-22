@@ -95,12 +95,21 @@ function densityGrid(seed,detail,height){
    shape=shape<-.4?Math.max(shape,cell):smoothUnion(shape,cell,.07);
   }
   if(shape<-.5)continue;
-  const n=noise(u*8,v*6,w*7,seed)*.51+noise(u*17+9,v*13,w*15,seed)*.27+noise(u*35,v*27+4,w*31,seed)*.15+noise(u*63+4,v*49,w*55,seed)*.07;
-  // Fine-scale erosion softens the outer boundary while keeping a dense core.
+  // Bend the finer eddies around the larger ones in local cloud space.
+  // Both sunlight and camera rays use the same turbulent density field.
+  const lift=noise(u*6,v*5,w*6,seed)-.5;
+  const shear=noise(w*7+13,u*8,v*5,seed)-.5;
+  const tx=u+detail*.095*shear,ty=v+detail*.10*lift,tz=w+detail*.075*(lift-shear);
+  const roll=noise(tx*15+9,ty*11,tz*13,seed)-.5;
+  const curl=noise((tx+roll*.035)*31,ty*23+4,(tz-roll*.03)*27,seed)-.5;
+  const fine=noise(tx*59+4,ty*43,tz*49,seed)-.5;
   const base=.035+.032*noise(u*9,0,w*8,seed);
-  const edge=(n-.51)*(.35+detail*1.28);
-  const d=smooth((shape+edge+.035)/.135)*smooth((v-base)/.037)*smooth((1-v)/.045);
-  grid[idx(x,y,z)]=d*(.72+.56*n)*smooth(u/.035)*smooth((1-u)/.035)*smooth(w/.035)*smooth((1-w)/.035);
+  const edge=.22*lift+detail*(.48*lift+.55*roll+.43*curl+.29*fine);
+  const d=smooth((shape+edge+.025)/.17)*smooth((v-base)/.037)*smooth((1-v)/.045);
+  // Leave pockets of clearer air between dense rising parcels.
+  const moisture=smooth(.52+.85*shear+.6*roll+.38*curl);
+  const core=1+detail*1.35*(moisture-.5);
+  grid[idx(x,y,z)]=d*core*smooth(u/.035)*smooth((1-u)/.035)*smooth(w/.035)*smooth((1-w)/.035);
  }
  return grid;
 }
@@ -110,14 +119,15 @@ function exitDistance(x,y,z,dx,dy,dz){
  return Math.max(0,t);
 }
 const condensationProfile=y=>smooth(y/.18)*(.22+.78*Math.sqrt(clamp(y,0,1)));
+const extinction=8.4;
 function volume(p,sun){
- const width=p.skyCloudWidth,depth=p.skyCloudDepth,height=p.skyCloudThickness,density=p.skyCloudDensity/65;
+ const width=p.skyCloudWidth,depth=p.skyCloudDepth,height=p.skyCloudThickness;
  // Condensing parcels change size continuously. Cache their optical-depth
  // grids by a reproducible, fine ratio and sun-direction approximation.
  const quantRatio=v=>Math.pow(2,Math.round(Math.log2(v)*16)/16);
  const rw=p._condensation?quantRatio(width/height):width/height,rd=p._condensation?quantRatio(depth/height):depth/height;
  const direction=p._condensation?sun.map(v=>Math.round(v*64)/64):sun;
- const key=JSON.stringify([p.skyCloudSeed,p.skyCloudDetail,p.skyCloudHeight,p._condensation?rw:rw.toFixed(6),p._condensation?rd:rd.toFixed(6),p._condensation?0:density,direction,!!p._condensation]);
+ const key=JSON.stringify([p.skyCloudSeed,p.skyCloudDetail,p.skyCloudHeight,p._condensation?rw:rw.toFixed(6),p._condensation?rd:rd.toFixed(6),direction,!!p._condensation]);
  if(volumes.has(key)){const v=volumes.get(key);volumes.delete(key);volumes.set(key,v);return v;}
  const shapeKey=JSON.stringify([p.skyCloudSeed,p.skyCloudDetail,p.skyCloudHeight]);
  let grid=shapes.get(shapeKey);
@@ -130,7 +140,7 @@ function volume(p,sun){
   // Evaluate even outside the cloud so interpolation at its edge retains shadow.
   const end=exitDistance(u,v,w,dx,dy,dz),step=end/12;let tau=0;
   for(let k=0;k<12;k++){const t=(k+.5)*step,vy=v+dy*t;tau+=sample(grid,u+dx*t,vy,w+dz*t)*(p._condensation?condensationProfile(vy):1)*step;}
-  light[i]=p._condensation?tau*3.8:Math.exp(-tau*3.8*density);
+  light[i]=tau*extinction;
  }
  const value={grid,light};volumes.set(key,value);if(volumes.size>24)volumes.delete(volumes.keys().next().value);return value;
 }
@@ -192,25 +202,40 @@ function raster(p,time,origin,basis,f,width,height,w,h,sun,fade=1,air=null){
  const box=bounds(p,time),rect=screenBounds(box,origin,basis,f,width,height,w,h);if(!rect)return out;
  const {lo,hi}=box,size=hi.map((v,i)=>v-lo[i]),v=volume(p,p._cloudMirrorX?[-sun[0],sun[1],sun[2]]:sun),density=p.skyCloudDensity/65;
  const phase=time*p.skyCloudSpeed*.012,amp=Math.sin(phase)*.014,amp2=Math.sin(phase*.73)*.012;
+ // Fade sub-grid turbulence below pixel scale for distant clouds.
+ const distance=Math.max(1,Math.hypot(...lo.map((v,k)=>v+size[k]/2-origin[k])));
+ const pixels=f*h/height*Math.min(...size)/distance;
+ const micro=p.skyCloudDetail/100*smooth((pixels-50)/140),noise=noiseApi.noise;
  const sunset=p.skyCloudSunset/100,tint=[1,1-.30*sunset,1-.55*sunset];
  for(let py=rect[1];py<rect[3];py++)for(let px=rect[0];px<rect[2];px++){
   const sx=(px+.5)*width/w-width/2,sy=(py+.5)*height/h-height/2,a=sx/f,b=sy/f,n=Math.hypot(a,b,1);
   const d=[0,1,2].map(i=>(a*basis[i][0]+b*basis[i][1]+basis[i][2])/n),hit=intersect(origin,d,lo,hi);if(!hit)continue;
   const step=(hit[1]-hit[0])/48,dt=step/size[1],phaseGain=sunPhase(d[0]*sun[0]+d[1]*sun[1]+d[2]*sun[2]);let trans=1,r=0,g=0,bl=0;
-  for(let k=0;k<48&&trans>.012;k++){
+  // Keep the same optical path across density edits, including nearly opaque rays.
+  for(let k=0;k<48;k++){
    const t=hit[0]+(k+.5)*step,x=(origin[0]+d[0]*t-lo[0])/size[0],y=(hi[1]-(origin[1]+d[1]*t))/size[1],z=(origin[2]+d[2]*t-lo[2])/size[2];
    const warped=x+amp*Math.sin(y*9+z*5),u=p._cloudMirrorX?1-warped:warped,q=z+amp2*Math.sin(x*8+y*6);
-   const rho=sample(v.grid,u,y,q)*(p._condensation?condensationProfile(y):1);if(rho<.001)continue;
-   const alpha=1-Math.exp(-rho*dt*3.8*density),lightSample=sampleLight(v.light,u,y,q),
-    lit=p._condensation?Math.exp(-lightSample*density):lightSample,weight=trans*alpha;
-   const direct=1.04*lit*phaseGain,ambient=.047+.065*y;
+   let rho=sample(v.grid,u,y,q);
+   if(rho<.001)continue;
+   if(micro>0){
+    const eddy=noise(u*46+y*23,y*36-q*14,q*40+phase,p.skyCloudSeed)-.5;
+    const fringe=noise(u*117-q*28,y*78+eddy*1.8,q*94+u*27-phase,p.skyCloudSeed)-.5;
+    const variation=micro*(eddy*1.6+fringe*1.1);
+    rho=Math.max(0,rho+variation*Math.min(1,rho*4)*(1-.65*Math.min(1,rho)));
+   }
+   if(p._condensation)rho*=condensationProfile(y);
+   if(rho<.001)continue;
+   const alpha=1-Math.exp(-rho*dt*extinction*density),lightSample=sampleLight(v.light,u,y,q),
+    lit=Math.exp(-lightSample*density),weight=trans*alpha;
+   const direct=1.25*lit*phaseGain,ambient=.088+.14*y;
    // Longer attenuation lengths approximate soft higher-order illumination.
    const diffuse=.11*Math.sqrt(lit)+.055*Math.sqrt(Math.sqrt(lit));
-   r+=weight*(ambient*.88+(direct+diffuse)*tint[0]);g+=weight*(ambient+(direct+diffuse)*tint[1]);bl+=weight*(ambient*1.55+(direct+diffuse)*tint[2]);trans*=1-alpha;
+   r+=weight*(ambient*.69+(direct+diffuse)*tint[0]);g+=weight*(ambient+(direct+diffuse)*tint[1]);bl+=weight*(ambient*1.72+(direct+diffuse)*tint[2]);trans*=1-alpha;
   }
   const alpha=1-trans;if(alpha<.001)continue;const i=(py*w+px)*4;
   const rgb=[r,g,bl];for(let c=0;c<3;c++){
-   const value=255*Math.sqrt(clamp(rgb[c]/alpha,0,1));out[i+c]=air?value*(1-air.strength)+air.color[c]*air.strength:value;
+   const linear=rgb[c]/alpha;
+   const value=255*Math.sqrt(linear<.82?linear:1-.18*Math.exp(-((linear-.82)/.18)));out[i+c]=air?value*(1-air.strength)+air.color[c]*air.strength:value;
   }
   out[i+3]=255*alpha*clamp(fade,0,1);
  }

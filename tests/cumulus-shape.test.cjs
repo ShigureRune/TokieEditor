@@ -34,3 +34,17 @@ test('ordinary cumulus keeps a broad lower body and a narrower crown',()=>{
   assert.equal(area(.75),0);
  }
 });
+
+test('fine detail breaks up the dense interior without creating negative densities',()=>{
+ const smooth=cloud.densityGrid(42,0,.65), turbulent=cloud.densityGrid(42,1,.65);
+ let bright=0,thin=0;
+ for(let i=0;i<smooth.length;i++){
+  const d=turbulent[i];
+  assert.ok(d>=0&&d<=1.6751);
+  if(smooth[i]>.99){
+   if(d>1.2)bright++;
+   if(d>.1&&d<.8)thin++;
+  }
+ }
+ assert.ok(bright>100&&thin>100);
+});
