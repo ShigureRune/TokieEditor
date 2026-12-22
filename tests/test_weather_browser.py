@@ -142,11 +142,33 @@ class WeatherBrowserTests(unittest.TestCase):
                 view.select_option("wind")
                 view.dispatch_event("change", {"bubbles": True})
                 self.assertTrue(page.evaluate("()=>weatherTest.save().items.some(i=>i.light?.props?.skyWeatherView==='wind')"))
+                physical = page.locator('[data-light-prop="skyWeatherPhysicalClouds"]')
+                self.assertFalse(physical.is_checked())
+                physical.check()
+                mixing = page.locator('[data-light-prop="skyWeatherEntrainment"]')
+                mixing.fill("0.6")
+                mixing.dispatch_event("change", {"bubbles": True})
+                self.assertTrue(page.evaluate("""()=>weatherTest.save().items.some(i=>
+                    i.light?.props?.skyWeatherPhysicalClouds && i.light.props.skyWeatherEntrainment===.6)"""))
                 self.assertTrue(page.evaluate("""()=>weatherTest.add([{addSkies:[{start:0,length:1,layer:5,
                     sky:{skyType:'weather',props:{skyWeatherSeed:123,skyWeatherVapor:14}}}]}])"""))
                 self.assertFalse(page.evaluate("""()=>weatherTest.add([{addSkies:[{start:0,length:1,layer:6,
                     sky:{skyType:'weather',props:{skyWeatherSeed:1.5}}}]}])"""))
                 self.assertNotEqual(first, capture_pixels())
+                self.assertTrue(page.evaluate("""()=>weatherTest.add([{addSkies:[{start:0,length:1,layer:6,
+                    sky:{skyType:'weather',props:{skyWeatherCondensation:true,skyWeatherPhysicalClouds:true,
+                    skyWeatherCloudCount:1,skyWeatherOpacity:0,skyWeatherEntrainment:.5,skyWeatherLapseRate:7},
+                    keys:[{field:'skyWeatherEntrainment',time:.8,value:1.5,ease:'linear'}]}}]}])"""))
+                saved = page.evaluate("()=>weatherTest.save()")
+                self.assertFalse(page.evaluate("""()=>weatherTest.add([{addSkies:[{start:0,length:1,layer:6,
+                    sky:{skyType:'weather',props:{skyWeatherPhysicalClouds:true,skyWeatherEntrainment:-.1}}}]}])"""))
+                self.assertEqual(page.evaluate("()=>weatherTest.save().items"), saved["items"])
+                page.evaluate("d=>weatherTest.load(d)", saved)
+                light = next(i["light"] for i in page.evaluate("()=>weatherTest.save().items")
+                             if i.get("light", {}).get("props", {}).get("skyWeatherLapseRate") == 7)
+                self.assertTrue(light["props"]["skyWeatherPhysicalClouds"])
+                self.assertEqual(light["keys"][0]["field"], "skyWeatherEntrainment")
+                self.assertEqual(light["keys"][0]["value"], 1.5)
                 self.assertFalse(errors)
             finally:
                 browser.close()

@@ -1,6 +1,21 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const cloud=require('../engine/tokie-cumulus.js');
 
+test('natural cumulus stays connected through the transition above the base',()=>{
+ for(const seed of [42,85,123,317]){
+  const grid=cloud.densityGrid(seed,.60,.75,.85);
+  const areas=Array.from({length:10},(_,k)=>{
+   let area=0;
+   for(let x=1;x<48;x++)for(let z=1;z<48;z++)
+    if(cloud.sample(grid,x/48,.12+.03*k,z/48)>.15)area++;
+   return area;
+  });
+  // A detached sheet or a narrow waist leaves a dip between wider layers.
+  const ends=Math.min(areas[0],areas.at(-1));
+  assert.ok(ends>0&&Math.min(...areas)>.75*ends,seed+' '+areas);
+ }
+});
+
 test('vertical development changes the cloud silhouette without clipping the volume',()=>{
  const low=cloud.densityGrid(42,.65,0),high=cloud.densityGrid(42,.65,1);
  function top(grid){

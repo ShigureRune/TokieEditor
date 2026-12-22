@@ -752,7 +752,8 @@
             vec2 p=tokieCloudWorld.xz-tokieCloudDirection.xz*tokieCloudWorld.y/tokieCloudDirection.y;
             vec2 uv=(p-tokieCloudBounds.xy)*tokieCloudBounds.zw;
             if(any(lessThanEqual(uv,vec2(0.0)))||any(greaterThanEqual(uv,vec2(1.0))))return 1.0;
-            return texture2D(tokieCloudMap,uv).r;
+            // Approximate diffuse light scattered around an optically thick cloud.
+            return 0.16+0.84*texture2D(tokieCloudMap,uv).r;
           }
         `+shader.fragmentShader;
         if(legacy){

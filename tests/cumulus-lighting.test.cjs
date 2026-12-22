@@ -1,6 +1,40 @@
 const test=require('node:test'),assert=require('node:assert/strict');
 const cloud=require('../engine/tokie-cumulus.js'),lights=require('../engine/tokie-lights.js');
 
+function daylightCloud(){
+ return lights.createSky('cloud',{skyCloudMode:'single',skyCloudWind:0,skyCloudX:0,
+  skyCloudZ:-240000,skyCloudWidth:226000,skyCloudDepth:152000,skyCloudBase:15000,
+  skyCloudThickness:105000,skyCloudSeed:42,skyCloudHeight:65,skyCloudSunset:2,skyCloudDetail:65}).props;
+}
+
+test('daylight fills the opaque cloud base while preserving a brighter crown',()=>{
+ const p=daylightCloud(),w=240,h=135,tilt=.53,c=Math.cos(tilt),s=Math.sin(tilt);
+ const origin=[0,-p.skyCloudBase-p.skyCloudThickness*.3325-p.skyCloudZ*Math.tan(tilt),0];
+ const rgba=cloud.raster(p,0,origin,[[1,0,0],[0,c,-s],[0,-s,-c]],w*.91,w,h,w,h,[.4,-.83,.39]);
+ function mean(from,to){
+  let count=0,r=0,g=0,b=0;
+  for(let i=from*w*4;i<to*w*4;i+=4)if(rgba[i+3]>235){
+   count++;r+=rgba[i];g+=rgba[i+1];b+=rgba[i+2];
+  }
+  assert.ok(count>400);
+  return {brightness:(r+g+b)/(3*count),blue:(b-r)/count};
+ }
+ const base=mean(76,h),crown=mean(0,54);
+ assert.ok(base.brightness>155&&base.brightness<225);
+ assert.ok(base.blue>5&&base.blue<45);
+ assert.ok(crown.brightness>base.brightness+20);
+});
+
+test('reversing sunlight reverses optical depth but leaves overhead skylight intact',()=>{
+ const parts=[{p:daylightCloud(),t:0}];
+ const east=cloud.joinedVolume(parts,[1,0,0]),west=cloud.joinedVolume(parts,[-1,0,0]);
+ assert.deepEqual(east.sky,west.sky);
+ for(const x of [.25,.6])assert.ok(cloud.sample(east.grid,x,.3,.5)>.1);
+ const depth=(volume,x)=>cloud.sample(volume.light,x,.3,.5);
+ assert.ok(depth(east,.25)>depth(east,.6));
+ assert.ok(depth(west,.25)<depth(west,.6));
+});
+
 test('sun scattering is finite, bounded and stronger toward the sun',()=>{
  const back=cloud.sunPhase(-1),side=cloud.sunPhase(0),front=cloud.sunPhase(1);
  assert.ok(Number.isFinite(back)&&back>0&&back<side&&side<front);

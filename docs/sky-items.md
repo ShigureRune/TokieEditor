@@ -202,25 +202,47 @@ not support light/sky items and rejects such projects.
 
 ## Condensation and cumulus
 
-For an entraining parcel approximation, enable **凝結から積雲を生成** and
-**混合・蒸発を含む空気塊計算** on the weather item. The rising parcel cools,
-mixes with the surrounding air and adjusts its temperature and liquid water
-for condensation or evaporation. **周囲の気温減率** controls the ambient
-temperature profile and **周囲の空気との混合** controls mixing per kilometre.
-When cloud cycles are enabled, the updraft stops during the last part of each
-cycle and mixing gradually removes cloud water. Without cycles, mixing after
-the lift duration can dissipate the cloud as well.
+### 気象場から積雲を発生させる
 
-This opt-in approximation uses prescribed updrafts and a simplified ambient
-moisture profile. It does not solve fluid motion, predict precipitation or ice,
-or simulate feedback between clouds. Candidate positions and fine 3D shapes
-still come from the existing cloud renderer. The same time-based evaluation is
-used in preview and Chromium fixed-frame export. Existing projects retain the
-previous calculation until the new option is enabled.
+天空の「気象場」で **凝結から積雲を生成** と **混合・蒸発を含む空気塊計算** をオンにします。
+「解析表示の不透明度」を 0% にすると気象図が消えます。積雲アイテムは不要です。
+「積雲の候補数」は上昇する空気塊の数です。十分な水蒸気や上昇がない候補には雲が現れません。
+「気温」アイテムが上のレイヤーにあると、最も近い有効な気温を優先します。
+
+| 設定 | JSON | 初期値と範囲 |
+| --- | --- | --- |
+| 混合・蒸発を含む空気塊計算 | `skyWeatherPhysicalClouds` | オフ。従来の凝結計算を維持 |
+| 周囲の気温減率 | `skyWeatherLapseRate` | 6.5 ℃/km、0〜12 |
+| 周囲の空気との混合 | `skyWeatherEntrainment` | 0.8 /km、0〜5。大きいほど上昇中に周囲の空気を取り込む |
+
+上昇中の温度と水滴量を高度 50 m ごとに計算し、凝結による加熱と蒸発による冷却を近似します。
+上昇気流の空間変動が有効な場合、雲の中の 3×3 地点で上昇速度と空気塊を個別に計算します。
+高さ方向の水滴量を補間し、局所的に高く発達する部分を描画します。水滴分布は見た目と遮光で共用します。
+空間変動が 0 の場合は一様な空気塊を使います。上昇が止まると周囲の空気と混ざって雲が薄れます。
+物理空気塊計算では、複数の発生域から移動する粒子の密度を合成します。粒子は上昇しながら広がり、
+風による変形と混合による減衰を近似します。描画と遮光は同じ密度場を参照し、任意の時刻に再計算できます。
+繰り返しを有効にした場合、各周期の最初の 65% で上昇し、残りの 35% で空気が入れ替わります。
+繰り返しを無効にした場合は「上昇時間の上限」で上昇が止まります。
+
+上昇速度と周囲の湿度分布を与える近似です。雲の候補位置や細かな凹凸には既存の積雲描画を使います。
+流体の相互作用、氷晶、降水はこの計算には含みません。現在時刻の設定から毎回計算するため、
+キーで変えた値はそのフレームの上昇過程全体に適用されます。プレビュー・ブラウザ内・PC Chromium
+の固定フレームで同じ計算を使います。FFmpeg 単独経路では天空アイテムを扱えません。
+
+次の例では 3 秒の間に発生・成長・消散を観察できます。再生時刻 1 秒付近を確認してください。
 
 ```json
-[{"addSkies":[{"start":0,"length":10,"layer":4,"sky":{"skyType":"weather","props":{"skyWeatherCondensation":true,"skyWeatherPhysicalClouds":true,"skyWeatherCloudCycles":true,"skyWeatherOpacity":0,"skyWeatherVapor":14,"skyWeatherLapseRate":6.5,"skyWeatherEntrainment":0.8}}}]}]
+[{"addSkies":[{"start":0,"length":3,"layer":4,"sky":{"skyType":"weather","props":{
+  "skyWeatherCondensation":true,"skyWeatherPhysicalClouds":true,"skyWeatherOpacity":0,
+  "skyWeatherCloudCount":1,"skyWeatherCloudAge":0,"skyWeatherLiftDuration":120,
+  "skyWeatherTimeScale":120,"skyWeatherVapor":14,"skyWeatherVaporVariation":0,
+  "skyWeatherUpdraft":5,"skyWeatherUpdraftVariation":0,"skyWeatherWindSpeed":0,
+  "skyWeatherPressureVariation":0,"skyWeatherLapseRate":6.5,"skyWeatherEntrainment":0.8,
+  "skyWeatherZ":-140000,"skyWeatherWidth":200000,"skyWeatherDepth":200000
+}}}]}]
 ```
+
+### Original parcel model
 
 Enable **凝結から積雲を生成** on a weather item. Candidate clouds are placed
 within its horizontal area. A parcel uses the local pressure and advected
@@ -250,6 +272,14 @@ volume renderer and its approximate sunlight scattering.
 ```
 
 ## 雲の自然な分布
+
+日中の積雲では、太陽方向の光の通りやすさと、真上の空から届く光を密度格子上で別々に求めます。雲底に回り込む光も近似して、厚い部分には淡い青灰色の影を残します。太陽高度が低いときや夕焼け、積乱雲では雲底の補正を抑えます。近くの雲の細かな渦には、密度と光の参照位置を一緒にずらして陰影を付けます。
+
+積雲の一部を風下へちぎれさせるには「積雲の寿命（秒・0で無効）」を設定します。単体なら寿命の約4割から端が離れ、後半に薄くなって消えます。見える隙間は種や視点、風向きで変わります。初期値の0ではこの成長・分離・消散は起きません。分離は密度の一部を時間に応じて移動する近似で、同じ時刻に戻すと同じ形を再現します。
+
+積雲の密度は、共通の雲底から伸びる複数の上昇域と、その表面に重なる小さな膨らみから作ります。さらに、種に応じた三次元の細胞状ノイズで密度を削り、雲の縁と内部に細かな濃淡を加えます。物理気象の上昇粒子を使う場合も同じ密度処理を通り、太陽光と影はその密度場を参照します。新しい保存項目はありません。従来の設定を読み込めますが、積雲の見た目は更新されます。
+
+地表への雲影では、厚い雲の周囲から届く拡散光を簡易的に加えます。雲内部の多重散乱を厳密に解く方式ではありません。
 
 「雲の配置」を自動にして「雲の分布方式」を「自然な群れ」にすると、湿った領域に雲が集まり、離れた雲と晴れ間ができます。近い雲の大きさと雲底高度には緩やかな相関があり、寿命を設定した場合は発生・消散の時刻も雲ごとに変わります。分布幅・奥行き・高度・大きさのばらつきで調整できます。同じシードと設定では配置が再現されます。
 

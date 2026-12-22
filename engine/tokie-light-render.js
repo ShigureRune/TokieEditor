@@ -1100,7 +1100,9 @@ function accumulateLight(selected,point){
   let v=atPoint(row,point);
   if(row.cloudShadow){
    const map=cumulus.groundShadowMap(row.cloudShadow),t=cumulus.groundTransmission(map,[point.x,-point.y,point.z]);
-   v=v.map(n=>n*t);
+   // Approximate diffuse light scattered around an optically thick cloud.
+   const exposure=.16+.84*t;
+   v=v.map(n=>n*exposure);
   }
   if(row.portalMasks&&v.some(x=>x>0))(seen??=new Set()).add(row.id);
   out=out.map((a,i)=>1-(1-a)*(1-v[i]));
