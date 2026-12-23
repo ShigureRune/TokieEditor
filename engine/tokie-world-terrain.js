@@ -19,14 +19,14 @@
    v=v??d;if(!Number.isFinite(v)||v<lo||v>hi||(integer&&!Number.isInteger(v)))throw Error("地球環境の設定が範囲外です。");return v;
   };
   const haze=p.worldHazeColor??"#91b9df";if(!/^#[0-9a-f]{6}$/i.test(haze))throw Error("地球環境の霞の色が不正です。");
-  if(typeof (p.worldShadows??true)!=="boolean"||typeof (p.worldReflections??true)!=="boolean"||typeof (p.worldTectonics??false)!=="boolean"||typeof (p.worldTreeDetail??false)!=="boolean")throw Error("地球環境の影・反射・プレート設定が不正です。");
+  if(typeof (p.worldShadows??true)!=="boolean"||typeof (p.worldReflections??true)!=="boolean"||typeof (p.worldTectonics??false)!=="boolean"||typeof (p.worldTreeDetail??true)!=="boolean")throw Error("地球環境の影・反射・プレート設定が不正です。");
   for(const k of ["worldBiomes","biomeVegetation","biomeWeather","worldSandDetail","worldGrass","worldGrassSeasonal"])if(p[k]!==undefined&&typeof p[k]!=="boolean")throw Error("バイオーム設定が不正です。");
   const grassColor=(v,d)=>{v=v??d;if(typeof v!=="string"||!/^#[0-9a-f]{6}$/i.test(v))throw Error("草の色が不正です。");return v.toLowerCase();};
   const sandKind=p.worldSandKind??"auto";if(!["auto","desert","beach","red","black"].includes(sandKind))throw Error("砂の種類が不正です。");
   return {seed:bounded(p.seed,1,0,4294967295,true),terrainSea:bounded(p.terrainSea,50,0,100),
    terrainMount:bounded(p.terrainMount,60,0,100),terrainDetail:bounded(p.terrainDetail,50,0,100),
    worldRadius:bounded(p.worldRadius,150,50,1000),worldScale:bounded(p.worldScale,500,50,10000000),
-   worldRelief:bounded(p.worldRelief,80,0,500),worldTrees:bounded(p.worldTrees,35,0,100),worldTreeDetail:p.worldTreeDetail??false,
+   worldRelief:bounded(p.worldRelief,80,0,500),worldTrees:bounded(p.worldTrees,35,0,100),worldTreeDetail:p.worldTreeDetail??true,
    worldResolution:bounded(p.worldResolution,16,8,32,true),worldHazeColor:haze,
    worldShadows:p.worldShadows??true,worldReflections:p.worldReflections??true,worldTectonics:p.worldTectonics??false,
    worldPlateSize:bounded(p.worldPlateSize,700,100,10000000),worldContinents:bounded(p.worldContinents,30,5,95),

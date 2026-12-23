@@ -12,8 +12,13 @@ test("V6.8 generates deterministic finite branch and leaf geometry",()=>{
  assert.notDeepEqual(a.vertices,tree.generate({seed:72,density:.005}).vertices);
  assert.throws(()=>tree.generate({density:2}));assert.throws(()=>tree.generate({seed:-1}));
 });
-test("V6.8 is opt-in and survives environment settings",()=>{
- assert.equal(procedural.normalize({mode:"world"}).worldTreeDetail,false);
+test("V6.8 defaults on and explicit overrides survive environment settings",()=>{
+ assert.equal(procedural.normalize({mode:"world"}).worldTreeDetail,true);
+ assert.equal(world.settings({}).worldTreeDetail,true);
+ assert.equal(environment.fields.envTerrainTreeDetail.value,true);
+ assert.equal(environment.terrainSettings({}).worldTreeDetail,true);
+ assert.equal(procedural.normalize({mode:"world",worldTreeDetail:false}).worldTreeDetail,false);
+ assert.equal(environment.terrainSettings({envTerrainTreeDetail:false}).worldTreeDetail,false);
  const p=environment.terrainSettings({envTerrainTreeDetail:true});
  assert.equal(world.settings(p).worldTreeDetail,true);
  assert.equal(procedural.normalize(p).worldTreeDetail,true);
