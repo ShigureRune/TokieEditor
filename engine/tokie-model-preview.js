@@ -1667,6 +1667,7 @@ function timelineRenderer({host,onChange,onError}){
   const oceanB={value:new T.Vector4(p.worldDepth,p.worldClarity,p.worldFoam,p.worldRoughness).multiplyScalar(.01)};
   const environment={value:new T.Vector4(15,0,0,0.7)};
   const skyHorizon={value:new T.Color(p.worldHazeColor)},skyZenith={value:new T.Color(p.worldHazeColor)},skyEnabled={value:0};
+  const sunDirection={value:new T.Vector3()},sunRadiance={value:new T.Vector3()};
   const wind={value:new T.Vector2(0,-1)};
   const foliageDepth=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking}),foliageDistance=new T.MeshDistanceMaterial();
   const sandDetail={value:new T.Vector4(p.worldSandDetail?["auto","desert","beach","red","black"].indexOf(p.worldSandKind):-1,
@@ -1798,11 +1799,12 @@ function timelineRenderer({host,onChange,onError}){
    Object.assign(shader.uniforms,grassUniforms);
    shader.uniforms.worldEye=eye;shader.uniforms.worldRadius=radius;shader.uniforms.worldOffset=offset;shader.uniforms.worldTime=clock;shader.uniforms.worldHaze=haze;
    shader.uniforms.worldSkyHorizon=skyHorizon;shader.uniforms.worldSkyZenith=skyZenith;shader.uniforms.worldSkyEnabled=skyEnabled;
+   shader.uniforms.worldSunDirection=sunDirection;shader.uniforms.worldSunRadiance=sunRadiance;
    shader.uniforms.worldReflectionMatrix=reflectionMatrix;shader.uniforms.worldReflectionMap=reflectionMap;
    shader.uniforms.worldReflectionPass=reflectionPass;shader.uniforms.worldReflectionReady=reflectionReady;
    shader.uniforms.worldOceanA=oceanA;shader.uniforms.worldOceanB=oceanB;shader.uniforms.worldEnvironment=environment;shader.uniforms.worldWind=wind;shader.uniforms.worldSandDetail=sandDetail;shader.uniforms.worldTurfDetail=turfDetail;
-   shader.vertexShader=shader.vertexShader.replace("#include <common>","#include <common>\nuniform mat4 worldReflectionMatrix; varying vec4 worldReflectUV; varying vec2 worldXZ; attribute float vegetation; attribute float terrainBed; varying float worldBed; varying float worldPlant; varying float worldY;")
-    .replace("#include <begin_vertex>","#include <begin_vertex>\nworldXZ=position.xz; worldBed=terrainBed; worldPlant=vegetation; worldY=position.y*0.01; worldReflectUV=worldReflectionMatrix*modelMatrix*vec4(position,1.0);");
+   shader.vertexShader=shader.vertexShader.replace("#include <common>","#include <common>\nuniform mat4 worldReflectionMatrix; varying vec4 worldReflectUV; varying vec2 worldXZ; varying vec3 worldSlopeX,worldSlopeZ,worldUp; attribute float vegetation; attribute float terrainBed; varying float worldBed; varying float worldPlant; varying float worldY;")
+    .replace("#include <begin_vertex>","#include <begin_vertex>\nworldXZ=position.xz; worldBed=terrainBed; worldPlant=vegetation; worldY=position.y*0.01; worldReflectUV=worldReflectionMatrix*modelMatrix*vec4(position,1.0); worldSlopeX=normalize(normalMatrix*vec3(1,0,0)); worldSlopeZ=normalize(normalMatrix*vec3(0,0,1)); worldUp=normalize(normalMatrix*vec3(0,1,0));");
    shader.vertexShader=shader.vertexShader.replace("attribute float vegetation;",
     "attribute float vegetation,foliage; varying float worldFoliage; uniform vec2 worldWind,worldOffset; uniform float worldTime; "+windWaveGLSL)
     .replace("worldXZ=position.xz;",`vec2 dir=vec2(cos(worldWind.x),sin(worldWind.x));
@@ -1814,7 +1816,8 @@ function timelineRenderer({host,onChange,onError}){
    shader.fragmentShader=shader.fragmentShader.replace("#include <common>",`#include <common>
     varying vec2 worldXZ; varying float worldBed; varying float worldPlant; varying float worldY; uniform vec2 worldEye; uniform vec2 worldOffset; uniform vec3 worldHaze;
     uniform vec3 worldSkyHorizon,worldSkyZenith; uniform float worldSkyEnabled;
-    varying vec4 worldReflectUV; uniform sampler2D worldReflectionMap;
+    uniform vec3 worldSunDirection,worldSunRadiance;
+    varying vec4 worldReflectUV; varying vec3 worldSlopeX,worldSlopeZ,worldUp; uniform sampler2D worldReflectionMap;
     uniform float worldReflectionPass; uniform float worldReflectionReady;
     uniform vec4 worldOceanA,worldOceanB,worldEnvironment,worldSandDetail; uniform vec2 worldWind; uniform float worldTurfDetail;
     uniform float worldRadius; uniform float worldTime;
@@ -1827,41 +1830,35 @@ function timelineRenderer({host,onChange,onError}){
      mat2 rot=mat2(1.6,1.2,-1.2,1.6);
      return 0.57*earthNoise(p)+0.29*earthNoise(rot*p+17.3)+0.14*earthNoise(rot*rot*p-8.1);
     }
-    // Directional wave spectrum and short ripples adapted from Ocean v4.
-    vec2 worldOceanWaves(vec2 p,float dist,float footprint){
-     float lod=1.0-smoothstep(30.0,105.0,dist);
-     if(lod<=0.0)return vec2(0.0);
-     vec2 drift=vec2(worldTime*0.037,worldTime*0.021);
-     vec2 broad=vec2(oceanNoise(p*0.018+drift*0.12),oceanNoise(p*0.021-drift*0.1+41.0))-0.5;
-     vec2 warp=vec2(oceanNoise(p*0.13+drift),oceanNoise(p*0.17-drift+17.0))-0.5;
-     // Bend long crests over broad current cells. The smaller warp breaks up
-     // their edges without tying the pattern to the camera or a tiled texture.
-     vec2 q=p+(broad*42.0+warp*6.5)*worldOceanA.z;
-     float envelope=0.35+1.35*oceanNoise(p*0.047+drift*0.4);
-     float h=0.0,crest=0.0,amp=0.19,fr=0.68;
-     for(int i=0;i<7;i++){
-      float k=float(i),r=earthHash(vec2(k,9.0)),angle=k*2.399963+r*0.7;
-      vec2 bias=worldWind.y>=0.0?vec2(cos(worldWind.x),sin(worldWind.x))*worldWind.y:vec2(worldOceanA.y,0.0);
-      vec2 dir=normalize(vec2(cos(angle),sin(angle))+bias*0.55);
-      float phase=dot(q,dir)*fr-worldTime*sqrt(fr)*(0.8+r*0.65)+r*35.0;
-      phase+=(earthNoise(p*0.12+vec2(k*7.0,worldTime*0.035))-0.5)*worldOceanA.z*4.5;
-      float packet=0.35+1.3*smoothstep(0.12,0.88,
-       earthNoise(q*0.075+vec2(k*13.7,worldTime*0.012)));
-      float s=sin(phase),a=amp*(0.65+0.7*r)*mix(1.0,packet,worldOceanA.z);
-      float aa=1.0-smoothstep(0.25,1.5,max(footprint,dist*0.001)*fr);
-      h+=a*(s+0.17*(s*s-0.5))*aa;
-      if(i<3)crest+=a*fr*fr*s*aa;
-      fr*=1.49+r*0.37;amp*=0.57;
+    // Independent swell and wind-wave bands. Return analytic slopes, height
+    // and crest curvature; unresolved slope energy becomes surface roughness.
+    vec4 worldOceanWaves(vec2 p,float footprint,out float unresolved){
+     vec2 windDir=worldWind.y>=0.0?vec2(cos(worldWind.x),sin(worldWind.x)):vec2(1.0,0.0);
+     float windSpeed=worldWind.y>=0.0?worldWind.y:worldOceanA.y;
+     float heading=atan(windDir.y,windDir.x);
+     vec2 slope=vec2(0.0);float height=0.0,crest=0.0;unresolved=0.0;
+     for(int i=0;i<32;i++){
+      float k=float(i),r=earthHash(vec2(k+3.0,19.0)),r2=earthHash(vec2(k+11.0,47.0));
+      bool swell=i<16;
+      float band=swell?k:k-16.0;
+      float frequency=swell?0.25*pow(1.14,band+0.65*r):1.65*pow(1.19,band+0.65*r);
+      float amplitude=swell?0.125*pow(0.88,band)*worldOceanA.x*1.8:
+       0.024*pow(0.82,band)*worldOceanA.w*(0.35+0.65*windSpeed);
+      // A second crossing swell and wider short-wave spread prevent parallel bands.
+      float spread=(swell?0.95:1.55)*(0.35+0.65*worldOceanA.z);
+      float angle=heading+(r*2.0-1.0)*spread+(swell&&i%4==0?(r2>0.5?1.1:-1.1):0.0);
+      vec2 dir=vec2(cos(angle),sin(angle));
+      float phase=dot(p,dir)*frequency-worldTime*sqrt(9.81*frequency)*(0.92+0.16*r)+r2*35.0;
+      float s=sin(phase),c=cos(phase),chop=0.12;
+      float visibility=1.0-smoothstep(0.45,2.2,footprint*frequency);
+      float a=amplitude*visibility;
+      height+=a*(s+chop*(s*s-0.5));
+      slope+=dir*(a*frequency*c*(1.0+2.0*chop*s));
+      if(swell)crest+=a*frequency*frequency*s;
+      float slopeEnergy=amplitude*frequency;
+      unresolved+=0.5*slopeEnergy*slopeEnergy*(1.0-visibility*visibility);
      }
-     float micro=0.0;amp=0.007;fr=17.0;
-     for(int i=0;i<4;i++){
-      float k=float(i);vec2 dir=vec2(cos(k*2.399+0.7),sin(k*2.399+0.7));
-      float phase=dot(q,dir)*fr-worldTime*sqrt(fr)*1.1+earthHash(vec2(k,21.0))*30.0;
-      phase+=(oceanNoise(p*1.3+k*7.0+worldTime*0.08)-0.5)*4.0;
-      float aa=1.0-smoothstep(0.25,1.5,max(footprint,dist*0.001)*fr);
-      micro+=sin(phase)*amp*exp(-dist*fr*0.0018)*aa; amp*=0.45;fr*=1.73;
-     }
-     return vec2(h*worldOceanA.x*2.3*mix(1.0,envelope,worldOceanA.z)+micro*worldOceanA.w*(0.35+0.65*worldOceanA.y),crest*worldOceanA.x)*lod;
+     return vec4(slope,height,crest);
     }
    `)
     .replace("#include <color_fragment>",`#include <color_fragment>
@@ -1882,7 +1879,8 @@ function timelineRenderer({host,onChange,onError}){
      float leaf=earthNoise(earthP*2.6+worldY*vec2(1.7,2.3))*0.6+earthNoise(earthP*8.1+worldY*3.7)*0.4;
      if(worldPlant>0.8&&leaf<0.19)discard;
      float oceanFootprint=max(length(dFdx(earthP)),length(dFdy(earthP)));
-     vec2 ocean=worldWet>0.01?worldOceanWaves(earthP,worldDistance*0.01,oceanFootprint):vec2(0.0);
+     float oceanVariance=0.0;
+     vec4 ocean=worldWet>0.01?worldOceanWaves(earthP,oceanFootprint,oceanVariance):vec4(0.0);
      float rock=1.0-smoothstep(0.0,0.035,diffuseColor.g-diffuseColor.r);
      float landDetail=mix(0.72+0.62*earthGrain,0.70+0.58*earthGrain+0.04*strata,rock);
      landDetail=mix(landDetail,0.58+0.83*leaf,worldPlant);
@@ -1965,34 +1963,42 @@ function timelineRenderer({host,onChange,onError}){
        *(1.0-smoothstep(0.15,0.7,oceanFootprint*2.0));
      vec3 floorColor=vec3(0.42,0.36,0.23)*(0.75+caustic*0.35);
      vec3 waterColor=floorColor*transmission+oceanColor*(1.0-transmission);
-     float foam=smoothstep(0.15,0.7,ocean.y)*smoothstep(0.08,0.28,ocean.x)
+     float foam=smoothstep(0.15,0.7,ocean.w)*smoothstep(0.08,0.28,ocean.z)
        *smoothstep(0.32,0.68,earthNoise(earthP*2.0+worldTime*0.1))*worldOceanB.z;
      waterColor=mix(waterColor,vec3(0.87,0.95,0.96),foam);
      diffuseColor.rgb=mix(diffuseColor.rgb,waterColor,worldWet);
      float earthBump=mix(earthGrain*0.16,leaf*0.20,worldPlant)+sandBump+turfBump;
     `)
-    .replace("#include <roughnessmap_fragment>","#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,0.08+worldOceanB.w*0.27+worldOceanA.y*0.04+min(worldDistance*0.00001,0.13),worldWet);")
+    .replace("#include <roughnessmap_fragment>",`#include <roughnessmap_fragment>
+     float waterRoughness=0.08+worldOceanB.w*0.27+worldOceanA.y*0.04;
+     waterRoughness=pow(min(1.0,pow(waterRoughness,4.0)+oceanVariance),0.25);
+     roughnessFactor=mix(roughnessFactor,waterRoughness,worldWet);`)
     .replace("#include <normal_fragment_maps>",`#include <normal_fragment_maps>
      vec3 qx=normalize(dFdx(-vViewPosition)),qy=normalize(dFdy(-vViewPosition));
      vec3 rx=cross(qy,normal),ry=cross(normal,qx);float det=dot(qx,rx);
      normal=normalize(abs(det)*normal-sign(det)*(dFdx(earthBump)*rx+dFdy(earthBump)*ry));
-     vec3 sx=dFdx(-vViewPosition),sy=dFdy(-vViewPosition);
-     vec3 ax=cross(sy,normal),ay=cross(normal,sx);float ad=dot(sx,ax);
-     vec3 waterNormal=normalize(abs(ad)*normal-sign(ad)*(dFdx(ocean.x*100.0)*ax+dFdy(ocean.x*100.0)*ay));
+     vec3 waterNormal=normalize(worldUp-worldSlopeX*ocean.x-worldSlopeZ*ocean.y);
      normal=normalize(mix(normal,waterNormal,worldWet));
     `)
     .replace("#include <opaque_fragment>",`
-     if(worldWet>0.01&&worldReflectionReady>0.5&&worldReflectionPass<0.5){
+     if(worldWet>0.01&&(worldReflectionReady>0.5||worldSkyEnabled>0.5)&&worldReflectionPass<0.5){
       vec2 uv=worldReflectUV.xy/worldReflectUV.w;
       // Use the same perturbed water normal for reflections and highlights.
       vec2 ripple=(normal-nonPerturbedNormal).xy*0.018;
       uv+=ripple*worldOceanA.w;
-      vec4 reflected=texture2D(worldReflectionMap,clamp(uv,vec2(0.001),vec2(0.999)));
+      vec4 reflected=vec4(0.0);
+      if(worldReflectionReady>0.5)reflected=texture2D(worldReflectionMap,clamp(uv,vec2(0.001),vec2(0.999)));
       float valid=step(0.0,uv.x)*step(uv.x,1.0)*step(0.0,uv.y)*step(uv.y,1.0)*step(0.0,worldReflectUV.w);
       vec3 skyReflection=mix(worldHaze,vec3(0.12,0.32,0.62),0.42);
       if(worldSkyEnabled>0.5){
        vec3 reflectedRay=normalize((vec4(reflect(-normalize(vViewPosition),normal),0.0)*viewMatrix).xyz);
        skyReflection=mix(worldSkyHorizon,worldSkyZenith,smoothstep(0.0,0.8,max(0.0,reflectedRay.y)));
+       // The sun is sampled in the same reflected direction as the water normal.
+       // Widen its footprint as unresolved waves move into the roughness term.
+       float alignment=max(0.0,dot(reflectedRay,worldSunDirection));
+       float sigma=max(0.006,2.0*roughnessFactor*roughnessFactor);
+       float sunLobe=exp(-(1.0-alignment)/(sigma*sigma));
+       skyReflection+=worldSunRadiance*(6.0*sunLobe+0.10*pow(alignment,32.0));
       }
       vec3 reflection=mix(skyReflection,reflected.rgb,reflected.a*valid);
       float fresnel=0.035+0.965*pow(1.0-clamp(dot(normal,normalize(vViewPosition)),0.0,1.0),5.0);
@@ -2002,7 +2008,7 @@ function timelineRenderer({host,onChange,onError}){
      #include <opaque_fragment>`);
    shader.fragmentShader=leafTransmission(shader.fragmentShader.replace("#include <common>","#include <common>\nvarying float worldFoliage;"),"worldFoliage");
   };
-  material.customProgramCacheKey=()=>"tokie-world-terrain-6";
+  material.customProgramCacheKey=()=>"tokie-world-terrain-8";
   // Render the reflected scene across the local sea-level plane. Water is
   // discarded in that pass, preventing recursive reflections and feedback.
   if(p.worldReflections)model.onBeforeRender=(gl,scene,camera)=>{
@@ -2180,6 +2186,11 @@ function timelineRenderer({host,onChange,onError}){
     skyEnabled.value=sky?1:0;
     if(sky){setSkyColor(skyHorizon.value,sky.horizon);setSkyColor(skyZenith.value,sky.zenith);haze.value.copy(skyHorizon.value);}
     else haze.value.set(p.worldHazeColor);
+    if(sky?.sun){
+     sunDirection.value.fromArray(sky.sun.direction);
+     const col=new T.Color();setSkyColor(col,sky.sun.color);
+     sunRadiance.value.set(col.r,col.g,col.b).multiplyScalar(sky.sun.strength);
+    }else{sunDirection.value.set(0,0,0);sunRadiance.value.set(0,0,0);}
    }
    const timeChanged=skyChanged||clock.value!==time||next.some((x,i)=>environment.value.getComponent(i)!==x)||nextWind.some((x,i)=>wind.value.getComponent(i)!==x);
    clock.value=time;environment.value.set(...next);wind.value.set(...nextWind);

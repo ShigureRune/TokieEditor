@@ -626,7 +626,11 @@ function worldSky(rows){
  const sky=rows.filter(hasAtmosphere).sort((a,b)=>b.layer-a.layer||b.id-a.id)[0];
  if(!sky)return null;
  const palette=atmospherePalette(sky.item.props),sun=atmosphereSun(sky,rows),tw=twilightState(palette,sun,!!sky.skyGeographic);
- return {horizon:atmosphereRGB([0,0,1],palette,sun,tw),zenith:atmosphereRGB([0,-1,0],palette,sun,tw)};
+ const source=rows.filter(r=>r.item.lightType==="directional"&&r.item.props.enabled&&r.item.props.directionalMode==="sun"&&r.item.props.intensity>0)
+  .sort((a,b)=>b.layer-a.layer||b.id-a.id)[0];
+ const direct=sun&&sun[1]<0&&source?{direction:[sun[0],-sun[1],sun[2]],color:skyRGB(source.item.props.color),
+  strength:clamp(source.item.props.intensity/100,0,10)}:null;
+ return {horizon:atmosphereRGB([0,0,1],palette,sun,tw),zenith:atmosphereRGB([0,-1,0],palette,sun,tw),sun:direct};
 }
 // Cloud scattering is evaluated with the same dominant celestial direction
 // as the sky. Keep legacy standalone clouds unchanged without a sky.

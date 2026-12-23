@@ -12,6 +12,17 @@ test("water and haze receive the evaluated sky palette",()=>{
  assert.deepEqual(R.worldSky([{...night,item:{...night.item,props:{...night.item.props,enabled:false}}}]),null);
 });
 
+test("water receives the visible solar direction and loses it below the horizon",()=>{
+ const sun=row("sun",{intensity:75,color:"#ffad62"},2);
+ const sky={...day,skySunDirection:[0,-0.5,-Math.sqrt(0.75)]};
+ const sample=R.worldSky([sky,sun]);
+ assert.deepEqual(sample.sun.direction,[0,0.5,-Math.sqrt(0.75)]);
+ assert.deepEqual(sample.sun.color,[255,173,98]);
+ assert.equal(sample.sun.strength,0.75);
+ assert.equal(R.worldSky([{...sky,skySunDirection:[0,0.5,-Math.sqrt(0.75)]},sun]).sun,null);
+ assert.equal(R.worldSky([sky]).sun,null);
+});
+
 test("cloud light follows solar altitude and lunar illumination",()=>{
  assert.equal(R.cloudIllumination([]),null);
  const sun=row("sun",{rotationX:55,intensity:100,color:"#ffffff"},2);
