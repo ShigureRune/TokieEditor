@@ -34,7 +34,7 @@ test("only single ordinary soft-alpha planes are admitted",()=>{
  assert.equal(singleDepthBlendPlane({...mesh,material:[material]},T),false);
 });
 test("both fixed routes keep high quality and queue draining",()=>{
- const fs=require("node:fs"),path=require("node:path"),html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+ const fs=require("node:fs"),path=require("node:path"),html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8").replace(/\r\n/g,"\n");
  assert.ok(html.includes('motion:false,temporal:"fixed"'));
  assert.ok(html.includes('temporal:offlinePreview?"fixed"'));
  // The PC route must drain BOTH the root and referenced-camera renderers,
