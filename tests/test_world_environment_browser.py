@@ -14,6 +14,33 @@ import render_browser as browser
 
 
 class WorldEnvironmentBrowserTests(unittest.TestCase):
+    def test_tree_contact_shadow_fixed_frame(self):
+        if not all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe")):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                self.fail("FFmpeg and ffprobe required")
+            self.skipTest("FFmpeg and ffprobe unavailable")
+        source = json.loads((ROOT / "examples/grass-meadow.tkie").read_text(encoding="utf-8"))
+        source.update(width=480, height=270, fps=1)
+        for item in source["items"]:
+            item["length"] = 1
+        sky = next(item["light"]["props"] for item in source["items"] if item["kind"] == "light")
+        camera = next(item["cameraItem"] for item in source["items"] if item["kind"] == "camera")
+        sky.update(envTerrainSeed=42, envTerrainTectonics=False, envTerrainScale=12000, envTerrainRadius=150,
+                   envTerrainTrees=100, envGrassEnabled=False)
+        camera.update(x=-5125, y=1450, z=3500, rotationX=-12, rotationY=0)
+        edge = Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")) / "Microsoft/Edge/Application/msedge.exe"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            frames = []
+            for enabled in (False, True, True):
+                sky["envTerrainShadows"] = enabled
+                output = root / (str(len(frames)) + ".mp4")
+                browser.render(source, root, output, fps=1, start=0, end=1, executable=edge if edge.is_file() else None)
+                frames.append(subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(output),
+                    "-map", "0:v:0", "-frames:v", "1", "-pix_fmt", "rgb24", "-threads", "1", "-f", "rawvideo", "pipe:1"]))
+            self.assertGreater(sum(abs(a-b) for a,b in zip(frames[0], frames[1])), 1000)
+            self.assertEqual(frames[1], frames[2])
+
     def test_grass_undergrowth_without_blades_fixed_exports(self):
         if not all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe")):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":

@@ -97,27 +97,28 @@
  }
  function makeTile(i,j,input){
   const p=settings(input),size=tileSize(p),n=p.worldResolution,step=size/n,ox=i*size,oz=j*size;
-  const pos=[],norm=[],colors=[],wet=[],vegetation=[],terrainBed=[],index=[],grid=[];
+  const pos=[],norm=[],colors=[],wet=[],vegetation=[],foliage=[],terrainBed=[],index=[],grid=[];
+  const contactPositions=[],contactColors=[],contactIndices=[];
   // Sample a one-vertex border for matching normals on adjacent tiles.
   for(let b=-1;b<=n+1;b++){const row=[];for(let a=-1;a<=n+1;a++)row.push(surface(ox+a*step,oz+b*step,p));grid.push(row);}
   for(let b=0;b<=n;b++)for(let a=0;a<=n;a++){
    const s=grid[b+1][a+1],dx=(grid[b+1][a+2].height-grid[b+1][a].height)/(2*step),
     dz=(grid[b+2][a+1].height-grid[b][a+1].height)/(2*step),len=Math.hypot(dx,1,dz);
    pos.push(a*step,s.height,b*step);norm.push(-dx/len,1/len,-dz/len);colors.push(...colorAt(s,Math.hypot(dx,dz)));
-   wet.push(1-smooth(-.004,.004,s.bed));vegetation.push(0);terrainBed.push(s.bed);
+   wet.push(1-smooth(-.004,.004,s.bed));vegetation.push(0);foliage.push(0);terrainBed.push(s.bed);
   }
   for(let b=0;b<n;b++)for(let a=0;a<n;a++){const k=b*(n+1)+a;index.push(k,k+n+1,k+1,k+1,k+n+1,k+n+2);}
-  function tri(a,b,c,col){
+  function tri(a,b,c,col,leaf=0){
    const u=b.map((v,k)=>v-a[k]),v=c.map((q,k)=>q-a[k]);
    const no=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],l=Math.hypot(...no)||1,k=pos.length/3;
-   for(const q of [a,b,c]){pos.push(...q);norm.push(...no.map(t=>t/l));colors.push(...col);wet.push(0);vegetation.push(1);terrainBed.push(1);}index.push(k,k+1,k+2);
+   for(const q of [a,b,c]){pos.push(...q);norm.push(...no.map(t=>t/l));colors.push(...col);wet.push(0);vegetation.push(1);foliage.push(leaf);terrainBed.push(1);}index.push(k,k+1,k+2);
   }
   function cone(x,y,z,r,h,top,col,sides=6){
    for(let k=0;k<sides;k++){
     const a=2*Math.PI*k/sides,b=2*Math.PI*(k+1)/sides;
     const p0=[x+r*Math.cos(a),y,z+r*Math.sin(a)],p1=[x+r*Math.cos(b),y,z+r*Math.sin(b)];
     const p2=[x+top*Math.cos(a),y+h,z+top*Math.sin(a)],p3=[x+top*Math.cos(b),y+h,z+top*Math.sin(b)];
-    tri(p0,p2,p1,col);if(top>0)tri(p1,p2,p3,col);
+    tri(p0,p2,p1,col,top===0?1:0);if(top>0)tri(p1,p2,p3,col);
    }
   }
   function crown(x,y,z,r,h,col,seed){
@@ -128,12 +129,28 @@
      const a=2*Math.PI*k/sides,cs=Math.cos(a),sn=Math.sin(a),jitter=.85+.25*hash(k,j,seed);
      pos.push(x+r*rr*cs*jitter,y+h*sy,z+r*rr*sn*jitter);
      const n=Math.hypot(rr,sy*r/h);norm.push(rr*cs/n,sy*r/h/n,rr*sn/n);
-     colors.push(...col);wet.push(0);vegetation.push(1);terrainBed.push(1);
+     colors.push(...col);wet.push(0);vegetation.push(1);foliage.push(.55+.45*rr);terrainBed.push(1);
     }
    }
    for(let j=0;j<rings;j++)for(let k=0;k<sides;k++){
     const a=start+j*sides+k,b=start+j*sides+(k+1)%sides,c=a+sides,d=b+sides;
     index.push(a,b,c,b,d,c);
+   }
+  }
+  function groundAt(x,z){
+   const u0=x/step,v0=z/step,i=Math.floor(u0),j=Math.floor(v0),u=u0-i,v=v0-j;
+   const h=(a,b)=>a>=-1&&a<=n+1&&b>=-1&&b<=n+1?grid[b+1][a+1].height:surface(ox+a*step,oz+b*step,p).height;
+   const a=h(i,j),b=h(i+1,j),c=h(i,j+1),d=h(i+1,j+1);
+   return u+v<=1?a*(1-u-v)+b*u+c*v:d*(u+v-1)+c*(1-u)+b*(1-v);
+  }
+  function contact(x,z,h,seed){
+   if(!p.worldShadows)return;
+   const base=contactPositions.length/3,r=h*(.17+.04*hash(seed,4,p.seed)),n=8;
+   for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
+    const u=2*i/n-1,v=2*j/n-1,dist=Math.hypot(u,v);
+    const xx=x+u*r,zz=z+v*r,alpha=.48*(1-smooth(.12,1,dist))**2;
+    contactPositions.push(xx,groundAt(xx,zz)+.8,zz);contactColors.push(1,1,1,alpha);
+    if(i<n&&j<n){const a=base+j*(n+1)+i;contactIndices.push(a,a+n+1,a+1,a+1,a+n+1,a+n+2);}
    }
   }
   if(p.worldTrees>0){
@@ -151,6 +168,7 @@
     const h00=grid[gz+1][gx+1].height,h10=grid[gz+1][gx+2].height,h01=grid[gz+2][gx+1].height,h11=grid[gz+2][gx+2].height;
     const y=u+v<=1?h00*(1-u-v)+h10*u+h01*v:h11*(u+v-1)+h01*(1-u)+h10*(1-v);
     const h=600+hash(x,z,p.seed^13)*650;
+    contact(px,pz,h,x^z);
     cone(px,y,pz,h*.045,h*.55,h*.025,linear([.31,.20,.12]));
     if(biome&&p.biomeVegetation&&biome.name==="boreal"){
      const green=linear([.14,.30,.21]);
@@ -167,21 +185,27 @@
     }
    }
   }
-  return {positions:pos,normals:norm,colors,wet,vegetation,terrainBed,indices:index};
+  return {positions:pos,normals:norm,colors,wet,vegetation,foliage,terrainBed,indices:index,contactPositions,contactColors,contactIndices};
  }
  function build(x,z,input,cache=new Map()){
   const p=settings(input),size=tileSize(p),plan=tilesFor(x,z,p),origin=plan.cell.map(v=>v*size);
-  const positions=[],normals=[],colors=[],wet=[],vegetation=[],terrainBed=[],indices=[],prefix=JSON.stringify(p)+":";
+  const positions=[],normals=[],colors=[],wet=[],vegetation=[],foliage=[],terrainBed=[],indices=[],prefix=JSON.stringify(p)+":";
+  const contactPositions=[],contactColors=[],contactIndices=[];
   for(const [i,j] of plan.tiles){
    const key=prefix+i+","+j;let t=cache.get(key);
    if(!t){t=makeTile(i,j,p);cache.set(key,t);if(cache.size>256)cache.delete(cache.keys().next().value);}
    const base=positions.length/3,dx=i*size-origin[0],dz=j*size-origin[1];
    for(let k=0;k<t.positions.length;k+=3)positions.push(t.positions[k]+dx,t.positions[k+1],t.positions[k+2]+dz);
    for(const v of t.normals)normals.push(v);for(const v of t.colors)colors.push(v);for(const v of t.wet)wet.push(v);for(const v of t.vegetation)vegetation.push(v);for(const v of t.terrainBed)terrainBed.push(v);
+   for(const v of t.foliage)foliage.push(v);
    for(const k of t.indices)indices.push(base+k);
+   const cb=contactPositions.length/3;
+   for(let k=0;k<t.contactPositions.length;k+=3)contactPositions.push(t.contactPositions[k]+dx,t.contactPositions[k+1],t.contactPositions[k+2]+dz);
+   for(const v of t.contactColors)contactColors.push(v);for(const k of t.contactIndices)contactIndices.push(cb+k);
   }
   return {origin,cell:plan.cell,positions:new Float32Array(positions),normals:new Float32Array(normals),
-   colors:new Float32Array(colors),wet:new Float32Array(wet),vegetation:new Float32Array(vegetation),terrainBed:new Float32Array(terrainBed),indices:new Uint32Array(indices)};
+   colors:new Float32Array(colors),wet:new Float32Array(wet),vegetation:new Float32Array(vegetation),foliage:new Float32Array(foliage),terrainBed:new Float32Array(terrainBed),indices:new Uint32Array(indices),
+   contactPositions:new Float32Array(contactPositions),contactColors:new Float32Array(contactColors),contactIndices:new Uint32Array(contactIndices)};
  }
  return Object.freeze({settings,tileSize,tilesFor,surface,makeTile,build});
 });

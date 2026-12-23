@@ -314,10 +314,11 @@
           }
           // The V2 decorative plane is visual only, never a physical shadow caster.
           if(mesh.userData.captionDecoration){if(proxy){hiddenNodes.push([mesh,mesh.visible]);mesh.visible=false;}return;}
+          if(mesh.userData.tokieContactDecal){if(proxy){hiddenNodes.push([mesh,mesh.visible]);mesh.visible=false;}return;}
           const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
           const old = {mesh, material:mesh.material, cast:mesh.castShadow, receive:mesh.receiveShadow};
           borrowed.push(old);
-          mesh.castShadow = hasShadows && !!eligibleCaster(row);
+          mesh.castShadow = hasShadows && !!eligibleCaster(row) && !mesh.userData.tokieNoShadowCast;
           mesh.receiveShadow = !proxy && hasShadows;
           if(!proxy)for(const material of materials)receivers.add(material);
           // Cross-object glass only, to avoid self-filtering mixed geometry.

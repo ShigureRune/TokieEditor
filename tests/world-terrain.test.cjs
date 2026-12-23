@@ -66,3 +66,17 @@ test("ocean controls and depth data are bounded and deterministic",()=>{
  const scene=world.build(0,0,{worldResolution:8,worldTrees:0});
  assert.equal(scene.terrainBed.length,scene.positions.length/3);
 });
+
+test("tree contact decals follow terrain and respect shadow settings",()=>{
+ const p={seed:42,worldResolution:8,worldTrees:100,worldTectonics:false,worldScale:12000};
+ const tile=world.makeTile(-1,0,p),off=world.makeTile(-1,0,{...p,worldShadows:false});
+ assert.ok(tile.contactPositions.length>0);
+ assert.equal(tile.foliage.length,tile.positions.length/3);
+ assert.ok(tile.foliage.some(x=>x>0));assert.ok(tile.foliage.some(x=>x===0));
+ assert.equal(tile.contactColors.length,tile.contactPositions.length/3*4);
+ assert.ok(tile.contactIndices.every(i=>i>=0&&i<tile.contactPositions.length/3));
+ assert.ok(tile.contactPositions.every(Number.isFinite));
+ assert.ok(tile.contactColors.every(x=>x>=0&&x<=1));
+ assert.equal(off.contactPositions.length,0);
+ assert.deepEqual(tile.contactPositions,world.makeTile(-1,0,p).contactPositions);
+});

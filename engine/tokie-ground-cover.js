@@ -119,6 +119,21 @@
    midEnd:Math.max(lod.midEnd,lod.nearEnd*scale*1.6)};
  }
  function midGrid(scale=1){return Math.max(4,Math.round(14/Math.sqrt(scale)));}
+ // Preview playback alone may reduce the instance count. Fixed frames always use 1.
+ function previewQuality(current,frameMs){
+  if(!Number.isFinite(frameMs)||frameMs<=0)return current;
+  return Math.max(.25,Math.min(1,current+(frameMs>38 ? -.15 : frameMs<27 ? .10 : 0)));
+ }
+ // Order complete blades in spatially interleaved groups for preview draw ranges.
+ function interleaveBlades(indices){
+  if(indices.length%9)throw Error("草の三角形が不正です。");
+  const groups=Array.from({length:16},()=>[]);
+  for(let i=0;i<indices.length;i+=9){
+   const group=groups[(Math.imul(i/9,2654435761)>>>28)&15];
+   for(let k=0;k<9;k++)group.push(indices[i+k]);
+  }
+  return groups.flat();
+ }
  // Compensate for fewer blades per square metre in the middle LOD.
  function coverageWidth(explicitCount){
   const near=explicitCount?600000/(Math.PI*36*36):12/(.45*.45),mid=1.96*16;
@@ -163,5 +178,5 @@
    }
   return {count:roots.length/3,roots:new Float32Array(roots),shapes:new Float32Array(shapes)};
  }
- return Object.freeze({buildGrass,buildGrassInstances,buildGrassClumps,coverageWidth,lod,lodFor,midGrid,hash,noise});
+ return Object.freeze({buildGrass,buildGrassInstances,buildGrassClumps,coverageWidth,lod,lodFor,midGrid,previewQuality,interleaveBlades,hash,noise});
 });

@@ -84,3 +84,15 @@ test("extended grass detail is opt-in, bounded and deterministic",()=>{
  assert.deepEqual(a,cover.buildGrassInstances(world,p,0,0,[0,0]));
  assert.equal(cover.buildGrassInstances(world,{...p,worldGrassCount:0,worldGrassDensity:0},0,0,[0,0]).count,0);
 });
+
+test("preview grass quality is bounded and recovers with faster frames",()=>{
+ assert.equal(cover.previewQuality(1,16),1);
+ assert.ok(cover.previewQuality(1,50)<1);
+ assert.ok(cover.previewQuality(.5,16)>.5);
+ assert.equal(cover.previewQuality(.25,100),.25);
+ assert.equal(cover.previewQuality(.7,NaN),.7);
+ const indices=Array.from({length:9*64},(_,i)=>i),sorted=cover.interleaveBlades(indices);
+ assert.deepEqual([...sorted].sort((a,b)=>a-b),indices);
+ for(let i=0;i<sorted.length;i+=9)assert.equal(sorted[i+8]-sorted[i],8);
+ assert.throws(()=>cover.interleaveBlades([1]));
+});
