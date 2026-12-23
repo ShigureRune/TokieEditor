@@ -50,3 +50,15 @@ test("foliage forms local clusters without changing the branch skeleton",()=>{
  }
  assert.ok(neighbors/points.length>5,"nearby leaves should form local clusters");
 });
+
+test("broadleaf crowns spread laterally across seeds",()=>{
+ for(const seed of [1,71,123,999]){
+  const {vertices}=tree.generate({seed,density:0});
+  const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+  for(let i=0;i<vertices.length;i+=13)for(let k=0;k<3;k++){
+   lo[k]=Math.min(lo[k],vertices[i+k]);hi[k]=Math.max(hi[k],vertices[i+k]);
+  }
+  const span=hi.map((v,i)=>v-lo[i]);
+  assert.ok(Math.max(span[0],span[2])>span[1]*.90);
+ }
+});
