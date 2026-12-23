@@ -2081,31 +2081,32 @@ function timelineRenderer({host,onChange,onError}){
       uint n=uint(cell.x)*374761393u ^ uint(cell.y)*668265263u ^ salt*1274126177u;
       n=(n^(n>>13u))*1274126177u;return float(n^(n>>16u))/4294967296.0;
      }
-     vec2 barkCells(vec2 p){
-      ivec2 cell=ivec2(floor(p));vec2 f=fract(p);float first=9.0,second=9.0,tone=0.5;
-      for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
-       ivec2 id=cell+ivec2(x,y);id.x=((id.x%32)+32)%32;
-       vec2 jitter=vec2(barkHash(id,1u),barkHash(id,2u));
-       vec2 d=vec2(float(x),float(y))+.02+.96*jitter-f;float dist=dot(d,d);
-       if(dist<first){second=first;first=dist;tone=barkHash(id,3u);}else if(dist<second)second=dist;
-      }
-      return vec2(sqrt(second)-sqrt(first),tone);
-     }`)
+     float barkNoise(vec2 p,int period,uint salt){
+      ivec2 id=ivec2(floor(p));vec2 f=fract(p);f=f*f*(3.0-2.0*f);
+      int x0=((id.x%period)+period)%period,x1=(x0+1)%period;
+      return mix(mix(barkHash(ivec2(x0,id.y),salt),barkHash(ivec2(x1,id.y),salt),f.x),
+       mix(barkHash(ivec2(x0,id.y+1),salt),barkHash(ivec2(x1,id.y+1),salt),f.x),f.y);
+     }
+     `)
      .replace("#include <color_fragment>",`#include <color_fragment>
       float barkRelief=0.0;
       vec3 bark=vec3(0.0);
       if(vTreeMeta.z<1.5){
-       float angle=vTreeMeta.x*6.2831853,v=vTreeMeta.y,rad=vTreeMeta.w;
-       vec2 q=vec2(vTreeMeta.x*32.0+sin(angle*3.0+v*4.0)*.32+sin(angle*7.0-v*11.0)*.13+sin(angle*17.0+v*39.0)*.085,
-        v*8.5+sin(angle*5.0+v*6.0)*.35+sin(angle*13.0-v*27.0)*.10);
-       vec2 cell=barkCells(q);
-       float ridge=smoothstep(.025,.32,cell.x);
-       float plate=ridge*(.70+.30*cell.y);
-       float grain=fract(sin(dot(floor(q*13.0),vec2(12.9898,78.233)))*43758.5453);
-       barkRelief=plate*.26+grain*.035;
-       float tone=clamp(plate*.66+cell.y*.25+grain*.09,0.0,1.0);
-       bark=mix(vec3(.025,.014,.009),vec3(.27,.20,.15),tone);
-       bark*=mix(.48,1.08,ridge);
+       float u=vTreeMeta.x,v=vTreeMeta.y;
+       float warp=(barkNoise(vec2(u*7.0,v*2.3),7,4u)-.5)*.055;
+       float field=.76*barkNoise(vec2((u+warp)*27.0,v*4.8),27,11u)
+                  +.24*barkNoise(vec2((u+warp)*53.0,v*11.0),53,12u);
+       float ridge=smoothstep(.018,.15,abs(field-.48));
+       float wear=smoothstep(.50,.82,barkNoise(vec2(u*17.0,v*7.5),17,13u))*.75;
+       ridge=mix(ridge,1.0,wear);
+       float flakeField=.65*barkNoise(vec2(u*73.0,v*29.0),73,14u)
+                       +.35*barkNoise(vec2(u*137.0,v*61.0),137,15u);
+       float flakes=smoothstep(.025,.19,abs(flakeField-.47));
+       float grain=barkNoise(vec2(u*128.0,v*52.0),128,8u);
+       barkRelief=ridge*.16+flakes*.10+grain*.045;
+       float tone=clamp(ridge*.39+field*.16+flakes*.23+grain*.22,0.0,1.0);
+       bark=mix(vec3(.036,.023,.016),vec3(.27,.205,.15),tone);
+       bark*=mix(.72,1.06,ridge)*mix(.83,1.04,flakes);
       }
       vec3 leaf=mix(vec3(0.025,0.085,0.009),vec3(0.23,0.37,0.048),
        clamp(0.24+0.55*vTreeMeta.w+0.21*vTreeMeta.y,0.0,1.0));
@@ -2116,13 +2117,13 @@ function timelineRenderer({host,onChange,onError}){
        vec3 r1=cross(q1,normal),r2=cross(normal,q0);
        float det=dot(q0,r1);
        vec3 grad=sign(det)*(dFdx(barkRelief)*r1+dFdy(barkRelief)*r2);
-       normal=normalize(abs(det)*normal-1.4*grad);
+       normal=normalize(abs(det)*normal-2.0*grad);
       }`)
      .replace("#include <opaque_fragment>",`outgoingLight=mix(outgoingLight,treeHaze,smoothstep(treeRadius*0.72,treeRadius*0.98,length(vViewPosition)));
       #include <opaque_fragment>`);
     shader.fragmentShader=leafTransmission(shader.fragmentShader,"step(1.5,vTreeMeta.z)");
    };
-   treeMaterial.customProgramCacheKey=()=>"tokie-tree-v68-bark-3";
+   treeMaterial.customProgramCacheKey=()=>"tokie-tree-v68-bark-5";
    treeModel=new T.InstancedMesh(treeGeometry,treeMaterial,2);
    treeModel.customDepthMaterial=treeDepth;treeModel.customDistanceMaterial=treeDistance;
    treeModel.frustumCulled=false;treeModel.visible=false;treeModel.count=0;

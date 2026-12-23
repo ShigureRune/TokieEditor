@@ -13,25 +13,25 @@
   const aSeed=a.seed;
   const add=(a,b)=>a.map((v,i)=>v+b[i]),sub=(a,b)=>a.map((v,i)=>v-b[i]),mul=(a,s)=>a.map(v=>v*s),dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],unit=a=>mul(a,1/Math.max(1e-8,Math.hypot(...a))),clamp=x=>Math.max(0,Math.min(1,x));function smooth(l,h,x){let t=clamp((x-l)/(h-l));return t*t*(3-2*t)}let state=71,data,offset=0,leaves=0,branches=0,cy=4.5,ratio=1;function rnd(){state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296}function vertex(p,n,u,v,kind,r=0,anchor=p){if(offset+13>data.length){let b=new Float32Array(data.length*2);b.set(data);data=b}data.set([...p,...n,u,v,kind,r,...anchor],offset);offset+=13;}
 // Periodic bark relief around each limb. The seam at u=0/1 stays closed.
-// The same periodic bark cells are evaluated in the material shader.
+// The material shader evaluates the same noise field for aligned relief.
 function barkCellHash(x,y,salt){
  let n=(Math.imul(x|0,374761393)^Math.imul(y|0,668265263)^Math.imul(salt,1274126177))>>>0;
  n=Math.imul(n^(n>>>13),1274126177)>>>0;
  return ((n^(n>>>16))>>>0)/4294967296;
 }
+function barkNoise(u,v,period,salt){
+ let x=u*period,y=v,ix=Math.floor(x),iy=Math.floor(y),fx=x-ix,fy=y-iy;
+ fx=fx*fx*(3-2*fx);fy=fy*fy*(3-2*fy);
+ function h(i,j){return barkCellHash(((i%period)+period)%period,j,salt);}
+ return (h(ix,iy)*(1-fx)+h(ix+1,iy)*fx)*(1-fy)+(h(ix,iy+1)*(1-fx)+h(ix+1,iy+1)*fx)*fy;
+}
 function barkRelief(u,v,r){
- let angle=u*Math.PI*2;
- let x=u*32+Math.sin(angle*3+v*4)*.32+Math.sin(angle*7-v*11)*.13+Math.sin(angle*17+v*39)*.085;
- let y=v*8.5+Math.sin(angle*5+v*6)*.35+Math.sin(angle*13-v*27)*.10;
- let ix=Math.floor(x),iy=Math.floor(y),first=9,second=9,tone=.5;
- for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
-  let cx=ix+dx,cy=iy+dy,id=((cx%32)+32)%32;
-  let px=cx+.02+.96*barkCellHash(id,cy,1)-x,py=cy+.02+.96*barkCellHash(id,cy,2)-y;
-  let d=px*px+py*py;
-  if(d<first){second=first;first=d;tone=barkCellHash(id,cy,3);}else if(d<second)second=d;
- }
- let ridge=smooth(.025,.32,Math.sqrt(second)-Math.sqrt(first));
- return Math.min(.055,r*.13)*((ridge*(.70+.30*tone))-.55);
+ let warp=(barkNoise(u,v*2.3,7,4)-.5)*.055;
+ let field=.76*barkNoise(u+warp,v*4.8,27,11)+.24*barkNoise(u+warp,v*11,53,12);
+ let ridge=smooth(.018,.15,Math.abs(field-.48));
+ let wear=smooth(.50,.82,barkNoise(u,v*7.5,17,13))*.75;
+ ridge=ridge+(1-ridge)*wear;
+ return Math.min(.032,r*.09)*(ridge*.85-.46);
 }
 function tube(points,radii,sides,flare=0){
  let rings=[],side=null,arc=points[0][0]*.73+points[0][1]+points[0][2]*.41;
