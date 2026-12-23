@@ -19,14 +19,14 @@
    v=v??d;if(!Number.isFinite(v)||v<lo||v>hi||(integer&&!Number.isInteger(v)))throw Error("地球環境の設定が範囲外です。");return v;
   };
   const haze=p.worldHazeColor??"#91b9df";if(!/^#[0-9a-f]{6}$/i.test(haze))throw Error("地球環境の霞の色が不正です。");
-  if(typeof (p.worldShadows??true)!=="boolean"||typeof (p.worldReflections??true)!=="boolean"||typeof (p.worldTectonics??false)!=="boolean")throw Error("地球環境の影・反射・プレート設定が不正です。");
+  if(typeof (p.worldShadows??true)!=="boolean"||typeof (p.worldReflections??true)!=="boolean"||typeof (p.worldTectonics??false)!=="boolean"||typeof (p.worldTreeDetail??false)!=="boolean")throw Error("地球環境の影・反射・プレート設定が不正です。");
   for(const k of ["worldBiomes","biomeVegetation","biomeWeather","worldSandDetail","worldGrass","worldGrassSeasonal"])if(p[k]!==undefined&&typeof p[k]!=="boolean")throw Error("バイオーム設定が不正です。");
   const grassColor=(v,d)=>{v=v??d;if(typeof v!=="string"||!/^#[0-9a-f]{6}$/i.test(v))throw Error("草の色が不正です。");return v.toLowerCase();};
   const sandKind=p.worldSandKind??"auto";if(!["auto","desert","beach","red","black"].includes(sandKind))throw Error("砂の種類が不正です。");
   return {seed:bounded(p.seed,1,0,4294967295,true),terrainSea:bounded(p.terrainSea,50,0,100),
    terrainMount:bounded(p.terrainMount,60,0,100),terrainDetail:bounded(p.terrainDetail,50,0,100),
    worldRadius:bounded(p.worldRadius,150,50,1000),worldScale:bounded(p.worldScale,500,50,10000000),
-   worldRelief:bounded(p.worldRelief,80,0,500),worldTrees:bounded(p.worldTrees,35,0,100),
+   worldRelief:bounded(p.worldRelief,80,0,500),worldTrees:bounded(p.worldTrees,35,0,100),worldTreeDetail:p.worldTreeDetail??false,
    worldResolution:bounded(p.worldResolution,16,8,32,true),worldHazeColor:haze,
    worldShadows:p.worldShadows??true,worldReflections:p.worldReflections??true,worldTectonics:p.worldTectonics??false,
    worldPlateSize:bounded(p.worldPlateSize,700,100,10000000),worldContinents:bounded(p.worldContinents,30,5,95),
@@ -98,7 +98,7 @@
  function makeTile(i,j,input){
   const p=settings(input),size=tileSize(p),n=p.worldResolution,step=size/n,ox=i*size,oz=j*size;
   const pos=[],norm=[],colors=[],wet=[],vegetation=[],foliage=[],terrainBed=[],index=[],grid=[];
-  const contactPositions=[],contactColors=[],contactIndices=[];
+  const contactPositions=[],contactColors=[],contactIndices=[],trees=[];
   // Sample a one-vertex border for matching normals on adjacent tiles.
   for(let b=-1;b<=n+1;b++){const row=[];for(let a=-1;a<=n+1;a++)row.push(surface(ox+a*step,oz+b*step,p));grid.push(row);}
   for(let b=0;b<=n;b++)for(let a=0;a<=n;a++){
@@ -169,10 +169,12 @@
     const y=u+v<=1?h00*(1-u-v)+h10*u+h01*v:h11*(u+v-1)+h01*(1-u)+h10*(1-v);
     const h=600+hash(x,z,p.seed^13)*650;
     contact(px,pz,h,x^z);
+    const first=index.length,treeSeed=hash(x,z,p.seed^137);
     cone(px,y,pz,h*.045,h*.55,h*.025,linear([.31,.20,.12]));
     if(biome&&p.biomeVegetation&&biome.name==="boreal"){
      const green=linear([.14,.30,.21]);
      for(let k=0;k<3;k++)cone(px,y+h*(.27+k*.19),pz,h*(.25-k*.055),h*.42,0,green);
+     trees.push({x:px,y,z:pz,height:h,seed:treeSeed,first,last:index.length,boreal:true});
      continue;
     }
     const green=linear(mix([.12,.30,.13],[.34,.49,.20],hash(x,z,p.seed^27)));
@@ -183,14 +185,15 @@
      const tint=green.map(v=>v*(.82+.25*hash(x+k,z,p.seed^42)));
      crown(px+dx*h*.18,y+h*(.57+.10*hash(x,z+k,p.seed^7)),pz+dz*h*.18,h*.19,h*.20,tint,p.seed^x^z^k);
     }
+    trees.push({x:px,y,z:pz,height:h,seed:treeSeed,first,last:index.length,boreal:false});
    }
   }
-  return {positions:pos,normals:norm,colors,wet,vegetation,foliage,terrainBed,indices:index,contactPositions,contactColors,contactIndices};
+  return {positions:pos,normals:norm,colors,wet,vegetation,foliage,terrainBed,indices:index,contactPositions,contactColors,contactIndices,trees};
  }
  function build(x,z,input,cache=new Map()){
   const p=settings(input),size=tileSize(p),plan=tilesFor(x,z,p),origin=plan.cell.map(v=>v*size);
   const positions=[],normals=[],colors=[],wet=[],vegetation=[],foliage=[],terrainBed=[],indices=[],prefix=JSON.stringify(p)+":";
-  const contactPositions=[],contactColors=[],contactIndices=[];
+  const contactPositions=[],contactColors=[],contactIndices=[],trees=[];
   for(const [i,j] of plan.tiles){
    const key=prefix+i+","+j;let t=cache.get(key);
    if(!t){t=makeTile(i,j,p);cache.set(key,t);if(cache.size>256)cache.delete(cache.keys().next().value);}
@@ -198,12 +201,14 @@
    for(let k=0;k<t.positions.length;k+=3)positions.push(t.positions[k]+dx,t.positions[k+1],t.positions[k+2]+dz);
    for(const v of t.normals)normals.push(v);for(const v of t.colors)colors.push(v);for(const v of t.wet)wet.push(v);for(const v of t.vegetation)vegetation.push(v);for(const v of t.terrainBed)terrainBed.push(v);
    for(const v of t.foliage)foliage.push(v);
+   const indexBase=indices.length;
    for(const k of t.indices)indices.push(base+k);
+   for(const tree of t.trees)trees.push({...tree,x:tree.x+dx,z:tree.z+dz,first:tree.first+indexBase,last:tree.last+indexBase});
    const cb=contactPositions.length/3;
    for(let k=0;k<t.contactPositions.length;k+=3)contactPositions.push(t.contactPositions[k]+dx,t.contactPositions[k+1],t.contactPositions[k+2]+dz);
    for(const v of t.contactColors)contactColors.push(v);for(const k of t.contactIndices)contactIndices.push(cb+k);
   }
-  return {origin,cell:plan.cell,positions:new Float32Array(positions),normals:new Float32Array(normals),
+  return {origin,cell:plan.cell,trees,positions:new Float32Array(positions),normals:new Float32Array(normals),
    colors:new Float32Array(colors),wet:new Float32Array(wet),vegetation:new Float32Array(vegetation),foliage:new Float32Array(foliage),terrainBed:new Float32Array(terrainBed),indices:new Uint32Array(indices),
    contactPositions:new Float32Array(contactPositions),contactColors:new Float32Array(contactColors),contactIndices:new Uint32Array(contactIndices)};
  }

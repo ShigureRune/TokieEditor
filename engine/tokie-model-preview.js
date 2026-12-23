@@ -2037,6 +2037,93 @@ function timelineRenderer({host,onChange,onError}){
     reflectionPass.value=0;worldReflectionRenderers.delete(gl);
    }
   };
+  // V6.8 is shared by nearby broadleaf trees. The lightweight tile trees remain
+  // available at distance and for boreal biomes.
+  let treeModel=null,treeGeometry=null,treeMaterial=null,treeDepth=null,treeDistance=null;
+  let worldData=null,treeSelection="";
+  function ensureTreeModel(){
+   if(treeModel)return;
+   const generated=root.TokieTreeV68.generate(),vertices=generated.vertices;
+   let top=0;for(let i=1;i<vertices.length;i+=13)top=Math.max(top,vertices[i]);
+   top=Math.max(1,top);
+   const buffer=new T.InterleavedBuffer(vertices,13);
+   treeGeometry=new T.BufferGeometry();
+   treeGeometry.setAttribute("position",new T.InterleavedBufferAttribute(buffer,3,0));
+   treeGeometry.setAttribute("normal",new T.InterleavedBufferAttribute(buffer,3,3));
+   treeGeometry.setAttribute("treeMeta",new T.InterleavedBufferAttribute(buffer,4,6));
+   treeMaterial=new T.MeshStandardMaterial({roughness:.9,side:T.DoubleSide});
+   treeDepth=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,side:T.DoubleSide});
+   treeDistance=new T.MeshDistanceMaterial({side:T.DoubleSide});
+   const treeVertex=shader=>{
+    shader.uniforms.worldWind=wind;shader.uniforms.worldOffset=offset;shader.uniforms.worldTime=clock;
+    shader.vertexShader=shader.vertexShader.replace("#include <common>",`#include <common>
+     attribute vec4 treeMeta; varying vec4 vTreeMeta;
+     uniform vec2 worldWind,worldOffset; uniform float worldTime;
+     ${windWaveGLSL}`)
+     .replace("#include <begin_vertex>",`#include <begin_vertex>
+      vec2 dir=vec2(cos(worldWind.x),sin(worldWind.x));
+      vec4 ip=instanceMatrix*vec4(position,1.0);
+      float gust=landscapeGust(ip.xz+mod(worldOffset,819200.0),dir,worldTime);
+      vec3 worldDir=vec3(dir.x,0.0,dir.y);
+      mat3 basis=mat3(instanceMatrix);
+      vec3 localDir=normalize(vec3(dot(basis[0],worldDir),dot(basis[1],worldDir),dot(basis[2],worldDir)));
+      float bend=pow(clamp(position.y/${top.toFixed(4)},0.0,1.0),2.0);
+      transformed+=localDir*bend*(worldWind.y<0.0?0.35:worldWind.y)*(0.025+0.10*gust);
+      vTreeMeta=treeMeta;`);
+   };
+   treeDepth.onBeforeCompile=treeVertex;treeDistance.onBeforeCompile=treeVertex;
+   treeDepth.customProgramCacheKey=treeDistance.customProgramCacheKey=()=>"tokie-tree-v68-depth";
+   treeMaterial.onBeforeCompile=shader=>{
+    treeVertex(shader);shader.uniforms.treeHaze=haze;shader.uniforms.treeRadius=radius;
+    shader.fragmentShader=shader.fragmentShader.replace("#include <common>",`#include <common>
+     varying vec4 vTreeMeta; uniform vec3 treeHaze; uniform float treeRadius;`)
+     .replace("#include <color_fragment>",`#include <color_fragment>
+      float barkGrain=0.5+0.25*sin(vTreeMeta.x*151.0+sin(vTreeMeta.y*15.0)*1.7)
+       +0.25*sin(vTreeMeta.x*327.0+vTreeMeta.y*8.0);
+      vec3 bark=mix(vec3(0.045,0.029,0.018),vec3(0.27,0.22,0.16),barkGrain*0.75);
+      vec3 leaf=mix(vec3(0.025,0.085,0.009),vec3(0.23,0.37,0.048),
+       clamp(0.24+0.55*vTreeMeta.w+0.21*vTreeMeta.y,0.0,1.0));
+      diffuseColor.rgb=mix(bark,leaf,step(1.5,vTreeMeta.z));`)
+     .replace("#include <opaque_fragment>",`outgoingLight=mix(outgoingLight,treeHaze,smoothstep(treeRadius*0.72,treeRadius*0.98,length(vViewPosition)));
+      #include <opaque_fragment>`);
+    shader.fragmentShader=leafTransmission(shader.fragmentShader,"step(1.5,vTreeMeta.z)");
+   };
+   treeMaterial.customProgramCacheKey=()=>"tokie-tree-v68-1";
+   treeModel=new T.InstancedMesh(treeGeometry,treeMaterial,2);
+   treeModel.customDepthMaterial=treeDepth;treeModel.customDistanceMaterial=treeDistance;
+   treeModel.frustumCulled=false;treeModel.visible=false;treeModel.count=0;
+   treeModel.userData.treeHeight=top;model.add(treeModel);
+  }
+  const treeTransform=new T.Object3D();
+  function updateTrees(){
+   if(!p.worldTreeDetail||!worldData)return false;
+   const selected=worldData.trees.filter(t=>!t.boreal)
+    .map(t=>({t,d:Math.hypot(t.x-eye.value.x,t.z-eye.value.y,t.y-eyeWorld.y)}))
+    .filter(o=>o.d<2500).sort((a,b)=>a.d-b.d||a.t.first-b.t.first).slice(0,2).map(o=>o.t);
+   const selection=selected.map(t=>t.first).sort((a,b)=>a-b).join(",");
+   if(selection===treeSelection)return false;
+   treeSelection=selection;
+   if(selected.length){
+    ensureTreeModel();treeModel.count=selected.length;treeModel.visible=true;
+    for(let i=0;i<selected.length;i++){
+     const t=selected[i],size=t.height/treeModel.userData.treeHeight;
+     treeTransform.position.set(t.x,t.y,t.z);treeTransform.rotation.set(0,t.seed*Math.PI*2,0);
+     treeTransform.scale.set(size*(.9+.2*t.seed),size,size*(1.1-.2*t.seed));treeTransform.updateMatrix();
+     treeModel.setMatrixAt(i,treeTransform.matrix);
+    }
+    treeModel.instanceMatrix.needsUpdate=true;
+   }else if(treeModel){treeModel.count=0;treeModel.visible=false;}
+   const ranges=selected.slice().sort((a,b)=>a.first-b.first),indices=worldData.indices;
+   let result=indices;
+   if(ranges.length){
+    const length=indices.length-ranges.reduce((n,t)=>n+t.last-t.first,0);
+    result=new Uint32Array(length);let src=0,dst=0;
+    for(const t of ranges){result.set(indices.subarray(src,t.first),dst);dst+=t.first-src;src=t.last;}
+    result.set(indices.subarray(src),dst);
+   }
+   geometry.dispose();geometry.setIndex(new T.BufferAttribute(result,1));
+   return true;
+  }
   let cell="",hasWater=false,appearanceKey="",grassFullCount=0,previewGrassQuality=1;
   const matrix=new T.Matrix4(),rotation=new T.Quaternion(),euler=new T.Euler(),scale=new T.Vector3(),position=new T.Vector3(),eyeWorld=new T.Vector3();
   function updateWorld(v,time=0,climate=null,appearance=p,grassQuality=1){
@@ -2110,8 +2197,8 @@ function timelineRenderer({host,onChange,onError}){
    if(instancedGrass&&grassModel?.geometry.isInstancedBufferGeometry)
     grassModel.geometry.instanceCount=Math.floor(grassFullCount*grassQuality);
    else if(grassModel)grassModel.geometry.setDrawRange(0,Math.floor(grassFullCount*grassQuality/9)*9);
-   if(key===cell)return timeChanged||!!appearanceChanged||qualityChanged;
-   const data=world.build(eyeWorld.x,eyeWorld.z,p,cache);
+   if(key===cell){const treesChanged=updateTrees();return timeChanged||!!appearanceChanged||qualityChanged||treesChanged;}
+   const data=world.build(eyeWorld.x,eyeWorld.z,p,cache);worldData=data;treeSelection=null;
    hasWater=data.wet.some(v=>v>.5);
    geometry.dispose();
    geometry.setAttribute("position",new T.BufferAttribute(data.positions,3));
@@ -2126,9 +2213,9 @@ function timelineRenderer({host,onChange,onError}){
    contactGeometry.setIndex(new T.BufferAttribute(data.contactIndices,1));contactGeometry.computeBoundingSphere();
    geometry.setAttribute("terrainBed",new T.BufferAttribute(data.terrainBed,1));
    geometry.setIndex(new T.BufferAttribute(data.indices,1));geometry.computeBoundingSphere();
-   model.position.set(data.origin[0],-seaOffset,data.origin[1]);cell=key;return true;
+   model.position.set(data.origin[0],-seaOffset,data.origin[1]);cell=key;updateTrees();return true;
   }
-  return {T,model,projectSized3D:true,updateWorld,dispose(){reflectionTarget?.dispose();grassModel?.geometry.dispose();grassModel?.material.dispose();grassMid?.geometry.dispose();grassMid?.material.dispose();contactGeometry.dispose();contactMaterial.dispose();foliageDepth.dispose();foliageDistance.dispose();geometry.dispose();material.dispose();cache.clear();}};
+  return {T,model,projectSized3D:true,updateWorld,dispose(){treeGeometry?.dispose();treeMaterial?.dispose();treeDepth?.dispose();treeDistance?.dispose();reflectionTarget?.dispose();grassModel?.geometry.dispose();grassModel?.material.dispose();grassMid?.geometry.dispose();grassMid?.material.dispose();contactGeometry.dispose();contactMaterial.dispose();foliageDepth.dispose();foliageDistance.dispose();geometry.dispose();material.dispose();cache.clear();}};
  }
  function start(n,row){
   if(n.loading||n.loaded||n.error||n.unsupported||pending>=4)return;
