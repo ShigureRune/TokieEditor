@@ -25,7 +25,7 @@
   const sandKind=p.worldSandKind??"auto";if(!["auto","desert","beach","red","black"].includes(sandKind))throw Error("砂の種類が不正です。");
   return {seed:bounded(p.seed,1,0,4294967295,true),terrainSea:bounded(p.terrainSea,50,0,100),
    terrainMount:bounded(p.terrainMount,60,0,100),terrainDetail:bounded(p.terrainDetail,50,0,100),
-   worldRadius:bounded(p.worldRadius,150,50,1000),worldScale:bounded(p.worldScale,500,50,10000000),
+   worldRadius:bounded(p.worldRadius,150,50,1500),worldScale:bounded(p.worldScale,500,50,10000000),
    worldRelief:bounded(p.worldRelief,80,0,500),worldTrees:bounded(p.worldTrees,35,0,100),worldTreeDetail:p.worldTreeDetail??true,
    worldResolution:bounded(p.worldResolution,16,8,32,true),worldHazeColor:haze,
    worldShadows:p.worldShadows??true,worldReflections:p.worldReflections??true,worldTectonics:p.worldTectonics??false,

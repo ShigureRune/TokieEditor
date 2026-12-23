@@ -39,7 +39,7 @@
   envTerrainSandAmount:{label:"砂の模様の強さ %",value:75,min:0,max:100,step:1,kind:"number"}
  };
  const controls=[
-  ["Seed","seed","シード",1,0,4294967295],["Radius","worldRadius","描画半径 m",150,50,1000],
+  ["Seed","seed","シード",1,0,4294967295],["Radius","worldRadius","描画半径 m",150,50,1500],
   ["Scale","worldScale","地形の尺度 m",500,50,10000000],["Relief","worldRelief","起伏",80,0,500],
   ["Trees","worldTrees","樹木の密度",35,0,100],["Resolution","worldResolution","地形の解像度",16,8,32],
   ["Sea","terrainSea","海面水位",50,0,100],["Mount","terrainMount","山地の隆起",60,0,100],

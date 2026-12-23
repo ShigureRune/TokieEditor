@@ -15,7 +15,8 @@ test("integrated terrain settings use the existing world renderer contract",()=>
  const p=procedural.normalize({...env.terrainSettings(sky.props),speed:1});
  assert.equal(p.mode,"world");assert.equal(p.seed,42);assert.equal(p.worldPlateSize,1200);
  assert.equal(p.worldWave,65);assert.equal(p.worldTectonics,true);
- assert.throws(()=>lights.createSky("environment",{envTerrainRadius:1001}));
+ assert.equal(lights.createSky("environment",{envTerrainRadius:1500}).props.envTerrainRadius,1500);
+ assert.throws(()=>lights.createSky("environment",{envTerrainRadius:1501}));
 });
 test("seasonal climate follows date, hemisphere and simulated time",()=>{
  const north={skyDate:"2026-01-01",skyLatitude:45,envClimateEnabled:true};

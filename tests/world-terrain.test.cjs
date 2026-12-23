@@ -4,7 +4,7 @@ const world=require("../engine/tokie-world-terrain.js"),procedural=require("../e
 test("world settings round trip and enforce budgets",()=>{
  const p=procedural.normalize({mode:"world",seed:42,worldRadius:120,worldResolution:12});
  assert.equal(world.settings(p).worldRadius,120);
- for(const v of [{worldRadius:1001},{worldResolution:9.5},{worldTrees:-1},{worldScale:NaN}])
+ for(const v of [{worldRadius:1501},{worldResolution:9.5},{worldTrees:-1},{worldScale:NaN}])
   assert.throws(()=>procedural.normalize({mode:"world",...v}));
 });
 test("tile selection is bounded and stable across camera positions",()=>{
