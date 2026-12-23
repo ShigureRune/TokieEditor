@@ -64,3 +64,23 @@ test("middle LOD compensates for reduced projected blade density",()=>{
  assert.ok(Math.abs(cover.coverageWidth(0)*midBladesPerSquareMetre-12/(.45*.45))<1e-8);
  assert.ok(Math.abs(cover.coverageWidth(600000)*midBladesPerSquareMetre-600000/(Math.PI*36*36))<1e-8);
 });
+
+test("extended grass detail is opt-in, bounded and deterministic",()=>{
+ const p=world.settings({seed:42,worldScale:12000,worldRelief:40,worldBiomes:true,biomeLatitude:35,
+  worldRadius:350,worldGrass:true,worldGrassCount:128,worldGrassDetailScale:5});
+ assert.equal(world.settings({}).worldGrassDetailScale,1);
+ assert.throws(()=>world.settings({worldGrassDetailScale:0}));
+ assert.throws(()=>world.settings({worldGrassDetailScale:6}));
+ const sky=lights.createSky("environment",{envGrassDetailScale:5});
+ assert.deepEqual(lights.create(sky.lightType,JSON.parse(JSON.stringify(sky.props)),sky.keys),sky);
+ assert.throws(()=>lights.createSky("environment",{envGrassDetailScale:6}));
+ assert.equal(cover.lodFor(1).nearEnd,3000);
+ assert.equal(cover.lodFor(5).nearStart,9000);
+ assert.equal(cover.lodFor(5).nearEnd,15000);
+ assert.equal(cover.lodFor(5).midEnd,24000);
+ const a=cover.buildGrassInstances(world,p,0,0,[0,0]);
+ assert.equal(a.count,3200);
+ assert.ok(a.roots.every(Number.isFinite)&&a.shapes.every(Number.isFinite));
+ assert.deepEqual(a,cover.buildGrassInstances(world,p,0,0,[0,0]));
+ assert.equal(cover.buildGrassInstances(world,{...p,worldGrassCount:0,worldGrassDensity:0},0,0,[0,0]).count,0);
+});

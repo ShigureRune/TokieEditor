@@ -40,6 +40,7 @@
    worldSandGrain:bounded(p.worldSandGrain,45,0,100),worldSandMoist:bounded(p.worldSandMoist,15,0,100),
    worldGrass:p.worldGrass??false,worldGrassDensity:bounded(p.worldGrassDensity,55,0,100),
    worldGrassCount:bounded(p.worldGrassCount,0,0,600000,true),
+   worldGrassDetailScale:bounded(p.worldGrassDetailScale,1,1,5),
    worldGrassHeight:bounded(p.worldGrassHeight,35,5,100),worldGrassWind:bounded(p.worldGrassWind,50,0,100),
    worldGrassDry:bounded(p.worldGrassDry,10,0,100),
    worldGrassWidth:bounded(p.worldGrassWidth,40,5,100),worldGrassVariation:bounded(p.worldGrassVariation,100,0,100),

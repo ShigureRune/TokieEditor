@@ -18,6 +18,7 @@
   envGrassEnabled:{label:"草の葉を表示",value:false,kind:"boolean"},
   envGrassDensity:{label:"草の密度 %",value:55,min:0,max:100,step:1,kind:"number"},
   envGrassCount:{label:"草の目標本数（0で自動・最大60万）",value:0,min:0,max:600000,step:1,kind:"number"},
+  envGrassDetailScale:{label:"近距離の描画距離倍率（試験）",value:1,min:1,max:5,step:0.5,kind:"number"},
   envGrassHeight:{label:"草の高さ cm",value:35,min:5,max:100,step:1,kind:"number"},
   envGrassWidth:{label:"葉幅 %",value:40,min:5,max:100,step:1,kind:"number"},
   envGrassWind:{label:"草の風揺れ %",value:50,min:0,max:100,step:1,kind:"number"},
