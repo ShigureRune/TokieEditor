@@ -1071,7 +1071,7 @@ function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint,shared=nul
    const amount=row.twilightTint||0,dir=direction3(p).map(v=>-v);
    // Disk tint follows the same altitude as the light, preserving the existing noon palette.
    const tint=c=>amount>0?solarTint(c,dir,amount/Math.max(1e-8,twilightStrength(dir)),row.skyGeographic):c;
-   g.addColorStop(0,tint("#fffef4"));g.addColorStop(.7,tint("#fff4c9"));g.addColorStop(.94,tint("#ffd179"));g.addColorStop(1,tint("#ffad45"));
+   g.addColorStop(0,"#ffffff");g.addColorStop(.55,"#fffef4");g.addColorStop(.8,tint("#fff4c9"));g.addColorStop(.94,tint("#ffd179"));g.addColorStop(1,tint("#ffad45"));
    ctx.fillStyle=g;ctx.beginPath();ctx.arc(x,y,r,0,2*Math.PI);ctx.fill();
   }
   ctx.restore();painted=true;
