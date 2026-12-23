@@ -104,6 +104,18 @@ class TreeV68BrowserTests(unittest.TestCase):
                   return window.maxTreeInstances;
                 }""", source)
                 self.assertGreater(instances, 2, "All nearby trees must use V6.8")
+                page.goto(browser.render_url("v6"))
+                unlimited = page.evaluate("""async doc=>{
+                  doc.width=160;doc.height=90;
+                  const camera=doc.items.find(i=>i.kind==='camera').cameraItem;
+                  Object.assign(camera,{x:-3301,y:3100,z:-7993});
+                  const env=doc.items.find(i=>i.kind==='light').light.props;
+                  env.envTerrainRadius=50;env.envTerrainTreeDetailDistance=0;
+                  await TokieOfflineFrames.init(doc,160,90);
+                  await TokieOfflineFrames.frameAt(0);
+                  return window.maxTreeInstances;
+                }""", source)
+                self.assertGreater(unlimited, 2, "Unlimited detail must extend beyond 25m")
                 self.assertFalse(errors, errors)
             finally:
                 instance.close()

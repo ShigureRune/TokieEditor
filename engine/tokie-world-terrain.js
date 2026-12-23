@@ -16,8 +16,9 @@
  }
  // Project coordinates are centimetres. Keep every nearby broadleaf tree;
  // the renderer shares one V6.8 geometry across their instances.
- function detailedTrees(trees,x,z,y){
-  return trees.filter(t=>!t.boreal&&Math.hypot(t.x-x,t.z-z,t.y-y)<2500);
+ function detailedTrees(trees,x,z,y,distance=25,worldRadius=Infinity){
+  return trees.filter(t=>!t.boreal&&Math.hypot(t.x-x,t.z-z)<worldRadius*100&&
+   (distance===0||Math.hypot(t.x-x,t.z-z,t.y-y)<distance*100));
  }
  function settings(p={}){
   const bounded=(v,d,lo,hi,integer=false)=>{
@@ -32,6 +33,7 @@
    terrainMount:bounded(p.terrainMount,60,0,100),terrainDetail:bounded(p.terrainDetail,50,0,100),
    worldRadius:bounded(p.worldRadius,150,50,1500),worldScale:bounded(p.worldScale,500,50,10000000),
    worldRelief:bounded(p.worldRelief,80,0,500),worldTrees:bounded(p.worldTrees,35,0,100),worldTreeDetail:p.worldTreeDetail??true,
+   worldTreeDetailDistance:bounded(p.worldTreeDetailDistance,25,0,1500),
    worldResolution:bounded(p.worldResolution,16,8,32,true),worldHazeColor:haze,
    worldShadows:p.worldShadows??true,worldReflections:p.worldReflections??true,worldTectonics:p.worldTectonics??false,
    worldPlateSize:bounded(p.worldPlateSize,700,100,10000000),worldContinents:bounded(p.worldContinents,30,5,95),

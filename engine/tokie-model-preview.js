@@ -2148,7 +2148,7 @@ function timelineRenderer({host,onChange,onError}){
   const treeTransform=new T.Object3D();
   function updateTrees(){
    if(!p.worldTreeDetail||!worldData)return false;
-   const selected=world.detailedTrees(worldData.trees,eye.value.x,eye.value.y,eyeWorld.y);
+   const selected=world.detailedTrees(worldData.trees,eye.value.x,eye.value.y,eyeWorld.y,p.worldTreeDetailDistance,p.worldRadius);
    const selection=selected.map(t=>t.first).sort((a,b)=>a-b).join(",");
    if(selection===treeSelection)return false;
    treeSelection=selection;

@@ -53,14 +53,15 @@
   ["Ripple","worldRipple","さざ波",75,0,100],["Roughness","worldRoughness","水面の粗さ",35,0,100]
  ];
  for(const [suffix,,label,value,min,max] of controls)fields["envTerrain"+suffix]={label,value,min,max,step:1,kind:"number"};
- for(const [suffix,label,value] of [["TreeDetail","樹木の高精細表示（V6.8・近距離）",true],["Tectonics","プレートから地形を生成",true],["Shadows","地形・樹木の落ち影",true],["Reflections","水面の反射",true]])
+ for(const [suffix,label,value] of [["TreeDetail","樹木の高精細表示（V6.8）",true],["Tectonics","プレートから地形を生成",true],["Shadows","地形・樹木の落ち影",true],["Reflections","水面の反射",true]])
   fields["envTerrain"+suffix]={label,value,kind:"boolean"};
+ fields.envTerrainTreeDetailDistance={label:"樹木の高精細距離 m（0で全域・高負荷）",value:25,min:0,max:1500,step:1,kind:"number"};
  fields.envTerrainHazeColor={label:"地形の霞の色",value:"#91b9df",kind:"color"};
- const terrainKeys=Object.freeze([...controls.map(([s])=>"envTerrain"+s),"envTerrainTreeDetail","envTerrainTectonics","envTerrainShadows","envTerrainReflections","envTerrainHazeColor","envTerrainSand","envTerrainSandAmount"]);
+ const terrainKeys=Object.freeze([...controls.map(([s])=>"envTerrain"+s),"envTerrainTreeDetail","envTerrainTreeDetailDistance","envTerrainTectonics","envTerrainShadows","envTerrainReflections","envTerrainHazeColor","envTerrainSand","envTerrainSandAmount"]);
  function terrainSettings(p){
   const out={type:"procedural",mode:"world"};
   for(const [suffix,key,value] of controls.map(([s,k,,v])=>[s,k,v]))out[key]=p["envTerrain"+suffix]??value;
-  for(const [suffix,key,def] of [["TreeDetail","worldTreeDetail",true],["Tectonics","worldTectonics",true],["Shadows","worldShadows",true],["Reflections","worldReflections",true],["HazeColor","worldHazeColor","#91b9df"]])
+  for(const [suffix,key,def] of [["TreeDetail","worldTreeDetail",true],["TreeDetailDistance","worldTreeDetailDistance",25],["Tectonics","worldTectonics",true],["Shadows","worldShadows",true],["Reflections","worldReflections",true],["HazeColor","worldHazeColor","#91b9df"]])
    out[key]=p["envTerrain"+suffix]??def;
   return out;
  }

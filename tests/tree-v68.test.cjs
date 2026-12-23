@@ -9,6 +9,24 @@ test("all nearby broadleaf trees use V6.8 without a two-tree cap",()=>{
  assert.deepEqual(world.detailedTrees(trees,0,0,3000),[]);
 });
 
+test("tree detail distance is configurable and zero covers the rendered radius",()=>{
+ const trees=[0,2499,2500,5000,9999,10000].map((x,first)=>({x,y:0,z:0,first}));
+ assert.deepEqual(world.detailedTrees(trees,0,0,0).map(t=>t.first),[0,1]);
+ assert.deepEqual(world.detailedTrees(trees,0,0,0,50,100).map(t=>t.first),[0,1,2]);
+ assert.deepEqual(world.detailedTrees(trees,0,0,0,0,100).map(t=>t.first),[0,1,2,3,4]);
+ assert.deepEqual(world.detailedTrees(trees,0,0,50000,0,100).map(t=>t.first),[0,1,2,3,4]);
+ assert.equal(procedural.normalize({mode:"world",worldTreeDetailDistance:0}).worldTreeDetailDistance,0);
+ assert.equal(world.settings({worldTreeDetailDistance:75}).worldTreeDetailDistance,75);
+ const settings=environment.terrainSettings({envTerrainTreeDetailDistance:0});
+ assert.equal(procedural.normalize(settings).worldTreeDetailDistance,0);
+ assert.equal(environment.terrainSettings({}).worldTreeDetailDistance,25);
+ const lights=require("../engine/tokie-lights.js");
+ const light=lights.create("ambient",{ambientMode:"environment",envTerrainTreeDetailDistance:0});
+ assert.equal(lights.create("ambient",JSON.parse(JSON.stringify(light.props))).props.envTerrainTreeDetailDistance,0);
+ assert.throws(()=>lights.create("ambient",{envTerrainTreeDetailDistance:1501}));
+ for(const value of [-1,1501,"0"])assert.throws(()=>procedural.normalize({worldTreeDetailDistance:value}));
+});
+
 test("V6.8 generates deterministic finite branch and leaf geometry",()=>{
  const a=tree.generate({seed:71,density:.005}),b=tree.generate({seed:71,density:.005});
  assert.equal(a.leaves,240);assert.ok(a.branches>0);
