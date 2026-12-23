@@ -15,10 +15,13 @@
   return (a+(b-a)*u)*(1-v)+(c+(d-c)*u)*v;
  }
  const linear=x=>x<=.04045?x/12.92:Math.pow((x+.055)/1.055,2.4);
+ const rgb=hex=>[1,3,5].map(i=>linear(parseInt(hex.slice(i,i+2),16)/255));
  function buildGrass(world,p,cx,cz,origin){
-  const positions=[],normals=[],colors=[],tips=[],indices=[];
-  if(!p.worldGrass||!p.worldGrassDensity)return {positions,normals,colors,tips,indices};
+  const positions=[],normals=[],colors=[],tips=[],tones=[],indices=[];
+  if(!p.worldGrass||!p.worldGrassDensity)return {positions,normals,colors,tips,tones,indices};
   const step=world.tileSize(p)/p.worldResolution,heights=new Map(),spacing=45,radius=3600;
+  const rootColor=rgb(p.worldGrassRootColor??"#183907"),tipColor=rgb(p.worldGrassTipColor??"#578f1b"),
+   dryColor=rgb(p.worldGrassDryColor??"#ba9e40"),variation=(p.worldGrassVariation??100)/100;
   function height(i,j){
    const key=i+","+j;if(!heights.has(key))heights.set(key,world.surface(i*step,j*step,p).height);
    return heights.get(key);
@@ -37,8 +40,9 @@
    if(s.water||s.bed<=.008)continue;
    const b=s.biomeClimate?biomes.classify({...s.biomeClimate,elevation:s.height/100}):null;
    const cover=b?b.weights.grassland+.42*(b.weights.temperate+b.weights.tropical+b.weights.boreal)+.12*b.weights.tundra:1;
-   const patch=noise(x/340,z/340,p.seed^31)*.7+noise(x/110,z/110,p.seed^81)*.3;
-   if(hash(i,j,p.seed^99)>p.worldGrassDensity/100*cover*smooth(.008,.038,s.bed)*(.25+patch*1.25))continue;
+   const size=p.worldGrassPatchSize??340,strength=(p.worldGrassPatch??100)/100;
+   const patch=noise(x/size,z/size,p.seed^31)*.7+noise(x/(size*.324),z/(size*.324),p.seed^81)*.3;
+   if(hash(i,j,p.seed^99)>p.worldGrassDensity/100*cover*smooth(.008,.038,s.bed)*(1+strength*(.25+patch*1.25-1)))continue;
    const floor=ground(x,z),slope=Math.hypot(ground(x+50,z)-floor,ground(x,z+50)-floor)/50;
    if(hash(i,j,p.seed^117)<smooth(.45,1.2,slope))continue;
    const y=floor-.35,rootDry=clamp(p.worldGrassDry/100+(1-(s.biomeClimate?.moisture??s.moisture))*.3);
@@ -47,12 +51,12 @@
     const r=hash(i+k*19,j,p.seed^51),a=hash(i,j+k*13,p.seed^71)*Math.PI*2;
     const dx=Math.cos(a),dz=Math.sin(a),sx=-dz,sz=dx;
     const bx=x+dx*r*19-origin[0],bz=z+dz*r*19-origin[1],h=p.worldGrassHeight*(.50+r*.70)*(.7+patch*.5);
-    const w=1.1+r*1.4,bend=h*(.10+.28*r),base=positions.length/3;
-    const low=[.09,.22,.028],high=[.34,.56,.105],straw=[.73,.62,.25],shade=.75+.3*r;
+    const w=(1.1+r*1.4)*(p.worldGrassWidth??40)/40,bend=h*(.10+.28*r),base=positions.length/3;
+    const shade=.75+.3*r;
     function vertex(px,py,pz,t){
-     positions.push(px,py,pz);normals.push(dx*.45,.72,dz*.45);tips.push(t,t*h);
-     for(let q=0;q<3;q++){const green=low[q]+(high[q]-low[q])*t;
-      colors.push(linear((green+(straw[q]-green)*dry*t)*shade));}
+     positions.push(px,py,pz);normals.push(dx*.45,.72,dz*.45);tips.push(t,t*h);tones.push(dry,shade);
+     for(let q=0;q<3;q++){const green=rootColor[q]+(tipColor[q]-rootColor[q])*t,straw=dryColor[q]*(.15+.85*t);
+      colors.push((green+(straw-green)*dry*t)*(1+(shade-1)*variation));}
     }
     vertex(bx-sx*w,y,bz-sz*w,0);vertex(bx+sx*w,y,bz+sz*w,0);
     vertex(bx+dx*bend*.35-sx*w*.55,y+h*.58,bz+dz*bend*.35-sz*w*.55,.58);
@@ -61,7 +65,7 @@
     indices.push(base,base+1,base+2,base+1,base+3,base+2,base+2,base+3,base+4);
    }
   }
-  return {positions,normals,colors,tips,indices};
+  return {positions,normals,colors,tips,tones,indices};
  }
  // Explicit high-count mode uses one shared blade mesh and per-instance data.
  function buildGrassInstances(world,p,cx,cz,origin){
@@ -83,9 +87,9 @@
    const s=world.surface(xx,zz,p);if(s.water||s.bed<=.008)continue;
    const b=s.biomeClimate?biomes.classify({...s.biomeClimate,elevation:s.height/100}):null;
    const cover=b?b.weights.grassland+.42*(b.weights.temperate+b.weights.tropical+b.weights.boreal)+.12*b.weights.tundra:1;
-   const patch=noise(xx/340,zz/340,p.seed^31);
+   const size=p.worldGrassPatchSize??340,patch=noise(xx/size,zz/size,p.seed^31);
    const slope=Math.hypot(ground(xx+25,zz)-ground(xx-25,zz),ground(xx,zz+25)-ground(xx,zz-25))/50;
-   const weight=cover*smooth(.008,.038,s.bed)*(1-smooth(.45,1.2,slope))*(.25+patch*1.25);
+   const weight=cover*smooth(.008,.038,s.bed)*(1-smooth(.45,1.2,slope))*(1+(p.worldGrassPatch??100)/100*(.25+patch*1.25-1));
    if(weight<=0)continue;
    total+=weight;sites.push({x,z,limit:total,moisture:s.biomeClimate?.moisture??s.moisture});
   }
@@ -98,7 +102,7 @@
    roots[n*3]=x-origin[0];roots[n*3+1]=ground(x,z)-.35;roots[n*3+2]=z-origin[1];
    shapes[n*4]=hash(n,67,seed)*Math.PI*2;
    shapes[n*4+1]=p.worldGrassHeight*(.50+r*.70);
-   shapes[n*4+2]=1.0+hash(n,79,seed)*1.4;
+   shapes[n*4+2]=(1.0+hash(n,79,seed)*1.4)*(p.worldGrassWidth??40)/40;
    shapes[n*4+3]=clamp(p.worldGrassDry/100+(1-site.moisture)*.3+(r-.5)*.3);
   }
   return {count,roots,shapes};
@@ -125,8 +129,9 @@
     const b=s.biomeClimate?biomes.classify({...s.biomeClimate,elevation:s.height/100}):null;
     const cover=b?b.weights.grassland+.42*(b.weights.temperate+b.weights.tropical+b.weights.boreal)+.12*b.weights.tundra:1;
     const slope=Math.hypot(ground(x+50,z)-ground(x-50,z),ground(x,z+50)-ground(x,z-50))/100;
+    const size=p.worldGrassPatchSize??340;
     const weight=cover*smooth(.008,.038,s.bed)*(1-smooth(.45,1.2,slope))*
-     (.25+noise(x/340,z/340,p.seed^31)*1.25)*(p.worldGrassCount?Math.min(1,p.worldGrassCount/600000):p.worldGrassDensity/100);
+     (1+(p.worldGrassPatch??100)/100*(.25+noise(x/size,z/size,p.seed^31)*1.25-1))*(p.worldGrassCount?Math.min(1,p.worldGrassCount/600000):p.worldGrassDensity/100);
     // Each world cell owns its random sequence, so moving the camera never reseeds it.
     for(let k=0;k<196;k++){
      const a=hash(i+k*19,j,p.seed^113),r=hash(i,j+k*13,p.seed^151);

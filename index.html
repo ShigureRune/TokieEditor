@@ -1567,7 +1567,9 @@ function lightControls(item){
   ["統合地形",TokieLights.worldEnvironment.terrainKeys.concat("envClimateEnabled")],
   ["バイオーム",["envBiomesEnabled","envBiomeVegetation","envBiomeWeatherWeight"]],
   ["砂の詳細",["envSandDetail","envSandKind","envSandRipple","envSandGrain","envSandMoist"]],
-  ["草の葉",["envGrassEnabled","envGrassDensity","envGrassCount","envGrassHeight","envGrassWind","envGrassDry"]],
+  ["草の葉",["envGrassEnabled","envGrassDensity","envGrassCount","envGrassHeight","envGrassWidth","envGrassWind","envGrassDry"]],
+  ["草の色",["envGrassRootColor","envGrassTipColor","envGrassDryColor","envGrassVariation","envGrassSeasonal"]],
+  ["草の群生",["envGrassPatch","envGrassPatchSize"]],
   ["統合天空・気象",["envWeatherEnabled","envWeatherChart","envWeatherVaporPreview","envWeatherChartOpacity"]],
   ["基本",["enabled","color","intensity"]],["照射対象",["targetMode","targetIds"]],
   ["気象場・凝結",["skyWeatherCondensation","skyWeatherPhysicalClouds","skyWeatherLapseRate","skyWeatherEntrainment","skyWeatherSurfaceTemperature","skyWeatherGround","skyWeatherUpdraft","skyWeatherUpdraftVariation","skyWeatherCloudAge","skyWeatherLiftDuration","skyWeatherCloudCycles","skyWeatherCloudCount"]],
@@ -3768,7 +3770,10 @@ function environmentWorldClips(active){
    worldSandRipple:p.envSandRipple??55,worldSandGrain:p.envSandGrain??45,worldSandMoist:p.envSandMoist??15,
    worldGrass:p.envGrassEnabled===true,worldGrassDensity:p.envGrassDensity??55,worldGrassHeight:p.envGrassHeight??35,
    worldGrassCount:p.envGrassCount??0,
-   worldGrassWind:p.envGrassWind??50,worldGrassDry:p.envGrassDry??10};
+   worldGrassWind:p.envGrassWind??50,worldGrassDry:p.envGrassDry??10,worldGrassWidth:p.envGrassWidth??40,
+   worldGrassRootColor:p.envGrassRootColor??"#183907",worldGrassTipColor:p.envGrassTipColor??"#578f1b",
+   worldGrassDryColor:p.envGrassDryColor??"#ba9e40",worldGrassVariation:p.envGrassVariation??100,
+   worldGrassPatch:p.envGrassPatch??100,worldGrassPatchSize:p.envGrassPatchSize??340,worldGrassSeasonal:p.envGrassSeasonal??false};
   return {...c,kind:"particle",particle:{...TokieLights.worldEnvironment.terrainSettings(p),speed:1},environmentClimate:climate,biomeSettings,groundSettings};
  });
 }
@@ -3797,7 +3802,9 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
   const scoped=screenScopedCamera(c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):projectDefaultCamera();
   const world=TokieWorldTerrain.settings({...p,...c.biomeSettings,...c.groundSettings}),lights=TokieLightRender.modelLights(objectLightRows,c.id,{x:rig.x,y:rig.y,z:rig.z},c.layer).filter(l=>l.type!=="mirrorBall");
   const fade=Math.min(c.fadeIn?bounded((position-c.start)/c.fadeIn,0,1):1,c.fadeOut?bounded((c.start+c.length-position)/c.fadeOut,0,1):1);
-  rows.push({id:c.id,kind:"world",world,worldClimate:c.environmentClimate,worldTime:visualSourceTime(c,position)*p.speed,captionKey:JSON.stringify(world),pose,rig,opacity:bounded(g.opacity,0,100)/100*fade,
+  const liveGrass=new Set(["worldGrassRootColor","worldGrassTipColor","worldGrassDryColor","worldGrassVariation","worldGrassSeasonal"]);
+  const worldGeometryKey=JSON.stringify(Object.fromEntries(Object.entries(world).filter(([k])=>!liveGrass.has(k))));
+  rows.push({id:c.id,kind:"world",world,worldClimate:c.environmentClimate,worldTime:visualSourceTime(c,position)*p.speed,captionKey:worldGeometryKey,pose,rig,opacity:bounded(g.opacity,0,100)/100*fade,
    ...modelSceneLighting(c,{lights,hasTimelineLights:lights.length>0,disableStudio:TokieLightRender.suppressesNeutralLight(objectLightRows,c.layer)}),...shadowParticipation(c),order:order.get(c.id)});
  }
  const text3D=active.filter(c=>c.kind==="text"&&c.ymType!=="VoiceItem"&&!readLayerSettings(c.layer).hidden&&materialRenderSettings(c)?.text3D&&Object.keys(c.workspaceEffects||{}).every(k=>["meshShatter","blink","visualChain","blur","color","shadow","glow","outline","attached","burn","minecraftGlint"].includes(k))&&order.has(c.id)).slice(-4);

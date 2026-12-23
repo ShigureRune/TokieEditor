@@ -20,7 +20,8 @@
   };
   const haze=p.worldHazeColor??"#91b9df";if(!/^#[0-9a-f]{6}$/i.test(haze))throw Error("地球環境の霞の色が不正です。");
   if(typeof (p.worldShadows??true)!=="boolean"||typeof (p.worldReflections??true)!=="boolean"||typeof (p.worldTectonics??false)!=="boolean")throw Error("地球環境の影・反射・プレート設定が不正です。");
-  for(const k of ["worldBiomes","biomeVegetation","biomeWeather","worldSandDetail","worldGrass"])if(p[k]!==undefined&&typeof p[k]!=="boolean")throw Error("バイオーム設定が不正です。");
+  for(const k of ["worldBiomes","biomeVegetation","biomeWeather","worldSandDetail","worldGrass","worldGrassSeasonal"])if(p[k]!==undefined&&typeof p[k]!=="boolean")throw Error("バイオーム設定が不正です。");
+  const grassColor=(v,d)=>{v=v??d;if(typeof v!=="string"||!/^#[0-9a-f]{6}$/i.test(v))throw Error("草の色が不正です。");return v.toLowerCase();};
   const sandKind=p.worldSandKind??"auto";if(!["auto","desert","beach","red","black"].includes(sandKind))throw Error("砂の種類が不正です。");
   return {seed:bounded(p.seed,1,0,4294967295,true),terrainSea:bounded(p.terrainSea,50,0,100),
    terrainMount:bounded(p.terrainMount,60,0,100),terrainDetail:bounded(p.terrainDetail,50,0,100),
@@ -41,6 +42,10 @@
    worldGrassCount:bounded(p.worldGrassCount,0,0,600000,true),
    worldGrassHeight:bounded(p.worldGrassHeight,35,5,100),worldGrassWind:bounded(p.worldGrassWind,50,0,100),
    worldGrassDry:bounded(p.worldGrassDry,10,0,100),
+   worldGrassWidth:bounded(p.worldGrassWidth,40,5,100),worldGrassVariation:bounded(p.worldGrassVariation,100,0,100),
+   worldGrassPatch:bounded(p.worldGrassPatch,100,0,100),worldGrassPatchSize:bounded(p.worldGrassPatchSize,340,50,2000),
+   worldGrassRootColor:grassColor(p.worldGrassRootColor,"#183907"),worldGrassTipColor:grassColor(p.worldGrassTipColor,"#578f1b"),
+   worldGrassDryColor:grassColor(p.worldGrassDryColor,"#ba9e40"),worldGrassSeasonal:p.worldGrassSeasonal??false,
    ...Object.fromEntries(Object.entries({worldWave:45,worldWind:40,worldDepth:100,worldClarity:35,worldFoam:25,worldChaos:75,worldRipple:75,worldRoughness:35}).map(([k,d])=>[k,bounded(p[k],d,0,100)]))};
  }
  function tileSize(p){return p.worldRadius*100/4;}

@@ -14,6 +14,40 @@ import render_browser as browser
 
 
 class WorldEnvironmentBrowserTests(unittest.TestCase):
+    def test_grass_appearance_fixed_colors(self):
+        if not all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe")):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                self.fail("FFmpeg and ffprobe required")
+            self.skipTest("FFmpeg and ffprobe unavailable")
+        source = json.loads((ROOT / "examples/grass-meadow.tkie").read_text(encoding="utf-8"))
+        source.update(width=320, height=180, fps=1)
+        for item in source["items"]:
+            item["length"] = 1
+        sky = next(c["light"]["props"] for c in source["items"] if c["kind"] == "light")
+        edge = Path(os.environ.get("ProgramFiles(x86)", "C:/Program Files (x86)")) / "Microsoft/Edge/Application/msedge.exe"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for count in (0, 10000):
+                frames = []
+                for color in ("#30ff20", "#ff3020"):
+                    sky.update(envGrassEnabled=True, envGrassCount=count, envGrassRootColor=color,
+                               envGrassTipColor=color, envGrassDryColor=color)
+                    output = root / ("grass-" + str(count) + "-" + color[1:] + ".mp4")
+                    browser.render(source, root, output, fps=1, start=0, end=1, executable=edge if edge.is_file() else None)
+                    frames.append(subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(output),
+                        "-map", "0:v:0", "-frames:v", "1", "-pix_fmt", "rgb24", "-threads", "1", "-f", "rawvideo", "pipe:1"]))
+                self.assertGreater(sum(abs(a-b) for a,b in zip(*frames)), 1000)
+            sky.update(envGrassCount=10000, skyDate="2026-01-15", skyLatitude=75, envClimateEnabled=True,
+                       envGrassRootColor="#183907", envGrassTipColor="#578f1b", envGrassDryColor="#ba9e40")
+            frames = []
+            for seasonal in (False, True):
+                sky["envGrassSeasonal"] = seasonal
+                output = root / ("season-" + str(seasonal) + ".webm")
+                browser.render(source, root, output, fps=1, start=0, end=1, executable=edge if edge.is_file() else None)
+                frames.append(subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(output),
+                    "-map", "0:v:0", "-frames:v", "1", "-pix_fmt", "rgb24", "-threads", "1", "-f", "rawvideo", "pipe:1"]))
+            self.assertGreater(sum(abs(a-b) for a,b in zip(*frames)), 1000)
+
     def test_600k_grass_fixed_exports(self):
         if not all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe")):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":

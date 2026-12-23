@@ -44,3 +44,17 @@ test("middle-distance clumps are deterministic and world anchored across origins
  assert.equal(cover.buildGrassClumps(world,{...p,worldGrass:false},0,0,[0,0]).count,0);
  assert.ok(cover.lod.midStart<cover.lod.nearEnd&&cover.lod.midEnd>cover.lod.midFade);
 });
+
+test("grass color, width and patch controls validate and affect generated blades",()=>{
+ const p=world.settings({seed:42,worldScale:12000,worldRelief:40,worldBiomes:true,biomeLatitude:35,worldGrass:true});
+ const base=cover.buildGrass(world,p,0,0,[0,0]);
+ const changed=cover.buildGrass(world,{...p,worldGrassRootColor:"#ff0000",worldGrassTipColor:"#ff0000",worldGrassWidth:80},0,0,[0,0]);
+ assert.notDeepEqual(base.colors,changed.colors);assert.notDeepEqual(base.positions,changed.positions);
+ assert.equal(base.tones.length,base.tips.length);
+ const sky=lights.createSky("environment",{envGrassRootColor:"#FF0000",envGrassWidth:65,envGrassPatch:0,envGrassSeasonal:true});
+ assert.equal(sky.props.envGrassRootColor,"#ff0000");
+ assert.deepEqual(lights.create(sky.lightType,JSON.parse(JSON.stringify(sky.props)),sky.keys),sky);
+ assert.throws(()=>lights.createSky("environment",{envGrassTipColor:"red"}));
+ assert.throws(()=>lights.createSky("environment",{envGrassPatchSize:0}));
+ assert.throws(()=>world.settings({worldGrassDryColor:"red"}));
+});
