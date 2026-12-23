@@ -1680,7 +1680,7 @@ function timelineRenderer({host,onChange,onError}){
       .replace("#include <begin_vertex>",`#include <begin_vertex>
        float a=grassShape.x, h=grassShape.y, tip=position.y;
        vec2 dir=vec2(cos(a),sin(a)),side=vec2(-dir.y,dir.x);
-       float fade=1.0-smoothstep(${grassLod.nearStart.toFixed(1)},${grassLod.nearEnd.toFixed(1)},length(grassRoot.xz-grassEye));
+       float fade=sqrt(1.0-smoothstep(${grassLod.nearStart.toFixed(1)},${grassLod.nearEnd.toFixed(1)},length(grassRoot.xz-grassEye)));
        vec2 anchor=grassRoot.xz+mod(grassOffset,819200.0);
        float gust=0.5+0.5*sin(dot(anchor,vec2(0.00866,0.005))-grassTime*2.1);
        vec2 bend=dir*h*0.22+grassWind.xy*grassWind.z*h*(0.12+0.48*gust);
@@ -1716,7 +1716,7 @@ function timelineRenderer({host,onChange,onError}){
       objectNormal=normalize(vec3(cos(grassShape.x)*0.35,0.8,sin(grassShape.x)*0.35));`)
      .replace("#include <begin_vertex>",`#include <begin_vertex>
       float a=grassShape.x, tip=position.y, dist=length(grassRoot.xz-grassEye);
-      float fade=smoothstep(${grassLod.midStart.toFixed(1)},${grassLod.midFull.toFixed(1)},dist)*(1.0-smoothstep(min(${grassLod.midFade.toFixed(1)},grassRadius*0.80),min(${grassLod.midEnd.toFixed(1)},grassRadius*0.97),dist));
+      float fade=sqrt(smoothstep(${grassLod.midStart.toFixed(1)},${grassLod.midFull.toFixed(1)},dist)*(1.0-smoothstep(min(${grassLod.midFade.toFixed(1)},grassRadius*0.80),min(${grassLod.midEnd.toFixed(1)},grassRadius*0.97),dist)));
       mat2 turn=mat2(cos(a),sin(a),-sin(a),cos(a));
       vec2 anchor=grassRoot.xz+mod(grassOffset,819200.0);
       float gust=0.5+0.5*sin(dot(anchor,vec2(0.00866,0.005))-grassTime*2.1);
@@ -1854,12 +1854,13 @@ function timelineRenderer({host,onChange,onError}){
       turfBump=turf*fine*blades*0.035;
       // Broad patches take over as individual blades become subpixel.
       float distTurf=worldDistance*0.01;
-      float farTurf=smoothstep(70.0,110.0,distTurf)*(1.0-smoothstep(350.0,500.0,distTurf));
-      float sward=smoothstep(22.0,32.0,distTurf)*(1.0-smoothstep(85.0,120.0,distTurf));
+      float farTurf=smoothstep(45.0,100.0,distTurf)*(1.0-smoothstep(350.0,500.0,distTurf));
+      float sward=smoothstep(18.0,30.0,distTurf)*(1.0-smoothstep(350.0,500.0,distTurf));
       float patchTurf=earthNoise(warped*0.19)*0.65+earthNoise(turn*warped*0.62)*0.35;
       float patchAA=1.0-smoothstep(0.4,1.5,footprint*0.62);
       diffuseColor.rgb*=1.0+turf*farTurf*patchAA*(patchTurf-0.5)*0.38;
-      diffuseColor.rgb*=1.0+turf*sward*(-0.20+patchAA*(patchTurf-0.5)*0.24);
+      diffuseColor.rgb*=1.0+turf*sward*(-0.20+patchAA*(patchTurf-0.5)*0.36);
+      turfBump+=turf*sward*patchAA*patchTurf*0.05;
      }
      float snowLine=max(0.0,worldEnvironment.x*140.0);
      float seasonalSnow=worldEnvironment.y*(1.0-worldWet)*smoothstep(snowLine-15.0,snowLine+25.0,worldY)
@@ -1992,11 +1993,16 @@ function timelineRenderer({host,onChange,onError}){
     if(mkey!==grassMidCell){
      const g=root.TokieGroundCover.buildGrassClumps(world,p,(mx+.5)*midCell,(mz+.5)*midCell,[ox,oz]);
      const geo=new T.InstancedBufferGeometry();
-     // Four tapered blades form a small, inexpensive three-dimensional clump.
-     const points=[-.9,0,0,-.55,0,0,-1, .85,0, -.2,0,.65,.2,0,.65,-.25,1,.8,
-       .55,0,-.4,.9,0,-.4,1.05,.92,-.6, -.15,0,-.7,.2,0,-.7,.1,.72,-.95];
+     // Spread eight blades over the patch instead of forming a visible rosette.
+     const points=[];
+     for(let k=0;k<8;k++){
+      const a=k*2.399963,dx=Math.cos(a),dz=Math.sin(a),sx=-dz,sz=dx;
+      const base=Math.sqrt((k+.5)/8)*.94,w=.23+(k%3)*.045;
+      points.push(dx*base-sx*w,0,dz*base-sz*w,dx*base+sx*w,0,dz*base+sz*w,
+       dx*base+.22,.72+(k%4)*.09,dz*base+.12);
+     }
      geo.setAttribute("position",new T.Float32BufferAttribute(points,3));
-     geo.setAttribute("normal",new T.Float32BufferAttribute(Array.from({length:12},()=>[0,1,0]).flat(),3));
+     geo.setAttribute("normal",new T.Float32BufferAttribute(Array.from({length:points.length/3},()=>[0,1,0]).flat(),3));
      geo.setAttribute("grassRoot",new T.InstancedBufferAttribute(g.roots,3));
      geo.setAttribute("grassShape",new T.InstancedBufferAttribute(g.shapes,4));geo.instanceCount=g.count;
      grassMid.geometry.dispose();grassMid.geometry=geo;grassMidCell=mkey;

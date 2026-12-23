@@ -38,7 +38,7 @@ test("explicit grass count is deterministic and bounded",()=>{
 test("middle-distance clumps are deterministic and world anchored across origins",()=>{
  const p=world.settings({seed:42,worldScale:12000,worldRelief:40,worldBiomes:true,biomeLatitude:35,worldGrass:true,worldGrassCount:600000});
  const a=cover.buildGrassClumps(world,p,0,0,[0,0]),b=cover.buildGrassClumps(world,p,0,0,[1000,-1000]);
- assert.ok(a.count>0&&a.count<20000);assert.equal(a.roots.length,a.count*3);assert.equal(a.shapes.length,a.count*4);
+ assert.ok(a.count>0&&a.count<110000);assert.equal(a.roots.length,a.count*3);assert.equal(a.shapes.length,a.count*4);
  assert.ok(a.roots.every(Number.isFinite));assert.deepEqual(a.shapes,b.shapes);
  for(let i=0;i<a.count;i++){assert.ok(Math.abs(a.roots[i*3]-b.roots[i*3]-1000)<.01);assert.ok(Math.abs(a.roots[i*3+2]-b.roots[i*3+2]+1000)<.01);}
  assert.equal(cover.buildGrassClumps(world,{...p,worldGrass:false},0,0,[0,0]).count,0);

@@ -104,10 +104,10 @@
   return {count,roots,shapes};
  }
  // World-anchored clumps bridge the near blades and the distant turf material.
- const lod=Object.freeze({nearStart:2200,nearEnd:3000,midStart:2400,midFull:3000,midFade:8500,midEnd:11000,midCell:2000});
+ const lod=Object.freeze({nearStart:1800,nearEnd:3000,midStart:1800,midFull:3000,midFade:5500,midEnd:10000,midCell:2000});
  function buildGrassClumps(world,p,cx,cz,origin){
   if(!p.worldGrass||(!p.worldGrassCount&&!p.worldGrassDensity))return {count:0,roots:new Float32Array(),shapes:new Float32Array()};
-  const cell=1000,radius=13000,step=world.tileSize(p)/p.worldResolution,heights=new Map(),roots=[],shapes=[];
+  const cell=1000,radius=12000,step=world.tileSize(p)/p.worldResolution,heights=new Map(),roots=[],shapes=[];
   function height(i,j){
    const key=i+","+j;if(!heights.has(key))heights.set(key,world.surface(i*step,j*step,p).height);
    return heights.get(key);
@@ -128,12 +128,13 @@
     const weight=cover*smooth(.008,.038,s.bed)*(1-smooth(.45,1.2,slope))*
      (.25+noise(x/340,z/340,p.seed^31)*1.25)*(p.worldGrassCount?Math.min(1,p.worldGrassCount/600000):p.worldGrassDensity/100);
     // Each world cell owns its random sequence, so moving the camera never reseeds it.
-    for(let k=0;k<100;k++){
+    for(let k=0;k<196;k++){
      const a=hash(i+k*19,j,p.seed^113),r=hash(i,j+k*13,p.seed^151);
      if(hash(i+k*7,j,p.seed^193)>weight)continue;
-     const xx=(i+(k%10+.12+.76*a)/10)*cell,zz=(j+(Math.floor(k/10)+.12+.76*r)/10)*cell;
+     const xx=(i+((k%14+.02+.96*a+(Math.floor(k/14)%2)*.5)%14)/14)*cell,
+      zz=(j+(Math.floor(k/14)+.02+.96*r)/14)*cell;
      roots.push(xx-origin[0],ground(xx,zz)-.35,zz-origin[1]);
-     shapes.push(hash(i+k*23,j,p.seed^211)*Math.PI*2,p.worldGrassHeight*(.55+.65*r),25+20*a,
+     shapes.push(hash(i+k*23,j,p.seed^211)*Math.PI*2,p.worldGrassHeight*(.55+.65*r),55+20*a,
       clamp(p.worldGrassDry/100+(1-(s.biomeClimate?.moisture??s.moisture))*.3+(a-.5)*.3));
     }
    }
