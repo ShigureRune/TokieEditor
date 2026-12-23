@@ -1667,9 +1667,31 @@ function timelineRenderer({host,onChange,onError}){
   let grassModel=null,grassCell="";
   const grassTime={value:0},grassWind={value:new T.Vector3()},grassEye={value:new T.Vector2()},grassOffset={value:new T.Vector2()};
   if(p.worldGrass){
-   const grassMaterial=new T.MeshStandardMaterial({vertexColors:true,roughness:1,side:T.DoubleSide});
+   const grassMaterial=new T.MeshStandardMaterial({vertexColors:!p.worldGrassCount,roughness:1,side:T.DoubleSide});
    grassMaterial.onBeforeCompile=shader=>{
     shader.uniforms.grassTime=grassTime;shader.uniforms.grassWind=grassWind;shader.uniforms.grassEye=grassEye;shader.uniforms.grassOffset=grassOffset;
+    if(p.worldGrassCount){
+     shader.vertexShader=shader.vertexShader.replace("#include <common>",`#include <common>
+      attribute vec3 grassRoot; attribute vec4 grassShape; varying vec3 grassTint;
+      uniform float grassTime; uniform vec3 grassWind; uniform vec2 grassEye,grassOffset;`)
+      .replace("#include <beginnormal_vertex>",`#include <beginnormal_vertex>
+       objectNormal=normalize(vec3(cos(grassShape.x)*0.35,0.8,sin(grassShape.x)*0.35));`)
+      .replace("#include <begin_vertex>",`#include <begin_vertex>
+       float a=grassShape.x, h=grassShape.y, tip=position.y;
+       vec2 dir=vec2(cos(a),sin(a)),side=vec2(-dir.y,dir.x);
+       float fade=1.0-smoothstep(1800.0,2700.0,length(grassRoot.xz-grassEye));
+       vec2 anchor=grassRoot.xz+mod(grassOffset,819200.0);
+       float gust=0.5+0.5*sin(dot(anchor,vec2(0.00866,0.005))-grassTime*2.1);
+       vec2 bend=dir*h*0.22+grassWind.xy*grassWind.z*h*(0.12+0.48*gust);
+       transformed=grassRoot+vec3(side.x*position.x*grassShape.z*fade,tip*h*fade,side.y*position.x*grassShape.z*fade);
+       transformed.xz+=bend*tip*tip*fade;
+       vec3 green=mix(vec3(0.009,0.040,0.002),vec3(0.095,0.274,0.011),tip);
+       vec3 straw=mix(vec3(0.073,0.047,0.006),vec3(0.49,0.34,0.06),tip);
+       grassTint=mix(green,straw,grassShape.w*tip)*(0.83+0.17*cos(a));`);
+     shader.fragmentShader=shader.fragmentShader.replace("#include <common>","#include <common>\nvarying vec3 grassTint;")
+      .replace("#include <color_fragment>","#include <color_fragment>\ndiffuseColor.rgb*=grassTint;");
+     return;
+    }
     shader.vertexShader=shader.vertexShader.replace("#include <common>",`#include <common>
      attribute vec2 grassShape; uniform float grassTime; uniform vec3 grassWind; uniform vec2 grassEye,grassOffset;`)
      .replace("#include <begin_vertex>",`#include <begin_vertex>
@@ -1679,7 +1701,9 @@ function timelineRenderer({host,onChange,onError}){
       transformed.y-=grassShape.y*(1.0-fade);
       transformed.xz+=grassWind.xy*grassWind.z*grassShape.x*grassShape.x*(0.12+0.48*gust)*grassShape.y*fade;`);
    };
-   grassModel=new T.Mesh(new T.BufferGeometry(),grassMaterial);grassModel.receiveShadow=true;model.add(grassModel);
+   grassModel=new T.Mesh(new T.BufferGeometry(),grassMaterial);grassModel.receiveShadow=true;
+   if(p.worldGrassCount)grassModel.frustumCulled=false;
+   model.add(grassModel);
   }
   let reflectionTarget=null,mirrorCamera=null;
   material.onBeforeCompile=shader=>{
@@ -1912,11 +1936,22 @@ function timelineRenderer({host,onChange,onError}){
     grassWind.value.set(Math.cos(angle),Math.sin(angle),strength);
     const gx=Math.floor(eyeWorld.x/800),gz=Math.floor(eyeWorld.z/800),gkey=[gx,gz,ox,oz].join(",");
     if(gkey!==grassCell){
-     const g=root.TokieGroundCover.buildGrass(world,p,(gx+.5)*800,(gz+.5)*800,[ox,oz]),geo=grassModel.geometry;
-     geo.dispose();const nextGeo=new T.BufferGeometry();
-     for(const [name,data,n] of [["position",g.positions,3],["normal",g.normals,3],["color",g.colors,3],["grassShape",g.tips,2]])
-      nextGeo.setAttribute(name,new T.Float32BufferAttribute(data,n));
-     nextGeo.setIndex(g.indices);nextGeo.computeBoundingSphere();grassModel.geometry=nextGeo;grassCell=gkey;
+     const geo=grassModel.geometry;geo.dispose();
+     if(p.worldGrassCount){
+      const g=root.TokieGroundCover.buildGrassInstances(world,p,(gx+.5)*800,(gz+.5)*800,[ox,oz]);
+      const nextGeo=new T.InstancedBufferGeometry();
+      nextGeo.setAttribute("position",new T.Float32BufferAttribute([-1,0,0, 1,0,0, -.55,.58,0, .55,.58,0, 0,1,0],3));
+      nextGeo.setAttribute("normal",new T.Float32BufferAttribute([0,1,0, 0,1,0, 0,1,0, 0,1,0, 0,1,0],3));
+      nextGeo.setAttribute("grassRoot",new T.InstancedBufferAttribute(g.roots,3));
+      nextGeo.setAttribute("grassShape",new T.InstancedBufferAttribute(g.shapes,4));
+      nextGeo.setIndex([0,1,2,1,3,2,2,3,4]);nextGeo.instanceCount=g.count;grassModel.geometry=nextGeo;
+     }else{
+      const g=root.TokieGroundCover.buildGrass(world,p,(gx+.5)*800,(gz+.5)*800,[ox,oz]),nextGeo=new T.BufferGeometry();
+      for(const [name,data,n] of [["position",g.positions,3],["normal",g.normals,3],["color",g.colors,3],["grassShape",g.tips,2]])
+       nextGeo.setAttribute(name,new T.Float32BufferAttribute(data,n));
+      nextGeo.setIndex(g.indices);nextGeo.computeBoundingSphere();grassModel.geometry=nextGeo;
+     }
+     grassCell=gkey;
     }
    }
    if(key===cell)return timeChanged;

@@ -85,6 +85,13 @@ test("existing light JSON fixture edits preserve other props, validate atomicall
  assert.throws(()=>planHarness({clips:[original]})('[{"match":{"id":7},"set":{"light":{"props":{"fixtureWidth":999}}}}]'));
 });
 
+test("grass count can be set through the existing light JSON command",()=>{
+ const original={id:7,kind:"light",text:"sky",start:0,length:5,layer:2,props:{},workspaceAnimation:{},workspaceEffects:{},light:lights.createSky("environment",{envGrassEnabled:true})};
+ const next=planHarness({clips:[original]})(JSON.stringify([{match:{id:7},set:{light:{props:{envGrassCount:600000}}}}])).plans[0][1];
+ assert.equal(next.light.props.envGrassCount,600000);assert.equal(original.light.props.envGrassCount,0);
+ assert.throws(()=>planHarness({clips:[original]})('[{"match":{"id":7},"set":{"light":{"props":{"envGrassCount":600001}}}}]'));
+});
+
 test("existing fluorescent JSON can edit startup and flicker without mutating source",()=>{
  const original={id:7,kind:"light",text:"tube",start:0,length:5,layer:2,props:{},workspaceAnimation:{},workspaceEffects:{},light:lights.createNew("fluorescent",{intensity:300})};
  const next=planHarness({clips:[original]})(JSON.stringify([{match:{id:7},set:{light:{props:{startupDuration:2,flickerRate:1,flickerAmount:20},keys:[{field:"flickerAmount",time:2,value:0,ease:"linear"}]}}}])).plans[0][1];

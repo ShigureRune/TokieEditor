@@ -20,3 +20,17 @@ test("ground cover settings validate and round-trip through the sky schema",()=>
  assert.throws(()=>world.settings({worldSandKind:"unknown"}));
  assert.throws(()=>world.settings({worldGrassDensity:-1}));
 });
+
+test("explicit grass count is deterministic and bounded",()=>{
+ const p=world.settings({seed:42,worldScale:12000,worldRelief:40,worldBiomes:true,biomeLatitude:35,worldGrass:true,worldGrassCount:128});
+ const a=cover.buildGrassInstances(world,p,0,0,[0,0]);
+ assert.equal(a.count,128);assert.equal(a.roots.length,384);assert.equal(a.shapes.length,512);
+ assert.ok(a.roots.every(Number.isFinite));assert.ok(a.shapes.every(Number.isFinite));
+ assert.deepEqual(a,cover.buildGrassInstances(world,p,0,0,[0,0]));
+ assert.throws(()=>cover.buildGrassInstances(world,{...p,worldGrassCount:600001},0,0,[0,0]));
+ const sky=lights.createSky("environment",{envGrassEnabled:true,envGrassCount:600000});
+ assert.equal(sky.props.envGrassCount,600000);
+ assert.deepEqual(lights.create(sky.lightType,JSON.parse(JSON.stringify(sky.props)),sky.keys),sky);
+ assert.throws(()=>lights.createSky("environment",{envGrassCount:600001}));
+ assert.throws(()=>lights.createSky("environment",{envGrassCount:1.5}));
+});

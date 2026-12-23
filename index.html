@@ -1567,7 +1567,7 @@ function lightControls(item){
   ["統合地形",TokieLights.worldEnvironment.terrainKeys.concat("envClimateEnabled")],
   ["バイオーム",["envBiomesEnabled","envBiomeVegetation","envBiomeWeatherWeight"]],
   ["砂の詳細",["envSandDetail","envSandKind","envSandRipple","envSandGrain","envSandMoist"]],
-  ["草の葉",["envGrassEnabled","envGrassDensity","envGrassHeight","envGrassWind","envGrassDry"]],
+  ["草の葉",["envGrassEnabled","envGrassDensity","envGrassCount","envGrassHeight","envGrassWind","envGrassDry"]],
   ["統合天空・気象",["envWeatherEnabled","envWeatherChart","envWeatherVaporPreview","envWeatherChartOpacity"]],
   ["基本",["enabled","color","intensity"]],["照射対象",["targetMode","targetIds"]],
   ["気象場・凝結",["skyWeatherCondensation","skyWeatherPhysicalClouds","skyWeatherLapseRate","skyWeatherEntrainment","skyWeatherSurfaceTemperature","skyWeatherGround","skyWeatherUpdraft","skyWeatherUpdraftVariation","skyWeatherCloudAge","skyWeatherLiftDuration","skyWeatherCloudCycles","skyWeatherCloudCount"]],
@@ -3767,6 +3767,7 @@ function environmentWorldClips(active){
   const groundSettings={worldSandDetail:p.envTerrainSand!==false&&p.envSandDetail===true,worldSandKind:p.envSandKind??"auto",
    worldSandRipple:p.envSandRipple??55,worldSandGrain:p.envSandGrain??45,worldSandMoist:p.envSandMoist??15,
    worldGrass:p.envGrassEnabled===true,worldGrassDensity:p.envGrassDensity??55,worldGrassHeight:p.envGrassHeight??35,
+   worldGrassCount:p.envGrassCount??0,
    worldGrassWind:p.envGrassWind??50,worldGrassDry:p.envGrassDry??10};
   return {...c,kind:"particle",particle:{...TokieLights.worldEnvironment.terrainSettings(p),speed:1},environmentClimate:climate,biomeSettings,groundSettings};
  });

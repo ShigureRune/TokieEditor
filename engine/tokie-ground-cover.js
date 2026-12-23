@@ -63,5 +63,45 @@
   }
   return {positions,normals,colors,tips,indices};
  }
- return Object.freeze({buildGrass,hash,noise});
+ // Explicit high-count mode uses one shared blade mesh and per-instance data.
+ function buildGrassInstances(world,p,cx,cz,origin){
+  const count=p.worldGrassCount,radius=3000,cell=100,sites=[],step=world.tileSize(p)/p.worldResolution;
+  if(!Number.isInteger(count)||count<1||count>600000)throw Error("草の目標本数が不正です。");
+  const ix0=Math.floor((cx-radius)/step),iz0=Math.floor((cz-radius)/step);
+  const nx=Math.ceil((cx+radius)/step)-ix0+2,nz=Math.ceil((cz+radius)/step)-iz0+2;
+  const heights=new Float32Array(nx*nz);
+  for(let j=0;j<nz;j++)for(let i=0;i<nx;i++)heights[j*nx+i]=world.surface((ix0+i)*step,(iz0+j)*step,p).height;
+  function ground(x,z){
+   const fx=x/step-ix0,fz=z/step-iz0,i=Math.floor(fx),j=Math.floor(fz),u=fx-i,v=fz-j,k=j*nx+i;
+   const a=heights[k],b=heights[k+1],c=heights[k+nx],d=heights[k+nx+1];
+   return u+v<=1?a*(1-u-v)+b*u+c*v:d*(u+v-1)+c*(1-u)+b*(1-v);
+  }
+  let total=0;
+  for(let z=cz-radius;z<cz+radius;z+=cell)for(let x=cx-radius;x<cx+radius;x+=cell){
+   const xx=x+cell*.5,zz=z+cell*.5;
+   if(Math.hypot(xx-cx,zz-cz)>radius)continue;
+   const s=world.surface(xx,zz,p);if(s.water||s.bed<=.008)continue;
+   const b=s.biomeClimate?biomes.classify({...s.biomeClimate,elevation:s.height/100}):null;
+   const cover=b?b.weights.grassland+.42*(b.weights.temperate+b.weights.tropical+b.weights.boreal)+.12*b.weights.tundra:1;
+   const patch=noise(xx/340,zz/340,p.seed^31);
+   const slope=Math.hypot(ground(xx+25,zz)-ground(xx-25,zz),ground(xx,zz+25)-ground(xx,zz-25))/50;
+   const weight=cover*smooth(.008,.038,s.bed)*(1-smooth(.45,1.2,slope))*(.25+patch*1.25);
+   if(weight<=0)continue;
+   total+=weight;sites.push({x,z,limit:total,moisture:s.biomeClimate?.moisture??s.moisture});
+  }
+  if(!sites.length)return {count:0,roots:new Float32Array(),shapes:new Float32Array()};
+  const roots=new Float32Array(count*3),shapes=new Float32Array(count*4),seed=p.seed^Math.floor(cx/800)^Math.imul(Math.floor(cz/800),7919);
+  for(let n=0;n<count;n++){
+   const pick=hash(n,17,seed)*total;let lo=0,hi=sites.length-1;
+   while(lo<hi){const mid=(lo+hi)>>>1;if(sites[mid].limit<=pick)lo=mid+1;else hi=mid;}
+   const site=sites[lo],x=site.x+hash(n,31,seed)*cell,z=site.z+hash(n,47,seed)*cell,r=hash(n,59,seed);
+   roots[n*3]=x-origin[0];roots[n*3+1]=ground(x,z)-.35;roots[n*3+2]=z-origin[1];
+   shapes[n*4]=hash(n,67,seed)*Math.PI*2;
+   shapes[n*4+1]=p.worldGrassHeight*(.50+r*.70);
+   shapes[n*4+2]=1.0+hash(n,79,seed)*1.4;
+   shapes[n*4+3]=clamp(p.worldGrassDry/100+(1-site.moisture)*.3+(r-.5)*.3);
+  }
+  return {count,roots,shapes};
+ }
+ return Object.freeze({buildGrass,buildGrassInstances,hash,noise});
 });

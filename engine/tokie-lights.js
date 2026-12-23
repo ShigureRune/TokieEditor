@@ -291,6 +291,7 @@ function normalize(type,props={}){
   if(!Number.isInteger(out.skyCloudSeed)||!Number.isInteger(out.skyCloudCount))throw Error("雲のシードと数は整数で指定してください。");
  }
  if(type==="ambient"&&(!Number.isInteger(out.envTerrainSeed)||!Number.isInteger(out.envTerrainResolution)))throw Error("地形のシードと解像度は整数で指定してください。");
+ if(type==="ambient"&&!Number.isInteger(out.envGrassCount))throw Error("草の目標本数は整数で指定してください。");
  return out;
 }
 const easings=Object.freeze(["linear","smooth","hold"]);

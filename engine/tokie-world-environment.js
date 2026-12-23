@@ -17,6 +17,7 @@
   envSandMoist:{label:"砂の湿り気 %",value:15,min:0,max:100,step:1,kind:"number"},
   envGrassEnabled:{label:"草の葉を表示",value:false,kind:"boolean"},
   envGrassDensity:{label:"草の密度 %",value:55,min:0,max:100,step:1,kind:"number"},
+  envGrassCount:{label:"草の目標本数（0で自動・最大60万）",value:0,min:0,max:600000,step:1,kind:"number"},
   envGrassHeight:{label:"草の高さ cm",value:35,min:5,max:100,step:1,kind:"number"},
   envGrassWind:{label:"草の風揺れ %",value:50,min:0,max:100,step:1,kind:"number"},
   envGrassDry:{label:"枯れ草の割合 %",value:10,min:0,max:100,step:1,kind:"number"},

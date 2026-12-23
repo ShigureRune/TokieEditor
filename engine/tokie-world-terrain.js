@@ -38,6 +38,7 @@
    worldSandDetail:p.worldSandDetail??false,worldSandKind:sandKind,worldSandRipple:bounded(p.worldSandRipple,55,0,100),
    worldSandGrain:bounded(p.worldSandGrain,45,0,100),worldSandMoist:bounded(p.worldSandMoist,15,0,100),
    worldGrass:p.worldGrass??false,worldGrassDensity:bounded(p.worldGrassDensity,55,0,100),
+   worldGrassCount:bounded(p.worldGrassCount,0,0,600000,true),
    worldGrassHeight:bounded(p.worldGrassHeight,35,5,100),worldGrassWind:bounded(p.worldGrassWind,50,0,100),
    worldGrassDry:bounded(p.worldGrassDry,10,0,100),
    ...Object.fromEntries(Object.entries({worldWave:45,worldWind:40,worldDepth:100,worldClarity:35,worldFoam:25,worldChaos:75,worldRipple:75,worldRoughness:35}).map(([k,d])=>[k,bounded(p[k],d,0,100)]))};
