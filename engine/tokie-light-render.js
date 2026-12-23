@@ -522,6 +522,19 @@ function celestialBloomSamples(p,rig,linear=false){
  if(!(visible>0))return [];
  return cameraBloomSamples("point",{...p,emitterVisible:true},{...rig,bloomStrength:rig.bloomStrength*visible},1,linear);
 }
+function paintCelestialBloom(ctx,p,rig,q,scale,tint){
+ if(!q)return false;
+ const samples=celestialBloomSamples(p,rig);
+ if(!samples.length)return false;
+ const x=q.x*scale,y=q.y*scale;
+ ctx.save();ctx.globalCompositeOperation="lighter";
+ for(const sample of samples){
+  const radius=sample.radius*scale,g=ctx.createRadialGradient(x,y,0,x,y,radius),stops=sample.profile?16:8;
+  for(let i=0;i<=stops;i++){const u=i/stops;g.addColorStop(u,tint+Math.round(255*cameraBloomAlpha(u,sample.profile)).toString(16).padStart(2,"0"));}
+  ctx.fillStyle=g;ctx.globalAlpha=sample.opacity;ctx.fillRect(x-radius,y-radius,2*radius,2*radius);
+ }
+ ctx.restore();return true;
+}
 const moonTextures=new Map();
 function moonLight(x,y,phase){
  const z=Math.sqrt(Math.max(0,1-x*x-y*y)),angle=2*Math.PI*clamp(phase,0,100)/100;
@@ -1007,7 +1020,18 @@ function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint,shared=nul
  const cloudWeather=(row,p,t)=>row.weatherCondensation?weatherField.condensedCloud(row,p,t):p.skyCloudUseWeatherWind&&weatherField?weatherField.cloudPosition(rows,row,p,t):p;
  const cloudLight=cloudIllumination(rows);
  const clouds=()=>cumulus.paint(canvas,ctx,rows.filter(r=>r.item.lightType==="ambient"&&r.item.props.ambientMode==="cloud"&&r.item.props.enabled),cameraFor,rig=>skyBasis(rig,viewPoint),width,height,w,h,row=>atmosphereSun(row,rows),cloudAir,cloudWeather,cloudLight);
- if(physical&&typeof TokieCelestial3D!=="undefined"){const rig=aim?cameraFor(physical):baseRig;const body=TokieCelestial3D.paint(canvas,ctx,aim?{...physical,telescopeGround:true}:physical,rig,skyBasis(rig,viewPoint),width,height,w,h,atmosphereOpacity)||painted;const cloudPaint=clouds();return weather()||cloudPaint||body;}
+ if(physical&&typeof TokieCelestial3D!=="undefined"){
+  const rig=aim?cameraFor(physical):baseRig,frame=physical.clockFrameData;
+  if(frame&&frame.sun[1]<0&&(physical.clockVisibility?.sun??1)>0){
+   const sun={enabled:true,directionalMode:"sun",celestialVisible:true,celestialSize:.53,
+    celestialOpacity:100*(physical.clockVisibility?.sun??1)*(physical.item.props.systemOpacity??100)/100,
+    intensity:100,...TokieCelestial3D.rotationForDirection(frame.sun)};
+   const q=celestialProjection(sun,rig,width,height,viewPoint);
+   paintCelestialBloom(ctx,sun,rig,q,scale,solarTint("#fff4d6",frame.sun,1,!!physical.clockCalendar));
+  }
+  const body=TokieCelestial3D.paint(canvas,ctx,aim?{...physical,telescopeGround:true}:physical,rig,skyBasis(rig,viewPoint),width,height,w,h,atmosphereOpacity)||painted;
+  const cloudPaint=clouds();return weather()||cloudPaint||body;
+ }
  // At most four visible disks, independent of the two-light volume budget.
  // Hidden or disabled disks must not consume the visible-disk budget.
  const disks=rows.filter(r=>r.item.lightType==="directional"&&hasSkyVisual(r)).slice(0,4);
@@ -1028,18 +1052,7 @@ function paintCelestials(canvas,rows,cameraFor,width,height,viewPoint,shared=nul
   const p=row.item.props,rig=cameraFor(row),q=celestialProjection(p,rig,width,height,viewPoint);if(!q)continue;
   const x=q.x*scale,y=q.y*scale,r=q.r*scale,moon=p.directionalMode==="moon",opacity=clamp(p.celestialOpacity/100,0,1)*Math.min(1,p.intensity/100);
   // Background glow is independent of the sky halo and illumination.
-  const bloom=sharedSky?[]:celestialBloomSamples(p,rig);
-  if(bloom.length){
-   ctx.save();ctx.globalCompositeOperation="lighter";
-   const tint=moon?"#afcdff":row.twilightTint>0?"#ff8741":"#ffd179";
-   for(const sample of bloom){
-    const radius=sample.radius*scale,g=ctx.createRadialGradient(x,y,0,x,y,radius);
-    const stops=sample.profile?16:8;
-    for(let i=0;i<=stops;i++){const u=i/stops;g.addColorStop(u,tint+Math.round(255*cameraBloomAlpha(u,sample.profile)).toString(16).padStart(2,"0"));}
-    ctx.fillStyle=g;ctx.globalAlpha=sample.opacity;ctx.fillRect(x-radius,y-radius,2*radius,2*radius);
-   }
-   ctx.restore();
-  }
+  if(!sharedSky)paintCelestialBloom(ctx,p,rig,q,scale,moon?"#afcdff":row.twilightTint>0?"#ff8741":"#ffd179");
   ctx.save();ctx.globalAlpha=opacity;ctx.globalCompositeOperation="source-over";
   const halo=clamp(p.celestialHalo/100,0,1),phaseLight=moon?(1-Math.cos(p.moonPhase/100*2*Math.PI))/2:1;
   if(halo>0&&phaseLight>0){
