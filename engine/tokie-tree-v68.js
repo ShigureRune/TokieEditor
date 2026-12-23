@@ -10,8 +10,60 @@
   if(!Number.isInteger(a.seed)||a.seed<0||a.seed>4294967295)throw Error("Invalid tree seed");
   for(const k of ["height","width","density","rough","margin","gaps","lower"])
    if(!Number.isFinite(a[k])||a[k]<0||a[k]>1)throw Error("Invalid tree parameter: "+k);
+  const aSeed=a.seed;
   const add=(a,b)=>a.map((v,i)=>v+b[i]),sub=(a,b)=>a.map((v,i)=>v-b[i]),mul=(a,s)=>a.map(v=>v*s),dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],unit=a=>mul(a,1/Math.max(1e-8,Math.hypot(...a))),clamp=x=>Math.max(0,Math.min(1,x));function smooth(l,h,x){let t=clamp((x-l)/(h-l));return t*t*(3-2*t)}let state=71,data,offset=0,leaves=0,branches=0,cy=4.5,ratio=1;function rnd(){state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296}function vertex(p,n,u,v,kind,r=0,anchor=p){if(offset+13>data.length){let b=new Float32Array(data.length*2);b.set(data);data=b}data.set([...p,...n,u,v,kind,r,...anchor],offset);offset+=13;}
-function tube(points,radii,sides,flare=0){let rings=[],side=null,arc=points[0][0]*.73+points[0][1]+points[0][2]*.41;for(let j=0;j<points.length;j++){let p=points[j];if(j>0)arc+=Math.hypot(...sub(p,points[j-1]));let t=unit(sub(points[Math.min(j+1,points.length-1)],points[Math.max(0,j-1)]));if(!side)side=unit(cross(t,Math.abs(t[1])>.9?[1,0,0]:[0,1,0]));else{side=unit(sub(side,mul(t,dot(side,t))));if(Math.hypot(...side)<.01)side=unit(cross(t,Math.abs(t[1])>.9?[1,0,0]:[0,1,0]));}let up=cross(t,side),ring=[];for(let k=0;k<=sides;k++){let u=k/sides,ang=u*6.2831853,n=add(mul(side,Math.cos(ang)),mul(up,Math.sin(ang)));let relief=1+.055*Math.sin(ang*5+p[1]*1.2)+.026*Math.cos(ang*9-p[1]*2.4);relief+=flare*Math.exp(-Math.max(0,p[1])*3.5)*(.38+.23*Math.cos(ang*7+p[1]));ring.push({p:add(p,mul(n,radii[j]*relief)),n,u,v:arc,radius:radii[j]});}rings.push(ring);}function emit(v){vertex(v.p,v.n,v.u,v.v,0,v.radius)}for(let j=0;j<rings.length-1;j++)for(let k=0;k<sides;k++){let a=rings[j][k],b=rings[j][k+1],c=rings[j+1][k],d=rings[j+1][k+1];emit(a);emit(b);emit(c);emit(b);emit(d);emit(c);}}
+// Periodic bark relief around each limb. The seam at u=0/1 stays closed.
+function barkNoise2(x,y,period){
+ let ix=Math.floor(x),iy=Math.floor(y),u=x-ix,v=y-iy;
+ u=u*u*(3-2*u);v=v*v*(3-2*v);
+ function h(a,b){
+  a=((a%period)+period)%period;
+  let n=Math.imul(a,374761393)^Math.imul(b,668265263)^Math.imul(aSeed,1274126177);
+  n=Math.imul(n^(n>>>13),1274126177);return ((n^(n>>>16))>>>0)/4294967296;
+ }
+ return (h(ix,iy)*(1-u)+h(ix+1,iy)*u)*(1-v)+(h(ix,iy+1)*(1-u)+h(ix+1,iy+1)*u)*v;
+}
+function barkRelief(u,v,r){
+ let warp=barkNoise2(u*8,v*2.1,8)-.5;
+ let broad=barkNoise2(u*24+warp*1.3,v*5.5+warp*.6,24);
+ let chip=barkNoise2(u*48+warp*2,v*13,48);
+ let plate=smooth(.03,.26,Math.abs(broad-.5));
+ return Math.min(.027,r*.075)*((plate-.55)*.78+(chip-.5)*.32);
+}
+function tube(points,radii,sides,flare=0){
+ let rings=[],side=null,arc=points[0][0]*.73+points[0][1]+points[0][2]*.41;
+ // Subdivide only thick limbs; the skeleton and its child attachment points stay unchanged.
+ const thick=radii[0]>.12,subdiv=thick?4:1,segments=thick?Math.max(sides,64):sides;
+ const samples=[];
+ for(let j=0;j<points.length-1;j++)for(let k=0;k<subdiv;k++){
+  let t=k/subdiv;samples.push({p:add(points[j],mul(sub(points[j+1],points[j]),t)),r:radii[j]*(1-t)+radii[j+1]*t});
+ }
+ samples.push({p:points.at(-1),r:radii.at(-1)});
+ for(let j=0;j<samples.length;j++){
+  let p=samples[j].p,r=samples[j].r;if(j>0)arc+=Math.hypot(...sub(p,samples[j-1].p));
+  let tangent=unit(sub(samples[Math.min(j+1,samples.length-1)].p,samples[Math.max(0,j-1)].p));
+  if(!side)side=unit(cross(tangent,Math.abs(tangent[1])>.9?[1,0,0]:[0,1,0]));
+  else {side=unit(sub(side,mul(tangent,dot(side,tangent))));if(Math.hypot(...side)<.01)side=unit(cross(tangent,Math.abs(tangent[1])>.9?[1,0,0]:[0,1,0]));}
+  let up=cross(tangent,side),ring=[];
+  for(let k=0;k<=segments;k++){
+   let u=k/segments,ang=u*Math.PI*2,n=add(mul(side,Math.cos(ang)),mul(up,Math.sin(ang)));
+   let circum=add(mul(side,-Math.sin(ang)),mul(up,Math.cos(ang)));
+   let relief=1+.055*Math.sin(ang*5+p[1]*1.2)+.026*Math.cos(ang*9-p[1]*2.4);
+   relief+=flare*Math.exp(-Math.max(0,p[1])*3.5)*(.38+.23*Math.cos(ang*7+p[1]));
+   let h=thick?barkRelief(u,arc,r):0,eps=.002;
+   let du=thick?(barkRelief(u+eps,arc,r)-barkRelief(u-eps,arc,r))/(2*eps*Math.PI*2*Math.max(r,.03)):0;
+   let dv=thick?(barkRelief(u,arc+eps,r)-barkRelief(u,arc-eps,r))/(2*eps):0;
+   let normal=unit(sub(sub(n,mul(circum,du)),mul(tangent,dv)));
+   ring.push({p:add(p,mul(n,r*relief+h)),n:normal,u,v:arc,radius:r});
+  }
+  rings.push(ring);
+ }
+ function emit(v){vertex(v.p,v.n,v.u,v.v,0,v.radius)}
+ for(let j=0;j<rings.length-1;j++)for(let k=0;k<segments;k++){
+  let a=rings[j][k],b=rings[j][k+1],c=rings[j+1][k],d=rings[j+1][k+1];
+  emit(a);emit(b);emit(c);emit(b);emit(d);emit(c);
+ }
+}
 function leaf(p,axis,phase,ao){let s=unit(cross(axis,Math.abs(axis[1])>.9?[1,0,0]:[0,1,0])),t=cross(axis,s),dir=unit(add(mul(axis,.25),add(mul(s,Math.cos(phase)),mul(t,Math.sin(phase)))));let side=unit(cross(dir,Math.abs(dir[1])>.92?[1,0,0]:[0,1,0])),norm=unit(cross(side,dir));let roll=(rnd()-.5)*2;side=add(mul(side,Math.cos(roll)),mul(norm,Math.sin(roll)));norm=unit(cross(side,dir));let len=.085+rnd()*.075,w=len*(.27+rnd()*.09),r=rnd(),rows=[];for(let j=0;j<=3;j++){let v=j/3,wide=Math.pow(Math.sin(v*Math.PI),.72)*w,center=add(add(p,mul(dir,len*(v-.5))),mul(norm,Math.sin(v*Math.PI)*len*.12-len*.08*v*v));rows.push([-1,0,1].map(u=>({p:add(add(center,mul(side,wide*u)),mul(norm,-Math.abs(u)*wide*.16)),n:unit(add(norm,mul(side,u*.18))),u,v})));}function emit(v){vertex(v.p,v.n,v.u,ao,2,r,p)}for(let j=0;j<3;j++)for(let i=0;i<2;i++){let a=rows[j][i],b=rows[j][i+1],c=rows[j+1][i],d=rows[j+1][i+1];if(j!==0){emit(a);emit(b);emit(c)}if(j!==2){emit(b);emit(d);emit(c)}}leaves++;}
 function mesh(a){data=new Float32Array(1048576);offset=0;leaves=0;branches=0;state=a.seed>>>0;let R=2.4+a.width*2.7,H=1.15+a.height*4.4;let bottom=3.1-a.lower*1.25,Y=bottom+H;let trunkHeight=bottom+H*1.42;
  // A persistent direction gives the crown a modest sunward spread.
