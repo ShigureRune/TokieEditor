@@ -59,7 +59,7 @@ the Chromium renderer for PC export; the FFmpeg-only path rejects them.
 
 ## Integrated sky
 
-Add a Sky item and choose 「統合天空」 to edit the atmosphere, sun, moon,
+Add a Sky item and choose 「統合環境」 to edit the atmosphere, sun, moon,
 stars and global fog in one clip. Each component has its own enable switch
 and settings. The default enables the atmosphere and sun; the remaining
 components can be enabled in their respective sections. The clip's enabled
@@ -142,7 +142,7 @@ Time inspector offers two explicit buttons: current time only, and current locat
 Calendar sky now uses west/down/north (+X/+Y/+Z), matching the legacy camera whose forward is -Z. A south-facing observer sees east on the left and west on the right. The previous east/down/north mapping reflected the sky horizontally. The same corrected matrix drives stars, bodies, atmospheric direction and explicit scene lighting; geographic twilight uses the east/west X component, while legacy modes retain their prior Z convention. Geographic azimuth is atan2(-x,z), measured clockwise from north. Orbital elements, phase fraction, location fields, raster quality and manual/mean/space modes are unchanged. Existing calendar-mode camera keyframes may need horizontal re-aiming after the fix.
 ## Cumulus clouds (3D)
 
-In **大気（青空）** or **統合天空**, enable **積雲を表示** under **積雲の分布** to populate the sky automatically. A newly added **積雲（3D）** item also defaults to a field, with a single-cloud mode available. Existing single-cloud projects retain their original mode. Cloud count (0–48), distribution width/depth, altitude and size variation, and seed control placement. The same seed and settings produce the same positions on every frame. Clouds cluster into irregular groups with clear gaps. Natural distribution supports per-cloud procedural shapes; classic distribution uses six reusable shapes and mirrored variants. When an atmosphere is visible, distant cloud colors blend toward the local sky color using its haze setting.
+In **大気（青空）** or **統合環境**, enable **積雲を表示** under **積雲の分布** to populate the sky automatically. A newly added **積雲（3D）** item also defaults to a field, with a single-cloud mode available. Existing single-cloud projects retain their original mode. Cloud count (0–48), distribution width/depth, altitude and size variation, and seed control placement. The same seed and settings produce the same positions on every frame. Clouds cluster into irregular groups with clear gaps. Natural distribution supports per-cloud procedural shapes; classic distribution uses six reusable shapes and mirrored variants. When an atmosphere is visible, distant cloud colors blend toward the local sky color using its haze setting.
 
 Cloud position and dimensions use project pixels, with 100 px = 1 m. The base altitude is positive upward. The default base is 1,000 m, with an 800 × 600 m footprint and a 500 m height envelope per cloud. Wind moves the clouds along X in metres per second. Position, dimensions and numeric settings support keyframes except the seed and count.
 
@@ -227,7 +227,7 @@ not support light/sky items and rejects such projects.
 上昇速度と周囲の湿度分布を与える近似です。雲の候補位置や細かな凹凸には既存の積雲描画を使います。
 流体の相互作用、氷晶、降水はこの計算には含みません。現在時刻の設定から毎回計算するため、
 キーで変えた値はそのフレームの上昇過程全体に適用されます。プレビュー・ブラウザ内・PC Chromium
-の固定フレームで同じ計算を使います。FFmpeg 単独経路では天空アイテムを扱えません。
+の固定フレームで同じ計算を使います。FFmpeg 単独経路では環境アイテムを扱えません。
 
 次の例では 3 秒の間に発生・成長・消散を観察できます。再生時刻 1 秒付近を確認してください。
 

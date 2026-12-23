@@ -311,8 +311,8 @@ function createNew(type,props={},frames=[]){
  return create(type,{...initial,...props},frames);
 }
 // Sky is an editor-facing family; persisted light clips and rendering stay compatible.
-const skyTypes=Object.freeze({sun:"太陽",moon:"月",stars:"星空",fog:"霧（フォグ）",atmosphere:"大気（青空）",time:"時刻",cloud:"積雲（3D）",temperature:"気温",weather:"気象場（等圧線・水蒸気・風）",system:"太陽・地球・月（実物大3D）",environment:"統合天空"});
-const skyLightTypes=Object.freeze({directional:"太陽・月",ambient:"統合天空・星空・大気・時刻・実物大3D",fog:"霧（フォグ）"});
+const skyTypes=Object.freeze({sun:"太陽",moon:"月",stars:"星空",fog:"霧（フォグ）",atmosphere:"大気（青空）",time:"時刻",cloud:"積雲（3D）",temperature:"気温",weather:"気象場（等圧線・水蒸気・風）",system:"太陽・地球・月（実物大3D）",environment:"統合環境"});
+const skyLightTypes=Object.freeze({directional:"太陽・月",ambient:"統合環境・星空・大気・時刻・実物大3D",fog:"霧（フォグ）"});
 function skyType(item){
  const p=item?.props||{};
  if(item?.lightType==="fog")return "fog";

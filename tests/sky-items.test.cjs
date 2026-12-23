@@ -23,7 +23,7 @@ test("normal lights and Sky use separate inspector choices; legacy animation sur
 });
 test("desktop, mobile, inspector and JSON paths share the compatible model",()=>{
  const h=fs.readFileSync("index.html","utf8");
- for(const marker of ['id="tlSky"','["tlSky","Skyアイテム"]','by("tlSky").disabled=by("tlLight").disabled','id="skyChoice"','TokieLights.switchEditorType(lightSettings(c)','"Sky設定"','cmd.addSkies','TokieLights.createSky(item.sky.skyType','EnvironmentParticles.createSkyParticle(item.sky.skyType'])assert.ok(h.includes(marker),marker);
+ for(const marker of ['id="tlSky"','["tlSky","環境アイテム"]','by("tlSky").disabled=by("tlLight").disabled','id="skyChoice"','TokieLights.switchEditorType(lightSettings(c)','"環境設定"','cmd.addSkies','TokieLights.createSky(item.sky.skyType','EnvironmentParticles.createSkyParticle(item.sky.skyType'])assert.ok(h.includes(marker),marker);
 });
 
 const vm=require("node:vm");

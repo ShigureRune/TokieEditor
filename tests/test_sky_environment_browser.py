@@ -56,7 +56,7 @@ class SkyEnvironmentBrowserTests(unittest.TestCase):
                 page.goto(render_browser.render_url())
                 page.evaluate("d=>skyTest.load(d)", project())
                 self.assertEqual(page.evaluate("()=>skyTest.rows()"), ["atmosphere", "sun", "moon", "fog", "stars"])
-                self.assertTrue(page.locator("fieldset").filter(has_text="統合天空・霧").first.is_visible())
+                self.assertTrue(page.locator("fieldset").filter(has_text="統合環境・霧").first.is_visible())
                 with_fog = page.evaluate("()=>skyTest.capture()")
                 page.evaluate("()=>skyTest.fog(false)")
                 without_fog = page.evaluate("()=>skyTest.capture()")
