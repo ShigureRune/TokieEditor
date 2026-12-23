@@ -2340,7 +2340,11 @@ function timelineRenderer({host,onChange,onError}){
      n.modelLightsApplied=!!row.modelLights?.length;n.modelLightsKey=modelLightsKey;n.lightScale=null;n.key=null;
     }
     const v=timelinePose(row.pose,width,height,row.rig,rasterSize);
-    const shadowStep=row.kind==="world"?Math.max(1,row.world.worldRadius*100*v.scale/8):1;
+    // Keep the sun map focused on nearby trees so individual leaves can cast
+    // readable shadows. Expand it for elevated views within the world bounds.
+    const worldShadowRadius=row.kind==="world"?(row.world.worldTreeDetail?Math.min(row.world.worldRadius*150*v.scale,
+     Math.max(3000*v.scale,Math.abs(v.camera.position[1]-v.position[1])*1.5+1500*v.scale)):row.world.worldRadius*150*v.scale):0;
+    const shadowStep=row.kind==="world"?Math.max(1,worldShadowRadius/128):1;
     const worldShadowCenter=row.kind==="world"?[Math.round(v.camera.position[0]/shadowStep)*shadowStep,v.position[1],
      Math.round(v.camera.position[2]/shadowStep)*shadowStep]:null;
     let lights=row.lights||[];
@@ -2451,7 +2455,7 @@ function timelineRenderer({host,onChange,onError}){
       }else if(entry.type==="directional"){
        const light=new T.DirectionalLight(color,intensity);
        const center=worldShadowCenter||v.position;
-       const reach=row.kind==="world"?row.world.worldRadius*100*v.scale*3:1000;
+        const reach=row.kind==="world"?worldShadowRadius*2:1000;
        light.position.set(...center.map((p,i)=>p+entry.direction[i]*reach));
        light.target.position.set(...center);const spec=root.TokieRendererLighting.selectedShadowFor(shadows,entry.shadow?.id);
        if(spec){

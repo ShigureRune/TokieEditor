@@ -46,9 +46,11 @@ class TreeV68BrowserTests(unittest.TestCase):
 
                 page.add_init_script("""(()=>{
                   const proto=WebGL2RenderingContext.prototype,draw=proto.drawArraysInstanced;
-                  window.treeDraws=[];
+                  window.treeDraws=[];window.treeShadowDraws=0;
                   proto.drawArraysInstanced=function(mode,first,count,instances){
                     const out=draw.call(this,mode,first,count,instances);
+                    if(count>100000&&instances<=2&&this.getParameter(this.FRAMEBUFFER_BINDING)!==null)
+                      window.treeShadowDraws++;
                     if(count>100000&&instances<=2&&this.getParameter(this.FRAMEBUFFER_BINDING)===null){
                       const w=this.drawingBufferWidth,h=this.drawingBufferHeight,p=new Uint8Array(w*h*4);
                       this.readPixels(0,0,w,h,this.RGBA,this.UNSIGNED_BYTE,p);
@@ -77,6 +79,19 @@ class TreeV68BrowserTests(unittest.TestCase):
                 self.assertEqual(result["error"], 0)
                 self.assertTrue(result["draws"], result)
                 self.assertTrue(all(d["visible"] and d["error"] == 0 for d in result["draws"]), result)
+                # A sun on a higher layer must render the detailed tree into
+                # the shadow map, including its wind-deformed leaves.
+                page.goto(browser.render_url("v6"))
+                shadows = page.evaluate("""async doc=>{
+                  doc.width=320;doc.height=180;
+                  const base=doc.items.find(i=>i.kind==="light");
+                  doc.items.push({...base,id:Math.max(...doc.items.map(i=>i.id))+1,layer:1,
+                    light:TokieLights.createSky("sun",{rotationX:55,rotationY:30,celestialVisible:false})});
+                  await TokieOfflineFrames.init(doc,320,180);
+                  await TokieOfflineFrames.frameAt(0);
+                  return window.treeShadowDraws;
+                }""", source)
+                self.assertGreater(shadows, 0, "Detailed tree must cast a shadow")
                 self.assertFalse(errors, errors)
             finally:
                 instance.close()
