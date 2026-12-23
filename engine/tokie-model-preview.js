@@ -1868,12 +1868,20 @@ function timelineRenderer({host,onChange,onError}){
      if(worldTurfDetail>0.5){
       float turf=smoothstep(0.005,0.045,diffuseColor.g-diffuseColor.r)*(1.0-worldWet)*(1.0-worldPlant);
       float footprint=max(length(dFdx(earthP)),length(dFdy(earthP)));
-      float fine=1.0-smoothstep(0.012,0.065,footprint);
+      float fine=1.0-smoothstep(0.003,0.025,footprint);
+      float tuftAA=1.0-smoothstep(0.025,0.18,footprint);
+      // World-space undergrowth fills the gaps between the geometric blades.
       vec2 q=earthP+vec2(earthNoise(earthP*2.1),earthNoise(earthP*2.1+19.0))*0.08;
-      float blades=earthNoise(vec2(q.x*55.0+q.y*16.0,q.y*12.0))*0.6
-        +earthNoise(vec2(q.x*18.0-q.y*43.0,q.y*9.0))*0.4;
-      diffuseColor.rgb*=1.0+turf*fine*(blades-0.5)*0.48;
-      turfBump=turf*fine*blades*0.035;
+      float fiberA=earthNoise(vec2(q.x*55.0+q.y*16.0,q.y*12.0));
+      float fiberB=earthNoise(vec2(q.x*18.0-q.y*43.0,q.y*9.0));
+      float blades=mix(fiberA,fiberB,earthNoise(earthP*1.7));
+      float tuft=earthNoise(q*3.8)*0.55+earthNoise(turn*q*8.2+13.0)*0.30
+        +earthNoise(q*1.25-7.0)*0.15;
+      float roots=smoothstep(0.20,0.80,tuft);
+      float microShade=(blades-0.5)*fine;
+      float tuftShade=(roots-0.5)*tuftAA;
+      diffuseColor.rgb*=1.0+turf*(microShade*0.72+tuftShade*0.60);
+      turfBump=turf*(fine*blades*0.045+tuftAA*roots*0.075);
       // Broad patches take over as individual blades become subpixel.
       float distTurf=worldDistance*0.01;
       float farTurf=smoothstep(45.0,100.0,distTurf)*(1.0-smoothstep(350.0,500.0,distTurf));
@@ -1886,6 +1894,8 @@ function timelineRenderer({host,onChange,onError}){
       turfTint=mix(turfTint,grassDryColor,grassSeason*0.65);
       vec3 tintRatio=clamp(turfTint/vec3(0.0563,0.1683,0.0070),vec3(0.08),vec3(5.0));
       diffuseColor.rgb*=mix(vec3(1.0),tintRatio,turf*(0.50+0.25*sward));
+      vec3 rootShade=mix(vec3(0.82,0.88,0.75),vec3(1.12,1.08,0.96),roots);
+      diffuseColor.rgb*=mix(vec3(1.0),rootShade,turf*tuftAA);
       turfBump+=turf*sward*patchAA*patchTurf*0.05;
      }
      float snowLine=max(0.0,worldEnvironment.x*140.0);
