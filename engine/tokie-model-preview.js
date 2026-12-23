@@ -1666,6 +1666,7 @@ function timelineRenderer({host,onChange,onError}){
   const oceanA={value:new T.Vector4(p.worldWave,p.worldWind,p.worldChaos,p.worldRipple).multiplyScalar(.01)};
   const oceanB={value:new T.Vector4(p.worldDepth,p.worldClarity,p.worldFoam,p.worldRoughness).multiplyScalar(.01)};
   const environment={value:new T.Vector4(15,0,0,0.7)};
+  const skyHorizon={value:new T.Color(p.worldHazeColor)},skyZenith={value:new T.Color(p.worldHazeColor)},skyEnabled={value:0};
   const wind={value:new T.Vector2(0,-1)};
   const foliageDepth=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking}),foliageDistance=new T.MeshDistanceMaterial();
   const sandDetail={value:new T.Vector4(p.worldSandDetail?["auto","desert","beach","red","black"].indexOf(p.worldSandKind):-1,
@@ -1796,6 +1797,7 @@ function timelineRenderer({host,onChange,onError}){
   material.onBeforeCompile=shader=>{
    Object.assign(shader.uniforms,grassUniforms);
    shader.uniforms.worldEye=eye;shader.uniforms.worldRadius=radius;shader.uniforms.worldOffset=offset;shader.uniforms.worldTime=clock;shader.uniforms.worldHaze=haze;
+   shader.uniforms.worldSkyHorizon=skyHorizon;shader.uniforms.worldSkyZenith=skyZenith;shader.uniforms.worldSkyEnabled=skyEnabled;
    shader.uniforms.worldReflectionMatrix=reflectionMatrix;shader.uniforms.worldReflectionMap=reflectionMap;
    shader.uniforms.worldReflectionPass=reflectionPass;shader.uniforms.worldReflectionReady=reflectionReady;
    shader.uniforms.worldOceanA=oceanA;shader.uniforms.worldOceanB=oceanB;shader.uniforms.worldEnvironment=environment;shader.uniforms.worldWind=wind;shader.uniforms.worldSandDetail=sandDetail;shader.uniforms.worldTurfDetail=turfDetail;
@@ -1811,6 +1813,7 @@ function timelineRenderer({host,onChange,onError}){
     .replace("vec4(position,1.0);","vec4(transformed,1.0);");
    shader.fragmentShader=shader.fragmentShader.replace("#include <common>",`#include <common>
     varying vec2 worldXZ; varying float worldBed; varying float worldPlant; varying float worldY; uniform vec2 worldEye; uniform vec2 worldOffset; uniform vec3 worldHaze;
+    uniform vec3 worldSkyHorizon,worldSkyZenith; uniform float worldSkyEnabled;
     varying vec4 worldReflectUV; uniform sampler2D worldReflectionMap;
     uniform float worldReflectionPass; uniform float worldReflectionReady;
     uniform vec4 worldOceanA,worldOceanB,worldEnvironment,worldSandDetail; uniform vec2 worldWind; uniform float worldTurfDetail;
@@ -1984,6 +1987,10 @@ function timelineRenderer({host,onChange,onError}){
       vec4 reflected=texture2D(worldReflectionMap,clamp(uv,vec2(0.001),vec2(0.999)));
       float valid=step(0.0,uv.x)*step(uv.x,1.0)*step(0.0,uv.y)*step(uv.y,1.0)*step(0.0,worldReflectUV.w);
       vec3 skyReflection=mix(worldHaze,vec3(0.12,0.32,0.62),0.42);
+      if(worldSkyEnabled>0.5){
+       vec3 reflectedRay=normalize((vec4(reflect(-normalize(vViewPosition),normal),0.0)*viewMatrix).xyz);
+       skyReflection=mix(worldSkyHorizon,worldSkyZenith,smoothstep(0.0,0.8,max(0.0,reflectedRay.y)));
+      }
       vec3 reflection=mix(skyReflection,reflected.rgb,reflected.a*valid);
       float fresnel=0.035+0.965*pow(1.0-clamp(dot(normal,normalize(vViewPosition)),0.0,1.0),5.0);
       outgoingLight=mix(outgoingLight,reflection,worldWet*fresnel);
@@ -1992,7 +1999,7 @@ function timelineRenderer({host,onChange,onError}){
      #include <opaque_fragment>`);
    shader.fragmentShader=leafTransmission(shader.fragmentShader.replace("#include <common>","#include <common>\nvarying float worldFoliage;"),"worldFoliage");
   };
-  material.customProgramCacheKey=()=>"tokie-world-terrain-4";
+  material.customProgramCacheKey=()=>"tokie-world-terrain-5";
   // Render the reflected scene across the local sea-level plane. Water is
   // discarded in that pass, preventing recursive reflections and feedback.
   if(p.worldReflections)model.onBeforeRender=(gl,scene,camera)=>{
@@ -2159,12 +2166,19 @@ function timelineRenderer({host,onChange,onError}){
    geometry.dispose();geometry.setIndex(new T.BufferAttribute(result,1));
    return true;
   }
-  let cell="",hasWater=false,appearanceKey="",grassFullCount=0,previewGrassQuality=1;
+  let cell="",hasWater=false,appearanceKey="",lastSkyKey,grassFullCount=0,previewGrassQuality=1;
   const matrix=new T.Matrix4(),rotation=new T.Quaternion(),euler=new T.Euler(),scale=new T.Vector3(),position=new T.Vector3(),eyeWorld=new T.Vector3();
-  function updateWorld(v,time=0,climate=null,appearance=p,grassQuality=1){
+  function updateWorld(v,time=0,climate=null,appearance=p,grassQuality=1,sky=null){
    const next=[climate?.temperature??15,climate?.enabled?1:0,climate?.sand??0,climate?.wind??0.7];
    const nextWind=[climate?.wind??0,climate?.windSpeed==null?-1:Math.max(0,Math.min(1,climate.windSpeed/20))];
-   const timeChanged=clock.value!==time||next.some((x,i)=>environment.value.getComponent(i)!==x)||nextWind.some((x,i)=>wind.value.getComponent(i)!==x);
+   const skyKey=JSON.stringify(sky),skyChanged=skyKey!==lastSkyKey;lastSkyKey=skyKey;
+   if(skyChanged){
+    const setSkyColor=(target,rgb)=>target.setRGB(...rgb.map(x=>x/255),T.SRGBColorSpace);
+    skyEnabled.value=sky?1:0;
+    if(sky){setSkyColor(skyHorizon.value,sky.horizon);setSkyColor(skyZenith.value,sky.zenith);haze.value.copy(skyHorizon.value);}
+    else haze.value.set(p.worldHazeColor);
+   }
+   const timeChanged=skyChanged||clock.value!==time||next.some((x,i)=>environment.value.getComponent(i)!==x)||nextWind.some((x,i)=>wind.value.getComponent(i)!==x);
    clock.value=time;environment.value.set(...next);wind.value.set(...nextWind);
    if(grassModel){
     const nextAppearance=JSON.stringify([appearance.worldGrassRootColor,appearance.worldGrassTipColor,
@@ -2356,7 +2370,7 @@ function timelineRenderer({host,onChange,onError}){
      lights=lights.map(l=>({...l,shadow:l===source?{id:l.shadow?.id??(-2000000000-row.id),type:l.type,
       strength:l.shadow?.strength??1,softness:l.shadow?.softness??10,range:l.type==="directional"?0:l.range}:undefined}));
     }
-    if(row.kind==="world"&&n.loaded.updateWorld(v,row.worldTime||0,row.worldClimate,row.world,previewGrassQuality)){n.key=null;directKey=null;}
+    if(row.kind==="world"&&n.loaded.updateWorld(v,row.worldTime||0,row.worldClimate,row.world,previewGrassQuality,row.worldSky)){n.key=null;directKey=null;}
     const planes=row.portalPlanes||rasterSize?.portalPlanes;
     if(planes?.length)v.camera.portalPlanes=planes;
     if(n.lightPhotometry){

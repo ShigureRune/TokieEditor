@@ -383,7 +383,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-model-lights.js"></script>
 <script src="engine/tokie-portal.js?rev=portal-transport-1"></script>
 <script src="engine/tokie-portal-light.js?rev=portal-transport-3"></script>
-<script src="engine/tokie-model-preview.js?rev=procedural-caption-1"></script>
+<script src="engine/tokie-model-preview.js?rev=world-sky-1"></script>
 <script src="engine/tokie-modeling.js?rev=0.70.0"></script>
 <script src="engine/tokie-camera.js?rev=0.70.0-bloom3b"></script>
 <script src="engine/tokie-compression.js?rev=0.70.0"></script>
@@ -398,11 +398,11 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-starmap.js?rev=hyg-brightness-v2"></script>
 
 <script src="engine/tokie-volume-fog.js?rev=0.70.0"></script>
-<script src="engine/tokie-cumulus.js?rev=8"></script>
+<script src="engine/tokie-cumulus.js?rev=9"></script>
 <script src="engine/tokie-synoptic.js"></script>
 <script src="engine/tokie-weather-field.js?rev=synoptic"></script>
 <script src="engine/tokie-weather-map.js?rev=chart"></script>
-<script src="engine/tokie-light-render.js?rev=scene-fog-4-cloud-haze"></script>
+<script src="engine/tokie-light-render.js?rev=world-sky-1"></script>
 <script src="engine/tokie-web-export.js?rev=0.70.0"></script>
 <script src="engine/tokie-mobile-export.js?rev=frame-clipboard-1"></script>
 <script src="engine/tokie-frame-export.js?rev=0.70.0-fixed-audio-sync"></script>
@@ -3797,6 +3797,7 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
   return {id:c.id,file:a.modelPreviewFile.file,modelLights:c.modelLights,pose,rig,...effects,entityPose:minecraftFeatureEnabled("entityPose")?c.workspaceEffects?.minecraftEntityPose:undefined,entityMotion:minecraftFeatureEnabled("entityMotion")?c.workspaceEffects?.minecraftEntityMotion:undefined,start:c.start,isolate:!!exportTimeline&&(!useThreePlanes(active)||Object.keys(c.workspaceEffects||{}).some(k=>!["minecraftEntityPose","minecraftEntityMotion"].includes(k))),opacity:bounded(g.opacity,0,100)/100*fade*extra.opacity,...modelSceneLighting(c,{lights,hasTimelineLights}),exposure,disableStudio:suppressNeutralLight(c),...shadowParticipation(c),shatter:chainShatter?meshShatterSettings(chainShatter.value):c.workspaceEffects?.meshShatter?meshShatterSettings(c.workspaceEffects.meshShatter):null,shatterTime:thumbnailEffectTime(c,position),order:order.get(c.id)||1};
  });
  const worlds=[...active.filter(c=>c.kind==="particle"&&c.particle?.type==="procedural"&&c.particle.mode==="world"),...environmentWorldClips(active)].filter(c=>!readLayerSettings(c.layer).hidden&&order.has(c.id));
+ const terrainSky=worlds.length?TokieLightRender.worldSky(objectLightRows):null;
  for(const c of worlds){
   const p=TokieProcedural.normalize(c.particle),g=spatialGroupLook(c),pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:renderSpatialZ(c),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
   const scoped=screenScopedCamera(c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):projectDefaultCamera();
@@ -3804,7 +3805,7 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
   const fade=Math.min(c.fadeIn?bounded((position-c.start)/c.fadeIn,0,1):1,c.fadeOut?bounded((c.start+c.length-position)/c.fadeOut,0,1):1);
   const liveGrass=new Set(["worldGrassRootColor","worldGrassTipColor","worldGrassDryColor","worldGrassVariation","worldGrassSeasonal"]);
   const worldGeometryKey=JSON.stringify(Object.fromEntries(Object.entries(world).filter(([k])=>!liveGrass.has(k))));
-  rows.push({id:c.id,kind:"world",world,worldClimate:c.environmentClimate,worldTime:visualSourceTime(c,position)*p.speed,captionKey:worldGeometryKey,pose,rig,opacity:bounded(g.opacity,0,100)/100*fade,
+  rows.push({id:c.id,kind:"world",world,worldSky:terrainSky,worldClimate:c.environmentClimate,worldTime:visualSourceTime(c,position)*p.speed,captionKey:worldGeometryKey,pose,rig,opacity:bounded(g.opacity,0,100)/100*fade,
    ...modelSceneLighting(c,{lights,hasTimelineLights:lights.length>0,disableStudio:TokieLightRender.suppressesNeutralLight(objectLightRows,c.layer)}),...shadowParticipation(c),order:order.get(c.id)});
  }
  const text3D=active.filter(c=>c.kind==="text"&&c.ymType!=="VoiceItem"&&!readLayerSettings(c.layer).hidden&&materialRenderSettings(c)?.text3D&&Object.keys(c.workspaceEffects||{}).every(k=>["meshShatter","blink","visualChain","blur","color","shadow","glow","outline","attached","burn","minecraftGlint"].includes(k))&&order.has(c.id)).slice(-4);
