@@ -30,3 +30,23 @@ test("tree ranges are valid in tiles and combined geometry",()=>{
  assert.deepEqual(a.trees,b.trees);
  for(const t of a.trees)assert.ok(t.first>=0&&t.last>t.first&&t.last<=a.indices.length);
 });
+
+test("foliage forms local clusters without changing the branch skeleton",()=>{
+ const a=tree.generate({seed:71,density:.1}),b=tree.generate({seed:71,density:0});
+ assert.deepEqual(a.vertices.subarray(0,b.vertices.length),b.vertices);
+ const points=[];let last="";
+ for(let i=0;i<a.vertices.length;i+=13)if(a.vertices[i+8]===2){
+  const p=Array.from(a.vertices.subarray(i+10,i+13)),key=p.join(",");
+  if(key!==last){points.push(p);last=key;}
+ }
+ assert.equal(points.length,a.leaves);
+ const size=.3,cells=new Map(),key=(x,y,z)=>[x,y,z].join(",");
+ for(const p of points){const k=key(...p.map(v=>Math.floor(v/size)));if(!cells.has(k))cells.set(k,[]);cells.get(k).push(p);}
+ let neighbors=0;
+ for(const p of points){const c=p.map(v=>Math.floor(v/size));
+  for(let x=-1;x<=1;x++)for(let y=-1;y<=1;y++)for(let z=-1;z<=1;z++)
+   for(const q of cells.get(key(c[0]+x,c[1]+y,c[2]+z))||[])
+    if(p!==q&&Math.hypot(...p.map((v,i)=>v-q[i]))<size)neighbors++;
+ }
+ assert.ok(neighbors/points.length>5,"nearby leaves should form local clusters");
+});
