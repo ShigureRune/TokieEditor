@@ -14,6 +14,11 @@
   let h=Math.imul(x|0,374761393)^Math.imul(z|0,668265263)^(s|0);
   h=Math.imul(h^(h>>>13),1274126177);return ((h^(h>>>16))>>>0)/4294967296;
  }
+ // Project coordinates are centimetres. Keep every nearby broadleaf tree;
+ // the renderer shares one V6.8 geometry across their instances.
+ function detailedTrees(trees,x,z,y){
+  return trees.filter(t=>!t.boreal&&Math.hypot(t.x-x,t.z-z,t.y-y)<2500);
+ }
  function settings(p={}){
   const bounded=(v,d,lo,hi,integer=false)=>{
    v=v??d;if(!Number.isFinite(v)||v<lo||v>hi||(integer&&!Number.isInteger(v)))throw Error("地球環境の設定が範囲外です。");return v;
@@ -212,5 +217,5 @@
    colors:new Float32Array(colors),wet:new Float32Array(wet),vegetation:new Float32Array(vegetation),foliage:new Float32Array(foliage),terrainBed:new Float32Array(terrainBed),indices:new Uint32Array(indices),
    contactPositions:new Float32Array(contactPositions),contactColors:new Float32Array(contactColors),contactIndices:new Uint32Array(contactIndices)};
  }
- return Object.freeze({settings,tileSize,tilesFor,surface,makeTile,build});
+ return Object.freeze({settings,tileSize,tilesFor,surface,makeTile,build,detailedTrees});
 });

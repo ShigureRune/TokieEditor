@@ -2,6 +2,13 @@ const test=require("node:test"),assert=require("node:assert/strict");
 const tree=require("../engine/tokie-tree-v68.js"),world=require("../engine/tokie-world-terrain.js");
 const procedural=require("../engine/tokie-procedural.js"),environment=require("../engine/tokie-world-environment.js");
 
+test("all nearby broadleaf trees use V6.8 without a two-tree cap",()=>{
+ const trees=[0,500,1000,1500,2499,2500].map((x,first)=>({x,y:0,z:0,first}));
+ trees.push({x:0,y:0,z:0,boreal:true});
+ assert.deepEqual(world.detailedTrees(trees,0,0,0).map(t=>t.first),[0,1,2,3,4]);
+ assert.deepEqual(world.detailedTrees(trees,0,0,3000),[]);
+});
+
 test("V6.8 generates deterministic finite branch and leaf geometry",()=>{
  const a=tree.generate({seed:71,density:.005}),b=tree.generate({seed:71,density:.005});
  assert.equal(a.leaves,240);assert.ok(a.branches>0);
