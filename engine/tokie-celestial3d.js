@@ -168,8 +168,14 @@ function rayFor(basis,x,y,f,transform){
  const n=Math.hypot(x,y,f)||1;
  return transform(basis.map(b=>(x*b.x+y*b.y+f*b.distance)/n));
 }
+// Keep the exposed photosphere near white. Limb darkening is confined to
+// the edge; atmospheric warmth and camera bloom are rendered separately.
+function solarSurfaceColor(mu){
+ const edge=1-clamp(mu,0,1);
+ return [255,Math.round(255-22*edge),Math.round(250-58*edge)];
+}
 function shade(body,normal,light,ray){
- if(body.id==="sun"){const limb=.65+.35*Math.max(0,-dot(normal,ray));return [255,Math.round(245*limb),Math.round(195*limb)];}
+ if(body.id==="sun")return solarSurfaceColor(-dot(normal,ray));
  const base=body.id==="earth"?[66,140,211]:[180,180,175],gain=.008+.992*Math.sqrt(clamp(light,0,1));
  return base.map(v=>Math.round(v*gain));
 }
@@ -393,8 +399,8 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h,atmosphereOpacity=0){
      const nx0=hx-body.center[0],ny0=hy-body.center[1],nz0=hz-body.center[2],nn=Math.hypot(nx0,ny0,nz0)||1;
      const nx=nx0/nn,ny=ny0/nn,nz=nz0/nn,j=i*4;
      if(sun){
-      const limb=.65+.35*Math.max(0,-(nx*dx+ny*dy+nz*dz));
-      data[j]=255;data[j+1]=Math.round(245*limb);data[j+2]=Math.round(195*limb);
+      const color=solarSurfaceColor(-(nx*dx+ny*dy+nz*dz));
+      data[j]=color[0];data[j+1]=color[1];data[j+2]=color[2];
      }else{
       const lx=sx-hx,ly=sy-hy,lz=sz-hz,dist=Math.hypot(lx,ly,lz),ux=lx/dist,uy=ly/dist,uz=lz/dist;
       let light=Math.max(0,nx*ux+ny*uy+nz*uz)*(AU/dist)**2;
@@ -428,6 +434,6 @@ function paint(canvas,ctx,row,rig,basis,width,height,w,h,atmosphereOpacity=0){
 function incomingRotation(system){
  return rotationForDirection(unit(system[0].center));
 }
-return Object.freeze({AU,MOON_DISTANCE,DAY,YEAR,MONTH,SIDEREAL_DAY,LUNAR_ORBIT,radii,bodies,clockFrame,calendarBodies,calendarFrame,telescopeAim,heliocentric,planetBodies,planetVisual,planetTextureStatus,downloadPlanetTextures,planetTextureAxes,lunarTextureAxes,planetTextureUV,samplePlanetTexture,rotationForDirection,illuminatedFraction,hit,surfaceLight,pose,rayFor,paint,moonSkyPixel,incomingRotation});
+return Object.freeze({AU,MOON_DISTANCE,DAY,YEAR,MONTH,SIDEREAL_DAY,LUNAR_ORBIT,radii,bodies,clockFrame,calendarBodies,calendarFrame,telescopeAim,heliocentric,planetBodies,planetVisual,planetTextureStatus,downloadPlanetTextures,planetTextureAxes,lunarTextureAxes,planetTextureUV,samplePlanetTexture,rotationForDirection,illuminatedFraction,hit,surfaceLight,solarSurfaceColor,pose,rayFor,paint,moonSkyPixel,incomingRotation});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieCelestial3D;

@@ -2,7 +2,7 @@
 
 ![時描 TokieEditor](assets/logo.svg)
 
-**v0.70.0 — プロシージャル・天空表現更新版**
+**v0.71.0 — 環境・地形統合開発版**
 
 GLSL を使った 2D 平面・3D 距離場の生成と設定については [プロシージャルアイテム](docs/procedural-items.md) を参照してください。
 

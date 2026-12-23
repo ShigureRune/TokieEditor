@@ -1,6 +1,8 @@
 /* Light item property model. Rendering and editor integration are separate. */
 const TokieLights=(()=>{
 "use strict";
+const worldEnvironment=typeof module==="object"&&module.exports?require("./tokie-world-environment.js"):globalThis.TokieWorldEnvironment;
+const weatherClimate=typeof module==="object"&&module.exports?require("./tokie-weather-climate.js"):globalThis.TokieWeatherClimate;
 const types=Object.freeze({point:"ポイントライト",spot:"スポットライト",directional:"ディレクショナルライト",area:"エリアライト",fluorescent:"線光源",ambient:"アンビエントライト",mirrorBall:"ミラーボールライト",fog:"霧（フォグ）"});
 const num=(label,value,min,max,step=1)=>Object.freeze({label,value,min,max,step,kind:"number"});
 const choice=(label,value,values)=>Object.freeze({label,value,values:Object.freeze(values),kind:"select"});
@@ -118,7 +120,16 @@ const cloudFields=Object.freeze({
 });
 const shadowFields=Object.freeze({shadows:Object.freeze({label:"落ち影を有効化",value:false,kind:"boolean"}),shadowStrength:num("影の濃さ %",65,0,100),shadowSoftness:num("影のぼかし px",16,0,100),shadowDistance:num("影の距離 px",30,0,200)});
 const weatherFields=Object.freeze({
- skyWeatherView:choice("解析表示","all",["all","pressure","vapor","wind"]),
+ skyWeatherView:choice("解析表示","all",["all","pressure","vapor","vaporFlow","wind","verticalWind","windBelts","chart"]),
+ skyWeatherSynoptic:Object.freeze({label:"高低気圧を含む気象場",value:false,kind:"boolean"}),
+ skyWeatherPhysical:Object.freeze({label:"実距離・地形に連動する気圧",value:false,kind:"boolean"}),
+ skyWeatherLandSea:Object.freeze({label:"陸と海の季節差",value:true,kind:"boolean"}),
+ skyWeatherLatitudePressure:Object.freeze({label:"緯度による気圧帯",value:true,kind:"boolean"}),
+ skyWeatherMountains:Object.freeze({label:"山地の風上・風下の影響",value:true,kind:"boolean"}),
+ skyWeatherFronts:Object.freeze({label:"前線を生成",value:true,kind:"boolean"}),
+ skyWeatherStorms:num("熱帯低気圧の数・発生頻度",1,0,4,1),
+ skyWeatherChartLand:Object.freeze({label:"天気図に地形を表示",value:true,kind:"boolean"}),
+ skyWeatherChartLabels:Object.freeze({label:"気圧・前線の記号を表示",value:true,kind:"boolean"}),
  skyWeatherSeed:num("気象シード",42,0,999999,1),
  skyWeatherX:num("中心 X（px）",0,-1000000000,1000000000,1),
  skyWeatherZ:num("中心 Z（px）",0,-1000000000,1000000000,1),
@@ -129,8 +140,17 @@ const weatherFields=Object.freeze({
  skyWeatherContour:num("等圧線の間隔（hPa）",2,.5,20,.5),
  skyWeatherVapor:num("水蒸気混合比（g/kg）",10,0,30,.1),
  skyWeatherVaporVariation:num("水蒸気の変動幅（g/kg）",6,0,30,.1),
+ skyWeatherVaporFlow:Object.freeze({label:"水蒸気の実距離分布",value:false,kind:"boolean"}),
+ skyWeatherVaporScale:num("水蒸気の分布尺度（m）",200000,100,2000000,1),
  skyWeatherWindSpeed:num("風の基準速度（m/s）",8,0,50,.1),
  skyWeatherWindDirection:num("背景風の方向（度、+Xから+Z）",0,-360,360,1),
+ skyWeatherWindPressure:Object.freeze({label:"気圧による風",value:true,kind:"boolean"}),
+ skyWeatherWindBelts:Object.freeze({label:"緯度による風帯",value:false,kind:"boolean"}),
+ skyWeatherWindBeltStrength:num("風帯と背景風の混合 %",100,0,100,1),
+ skyWeatherWindTerrain:Object.freeze({label:"地形による風の変化",value:true,kind:"boolean"}),
+ skyWeatherWindVertical:Object.freeze({label:"上昇・下降気流を凝結に反映",value:true,kind:"boolean"}),
+ skyWeatherWindTerrainStrength:num("地形による迂回の強さ %",65,0,100,1),
+ skyWeatherWindAltitude:num("地表からの風の高度（m）",0,0,20000,1),
  skyWeatherHemisphere:choice("半球","north",["north","south"]),
  skyWeatherTimeScale:num("気象時間倍率",30,0,120,.1),
  skyWeatherCondensation:Object.freeze({label:"凝結から積雲を生成",value:false,kind:"boolean"}),
@@ -155,7 +175,7 @@ const environmentGroups=Object.freeze({
  fog:["enabled","color","intensity","fogMode","fogDistance","fogAnisotropy","fogMultipleScattering","fogVolumeReference","fogSurfaceStrength",...Object.keys(heightFogFields)]
 });
 const envKey=(part,key)=>part==="fog"&&Object.hasOwn(heightFogFields,key)?"envFog"+key[3].toUpperCase()+key.slice(4):"env"+part[0].toUpperCase()+part.slice(1)+key[0].toUpperCase()+key.slice(1);
-const environmentFields={envStarsEnabled:Object.freeze({label:"星空を有効化",value:false,kind:"boolean"})};
+const environmentFields={...worldEnvironment.fields,envStarsEnabled:Object.freeze({label:"星空を有効化",value:false,kind:"boolean"})};
 for(const [part,keys] of Object.entries(environmentGroups)){
  const source={...common,...fields[part==="fog"?"fog":"directional"],...(part==="fog"?heightFogFields:{})};
  for(const key of keys){
@@ -170,10 +190,10 @@ for(const [part,keys] of Object.entries(environmentGroups)){
  }
 }
 Object.freeze(environmentFields);
-function expandEnvironment(row,fade=1){
+function expandEnvironment(row,fade=1,sharedClock=null){
  const p=row.item.props;
  if(row.item.lightType!=="ambient"||p.ambientMode!=="environment")return [row];
- if(!p.enabled)return [];
+ if(!p.enabled||!p.envSkyEnabled)return [];
  const atmosphere=createSky("atmosphere",{...p,ambientMode:"atmosphere",skyOpacity:p.skyOpacity*fade});
  const result=[{...row,item:atmosphere}];
  for(const part of ["sun","moon","fog"]){
@@ -188,6 +208,22 @@ function expandEnvironment(row,fade=1){
   item:createSky("stars",{starVisible:p.starVisible,starDensity:p.starDensity,starSize:p.starSize,starTwinkle:p.starTwinkle,
    starRotation:p.starRotation,starColorMode:p.starColorMode,starMapMode:p.starMapMode,starMapExposure:p.starMapExposure,
    starOpacity:p.starOpacity*fade,horizonFade:p.horizonFade})});
+ if(p.envWeatherEnabled||p.envWeatherChart||p.envWeatherVaporPreview){
+  const weather=Object.fromEntries(Object.keys(weatherFields).map(k=>[k,p[k]]));
+  weather.skyWeatherOpacity=p.envWeatherChart||p.envWeatherVaporPreview?p.envWeatherChartOpacity:0;
+  if(p.envWeatherChart){weather.skyWeatherView="chart";weather.skyWeatherSynoptic=true;}
+  else if(p.envWeatherVaporPreview)weather.skyWeatherView="vaporFlow";
+  const clock=sharedClock||{props:p,totalSeconds:skyClock(p,row.time||0).totalSeconds};
+  if(p.envClimateEnabled){
+   weather.skyWeatherSurfaceTemperature=worldEnvironment.climate(clock.props,clock.totalSeconds).temperature;
+   weather.skyWeatherHemisphere=(clock.props.skyLatitude||0)<0?"south":"north";
+  }
+  const weatherItem=createSky("weather",weather);
+  if(weather.skyWeatherPhysical)Object.defineProperty(weatherItem.props,"_weatherClimate",{value:{...weatherClimate.context(
+   {...clock.props,...weather,skyDate:clock.props.skyDate,skyLatitude:clock.props.skyLatitude},clock.totalSeconds,p.envTerrainEnabled?worldEnvironment.terrainSettings(p):null),autoTemperature:p.envClimateEnabled}});
+  result.push({id:-row.id*8-5,layer:row.layer,time:row.time,item:weatherItem,
+   chartTerrain:p.envTerrainEnabled?worldEnvironment.terrainSettings(p):null});
+ }
  return result;
 }
 // Light data keeps the original Y-down convention for project compatibility.
@@ -250,13 +286,16 @@ function normalize(type,props={}){
  if(type==="ambient"&&["cloud","temperature","weather"].includes(out.ambientMode))out.intensity=0;
  if(type==="ambient"&&out.ambientMode==="weather"&&!Number.isInteger(out.skyWeatherSeed))throw Error("気象シードは整数で指定してください。");
  if(type==="ambient"&&out.ambientMode==="weather"&&!Number.isInteger(out.skyWeatherCloudCount))throw Error("積雲の候補数は整数で指定してください。");
+ if(type==="ambient"&&!Number.isInteger(out.skyWeatherStorms))throw Error("熱帯低気圧の数は整数で指定してください。");
  if(type==="ambient"&&["cloud","atmosphere","environment"].includes(out.ambientMode)){
   if(!Number.isInteger(out.skyCloudSeed)||!Number.isInteger(out.skyCloudCount))throw Error("雲のシードと数は整数で指定してください。");
  }
+ if(type==="ambient"&&(!Number.isInteger(out.envTerrainSeed)||!Number.isInteger(out.envTerrainResolution)))throw Error("地形のシードと解像度は整数で指定してください。");
+ if(type==="ambient"&&!Number.isInteger(out.envGrassCount))throw Error("草の目標本数は整数で指定してください。");
  return out;
 }
 const easings=Object.freeze(["linear","smooth","hold"]);
-function keyFields(type){return Object.keys(schema(type)).filter(k=>!["spinSpeed","colorSpeed","targetMode","targetIds","skyTimeStart","skyTimeRate","skyOrbitMode","skyDate","skyLatitude","skyLongitude","skyUtcOffset","skyAxialTilt","starMapMode","starMapQuality","skyCloudSeed","skyCloudCount","skyCloudMode","skyCloudDistribution","skyCloudShapeVariation","skyWeatherSeed","skyWeatherCloudCount"].includes(k));}
+function keyFields(type){return Object.keys(schema(type)).filter(k=>!["spinSpeed","colorSpeed","targetMode","targetIds","skyTimeStart","skyTimeRate","skyOrbitMode","skyDate","skyLatitude","skyLongitude","skyUtcOffset","skyAxialTilt","starMapMode","starMapQuality","skyCloudSeed","skyCloudCount","skyCloudMode","skyCloudDistribution","skyCloudShapeVariation","skyWeatherSeed","skyWeatherCloudCount","skyWeatherStorms","envTerrainEnabled"].includes(k));}
 function keys(type,rows=[]){
  if(!Array.isArray(rows)||rows.length>128)throw Error("光源キーは128件以内です。");
  const allowed=keyFields(type),seen=new Set();
@@ -272,8 +311,8 @@ function createNew(type,props={},frames=[]){
  return create(type,{...initial,...props},frames);
 }
 // Sky is an editor-facing family; persisted light clips and rendering stay compatible.
-const skyTypes=Object.freeze({sun:"太陽",moon:"月",stars:"星空",fog:"霧（フォグ）",atmosphere:"大気（青空）",time:"時刻",cloud:"積雲（3D）",temperature:"気温",weather:"気象場（等圧線・水蒸気・風）",system:"太陽・地球・月（実物大3D）",environment:"統合天空"});
-const skyLightTypes=Object.freeze({directional:"太陽・月",ambient:"統合天空・星空・大気・時刻・実物大3D",fog:"霧（フォグ）"});
+const skyTypes=Object.freeze({sun:"太陽",moon:"月",stars:"星空",fog:"霧（フォグ）",atmosphere:"大気（青空）",time:"時刻",cloud:"積雲（3D）",temperature:"気温",weather:"気象場（等圧線・水蒸気・風）",system:"太陽・地球・月（実物大3D）",environment:"統合環境"});
+const skyLightTypes=Object.freeze({directional:"太陽・月",ambient:"統合環境・星空・大気・時刻・実物大3D",fog:"霧（フォグ）"});
 function skyType(item){
  const p=item?.props||{};
  if(item?.lightType==="fog")return "fog";
@@ -301,7 +340,8 @@ function createSky(type,props={},frames=[]){
  if(type==="fog")return createNew("fog",props,frames);
  const celestial=!["stars","atmosphere","environment","time","system","cloud","temperature","weather"].includes(type),mode=celestial?"directionalMode":"ambientMode";
  if(Object.hasOwn(props,mode)&&props[mode]!==type)throw Error("Skyタイプとモードが一致しません。");
- return createNew(celestial?"directional":"ambient",{...(["atmosphere","environment"].includes(type)?{intensity:30,skyCloudZ:-600000}:type==="time"?{intensity:0,skyOrbitMode:"calendar",skyAutoLighting:true}:["system","cloud","temperature","weather"].includes(type)?{intensity:0}:type==="sun"?{rotationX:75,rotationY:-12}:type==="moon"?{rotationX:80,rotationY:12}:{}),...(["cloud","atmosphere","environment"].includes(type)?{skyCloudDistribution:"natural"}:{}),...(type==="cloud"?{skyCloudMode:"field",skyCloudZ:-600000}:{}),...(type==="weather"?{skyWeatherZ:-600000,skyWeatherWidth:800000,skyWeatherDepth:800000}:{}),...props,[mode]:type},frames);
+ if(type==="environment")props={skyWeatherWindBelts:true,...props};
+ return createNew(celestial?"directional":"ambient",{...(["atmosphere","environment"].includes(type)?{intensity:30,skyCloudZ:-600000}:type==="time"?{intensity:0,skyOrbitMode:"calendar",skyAutoLighting:true}:["system","cloud","temperature","weather"].includes(type)?{intensity:0}:type==="sun"?{rotationX:75,rotationY:-12}:type==="moon"?{rotationX:80,rotationY:12}:{}),...(["cloud","atmosphere","environment"].includes(type)?{skyCloudDistribution:"natural"}:{}),...(type==="environment"?{envTerrainScale:5000000,envTerrainPlateSize:2000000,envTerrainRelief:250,skyWeatherPhysical:true,skyWeatherWidth:200000000,skyWeatherDepth:200000000}:{}),...(type==="cloud"?{skyCloudMode:"field",skyCloudZ:-600000}:{}),...(type==="weather"?{skyWeatherZ:-600000,skyWeatherWidth:800000,skyWeatherDepth:800000}:{}),...props,[mode]:type},frames);
 }
 // Only the atmosphere owns the toggle. The generated row is a visual-only sky layer.
 function expandSkyCloud(row){
@@ -314,15 +354,16 @@ function expandSkyCondensation(rows){
  return rows.flatMap(row=>{
   const p=row.item.props;
   if(skyType(row.item)!=="weather"||!p.enabled||!p.skyWeatherCondensation||!p.skyWeatherCloudCount)return [row];
-  const temperature=rows.filter(r=>r.layer>row.layer&&skyType(r.item)==="temperature"&&r.item.props.enabled)
-   .sort((a,b)=>a.layer-b.layer||b.id-a.id)[0]?.item.props.skyTemperature??p.skyWeatherSurfaceTemperature;
+  const temperatureItem=rows.filter(r=>r.layer>row.layer&&skyType(r.item)==="temperature"&&r.item.props.enabled)
+   .sort((a,b)=>a.layer-b.layer||b.id-a.id)[0];
+  const temperature=temperatureItem?.item.props.skyTemperature??p.skyWeatherSurfaceTemperature;
   const scale=.8/Math.sqrt(p.skyWeatherCloudCount);
   const cloud=createSky("cloud",{skyCloudMode:"field",skyCloudCount:p.skyWeatherCloudCount,
    skyCloudSeed:p.skyWeatherSeed,skyCloudX:p.skyWeatherX,skyCloudZ:p.skyWeatherZ,
    skyCloudSpreadX:Math.max(100,p.skyWeatherWidth*.9),skyCloudSpreadZ:Math.max(100,p.skyWeatherDepth*.9),
    skyCloudWidth:Math.max(100,p.skyWeatherWidth*scale),skyCloudDepth:Math.max(100,p.skyWeatherDepth*scale),
    skyCloudWind:0,skyCloudSizeVariation:15,skyCloudHeight:45});
-  return [row,{...row,id:-Math.abs(row.id)*16-10,item:cloud,weatherCondensation:{props:p,temperature}}];
+  return [row,{...row,id:-Math.abs(row.id)*16-10,item:cloud,weatherCondensation:{props:p,temperature,temperatureOverride:!!temperatureItem}}];
  });
 }
 // Stateless clock: a real second at 1x equals one simulated second.
@@ -430,7 +471,7 @@ function removeKey(item,field,time){return create(item.lightType,item.props,(ite
 function interpolate(a,b,u,rule,field){
  if(rule.kind==="color"){let out="#";for(const i of [1,3,5])out+=Math.round(parseInt(a.slice(i,i+2),16)+(parseInt(b.slice(i,i+2),16)-parseInt(a.slice(i,i+2),16))*u).toString(16).padStart(2,"0");return out;}
  if(rule.kind!=="number")return a;
- const v=a+(b-a)*u;return field==="dotCount"?Math.round(v):v;
+ const v=a+(b-a)*u;return ["dotCount","envTerrainSeed","envTerrainResolution"].includes(field)?Math.round(v):v;
 }
 function sample(item,time){
  if(!Number.isFinite(time))throw Error("光源評価時刻が不正です。");
@@ -547,6 +588,6 @@ function remapTargets(item,idMap,keepExternal=false){
  next.props.targetIds=normalize(next.lightType,{targetIds:ids.join(",")}).targetIds;
  return next;
 }
-return Object.freeze({worldCommand,inspectorLabel,inspectorValue,environmentGroups,environmentFields,envKey,expandEnvironment,expandSkyCloud,expandSkyCondensation,fluorescentPresets,fluorescentPresetCommand,fluorescentOutput,fixtureParts,types,skyTypes,skyType,windForLayer,editorTypes,editorLabel,createSky,reset,withClockAtmosphere,withClockSun,withClockNight,skyClock,coarseSkyLocation,localSkyTime,clockAtSun,formatSkyTime,applySkyClock,switchEditorType,schema,defaults,normalize,create,createNew,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
+return Object.freeze({worldCommand,inspectorLabel,inspectorValue,environmentGroups,environmentFields,worldEnvironment,envKey,expandEnvironment,expandSkyCloud,expandSkyCondensation,fluorescentPresets,fluorescentPresetCommand,fluorescentOutput,fixtureParts,types,skyTypes,skyType,windForLayer,editorTypes,editorLabel,createSky,reset,withClockAtmosphere,withClockSun,withClockNight,skyClock,coarseSkyLocation,localSkyTime,clockAtSun,formatSkyTime,applySkyClock,switchEditorType,schema,defaults,normalize,create,createNew,switchType,keyFields,keys,putKey,removeKey,sample,commandValue,easings,remapTargets});
 })();
 if(typeof module!=="undefined"&&module.exports)module.exports=TokieLights;

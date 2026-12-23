@@ -1,5 +1,13 @@
 const test=require("node:test"),assert=require("node:assert/strict"),fs=require("node:fs");
 const A=require("../engine/tokie-celestial3d.js"),L=require("../engine/tokie-lights.js"),R=require("../engine/tokie-light-render.js");
+
+test("solar photosphere stays white at the center and warms toward the limb",()=>{
+ const center=A.solarSurfaceColor(1),middle=A.solarSurfaceColor(.5),edge=A.solarSurfaceColor(0);
+ assert.ok(center.every(c=>c>=250));
+ assert.ok(center[1]>middle[1]&&middle[1]>edge[1]);
+ assert.ok(center[2]>middle[2]&&middle[2]>edge[2]);
+ assert.deepEqual(A.solarSurfaceColor(-1),edge);
+});
 test("mean radii, distance, full, new and quarter phases",()=>{
  const full=A.bodies(0,50),fresh=A.bodies(0,0),quarter=A.bodies(0,25);
  assert.equal(Math.hypot(...full[0].center),A.AU);assert.ok(Math.abs(Math.hypot(...full[2].center)-A.MOON_DISTANCE)<1e-6);

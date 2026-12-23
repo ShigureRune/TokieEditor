@@ -97,7 +97,7 @@ test("timeline model poses use world axes and fixed pixel-unit orthographic came
  assert.deepEqual(v.camera,{left:-960,right:960,top:540,bottom:-540,near:1,far:10000,z:2000,projection:"orthographic",position:[0,0,2000],rotation:[0,0,0],zoom:1,fov:45,aspect:1920/1080});
  assert.equal(v.extent,256);assert.equal(v.width,1280);assert.equal(v.height,720);
  assert.throws(()=>timelinePose({...pose,scale:0},1920,1080));
- const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8");
+ const html=fs.readFileSync(path.join(__dirname,"../index.html"),"utf8").replace(/\r\n/g,"\n");
  // Execute the preview dispatch with and without a depth map. The mixed
  // particle set is frame-local and must be the same object passed to drawModels.
  const dispatch=html.match(/const mixedParticleIds=new Set\(\);\n  const planeIds=drawModels\([^\n]+;lastRenderedPlaneIds=planeIds;/)?.[0];

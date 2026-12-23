@@ -252,7 +252,7 @@ test("Fixed V6 burn scope is applied before visual filters, not twice",()=>{
 });
 
 test("offline video confirms metadata and seeks before waiting for decoded pixels",async()=>{
- const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8");
+ const html=require("node:fs").readFileSync(require("node:path").join(__dirname,"../index.html"),"utf8").replace(/\r\n/g,"\n");
  const start=html.indexOf(" async function confirmVideo("),end=html.indexOf(" async function init(doc,w,h)",start);
  assert.ok(start>=0&&end>start);
  assert.ok(html.includes('pvideo.preload="auto";\n   nativeInstall(state)'));

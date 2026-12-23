@@ -85,6 +85,24 @@ test("existing light JSON fixture edits preserve other props, validate atomicall
  assert.throws(()=>planHarness({clips:[original]})('[{"match":{"id":7},"set":{"light":{"props":{"fixtureWidth":999}}}}]'));
 });
 
+test("grass count can be set through the existing light JSON command",()=>{
+ const original={id:7,kind:"light",text:"sky",start:0,length:5,layer:2,props:{},workspaceAnimation:{},workspaceEffects:{},light:lights.createSky("environment",{envGrassEnabled:true})};
+ const next=planHarness({clips:[original]})(JSON.stringify([{match:{id:7},set:{light:{props:{envGrassCount:600000}}}}])).plans[0][1];
+ assert.equal(next.light.props.envGrassCount,600000);assert.equal(original.light.props.envGrassCount,0);
+ assert.throws(()=>planHarness({clips:[original]})('[{"match":{"id":7},"set":{"light":{"props":{"envGrassCount":600001}}}}]'));
+});
+
+test("grass appearance supports validated JSON edits and color keys",()=>{
+ const original={id:7,kind:"light",text:"sky",start:0,length:5,layer:2,props:{},workspaceAnimation:{},workspaceEffects:{},light:lights.createSky("environment",{envGrassEnabled:true})};
+ const cmd=[{match:{id:7},set:{light:{props:{envGrassRootColor:"#123456",envGrassWidth:70,envGrassPatchSize:500,envGrassSeasonal:true},
+  keys:[{field:"envGrassTipColor",time:2,value:"#ff0000",ease:"linear"}]}}}];
+ const next=planHarness({clips:[original]})(JSON.stringify(cmd)).plans[0][1];
+ assert.equal(next.light.props.envGrassRootColor,"#123456");assert.equal(next.light.props.envGrassWidth,70);
+ assert.equal(lights.sample(next.light,2).props.envGrassTipColor,"#ff0000");
+ assert.throws(()=>planHarness({clips:[original]})('[{"match":{"id":7},"set":{"light":{"props":{"envGrassRootColor":"red"}}}}]'));
+ assert.equal(original.light.props.envGrassWidth,40);
+});
+
 test("existing fluorescent JSON can edit startup and flicker without mutating source",()=>{
  const original={id:7,kind:"light",text:"tube",start:0,length:5,layer:2,props:{},workspaceAnimation:{},workspaceEffects:{},light:lights.createNew("fluorescent",{intensity:300})};
  const next=planHarness({clips:[original]})(JSON.stringify([{match:{id:7},set:{light:{props:{startupDuration:2,flickerRate:1,flickerAmount:20},keys:[{field:"flickerAmount",time:2,value:0,ease:"linear"}]}}}])).plans[0][1];

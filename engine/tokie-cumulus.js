@@ -566,7 +566,7 @@ function joinedVolume(parts,sun){
  const optics=bakeLight(grid,sun[0]*size[1]/size[0],-sun[1],sun[2]*size[1]/size[2]);
  return {box:{lo,hi},grid,...optics};
 }
-function raster(p,time,origin,basis,f,width,height,w,h,sun,fade=1,air=null,joined=null){
+function raster(p,time,origin,basis,f,width,height,w,h,sun,fade=1,air=null,joined=null,light=null){
  const out=new Uint8ClampedArray(w*h*4);if(p.skyCloudDensity<=0||fade<=0)return out;
  const age=cloudAge(p,time);if(age===0||age===1)return out;
  const box=joined?.box??bounds(p,time),rect=screenBounds(box,origin,basis,f,width,height,w,h);if(!rect)return out;
@@ -583,6 +583,7 @@ function raster(p,time,origin,basis,f,width,height,w,h,sun,fade=1,air=null,joine
  // Diffuse daylight returns from the bright lower hemisphere. It enters
  // through the base and dies away at low solar elevations or in storms.
  const fill=.226*smooth((dy+.04)/.75)*(1-.78*sunset)*boost*boost;
+ const directGain=light?.direct??1,ambientGain=light?.ambient??1,lightColor=light?.color??[1,1,1];
  const steps=48+Math.round(38*micro);
  const airLight=air&&Array.from(air.color,c=>(c/255)**2);
  for(let py=rect[1];py<rect[3];py++)for(let px=rect[0];px<rect[2];px++){
@@ -622,12 +623,12 @@ function raster(p,time,origin,basis,f,width,height,w,h,sun,fade=1,air=null,joine
    const facing=clamp(.46+.79*(rho-ahead),.06,1);
    const lit=Math.exp(-2.35*tau),soft=Math.exp(-.54*tau),bounce=Math.exp(-.10*tau);
    const base=smooth(y/.36);
-   const direct=(1.08*lit*phaseGain*(.16+facing)+.34*soft+.175*bounce)*boost*(.68+.32*base);
-   const ambient=(.203+.02*y+.165*sky)*boost+flash*.8*Math.max(0,1-Math.abs(y-.45)*1.3);
-   const indirect=fill*(1-.68*base)*(1-lit);
-   r+=weight*(ambient*.79+indirect*.91+direct*tint[0]);
-   g+=weight*(ambient*.94+indirect*1.04+direct*tint[1]);
-   bl+=weight*(ambient*1.32+indirect*1.09+direct*tint[2]);
+   const direct=(1.08*lit*phaseGain*(.16+facing)+.34*soft+.175*bounce)*boost*(.68+.32*base)*directGain;
+   const ambient=(.203+.02*y+.165*sky)*boost*ambientGain+flash*.8*Math.max(0,1-Math.abs(y-.45)*1.3);
+   const indirect=fill*(1-.68*base)*(1-lit)*ambientGain;
+   r+=weight*(ambient*.79+indirect*.91+direct*tint[0]*lightColor[0]);
+   g+=weight*(ambient*.94+indirect*1.04+direct*tint[1]*lightColor[1]);
+   bl+=weight*(ambient*1.32+indirect*1.09+direct*tint[2]*lightColor[2]);
    trans*=1-alpha;
   }
   const alpha=1-trans;if(alpha<.001)continue;const i=(py*w+px)*4;
@@ -726,7 +727,7 @@ function paintStorm(ctx,p,time,origin,basis,f,width,height,w,h,foreground,fade){
  }
  ctx.restore();
 }
-function paint(canvas,ctx,rows,cameraFor,basisFor,width,height,w,h,sunFor,airFor=null,weatherFor=null){
+function paint(canvas,ctx,rows,cameraFor,basisFor,width,height,w,h,sunFor,airFor=null,weatherFor=null,light=null){
  if(!rows.length)return false;
  let cached=surfaces.get(canvas);
  const scale=Math.min(1,1024/Math.max(w,h));
@@ -753,7 +754,7 @@ function paint(canvas,ctx,rows,cameraFor,basisFor,width,height,w,h,sunFor,airFor
     cull.hi[1]+=fall;
    }
    if(!screenBounds(cull,origin,basis,f,width,height,rw,rh))continue;
-   const elev=p.skyCloudSun/100*Math.PI/2,raw=sunFor(row)||[Math.cos(elev)*.7071,-Math.sin(elev),Math.cos(elev)*.7071],len=Math.hypot(...raw)||1,sun=raw.map(v=>v/len);
+   const elev=p.skyCloudSun/100*Math.PI/2,raw=light?.direction||sunFor(row)||[Math.cos(elev)*.7071,-Math.sin(elev),Math.cos(elev)*.7071],len=Math.hypot(...raw)||1,sun=raw.map(v=>v/len);
    const dist=Math.hypot(...box.lo.map((v,k)=>(v+box.hi[k])/2-origin[k]));
    const ray=box.lo.map((v,k)=>((v+box.hi[k])/2-origin[k])/(dist||1)),sky=airFor?.(ray);
    const air=sky?{color:sky.color,strength:(1-Math.exp(-dist/2000000*(.35+1.8*sky.haze)))*sky.opacity}:null;
@@ -775,7 +776,7 @@ function paint(canvas,ctx,rows,cameraFor,basisFor,width,height,w,h,sunFor,airFor
  }
  ordered.length=0;ordered.push(...combined);
  ordered.sort((a,b)=>b.dist-a.dist||a.id-b.id||a.i-b.i);
- const key=JSON.stringify([width,height,rw,rh,ordered]);
+ const key=JSON.stringify([width,height,rw,rh,ordered,light]);
  if(cached.key!==key){
   g.clearRect(0,0,rw,rh);const s=scratch.getContext("2d");if(!s)return false;
   for(const {p,t,origin,basis,f,sun,fade,air,parts} of ordered){
@@ -783,7 +784,7 @@ function paint(canvas,ctx,rows,cameraFor,basisFor,width,height,w,h,sunFor,airFor
    const pixels=s.createImageData(rw,rh);
    const joined=parts?joinedVolume(parts,sun):null;
    const renderProps=joined?{...p,skyCloudLifetime:0,skyCloudDensity:65,_cloudMirrorX:false,_condensation:false}:p;
-   pixels.data.set(raster(renderProps,parts?0:t,origin,basis,f,width,height,rw,rh,sun,fade,air,joined));
+   pixels.data.set(raster(renderProps,parts?0:t,origin,basis,f,width,height,rw,rh,sun,fade,air,joined,light));
    s.putImageData(pixels,0,0);g.drawImage(scratch,0,0);
    paintStorm(g,p,t,origin,basis,f,width,height,rw,rh,true,fade);
   }
