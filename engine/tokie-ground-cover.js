@@ -18,7 +18,7 @@
  function buildGrass(world,p,cx,cz,origin){
   const positions=[],normals=[],colors=[],tips=[],indices=[];
   if(!p.worldGrass||!p.worldGrassDensity)return {positions,normals,colors,tips,indices};
-  const step=world.tileSize(p)/p.worldResolution,heights=new Map(),spacing=45,radius=3000;
+  const step=world.tileSize(p)/p.worldResolution,heights=new Map(),spacing=45,radius=3600;
   function height(i,j){
    const key=i+","+j;if(!heights.has(key))heights.set(key,world.surface(i*step,j*step,p).height);
    return heights.get(key);
@@ -65,7 +65,7 @@
  }
  // Explicit high-count mode uses one shared blade mesh and per-instance data.
  function buildGrassInstances(world,p,cx,cz,origin){
-  const count=p.worldGrassCount,radius=3000,cell=100,sites=[],step=world.tileSize(p)/p.worldResolution;
+  const count=p.worldGrassCount,radius=3600,cell=100,sites=[],step=world.tileSize(p)/p.worldResolution;
   if(!Number.isInteger(count)||count<1||count>600000)throw Error("草の目標本数が不正です。");
   const ix0=Math.floor((cx-radius)/step),iz0=Math.floor((cz-radius)/step);
   const nx=Math.ceil((cx+radius)/step)-ix0+2,nz=Math.ceil((cz+radius)/step)-iz0+2;
@@ -103,5 +103,41 @@
   }
   return {count,roots,shapes};
  }
- return Object.freeze({buildGrass,buildGrassInstances,hash,noise});
+ // World-anchored clumps bridge the near blades and the distant turf material.
+ const lod=Object.freeze({nearStart:2200,nearEnd:3000,midStart:2400,midFull:3000,midFade:8500,midEnd:11000,midCell:2000});
+ function buildGrassClumps(world,p,cx,cz,origin){
+  if(!p.worldGrass||(!p.worldGrassCount&&!p.worldGrassDensity))return {count:0,roots:new Float32Array(),shapes:new Float32Array()};
+  const cell=1000,radius=13000,step=world.tileSize(p)/p.worldResolution,heights=new Map(),roots=[],shapes=[];
+  function height(i,j){
+   const key=i+","+j;if(!heights.has(key))heights.set(key,world.surface(i*step,j*step,p).height);
+   return heights.get(key);
+  }
+  function ground(x,z){
+   const i=Math.floor(x/step),j=Math.floor(z/step),u=x/step-i,v=z/step-j;
+   const a=height(i,j),b=height(i+1,j),c=height(i,j+1),d=height(i+1,j+1);
+   return u+v<=1?a*(1-u-v)+b*u+c*v:d*(u+v-1)+c*(1-u)+b*(1-v);
+  }
+  for(let j=Math.floor((cz-radius)/cell);j<=Math.floor((cz+radius)/cell);j++)
+   for(let i=Math.floor((cx-radius)/cell);i<=Math.floor((cx+radius)/cell);i++){
+    const x=(i+.5)*cell,z=(j+.5)*cell;
+    if(Math.hypot(x-cx,z-cz)>radius)continue;
+    const s=world.surface(x,z,p);if(s.water||s.bed<=.008)continue;
+    const b=s.biomeClimate?biomes.classify({...s.biomeClimate,elevation:s.height/100}):null;
+    const cover=b?b.weights.grassland+.42*(b.weights.temperate+b.weights.tropical+b.weights.boreal)+.12*b.weights.tundra:1;
+    const slope=Math.hypot(ground(x+50,z)-ground(x-50,z),ground(x,z+50)-ground(x,z-50))/100;
+    const weight=cover*smooth(.008,.038,s.bed)*(1-smooth(.45,1.2,slope))*
+     (.25+noise(x/340,z/340,p.seed^31)*1.25)*(p.worldGrassCount?Math.min(1,p.worldGrassCount/600000):p.worldGrassDensity/100);
+    // Each world cell owns its random sequence, so moving the camera never reseeds it.
+    for(let k=0;k<100;k++){
+     const a=hash(i+k*19,j,p.seed^113),r=hash(i,j+k*13,p.seed^151);
+     if(hash(i+k*7,j,p.seed^193)>weight)continue;
+     const xx=(i+(k%10+.12+.76*a)/10)*cell,zz=(j+(Math.floor(k/10)+.12+.76*r)/10)*cell;
+     roots.push(xx-origin[0],ground(xx,zz)-.35,zz-origin[1]);
+     shapes.push(hash(i+k*23,j,p.seed^211)*Math.PI*2,p.worldGrassHeight*(.55+.65*r),25+20*a,
+      clamp(p.worldGrassDry/100+(1-(s.biomeClimate?.moisture??s.moisture))*.3+(a-.5)*.3));
+    }
+   }
+  return {count:roots.length/3,roots:new Float32Array(roots),shapes:new Float32Array(shapes)};
+ }
+ return Object.freeze({buildGrass,buildGrassInstances,buildGrassClumps,lod,hash,noise});
 });
