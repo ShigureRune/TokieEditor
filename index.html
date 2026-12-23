@@ -407,7 +407,7 @@ function portraitPreferenceKey(standalone){return "tokie.layout.v2."+(standalone
 <script src="engine/tokie-mobile-export.js?rev=frame-clipboard-1"></script>
 <script src="engine/tokie-frame-export.js?rev=0.70.0-fixed-audio-sync"></script>
 <script src="engine/tokie-materials.js?rev=0.70.0-procedural-caption"></script>
-<script src="engine/tokie-terrain.js"></script><script src="engine/tokie-tectonics.js"></script><script src="engine/tokie-biomes.js"></script><script src="engine/tokie-world-terrain.js"></script><script src="engine/tokie-procedural.js"></script><script src="engine/environment-particles.js?rev=0.70.0-sky-environment"></script>
+<script src="engine/tokie-terrain.js"></script><script src="engine/tokie-tectonics.js"></script><script src="engine/tokie-biomes.js"></script><script src="engine/tokie-world-terrain.js"></script><script src="engine/tokie-ground-cover.js"></script><script src="engine/tokie-procedural.js"></script><script src="engine/environment-particles.js?rev=0.70.0-sky-environment"></script>
 <script src="engine/subtitle-effects.js?rev=0.70.0"></script>
 <script src="engine/preset-core.js?rev=0.70.0"></script>
 <script src="engine/pause-analysis.js?rev=0.70.0"></script>
@@ -1566,6 +1566,8 @@ function lightControls(item){
   ["有効化",["envSkyEnabled","envTerrainEnabled"]],
   ["統合地形",TokieLights.worldEnvironment.terrainKeys.concat("envClimateEnabled")],
   ["バイオーム",["envBiomesEnabled","envBiomeVegetation","envBiomeWeatherWeight"]],
+  ["砂の詳細",["envSandDetail","envSandKind","envSandRipple","envSandGrain","envSandMoist"]],
+  ["草の葉",["envGrassEnabled","envGrassDensity","envGrassHeight","envGrassWind","envGrassDry"]],
   ["統合天空・気象",["envWeatherEnabled","envWeatherChart","envWeatherVaporPreview","envWeatherChartOpacity"]],
   ["基本",["enabled","color","intensity"]],["照射対象",["targetMode","targetIds"]],
   ["気象場・凝結",["skyWeatherCondensation","skyWeatherPhysicalClouds","skyWeatherLapseRate","skyWeatherEntrainment","skyWeatherSurfaceTemperature","skyWeatherGround","skyWeatherUpdraft","skyWeatherUpdraftVariation","skyWeatherCloudAge","skyWeatherLiftDuration","skyWeatherCloudCycles","skyWeatherCloudCount"]],
@@ -1611,6 +1613,7 @@ function lightControls(item){
   else{input.type=rule.kind==="boolean"?"checkbox":rule.kind==="ids"?"text":rule.kind;if(rule.kind==="ids")input.placeholder="例: 3, 7, 12";if(rule.kind==="number"){input.min=rule.min;input.max=rule.max;input.step=rule.step;}if(rule.kind==="date"){input.min=rule.min;input.max=rule.max;}}
   if(key==="skyWeatherView"||key==="skyWeatherHemisphere")for(const option of input.options)option.text=({all:"すべて",pressure:"等圧線",vapor:"水蒸気",vaporFlow:"水蒸気の流れ",wind:"風",verticalWind:"上昇・下降気流",windBelts:"風帯",chart:"天気図",north:"北半球",south:"南半球"})[option.value];
   if(key==="skyCloudMode"&&rule.kind==="select")for(const option of input.options)option.text=({single:"雲を1個",field:"空に自動配置"})[option.value];
+  if(key==="envSandKind")for(const option of input.options)option.text=({auto:"自動",desert:"砂漠",beach:"砂浜",red:"赤砂",black:"黒砂"})[option.value];
   if(rule.kind==="boolean")input.checked=item.props[key];else input.value=String(TokieLights.inspectorValue(key,item.props[key]));
   label.append(input);group.grid.append(label);
   if(key==="skyTimeStart"){
@@ -3761,7 +3764,11 @@ function environmentWorldClips(active){
    biomeLatitude:cp.skyLatitude??0,biomeWeather:p.envWeatherEnabled===true,biomeWeatherWeight:p.envBiomeWeatherWeight??65,
    biomeVapor:p.skyWeatherVapor??10,biomeVariation:p.skyWeatherVaporVariation??6,
    biomeScale:p.skyWeatherVaporFlow?p.skyWeatherVaporScale:200000,biomeSeed:p.skyWeatherSeed??42};
-  return {...c,kind:"particle",particle:{...TokieLights.worldEnvironment.terrainSettings(p),speed:1},environmentClimate:climate,biomeSettings};
+  const groundSettings={worldSandDetail:p.envTerrainSand!==false&&p.envSandDetail===true,worldSandKind:p.envSandKind??"auto",
+   worldSandRipple:p.envSandRipple??55,worldSandGrain:p.envSandGrain??45,worldSandMoist:p.envSandMoist??15,
+   worldGrass:p.envGrassEnabled===true,worldGrassDensity:p.envGrassDensity??55,worldGrassHeight:p.envGrassHeight??35,
+   worldGrassWind:p.envGrassWind??50,worldGrassDry:p.envGrassDry??10};
+  return {...c,kind:"particle",particle:{...TokieLights.worldEnvironment.terrainSettings(p),speed:1},environmentClimate:climate,biomeSettings,groundSettings};
  });
 }
 function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRequired=null,exportAssetPlanes=null,particleBloomEntries=[],mixedParticleIds=null){
@@ -3787,7 +3794,7 @@ function drawModels(active,order,exportTimeline=null,exportEntries=null,exportRe
  for(const c of worlds){
   const p=TokieProcedural.normalize(c.particle),g=spatialGroupLook(c),pose=TokieCamera.legacyPoseToWorld({x:g.x,y:g.y,z:renderSpatialZ(c),rx:evaluated(c,"rotationX"),ry:evaluated(c,"rotationY"),rz:g.rotation,scale:g.scale/100});
   const scoped=screenScopedCamera(c.layer,position,l=>readLayerSettings(l).hidden),rig=scoped?cameraRenderSettings(scoped):projectDefaultCamera();
-  const world=TokieWorldTerrain.settings({...p,...c.biomeSettings}),lights=TokieLightRender.modelLights(objectLightRows,c.id,{x:rig.x,y:rig.y,z:rig.z},c.layer).filter(l=>l.type!=="mirrorBall");
+  const world=TokieWorldTerrain.settings({...p,...c.biomeSettings,...c.groundSettings}),lights=TokieLightRender.modelLights(objectLightRows,c.id,{x:rig.x,y:rig.y,z:rig.z},c.layer).filter(l=>l.type!=="mirrorBall");
   const fade=Math.min(c.fadeIn?bounded((position-c.start)/c.fadeIn,0,1):1,c.fadeOut?bounded((c.start+c.length-position)/c.fadeOut,0,1):1);
   rows.push({id:c.id,kind:"world",world,worldClimate:c.environmentClimate,worldTime:visualSourceTime(c,position)*p.speed,captionKey:JSON.stringify(world),pose,rig,opacity:bounded(g.opacity,0,100)/100*fade,
    ...modelSceneLighting(c,{lights,hasTimelineLights:lights.length>0,disableStudio:TokieLightRender.suppressesNeutralLight(objectLightRows,c.layer)}),...shadowParticipation(c),order:order.get(c.id)});

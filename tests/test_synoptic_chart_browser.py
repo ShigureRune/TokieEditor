@@ -61,6 +61,12 @@ class SynopticChartBrowserTests(unittest.TestCase):
                     sky:{skyType:'environment',props:{envTerrainEnabled:true,envBiomesEnabled:true,envBiomeWeatherWeight:80}}}]}])"""))
                 self.assertFalse(page.evaluate("""()=>chartTest.add([{addSkies:[{start:0,length:1,layer:9,
                     sky:{skyType:'environment',props:{envBiomeWeatherWeight:101}}}]}])"""))
+                sky_id = page.evaluate("()=>chartTest.save().items.find(i=>i.light?.props?.ambientMode==='environment').id")
+                self.assertTrue(page.evaluate("id=>chartTest.add([{match:{id},set:{light:{props:{envSandDetail:true,envSandKind:'red',envGrassEnabled:true,envGrassDensity:80}}}}])", sky_id))
+                self.assertFalse(page.evaluate("id=>chartTest.add([{match:{id},set:{light:{props:{envGrassHeight:101}}}}])", sky_id))
+                updated = page.evaluate("id=>chartTest.save().items.find(i=>i.id===id).light.props", sky_id)
+                self.assertEqual(updated["envSandKind"], "red")
+                self.assertEqual(updated["envGrassDensity"], 80)
                 page.evaluate("d=>chartTest.load(d)", saved)
                 def capture():
                     data = bytes(page.evaluate("()=>chartTest.capture()"))

@@ -14,6 +14,42 @@ import render_browser as browser
 
 
 class WorldEnvironmentBrowserTests(unittest.TestCase):
+    def test_ground_cover_fixed_exports(self):
+        if not all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe")):
+            if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":
+                self.fail("FFmpeg and ffprobe required")
+            self.skipTest("FFmpeg and ffprobe unavailable")
+        source = json.loads((ROOT / "examples/ground-cover.tkie").read_text(encoding="utf-8"))
+        source.update(width=640, height=360, fps=1)
+        for item in source["items"]:
+            item["length"] = 1
+        sky = next(c["light"]["props"] for c in source["items"] if c["kind"] == "light")
+        camera = next(c["cameraItem"] for c in source["items"] if c["kind"] == "camera")
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            def frame(name, ext, at=0):
+                output = root / (name + "." + ext)
+                browser.render(source, root, output, fps=2 if at else 1, start=at, end=1)
+                return subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(output),
+                    "-map", "0:v:0", "-frames:v", "1", "-pix_fmt", "rgb24", "-threads", "1", "-f", "rawvideo", "pipe:1"])
+            sky.update(envGrassEnabled=False, envSandDetail=False)
+            camera.update(x=0, y=450, z=0, rotationX=-8, rotationY=0)
+            bare = frame("bare", "mp4")
+            sky["envGrassEnabled"] = True
+            grass = frame("grass", "mp4")
+            self.assertGreater(sum(abs(a-b) for a,b in zip(bare, grass)), 1000)
+            sky["envGrassWind"] = 0
+            still = frame("still", "mp4", .5)
+            sky["envGrassWind"] = 100
+            moving = frame("moving", "mp4", .5)
+            self.assertGreater(sum(abs(a-b) for a,b in zip(still, moving)), 100)
+            camera.update(x=12000, y=200, z=-20000, rotationX=-12)
+            sky.update(envGrassEnabled=False, envSandDetail=True, envSandKind="red")
+            red = frame("red", "webm")
+            sky["envSandKind"] = "black"
+            black = frame("black", "webm")
+            self.assertGreater(sum(abs(a-b) for a,b in zip(red, black)), 1000)
+
     def test_biomes_fixed_mp4_webm(self):
         if not all(shutil.which(tool) for tool in ("ffmpeg", "ffprobe")):
             if os.environ.get("TOKIE_REQUIRE_BROWSER_TEST") == "1":

@@ -20,7 +20,8 @@
   };
   const haze=p.worldHazeColor??"#91b9df";if(!/^#[0-9a-f]{6}$/i.test(haze))throw Error("地球環境の霞の色が不正です。");
   if(typeof (p.worldShadows??true)!=="boolean"||typeof (p.worldReflections??true)!=="boolean"||typeof (p.worldTectonics??false)!=="boolean")throw Error("地球環境の影・反射・プレート設定が不正です。");
-  for(const k of ["worldBiomes","biomeVegetation","biomeWeather"])if(p[k]!==undefined&&typeof p[k]!=="boolean")throw Error("バイオーム設定が不正です。");
+  for(const k of ["worldBiomes","biomeVegetation","biomeWeather","worldSandDetail","worldGrass"])if(p[k]!==undefined&&typeof p[k]!=="boolean")throw Error("バイオーム設定が不正です。");
+  const sandKind=p.worldSandKind??"auto";if(!["auto","desert","beach","red","black"].includes(sandKind))throw Error("砂の種類が不正です。");
   return {seed:bounded(p.seed,1,0,4294967295,true),terrainSea:bounded(p.terrainSea,50,0,100),
    terrainMount:bounded(p.terrainMount,60,0,100),terrainDetail:bounded(p.terrainDetail,50,0,100),
    worldRadius:bounded(p.worldRadius,150,50,1000),worldScale:bounded(p.worldScale,500,50,10000000),
@@ -34,6 +35,11 @@
    biomeLatitude:bounded(p.biomeLatitude,0,-90,90),biomeWeatherWeight:bounded(p.biomeWeatherWeight,65,0,100),
    biomeVapor:bounded(p.biomeVapor,10,0,30),biomeVariation:bounded(p.biomeVariation,6,0,30),
    biomeScale:bounded(p.biomeScale,200000,100,2000000),biomeSeed:bounded(p.biomeSeed,42,0,999999,true),
+   worldSandDetail:p.worldSandDetail??false,worldSandKind:sandKind,worldSandRipple:bounded(p.worldSandRipple,55,0,100),
+   worldSandGrain:bounded(p.worldSandGrain,45,0,100),worldSandMoist:bounded(p.worldSandMoist,15,0,100),
+   worldGrass:p.worldGrass??false,worldGrassDensity:bounded(p.worldGrassDensity,55,0,100),
+   worldGrassHeight:bounded(p.worldGrassHeight,35,5,100),worldGrassWind:bounded(p.worldGrassWind,50,0,100),
+   worldGrassDry:bounded(p.worldGrassDry,10,0,100),
    ...Object.fromEntries(Object.entries({worldWave:45,worldWind:40,worldDepth:100,worldClarity:35,worldFoam:25,worldChaos:75,worldRipple:75,worldRoughness:35}).map(([k,d])=>[k,bounded(p[k],d,0,100)]))};
  }
  function tileSize(p){return p.worldRadius*100/4;}

@@ -1661,19 +1661,39 @@ function timelineRenderer({host,onChange,onError}){
   const oceanB={value:new T.Vector4(p.worldDepth,p.worldClarity,p.worldFoam,p.worldRoughness).multiplyScalar(.01)};
   const environment={value:new T.Vector4(15,0,0,0.7)};
   const wind={value:new T.Vector2(0,-1)};
+  const sandDetail={value:new T.Vector4(p.worldSandDetail?["auto","desert","beach","red","black"].indexOf(p.worldSandKind):-1,
+   p.worldSandRipple/100,p.worldSandGrain/100,p.worldSandMoist/100)};
+  const turfDetail={value:p.worldGrass?1:0};
+  let grassModel=null,grassCell="";
+  const grassTime={value:0},grassWind={value:new T.Vector3()},grassEye={value:new T.Vector2()},grassOffset={value:new T.Vector2()};
+  if(p.worldGrass){
+   const grassMaterial=new T.MeshStandardMaterial({vertexColors:true,roughness:1,side:T.DoubleSide});
+   grassMaterial.onBeforeCompile=shader=>{
+    shader.uniforms.grassTime=grassTime;shader.uniforms.grassWind=grassWind;shader.uniforms.grassEye=grassEye;shader.uniforms.grassOffset=grassOffset;
+    shader.vertexShader=shader.vertexShader.replace("#include <common>",`#include <common>
+     attribute vec2 grassShape; uniform float grassTime; uniform vec3 grassWind; uniform vec2 grassEye,grassOffset;`)
+     .replace("#include <begin_vertex>",`#include <begin_vertex>
+      float fade=1.0-smoothstep(1800.0,2700.0,length(position.xz-grassEye));
+      vec2 anchor=position.xz+mod(grassOffset,819200.0);
+      float gust=0.5+0.5*sin(dot(anchor,vec2(0.00866,0.005))-grassTime*2.1);
+      transformed.y-=grassShape.y*(1.0-fade);
+      transformed.xz+=grassWind.xy*grassWind.z*grassShape.x*grassShape.x*(0.12+0.48*gust)*grassShape.y*fade;`);
+   };
+   grassModel=new T.Mesh(new T.BufferGeometry(),grassMaterial);grassModel.receiveShadow=true;model.add(grassModel);
+  }
   let reflectionTarget=null,mirrorCamera=null;
   material.onBeforeCompile=shader=>{
    shader.uniforms.worldEye=eye;shader.uniforms.worldRadius=radius;shader.uniforms.worldOffset=offset;shader.uniforms.worldTime=clock;shader.uniforms.worldHaze=haze;
    shader.uniforms.worldReflectionMatrix=reflectionMatrix;shader.uniforms.worldReflectionMap=reflectionMap;
    shader.uniforms.worldReflectionPass=reflectionPass;shader.uniforms.worldReflectionReady=reflectionReady;
-   shader.uniforms.worldOceanA=oceanA;shader.uniforms.worldOceanB=oceanB;shader.uniforms.worldEnvironment=environment;shader.uniforms.worldWind=wind;
+   shader.uniforms.worldOceanA=oceanA;shader.uniforms.worldOceanB=oceanB;shader.uniforms.worldEnvironment=environment;shader.uniforms.worldWind=wind;shader.uniforms.worldSandDetail=sandDetail;shader.uniforms.worldTurfDetail=turfDetail;
    shader.vertexShader=shader.vertexShader.replace("#include <common>","#include <common>\nuniform mat4 worldReflectionMatrix; varying vec4 worldReflectUV; varying vec2 worldXZ; attribute float vegetation; attribute float terrainBed; varying float worldBed; varying float worldPlant; varying float worldY;")
     .replace("#include <begin_vertex>","#include <begin_vertex>\nworldXZ=position.xz; worldBed=terrainBed; worldPlant=vegetation; worldY=position.y*0.01; worldReflectUV=worldReflectionMatrix*modelMatrix*vec4(position,1.0);");
    shader.fragmentShader=shader.fragmentShader.replace("#include <common>",`#include <common>
     varying vec2 worldXZ; varying float worldBed; varying float worldPlant; varying float worldY; uniform vec2 worldEye; uniform vec2 worldOffset; uniform vec3 worldHaze;
     varying vec4 worldReflectUV; uniform sampler2D worldReflectionMap;
     uniform float worldReflectionPass; uniform float worldReflectionReady;
-    uniform vec4 worldOceanA,worldOceanB,worldEnvironment; uniform vec2 worldWind;
+    uniform vec4 worldOceanA,worldOceanB,worldEnvironment,worldSandDetail; uniform vec2 worldWind; uniform float worldTurfDetail;
     uniform float worldRadius; uniform float worldTime;
     float earthHash(vec2 p){vec3 q=fract(p.xyx*0.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
     float earthNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
@@ -1749,6 +1769,39 @@ function timelineRenderer({host,onChange,onError}){
      float sandRipple=pow(0.5+0.5*sin(sandPhase),2.5);
      float sandMask=(1.0-smoothstep(0.004,0.022,worldBed))*worldEnvironment.z*(1.0-worldWet)*(1.0-worldPlant);
      diffuseColor.rgb*=1.0+sandMask*(sandRipple-0.35)*0.18;
+     float sandBump=sandMask*sandRipple*0.025;
+     if(worldSandDetail.x>=0.0){
+      float desert=smoothstep(0.015,0.12,diffuseColor.r-diffuseColor.g);
+      sandMask=max(sandMask,desert*worldEnvironment.z*(1.0-worldWet)*(1.0-worldPlant));
+      vec2 across=vec2(-sandDir.y,sandDir.x);
+      float dune=pow(0.5+0.5*sin(dot(earthP,sandDir)*0.55+oceanNoise(earthP*0.18)*4.0
+        +sin(dot(earthP,across)*0.25)*1.4),1.65);
+      float phase=dot(earthP,sandDir)*25.0+oceanNoise(earthP*1.7)*5.0+sin(dot(earthP,across)*2.3)*0.8;
+      float ripple=pow(0.5+0.5*sin(phase),2.5);
+      float footprint=max(length(dFdx(earthP)),length(dFdy(earthP)));
+      float fine=1.0-smoothstep(0.003,0.025,footprint);
+      float grain=earthNoise(earthP*180.0)-0.5;
+      vec3 sandColor=vec3(0.53,0.39,0.20);
+      if(worldSandDetail.x==1.0)sandColor=vec3(0.55,0.33,0.13);
+      if(worldSandDetail.x==2.0)sandColor=vec3(0.68,0.56,0.35);
+      if(worldSandDetail.x==3.0)sandColor=vec3(0.43,0.16,0.055);
+      if(worldSandDetail.x==4.0)sandColor=vec3(0.055,0.06,0.067);
+      float wetSand=worldSandDetail.w;
+      diffuseColor.rgb=mix(diffuseColor.rgb,sandColor*(1.0-wetSand*0.48)
+        *(0.88+0.15*dune+worldSandDetail.y*(ripple-0.35)*0.22+grain*worldSandDetail.z*fine*0.3),sandMask);
+      sandBump=sandMask*(dune*0.12+ripple*worldSandDetail.y*0.10+grain*worldSandDetail.z*fine*0.018);
+     }
+     float turfBump=0.0;
+     if(worldTurfDetail>0.5){
+      float turf=smoothstep(0.005,0.045,diffuseColor.g-diffuseColor.r)*(1.0-worldWet)*(1.0-worldPlant);
+      float footprint=max(length(dFdx(earthP)),length(dFdy(earthP)));
+      float fine=1.0-smoothstep(0.012,0.065,footprint);
+      vec2 q=earthP+vec2(earthNoise(earthP*2.1),earthNoise(earthP*2.1+19.0))*0.08;
+      float blades=earthNoise(vec2(q.x*55.0+q.y*16.0,q.y*12.0))*0.6
+        +earthNoise(vec2(q.x*18.0-q.y*43.0,q.y*9.0))*0.4;
+      diffuseColor.rgb*=1.0+turf*fine*(blades-0.5)*0.48;
+      turfBump=turf*fine*blades*0.035;
+     }
      float snowLine=max(0.0,worldEnvironment.x*140.0);
      float seasonalSnow=worldEnvironment.y*(1.0-worldWet)*smoothstep(snowLine-15.0,snowLine+25.0,worldY)
        *(1.0-smoothstep(0.6,1.0,worldPlant));
@@ -1766,7 +1819,7 @@ function timelineRenderer({host,onChange,onError}){
        *smoothstep(0.32,0.68,earthNoise(earthP*2.0+worldTime*0.1))*worldOceanB.z;
      waterColor=mix(waterColor,vec3(0.87,0.95,0.96),foam);
      diffuseColor.rgb=mix(diffuseColor.rgb,waterColor,worldWet);
-     float earthBump=mix(earthGrain*0.16,leaf*0.20,worldPlant)+sandMask*sandRipple*0.025;
+     float earthBump=mix(earthGrain*0.16,leaf*0.20,worldPlant)+sandBump+turfBump;
     `)
     .replace("#include <roughnessmap_fragment>","#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,0.08+worldOceanB.w*0.27+worldOceanA.y*0.04+min(worldDistance*0.00001,0.13),worldWet);")
     .replace("#include <normal_fragment_maps>",`#include <normal_fragment_maps>
@@ -1794,7 +1847,7 @@ function timelineRenderer({host,onChange,onError}){
      outgoingLight=mix(outgoingLight,worldHaze,smoothstep(worldRadius*0.72,worldRadius*0.98,worldDistance));
      #include <opaque_fragment>`);
   };
-  material.customProgramCacheKey=()=>"tokie-world-terrain-2";
+  material.customProgramCacheKey=()=>"tokie-world-terrain-3";
   // Render the reflected scene across the local sea-level plane. Water is
   // discarded in that pass, preventing recursive reflections and feedback.
   if(p.worldReflections)model.onBeforeRender=(gl,scene,camera)=>{
@@ -1853,6 +1906,19 @@ function timelineRenderer({host,onChange,onError}){
    const plan=world.tilesFor(eyeWorld.x,eyeWorld.z,p),key=plan.cell.join(",");
    const size=world.tileSize(p),ox=plan.cell[0]*size,oz=plan.cell[1]*size;
    eye.value.set(eyeWorld.x-ox,eyeWorld.z-oz);offset.value.set(ox,oz);
+   if(grassModel){
+    grassTime.value=time;grassEye.value.copy(eye.value);grassOffset.value.copy(offset.value);
+    const angle=next[3],strength=p.worldGrassWind/100*(nextWind[1]<0?1:nextWind[1]);
+    grassWind.value.set(Math.cos(angle),Math.sin(angle),strength);
+    const gx=Math.floor(eyeWorld.x/800),gz=Math.floor(eyeWorld.z/800),gkey=[gx,gz,ox,oz].join(",");
+    if(gkey!==grassCell){
+     const g=root.TokieGroundCover.buildGrass(world,p,(gx+.5)*800,(gz+.5)*800,[ox,oz]),geo=grassModel.geometry;
+     geo.dispose();const nextGeo=new T.BufferGeometry();
+     for(const [name,data,n] of [["position",g.positions,3],["normal",g.normals,3],["color",g.colors,3],["grassShape",g.tips,2]])
+      nextGeo.setAttribute(name,new T.Float32BufferAttribute(data,n));
+     nextGeo.setIndex(g.indices);nextGeo.computeBoundingSphere();grassModel.geometry=nextGeo;grassCell=gkey;
+    }
+   }
    if(key===cell)return timeChanged;
    const data=world.build(eyeWorld.x,eyeWorld.z,p,cache);
    hasWater=data.wet.some(v=>v>.5);
@@ -1866,7 +1932,7 @@ function timelineRenderer({host,onChange,onError}){
    geometry.setIndex(new T.BufferAttribute(data.indices,1));geometry.computeBoundingSphere();
    model.position.set(data.origin[0],-seaOffset,data.origin[1]);cell=key;return true;
   }
-  return {T,model,projectSized3D:true,updateWorld,dispose(){reflectionTarget?.dispose();geometry.dispose();material.dispose();cache.clear();}};
+  return {T,model,projectSized3D:true,updateWorld,dispose(){reflectionTarget?.dispose();grassModel?.geometry.dispose();grassModel?.material.dispose();geometry.dispose();material.dispose();cache.clear();}};
  }
  function start(n,row){
   if(n.loading||n.loaded||n.error||n.unsupported||pending>=4)return;
