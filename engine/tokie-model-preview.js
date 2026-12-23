@@ -2077,46 +2077,35 @@ function timelineRenderer({host,onChange,onError}){
     treeVertex(shader);shader.uniforms.treeHaze=haze;shader.uniforms.treeRadius=radius;
     shader.fragmentShader=shader.fragmentShader.replace("#include <common>",`#include <common>
      varying vec4 vTreeMeta; uniform vec3 treeHaze; uniform float treeRadius;
-     float barkHash(vec3 p){
-      p=fract(p*0.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);
+     float barkHash(ivec2 cell,uint salt){
+      uint n=uint(cell.x)*374761393u ^ uint(cell.y)*668265263u ^ salt*1274126177u;
+      n=(n^(n>>13u))*1274126177u;return float(n^(n>>16u))/4294967296.0;
      }
-     float barkNoise(vec3 p){
-      vec3 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
-      return mix(mix(mix(barkHash(i),barkHash(i+vec3(1,0,0)),f.x),
-       mix(barkHash(i+vec3(0,1,0)),barkHash(i+vec3(1,1,0)),f.x),f.y),
-       mix(mix(barkHash(i+vec3(0,0,1)),barkHash(i+vec3(1,0,1)),f.x),
-       mix(barkHash(i+vec3(0,1,1)),barkHash(i+vec3(1,1,1)),f.x),f.y),f.z);
-     }
-     float barkCells(vec2 p){
-      vec2 cell=floor(p),f=fract(p);float first=9.0,second=9.0;
+     vec2 barkCells(vec2 p){
+      ivec2 cell=ivec2(floor(p));vec2 f=fract(p);float first=9.0,second=9.0,tone=0.5;
       for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
-       vec2 o=vec2(float(x),float(y)),id=cell+o;
-       id.x=mod(id.x,32.0);
-       vec2 jitter=vec2(barkHash(vec3(id,1.7)),barkHash(vec3(id,8.9)));
-       vec2 d=o+.15+.70*jitter-f;float dist=dot(d,d);
-       if(dist<first){second=first;first=dist;}else if(dist<second){second=dist;}
+       ivec2 id=cell+ivec2(x,y);id.x=((id.x%32)+32)%32;
+       vec2 jitter=vec2(barkHash(id,1u),barkHash(id,2u));
+       vec2 d=vec2(float(x),float(y))+.02+.96*jitter-f;float dist=dot(d,d);
+       if(dist<first){second=first;first=dist;tone=barkHash(id,3u);}else if(dist<second)second=dist;
       }
-      return sqrt(second)-sqrt(first);
+      return vec2(sqrt(second)-sqrt(first),tone);
      }`)
      .replace("#include <color_fragment>",`#include <color_fragment>
       float barkRelief=0.0;
       vec3 bark=vec3(0.0);
       if(vTreeMeta.z<1.5){
-       float angle=vTreeMeta.x*6.2831853,rad=vTreeMeta.w;
-       vec3 p=vec3(cos(angle)*rad,vTreeMeta.y,sin(angle)*rad)*vec3(24.0,8.0,24.0);
-       float warp=barkNoise(p*.48+vec3(8.1,2.7,4.3));
-       vec3 warped=p+vec3(warp-.5,(warp-.5)*.7,warp-.5)*1.15;
-       float chips=barkNoise(warped*2.7+vec3(3.4,9.1,1.8));
-       float fine=barkNoise(warped*7.3);
-       float warp2=barkNoise(p*.83+vec3(1.4,8.7,2.6));
-       vec2 cellUv=vec2(vTreeMeta.x*32.0,vTreeMeta.y*5.5);
-       cellUv+=vec2(warp-.5,warp2-.5)*2.8+vec2(chips-.5,fine-.5)*.55;
-       float ridge=smoothstep(.025,.30,barkCells(cellUv));
-       ridge=mix(ridge,1.0,smoothstep(.56,.82,chips)*.55);
-       barkRelief=(ridge*.64+chips*.26+fine*.10)*mix(.35,1.0,smoothstep(.04,.23,rad));
-       float tone=clamp(barkRelief*.72+warp*.28,0.0,1.0);
-       bark=mix(vec3(.038,.024,.016),vec3(.23,.17,.125),tone);
-       bark*=mix(.68,1.12,ridge);
+       float angle=vTreeMeta.x*6.2831853,v=vTreeMeta.y,rad=vTreeMeta.w;
+       vec2 q=vec2(vTreeMeta.x*32.0+sin(angle*3.0+v*4.0)*.32+sin(angle*7.0-v*11.0)*.13+sin(angle*17.0+v*39.0)*.085,
+        v*8.5+sin(angle*5.0+v*6.0)*.35+sin(angle*13.0-v*27.0)*.10);
+       vec2 cell=barkCells(q);
+       float ridge=smoothstep(.025,.32,cell.x);
+       float plate=ridge*(.70+.30*cell.y);
+       float grain=fract(sin(dot(floor(q*13.0),vec2(12.9898,78.233)))*43758.5453);
+       barkRelief=plate*.26+grain*.035;
+       float tone=clamp(plate*.66+cell.y*.25+grain*.09,0.0,1.0);
+       bark=mix(vec3(.025,.014,.009),vec3(.27,.20,.15),tone);
+       bark*=mix(.48,1.08,ridge);
       }
       vec3 leaf=mix(vec3(0.025,0.085,0.009),vec3(0.23,0.37,0.048),
        clamp(0.24+0.55*vTreeMeta.w+0.21*vTreeMeta.y,0.0,1.0));
@@ -2133,7 +2122,7 @@ function timelineRenderer({host,onChange,onError}){
       #include <opaque_fragment>`);
     shader.fragmentShader=leafTransmission(shader.fragmentShader,"step(1.5,vTreeMeta.z)");
    };
-   treeMaterial.customProgramCacheKey=()=>"tokie-tree-v68-bark-2";
+   treeMaterial.customProgramCacheKey=()=>"tokie-tree-v68-bark-3";
    treeModel=new T.InstancedMesh(treeGeometry,treeMaterial,2);
    treeModel.customDepthMaterial=treeDepth;treeModel.customDistanceMaterial=treeDistance;
    treeModel.frustumCulled=false;treeModel.visible=false;treeModel.count=0;

@@ -13,27 +13,30 @@
   const aSeed=a.seed;
   const add=(a,b)=>a.map((v,i)=>v+b[i]),sub=(a,b)=>a.map((v,i)=>v-b[i]),mul=(a,s)=>a.map(v=>v*s),dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0),cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],unit=a=>mul(a,1/Math.max(1e-8,Math.hypot(...a))),clamp=x=>Math.max(0,Math.min(1,x));function smooth(l,h,x){let t=clamp((x-l)/(h-l));return t*t*(3-2*t)}let state=71,data,offset=0,leaves=0,branches=0,cy=4.5,ratio=1;function rnd(){state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296}function vertex(p,n,u,v,kind,r=0,anchor=p){if(offset+13>data.length){let b=new Float32Array(data.length*2);b.set(data);data=b}data.set([...p,...n,u,v,kind,r,...anchor],offset);offset+=13;}
 // Periodic bark relief around each limb. The seam at u=0/1 stays closed.
-function barkNoise2(x,y,period){
- let ix=Math.floor(x),iy=Math.floor(y),u=x-ix,v=y-iy;
- u=u*u*(3-2*u);v=v*v*(3-2*v);
- function h(a,b){
-  a=((a%period)+period)%period;
-  let n=Math.imul(a,374761393)^Math.imul(b,668265263)^Math.imul(aSeed,1274126177);
-  n=Math.imul(n^(n>>>13),1274126177);return ((n^(n>>>16))>>>0)/4294967296;
- }
- return (h(ix,iy)*(1-u)+h(ix+1,iy)*u)*(1-v)+(h(ix,iy+1)*(1-u)+h(ix+1,iy+1)*u)*v;
+// The same periodic bark cells are evaluated in the material shader.
+function barkCellHash(x,y,salt){
+ let n=(Math.imul(x|0,374761393)^Math.imul(y|0,668265263)^Math.imul(salt,1274126177))>>>0;
+ n=Math.imul(n^(n>>>13),1274126177)>>>0;
+ return ((n^(n>>>16))>>>0)/4294967296;
 }
 function barkRelief(u,v,r){
- let warp=barkNoise2(u*8,v*2.1,8)-.5;
- let broad=barkNoise2(u*24+warp*1.3,v*5.5+warp*.6,24);
- let chip=barkNoise2(u*48+warp*2,v*13,48);
- let plate=smooth(.03,.26,Math.abs(broad-.5));
- return Math.min(.027,r*.075)*((plate-.55)*.78+(chip-.5)*.32);
+ let angle=u*Math.PI*2;
+ let x=u*32+Math.sin(angle*3+v*4)*.32+Math.sin(angle*7-v*11)*.13+Math.sin(angle*17+v*39)*.085;
+ let y=v*8.5+Math.sin(angle*5+v*6)*.35+Math.sin(angle*13-v*27)*.10;
+ let ix=Math.floor(x),iy=Math.floor(y),first=9,second=9,tone=.5;
+ for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+  let cx=ix+dx,cy=iy+dy,id=((cx%32)+32)%32;
+  let px=cx+.02+.96*barkCellHash(id,cy,1)-x,py=cy+.02+.96*barkCellHash(id,cy,2)-y;
+  let d=px*px+py*py;
+  if(d<first){second=first;first=d;tone=barkCellHash(id,cy,3);}else if(d<second)second=d;
+ }
+ let ridge=smooth(.025,.32,Math.sqrt(second)-Math.sqrt(first));
+ return Math.min(.055,r*.13)*((ridge*(.70+.30*tone))-.55);
 }
 function tube(points,radii,sides,flare=0){
  let rings=[],side=null,arc=points[0][0]*.73+points[0][1]+points[0][2]*.41;
  // Subdivide only thick limbs; the skeleton and its child attachment points stay unchanged.
- const thick=radii[0]>.12,subdiv=thick?4:1,segments=thick?Math.max(sides,64):sides;
+ const thick=radii[0]>.12,subdiv=thick?8:1,segments=thick?Math.max(sides,128):sides;
  const samples=[];
  for(let j=0;j<points.length-1;j++)for(let k=0;k<subdiv;k++){
   let t=k/subdiv;samples.push({p:add(points[j],mul(sub(points[j+1],points[j]),t)),r:radii[j]*(1-t)+radii[j+1]*t});
