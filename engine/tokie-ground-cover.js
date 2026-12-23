@@ -109,6 +109,11 @@
  }
  // World-anchored clumps bridge the near blades and the distant turf material.
  const lod=Object.freeze({nearStart:1800,nearEnd:3000,midStart:1800,midFull:3000,midFade:5500,midEnd:10000,midCell:2000});
+ // Compensate for fewer blades per square metre in the middle LOD.
+ function coverageWidth(explicitCount){
+  const near=explicitCount?600000/(Math.PI*36*36):12/(.45*.45),mid=1.96*16;
+  return near/mid;
+ }
  function buildGrassClumps(world,p,cx,cz,origin){
   if(!p.worldGrass||(!p.worldGrassCount&&!p.worldGrassDensity))return {count:0,roots:new Float32Array(),shapes:new Float32Array()};
   const cell=1000,radius=12000,step=world.tileSize(p)/p.worldResolution,heights=new Map(),roots=[],shapes=[];
@@ -145,5 +150,5 @@
    }
   return {count:roots.length/3,roots:new Float32Array(roots),shapes:new Float32Array(shapes)};
  }
- return Object.freeze({buildGrass,buildGrassInstances,buildGrassClumps,lod,hash,noise});
+ return Object.freeze({buildGrass,buildGrassInstances,buildGrassClumps,coverageWidth,lod,hash,noise});
 });

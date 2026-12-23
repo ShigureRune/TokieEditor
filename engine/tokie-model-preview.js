@@ -1702,7 +1702,8 @@ function timelineRenderer({host,onChange,onError}){
        transformed.xz+=bend*tip*tip*fade;
        grassTint=grassColor(tip,grassShape.w,0.83+0.17*cos(a));`);
      shader.fragmentShader=shader.fragmentShader.replace("#include <common>","#include <common>\nvarying vec3 grassTint;")
-      .replace("#include <color_fragment>","#include <color_fragment>\ndiffuseColor.rgb*=grassTint;");
+      .replace("#include <color_fragment>","#include <color_fragment>\ndiffuseColor.rgb*=grassTint;")
+      .replace("#include <normal_fragment_begin>","#include <normal_fragment_begin>\nnormal *= faceDirection;");
      return;
     }
     shader.vertexShader=shader.vertexShader.replace("#include <common>",`#include <common>
@@ -1717,7 +1718,8 @@ function timelineRenderer({host,onChange,onError}){
       transformed.xz+=grassWind.xy*grassWind.z*grassShape.x*grassShape.x*(0.12+0.48*gust)*grassShape.y*fade;
       grassTint=grassColor(grassShape.x,grassTone.x,grassTone.y);`);
     shader.fragmentShader=shader.fragmentShader.replace("#include <common>","#include <common>\nvarying vec3 grassTint;")
-     .replace("#include <color_fragment>","#include <color_fragment>\ndiffuseColor.rgb*=grassTint;");
+     .replace("#include <color_fragment>","#include <color_fragment>\ndiffuseColor.rgb*=grassTint;")
+     .replace("#include <normal_fragment_begin>","#include <normal_fragment_begin>\nnormal *= faceDirection;");
    };
    grassModel=new T.Mesh(new T.BufferGeometry(),grassMaterial);grassModel.receiveShadow=true;
    if(p.worldGrassCount)grassModel.frustumCulled=false;
@@ -1740,10 +1742,10 @@ function timelineRenderer({host,onChange,onError}){
       vec2 anchor=grassRoot.xz+mod(grassOffset,819200.0);
       float gust=0.5+0.5*sin(dot(anchor,vec2(0.00866,0.005))-grassTime*2.1);
       vec2 bend=grassWind.xy*grassWind.z*grassShape.y*(0.12+0.48*gust)*tip*tip;
-      vec2 bladePosition=position.xz+grassBladeWidth*(${(p.worldGrassWidth/40).toFixed(4)}-1.0);
+      vec2 bladePosition=position.xz+grassBladeWidth*(${(p.worldGrassWidth/40*root.TokieGroundCover.coverageWidth(p.worldGrassCount)).toFixed(4)}-1.0);
       vec2 xz=turn*bladePosition*grassShape.z*fade+bend*fade;
       transformed=grassRoot+vec3(xz.x,tip*grassShape.y*fade,xz.y);
-      grassTint=grassColor(tip,grassShape.w,0.83+0.17*cos(a));`);
+      grassTint=grassColor(tip,grassShape.w,${p.worldGrassCount?"0.83+0.17*cos(a)":"0.9+0.15*cos(a)"});`);
     shader.fragmentShader=shader.fragmentShader.replace("#include <common>","#include <common>\nvarying vec3 grassTint;")
      .replace("#include <color_fragment>","#include <color_fragment>\ndiffuseColor.rgb*=grassTint;")
      .replace("#include <normal_fragment_begin>","#include <normal_fragment_begin>\nnormal *= faceDirection;");
@@ -1875,11 +1877,11 @@ function timelineRenderer({host,onChange,onError}){
       // Broad patches take over as individual blades become subpixel.
       float distTurf=worldDistance*0.01;
       float farTurf=smoothstep(45.0,100.0,distTurf)*(1.0-smoothstep(350.0,500.0,distTurf));
-      float sward=smoothstep(18.0,30.0,distTurf)*(1.0-smoothstep(350.0,500.0,distTurf));
+      float sward=1.0-smoothstep(350.0,500.0,distTurf);
       float patchTurf=earthNoise(warped*0.19)*0.65+earthNoise(turn*warped*0.62)*0.35;
       float patchAA=1.0-smoothstep(0.4,1.5,footprint*0.62);
       diffuseColor.rgb*=1.0+turf*farTurf*patchAA*(patchTurf-0.5)*0.38;
-      diffuseColor.rgb*=1.0+turf*sward*(-0.20+patchAA*(patchTurf-0.5)*0.36);
+      diffuseColor.rgb*=1.0+turf*sward*(-0.10+patchAA*(patchTurf-0.5)*0.30);
       vec3 turfTint=mix(grassRootColor,grassTipColor,0.55);
       turfTint=mix(turfTint,grassDryColor,grassSeason*0.65);
       vec3 tintRatio=clamp(turfTint/vec3(0.0563,0.1683,0.0070),vec3(0.08),vec3(5.0));
@@ -2027,11 +2029,11 @@ function timelineRenderer({host,onChange,onError}){
     if(mkey!==grassMidCell){
      const g=root.TokieGroundCover.buildGrassClumps(world,p,(mx+.5)*midCell,(mz+.5)*midCell,[ox,oz]);
      const geo=new T.InstancedBufferGeometry();
-     // Spread eight blades over the patch instead of forming a visible rosette.
+     // More, narrower blades keep the middle distance from looking like shrubs.
      const points=[],widths=[];
-     for(let k=0;k<8;k++){
+     for(let k=0;k<16;k++){
       const a=k*2.399963,dx=Math.cos(a),dz=Math.sin(a),sx=-dz,sz=dx;
-      const base=Math.sqrt((k+.5)/8)*.94,w=.23+(k%3)*.045;
+      const base=Math.sqrt((k+.5)/16)*.94,w=.018+(k%3)*.008;
       points.push(dx*base-sx*w,0,dz*base-sz*w,dx*base+sx*w,0,dz*base+sz*w,
        dx*base+.22,.72+(k%4)*.09,dz*base+.12);
       widths.push(-sx*w,-sz*w,sx*w,sz*w,0,0);

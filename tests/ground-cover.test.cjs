@@ -58,3 +58,9 @@ test("grass color, width and patch controls validate and affect generated blades
  assert.throws(()=>lights.createSky("environment",{envGrassPatchSize:0}));
  assert.throws(()=>world.settings({worldGrassDryColor:"red"}));
 });
+
+test("middle LOD compensates for reduced projected blade density",()=>{
+ const midBladesPerSquareMetre=1.96*16;
+ assert.ok(Math.abs(cover.coverageWidth(0)*midBladesPerSquareMetre-12/(.45*.45))<1e-8);
+ assert.ok(Math.abs(cover.coverageWidth(600000)*midBladesPerSquareMetre-600000/(Math.PI*36*36))<1e-8);
+});
