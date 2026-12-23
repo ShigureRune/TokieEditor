@@ -1834,16 +1834,19 @@ function timelineRenderer({host,onChange,onError}){
      vec2 drift=vec2(worldTime*0.037,worldTime*0.021);
      vec2 broad=vec2(oceanNoise(p*0.018+drift*0.12),oceanNoise(p*0.021-drift*0.1+41.0))-0.5;
      vec2 warp=vec2(oceanNoise(p*0.13+drift),oceanNoise(p*0.17-drift+17.0))-0.5;
-     vec2 q=p+(broad*14.0+warp*3.5)*worldOceanA.z;
-     float envelope=0.45+1.1*oceanNoise(p*0.065+drift*0.4);
+     // Bend long crests over broad current cells. The smaller warp breaks up
+     // their edges without tying the pattern to the camera or a tiled texture.
+     vec2 q=p+(broad*42.0+warp*6.5)*worldOceanA.z;
+     float envelope=0.35+1.35*oceanNoise(p*0.047+drift*0.4);
      float h=0.0,crest=0.0,amp=0.19,fr=0.68;
      for(int i=0;i<7;i++){
       float k=float(i),r=earthHash(vec2(k,9.0)),angle=k*2.399963+r*0.7;
       vec2 bias=worldWind.y>=0.0?vec2(cos(worldWind.x),sin(worldWind.x))*worldWind.y:vec2(worldOceanA.y,0.0);
       vec2 dir=normalize(vec2(cos(angle),sin(angle))+bias*0.55);
       float phase=dot(q,dir)*fr-worldTime*sqrt(fr)*(0.8+r*0.65)+r*35.0;
-      phase+=(earthNoise(p*0.23+vec2(k*7.0,worldTime*0.035))-0.5)*worldOceanA.z*2.5;
-      float packet=0.65+0.7*earthNoise(q*0.045+vec2(k*13.7,worldTime*0.012));
+      phase+=(earthNoise(p*0.12+vec2(k*7.0,worldTime*0.035))-0.5)*worldOceanA.z*4.5;
+      float packet=0.35+1.3*smoothstep(0.12,0.88,
+       earthNoise(q*0.075+vec2(k*13.7,worldTime*0.012)));
       float s=sin(phase),a=amp*(0.65+0.7*r)*mix(1.0,packet,worldOceanA.z);
       float aa=1.0-smoothstep(0.25,1.5,max(footprint,dist*0.001)*fr);
       h+=a*(s+0.17*(s*s-0.5))*aa;
@@ -1999,7 +2002,7 @@ function timelineRenderer({host,onChange,onError}){
      #include <opaque_fragment>`);
    shader.fragmentShader=leafTransmission(shader.fragmentShader.replace("#include <common>","#include <common>\nvarying float worldFoliage;"),"worldFoliage");
   };
-  material.customProgramCacheKey=()=>"tokie-world-terrain-5";
+  material.customProgramCacheKey=()=>"tokie-world-terrain-6";
   // Render the reflected scene across the local sea-level plane. Water is
   // discarded in that pass, preventing recursive reflections and feedback.
   if(p.worldReflections)model.onBeforeRender=(gl,scene,camera)=>{
